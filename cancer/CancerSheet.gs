@@ -26,7 +26,8 @@ const CS_OPEN = ['已討論-待手術', '暫緩/改期', '待確認'];
 const CS_TRK_HEAD = ['狀態', '姓名', '病歷號', '手術日期', '預定手術', '討論會日期', '最晚討論日', '提醒',
   '主治VS', '診斷 / 影像分期', '討論結論', '術後結果 / 病理', '報告醫師', '來源 / 備註',
   '會後待辦', '負責人', '待辦期限'];
-const CS_KEYWORDS = '(?i)davinci|prostatectomy|nephr\\w*ectomy|nephrouret|\\bRNU\\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal';
+const CS_KEYWORDS_OLD = '(?i)davinci|prostatectomy|nephr\\w*ectomy|nephrouret|\\bRNU\\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal';
+const CS_KEYWORDS = '(?i)davinci|prostatectomy|nephr\\w*ectomy|nephrouret|\\bRNU\\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal|fusion';
 const CS_PARSE_ROWS = 400;   // 一次刀表最多解析幾筆手術
 const CS_RAW_ROWS = 6000;    // 刀表匯入最多幾行
 const HDR_BG = '#EFEFEF', RED = '#C00000';
@@ -52,7 +53,7 @@ function csNextFormula_() {
   const T = q_(CS.TRK), E = 'HSTACK("","","","","","")';
   return `=LET(t,${T}!A2:Q,d,$B$1,st,INDEX(t,,1),nm,INDEX(t,,2),md,INDEX(t,,6),ld,INDEX(t,,7),` +
     `c,HSTACK(INDEX(t,,4),nm,INDEX(t,,3),INDEX(t,,9),INDEX(t,,5),INDEX(t,,10)),` +
-    `tag,ARRAYFORMULA(IF(ld="","未定手術日",IF(ld<d,"⚠ 已過最晚討論日",IF(ld=d,"⚠ 這次一定要排",IF(ld<=d+7,"下次可排",""))))),` +
+    `tag,ARRAYFORMULA(IF(ld="","未定手術日",IF(ld<d,"⚠ 已過最晚討論日",IF(ld=d,"⚠ 這次一定要排",IF(ld<=d+7,"建議這次或下次",IF(ld<=d+14,"可提早排","")))))),` +
     `na,COUNTIFS(md,d,nm,"<>"),nb,COUNTIFS(st,"待討論",nm,"<>"),` +
     `a,IF(na=0,HSTACK("（還沒有排入）",${E}),FILTER(HSTACK(st,c),md=d,nm<>"")),` +
     `b,IF(nb=0,HSTACK("（沒有待討論個案）",${E}),SORT(FILTER(HSTACK(tag,c),st="待討論",nm<>""),2,TRUE)),` +
@@ -334,6 +335,11 @@ function csNext_(sh, nextDate) {
   if (nextDate) b1.setValue(nextDate); else b1.setFormula('=TODAY()+MOD(5-WEEKDAY(TODAY()),7)');
   b1.setNumberFormat('yyyy/mm/dd（ddd）').setFontWeight('bold').setFontSize(13).setBackground('#FFF2CC');
   sh.getRange('C1').setValue('自動＝下一個週四；要看別週，直接在黃色格打日期（刪掉就恢復自動）').setFontColor('#888888');
+  // 刀表狀態：候選個案靠刀表，刀表沒匯入或太舊就抓不到新個案
+  const P = q_(CS.PARSE), R = q_(CS.RAW);
+  sh.getRange('A2').setFormula(`=LET(n,COUNTIF(${P}!D2:D,"?*"),t,${R}!B1,IF(n=0,"⚠ 刀表是空的：請在調度板「匯入刀表」貼上 HIS 手術工作表「文字」（截圖匯入不會送過來），才抓得到新個案",` +
+    `"刀表：手術日 "&TEXT(MIN(${P}!F2:F),"m/d")&"–"&TEXT(MAX(${P}!F2:F),"m/d")&"（"&n&" 台）"&IF(ISNUMBER(t),"，匯入於 "&TEXT(t,"m/d hh:mm")&IF(TODAY()-t>7,"　⚠ 超過一週沒更新",""),"")))`)
+    .setFontColor(RED).setFontWeight('bold');
   const head = ['提示 / 狀態', '手術日', '姓名', '病歷號', '主治', '預定手術', '診斷 / 影像分期'];
   sh.getRange(3, 1, 1, head.length).setValues([head]);
   csHeader_(sh.getRange(3, 1, 1, head.length));
@@ -507,7 +513,7 @@ function csCand_(sh, surgeon, keywords) {
     ['「新個案」會自動加入「個案追蹤」（狀態＝待討論）；說明!B3 取消勾選就改回手動複製 B–E'],
   ]);
   sh.getRange('B2').setValue(surgeon || '黃冠華');
-  sh.getRange('B3').setNumberFormat('@').setValue(keywords || CS_KEYWORDS);
+  sh.getRange('B3').setNumberFormat('@').setValue(!keywords || keywords === CS_KEYWORDS_OLD ? CS_KEYWORDS : keywords);
   // Code.gs 的 cancerStatus() 讀 B4，不要移動
   sh.getRange('B4').setFormula('=COUNTIF(A8:A,"新個案")').setFontWeight('bold').setFontColor(RED);
   sh.getRange('A1:A4').setFontWeight('bold');
@@ -731,20 +737,25 @@ function cancerDriveScan() {
       const it = DriveApp.searchFiles(`modifiedDate > '${since}' and ` + q);
       while (it.hasNext()) {
         const f = it.next(), m = f.getLastUpdated().getTime();
+        if (/副本|copy of|複本/i.test(f.getName())) continue;   // 草稿副本不讀（例如「1126 給放射科.docx 的副本」）
         if (seen[f.getId()] === m || !csInFolder_(f, st.driveId)) continue;
         files.push(f);
       }
     });
-    const pts = [];
+    const pts = [], rosters = [];
     let bad = 0;
     files.forEach(f => {
       try {
-        if (f.getMimeType() === 'application/pdf') pts.push(...csParseRecordText_(csPdfText_(f), f));
-        else pts.push(...csParseMeeting_(csDocx_(f.getBlob()), f));
+        const got = f.getMimeType() === 'application/pdf' ? csParseRecordText_(csPdfText_(f), f) : csParseMeeting_(csDocx_(f.getBlob()), f);
+        got.forEach(p => { p.fid = f.getId(); p.list = /放射科/.test(f.getName()); });
+        pts.push(...got);
+        if (/放射科/.test(f.getName())) rosters.push({ fid: f.getId(), date: got[0] ? got[0].date : csMeetDate_('', f), mrns: got.map(p => p.mrn) });
         seen[f.getId()] = f.getLastUpdated().getTime();   // 讀成功才記住，失敗的下次重試
       } catch (e) { bad++; console.log('讀不到 ' + f.getName(), e); }
     });
     let msg = '讀了 ' + (files.length - bad) + ' 個新檔案' + (bad ? `（${bad} 個讀不到，下次重試）` : '');
+    const back = csRosterRevert_(ss, rosters);
+    if (back) msg += `；草稿名單移除 ${back} 位（已退回原狀態）`;
     if (pts.length) {
       const r = csApplyMeeting_(ss, pts);
       SpreadsheetApp.flush();
@@ -900,25 +911,41 @@ function csApplyMeeting_(ss, pts) {
       trk.getRange(r0, 1, 1, 6).setValues([[st, p.name, "'" + p.mrn, p.opDate || '', p.op || '', p.date || '']]);
       trk.getRange(r0, 7, 1, 2).setFormulas([[csTrackerG_(r0), csTrackerH_(r0)]]);
       trk.getRange(r0, 9, 1, 6).setValues([[p.vs || '', p.diag || '', p.disc || '', '', p.rep || '', 'Drive 匯入：' + p.src]]);
+      const au = { c4: csHash_(p.opDate), c5: csHash_(p.op), c6: csHash_(p.date), c9: csHash_(p.vs), c10: csHash_(p.diag), c11: csHash_(p.disc), c13: csHash_(p.rep), c14: csHash_('Drive 匯入：' + p.src) };
+      if (p.date && p.date > today) { au.pf = ''; au.ps = '__new__'; au.pd = csHash_(p.date); }
+      csAutoSet_(p.mrn, au);
       const row = new Array(17).fill(''); row[0] = st; row[2] = p.mrn; row[3] = p.opDate; row[5] = p.date;
       v.push(row); idx.set(p.mrn, v.length - 1); add++;
       return;
     }
-    const r = v[i], row = i + 2, set = (c, val) => { if (val === '' || val == null) return; r[c - 1] = val; trk.getRange(row, c).setValue(val); ch = true; };
+    const r = v[i], row = i + 2, au = csAutoGet_(p.mrn);
     let ch = false;
+    const set = (c, val) => {
+      if (val === '' || val == null || csHash_(val) === csHash_(r[c - 1])) return;
+      r[c - 1] = val; trk.getRange(row, c).setValue(val); au['c' + c] = csHash_(val); ch = true;
+    };
     const blank = c => String(r[c - 1] instanceof Date ? 'd' : r[c - 1] || '').trim() === '';
+    const mine = c => au['c' + c] && au['c' + c] === csHash_(r[c - 1]);   // 程式填的，之後沒人改過
+    const ok = c => blank(c) || mine(c);
     if (p.date) {
-      if (blank(6)) set(6, p.date);
-      else if (r[5] instanceof Date && p.date > r[5]) { set(6, p.date); set(14, String(r[13] || '') + '；' + md(p.date) + ' 再討論'); }
+      const prevF = r[5] instanceof Date ? csHash_(r[5]) : '', prevSt = String(r[0]);
+      const later = r[5] instanceof Date && p.date > r[5];
+      if (ok(6) || later) {
+        if (p.date > today && !au.pf && (blank(6) || later)) { au.pf = r[5] instanceof Date ? Utilities.formatDate(r[5], 'Asia/Taipei', 'yyyy-MM-dd') : ''; au.ps = prevSt; au.pd = csHash_(p.date); }
+        set(6, p.date);
+      }
       const st = String(r[0]);
       if (st === '待討論' || (st === '已排入' && p.date <= today)) set(1, p.date > today ? '已排入' : '已討論-待手術');
+      if (p.date <= today) { delete au.pf; delete au.ps; delete au.pd; }
+      void prevF;
     }
-    if (blank(4) && p.opDate) set(4, p.opDate);
-    if (blank(5) && p.op) set(5, p.op);
-    if (blank(9) && p.vs) set(9, p.vs);
-    if ((blank(10) || /資料待補/.test(String(r[9]))) && p.diag) set(10, p.diag);
-    if (blank(11) && p.disc) set(11, p.disc);
-    if (blank(13) && p.rep) set(13, p.rep);
+    if (ok(4) && p.opDate) set(4, p.opDate);
+    if (ok(5) && p.op) set(5, p.op);
+    if (ok(9) && p.vs) set(9, p.vs);
+    if ((ok(10) || /資料待補/.test(String(r[9]))) && p.diag) set(10, p.diag);
+    if (ok(11) && p.disc) set(11, p.disc);
+    if (ok(13) && p.rep) set(13, p.rep);
+    csAutoSet_(p.mrn, au);
     if (ch) upd++;
   });
   return { add, upd };
@@ -1015,4 +1042,46 @@ function csParseRecordText_(text, f) {
     out.push(p);
   });
   return out;
+}
+
+// ---------- 自動填寫的紀錄（判斷欄位是不是程式填的、之後有沒有被人改過）----------
+// 指令碼屬性 ccA_<病歷號> = {c4:雜湊,…, pf:草稿改日期前的討論會日期, ps:原狀態, pd:草稿設定的日期雜湊}
+function csHash_(v) {
+  const s = v instanceof Date ? Utilities.formatDate(v, 'Asia/Taipei', 'yyyy-MM-dd') : String(v == null ? '' : v).trim().replace(/^'/, '');
+  if (!s) return '';
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, s, Utilities.Charset.UTF_8)).slice(0, 10);
+}
+function csAutoGet_(mrn) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ccA_' + mrn) || '{}'); } catch (e) { return {}; } }
+function csAutoSet_(mrn, o) { PropertiesService.getScriptProperties().setProperty('ccA_' + mrn, JSON.stringify(o)); }
+
+// 未來場次的「給放射科」名單是草稿：同一個檔案改版後被刪掉的人，退回加入前的討論會日期與狀態
+// 指令碼屬性 ccRoster = {檔案ID: {d:'yyyy-MM-dd', m:[病歷號]}}
+function csRosterRevert_(ss, rosters) {
+  if (!rosters.length) return 0;
+  const props = PropertiesService.getScriptProperties();
+  const all = JSON.parse(props.getProperty('ccRoster') || '{}');
+  const today = csToday_(), trk = ss.getSheetByName(CS.TRK), n = trk.getLastRow();
+  const v = n > 1 ? trk.getRange(2, 1, n - 1, 6).getValues() : [];
+  const idx = new Map(v.map((r, i) => [String(r[2]).trim().replace(/^'/, ''), i]));
+  let back = 0;
+  rosters.forEach(ro => {
+    if (!ro.date) return;
+    const key = Utilities.formatDate(ro.date, 'Asia/Taipei', 'yyyy-MM-dd'), old = all[ro.fid];
+    if (old && old.d === key && ro.date > today) {
+      const still = new Set(Object.values(all).filter(x => x !== old && x.d === key).flatMap(x => x.m).concat(ro.mrns));
+      old.m.filter(m => !still.has(m)).forEach(m => {
+        const i = idx.get(m), au = csAutoGet_(m);
+        if (i === undefined || !au.pd || csHash_(v[i][5]) !== au.pd) return;   // 日期已被人改過就不動
+        const row = i + 2;
+        if (au.ps === '__new__') { trk.getRange(row, 1).setValue('待討論'); trk.getRange(row, 6).setValue(''); }
+        else { trk.getRange(row, 6).setValue(au.pf ? csYmd_(...au.pf.split('-')) : ''); if (au.ps) trk.getRange(row, 1).setValue(au.ps); }
+        delete au.pf; delete au.ps; delete au.pd; delete au.c6; csAutoSet_(m, au); back++;
+      });
+    }
+    all[ro.fid] = { d: key, m: ro.mrns };
+  });
+  // 只留最近 30 個檔案
+  const keep = Object.entries(all).sort((a, b) => (b[1].d > a[1].d ? 1 : -1)).slice(0, 30);
+  props.setProperty('ccRoster', JSON.stringify(Object.fromEntries(keep)));
+  return back;
 }
