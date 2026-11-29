@@ -341,6 +341,7 @@ function getSortedCandidateFiles_() {
   list.forEach(x => {
     const id = x.file.getId();
     x.meta = metaById[id] || null;
+    if (x.info.kind === 'book' && !x.info.bookKind && x.meta && x.meta.bookKind) x.info = bookInfo_(x.meta.bookKind);
     const slides = (x.meta && x.meta.slides) || [];
     x.slidesIds = x.info.kind === 'audio' ? Array.from(new Set(slides.concat(slidesByKey[x.key] || []))) : [];
     x.classDate = (x.meta && x.meta.date) || extractDateFromName_(x.name)
@@ -781,8 +782,12 @@ function finishJob_(job, sp, ctxs) {
     sp.deleteProperty(FORM_META_PREFIX + id);
   });
   sp.deleteProperty(JOB_KEY);
-  if (job.skipped) Logger.log(`略過：${job.fileName}（${job.skipped}），PDF 已移到已處理。`);
-  else notifyDone_(job);
+  if (job.skipped) {
+    Logger.log(`略過：${job.fileName}（${job.skipped}），PDF 已移到已處理。`);
+    if (job.meta && job.meta.email) {
+      try { MailApp.sendEmail(job.meta.email, `【PDF 筆記】「${job.fileName}」沒有重新整理`, `${job.skipped}，為了不覆蓋已經做好的筆記，這份 PDF 沒有重新整理。需要重做請聯絡管理者。`); } catch (e) {}
+    }
+  } else notifyDone_(job);
   Logger.log(`全部完成：${job.fileName}（${job.sessions.length} 場）`);
 
   if (job.mode === 'book') {
