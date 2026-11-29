@@ -179,7 +179,7 @@ const PROMPTS = {
 4. Task 依原文順序排列，全部接起來要涵蓋整份 PDF 的正文，不重疊、不遺漏；目錄、參考文獻、索引、版權頁、廣告不用列。
 5. doc_type：這份 PDF 是 textbook（教科書章節）、paper（期刊論文、研究、綜論）還是 guideline（臨床指引、共識聲明）。{{KIND_HINT}}
 6. doc_title：教科書填章節大標題（例如「Evaluation of the Urologic Patient」，不含章號）；論文填論文標題；指引填指引名稱（含學會與年份，例如「EAU Guidelines on Prostate Cancer 2025」）。照原文。
-7. chapter_number：教科書的章號（沒有填 0）；book_title：教科書書名（例如「Campbell-Walsh-Wein Urology」，不是教科書填 ""）。
+7. chapter_number：教科書的章號（沒有填 0）。book_title：教科書填書名（例如「Campbell-Walsh-Wein Urology」）；指引填發布的學會（例如 EAU、AUA、NCCN、TUA）；論文填研究類型（例如 Randomized Controlled Trial、Meta-analysis / Systematic Review、Cohort Study、Review）。
 8. short_cite：論文填「第一作者 et al. 期刊縮寫 年份」，其他填 ""。
 9. tags：嚴格只從指定分類清單挑 1～2 個。
 10. total_pages：PDF 總頁數。

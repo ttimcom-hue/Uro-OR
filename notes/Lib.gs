@@ -506,14 +506,15 @@ function interleaveImages_(blocks, imgs) {
 // ---------- Notion 頁面配對（教科書章節 → 既有分頁） ----------
 
 function chapterNo_(title) {
-  const m = String(title || '').match(/(?:chapter|chap\.?|ch\.?)\s*(\d{1,3})\b|第\s*(\d{1,3})\s*章|^\s*(\d{1,3})(?=[\s.:：、\-_)）]|$)/i);
+  const m = String(title || '').match(/(?:chapter|chap\.?|ch\.?)\s*[(（]?\s*(\d{1,3})\b|第\s*(\d{1,3})\s*章|^\s*(\d{1,3})(?=[\s.:：、\-_)）]|$)/i);
   return m ? +(m[1] || m[2] || m[3]) : 0;
 }
 
 function titleWords_(t) {
   return String(t || '').toLowerCase()
-    .replace(/(?:chapter|chap\.?|ch\.?)\s*\d+|第\s*\d+\s*章|^\s*\d+[\s.:：、\-_]*/gi, ' ')
-    .split(/[^a-z0-9一-鿿]+/).filter(w => w.length > 1 && ['the', 'and', 'of', 'in', 'for', 'to', 'a'].indexOf(w) < 0);
+    .replace(/(?:chapter|chap\.?|ch\.?)\s*[(（]?\s*\d+[)）]?|第\s*\d+\s*章|^\s*\d+[\s.:：、\-_]*/gi, ' ')
+    .split(/[^a-z0-9一-鿿]+/).filter(w => w.length > 1 && ['the', 'and', 'of', 'in', 'for', 'to', 'a', 'on'].indexOf(w) < 0)
+    .map(w => (w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w));   // 簡單的複數 → 單數（trials → trial）
 }
 
 // 兩個標題的相似度 0～1（字詞重疊比例，以較短的為分母）
@@ -539,6 +540,25 @@ function matchChapterPage_(pages, chapterNumber, chapterTitle) {
     if (n && pn) score = pn === n ? 2 + sim : 0;
     else if (sim >= 0.6) score = sim;
     if (score > bestScore) { best = p; bestScore = score; }
+  });
+  return best;
+}
+
+// 事先拆好的圖片檔名：p8_img0.jpeg → { p: 8, k: 0 }（頁碼的起點看 CONFIG.BOOK_IMAGE_PAGE_BASE）
+function imageFileInfo_(name) {
+  const m = String(name || '').match(/^p(\d+)[_-]img(\d+)\.(jpe?g|png|gif|webp)$/i);
+  if (!m) return null;
+  const ext = m[3].toLowerCase();
+  return { p: +m[1], k: +m[2], mime: ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/jpeg' };
+}
+
+// 在上層頁面的分頁裡挑「書／學會／研究類型」對應的那一頁（相似度 ≥ 0.5 取最高）
+function matchContainerPage_(pages, name) {
+  let best = null;
+  let score = 0;
+  (pages || []).forEach(p => {
+    const sc = titleSimilarity_(p.title, name);
+    if (sc >= 0.5 && sc > score) { best = p; score = sc; }
   });
   return best;
 }

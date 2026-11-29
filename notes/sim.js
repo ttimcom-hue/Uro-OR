@@ -27,27 +27,39 @@ function mkFile(name, folder, size, content, mime) {
     id, name, folder, size, content: content || '', mime: mime || 'application/octet-stream', created: new Date('2026-11-28T09:00:00+08:00'),
     getId: () => id, getName: () => f.name, setName: n => { f.name = n; }, getSize: () => f.size, getMimeType: () => f.mime,
     getDateCreated: () => f.created, getUrl: () => 'https://drive.example/' + id,
-    getBlob: () => ({ getDataAsString: () => f.content }), setContent: c => { f.content = c; f.size = c.length; }, setTrashed: v => { f.trashed = v; },
+    getBlob: () => ({ getDataAsString: () => f.content, setName: () => {}, mime: f.mime }), setContent: c => { f.content = c; f.size = c.length; }, setTrashed: v => { f.trashed = v; },
     moveTo: folderObj => { f.folder = folderObj.id; }
   };
   files[id] = f;
   return f;
 }
+const subfolders = {};
 function folder(id) {
   return {
-    id, getName: () => id,
+    id, getName: () => (subfolders[id] ? subfolders[id].name : id),
     getFiles: () => { const l = Object.values(files).filter(f => f.folder === id); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
+    getFolders: () => { const l = Object.keys(subfolders).filter(k => subfolders[k].parent === id).map(folder); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
     createFile: (name, content, mime) => mkFile(name, id, content.length, content, mime)
   };
 }
 const PDF = require('./testpdf.js').makeTestPdf({ compress: true });
 if (opt.shelf) {
+  // 模仿實際結構：PDF 資料夾裡是 Chapter (N).pdf；圖片資料夾每章一個子資料夾（p頁碼_img序號）
   props.BOOK_FOLDER_ID = 'book';
-  props.NOTION_TEXTBOOK_PAGE_ID = 'pp';
-  props.NOTION_PAPER_PAGE_ID = 'pa';
-  mkFile('[書] Campbell ch11.pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');
-  mkFile('[書] Campbell ch12.pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');
+  props.BOOK_IMAGE_FOLDER_ID = 'imgs';
+  props.NOTION_PDF_PAGE_ID = 'root';
+  props.NOTION_DEPT_PDF_PAGE_ID = 'droot';
+  delete props.NOTION_DEPT_DATABASE_ID;            // 科內只設頁面、沒有資料庫：只寫 PDF 筆記
+  mkFile('Chapter (11).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');
+  mkFile('Chapter (12).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');
   mkFile('[paper] NEJM 2026.pdf', 'book', 1024, '', 'application/pdf');
+  subfolders.if11 = { name: 'Chapter (11)', parent: 'imgs' };
+  subfolders.if12 = { name: 'Chapter (12)', parent: 'imgs' };
+  subfolders.if120 = { name: 'Chapter (120)', parent: 'imgs' };
+  mkFile('p1_img0.png', 'if12', 2000, '', 'image/png');
+  mkFile('p3_img0.jpeg', 'if12', 3000, '', 'image/jpeg');
+  mkFile('說明.txt', 'if12', 10, '', 'text/plain');
+  mkFile('p1_img0.jpeg', 'if120', 3000, '', 'image/jpeg');
 } else if (opt.book) {
   mkFile('[腫瘤] Campbell ch12.pdf', 'book', 2 * 1024 * 1024, '', 'application/pdf');
   mkFile('[書] Smith ch3.pdf', 'in', 1024 * 1024, '', 'application/pdf');
@@ -77,17 +89,27 @@ function checkBlocks(list) {
 }
 let deptAppends = 0;
 if (opt.shelf) {
-  const mk = (id, title, kids) => {
-    pages[id] = { id, db: 'db1', url: 'https://notion.example/' + id, properties: { title: { type: 'title', title: [{ plain_text: title }] } } };
+  const mk = (id, title, kids, db) => {
+    pages[id] = { id, db: db || 'db1', url: 'https://notion.example/' + id, properties: { title: { type: 'title', title: [{ plain_text: title }] } } };
     children[id] = kids || [];
   };
   const cp = (id, title) => ({ id, type: 'child_page', child_page: { title } });
-  mk('pp', '教科書', [cp('bk', 'Campbell-Walsh-Wein Urology'), cp('misc', '雜記')]);
-  mk('bk', 'Campbell-Walsh-Wein Urology', [cp('c11', 'Chapter 11 Urinary Tract Infections'), cp('c12', '12. Evaluation of the Urologic Patient')]);
-  mk('c11', 'Chapter 11 Urinary Tract Infections', [{ type: 'paragraph', paragraph: { rich_text: [{ plain_text: '舊筆記' }] } }]);
-  mk('c12', '12. Evaluation of the Urologic Patient', [{ type: 'paragraph', paragraph: { rich_text: [] } }]);
-  mk('pa', '論文', []);
-  mk('misc', '雜記', []);
+  const tg = (id, kids, db) => { pages[id] = { id, db: db || 'db1' }; children[id] = kids; return { id, type: 'toggle', has_children: true, toggle: { rich_text: [] } }; };
+  const h1 = t => ({ type: 'heading_1', heading_1: { rich_text: [{ plain_text: t }] } });
+  // 我的 workspace：泌尿醫學知識庫 → Campbell Urology（章節在 toggle 裡）、EAU guideline、Phase III RCTs…
+  mk('root', '泌尿醫學知識庫', [h1('教科書'), cp('cu', 'Campbell Urology'), cp('sm', 'Smith’s general urology'), h1('Guidelines'), cp('eau', 'EAU guideline'),
+    h1('文獻研讀'), cp('rct', 'Phase III Randomized Controlled Trials (RCTs)'), cp('meta', 'Meta-analysis / Systematic Reviews')]);
+  mk('cu', 'Campbell Urology', [cp('cupdf', 'Campbell Urology PDF 檔'), tg('tgA', [cp('c1', 'Ch 1 : Personal and Professional Development of the Urologist'), cp('c11', 'Ch 11 : Perioperative Care in Urologic Surgery')]),
+    tg('tgB', [cp('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety'), cp('c120', 'Ch 120 : Aging and Geriatric Urology')])]);
+  mk('c1', 'Ch 1 : …', []);
+  mk('c11', 'Ch 11 : Perioperative Care in Urologic Surgery', [{ type: 'heading_1', heading_1: { rich_text: [{ plain_text: '舊筆記' }] } }]);
+  mk('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety', [{ type: 'paragraph', paragraph: { rich_text: [] } }]);
+  mk('c120', 'Ch 120 : Aging and Geriatric Urology', []);
+  ['sm', 'eau', 'rct', 'meta', 'cupdf'].forEach(id => mk(id, id, []));
+  // 科內 workspace（只有頁面）：Campbell Urology 裡有第 12 章
+  mk('droot', '泌尿醫學知識庫', [cp('dcu', 'Campbell Urology')], 'db2');
+  mk('dcu', 'Campbell Urology', [cp('dc12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety')], 'db2');
+  mk('dc12', 'Ch 12', [], 'db2');
 }
 const uploads = [];
 function notion(method, url, body, auth) {
@@ -154,13 +176,13 @@ function gemini(model, body) {
   const hasPdf = body.contents[0].parts.some(x => x.file_data && x.file_data.mime_type === 'application/pdf');
   if (text.includes('請掃描附上 PDF 的全文') && opt.shelf) {
     if (text.includes('使用者已指定是 paper')) {
-      return ok(JSON.stringify({ doc_type: 'paper', doc_title: 'Trial of Something in Prostate Cancer', book_title: '', chapter_number: 0, short_cite: 'Wang et al. NEJM 2026',
+      return ok(JSON.stringify({ doc_type: 'paper', doc_title: 'Trial of Something in Prostate Cancer', book_title: 'Randomized Controlled Trial', chapter_number: 0, short_cite: 'Wang et al. NEJM 2026',
         tags: ['腫瘤'], total_pages: 3, tasks: [{ title: 'Methods', sections: ['Methods'], from_page: 1, to_page: 3 }] }));
     }
     outlineN = (outlineN || 0) + 1;
     const ch = outlineN === 1 ? 11 : 12;
-    return ok(JSON.stringify({ doc_type: 'textbook', doc_title: ch === 11 ? 'Infections of the Urinary Tract' : 'Evaluation of the Urologic Patient', book_title: 'Campbell-Walsh-Wein Urology',
-      chapter_number: ch, short_cite: '', tags: ['其他'], total_pages: 3, tasks: [{ title: 'History', sections: ['History'], from_page: 1, to_page: 2 }, { title: 'Imaging', sections: ['CT'], from_page: 3, to_page: 3 }] }));
+    return ok(JSON.stringify({ doc_type: 'textbook', doc_title: ch === 11 ? 'Perioperative Care in Urologic Surgery' : 'Fundamentals of Intraoperative Patient Safety', book_title: 'Campbell-Walsh-Wein Urology',
+      chapter_number: 0, short_cite: '', tags: ['其他'], total_pages: 3, tasks: [{ title: 'History', sections: ['History'], from_page: 1, to_page: 2 }, { title: 'Imaging', sections: ['CT'], from_page: 3, to_page: 3 }] }));
   }
   if (text.includes('請掃描附上 PDF 的全文')) {
     assert.ok(hasPdf, '結構導覽要附 PDF');
@@ -230,7 +252,7 @@ function fetchMock(url, opt) {
     getHeaders: () => headers || {}, getAllHeaders: () => headers || {}
   });
   if (/\/file_uploads\/fu\d+\/send$/.test(url)) {
-    assert.ok(opt.payload.file && opt.payload.file.mime === 'image/jpeg', '圖片用 multipart 上傳');
+    assert.ok(opt.payload.file, '圖片用 multipart 上傳');
     return resp(200, { status: 'uploaded' });
   }
   if (url.startsWith('https://api.notion.com')) {
@@ -296,7 +318,7 @@ function checkBook(out) {
   if (opt.bookDb) assert.ok(!Object.values(pages).some(x => x.db === 'db1'), '有教科書資料庫就不寫進課程筆記資料庫');
   pg.forEach(p => assert.strictEqual(!!p.properties['上課日期'].date, !!opt.bookDb, opt.bookDb ? '教科書資料庫要填日期' : '同一個資料庫時不填日期'));
   pg2.forEach(p => assert.ok(!p.properties['上課日期'].date, '科內沒有教科書資料庫：不填日期'));
-  assert.ok(pg.every(p => p.properties.Name.title[0].plain_text === 'Chapter 12 Evaluation'), '標題用章節大標題');
+  assert.deepStrictEqual(pg.map(p => p.properties.Name.title[0].plain_text).sort(), ['Ch 12 : Evaluation', 'Ch 3 : Evaluation'], '標題：檔名章號＋章節大標題（Ch N : 標題）');
   assert.ok(pg.every(p => JSON.stringify(p.properties['分類'].multi_select.map(x => x.name)) === '["腫瘤"]'), '分類只留清單內的');
   pg.forEach(p => {
     const blocks = children[p.id];
@@ -328,24 +350,25 @@ function checkShelf(out) {
   assert.strictEqual(children.c11.length, 1, '已有筆記的第 11 章不動');
   assert.ok(out.includes('已經有筆記，略過'), '記錄略過原因');
   const c12 = children.c12;
-  assert.ok(c12.length > 5 && txt('c12').includes('第 1 頁起') && txt('c12').includes('核心重點 (Key Points)'), '第 12 章寫進既有的空白分頁');
-  assert.ok(!Object.values(pages).some(p => p.parentPage === 'bk' || p.parentPage === 'pp'), '找到分頁就不新建');
+  assert.ok(c12.length > 5 && txt('c12').includes('第 1 頁起') && txt('c12').includes('核心重點 (Key Points)'), '第 12 章寫進 toggle 裡既有的空白分頁');
+  assert.strictEqual(children.c120.length, 0, '章號 12 不會配到 120');
+  assert.ok(!Object.values(pages).some(p => p.parentPage === 'cu' || p.parentPage === 'root'), '找到分頁就不新建');
   const imgs = c12.map((b, i) => [b, i]).filter(([b]) => b.type === 'image');
-  assert.strictEqual(imgs.length, 2, '兩張圖（第 1 頁大圖、第 3 頁 Form 裡的圖）');
+  assert.strictEqual(imgs.length, 2, '用圖片資料夾 Chapter (12) 的兩張圖（不是從 PDF 拆）');
   imgs.forEach(([b, i]) => {
     assert.strictEqual(c12[i - 1].type, 'callout', '圖片緊接在圖像描述後面');
     assert.ok(/^fu\d+$/.test(b.image.file_upload.id) && b.image.caption[0].text.content.startsWith('p.'));
   });
+  assert.ok(uploads.some(u => /\.png$/.test(u.name)), 'PNG 也能貼');
   assert.ok(txt('c12').includes('若 PSA > 10 → MRI'), '流程圖轉成步驟');
   assert.ok(detailPrompts.some(t => t.includes('流程圖、演算法、決策樹')), 'prompt 有流程圖規則');
-  const paper = Object.values(pages).find(p => p.parentPage === 'pa');
-  assert.ok(paper && paper.properties.title.title[0].plain_text === 'Trial of Something in Prostate Cancer', '論文在論文頁底下新建分頁');
+  const paper = Object.values(pages).find(p => p.parentPage === 'rct');
+  assert.ok(paper && paper.properties.title.title[0].plain_text === 'Trial of Something in Prostate Cancer', '論文建在 Phase III RCTs 底下');
   assert.ok(txt(paper.id).includes('Wang et al. NEJM 2026'), '論文附出處');
   assert.ok(detailPrompts.some(t => t.includes('期刊論文') && t.includes('研究設計')), '論文用論文的規則');
-  const dept = Object.values(pages).filter(p => p.db === 'db2');
-  assert.strictEqual(dept.length, 2, '科內沒設上層頁面：第 12 章與論文寫進科內資料庫（第 11 章整份略過）');
-  const deptCh = dept.find(p => p.properties.Name.title[0].plain_text.startsWith('Chapter 12'));
-  assert.ok(deptCh && JSON.stringify(children[deptCh.id]).includes('"image"'), '科內那邊也有圖');
+  assert.ok(JSON.stringify(children.dc12).includes('"image"') && children.dc12.length === c12.length - 1, '科內（只有頁面的目標）也寫進對應分頁、有圖（原本是空頁，不加分隔線）');
+  assert.ok(Object.values(pages).some(p => p.parentPage === 'droot'), '科內沒有研究類型分頁：論文建在上層頁面底下');
+  assert.ok(!Object.values(pages).some(p => p.db === 'db2' && !p.parentPage && !/^d/.test(p.id)), '科內沒有資料庫就不寫資料庫');
   assert.strictEqual(uploads.filter(u => u.auth === 'Bearer test-token').length, 2);
   assert.strictEqual(uploads.filter(u => u.auth === 'Bearer dept-token').length, 2, '每個 workspace 用自己的 token 上傳');
   assert.ok(Object.values(files).filter(f => f.name.startsWith('圖片索引_')).every(f => f.trashed), '圖片索引用完刪掉');
@@ -402,4 +425,4 @@ runScenario({ name: '兩個 workspace 都寫入' });
 runScenario({ name: '科內 workspace 中途失敗，主要照常完成', deptFailAt: 2 });
 runScenario({ name: '教科書 PDF（資料夾與 [書] 檔名）', book: true });
 runScenario({ name: '教科書 PDF 寫進另外的教科書資料庫', book: true, bookDb: true });
-runScenario({ name: 'Campbell 分頁、論文分頁、自動貼圖、已有筆記略過', shelf: true });
+runScenario({ name: '泌尿醫學知識庫：toggle 裡的章節分頁、論文分頁、圖片資料夾、已有筆記略過、科內只有頁面', shelf: true });

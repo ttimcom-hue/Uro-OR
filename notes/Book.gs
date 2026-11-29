@@ -10,8 +10,9 @@
 //   4. 核心重點 → BOOK_KEYPOINTS（提取 Key Points／Summary 框格，整段加螢光筆）
 //
 // 寫到哪裡（每個 Notion 目標各自設定，指令碼屬性；前綴＝NOTION 或 NOTION_DEPT，類型＝TEXTBOOK／PAPER／GUIDELINE）：
-//   1. 前綴_類型_PAGE_ID：上層頁面。教科書會在底下（含下一層，例如「教科書 → Campbell Urology → 各章」）找對應章節的分頁寫進去，
-//      找不到就新建分頁；論文、指引每份新建一個分頁
+//   1. 前綴_類型_PAGE_ID（或通用的 前綴_PDF_PAGE_ID）：上層頁面，例如「泌尿醫學知識庫」。
+//      先在底下找「書／學會／研究類型」那一頁（Campbell Urology、EAU guideline、RCTs…），
+//      教科書再在那頁裡（含 toggle、欄位裡的分頁）找對應章節的分頁寫進去；找不到就新建「Ch N : 標題」分頁；論文、指引每份新建一個分頁
 //   2. 前綴_類型_DATABASE_ID（或通用的 前綴_BOOK_DATABASE_ID）：資料庫，一份一筆，填日期
 //   3. 都沒設：寫進課程筆記資料庫，不填日期（當日統整才不會和同一天的課程混在一起）
 
@@ -31,18 +32,55 @@ function prepareBook_(job) {
   job.stage = 'outline';
 }
 
-// 找出 PDF 內嵌的 JPEG 圖與所在頁碼，存成「已處理」資料夾裡的 JSON（貼圖時用位移從 Drive 讀出原圖）
+// 圖片索引，存成「已處理」資料夾裡的 JSON：
+//   1. BOOK_IMAGE_FOLDER_ID 底下有和 PDF 同名（或同章號）的資料夾，裡面是事先拆好的 p8_img0.jpeg → 直接用（含 PNG）
+//   2. 否則從 PDF 拆出內嵌的 JPEG 圖（記位移，貼圖時從 Drive 讀出原圖）
 function buildImageIndex_(job, f) {
-  if (f.getSize() > (CONFIG.BOOK_IMAGE_MAX_MB || 30) * 1024 * 1024) { Logger.log('PDF 太大，不自動貼圖。'); return; }
   try {
-    const idx = pdfImageIndex_(f.getBlob().getDataAsString('ISO-8859-1'), { minPx: CONFIG.BOOK_IMAGE_MIN_PX || 150 });
+    let idx = imageIndexFromFolder_(job);
+    if (!idx) {
+      if (f.getSize() > (CONFIG.BOOK_IMAGE_MAX_MB || 30) * 1024 * 1024) { Logger.log('PDF 太大，不從 PDF 拆圖。'); return; }
+      idx = pdfImageIndex_(f.getBlob().getDataAsString('ISO-8859-1'), { minPx: CONFIG.BOOK_IMAGE_MIN_PX || 150 });
+      Logger.log(`PDF ${idx.pages} 頁，拆出 ${idx.images.length} 張可以貼的圖。`);
+    }
     idx.used = [];
     const folder = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
     job.imgFile = folder.createFile(`圖片索引_${job.fileName.replace(/\.[^/.]+$/, '')}.json`, JSON.stringify(idx), 'application/json').getId();
-    Logger.log(`PDF ${idx.pages} 頁，找到 ${idx.images.length} 張可以貼的圖。`);
   } catch (e) {
     Logger.log('建立圖片索引失敗，這份不自動貼圖：' + e);
   }
+}
+
+function imageIndexFromFolder_(job) {
+  const rootId = secretOrEmpty_('BOOK_IMAGE_FOLDER_ID');
+  if (!rootId) return null;
+  const base = baseNameKey_(stripBookMark_(job.fileName));
+  const no = chapterNo_(stripBookMark_(job.fileName));
+  let byNo = null;
+  let hit = null;
+  const it = DriveApp.getFolderById(rootId).getFolders();
+  while (it.hasNext()) {
+    const d = it.next();
+    const nm = d.getName();
+    if (baseNameKey_(nm) === base) { hit = d; break; }
+    if (!byNo && no && chapterNo_(nm) === no) byNo = d;
+  }
+  hit = hit || byNo;
+  if (!hit) { Logger.log('圖片資料夾裡沒有對應這份 PDF 的資料夾，改從 PDF 拆圖。'); return null; }
+  const shift = 1 - (CONFIG.BOOK_IMAGE_PAGE_BASE == null ? 1 : CONFIG.BOOK_IMAGE_PAGE_BASE);
+  const maxB = (CONFIG.BOOK_IMAGE_MAX_UPLOAD_MB || 5) * 1024 * 1024;
+  const images = [];
+  const fit = hit.getFiles();
+  while (fit.hasNext()) {
+    const f = fit.next();
+    const info = imageFileInfo_(f.getName());
+    if (!info || f.getSize() > maxB) continue;
+    images.push({ p: info.p + shift, k: info.k, id: f.getId(), mime: info.mime });
+  }
+  images.sort((a, b) => a.p - b.p || a.k - b.k);
+  if (!images.length) { Logger.log(`圖片資料夾「${hit.getName()}」是空的，改從 PDF 拆圖。`); return null; }
+  Logger.log(`用圖片資料夾「${hit.getName()}」：${images.length} 張圖。`);
+  return { pages: 0, images: images.map(x => ({ p: x.p, id: x.id, mime: x.mime })) };
 }
 
 function readImageIndex_(job) {
@@ -83,10 +121,11 @@ function planBook_(job) {
   const userTags = (job.meta.tags && job.meta.tags.length) ? job.meta.tags : fm.userTags.filter(t => allowed.indexOf(t) >= 0);
   const aiTags = (o.tags || []).map(String).filter(t => allowed.indexOf(t) >= 0);
   const docTitle = String(o.doc_title || o.chapter_title || '').replace(/^#+\s*/, '').trim();
-  const chapterNo = kind === 'textbook' ? Math.max(0, Math.round(+o.chapter_number || 0)) : 0;
+  // 章號：檔名（例如 Chapter (9).pdf）優先，其次 AI 讀到的章號
+  const chapterNo = kind === 'textbook' ? (chapterNo_(stripBookMark_(job.fileName)) || Math.max(0, Math.round(+o.chapter_number || 0))) : 0;
   const base = job.meta.title || docTitle || fm.userTitle || fm.rawBaseName;
   job.sessions = [{
-    title: (chapterNo && !job.meta.title && chapterNo_(base) !== chapterNo ? `Chapter ${chapterNo} ${base}` : base).slice(0, 120),
+    title: (chapterNo && !job.meta.title ? fill_(CONFIG.BOOK_CHAPTER_TITLE || 'Ch {{N}} : {{TITLE}}', { N: chapterNo, TITLE: base.replace(/^(?:chapter|ch\.?)\s*\d+\s*[:：.\-]?\s*/i, '') }) : base).slice(0, 120),
     docTitle: (docTitle || base).slice(0, 120),
     kind: kind,
     chapter: chapterNo,
@@ -143,34 +182,27 @@ function planBookDest_(job, ctxs) {
 function resolveBookDest_(s, c) {
   const K = s.kind.toUpperCase();
   const pre = c.t.prefix;
-  const parent = secretOrEmpty_(`${pre}_${K}_PAGE_ID`);
+  const parent = secretOrEmpty_(`${pre}_${K}_PAGE_ID`) || secretOrEmpty_(`${pre}_PDF_PAGE_ID`);
   if (parent) {
     const top = listChildPages_(parent);
+    // 「書／學會／研究類型」那一頁：Campbell Urology、EAU guideline、Phase III RCTs…；上層頁面本身就是那一頁時直接用
+    const box = s.book ? matchContainerPage_(top.pages, s.book) : null;
+    const home = box ? { id: box.id, title: box.title, list: listChildPages_(box.id) } : { id: parent, title: '指定的上層頁面', list: top };
     if (s.kind === 'textbook') {
-      let hit = matchChapterPage_(top.pages, s.chapter, s.docTitle);
-      let home = { id: parent, list: top, title: '指定的上層頁面' };
-      if (!hit) {
-        // 下一層：書名相符的頁面（例如 教科書 → Campbell Urology → 各章）
-        const books = top.pages.filter(p => s.book && titleSimilarity_(p.title, s.book) >= 0.5).slice(0, 3);
-        for (const b of books) {
-          const sub = listChildPages_(b.id);
-          if (!hit) hit = matchChapterPage_(sub.pages, s.chapter, s.docTitle);
-          if (home.id === parent) home = { id: b.id, list: sub, title: b.title };
-          if (hit) break;
-        }
-      }
+      const hit = matchChapterPage_(home.list.pages, s.chapter, s.docTitle);
       if (hit) return { type: 'page', id: hit.id, title: hit.title, hasContent: pageHasContent_(hit.id) };
-      return childDest_(home.id, home.list, home.title);
+    } else {
+      const same = home.list.pages.find(p => titleSimilarity_(p.title, s.docTitle) >= 0.9 && titleWords_(s.docTitle).length >= 3);
+      if (same) return { type: 'page', id: same.id, title: same.title, hasContent: pageHasContent_(same.id) };
     }
-    const same = top.pages.find(p => titleSimilarity_(p.title, s.docTitle) >= 0.9 && titleWords_(s.docTitle).length >= 3);
-    if (same) return { type: 'page', id: same.id, title: same.title, hasContent: pageHasContent_(same.id) };
-    return childDest_(parent, top, '指定的上層頁面');
+    return childDest_(home.id, home.list, home.title);
   }
   const dbId = secretOrEmpty_(`${pre}_${K}_DATABASE_ID`) || secretOrEmpty_(`${pre}_BOOK_DATABASE_ID`);
   if (dbId) {
     const db = resolveNotionDatabase_(dbId, `${pre}_${K}_DATABASE_ID`);
     return { type: 'db', dbId: db.id, date: 1 };
   }
+  if (!c.dbId) throw systemError_(`「${c.t.label}」沒有設 ${pre}_${K}_PAGE_ID／${pre}_PDF_PAGE_ID，也沒有資料庫可以寫`);
   return { type: 'db', dbId: c.dbId, date: 0 };
 }
 
@@ -180,20 +212,26 @@ function childDest_(id, list, title) {
   return { type: 'child', parent: id, parentType: 'page', under: title };
 }
 
-// 頁面底下的分頁（child_page）與內嵌資料庫裡的頁面
+// 頁面底下的分頁（child_page）與內嵌資料庫裡的頁面；也會進到 toggle、欄位、標題 toggle 等區塊裡找（最多 3 層）
 function listChildPages_(pageId) {
   const pages = [];
   const dbs = [];
-  let cursor = '';
-  for (let n = 0; n < 10; n++) {
-    const j = notion_('get', `/blocks/${pageId}/children?page_size=100${cursor ? '&start_cursor=' + cursor : ''}`);
-    (j.results || []).forEach(b => {
-      if (b.type === 'child_page') pages.push({ id: b.id, title: (b.child_page && b.child_page.title) || '' });
-      else if (b.type === 'child_database') dbs.push(b.id);
-    });
-    if (!j.has_more || !j.next_cursor) break;
-    cursor = j.next_cursor;
-  }
+  let calls = 0;
+  const walk = (id, depth) => {
+    let cursor = '';
+    for (let n = 0; n < 10 && calls < 80; n++) {
+      calls++;
+      const j = notion_('get', `/blocks/${id}/children?page_size=100${cursor ? '&start_cursor=' + cursor : ''}`);
+      (j.results || []).forEach(b => {
+        if (b.type === 'child_page') pages.push({ id: b.id, title: (b.child_page && b.child_page.title) || '' });
+        else if (b.type === 'child_database') dbs.push(b.id);
+        else if (b.has_children && depth < 3 && ['toggle', 'column_list', 'column', 'synced_block', 'heading_1', 'heading_2', 'heading_3', 'callout', 'quote', 'bulleted_list_item', 'numbered_list_item'].indexOf(b.type) >= 0) walk(b.id, depth + 1);
+      });
+      if (!j.has_more || !j.next_cursor) break;
+      cursor = j.next_cursor;
+    }
+  };
+  walk(pageId, 0);
   dbs.forEach(dbId => {
     try {
       const q = notion_('post', `/databases/${dbId}/query`, { page_size: 100 });
@@ -325,7 +363,9 @@ function appendBookAll_(job, s, ctxs, res) {
         const im = res.idx && res.idx.images[b.k];
         if (!im) return null;
         try {
-          const id = notionUploadJpeg_(driveBytes_(job.fileId, im.o, im.l), `p${im.p}_${b.k + 1}.jpg`);
+          const name = `p${im.p}_${b.k + 1}.${im.mime === 'image/png' ? 'png' : 'jpg'}`;
+          const blob = im.id ? DriveApp.getFileById(im.id).getBlob() : Utilities.newBlob(driveBytes_(job.fileId, im.o, im.l), 'image/jpeg', name);
+          const id = notionUploadImage_(blob, im.mime || 'image/jpeg', name);
           return { t: 'raw', block: nb_('image', { type: 'file_upload', file_upload: { id: id }, caption: richText_(`p.${im.p}`) }) };
         } catch (e) {
           if (e.kind === 'system') throw e;
@@ -356,13 +396,14 @@ function driveBytes_(fileId, offset, length) {
   return r.getContent();
 }
 
-// Notion 檔案上傳（單檔 ≤ 5 MB）：建立 → 傳送 → 回傳 file_upload id，放進 image 區塊
-function notionUploadJpeg_(bytes, name) {
-  const j = notion_('post', '/file_uploads', { mode: 'single_part', filename: name, content_type: 'image/jpeg' });
+// Notion 檔案上傳（免費版單檔 ≤ 5 MB）：建立 → 傳送 → 回傳 file_upload id，放進 image 區塊
+function notionUploadImage_(blob, mime, name) {
+  const j = notion_('post', '/file_uploads', { mode: 'single_part', filename: name, content_type: mime });
+  blob.setName && blob.setName(name);
   const res = UrlFetchApp.fetch(`${NOTION}/file_uploads/${j.id}/send`, {
     method: 'post',
     headers: { Authorization: 'Bearer ' + secret_(NT.prefix + '_TOKEN'), 'Notion-Version': '2022-06-28' },
-    payload: { file: Utilities.newBlob(bytes, 'image/jpeg', name) },
+    payload: { file: blob },
     muteHttpExceptions: true
   });
   if (res.getResponseCode() !== 200) throw new Error(`Notion 圖片上傳失敗 ${res.getResponseCode()}：${res.getContentText().slice(0, 200)}`);

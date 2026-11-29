@@ -30,7 +30,19 @@ function useTarget_(t) {
 
 function notionTargets_() {
   return (CONFIG.NOTION_TARGETS || [{ key: 'main', prefix: 'NOTION', label: 'Notion' }])
-    .filter(t => secretOrEmpty_(t.prefix + '_TOKEN') && secretOrEmpty_(t.prefix + '_DATABASE_ID'));
+    .filter(t => secretOrEmpty_(t.prefix + '_TOKEN') && (secretOrEmpty_(t.prefix + '_DATABASE_ID') || hasPdfPages_(t)));
+}
+
+// 只設了 PDF 筆記的上層頁面、沒有課程筆記資料庫的目標：只寫 PDF 筆記
+function hasPdfPages_(t) {
+  return ['TEXTBOOK', 'PAPER', 'GUIDELINE', 'PDF'].some(K => secretOrEmpty_(`${t.prefix}_${K}_PAGE_ID`));
+}
+
+// 錄音筆記與當日統整只用有資料庫的目標
+function lectureCtxs_(ctxs) {
+  const out = ctxs.filter(c => c.dbId);
+  if (!out.length) throw systemError_('錄音筆記需要課程筆記資料庫（NOTION_DATABASE_ID）');
+  return out;
 }
 
 // 讀每個目標的資料庫與欄位：主要目標失敗就丟錯；其他目標失敗只通知並略過這次
@@ -41,6 +53,7 @@ function openTargets_() {
   list.forEach((t, i) => {
     useTarget_(t);
     try {
+      if (!secretOrEmpty_(t.prefix + '_DATABASE_ID')) { out.push({ t: t, dbId: null, schema: null }); return; }
       const db = resolveNotionDatabase_();
       out.push({ t: t, dbId: db.id, schema: resolveDatabaseSchema_(db.properties || {}) });
     } catch (e) {
@@ -112,16 +125,17 @@ function checkSetup() {
   notionTargets_().forEach(t => {
     useTarget_(t);
     try {
+      if (!secretOrEmpty_(t.prefix + '_DATABASE_ID')) throw new Error(`沒有設 ${t.prefix}_DATABASE_ID：這個目標只寫 PDF 筆記`);
       const db = resolveNotionDatabase_();
       Logger.log(`✓ Notion「${t.label}」資料庫：` + ((db.title || []).map(x => x.plain_text).join('') || db.id));
       Logger.log('  欄位對應：' + JSON.stringify(resolveDatabaseSchema_(db.properties || {})));
     } catch (e) {
-      Logger.log(`✗ Notion「${t.label}」：${e.message}`);
-      diagnoseNotion_(t);
+      Logger.log(`${/只寫 PDF/.test(e.message) ? '－' : '✗'} Notion「${t.label}」：${e.message}`);
+      if (!/只寫 PDF/.test(e.message)) diagnoseNotion_(t);
     }
     ['TEXTBOOK', 'PAPER', 'GUIDELINE'].forEach(K => {
       const label = { TEXTBOOK: '教科書', PAPER: '論文', GUIDELINE: '指引' }[K];
-      const pageId = secretOrEmpty_(`${t.prefix}_${K}_PAGE_ID`);
+      const pageId = secretOrEmpty_(`${t.prefix}_${K}_PAGE_ID`) || secretOrEmpty_(`${t.prefix}_PDF_PAGE_ID`);
       const dbId = secretOrEmpty_(`${t.prefix}_${K}_DATABASE_ID`) || secretOrEmpty_(`${t.prefix}_BOOK_DATABASE_ID`);
       try {
         if (pageId) {
@@ -190,7 +204,7 @@ function processFilesToNotes() {
 
     if (!job) {
       if (CONFIG.AUTO_RECONCILE_SAME_DAY) {
-        const ran = processPendingReconciliations_(ctxs, sp);
+        const ran = ctxs.some(c => c.dbId) && processPendingReconciliations_(lectureCtxs_(ctxs), sp);
         if (ran && elapsed_() > MAX_RUN_MS - 30000) return;
       }
       job = startNextJob_(sp);
@@ -201,7 +215,7 @@ function processFilesToNotes() {
     }
 
     label = job.fileName;
-    runJob_(job, ctxs, sp);
+    runJob_(job, job.mode === 'book' ? ctxs : lectureCtxs_(ctxs), sp);
     sp.deleteProperty(BREAKER_KEY);
   } catch (err) {
     handleFailure_(sp, label, err);

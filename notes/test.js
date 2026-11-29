@@ -299,4 +299,23 @@ t('章節配對既有分頁', () => {
   assert.strictEqual(L.chapterNo_('第 12 章 泌尿評估'), 12);
 });
 
+t('實際命名：Chapter (9).pdf、Ch 9 : 標題、書／學會／研究類型頁、圖檔名', () => {
+  assert.strictEqual(L.chapterNo_('Chapter (9).pdf'), 9);
+  assert.strictEqual(L.chapterNo_('Ch 120 : Aging and Geriatric Urology'), 120);
+  const ch = [{ id: 'a', title: 'Ch 12 : Fundamentals of Intraoperative Patient Safety' }, { id: 'b', title: 'Ch 120 : Aging and Geriatric Urology' }, { id: 'c', title: 'Campbell Urology PDF 檔' }];
+  assert.strictEqual(L.matchChapterPage_(ch, 12, 'whatever').id, 'a');
+  assert.strictEqual(L.matchChapterPage_(ch, 120, '').id, 'b');
+  const top = [{ id: 'cu', title: 'Campbell Urology' }, { id: 'sm', title: 'Smith’s general urology' }, { id: 'ox', title: 'Oxford handbook of urology' },
+    { id: 'eau', title: 'EAU guideline' }, { id: 'aua', title: 'AUA guideline' }, { id: 'rct', title: 'Phase III Randomized Controlled Trials (RCTs)' }, { id: 'ma', title: 'Meta-analysis / Systematic Reviews' }];
+  assert.strictEqual(L.matchContainerPage_(top, 'Campbell-Walsh-Wein Urology').id, 'cu');
+  assert.strictEqual(L.matchContainerPage_(top, "Smith & Tanagho's General Urology").id, 'sm');
+  assert.strictEqual(L.matchContainerPage_(top, 'EAU').id, 'eau');
+  assert.strictEqual(L.matchContainerPage_(top, 'Randomized Controlled Trial').id, 'rct');
+  assert.strictEqual(L.matchContainerPage_(top, 'Meta-analysis / Systematic Review').id, 'ma');
+  assert.strictEqual(L.matchContainerPage_(top, 'Cohort Study'), null);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(L.imageFileInfo_('p8_img0.jpeg'))), { p: 8, k: 0, mime: 'image/jpeg' });
+  assert.strictEqual(L.imageFileInfo_('p3_img1.PNG').mime, 'image/png');
+  assert.strictEqual(L.imageFileInfo_('cover.jpg'), null);
+});
+
 console.log(`\n全部通過（${n} 項）`);
