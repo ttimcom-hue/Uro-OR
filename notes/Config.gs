@@ -1,0 +1,58 @@
+// ================= 錄音筆記：使用者設定 =================
+// ⚠️ 金鑰與資料夾／資料庫 ID 不要寫在這裡（這個 repo 是公開的）。
+// 到 Apps Script「專案設定（齒輪）→ 指令碼屬性」新增：
+//   必填：GEMINI_API_KEY、NOTION_TOKEN、NOTION_DATABASE_ID、INPUT_FOLDER_ID、PROCESSED_FOLDER_ID
+//   選填：FAILED_FOLDER_ID（處理失敗的檔案搬到這裡）、FORM_ID（Google 表單上傳）、NOTIFY_EMAIL（異常通知收件人，預設自己）
+
+const CONFIG = {
+  // 1. 模型（依序嘗試；遇到每日額度用完、limit: 0 會自動記住並跳過，到重置時間再用）
+  //    QUALITY：逐字稿、場次拆解、當日統整（次數少、最影響準確度）
+  //    BULK：細節萃取、查核、核心重點（次數多，用高配額模型）
+  MODELS_QUALITY: ['gemini-3-flash', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-2.5-flash'],
+  MODELS_BULK: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'],
+  AUTO_DISCOVER_MODELS: true,      // 另外從 models.list 補上其他 flash 模型（排除 pro／live／image 等免費版不能用的）
+  MAX_OUTPUT_TOKENS: 32768,
+
+  // 2. 準確度
+  VERIFY: true,                    // 每個 Task 寫入前，再用一次 AI 比對數字、劑量、試驗名稱（多一次呼叫，用 BULK 模型）
+  USE_SLIDES_IN_NOTES: true,       // 有同名投影片 PDF 時，細節萃取也附上投影片（補足講者口述的數據與表格）
+  SEGMENT_CHARS: 700,              // 逐字稿每段字數（Task 範圍以段為單位）
+  TASK_MAX_CHARS: 9000,            // 每個 Task 最多字數（約 20～25 分鐘中文講課）；超過自動拆 Part
+  GLOSSARY: [
+    'PSA', 'PSA density', 'free/total PSA', 'PHI', '4Kscore', 'mpMRI', 'bpMRI', 'PI-RADS', 'PSMA PET', 'Gleason score', 'ISUP grade group',
+    'active surveillance', 'RARP', 'RALP', 'radical prostatectomy', 'ADT', 'abiraterone', 'enzalutamide', 'apalutamide', 'darolutamide', 'docetaxel', 'Lu-177 PSMA',
+    'mHSPC', 'nmCRPC', 'mCRPC', 'BCR', 'NMIBC', 'MIBC', 'TURBT', 'en bloc resection', 'BCG', 'cystectomy', 'RARC', 'ileal conduit', 'neobladder',
+    'UTUC', 'RNU', 'RCC', 'partial nephrectomy', 'RAPN', 'trifecta', 'pembrolizumab', 'nivolumab', 'enfortumab vedotin',
+    'PCNL', 'mini-PCNL', 'RIRS', 'fURS', 'URSL', 'ESWL', 'holmium laser', 'thulium fiber laser', 'stone-free rate',
+    'BPH', 'LUTS', 'IPSS', 'TURP', 'HoLEP', 'ThuLEP', 'PVP', 'Rezum', 'UroLift', 'tamsulosin', 'silodosin', 'dutasteride', 'mirabegron', 'vibegron',
+    'OAB', 'IC/BPS', 'SUI', 'mid-urethral sling', 'urodynamics', 'botulinum toxin',
+    'ED', 'PDE5 inhibitor', 'tadalafil', 'penile prosthesis', 'Peyronie\'s disease', 'varicocele', 'TESE', 'micro-TESE',
+    'VUR', 'hypospadias', 'cryptorchidism', 'UPJO', 'pyeloplasty', 'kidney transplantation', 'UTI', 'Fournier\'s gangrene'
+  ],
+
+  // 3. Notion 資料庫欄位（會先讀資料庫結構自動對齊；名稱不同時改這裡）
+  NOTION_TITLE_PROP: 'Name',
+  NOTION_DATE_PROP: '上課日期',
+  NOTION_SPEAKER_PROP: 'Speaker',
+  NOTION_TAGS_PROP: '分類',
+  NOTION_SOURCE_PROP: '',          // 選填：URL 類型欄位（例如「原始檔」），放 Drive 原檔連結；頁面內容不放原檔 Callout
+  AUTO_RECONCILE_SAME_DAY: true,   // 同日檔案都處理完後，自動拆場／講者介紹／Q&A 歸位
+
+  // 4. 泌尿科分類（AI 只會從這裡挑）
+  UROLOGY_CATEGORIES: ['腫瘤', '結石', '男性學', '排尿障礙與婦女泌尿', '微創與達文西手術', '感染', '小兒泌尿', '腎臟移植', '其他'],
+
+  // 5. Google 表單上傳（題目名稱要和表單一致；見 notes/開發說明.md）
+  FORM_FIELDS: {
+    title: '課程名稱',
+    speaker: '講者',
+    date: '上課日期',
+    tags: '分類',
+    audio: '錄音檔',
+    slides: '投影片（選填）'
+  },
+
+  // 6. 檔案與執行
+  MAX_FILE_MB: 500,                // Gemini File API 上限 2 GB；錄音超過約 90 分鐘建議分檔
+  MAX_FILE_FAILS: 3,               // 同一個檔案失敗幾次就移到「失敗」，不再卡住後面的檔案
+  MAX_SYSTEM_FAILS: 3              // 非檔案問題（Notion 權限、網路）連續幾次就暫停並寄信
+};

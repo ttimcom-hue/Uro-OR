@@ -1,0 +1,1056 @@
+// ================= 錄音筆記：主流程 =================
+// 排程（每 10 分鐘）執行 processFilesToNotes。一次最多跑約 3 分鐘，進度存在指令碼屬性，下次接著做。
+// 階段：prepare（上傳到 Gemini／讀文字）→ transcribe（逐字稿，存到 Drive）→ sessions（場次與 Task）→ notes（逐 Task 寫入 Notion）→ finish
+
+const JOB_KEY = 'NOTE_JOB_V3';
+const BREAKER_KEY = 'NOTE_BREAKER_V3';
+const MODEL_STATE_KEY = 'NOTE_MODEL_STATE_V1';
+const PENDING_RECONCILE_KEY = 'PENDING_RECONCILE_DATES_V1';
+const RECONCILE_SIG_KEY = 'RECONCILED_DAY_SIGNATURES_V1';
+const FORM_META_PREFIX = 'FM_';
+const MAX_RUN_MS = 180000;        // 超過就不再開始新的步驟
+const HEAVY_START_MS = 90000;     // 逐字稿這種長呼叫，只在一次執行的前 90 秒開始
+const GEMINI_FILE_TTL_MS = 46 * 3600e3;
+const GEM = 'https://generativelanguage.googleapis.com/v1beta';
+const NOTION = 'https://api.notion.com/v1';
+
+let RUN_START = Date.now();
+const elapsed_ = () => Date.now() - RUN_START;
+
+// ================= 手動工具（在 Apps Script 上方選單選函式 → 執行） =================
+
+/** 排除問題後執行：解除自動暫停 */
+function resetErrorPause() {
+  PropertiesService.getScriptProperties().deleteProperty(BREAKER_KEY);
+  Logger.log('已解除自動暫停，下次排程恢復。');
+}
+
+/** 某個檔案一直卡住時執行：解除暫停並放棄目前進度（檔案留在待整理，下次重頭做） */
+function clearJobAndResume() {
+  const sp = PropertiesService.getScriptProperties();
+  const job = loadJson_(sp, JOB_KEY, null);
+  if (job) deleteGeminiFiles_(job);
+  sp.deleteProperty(BREAKER_KEY);
+  sp.deleteProperty(JOB_KEY);
+  Logger.log('已解除暫停並清除未完成進度。');
+}
+
+/** 模型被記成「今天用完」但你確定已經可以用時執行 */
+function resetModelState() {
+  PropertiesService.getScriptProperties().deleteProperty(MODEL_STATE_KEY);
+  CacheService.getScriptCache().remove('NOTE_MODELS_V1');
+  Logger.log('已清除模型額度紀錄。');
+}
+
+/** 建立每 10 分鐘的排程（只要執行一次） */
+function setupTimeTrigger() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'processFilesToNotes').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('processFilesToNotes').timeBased().everyMinutes(10).create();
+  Logger.log('已建立每 10 分鐘執行 processFilesToNotes 的排程。');
+}
+
+/** 檢查設定：指令碼屬性、Drive 資料夾、Notion 資料庫、Gemini 模型 */
+function checkSetup() {
+  ['GEMINI_API_KEY', 'NOTION_TOKEN', 'NOTION_DATABASE_ID', 'INPUT_FOLDER_ID', 'PROCESSED_FOLDER_ID'].forEach(k => {
+    Logger.log(`${secretOrEmpty_(k) ? '✓' : '✗ 缺少'} ${k}`);
+  });
+  Logger.log('待整理資料夾：' + DriveApp.getFolderById(secret_('INPUT_FOLDER_ID')).getName());
+  Logger.log('已處理資料夾：' + DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID')).getName());
+  const db = resolveNotionDatabase_();
+  Logger.log('Notion 資料庫：' + ((db.title || []).map(t => t.plain_text).join('') || db.id));
+  Logger.log('欄位對應：' + JSON.stringify(resolveDatabaseSchema_(db.properties || {})));
+  Logger.log('模型（品質）：' + candidateModels_('quality').join(', '));
+  Logger.log('模型（大量）：' + candidateModels_('bulk').join(', '));
+}
+
+// ================= 主流程 =================
+
+function processFilesToNotes() {
+  RUN_START = Date.now();
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(3000)) {
+    Logger.log('上一次執行還沒結束，這次略過。');
+    return;
+  }
+  const sp = PropertiesService.getScriptProperties();
+  let label = '系統初始化';
+  try {
+    const br = loadJson_(sp, BREAKER_KEY, {});
+    if (br.paused) {
+      Logger.log(`自動暫停中（${br.pausedAt} 起，連續失敗 ${br.failCount} 次）。排除問題後執行 resetErrorPause。`);
+      return;
+    }
+    if (br.until && Date.now() < br.until) {
+      Logger.log(`Gemini 額度用完，暫停到 ${fmtTime_(br.until)}，之後自動接續。`);
+      return;
+    }
+
+    const db = resolveNotionDatabase_();
+    const schema = resolveDatabaseSchema_(db.properties || {});
+    let job = loadJob_(sp);
+
+    if (!job) {
+      if (CONFIG.AUTO_RECONCILE_SAME_DAY) {
+        const ran = processPendingReconciliations_(db.id, schema, sp);
+        if (ran && elapsed_() > MAX_RUN_MS - 30000) return;
+      }
+      job = startNextJob_(sp);
+      if (!job) {
+        Logger.log('目前沒有可處理的新檔案。');
+        return;
+      }
+    }
+
+    label = job.fileName;
+    runJob_(job, db.id, schema, sp);
+    sp.deleteProperty(BREAKER_KEY);
+  } catch (err) {
+    handleFailure_(sp, label, err);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function runJob_(job, dbId, schema, sp) {
+  for (let guard = 0; guard < 50; guard++) {
+    if (job.stage === 'prepare') {
+      prepareJob_(job);
+    } else if (job.stage === 'transcribe') {
+      if (elapsed_() > HEAVY_START_MS) return log_('逐字稿要長時間呼叫，留給下次排程。');
+      transcribeStep_(job);
+    } else if (job.stage === 'sessions') {
+      if (elapsed_() > MAX_RUN_MS - 60000) return log_('留給下次排程拆解場次。');
+      planSessions_(job, dbId, schema);
+    } else if (job.stage === 'notes') {
+      if (!writeNotes_(job, dbId, schema, sp)) return;
+      job.stage = 'finish';
+    } else if (job.stage === 'finish') {
+      finishJob_(job, sp, dbId, schema);
+      return;
+    } else {
+      throw new Error('未知的進度階段：' + job.stage);
+    }
+    job.fails = 0;
+    saveJob_(sp, job);
+  }
+}
+
+// ---------- 挑檔案 ----------
+
+function startNextJob_(sp) {
+  const picked = getSortedCandidateFiles_()[0];
+  if (!picked) return null;
+  const meta = picked.meta || {};
+  const job = {
+    v: 3,
+    createdAt: Date.now(),
+    stage: 'prepare',
+    fileId: picked.file.getId(),
+    fileName: picked.name,
+    fileUrl: picked.file.getUrl(),
+    info: picked.info,
+    classDate: picked.classDate,
+    slidesIds: picked.slidesIds,
+    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '' },
+    fails: 0
+  };
+  saveJob_(sp, job);
+  Logger.log(`開始處理 [${picked.info.label}]：${picked.name}（日期 ${picked.classDate}${picked.slidesIds.length ? `，附投影片 ${picked.slidesIds.length} 份` : ''}）`);
+  return job;
+}
+
+function getSortedCandidateFiles_() {
+  const sp = PropertiesService.getScriptProperties();
+  const allProps = sp.getProperties();
+  const metaById = {};
+  const formSlides = {};
+  Object.keys(allProps).forEach(k => {
+    if (k.indexOf(FORM_META_PREFIX) !== 0) return;
+    try {
+      const m = JSON.parse(allProps[k]);
+      metaById[k.slice(FORM_META_PREFIX.length)] = m;
+      (m.slides || []).forEach(id => { formSlides[id] = true; });
+    } catch (e) {}
+  });
+
+  const files = [];
+  const it = DriveApp.getFolderById(secret_('INPUT_FOLDER_ID')).getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    const name = f.getName();
+    if (/^\[失敗\]/.test(name)) continue;
+    const info = detectInputInfo_(f);
+    if (!info) { Logger.log('略過不支援的格式：' + name); continue; }
+    if (f.getSize() > CONFIG.MAX_FILE_MB * 1024 * 1024) { Logger.log(`略過（超過 ${CONFIG.MAX_FILE_MB} MB）：${name}`); continue; }
+    files.push({ file: f, name: name, info: info, key: baseNameKey_(name) });
+  }
+
+  // 同名（去副檔名）的 PDF 視為那個錄音的投影片，不單獨處理
+  const audioKeys = {};
+  files.forEach(x => { if (x.info.kind === 'audio') audioKeys[x.key] = true; });
+  const slidesByKey = {};
+  const list = [];
+  files.forEach(x => {
+    const id = x.file.getId();
+    if (x.info.kind === 'pdf' && (formSlides[id] || audioKeys[x.key])) {
+      (slidesByKey[x.key] = slidesByKey[x.key] || []).push(id);
+      return;
+    }
+    list.push(x);
+  });
+
+  list.forEach(x => {
+    const id = x.file.getId();
+    x.meta = metaById[id] || null;
+    const slides = (x.meta && x.meta.slides) || [];
+    x.slidesIds = x.info.kind === 'audio' ? Array.from(new Set(slides.concat(slidesByKey[x.key] || []))) : [];
+    x.classDate = (x.meta && x.meta.date) || extractDateFromName_(x.name)
+      || Utilities.formatDate(x.file.getDateCreated(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    x.createdMs = x.file.getDateCreated().getTime();
+  });
+
+  list.sort((a, b) => a.classDate.localeCompare(b.classDate)
+    || a.name.localeCompare(b.name, 'zh-Hant', { numeric: true })
+    || a.createdMs - b.createdMs);
+  return list;
+}
+
+function detectInputInfo_(file) {
+  const name = file.getName().toLowerCase();
+  const mime = file.getMimeType();
+  if (mime === MimeType.GOOGLE_DOCS) return { kind: 'text', isGoogleDoc: true, label: '逐字稿（Google 文件）' };
+  if (/\.(txt|md|srt|vtt)$/.test(name) || mime === 'text/plain') return { kind: 'text', isGoogleDoc: false, label: '逐字稿' };
+  if (name.endsWith('.pdf') || mime === 'application/pdf') return { kind: 'pdf', mimeType: 'application/pdf', label: '逐字稿（PDF）' };
+  const AUDIO = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm' };
+  const ext = (name.match(/\.([a-z0-9]+)$/) || [])[1];
+  const audioMime = AUDIO[ext] || (mime && mime.indexOf('audio/') === 0 ? mime : null);
+  if (audioMime) return { kind: 'audio', mimeType: audioMime, label: '錄音檔' };
+  return null;
+}
+
+// ---------- prepare：上傳到 Gemini，或直接讀文字 ----------
+
+function prepareJob_(job) {
+  const file = DriveApp.getFileById(job.fileId);
+  if (job.info.kind === 'text') {
+    let text = job.info.isGoogleDoc
+      ? DocumentApp.openById(job.fileId).getBody().getText()
+      : file.getBlob().getDataAsString('UTF-8');
+    text = srtToTranscript_(text);
+    if (!text.trim()) throw fileError_('逐字稿內容是空的');
+    writeTranscript_(job, text);
+    job.stage = 'sessions';
+    return;
+  }
+  job.gem = uploadDriveFileToGemini_(job.fileId, job.info.mimeType, file.getSize(), job.fileName);
+  job.slides = [];
+  (job.slidesIds || []).forEach(id => {
+    try {
+      const sf = DriveApp.getFileById(id);
+      job.slides.push(uploadDriveFileToGemini_(id, 'application/pdf', sf.getSize(), sf.getName()));
+    } catch (e) {
+      Logger.log('投影片上傳失敗，略過：' + e);
+    }
+  });
+  writeTranscript_(job, '');
+  job.stage = 'transcribe';
+}
+
+// Drive 檔案分段（8 MB）讀出，用 resumable upload 傳到 Gemini File API：不受 UrlFetch 50 MB 與記憶體限制
+function uploadDriveFileToGemini_(fileId, mime, size, displayName) {
+  const start = UrlFetchApp.fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files`, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: {
+      'x-goog-api-key': secret_('GEMINI_API_KEY'),
+      'X-Goog-Upload-Protocol': 'resumable',
+      'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(size),
+      'X-Goog-Upload-Header-Content-Type': mime
+    },
+    payload: JSON.stringify({ file: { display_name: String(displayName).slice(0, 120) } }),
+    muteHttpExceptions: true
+  });
+  const upUrl = headerOf_(start, 'x-goog-upload-url');
+  if (!upUrl) throw new Error('Gemini 上傳初始化失敗：' + start.getResponseCode() + ' ' + start.getContentText().slice(0, 300));
+
+  const CHUNK = 8 * 1024 * 1024;
+  let offset = 0;
+  let res = null;
+  while (offset < size) {
+    const end = Math.min(size, offset + CHUNK) - 1;
+    const part = UrlFetchApp.fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`, {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: `bytes=${offset}-${end}` },
+      muteHttpExceptions: true
+    });
+    if (part.getResponseCode() !== 206 && part.getResponseCode() !== 200) {
+      throw new Error('讀取 Drive 檔案失敗：' + part.getResponseCode() + ' ' + part.getContentText().slice(0, 200));
+    }
+    const bytes = part.getContent();
+    const last = offset + bytes.length >= size;
+    res = UrlFetchApp.fetch(upUrl, {
+      method: 'post',
+      contentType: mime,
+      headers: { 'X-Goog-Upload-Command': last ? 'upload, finalize' : 'upload', 'X-Goog-Upload-Offset': String(offset) },
+      payload: bytes,
+      muteHttpExceptions: true
+    });
+    if (res.getResponseCode() !== 200) throw new Error('Gemini 上傳失敗：' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 300));
+    offset += bytes.length;
+  }
+  const f = JSON.parse(res.getContentText()).file;
+  waitForFileActive_(f.name);
+  return { name: f.name, uri: f.uri, mime: mime, at: Date.now() };
+}
+
+function waitForFileActive_(name) {
+  for (let i = 0; i < 40; i++) {
+    const r = UrlFetchApp.fetch(`${GEM}/${name}`, { headers: { 'x-goog-api-key': secret_('GEMINI_API_KEY') }, muteHttpExceptions: true });
+    const j = JSON.parse(r.getContentText() || '{}');
+    if (j.state === 'ACTIVE') return;
+    if (j.state === 'FAILED') throw fileError_('Gemini 無法解析這個檔案（格式損壞或不支援）');
+    Utilities.sleep(3000);
+  }
+  throw new Error('等待 Gemini 處理檔案逾時');
+}
+
+function deleteGeminiFiles_(job) {
+  [job.gem].concat(job.slides || []).forEach(g => {
+    if (!g || !g.name) return;
+    try {
+      UrlFetchApp.fetch(`${GEM}/${g.name}`, { method: 'delete', headers: { 'x-goog-api-key': secret_('GEMINI_API_KEY') }, muteHttpExceptions: true });
+    } catch (e) {}
+  });
+}
+
+function geminiFileValid_(g) {
+  return !!(g && g.uri && Date.now() - (g.at || 0) < GEMINI_FILE_TTL_MS);
+}
+
+// ---------- transcribe：逐字稿（截斷時從最後一個時間點接續） ----------
+
+function transcribeStep_(job) {
+  if (!geminiFileValid_(job.gem)) {
+    const f = DriveApp.getFileById(job.fileId);
+    job.gem = uploadDriveFileToGemini_(job.fileId, job.info.mimeType, f.getSize(), job.fileName);
+  }
+  const isAudio = job.info.kind === 'audio';
+  const slides = (job.slides || []).filter(geminiFileValid_);
+  let prompt;
+  if (isAudio) {
+    prompt = fill_(PROMPTS.TRANSCRIBE, {
+      GLOSSARY: glossaryNote_(),
+      SLIDES_NOTE: slides.length ? '附上的 PDF 是這場演講的投影片，只用來校正專有名詞、藥名、數字的寫法；逐字稿只寫講者「說出來」的內容，不要把投影片文字抄進去。' : '',
+      CONTINUE: job.cursor ? `前一次已經轉錄到 [${job.cursor}]。請從 [${job.cursor}] 這個時間點（含）開始接著轉錄到錄音結尾，不要重複前面的內容。` : ''
+    });
+  } else {
+    prompt = PROMPTS.DOC_EXTRACT;
+  }
+  const parts = [{ file_data: { mime_type: job.gem.mime, file_uri: job.gem.uri } }]
+    .concat(isAudio ? slides.map(s => ({ file_data: { mime_type: 'application/pdf', file_uri: s.uri } })) : [])
+    .concat([{ text: prompt }]);
+
+  const r = callGemini_(parts, { tier: 'quality', temperature: 0.1, tag: '逐字稿' });
+  const prev = readTranscript_(job);
+  let text = job.cursor ? mergeContinuation_(prev, r.text, job.cursor) : r.text;
+
+  if (r.finishReason === 'MAX_TOKENS' && isAudio && (job.contCount || 0) < 12) {
+    const cut = trimToLastTs_(text);
+    if (cut.ts && cut.ts !== job.cursor) {
+      writeTranscript_(job, cut.text);
+      job.cursor = cut.ts;
+      job.contCount = (job.contCount || 0) + 1;
+      Logger.log(`逐字稿太長被截斷，已存到 [${cut.ts}]，下一步接續轉錄。`);
+      return;
+    }
+  }
+  if (r.finishReason === 'MAX_TOKENS') Logger.log('⚠️ 逐字稿輸出仍被截斷，以目前內容繼續。建議把錄音分成 90 分鐘以內的檔案。');
+  if (!text.trim()) throw fileError_('逐字稿是空的（可能是靜音或無法辨識的錄音）');
+  writeTranscript_(job, text);
+  // 主檔不再需要；投影片留給細節萃取
+  if (job.gem) {
+    deleteGeminiFiles_({ gem: job.gem });
+    job.gem = null;
+  }
+  job.stage = 'sessions';
+  Logger.log(`逐字稿完成（${text.length} 字）。`);
+}
+
+function glossaryNote_() {
+  const g = CONFIG.GLOSSARY || [];
+  return g.length ? '常見泌尿科專有名詞（聽到時照這個寫法）：' + g.join('、') : '';
+}
+
+// 逐字稿存成「已處理」資料夾裡的文字檔（也方便你回頭查原文）
+function writeTranscript_(job, text) {
+  if (job.transcriptFileId) {
+    DriveApp.getFileById(job.transcriptFileId).setContent(text || ' ');
+    return;
+  }
+  const folder = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
+  const f = folder.createFile(`逐字稿_${job.fileName.replace(/\.[^/.]+$/, '')}.txt`, text || ' ', MimeType.PLAIN_TEXT);
+  job.transcriptFileId = f.getId();
+}
+
+function readTranscript_(job) {
+  if (!job.transcriptFileId) return '';
+  return DriveApp.getFileById(job.transcriptFileId).getBlob().getDataAsString('UTF-8').trim();
+}
+
+// ---------- sessions：場次與 Task 拆解 ----------
+
+function planSessions_(job, dbId, schema) {
+  const segs = segmentTranscript_(readTranscript_(job), CONFIG.SEGMENT_CHARS);
+  if (!segs.length) throw fileError_('逐字稿是空的');
+  const N = segs.length;
+  const sameDay = getSameDayNotionPages_(dbId, schema, job.classDate);
+  const sameDayIds = {};
+  sameDay.forEach(p => { sameDayIds[normalizeNotionId_(p.id)] = p.id; });
+
+  const prompt = fill_(PROMPTS.SESSIONS, {
+    SEG_COUNT: N,
+    TASK_SEGS: Math.max(1, Math.round(CONFIG.TASK_MAX_CHARS * 0.8 / CONFIG.SEGMENT_CHARS)),
+    EXISTING_PAGES: sameDay.length
+      ? sameDay.map(p => `- ID: ${p.id} | 標題: ${p.title} | Speaker: ${p.speaker || '未填'} | 分類: ${p.tags || '未填'}`).join('\n')
+      : '（無，今天尚未建立任何筆記）',
+    CATEGORIES: CONFIG.UROLOGY_CATEGORIES.join(', '),
+    TRANSCRIPT: formatSegments_(segs, 1, N)
+  });
+  const r = callGemini_([{ text: prompt }], { tier: 'quality', schema: SCHEMAS.SESSIONS, temperature: 0.2, tag: '場次拆解' });
+  let raw = [];
+  try { raw = parseJsonLoose_(r.text).sessions || []; } catch (e) { Logger.log('場次拆解 JSON 解析失敗，整份當作一場：' + e); }
+
+  const fm = parseFilenameMeta_(job.fileName);
+  const userTitle = job.meta.title || fm.userTitle;
+  const userTags = (job.meta.tags && job.meta.tags.length) ? job.meta.tags : fm.userTags;
+
+  let sessions = repairRanges_(raw.map(s => Object.assign({}, s, { from: s.from_seg, to: s.to_seg })), 1, N);
+  if (!sessions.length) sessions = [{ title: userTitle || fm.rawBaseName, speaker: '', tags: [], merge_page_id: '', tasks: [], from: 1, to: N }];
+  const single = sessions.length === 1;
+  const exactTitlePage = single && userTitle ? findPageByTitle_(dbId, schema.titleProp, userTitle) : null;
+
+  job.sessions = sessions.map((s, idx) => {
+    let tasks = repairRanges_((s.tasks || []).map(t => ({ title: String(t.title || '').trim() || `段落 ${idx + 1}`, from: t.from_seg, to: t.to_seg })), s.from, s.to);
+    if (!tasks.length) tasks = [{ title: s.title || '完整內容', from: s.from, to: s.to }];
+    tasks = splitBigTasks_(tasks, segs, CONFIG.TASK_MAX_CHARS);
+
+    let merge = '';
+    if (exactTitlePage) merge = exactTitlePage.id;
+    else if (s.merge_page_id && sameDayIds[normalizeNotionId_(s.merge_page_id)]) merge = sameDayIds[normalizeNotionId_(s.merge_page_id)];
+
+    const allowed = CONFIG.UROLOGY_CATEGORIES;
+    const aiTags = (s.tags || []).map(String).filter(t => allowed.indexOf(t) >= 0);
+    return {
+      title: (single && userTitle) ? userTitle : (String(s.title || '').replace(/^#+\s*/, '').trim() || `${fm.rawBaseName}（場次 ${idx + 1}）`),
+      speaker: (single && job.meta.speaker) ? job.meta.speaker : String(s.speaker || '').trim(),
+      tags: (single && userTags.length) ? userTags : aiTags,
+      from: s.from,
+      to: s.to,
+      merge: merge,
+      pageId: '',
+      pageUrl: '',
+      tasks: tasks.map(t => ({ t: String(t.title).slice(0, 60), f: t.from, e: t.to })),
+      next: 0,
+      kp: false
+    };
+  });
+  job.segCount = N;
+  job.cur = 0;
+  job.stage = 'notes';
+  Logger.log(`拆解完成：${job.sessions.map((s, i) => `場次${i + 1}「${s.title}」S${s.from}–S${s.to}，${s.tasks.length} 個 Task${s.merge ? '（合併到既有頁）' : ''}`).join('；')}`);
+}
+
+// ---------- notes：逐 Task 細節萃取 → 查核 → 寫入 Notion ----------
+
+function writeNotes_(job, dbId, schema, sp) {
+  const segs = segmentTranscript_(readTranscript_(job), CONFIG.SEGMENT_CHARS);
+  while (job.cur < job.sessions.length) {
+    const s = job.sessions[job.cur];
+    const label = `[場次 ${job.cur + 1}/${job.sessions.length}]`;
+    if (!s.pageId) {
+      ensurePage_(job, s, dbId, schema);
+      saveJob_(sp, job);
+    }
+    while (s.next < s.tasks.length) {
+      if (elapsed_() > MAX_RUN_MS) { Logger.log(`${label} 時間到，已存進度（${s.next}/${s.tasks.length}），下次接續。`); return false; }
+      const task = s.tasks[s.next];
+      Logger.log(`${label} Task ${s.next + 1}/${s.tasks.length}：${task.t}（S${task.f}–S${task.e}）`);
+      const res = runDetail_(job, s, task, segs);
+      if (res.split) {
+        s.tasks.splice(s.next, 1, res.split[0], res.split[1]);
+        Logger.log(`${label} 輸出太長，拆成兩半重做。`);
+        saveJob_(sp, job);
+        continue;
+      }
+      appendBlocks_(s.pageId, jsonBlocksToNotion_(res.blocks));
+      s.next++;
+      saveJob_(sp, job);
+    }
+    if (!s.kp) {
+      if (elapsed_() > MAX_RUN_MS) return false;
+      Logger.log(`${label} 核心重點…`);
+      const kp = callGemini_([{ text: fill_(PROMPTS.KEYPOINTS, {
+        SESSION_TITLE: s.title,
+        SESSION_SPEAKER: s.speaker || '未提及',
+        TRANSCRIPT: formatSegments_(segs, s.from, s.to)
+      }) }], { tier: 'bulk', schema: SCHEMAS.BLOCKS, temperature: 0.3, tag: '核心重點' });
+      const blocks = parseBlocks_(kp.text);
+      appendBlocks_(s.pageId, [nb_('divider', {}), nb_('heading_1', { rich_text: richText_('核心重點 (Key Points)') })].concat(jsonBlocksToNotion_(blocks)));
+      s.kp = true;
+      saveJob_(sp, job);
+    }
+    job.cur++;
+    saveJob_(sp, job);
+  }
+  return true;
+}
+
+function runDetail_(job, s, task, segs) {
+  const slides = CONFIG.USE_SLIDES_IN_NOTES ? (job.slides || []).filter(geminiFileValid_) : [];
+  const prompt = fill_(PROMPTS.DETAIL, {
+    SESSION_TITLE: s.title,
+    SESSION_SPEAKER: s.speaker || '未提及',
+    OUTLINE: s.tasks.map((t, i) => `Task ${i + 1}：${t.t}`).join('\n'),
+    TASK_TITLE: task.t,
+    BEFORE: task.f > s.from ? formatSegments_(segs, task.f - 1, task.f - 1) : '（無）',
+    BODY: formatSegments_(segs, task.f, task.e),
+    AFTER: task.e < s.to ? formatSegments_(segs, task.e + 1, task.e + 1) : '（無）',
+    SLIDES_NOTE: slides.length ? '附上的 PDF 是投影片：可以用來補足講者口述時提到的數據、表格與圖說，但只整理本 Task 講到的投影片，不要整理講者沒講到的頁面。' : '',
+    GLOSSARY: ''
+  });
+  const parts = slides.map(x => ({ file_data: { mime_type: 'application/pdf', file_uri: x.uri } })).concat([{ text: prompt }]);
+  const r = callGemini_(parts, { tier: 'bulk', schema: SCHEMAS.BLOCKS, temperature: 0.3, tag: '細節萃取' });
+
+  if (r.finishReason === 'MAX_TOKENS' && task.e > task.f) {
+    const mid = Math.floor((task.f + task.e) / 2);
+    return { split: [{ t: `${task.t}（上）`, f: task.f, e: mid }, { t: `${task.t}（下）`, f: mid + 1, e: task.e }] };
+  }
+  const blocks = parseBlocks_(r.text);
+
+  if (CONFIG.VERIFY && blocks.length) {
+    try {
+      const v = callGemini_([{ text: fill_(PROMPTS.VERIFY, { TRANSCRIPT: formatSegments_(segs, task.f, task.e), NOTES: blocksToText_(blocks) }) }],
+        { tier: 'bulk', schema: SCHEMAS.VERIFY, temperature: 0, tag: '查核' });
+      const corr = (parseJsonLoose_(v.text).corrections || []);
+      const n = applyCorrections_(blocks, corr);
+      if (corr.length) Logger.log(`查核：AI 指出 ${corr.length} 處，已修正 ${n} 處｜` + corr.map(c => `${c.wrong} → ${c.right}`).join('；').slice(0, 400));
+    } catch (e) {
+      if (e.kind === 'quota') throw e;
+      Logger.log('查核失敗，略過這一步：' + e);
+    }
+  }
+  return { blocks: blocks };
+}
+
+// Gemini 回傳 → 區塊陣列；JSON 壞掉時當成 Markdown 處理
+function parseBlocks_(text) {
+  try {
+    const j = parseJsonLoose_(text);
+    if (j && Array.isArray(j.blocks)) return j.blocks;
+  } catch (e) {}
+  Logger.log('⚠️ 回傳不是 JSON，改用 Markdown 轉換。');
+  return markdownToJsonBlocks_(text);
+}
+
+function ensurePage_(job, s, dbId, schema) {
+  if (s.merge) {
+    const page = fetchNotionPage_(s.merge);
+    if (page) {
+      s.pageId = page.id;
+      s.pageUrl = page.url || '';
+      updateEmptyProps_(page, schema, job, s);
+      appendBlocks_(s.pageId, [nb_('divider', {})]);
+      Logger.log(`已合併到既有頁面：${s.title}`);
+      return;
+    }
+    s.merge = '';
+  }
+  const page = createNotionPage_(dbId, buildProps_(schema, s.title, job.classDate, s.tags, s.speaker, job.fileUrl), []);
+  s.pageId = page.id;
+  s.pageUrl = page.url || '';
+  Logger.log(`已建立 Notion 頁面：${s.title}｜講者：${s.speaker || '未提及'}｜分類：${(s.tags || []).join(', ')}`);
+}
+
+// ---------- finish ----------
+
+function finishJob_(job, sp, dbId, schema) {
+  deleteGeminiFiles_(job);
+  const processed = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
+  [job.fileId].concat(job.slidesIds || []).forEach(id => {
+    try { DriveApp.getFileById(id).moveTo(processed); } catch (e) { Logger.log('歸檔失敗：' + e); }
+    sp.deleteProperty(FORM_META_PREFIX + id);
+  });
+  sp.deleteProperty(JOB_KEY);
+  notifyDone_(job);
+  Logger.log(`全部完成：${job.fileName}（${job.sessions.length} 場）`);
+
+  if (CONFIG.AUTO_RECONCILE_SAME_DAY && job.classDate) {
+    const remaining = getSortedCandidateFiles_().some(c => c.classDate === job.classDate);
+    if (remaining) {
+      Logger.log(`${job.classDate} 還有檔案沒處理，全部做完再統整。`);
+    } else {
+      enqueueReconcileDate_(sp, job.classDate);
+      if (elapsed_() < MAX_RUN_MS - 35000) processPendingReconciliations_(dbId, schema, sp);
+    }
+  }
+}
+
+function notifyDone_(job) {
+  const to = job.meta && job.meta.email;
+  if (!to) return;
+  try {
+    const links = job.sessions.map(s => `・${s.title}${s.speaker ? `（${s.speaker}）` : ''}\n  ${s.pageUrl || ''}`).join('\n');
+    MailApp.sendEmail(to, `【課程筆記完成】${job.sessions[0] ? job.sessions[0].title : job.fileName}`, [
+      `你上傳的「${job.fileName}」已整理成 Notion 筆記：`, '', links, '',
+      '同一天的筆記全部完成後，系統會再自動校對拆場、講者介紹與 Q&A 歸位，頁面連結可能會變動；找不到時請到資料庫依上課日期查看。',
+      '筆記由 AI 依錄音整理，數據與劑量請以原始資料為準。'
+    ].join('\n'));
+  } catch (e) {
+    Logger.log('通知信寄送失敗：' + e);
+  }
+}
+
+// ---------- 失敗處理 ----------
+
+function fileError_(msg) {
+  const e = new Error(msg);
+  e.kind = 'file';
+  return e;
+}
+
+function systemError_(msg) {
+  const e = new Error(msg);
+  e.kind = 'system';
+  return e;
+}
+
+function quotaError_(until) {
+  const e = new Error('所有 Gemini 模型的額度都用完了');
+  e.kind = 'quota';
+  e.until = until || Date.now() + 3600e3;
+  return e;
+}
+
+function handleFailure_(sp, label, err) {
+  const msg = String((err && err.stack) || err).slice(0, 1500);
+  Logger.log(`處理失敗（${label}）：${msg}`);
+  const br = loadJson_(sp, BREAKER_KEY, {});
+
+  // 額度用完：自動暫停到重置時間，不用手動恢復；一天最多寄一次信
+  if (err && err.kind === 'quota') {
+    br.until = err.until;
+    const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    if (br.quotaMailDay !== day) {
+      br.quotaMailDay = day;
+      sendAlert_(`【課程筆記】Gemini 額度用完，暫停到 ${fmtTime_(err.until)}`, [
+        `處理中：${label}`, `會在 ${fmtTime_(err.until)}（台灣時間）之後自動接續，不需要手動處理。`,
+        '用量：https://ai.dev/rate-limit'
+      ].join('\n'));
+    }
+    saveJson_(sp, BREAKER_KEY, br);
+    return;
+  }
+
+  // 檔案本身的問題：累計到上限就移到「失敗」，後面的檔案照常處理
+  const job = loadJob_(sp);
+  if (job && err.kind !== 'system') {
+    job.fails = (job.fails || 0) + 1;
+    job.lastError = msg.slice(0, 500);
+    if (err.kind === 'file' || job.fails >= CONFIG.MAX_FILE_FAILS) {
+      quarantine_(sp, job, msg);
+      sp.deleteProperty(BREAKER_KEY);
+      return;
+    }
+    saveJob_(sp, job);
+  }
+
+  br.failCount = (br.failCount || 0) + 1;
+  br.lastError = msg.slice(0, 800);
+  if (br.failCount >= CONFIG.MAX_SYSTEM_FAILS) {
+    br.paused = true;
+    br.pausedAt = fmtTime_(Date.now());
+    sendAlert_(`【課程筆記已暫停】連續失敗 ${br.failCount} 次：${label}`, [
+      '自動筆記連續發生錯誤，已暫停排程。', '', `檔案／階段：${label}`, '錯誤訊息：', msg, '',
+      '排除問題後，在 Apps Script 選 resetErrorPause 執行即可恢復（要連同進度重來選 clearJobAndResume）。'
+    ].join('\n'));
+  }
+  saveJson_(sp, BREAKER_KEY, br);
+}
+
+function quarantine_(sp, job, msg) {
+  deleteGeminiFiles_(job);
+  try {
+    const f = DriveApp.getFileById(job.fileId);
+    f.setName('[失敗] ' + f.getName());
+    const failedId = secretOrEmpty_('FAILED_FOLDER_ID');
+    if (failedId) f.moveTo(DriveApp.getFolderById(failedId));
+  } catch (e) {}
+  sp.deleteProperty(JOB_KEY);
+  const body = [`「${job.fileName}」處理失敗，已標成 [失敗] 並略過，後面的檔案會繼續處理。`, '', '錯誤訊息：', msg.slice(0, 1000), '',
+    '修正後把檔名前面的「[失敗] 」刪掉、放回待整理資料夾，就會重新處理。'].join('\n');
+  sendAlert_(`【課程筆記】檔案處理失敗：${job.fileName}`, body);
+  if (job.meta && job.meta.email) {
+    try { MailApp.sendEmail(job.meta.email, `【課程筆記】「${job.fileName}」無法自動整理`, '你上傳的檔案無法自動整理成筆記（可能是格式、音質或長度問題），管理者已收到通知。'); } catch (e) {}
+  }
+}
+
+function sendAlert_(subject, body) {
+  try {
+    const to = secretOrEmpty_('NOTIFY_EMAIL') || Session.getEffectiveUser().getEmail();
+    if (to) MailApp.sendEmail(to, subject, body);
+  } catch (e) {
+    Logger.log('寄信失敗：' + e);
+  }
+}
+
+// ================= Gemini 呼叫 =================
+// 429 每分鐘上限：等 retryDelay（≤ 45 秒）再試一次；每日上限：記住到太平洋午夜才再用；limit: 0：30 天內不再試
+// 500／503：等 5 秒重試一次；全部模型都卡在額度 → quotaError_（自動暫停到最早可用的時間）
+
+function callGemini_(parts, opt) {
+  opt = opt || {};
+  const gc = { temperature: opt.temperature != null ? opt.temperature : 0.3, maxOutputTokens: CONFIG.MAX_OUTPUT_TOKENS };
+  if (opt.schema) {
+    gc.responseMimeType = 'application/json';
+    gc.responseSchema = opt.schema;
+  }
+  const payload = JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: gc });
+  const sp = PropertiesService.getScriptProperties();
+  const state = loadJson_(sp, MODEL_STATE_KEY, {});
+  const now = Date.now();
+  Object.keys(state).forEach(m => { if (state[m] < now) delete state[m]; });
+  const models = candidateModels_(opt.tier).filter(m => !state[m]);
+  if (!models.length) throw quotaError_(earliest_(state));
+
+  let last = '';
+  let quotaOnly = true;
+  for (const m of models) {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const res = UrlFetchApp.fetch(`${GEM}/models/${m}:generateContent`, {
+        method: 'post',
+        contentType: 'application/json',
+        headers: { 'x-goog-api-key': secret_('GEMINI_API_KEY') },
+        payload: payload,
+        muteHttpExceptions: true
+      });
+      const code = res.getResponseCode();
+      const body = res.getContentText();
+      if (code === 200) {
+        const j = JSON.parse(body);
+        const c = (j.candidates || [])[0] || {};
+        const text = ((c.content && c.content.parts) || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+        const fr = c.finishReason || '';
+        if (text) {
+          saveJson_(sp, MODEL_STATE_KEY, state);
+          Logger.log(`  ✓ ${m}（${opt.tag || ''}${fr && fr !== 'STOP' ? '，' + fr : ''}）`);
+          return { text: text, finishReason: fr, model: m };
+        }
+        last = `[${m}] 空白回應 finishReason=${fr} ${(j.promptFeedback && j.promptFeedback.blockReason) || ''}`;
+        quotaOnly = false;
+        break;
+      }
+      last = `[${m}] ${code} ${body.slice(0, 300)}`;
+      if (code === 429) {
+        const q = parseGeminiError_(code, body);
+        if (q.kind === 'zero') { state[m] = now + 30 * 864e5; Logger.log(`  ${m} 免費版不能用（limit: 0），30 天內略過。`); break; }
+        if (q.kind === 'day') { state[m] = nextPacificMidnightMs_(Date.now()) + 60e3; Logger.log(`  ${m} 今日額度用完，${fmtTime_(state[m])} 後再用。`); break; }
+        const wait = Math.ceil((q.retrySec || 20) + 1);
+        if (attempt === 1 && wait <= 45 && elapsed_() + wait * 1000 < MAX_RUN_MS + 60000) {
+          Logger.log(`  ${m} 每分鐘上限，等 ${wait} 秒再試。`);
+          Utilities.sleep(wait * 1000);
+          continue;
+        }
+        state[m] = Date.now() + Math.max(wait, 60) * 1000;
+        break;
+      }
+      quotaOnly = false;
+      if ((code === 500 || code === 503 || code === 504) && attempt === 1) {
+        Logger.log(`  ${m} 伺服器忙碌（${code}），5 秒後重試。`);
+        Utilities.sleep(5000);
+        continue;
+      }
+      if (code === 404) state[m] = now + 7 * 864e5;   // 模型下架或改名
+      Logger.log(`  ${m} 無法使用（${code}），換下一個。`);
+      break;
+    }
+  }
+  saveJson_(sp, MODEL_STATE_KEY, state);
+  if (quotaOnly) throw quotaError_(earliest_(state));
+  throw new Error('所有模型都失敗：' + last);
+}
+
+function earliest_(state) {
+  const v = Object.keys(state).map(k => state[k]).filter(x => x > Date.now());
+  return v.length ? Math.min.apply(null, v) : Date.now() + 3600e3;
+}
+
+function candidateModels_(tier) {
+  const q = CONFIG.MODELS_QUALITY || [];
+  const b = CONFIG.MODELS_BULK || [];
+  const list = tier === 'quality' ? q.concat(b) : b.concat(q);
+  if (CONFIG.AUTO_DISCOVER_MODELS) discoverModels_().forEach(m => list.push(m));
+  return Array.from(new Set(list)).slice(0, 10);
+}
+
+function discoverModels_() {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('NOTE_MODELS_V1');
+  if (hit) return JSON.parse(hit);
+  let names = [];
+  try {
+    const res = UrlFetchApp.fetch(`${GEM}/models?pageSize=200`, { headers: { 'x-goog-api-key': secret_('GEMINI_API_KEY') }, muteHttpExceptions: true });
+    if (res.getResponseCode() === 200) {
+      const blocked = /(embedding|imagen|veo|tts|robotics|computer-use|image|omni|neon|carbon|argon|genie|lyria|banana|live|transcribe|translate|pro|preview-\d{2}-\d{2}|exp)/i;
+      names = (JSON.parse(res.getContentText()).models || [])
+        .filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0)
+        .map(m => m.name.replace('models/', ''))
+        .filter(n => /^gemini-/i.test(n) && /flash/i.test(n) && !blocked.test(n))
+        .reverse();
+    }
+  } catch (e) {
+    Logger.log('略過自動查詢模型：' + e);
+  }
+  cache.put('NOTE_MODELS_V1', JSON.stringify(names), 6 * 3600);
+  return names;
+}
+
+// ================= Notion =================
+
+function notion_(method, path, body) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const opt = { method: method, headers: { Authorization: 'Bearer ' + secret_('NOTION_TOKEN'), 'Notion-Version': '2022-06-28' }, muteHttpExceptions: true };
+    if (body !== undefined) {
+      opt.contentType = 'application/json';
+      opt.payload = JSON.stringify(body);
+    }
+    const res = UrlFetchApp.fetch(NOTION + path, opt);
+    const code = res.getResponseCode();
+    if (code >= 200 && code < 300) return JSON.parse(res.getContentText());
+    if ((code === 429 || code === 409 || code >= 500) && attempt < 3) {
+      const h = res.getHeaders();
+      const ra = +(h['Retry-After'] || h['retry-after'] || 0);
+      Utilities.sleep(Math.max(ra * 1000, 1500 * (attempt + 1)));
+      continue;
+    }
+    const e = new Error(`Notion ${method.toUpperCase()} ${path} → ${code}：${res.getContentText().slice(0, 500)}`);
+    e.code = code;
+    if (code === 401 || code === 403) e.kind = 'system';
+    throw e;
+  }
+}
+
+function normalizeNotionId_(id) {
+  return String(id || '').replace(/-/g, '').trim().toLowerCase();
+}
+
+function resolveNotionDatabase_() {
+  const id = secretOrEmpty_('NOTION_DATABASE_ID');
+  if (!id) throw systemError_('指令碼屬性缺少 NOTION_DATABASE_ID');
+  try {
+    return notion_('get', `/databases/${id}`);
+  } catch (e) {
+    if (e.code === 401) throw systemError_('Notion Token 無效：請檢查指令碼屬性 NOTION_TOKEN。');
+    if (e.code === 404) throw systemError_('找不到 Notion 資料庫：請在資料庫右上角「⋯ → Connections」加入這個 integration，並確認 NOTION_DATABASE_ID。');
+    throw e;
+  }
+}
+
+function resolveDatabaseSchema_(props) {
+  const keys = Object.keys(props);
+  const titleProp = keys.find(k => props[k].type === 'title') || CONFIG.NOTION_TITLE_PROP || 'Name';
+  let dateProp = null;
+  if (CONFIG.NOTION_DATE_PROP && props[CONFIG.NOTION_DATE_PROP] && props[CONFIG.NOTION_DATE_PROP].type === 'date') dateProp = CONFIG.NOTION_DATE_PROP;
+  else dateProp = keys.find(k => props[k].type === 'date') || null;
+
+  const speakerName = findPropByCandidates_(props, [CONFIG.NOTION_SPEAKER_PROP, 'Speaker', 'speaker', 'spearker', '講者'], ['multi_select', 'select', 'rich_text']);
+  const speakerProp = speakerName ? { name: speakerName, type: props[speakerName].type } : null;
+  let tagsName = findPropByCandidates_(props, [CONFIG.NOTION_TAGS_PROP, '分類', '分類標籤', '標籤', 'Tags', 'Category'], ['multi_select', 'select'], speakerName);
+  if (!tagsName) tagsName = keys.find(k => k !== speakerName && ['multi_select', 'select'].indexOf(props[k].type) >= 0) || null;
+  const tagsProp = tagsName ? { name: tagsName, type: props[tagsName].type } : null;
+  const srcName = CONFIG.NOTION_SOURCE_PROP && props[CONFIG.NOTION_SOURCE_PROP] && props[CONFIG.NOTION_SOURCE_PROP].type === 'url' ? CONFIG.NOTION_SOURCE_PROP : null;
+  return { titleProp: titleProp, dateProp: dateProp, speakerProp: speakerProp, tagsProp: tagsProp, sourceProp: srcName };
+}
+
+function findPropByCandidates_(props, candidates, allowedTypes, excludeName) {
+  const keys = Object.keys(props);
+  for (const cand of candidates) {
+    if (!cand) continue;
+    const k = keys.find(x => x !== excludeName && x.toLowerCase() === String(cand).toLowerCase() && allowedTypes.indexOf(props[x].type) >= 0);
+    if (k) return k;
+  }
+  return null;
+}
+
+function buildProps_(schema, title, classDate, tags, speaker, sourceUrl) {
+  const p = { [schema.titleProp]: { title: [{ text: { content: String(title).slice(0, 200) } }] } };
+  if (schema.dateProp && classDate) p[schema.dateProp] = { date: { start: classDate } };
+  if (schema.tagsProp) {
+    const v = buildTagsPayload_(tags, schema.tagsProp.type);
+    if (v) p[schema.tagsProp.name] = v;
+  }
+  if (schema.speakerProp && speaker) {
+    const v = buildSingleValuePayload_(speaker, schema.speakerProp.type);
+    if (v) p[schema.speakerProp.name] = v;
+  }
+  if (schema.sourceProp && sourceUrl) p[schema.sourceProp] = { url: sourceUrl };
+  return p;
+}
+
+function buildTagsPayload_(tags, type) {
+  const list = (tags || []).map(t => String(t).replace(/,/g, '').trim()).filter(Boolean).slice(0, 5);
+  if (!list.length) return null;
+  if (type === 'select') return { select: { name: list[0] } };
+  return { multi_select: list.map(name => ({ name: name })) };
+}
+
+function buildSingleValuePayload_(text, type) {
+  const clean = String(text).replace(/,/g, '').trim();
+  if (!clean) return null;
+  if (type === 'rich_text') return { rich_text: [{ text: { content: clean } }] };
+  if (type === 'select') return { select: { name: clean } };
+  return { multi_select: [{ name: clean }] };
+}
+
+function isPropEmpty_(prop) {
+  if (!prop) return false;
+  if (prop.rich_text) return prop.rich_text.length === 0;
+  if (prop.select !== undefined) return !prop.select;
+  if (prop.multi_select) return prop.multi_select.length === 0;
+  if (prop.date !== undefined) return !prop.date;
+  return false;
+}
+
+function extractPropPlainText_(prop) {
+  if (!prop) return '';
+  if (prop.title) return prop.title.map(t => t.plain_text).join('').trim();
+  if (prop.rich_text) return prop.rich_text.map(t => t.plain_text).join('').trim();
+  if (prop.select) return prop.select.name || '';
+  if (prop.multi_select) return prop.multi_select.map(m => m.name).join(', ');
+  return '';
+}
+
+function updateEmptyProps_(page, schema, job, s) {
+  const props = page.properties || {};
+  const patch = {};
+  if (schema.dateProp && isPropEmpty_(props[schema.dateProp])) patch[schema.dateProp] = { date: { start: job.classDate } };
+  if (schema.tagsProp && isPropEmpty_(props[schema.tagsProp.name])) {
+    const v = buildTagsPayload_(s.tags, schema.tagsProp.type);
+    if (v) patch[schema.tagsProp.name] = v;
+  }
+  if (schema.speakerProp && s.speaker && isPropEmpty_(props[schema.speakerProp.name])) {
+    const v = buildSingleValuePayload_(s.speaker, schema.speakerProp.type);
+    if (v) patch[schema.speakerProp.name] = v;
+  }
+  if (Object.keys(patch).length) notion_('patch', `/pages/${page.id}`, { properties: patch });
+}
+
+function fetchNotionPage_(pageId) {
+  try {
+    const p = notion_('get', `/pages/${pageId}`);
+    return p.archived || p.in_trash ? null : p;
+  } catch (e) {
+    if (e.code === 404) return null;
+    throw e;
+  }
+}
+
+function findPageByTitle_(dbId, titleProp, title) {
+  const j = notion_('post', `/databases/${dbId}/query`, { filter: { property: titleProp, title: { equals: title } }, page_size: 1 });
+  return (j.results || [])[0] || null;
+}
+
+function getSameDayNotionPages_(dbId, schema, classDate) {
+  const body = { page_size: 20 };
+  if (schema.dateProp && classDate) body.filter = { property: schema.dateProp, date: { equals: classDate } };
+  else body.sorts = [{ timestamp: 'last_edited_time', direction: 'descending' }];
+  let res;
+  try { res = notion_('post', `/databases/${dbId}/query`, body); } catch (e) { return []; }
+  return (res.results || []).map(page => {
+    const props = page.properties || {};
+    return {
+      id: page.id,
+      title: extractPropPlainText_(props[schema.titleProp]) || '（未命名）',
+      speaker: schema.speakerProp ? extractPropPlainText_(props[schema.speakerProp.name]) : '',
+      tags: schema.tagsProp ? extractPropPlainText_(props[schema.tagsProp.name]) : ''
+    };
+  });
+}
+
+function createNotionPage_(dbId, properties, blocks) {
+  const batches = batchBlocks_(blocks || []);
+  const page = notion_('post', '/pages', { parent: { database_id: dbId }, properties: properties, children: batches[0] || [] });
+  batches.slice(1).forEach(b => {
+    notion_('patch', `/blocks/${page.id}/children`, { children: b });
+    Utilities.sleep(350);
+  });
+  return page;
+}
+
+function appendBlocks_(pageId, blocks) {
+  batchBlocks_(blocks || []).forEach(b => {
+    notion_('patch', `/blocks/${pageId}/children`, { children: b });
+    Utilities.sleep(350);
+  });
+}
+
+function archiveNotionPage_(pageId) {
+  try { notion_('patch', `/pages/${pageId}`, { archived: true }); } catch (e) { Logger.log(`封存失敗（${pageId}）：${e}`); }
+}
+
+// ================= 小工具 =================
+
+function secretOrEmpty_(k) {
+  return (PropertiesService.getScriptProperties().getProperty(k) || '').trim();
+}
+
+function secret_(k) {
+  const v = secretOrEmpty_(k);
+  if (!v) throw systemError_(`指令碼屬性缺少 ${k}（Apps Script 專案設定 → 指令碼屬性）`);
+  return v;
+}
+
+function loadJson_(sp, key, def) {
+  const raw = sp.getProperty(key);
+  if (!raw) return def;
+  try { return JSON.parse(raw); } catch (e) { return def; }
+}
+
+function saveJson_(sp, key, obj) {
+  sp.setProperty(key, JSON.stringify(obj));
+}
+
+function loadJob_(sp) {
+  const job = loadJson_(sp, JOB_KEY, null);
+  if (!job) return null;
+  if (Date.now() - (job.createdAt || 0) > 7 * 864e5) {
+    Logger.log('進度超過 7 天沒完成，清除。');
+    deleteGeminiFiles_(job);
+    sp.deleteProperty(JOB_KEY);
+    return null;
+  }
+  return job;
+}
+
+// 指令碼屬性單一值上限約 9 KB：太大時縮短 Task 標題
+function saveJob_(sp, job) {
+  let s = JSON.stringify(job);
+  if (s.length > 8500 && job.sessions) {
+    job.sessions.forEach(x => x.tasks.forEach(t => { t.t = t.t.slice(0, 20); }));
+    s = JSON.stringify(job);
+  }
+  sp.setProperty(JOB_KEY, s);
+}
+
+function headerOf_(res, name) {
+  const h = res.getAllHeaders();
+  const k = Object.keys(h).find(x => x.toLowerCase() === name.toLowerCase());
+  return k ? [].concat(h[k])[0] : '';
+}
+
+function fmtTime_(ms) {
+  return Utilities.formatDate(new Date(ms), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+}
+
+function log_(msg) {
+  Logger.log(msg);
+}

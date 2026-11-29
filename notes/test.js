@@ -1,0 +1,169 @@
+// 測試錄音筆記的純函式（notes/Lib.gs）。用法：node notes/test.js
+// 只用假資料。
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+
+const ctx = vm.createContext({});
+vm.runInContext(fs.readFileSync(path.join(__dirname, 'Lib.gs'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, 'Prompts.gs'), 'utf8'), ctx);
+const L = ctx;
+L.PROMPTS = vm.runInContext('PROMPTS', ctx);
+L.SCHEMAS = vm.runInContext('SCHEMAS', ctx);
+let n = 0;
+const t = (name, fn) => { fn(); n++; console.log('✓ ' + name); };
+
+t('簡單比較符號轉成一般文字，複雜公式保留', () => {
+  assert.strictEqual(L.simplifyMath_('PSA \\le 4 \\text{ ng/mL}'), 'PSA ≤ 4 ng/mL');
+  assert.strictEqual(L.simplifyMath_('p < 0.05'), 'p < 0.05');
+  assert.strictEqual(L.simplifyMath_('\\frac{a}{b}'), null);
+  assert.strictEqual(L.simplifyMath_('\\left( x \\right)'), null);
+  const rt = L.richText_('風險 $p < 0.05$，密度 $\\frac{PSA}{volume}$');
+  assert.ok(rt.some(x => x.type === 'equation' && x.equation.expression === '\\frac{PSA}{volume}'));
+  assert.ok(!rt.some(x => x.type === 'equation' && /0\.05/.test(x.equation.expression)));
+});
+
+t('粗體、引用標記、多餘星號', () => {
+  const rt = L.richText_('**RARP** 的優點 [1]。剩下 ** 星號');
+  assert.strictEqual(rt[0].text.content, 'RARP');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(rt[0].annotations)), { bold: true });
+  const all = rt.map(x => x.text ? x.text.content : '').join('');
+  assert.ok(!all.includes('[1]') && !all.includes('**'));
+});
+
+t('超過 2000 字不截斷，切成多段', () => {
+  const long = '甲'.repeat(4500);
+  const rt = L.richText_(long);
+  assert.strictEqual(rt.map(x => x.text.content).join('').length, 4500);
+  assert.ok(rt.every(x => x.text.content.length <= 2000));
+});
+
+t('JSON 區塊轉 Notion：標題、巢狀條列、H4、Task 標題', () => {
+  const out = L.jsonBlocksToNotion_([
+    { t: 'h1', x: 'Task 1：攝護腺癌篩檢' },
+    { t: 'ul', x: 'PSA' },
+    { t: 'ul', x: 'free/total', lv: 1 },
+    { t: 'h4', x: '細項' },
+    { t: 'eq', x: 'x \\ge 3' },
+    { t: 'eq', x: '\\sqrt{x}' }
+  ]);
+  assert.strictEqual(out[0].type, 'heading_1');
+  assert.strictEqual(out[0].heading_1.rich_text[0].text.content, '攝護腺癌篩檢');
+  assert.strictEqual(out[1].bulleted_list_item.children.length, 1);
+  assert.strictEqual(out[2].type, 'paragraph');
+  assert.ok(out[2].paragraph.rich_text[0].annotations.bold);
+  assert.strictEqual(out[3].type, 'paragraph');           // 簡單比較不用公式
+  assert.strictEqual(out[4].type, 'equation');
+});
+
+t('表格超過 100 列自動拆開並重複標題', () => {
+  const rows = [['項目', '數值']];
+  for (let i = 0; i < 150; i++) rows.push(['a' + i, String(i)]);
+  const tb = L.tablesFromRows_(rows);
+  assert.strictEqual(tb.length, 2);
+  assert.ok(tb.every(x => x.table.children.length <= 100));
+  assert.strictEqual(tb[1].table.children[0].table_row.cells[0][0].text.content, '項目');
+  const total = tb.reduce((s, x) => s + x.table.children.length - 1, 0);
+  assert.strictEqual(total, 150);
+});
+
+t('Markdown 備案：表格、#### 粗體、縮排條列、$$ 公式、ASCII 圖不輸出', () => {
+  const md = [
+    '# 大標', '#### 小標', '- 第一層', '  - 第二層',
+    '| A | B |', '|---|:--:|', '| 1 | 2 |',
+    '$$', '\\frac{1}{2}', '$$',
+    '```', '┌──┐', '│  │', '└──┘', '```'
+  ].join('\n');
+  const out = L.markdownToNotionBlocks_(md);
+  const types = out.map(b => b.type);
+  assert.deepStrictEqual(Array.from(types), ['heading_1', 'paragraph', 'bulleted_list_item', 'table', 'equation']);
+  assert.strictEqual(out[2].bulleted_list_item.children.length, 1);
+});
+
+t('分批：頂層 ≤ 100、連子區塊 ≤ 900', () => {
+  const blocks = [];
+  for (let i = 0; i < 30; i++) blocks.push(L.tablesFromRows_(Array.from({ length: 50 }, (_, k) => ['r' + k]))[0]);
+  const batches = L.batchBlocks_(blocks);
+  assert.ok(batches.length > 1);
+  batches.forEach(b => assert.ok(b.reduce((s, x) => s + L.blockWeight_(x), 0) <= 900));
+  assert.strictEqual(batches.reduce((s, b) => s + b.length, 0), 30);
+});
+
+t('逐字稿分段與範圍修正（不重疊、不遺漏）', () => {
+  const lines = [];
+  for (let i = 0; i < 40; i++) lines.push(`[00:${String(i).padStart(2, '0')}:00] ${'講課內容'.repeat(40)}`);
+  const segs = L.segmentTranscript_(lines.join('\n'), 700);
+  assert.ok(segs.length >= 8);
+  assert.strictEqual(segs[0].ts, '00:00:00');
+  const r = L.repairRanges_([{ from: 3, to: 5 }, { from: 1, to: 2 }, { from: 8, to: 99 }, { from: 4, to: 4 }], 1, 12);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.map(x => [x.from, x.to]))), [[1, 2], [3, 5], [6, 12]]);
+});
+
+t('太長的 Task 拆成 Part', () => {
+  const segs = Array.from({ length: 10 }, (_, k) => ({ i: k + 1, ts: '', text: 'x'.repeat(1000) }));
+  const out = L.splitBigTasks_([{ title: '主題', from: 1, to: 10 }], segs, 4000);
+  assert.strictEqual(out.length, 3);
+  assert.strictEqual(out[0].from, 1);
+  assert.strictEqual(out[out.length - 1].to, 10);
+  for (let k = 1; k < out.length; k++) assert.strictEqual(out[k].from, out[k - 1].to + 1);
+  assert.ok(/Part 1/.test(out[0].title));
+});
+
+t('字幕檔轉逐字稿、截斷接續', () => {
+  const srt = '1\n00:00:01,000 --> 00:00:03,000\n大家好\n\n2\n00:01:05,500 --> 00:01:08,000\n今天講結石\n';
+  assert.strictEqual(L.srtToTranscript_(srt), '[00:00:01] 大家好\n[00:01:05] 今天講結石');
+  const cut = L.trimToLastTs_('[00:00:01] a\n[00:05:00] b\n[00:09:00] 不完整');
+  assert.strictEqual(cut.ts, '00:09:00');
+  assert.ok(!cut.text.includes('不完整'));
+  const merged = L.mergeContinuation_(cut.text, '[00:05:00] b\n[00:09:00] 完整句子\n[00:10:00] c', cut.ts);
+  assert.ok(merged.endsWith('[00:09:00] 完整句子\n[00:10:00] c'));
+  assert.strictEqual((merged.match(/\[00:05:00\]/g) || []).length, 1);
+});
+
+t('查核修正套用到文字與表格', () => {
+  const blocks = [{ t: 'p', x: 'tamsulosin 4 mg' }, { t: 'table', rows: [['藥', '劑量'], ['tamsulosin', '4 mg']] }];
+  const n2 = L.applyCorrections_(blocks, [{ wrong: '4 mg', right: '0.4 mg' }, { wrong: 'x', right: 'y' }]);
+  assert.strictEqual(n2, 2);
+  assert.strictEqual(blocks[0].x, 'tamsulosin 0.4 mg');
+  assert.strictEqual(blocks[1].rows[1][1], '0.4 mg');
+});
+
+t('Gemini 429 判讀：每分鐘、每日、limit: 0', () => {
+  const minute = JSON.stringify({ error: { code: 429, message: 'Quota exceeded. Please retry in 12.5s.', details: [
+    { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }] },
+    { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '12s' }] } });
+  assert.strictEqual(L.parseGeminiError_(429, minute).kind, 'minute');
+  assert.strictEqual(L.parseGeminiError_(429, minute).retrySec, 12);
+  const day = JSON.stringify({ error: { message: 'Quota exceeded, limit: 20', details: [
+    { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } });
+  assert.strictEqual(L.parseGeminiError_(429, day).kind, 'day');
+  const zero = JSON.stringify({ error: { message: 'Quota exceeded for metric: x, limit: 0, model: gemini-x-pro' } });
+  assert.strictEqual(L.parseGeminiError_(429, zero).kind, 'zero');
+  assert.strictEqual(L.parseGeminiError_(500, 'oops').kind, 'other');
+});
+
+t('額度重置時間＝太平洋午夜', () => {
+  // 2026-11-29 10:00 台灣（02:00 UTC）→ 太平洋 11/28 18:00 PST → 重置在 11/29 08:00 UTC
+  assert.strictEqual(new Date(L.nextPacificMidnightMs_(Date.UTC(2026, 10, 29, 2))).toISOString(), '2026-11-29T08:00:00.000Z');
+  // 夏令時間 7/1 → 07:00 UTC
+  assert.strictEqual(new Date(L.nextPacificMidnightMs_(Date.UTC(2026, 6, 1, 12))).toISOString(), '2026-07-02T07:00:00.000Z');
+});
+
+t('檔名：日期、分類、預設檔名', () => {
+  assert.strictEqual(L.extractDateFromName_('20261128 TUA 半年會.m4a'), '2026-11-28');
+  assert.strictEqual(L.extractDateFromName_('251301 錄音.m4a'), '');
+  const m = L.parseFilenameMeta_('[腫瘤, 微創與達文西手術] RARP 技巧 part2.m4a');
+  assert.strictEqual(m.userTitle, 'RARP 技巧');
+  assert.deepStrictEqual(Array.from(m.userTags), ['腫瘤', '微創與達文西手術']);
+  assert.strictEqual(L.parseFilenameMeta_('新錄音 12.m4a').userTitle, null);
+});
+
+t('Prompt 範本：變數都有填到', () => {
+  const p = L.fill_(L.PROMPTS.DETAIL, { SESSION_TITLE: 'A', SESSION_SPEAKER: 'B', TASK_TITLE: 'C', BODY: 'D', BEFORE: '', AFTER: '', OUTLINE: 'E', SLIDES_NOTE: '', GLOSSARY: '' });
+  assert.ok(!/\{\{\w+\}\}/.test(p));
+  Object.keys(L.PROMPTS).forEach(k => assert.ok(L.PROMPTS[k].length > 50, k));
+  ['BLOCKS', 'SESSIONS', 'VERIFY', 'RECONCILE'].forEach(k => assert.ok(L.SCHEMAS[k], k));
+});
+
+console.log(`\n全部通過（${n} 項）`);
