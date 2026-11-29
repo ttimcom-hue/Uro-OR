@@ -4,7 +4,9 @@
 //   必填：GEMINI_API_KEY、INPUT_FOLDER_ID、PROCESSED_FOLDER_ID，以及至少一個 Notion 目標（見下方 NOTION_TARGETS）
 //   Notion 目標：NOTION_TOKEN＋NOTION_DATABASE_ID（我的 workspace）、NOTION_DEPT_TOKEN＋NOTION_DEPT_DATABASE_ID（科內 workspace）
 //   選填：FAILED_FOLDER_ID（處理失敗的檔案搬到這裡）、FORM_ID（Google 表單上傳）、NOTIFY_EMAIL（異常通知收件人，預設自己）
-//   教科書 PDF（選填）：BOOK_FOLDER_ID（這個資料夾的 PDF 都當教科書）、NOTION_BOOK_DATABASE_ID／NOTION_DEPT_BOOK_DATABASE_ID（另外的教科書資料庫）
+//   教科書／論文／指引 PDF（選填）：BOOK_FOLDER_ID（這個資料夾的 PDF 都走 PDF 筆記，AI 判斷類型）、BOOK_IMAGE_FOLDER_ID（事先拆好的圖，每章一個資料夾）
+//     寫到哪裡（前綴 NOTION／NOTION_DEPT，類型 TEXTBOOK／PAPER／GUIDELINE）：前綴_PDF_PAGE_ID 或 前綴_類型_PAGE_ID（上層頁面，自動找書／學會分頁與章節分頁）
+//     或 前綴_類型_DATABASE_ID（資料庫）；通用 前綴_BOOK_DATABASE_ID；都沒設就寫進課程筆記資料庫、不填日期
 
 const CONFIG = {
   // 1. 模型（依序嘗試；遇到每日額度用完、limit: 0 會自動記住並跳過，到重置時間再用）
@@ -66,11 +68,18 @@ const CONFIG = {
   MAX_FILE_FAILS: 3,               // 同一個檔案失敗幾次就移到「失敗」，不再卡住後面的檔案
   MAX_SYSTEM_FAILS: 3,             // 非檔案問題（Notion 權限、網路）連續幾次就暫停並寄信
 
-  // 8. 教科書 PDF → Notion 筆記（Book.gs；BOOK_FOLDER_ID 資料夾的 PDF，或檔名開頭 [書]／[教科書]／[課本] 的 PDF）
+  // 8. 教科書／論文／指引 PDF → Notion 筆記（Book.gs；BOOK_FOLDER_ID 資料夾的 PDF，或檔名開頭 [書]／[paper]／[指引] 等的 PDF）
   BOOK_TASK_WORDS: 2000,           // 結構導覽：每個 Task 涵蓋的原文上限（字／英文單字）
   BOOK_LANGUAGE: '繁體中文撰寫；英文專有名詞、疾病、藥名、術式、分類系統與研究名稱保留英文原文',
   BOOK_CHECK: true,                // 每個 Task 寫入前補漏檢查：數據比對、補上漏抓的原文粗體字、補做原文表格（多一次呼叫）
   BOOK_HIGHLIGHT_KEYPOINTS: true,  // 核心重點整段加螢光筆（原文粗體一律加螢光筆）
   BOOK_MAX_MB: 50,                 // Gemini 讀 PDF 的上限是 50 MB
-  BOOK_MAX_PAGES: 120              // 每個 Task 都要附整份 PDF：太多頁會很快用完額度，請先拆成單章
+  BOOK_MAX_PAGES: 120,             // 每個 Task 都要附整份 PDF：太多頁會很快用完額度，請先拆成單章
+  BOOK_EXISTING_PAGE: 'skip',      // 對應的章節分頁已經有內容：'skip' 略過這份 PDF（保護已經做好的筆記）；'append' 接在後面寫
+  BOOK_CHAPTER_TITLE: 'Ch {{N}} : {{TITLE}}',   // 新建章節分頁的標題格式（和 Campbell Urology 現有分頁一致）
+  BOOK_IMAGES: true,               // 自動貼圖：有 BOOK_IMAGE_FOLDER_ID 就用裡面事先拆好的圖（p8_img0.jpeg），否則從 PDF 拆內嵌的 JPEG
+  BOOK_IMAGE_PAGE_BASE: 1,         // 事先拆好的圖檔名 p 後面的數字：1＝第一頁是 p1；0＝第一頁是 p0
+  BOOK_IMAGE_MAX_UPLOAD_MB: 5,     // 單張圖上限（Notion 免費版 5 MB，付費版可改 20）
+  BOOK_IMAGE_MIN_PX: 150,          // 寬或高小於這個像素的圖（圖示、裝飾）不貼
+  BOOK_IMAGE_MAX_MB: 30            // PDF 超過這個大小就不拆圖（Apps Script 記憶體有限）
 };

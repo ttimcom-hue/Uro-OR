@@ -166,6 +166,12 @@ function jsonBlocksToNotion_(list) {
     const t = String(b.t).toLowerCase();
     let x = String(b.x == null ? '' : b.x).trim();
 
+    if (t === 'raw') {               // 已經是 Notion 區塊（例如上傳好的圖片）
+      lastList = null;
+      if (b.block) out.push(b.block);
+      return;
+    }
+
     if (/^h[1-6]$/.test(t)) {
       lastList = null;
       x = x.replace(/^#+\s*/, '').replace(/^Task\s*\d+\s*[:：.、\-]?\s*/i, '').trim();
@@ -365,15 +371,33 @@ function applyCorrections_(list, corrections) {
 
 // ---------- 教科書 PDF ----------
 
-// 檔名開頭標 [書]／[教科書]／[課本]／[book]／[textbook] 的 PDF 走教科書模式
-const BOOK_MARK_RE = /^\s*[\[【]\s*(?:書|教科書|課本|book|textbook)\s*[\]】]\s*/i;
+// 檔名開頭的標記決定文件類型：[書]／[教科書]／[課本]／[book]／[textbook] → 教科書；[paper]／[文獻]／[論文]／[期刊] → 論文；[guideline]／[指引]／[指南] → 指引
+const BOOK_KINDS = {
+  textbook: ['書', '教科書', '課本', 'book', 'textbook'],
+  paper: ['paper', '文獻', '論文', '期刊', 'article'],
+  guideline: ['guideline', 'guidelines', '指引', '指南']
+};
+const BOOK_MARK_RE = new RegExp('^\\s*[\\[【]\\s*(' + [].concat(BOOK_KINDS.textbook, BOOK_KINDS.paper, BOOK_KINDS.guideline).join('|') + ')\\s*[\\]】]\\s*', 'i');
+
+// 回傳 'textbook'／'paper'／'guideline'；沒有標記回傳 ''
+function bookKindFromName_(name) {
+  const m = String(name || '').match(BOOK_MARK_RE);
+  if (!m) return '';
+  const w = m[1].toLowerCase();
+  return Object.keys(BOOK_KINDS).find(k => BOOK_KINDS[k].indexOf(w) >= 0) || 'textbook';
+}
 
 function isBookFileName_(name) {
-  return BOOK_MARK_RE.test(String(name || ''));
+  return !!bookKindFromName_(name);
 }
 
 function stripBookMark_(name) {
   return String(name || '').replace(BOOK_MARK_RE, '');
+}
+
+function normBookKind_(k) {
+  k = String(k || '').toLowerCase();
+  return BOOK_KINDS[k] ? k : 'textbook';
 }
 
 // Gemini 拆好的 Task → [{ t: 標題, sec: 包含的章節, f: 起頁, e: 迄頁 }]
@@ -451,6 +475,378 @@ function bookSupplementBlocks_(blocks, missing, tables) {
     out.push({ t: 'table', rows: t.rows });
   });
   return out;
+}
+
+// ---------- 圖片：插在對應的圖像描述後面 ----------
+// imgs：[{ k: 索引, p: 頁碼 }]（本 Task 頁碼範圍內、還沒用過的圖）；fig 區塊用 pg（PDF 頁碼）對應
+// 同一頁有幾個 fig 就依序各配一張，最後一個 fig 拿走那頁剩下的；沒有 fig 對應的頁面，圖放在 Task 最後
+// 回傳 { blocks: 插入 { t: 'img', k } 之後的區塊, used: [索引] }
+function interleaveImages_(blocks, imgs) {
+  const byPage = {};
+  (imgs || []).forEach(im => { (byPage[im.p] = byPage[im.p] || []).push(im); });
+  const figCount = {};
+  (blocks || []).forEach(b => { if (b && b.t === 'fig' && +b.pg) figCount[+b.pg] = (figCount[+b.pg] || 0) + 1; });
+  const seen = {};
+  const used = [];
+  const out = [];
+  (blocks || []).forEach(b => {
+    out.push(b);
+    if (!b || b.t !== 'fig' || !+b.pg || !byPage[+b.pg]) return;
+    const pg = +b.pg;
+    seen[pg] = (seen[pg] || 0) + 1;
+    const take = seen[pg] >= figCount[pg] ? byPage[pg].splice(0) : byPage[pg].splice(0, 1);
+    take.forEach(im => { out.push({ t: 'img', k: im.k, p: im.p }); used.push(im.k); });
+  });
+  Object.keys(byPage).map(Number).sort((a, b) => a - b).forEach(pg => {
+    byPage[pg].forEach(im => { out.push({ t: 'img', k: im.k, p: im.p }); used.push(im.k); });
+  });
+  return { blocks: out, used: used };
+}
+
+// ---------- Notion 頁面配對（教科書章節 → 既有分頁） ----------
+
+function chapterNo_(title) {
+  const m = String(title || '').match(/(?:chapter|chap\.?|ch\.?)\s*[(（]?\s*(\d{1,3})\b|第\s*(\d{1,3})\s*章|^\s*(\d{1,3})(?=[\s.:：、\-_)）]|$)/i);
+  return m ? +(m[1] || m[2] || m[3]) : 0;
+}
+
+function titleWords_(t) {
+  return String(t || '').toLowerCase()
+    .replace(/(?:chapter|chap\.?|ch\.?)\s*[(（]?\s*\d+[)）]?|第\s*\d+\s*章|^\s*\d+[\s.:：、\-_]*/gi, ' ')
+    .split(/[^a-z0-9一-鿿]+/).filter(w => w.length > 1 && ['the', 'and', 'of', 'in', 'for', 'to', 'a', 'on'].indexOf(w) < 0)
+    .map(w => (w.length > 3 && /[^s]s$/.test(w) ? w.slice(0, -1) : w));   // 簡單的複數 → 單數（trials → trial）
+}
+
+// 兩個標題的相似度 0～1（字詞重疊比例，以較短的為分母）
+function titleSimilarity_(a, b) {
+  const A = titleWords_(a);
+  const B = titleWords_(b);
+  if (!A.length || !B.length) return 0;
+  const set = {};
+  B.forEach(w => { set[w] = 1; });
+  const hit = A.filter(w => set[w]).length;
+  return hit / Math.min(A.length, B.length);
+}
+
+// 在分頁清單裡找對應章節：章號相同（兩邊都有章號時不同就不算）或標題相似度 ≥ 0.6
+function matchChapterPage_(pages, chapterNumber, chapterTitle) {
+  const n = +chapterNumber || chapterNo_(chapterTitle);
+  let best = null;
+  let bestScore = 0;
+  (pages || []).forEach(p => {
+    const pn = chapterNo_(p.title);
+    const sim = titleSimilarity_(p.title, chapterTitle);
+    let score = 0;
+    if (n && pn) score = pn === n ? 2 + sim : 0;
+    else if (sim >= 0.6) score = sim;
+    if (score > bestScore) { best = p; bestScore = score; }
+  });
+  return best;
+}
+
+// 事先拆好的圖片檔名：p8_img0.jpeg → { p: 8, k: 0 }（頁碼的起點看 CONFIG.BOOK_IMAGE_PAGE_BASE）
+function imageFileInfo_(name) {
+  const m = String(name || '').match(/^p(\d+)[_-]img(\d+)\.(jpe?g|png|gif|webp)$/i);
+  if (!m) return null;
+  const ext = m[3].toLowerCase();
+  return { p: +m[1], k: +m[2], mime: ext === 'png' ? 'image/png' : ext === 'gif' ? 'image/gif' : ext === 'webp' ? 'image/webp' : 'image/jpeg' };
+}
+
+// 在上層頁面的分頁裡挑「書／學會／研究類型」對應的那一頁（相似度 ≥ 0.5 取最高）
+function matchContainerPage_(pages, name) {
+  let best = null;
+  let score = 0;
+  (pages || []).forEach(p => {
+    const sc = titleSimilarity_(p.title, name);
+    if (sc >= 0.5 && sc > score) { best = p; score = sc; }
+  });
+  return best;
+}
+
+// ---------- PDF 內嵌圖片（只取 JPEG：Notion 可以直接顯示，不用解碼） ----------
+
+// zlib／deflate 解壓（PDF 的 FlateDecode）：只用來解物件串流（ObjStm），資料量小
+function inflate_(src) {
+  const d = src;
+  let pos = 0;
+  if (d.length > 2 && ((d[0] & 255) & 0x0f) === 8 && ((((d[0] & 255) << 8) | (d[1] & 255)) % 31 === 0)) pos = 2;
+  let bitbuf = 0;
+  let bitcnt = 0;
+  const out = [];
+  const bits = n => {
+    while (bitcnt < n) {
+      if (pos >= d.length) throw new Error('inflate：資料不完整');
+      bitbuf |= (d[pos++] & 255) << bitcnt;
+      bitcnt += 8;
+    }
+    const v = bitbuf & ((1 << n) - 1);
+    bitbuf >>>= n;
+    bitcnt -= n;
+    return v;
+  };
+  const build = lengths => {
+    const count = new Array(16).fill(0);
+    lengths.forEach(l => { count[l]++; });
+    count[0] = 0;
+    const offs = new Array(16).fill(0);
+    for (let i = 1; i < 15; i++) offs[i + 1] = offs[i] + count[i];
+    const symbol = [];
+    lengths.forEach((l, sym) => { if (l) symbol[offs[l]++] = sym; });
+    return { count: count, symbol: symbol };
+  };
+  const decode = h => {
+    let code = 0;
+    let first = 0;
+    let index = 0;
+    for (let len = 1; len < 16; len++) {
+      code |= bits(1);
+      const c = h.count[len];
+      if (code - c < first) return h.symbol[index + (code - first)];
+      index += c;
+      first += c;
+      first <<= 1;
+      code <<= 1;
+    }
+    throw new Error('inflate：編碼錯誤');
+  };
+  const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+  const LE = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+  const DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+  const DE = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+  let fixedL = null;
+  let fixedD = null;
+  let last = 0;
+  while (!last) {
+    last = bits(1);
+    const type = bits(2);
+    if (type === 0) {
+      bitbuf = 0;
+      bitcnt = 0;
+      if (pos + 4 > d.length) throw new Error('inflate：資料不完整');
+      const len = (d[pos] & 255) | ((d[pos + 1] & 255) << 8);
+      pos += 4;
+      for (let i = 0; i < len; i++) out.push(d[pos++] & 255);
+      continue;
+    }
+    let lh;
+    let dh;
+    if (type === 1) {
+      if (!fixedL) {
+        const l = [];
+        for (let i = 0; i < 288; i++) l.push(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8);
+        fixedL = build(l);
+        fixedD = build(new Array(30).fill(5));
+      }
+      lh = fixedL;
+      dh = fixedD;
+    } else if (type === 2) {
+      const nlen = bits(5) + 257;
+      const ndist = bits(5) + 1;
+      const ncode = bits(4) + 4;
+      const ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+      const cl = new Array(19).fill(0);
+      for (let i = 0; i < ncode; i++) cl[ORDER[i]] = bits(3);
+      const ch = build(cl);
+      const lens = [];
+      while (lens.length < nlen + ndist) {
+        const sym = decode(ch);
+        if (sym < 16) lens.push(sym);
+        else if (sym === 16) {
+          if (!lens.length) throw new Error('inflate：編碼錯誤');
+          const prev = lens[lens.length - 1];
+          for (let r = 3 + bits(2); r > 0; r--) lens.push(prev);
+        } else if (sym === 17) { for (let r = 3 + bits(3); r > 0; r--) lens.push(0); }
+        else { for (let r = 11 + bits(7); r > 0; r--) lens.push(0); }
+      }
+      lh = build(lens.slice(0, nlen));
+      dh = build(lens.slice(nlen, nlen + ndist));
+    } else {
+      throw new Error('inflate：區塊類型錯誤');
+    }
+    for (;;) {
+      const sym = decode(lh);
+      if (sym < 256) out.push(sym);
+      else if (sym === 256) break;
+      else {
+        const li = sym - 257;
+        if (li >= 29) throw new Error('inflate：編碼錯誤');
+        const len = LB[li] + bits(LE[li]);
+        const ds = decode(dh);
+        const dist = DB[ds] + bits(DE[ds]);
+        if (dist > out.length) throw new Error('inflate：距離錯誤');
+        for (let i = 0; i < len; i++) out.push(out[out.length - dist]);
+      }
+    }
+  }
+  return out;
+}
+
+function bytesToLatin1_(arr) {
+  let s = '';
+  for (let i = 0; i < arr.length; i += 8192) s += String.fromCharCode.apply(null, arr.slice(i, i + 8192));
+  return s;
+}
+
+// 取出 dict 字串裡某個 key 的值（巢狀 << >>、[ ]、間接參照 n g R、數字、名稱）
+function pdfDictValue_(dict, key) {
+  const re = new RegExp('/' + key + '(?![A-Za-z0-9])\\s*', 'g');
+  const m = re.exec(dict);
+  if (!m) return null;
+  let i = re.lastIndex;
+  if (dict.startsWith('<<', i)) {
+    let depth = 0;
+    for (let j = i; j < dict.length - 1; j++) {
+      if (dict.startsWith('<<', j)) { depth++; j++; } else if (dict.startsWith('>>', j)) { depth--; j++; if (!depth) return dict.slice(i, j + 1); }
+    }
+    return dict.slice(i);
+  }
+  if (dict[i] === '[') {
+    const k = dict.indexOf(']', i);
+    return dict.slice(i, k < 0 ? dict.length : k + 1);
+  }
+  const ref = dict.slice(i).match(/^(\d+)\s+(\d+)\s+R/);
+  if (ref) return ref[0];
+  const tok = dict.slice(i).match(/^[^\s/<>\[\]()]+|^\/[^\s/<>\[\]()]+/);
+  return tok ? tok[0] : null;
+}
+
+function pdfRefs_(s) {
+  const out = [];
+  const re = /(\d+)\s+\d+\s+R\b/g;
+  let m;
+  while ((m = re.exec(String(s || '')))) out.push(+m[1]);
+  return out;
+}
+
+// 掃描整份 PDF 的物件（含物件串流 ObjStm 裡的）：{ 物件號: { dict, so: 串流起點, sl: 串流長度 } }
+function pdfObjects_(s) {
+  const objs = {};
+  const re = /(\d+)\s+(\d+)\s+obj\b/g;
+  let m;
+  while ((m = re.exec(s))) {
+    const num = +m[1];
+    const start = re.lastIndex;
+    const endobj = s.indexOf('endobj', start);
+    let st = s.indexOf('stream', start);
+    if (st >= 0 && (endobj < 0 || st < endobj) && s.slice(st - 3, st) !== 'end') {
+      const dict = s.slice(start, st);
+      let so = st + 6;
+      if (s[so] === '\r') so++;
+      if (s[so] === '\n') so++;
+      // 直接寫的 /Length 後面要接 endstream；間接長度或對不上就改用搜尋 endstream
+      let sl = -1;
+      const lv = pdfDictValue_(dict, 'Length');
+      if (lv && /^\d+$/.test(lv)) {
+        sl = +lv;
+        if (!s.slice(so + sl, so + sl + 16).replace(/^\s+/, '').startsWith('endstream')) sl = -1;
+      }
+      if (sl < 0) {
+        const es = s.indexOf('endstream', so);
+        sl = es < 0 ? s.length - so : es - so;
+        while (sl > 0 && /[\r\n]/.test(s[so + sl - 1])) sl--;
+      }
+      objs[num] = { dict: dict, so: so, sl: sl };
+      re.lastIndex = so + sl;
+    } else {
+      objs[num] = { dict: s.slice(start, endobj < 0 ? s.length : endobj) };
+      if (endobj >= 0) re.lastIndex = endobj + 6;
+    }
+  }
+  // 物件串流
+  Object.keys(objs).forEach(k => {
+    const o = objs[k];
+    if (o.so == null || !/\/Type\s*\/ObjStm/.test(o.dict)) return;
+    try {
+      if (!/FlateDecode/.test(pdfDictValue_(o.dict, 'Filter') || '')) return;
+      const raw = [];
+      for (let i = 0; i < o.sl; i++) raw.push(s.charCodeAt(o.so + i) & 255);
+      const txt = bytesToLatin1_(inflate_(raw));
+      const n = +pdfDictValue_(o.dict, 'N');
+      const first = +pdfDictValue_(o.dict, 'First');
+      const nums = txt.slice(0, first).trim().split(/\s+/).map(Number);
+      for (let i = 0; i < n; i++) {
+        const on = nums[2 * i];
+        const a = first + nums[2 * i + 1];
+        const b = i + 1 < n ? first + nums[2 * i + 3] : txt.length;
+        if (!objs[on]) objs[on] = { dict: txt.slice(a, b) };
+      }
+    } catch (e) {}
+  });
+  return objs;
+}
+
+// JPEG 標頭：找 SOF 取得寬高與色版數
+function jpegInfo_(s, so, sl) {
+  const end = Math.min(so + sl, so + 65536);
+  if ((s.charCodeAt(so) & 255) !== 0xFF || (s.charCodeAt(so + 1) & 255) !== 0xD8) return null;
+  let i = so + 2;
+  while (i + 9 < end) {
+    if ((s.charCodeAt(i) & 255) !== 0xFF) { i++; continue; }
+    const mk = s.charCodeAt(i + 1) & 255;
+    if (mk >= 0xC0 && mk <= 0xCF && [0xC4, 0xC8, 0xCC].indexOf(mk) < 0) {
+      return { h: ((s.charCodeAt(i + 5) & 255) << 8) | (s.charCodeAt(i + 6) & 255), w: ((s.charCodeAt(i + 7) & 255) << 8) | (s.charCodeAt(i + 8) & 255), c: s.charCodeAt(i + 9) & 255 };
+    }
+    if (mk === 0xD8 || mk === 0x01 || (mk >= 0xD0 && mk <= 0xD7)) { i += 2; continue; }
+    i += 2 + (((s.charCodeAt(i + 2) & 255) << 8) | (s.charCodeAt(i + 3) & 255));
+  }
+  return null;
+}
+
+// PDF（latin1 字串）→ { pages: 頁數, images: [{ p: 頁碼, o: 位移, l: 長度, w, h }] }
+// 只收 JPEG（DCTDecode）、RGB／灰階、寬高 ≥ minPx；同一張圖出現在 ≥ 3 頁（頁首 logo）不收
+function pdfImageIndex_(s, opt) {
+  opt = opt || {};
+  const minPx = opt.minPx || 150;
+  const maxBytes = opt.maxBytes || 5 * 1024 * 1024;
+  const objs = pdfObjects_(s);
+  const dictOf = v => {
+    if (!v) return '';
+    const r = String(v).match(/^(\d+)\s+\d+\s+R$/);
+    return r ? (objs[+r[1]] ? objs[+r[1]].dict : '') : String(v);
+  };
+  const roots = s.match(/\/Root\s+(\d+)\s+\d+\s+R/g) || [];
+  const rootNum = roots.length ? +roots[roots.length - 1].match(/(\d+)/)[1] : 0;
+  const pages = [];
+  const visit = (num, inheritedRes, depth) => {
+    if (depth > 30 || !objs[num]) return;
+    const d = objs[num].dict;
+    const res = pdfDictValue_(d, 'Resources') || inheritedRes;
+    if (/\/Type\s*\/Pages\b/.test(d)) pdfRefs_(pdfDictValue_(d, 'Kids')).forEach(k => visit(k, res, depth + 1));
+    else if (/\/Type\s*\/Page\b/.test(d)) pages.push({ res: res });
+  };
+  if (rootNum && objs[rootNum]) {
+    const pv = pdfDictValue_(objs[rootNum].dict, 'Pages');
+    pdfRefs_(pv).slice(0, 1).forEach(n => visit(n, null, 0));
+  }
+  const pagesOf = {};
+  const imageRefs = (res, depth, acc) => {
+    if (depth > 3) return;
+    const xo = dictOf(pdfDictValue_(dictOf(res), 'XObject'));
+    pdfRefs_(xo).forEach(n => {
+      const o = objs[n];
+      if (!o) return;
+      if (/\/Subtype\s*\/Image/.test(o.dict)) acc[n] = 1;
+      else if (/\/Subtype\s*\/Form/.test(o.dict)) imageRefs(pdfDictValue_(o.dict, 'Resources'), depth + 1, acc);
+    });
+  };
+  pages.forEach((pg, i) => {
+    const acc = {};
+    imageRefs(pg.res, 0, acc);
+    Object.keys(acc).forEach(n => { (pagesOf[n] = pagesOf[n] || []).push(i + 1); });
+  });
+  const images = [];
+  Object.keys(pagesOf).forEach(n => {
+    const o = objs[n];
+    if (pagesOf[n].length >= 3 || o.so == null) return;
+    const f = pdfDictValue_(o.dict, 'Filter') || '';
+    if (!/DCTDecode/.test(f) || /\[.*\/(?!DCTDecode)\w+.*\]/.test(f.replace('/DCTDecode', '')) || /\/Decode\s*\[/.test(o.dict)) return;
+    if (o.sl > maxBytes) return;
+    const info = jpegInfo_(s, o.so, o.sl);
+    if (!info || info.c === 4 || info.w < minPx || info.h < minPx) return;
+    images.push({ p: pagesOf[n][0], o: o.so, l: o.sl, w: info.w, h: info.h });
+  });
+  images.sort((a, b) => a.p - b.p || a.o - b.o);
+  return { pages: pages.length, images: images };
 }
 
 // ---------- 逐字稿 ----------

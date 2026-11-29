@@ -1,6 +1,6 @@
 // ================= 錄音筆記：Prompt 與 JSON 格式 =================
 // 流程：① 逐字稿（只有這一步聽錄音）→ ② 場次與 Task 拆解 → ③ 每個 Task 細節萃取 → ④ 數據查核 → ⑤ 核心重點 →（同日檔案都做完）⑥ 當日統整
-// 教科書 PDF（Book.gs）：① 結構導覽（Task Blocks）→ ② 每個 Task 細節萃取 → ③ 補漏檢查（數據、粗體、表格）→ ④ 核心重點 (Key Points)
+// 教科書／論文／指引 PDF（Book.gs）：① 結構導覽（Task Blocks）→ ② 每個 Task 細節萃取 → ③ 補漏檢查（數據、粗體、表格）→ ④ 核心重點 (Key Points)
 // {{變數}} 由 Notes.gs／Book.gs 代入。
 
 const PRIVACY_RULE = '病人隱私：內容提到病人姓名、病歷號、床號、身分證號、電話、生日、住址時，一律改寫成【病人】【病歷號】等，不要寫出原本的資料；個案只保留臨床上有意義的資訊（年齡層、性別、診斷、處置、結果）。';
@@ -8,6 +8,31 @@ const PRIVACY_RULE = '病人隱私：內容提到病人姓名、病歷號、床�
 const FAITHFUL_RULE = '忠實原文：只整理逐字稿裡講者真的講到的內容，不要用你自己的知識補充、推論或更新；逐字稿標【聽不清】或「〔?〕」的地方，如果無法從上下文確定，就在筆記裡保留「〔?〕」，不要猜。數字、劑量、單位、百分比、年份、分期分級、試驗名稱必須和逐字稿一字不差。';
 
 const BOOK_ROLE = '你現在是一位專業的學術筆記整理專家，擅長將複雜的教科書內容轉化為結構清晰、易於理解的筆記，並確保內容完整、不遺漏細節。';
+
+// 文件類型（教科書／論文／指引）各自的結構與重點規則，代入 BOOK_DETAIL 的 {{STRUCTURE}}、{{KIND_RULES}} 與 BOOK_KEYPOINTS 的 {{KP_RULES}}
+const BOOK_KIND_RULES = {
+  textbook: {
+    name: '教科書章節',
+    structure: '請直接從 PDF 的章節大標題開始，並將其設定為 h1。章節內的次級小標（Section）設定為 h2。內文中的細項子標題設定為 h3。',
+    rules: '條列細節：包含所有定義、分類、理論依據與變數。',
+    kp: '請先掃描全文，將 PDF 內標註為「Key Points」或「Summary」框格中的所有內容原文提取出來，不得遺漏任何一項。請以條列式呈現並整理成簡短易讀的重點整理。',
+    kpNone: '原文沒有 Key Points／Summary 框格，以下依各節重點整理。'
+  },
+  paper: {
+    name: '期刊論文',
+    structure: '依論文原本的大段落設定 h1（例如 Background／Introduction、Methods、Results、Discussion、Conclusion，照原文標題），段落內的小節設定為 h2，細項設定為 h3。',
+    rules: '研究設計：研究類型（RCT、前瞻／回溯世代、病例對照、統合分析…）、族群與收案條件、介入與對照、主要與次要終點、追蹤時間、統計方法都要寫。結果：所有數據（人數、事件數、HR／OR／RR、95% CI、p 值、NNT）一律保留，主要結果用 table 整理。討論：作者的解讀、與其他研究的比較、研究限制（限制獨立一個 h2「研究限制」）。',
+    kp: '請整理這篇論文的重點：研究問題、研究設計與族群、主要結果（附關鍵數據）、作者結論、研究限制、臨床意義。若原文有「Key Points」「Take-home message」「Highlights」「Patient summary」等框格，先完整提取框格內容，不得遺漏任何一項。',
+    kpNone: ''
+  },
+  guideline: {
+    name: '臨床指引',
+    structure: '依指引原本的大章節設定 h1，章節內的小節設定為 h2，細項設定為 h3。',
+    rules: '建議條文：每一條建議（Recommendation／Statement）都要寫，文字忠實原文，並附上建議強度（Strong／Weak、Grade A／B／C…）與證據等級（Level of evidence），同一節的建議用 table 整理（欄位：建議｜強度｜證據等級）。支持建議的關鍵證據與數據也要保留。',
+    kp: '請先掃描全文，將 PDF 內「Summary of recommendations」「Key recommendations」「Key Points」「Summary」等框格或總表的所有內容提取出來，不得遺漏任何一項；建議條文附上強度與證據等級，以條列或 table 呈現。',
+    kpNone: '原文沒有建議總表或 Key Points 框格，以下依各章節的主要建議整理。'
+  }
+};
 
 const BOOK_FAITHFUL_RULE = '保持客觀：請忠實反映原文，不要用你自己的知識補充、推論或更新；數字、劑量、單位、百分比、年份、分期分級、研究與藥物名稱必須和原文一致。';
 
@@ -156,16 +181,19 @@ const PROMPTS = {
 2. 字數限制：確保每個 Task 所涵蓋的原文內容絕對不超過 {{TASK_WORDS}} 字（英文以單字計）。
 3. 如果某個子標題內文過長，請將其進一步拆分為「Part 1」「Part 2」（title 寫「子標題 Part 1」，sections 寫同一個子標題）。
 4. Task 依原文順序排列，全部接起來要涵蓋整份 PDF 的正文，不重疊、不遺漏；目錄、參考文獻、索引、版權頁、廣告不用列。
-5. chapter_title：整份 PDF 的章節大標題，照原文（例如「Chapter 12 Evaluation of the Urologic Patient」）。
-6. tags：嚴格只從指定分類清單挑 1～2 個。
-7. total_pages：PDF 總頁數。
+5. doc_type：這份 PDF 是 textbook（教科書章節）、paper（期刊論文、研究、綜論）還是 guideline（臨床指引、共識聲明）。{{KIND_HINT}}
+6. doc_title：教科書填章節大標題（例如「Evaluation of the Urologic Patient」，不含章號）；論文填論文標題；指引填指引名稱（含學會與年份，例如「EAU Guidelines on Prostate Cancer 2025」）。照原文。
+7. chapter_number：教科書的章號（沒有填 0）。book_title：教科書填書名（例如「Campbell-Walsh-Wein Urology」）；指引填發布的學會（例如 EAU、AUA、NCCN、TUA）；論文填研究類型（例如 Randomized Controlled Trial、Meta-analysis / Systematic Review、Cohort Study、Review）。
+8. short_cite：論文填「第一作者 et al. 期刊縮寫 年份」，其他填 ""。
+9. tags：嚴格只從指定分類清單挑 1～2 個。
+10. total_pages：PDF 總頁數。
 
 指定分類清單：[{{CATEGORIES}}]`,
 
   // ② 細節萃取（每個 Task 一次；附整份 PDF，只整理指定頁碼與章節）
   BOOK_DETAIL: `${BOOK_ROLE}
 
-附上的 PDF 是「{{CHAPTER}}」。全章的 Task 導覽（只供參考，不要輸出）：
+附上的 PDF 是{{KIND_NAME}}「{{CHAPTER}}」。全文的 Task 導覽（只供參考，不要輸出）：
 {{OUTLINE}}
 
 請針對 Task {{N}} 的內容進行極度詳細的整理：PDF 第 {{FROM}}–{{TO}} 頁，包含章節：{{SECTIONS}}。
@@ -173,12 +201,13 @@ const PROMPTS = {
 {{PREV_H1}}
 
 要求如下：
-1. 結構：禁止將任何任務描述設為標題（不要寫「Task {{N}}」「細節萃取」）。請直接從 PDF 的章節大標題開始，並將其設定為 h1。章節內的次級小標（Section）設定為 h2。內文中的細項子標題設定為 h3。不要用 h4 以下；更細的層次用條列的第二層（lv: 1）。
-2. 條列細節：包含所有定義、分類、理論依據與變數。
+1. 結構：禁止將任何任務描述設為標題（不要寫「Task {{N}}」「細節萃取」）。{{STRUCTURE}}不要用 h4 以下；更細的層次用條列的第二層（lv: 1）。
+2. {{KIND_RULES}}
 3. 數據／案例：若原文中有提到具體的數據、實驗結果或案例，請務必保留。
 4. 重點強調：核心術語請用 **粗體** 標示，重要的邏輯推導請用條列呈現。
 5. 原文粗體：PDF 原文以粗體印刷的詞句，在筆記中用 ==…== 包起來（會轉成螢光筆標註），可以和粗體並用，例如 ==**renal colic**==。原文不是粗體的字不要加 ==。
-6. 圖片標註：若該部分提到圖表（如流程圖、數據圖、影像、示意圖），請在對應位置插入一個 fig 區塊，x 寫「圖號與圖名（第幾頁）：描述該圖表的變數關係與關鍵意義」。
+6. 圖片標註：若該部分有圖表（如流程圖、數據圖、影像、示意圖），請在對應位置插入一個 fig 區塊：x 寫「圖號與圖名：描述該圖表的變數關係與關鍵意義」，pg 填這張圖所在的 PDF 頁碼（程式會把 PDF 裡的圖片貼在這裡）。
+   流程圖、演算法、決策樹：fig 區塊後面接著把整張圖轉成筆記——依序用 ol 寫步驟，分支用第二層（lv: 1）寫「若 條件 → 處置／下一步」；分支多時改用 table（欄位：條件｜處置｜下一步）。圖中每個方框、箭頭上的條件與數值都要寫到。
 7. 結構化表格：針對複雜的比較概念（如 A 與 B 的差異），請製作 table 呈現。針對文章內已有的表格也製作成簡易好讀的 table（數據都要保留）。
 8. ${BOOK_FAITHFUL_RULE}
 9. 語言：{{LANGUAGE}}
@@ -188,7 +217,8 @@ const PROMPTS = {
 - t：h1／h2／h3（標題）、p（段落）、ul（項目符號）、ol（編號清單）、quote（引述）、eq（獨立公式）、table（表格）、fig（圖像描述）
 - x：文字內容。行內只用 **粗體**、==螢光筆== 與 $公式$；簡單比較直接寫符號（≥ ≤ > <），只有分數、根號、上下標才用 LaTeX。
 - lv：條列層級，0＝第一層，1＝第二層（只有 ul／ol 用）
-- rows：只有 table 用，二維陣列，第一列是欄位名稱`,
+- rows：只有 table 用，二維陣列，第一列是欄位名稱
+- pg：只有 fig 用，圖所在的 PDF 頁碼`,
 
   // ③ 補漏檢查（取代原本人工作業的第 4 步）：數據比對、原文粗體沒抓到的、重要表格沒做的
   BOOK_CHECK: `你是醫學教科書筆記的校對編輯。附上的 PDF 是原文；下面是根據 PDF 第 {{FROM}}–{{TO}} 頁（章節：{{SECTIONS}}）整理的筆記。請只檢查這個範圍，輸出 JSON：
@@ -203,12 +233,12 @@ const PROMPTS = {
   // ④ 核心重點：提取 PDF 內 Key Points／Summary 框格
   BOOK_KEYPOINTS: `${BOOK_ROLE}
 
-針對附上 PDF「{{CHAPTER}}」的內容，請執行以下總結任務：
-完整提取原文重點 (Key Points Extraction)：請先掃描全文，將 PDF 內標註為「Key Points」或「Summary」框格中的所有內容原文提取出來，不得遺漏任何一項。請以條列式呈現並整理成簡短易讀的重點整理。
+針對附上{{KIND_NAME}}「{{CHAPTER}}」的內容，請執行以下總結任務：
+完整提取原文重點 (Key Points Extraction)：{{KP_RULES}}
 要求：
 1. 用 ul 條列（需要時用 lv: 1 第二層），關鍵詞 **粗體**；原文框格有分組或小標時，用 h3 當分組標題。
 2. 不要輸出「核心重點 (Key Points)」這個標題（程式會加），也不要重複寫章節標題。
-3. 如果整份 PDF 都沒有 Key Points／Summary 框格：第一個區塊用 p 寫「原文沒有 Key Points／Summary 框格，以下依各節重點整理。」，再整理 5～10 點最重要的觀念。
+3. {{KP_NONE}}
 4. ${BOOK_FAITHFUL_RULE}
 5. 語言：{{LANGUAGE}}
 6. 輸出格式與筆記相同（JSON blocks，t 只用 h3／ul／p／table）。`,
@@ -226,6 +256,7 @@ const SCHEMAS = {
             t: { type: 'STRING', enum: ['h1', 'h2', 'h3', 'p', 'ul', 'ol', 'quote', 'eq', 'table', 'fig'] },
             x: { type: 'STRING' },
             lv: { type: 'INTEGER' },
+            pg: { type: 'INTEGER' },
             rows: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'STRING' } } }
           },
           required: ['t', 'x']
@@ -291,7 +322,11 @@ const SCHEMAS = {
   BOOK_OUTLINE: {
     type: 'OBJECT',
     properties: {
-      chapter_title: { type: 'STRING' },
+      doc_type: { type: 'STRING', enum: ['textbook', 'paper', 'guideline'] },
+      doc_title: { type: 'STRING' },
+      book_title: { type: 'STRING' },
+      chapter_number: { type: 'INTEGER' },
+      short_cite: { type: 'STRING' },
       tags: { type: 'ARRAY', items: { type: 'STRING' } },
       total_pages: { type: 'INTEGER' },
       tasks: {
@@ -308,7 +343,7 @@ const SCHEMAS = {
         }
       }
     },
-    required: ['chapter_title', 'tags', 'total_pages', 'tasks']
+    required: ['doc_type', 'doc_title', 'book_title', 'chapter_number', 'short_cite', 'tags', 'total_pages', 'tasks']
   },
 
   BOOK_CHECK: {

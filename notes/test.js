@@ -215,6 +215,7 @@ t('教科書檔名標記', () => {
   assert.ok(L.isBookFileName_('[書] Campbell ch12.pdf'));
   assert.ok(L.isBookFileName_('【教科書】Smith.pdf'));
   assert.ok(L.isBookFileName_('[Textbook] x.pdf'));
+  assert.ok(L.isBookFileName_('[paper] x.pdf'));
   assert.ok(!L.isBookFileName_('[腫瘤] 攝護腺癌.pdf'));
   const fm = L.parseFilenameMeta_(L.stripBookMark_('[書][腫瘤] Campbell ch12.pdf'));
   assert.deepStrictEqual(JSON.parse(JSON.stringify(fm.userTags)), ['腫瘤']);
@@ -267,6 +268,79 @@ t('教科書 Prompt 變數都有填到', () => {
   ['BOOK_OUTLINE', 'BOOK_DETAIL', 'BOOK_CHECK', 'BOOK_KEYPOINTS'].forEach(k => assert.ok(!/\{\{\w+\}\}/.test(L.fill_(L.PROMPTS[k], v)), k));
   ['BOOK_OUTLINE', 'BOOK_CHECK'].forEach(k => assert.ok(L.SCHEMAS[k], k));
   assert.ok(L.SCHEMAS.BLOCKS.properties.blocks.items.properties.t.enum.includes('fig'));
+});
+
+t('文件類型標記：教科書／論文／指引', () => {
+  assert.strictEqual(L.bookKindFromName_('[書] Campbell ch12.pdf'), 'textbook');
+  assert.strictEqual(L.bookKindFromName_('[Paper] NEJM 2024.pdf'), 'paper');
+  assert.strictEqual(L.bookKindFromName_('【指引】EAU prostate.pdf'), 'guideline');
+  assert.strictEqual(L.bookKindFromName_('攝護腺癌.pdf'), '');
+  assert.strictEqual(L.stripBookMark_('[guideline] AUA BPH.pdf'), 'AUA BPH.pdf');
+});
+
+t('inflate 解得開 zlib（固定、動態、未壓縮區塊）', () => {
+  const zlib = require('zlib');
+  const text = Buffer.from('3 0 4 70 << /Type /Page /Parent 2 0 R >>\n'.repeat(50) + Array.from({ length: 3000 }, (_, i) => String.fromCharCode(i * 7 % 256)).join(''), 'latin1');
+  [zlib.deflateSync(text), zlib.deflateSync(text, { level: 0 }), zlib.deflateSync(Buffer.from('ab'), { strategy: zlib.constants.Z_FIXED })].forEach((z, i) => {
+    const out = L.inflate_(Array.from(z).map(b => (b > 127 ? b - 256 : b)));   // Apps Script 的位元組是有號的
+    const want = i === 2 ? Buffer.from('ab') : text;
+    assert.strictEqual(Buffer.from(out).toString('latin1'), want.toString('latin1'));
+  });
+  assert.throws(() => L.inflate_([0x78, 0x9c, 0x01]));
+});
+
+t('PDF 內嵌圖片：頁碼、Form 裡的圖、排除 CMYK／logo／小圖示，物件串流也讀得到', () => {
+  const { makeTestPdf } = require('./testpdf.js');
+  [false, true].forEach(compress => {
+    const pdf = makeTestPdf({ compress: compress });
+    const r = JSON.parse(JSON.stringify(L.pdfImageIndex_(pdf.latin1)));
+    assert.strictEqual(r.pages, 3, compress ? '物件串流' : '一般');
+    assert.deepStrictEqual(r.images.map(x => [x.p, x.w, x.h]), [[1, 800, 600], [3, 400, 300]]);
+    const big = pdf.buf.slice(r.images[0].o, r.images[0].o + r.images[0].l);
+    assert.ok(big.equals(pdf.jpegs.big), '位移與長度正確');
+    const form = pdf.buf.slice(r.images[1].o, r.images[1].o + r.images[1].l);
+    assert.ok(form.equals(pdf.jpegs.inForm), '間接長度也正確');
+  });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(L.pdfImageIndex_('not a pdf'))), { pages: 0, images: [] });
+});
+
+t('圖片插在對應的圖像描述後面', () => {
+  const r = JSON.parse(JSON.stringify(L.interleaveImages_([
+    { t: 'h2', x: 'A' }, { t: 'fig', x: 'Fig 1', pg: 5 }, { t: 'p', x: 'b' }, { t: 'fig', x: 'Fig 2', pg: 5 }, { t: 'fig', x: '沒有圖', pg: 9 }
+  ], [{ k: 0, p: 5 }, { k: 1, p: 5 }, { k: 2, p: 5 }, { k: 3, p: 6 }])));
+  assert.deepStrictEqual(r.blocks.map(b => b.t === 'img' ? 'img' + b.k : b.t), ['h2', 'fig', 'img0', 'p', 'fig', 'img1', 'img2', 'fig', 'img3']);
+  assert.deepStrictEqual(r.used, [0, 1, 2, 3]);
+  const raw = JSON.parse(JSON.stringify(L.jsonBlocksToNotion_([{ t: 'raw', block: { object: 'block', type: 'image', image: {} } }, { t: 'img', k: 1 }])));
+  assert.deepStrictEqual(raw.map(b => b.type), ['image'], 'raw 原樣輸出、沒換成圖片的 img 忽略');
+});
+
+t('章節配對既有分頁', () => {
+  const pages = [{ id: 'a', title: 'Chapter 11 Urinary Tract Infections' }, { id: 'b', title: '12. Evaluation of the Urologic Patient' }, { id: 'c', title: 'Benign Prostatic Hyperplasia' }];
+  assert.strictEqual(L.matchChapterPage_(pages, 12, 'Evaluation of the Urologic Patient: History and Physical').id, 'b');
+  assert.strictEqual(L.matchChapterPage_(pages, 0, 'Chapter 11: Infections of the Urinary Tract').id, 'a');
+  assert.strictEqual(L.matchChapterPage_(pages, 0, 'Benign prostatic hyperplasia — evaluation').id, 'c');
+  assert.strictEqual(L.matchChapterPage_(pages, 13, 'Urinary Tract Infections'), null, '章號不同不算');
+  assert.strictEqual(L.matchChapterPage_(pages, 0, 'Kidney transplantation'), null);
+  assert.strictEqual(L.chapterNo_('第 12 章 泌尿評估'), 12);
+});
+
+t('實際命名：Chapter (9).pdf、Ch 9 : 標題、書／學會／研究類型頁、圖檔名', () => {
+  assert.strictEqual(L.chapterNo_('Chapter (9).pdf'), 9);
+  assert.strictEqual(L.chapterNo_('Ch 120 : Aging and Geriatric Urology'), 120);
+  const ch = [{ id: 'a', title: 'Ch 12 : Fundamentals of Intraoperative Patient Safety' }, { id: 'b', title: 'Ch 120 : Aging and Geriatric Urology' }, { id: 'c', title: 'Campbell Urology PDF 檔' }];
+  assert.strictEqual(L.matchChapterPage_(ch, 12, 'whatever').id, 'a');
+  assert.strictEqual(L.matchChapterPage_(ch, 120, '').id, 'b');
+  const top = [{ id: 'cu', title: 'Campbell Urology' }, { id: 'sm', title: 'Smith’s general urology' }, { id: 'ox', title: 'Oxford handbook of urology' },
+    { id: 'eau', title: 'EAU guideline' }, { id: 'aua', title: 'AUA guideline' }, { id: 'rct', title: 'Phase III Randomized Controlled Trials (RCTs)' }, { id: 'ma', title: 'Meta-analysis / Systematic Reviews' }];
+  assert.strictEqual(L.matchContainerPage_(top, 'Campbell-Walsh-Wein Urology').id, 'cu');
+  assert.strictEqual(L.matchContainerPage_(top, "Smith & Tanagho's General Urology").id, 'sm');
+  assert.strictEqual(L.matchContainerPage_(top, 'EAU').id, 'eau');
+  assert.strictEqual(L.matchContainerPage_(top, 'Randomized Controlled Trial').id, 'rct');
+  assert.strictEqual(L.matchContainerPage_(top, 'Meta-analysis / Systematic Review').id, 'ma');
+  assert.strictEqual(L.matchContainerPage_(top, 'Cohort Study'), null);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(L.imageFileInfo_('p8_img0.jpeg'))), { p: 8, k: 0, mime: 'image/jpeg' });
+  assert.strictEqual(L.imageFileInfo_('p3_img1.PNG').mime, 'image/png');
+  assert.strictEqual(L.imageFileInfo_('cover.jpg'), null);
 });
 
 console.log(`\n全部通過（${n} 項）`);
