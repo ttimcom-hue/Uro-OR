@@ -1,7 +1,7 @@
 // 從 GitHub 自動更新本 Apps Script 專案（不用再手動貼程式）
 // 第一次：照「開發說明.md › 自動更新」設定好後，在編輯器執行 setupAutoUpdate() 一次並授權。
 // 之後：每小時檢查 GitHub main 分支，有變更就自動
-//   1) 更新專案裡的 Code、CancerSheet、Inbox、Updater、index 五個檔（其他檔案與 appsscript.json 不動）
+//   1) 更新專案裡的 Code、CancerSheet、Updater、index 四個檔（其他檔案與 appsscript.json 不動）
 //   2) 建立新版本並更新現有的網頁應用程式部署（/exec 網址不變）
 //   3) CancerSheet 有變就在 1 分鐘後自動執行 setupCancerSheet()
 // 也可以在試算表選單「🔄 程式更新」手動立即更新。
@@ -13,7 +13,6 @@ const GH_RAW = 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/';
 const GH_FILES = [
   ['Code.gs', 'Code', 'SERVER_JS', /^function doGet\b/m],
   ['cancer/CancerSheet.gs', 'CancerSheet', 'SERVER_JS', /^function setupCancerSheet\b/m],
-  ['Inbox.gs', 'Inbox', 'SERVER_JS', /^function inboxScan\b/m],
   ['Updater.gs', 'Updater', 'SERVER_JS', /^function updateFromGitHub\b/m],
   ['index.html', 'index', 'HTML', null],
 ];
@@ -30,7 +29,6 @@ const GH_SCOPES = [
   'https://www.googleapis.com/auth/documents',
   'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/drive.file',   // 癌症討論會：PDF 暫時轉成文件讀文字，讀完刪除
-  'https://www.googleapis.com/auth/calendar',     // 科務收件匣：同步「泌尿科 科部行事曆」
 ];
 
 function onOpen() {
@@ -62,8 +60,8 @@ function ghAutoUpdate() {
   try { if (typeof cancerSync === 'function') cancerSync(); } catch (e) { console.log(e); }
   // 晨會：掃 Drive「W2 科部晨會」資料夾，更新 meeting/drive（入口「晨會」分頁）
   try { if (typeof meetingScan === 'function') meetingScan(); } catch (e) { console.log(e); }
-  // 科務收件匣：Gemini 辨識班表、開會行程、邀請函，並同步 Google 日曆（Inbox.gs）
-  try { if (typeof inboxScan === 'function') inboxScan(); } catch (e) { console.log(e); }
+  // 行事曆補充：Drive 裡的每月開會行程 PDF／班表（含科務收件匣）、重要醫學會日期（要有 CLAUDE_API_KEY 或 GEMINI_KEY）
+  try { if (typeof meetingCal === 'function') meetingCal(); } catch (e) { console.log(e); }
 }
 
 function ghRunCancerSetup() {
