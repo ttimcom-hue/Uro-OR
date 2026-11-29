@@ -340,7 +340,15 @@ if (opt.legacy) {
 }
 
 // 表單上傳者的通知信
-props['FM_f1'] = JSON.stringify({ email: 'resident@example.com', title: '', speaker: '', date: '', tags: [], slides: [] });
+if (opt.shelf) {
+  // PDF 轉筆記表單：上傳者選「教科書」
+  const up = mkFile('Chapter (120).pdf', 'formUploads', PDF.latin1.length, PDF.latin1, 'application/pdf');
+  const item = (t, v) => ({ getItem: () => ({ getTitle: () => t }), getResponse: () => v });
+  ctx.onNoteFormSubmit({ response: { getRespondentEmail: () => 'resident@example.com', getItemResponses: () => [item('PDF 檔', [up.id]), item('文件類型', '教科書')] } });
+  assert.strictEqual(up.folder, 'book', '表單上傳的 PDF 搬到 PDF 資料夾');
+} else {
+  props['FM_f1'] = JSON.stringify({ email: 'resident@example.com', title: '', speaker: '', date: '', tags: [], slides: [] });
+}
 
 for (let i = 0; i < 20 && (i === 0 || props.NOTE_JOB_V3 || ((opt.book || opt.shelf) && i < 6)); i++) ctx.processFilesToNotes();
 
@@ -389,7 +397,6 @@ function checkShelf(out) {
   assert.ok(out.includes('已經有筆記，略過'), '記錄略過原因');
   const c12 = children.c12;
   assert.ok(c12.length > 5 && txt('c12').includes('第 1 頁起') && txt('c12').includes('核心重點 (Key Points)'), '第 12 章寫進 toggle 裡既有的空白分頁');
-  assert.strictEqual(children.c120.length, 0, '章號 12 不會配到 120');
   assert.ok(!Object.values(pages).some(p => p.parentPage === 'cu' || p.parentPage === 'root'), '找到分頁就不新建');
   const imgs = c12.map((b, i) => [b, i]).filter(([b]) => b.type === 'image');
   assert.strictEqual(imgs.length, 2, '用圖片資料夾 Chapter (12) 的兩張圖（不是從 PDF 拆）');
@@ -407,9 +414,13 @@ function checkShelf(out) {
   assert.ok(JSON.stringify(children.dc12).includes('"image"') && children.dc12.length === c12.length - 1, '科內（只有頁面的目標）也寫進對應分頁、有圖（原本是空頁，不加分隔線）');
   assert.ok(Object.values(pages).some(p => p.parentPage === 'droot'), '科內沒有研究類型分頁：論文建在上層頁面底下');
   assert.ok(!Object.values(pages).some(p => p.db === 'db2' && !p.parentPage && !/^d/.test(p.id)), '科內沒有資料庫就不寫資料庫');
-  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer test-token').length, 2);
-  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer dept-token').length, 2, '每個 workspace 用自己的 token 上傳');
+  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer test-token').length, 3, '第 12 章 2 張＋第 120 章 1 張');
+  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer dept-token').length, 3, '每個 workspace 用自己的 token 上傳');
   assert.ok(Object.values(files).filter(f => f.name.startsWith('圖片索引_')).every(f => f.trashed), '圖片索引用完刪掉');
+  assert.ok(children.c120.some(b => b.type === 'image') && JSON.stringify(children.c120).includes('核心重點'), '表單上傳的第 120 章寫進對應分頁');
+  const mail = sent.find(m => m.to === 'resident@example.com');
+  assert.ok(mail && mail.subj.includes('教科書筆記完成') && mail.body.includes('https://notion.example/c120'), '寄 Notion 連結給上傳者');
+  assert.ok(!Object.keys(props).some(k => k.startsWith('FM_')), '表單資料用完刪掉');
   assert.ok(Object.values(files).filter(f => f.name.endsWith('.pdf')).every(f => f.folder === 'done'), 'PDF 都歸檔（含略過的）');
   console.log(`✓ ${opt.name}：Gemini 呼叫 ${calls.gen.length} 次，圖片上傳 ${uploads.length} 張，第 12 章 ${c12.length} 個區塊`);
 }
