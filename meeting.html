@@ -153,7 +153,7 @@ const prevMtg=d=>{let x=addD(d,-1);for(let i=0;i<14;i++){if(isMtg(x))return x;x=
 const preMtg=d=>{let x=addD(d,-14);for(let i=0;i<7;i++){if(isMtg(x))return x;x=addD(x,-1)}return x};
 /* 開會行程表（meeting/cal）的會議：主講人在人員名冊、不是主治，而且不是例行會議或 Journal reading、Chart run → 自動排預報 */
 const NOPRE=/科務會議|新知介紹|Combined Conference|多專科討論會|Orientation|CR teaching|住院醫師討論|Journal|Chart run|Book reading|Opening|Closing|^Discussion$/i;
-const mcWho=x=>NOPRE.test(x.title)?[]:[...new Set(String(x.who||'').split(/[、,，\/／&]/).map(n=>mcanon(n.replace(/醫師|主任|部長|教授|院長/g,'').trim())).filter(n=>{const p=mpers(n);return p&&p.on!==false&&p.role!=='VS'}))];
+const mcWho=x=>NOPRE.test(x.title)?[]:[...new Set(String(x.who||'').split(/[、,，\/／&]/).map(n=>mcanon(n.replace(/醫師|主任|部長|教授|院長/g,'').trim())).filter(n=>{const p=mpers(n);return p&&p.on!==false&&(p.role==='R'||p.role==='F')}))];
 const FREQ=[['last','每月最後一個週二'],['1','每月第 1 個週二'],['2','每月第 2 個週二'],['3','每月第 3 個週二'],['4','每月第 4 個週二'],['w','每週二'],['2w','每兩週（從起始日算）']];
 const ruleHit=(r,d)=>{if(!isMtg(d)||r.del||r.on===false||(r.from&&d<r.from))return false;const n=Math.ceil(+d.slice(8)/7);
  if(r.freq==='2w')return((days(r.from||'2026-12-01',d)/7)%2+2)%2===0;
@@ -368,7 +368,7 @@ function nextPage(){const all=mItems(),M=MP(),d=nextMtg(),w=timeline(1,all)[0],i
   ${edit?'':'<p class="note">按右上「✏️ 編輯」可以把建議排進議程。</p>'}</section>
  <section class="card"><h2>👥 輪值參考 <small>各類報告最近一次；近 6 個月報告少的在上面</small></h2>${rotation(all)}</section>`}
 
-function rotation(all){const rs=P().filter(p=>p.on!==false&&p.role!=='VS'),past=all.filter(x=>!x.hide&&!x.dup&&x.d&&x.d<=today),fut=all.filter(x=>x.d>today&&!x.dup);
+function rotation(all){const rs=P().filter(p=>p.on!==false&&(p.role==='R'||p.role==='F')),past=all.filter(x=>!x.hide&&!x.dup&&x.d&&x.d<=today),fut=all.filter(x=>x.d>today&&!x.dup);
  if(!rs.length)return '<p class="note">人員名冊還沒有住院醫師。</p>';
  const last=(n,t)=>past.filter(x=>x.t===t&&x.who.split('、').includes(n)).map(x=>x.d).sort().pop()||'',six=addD(today,-183);
  const rows=rs.map(p=>{const n=p.full||p.n;return{p,n,l:RPT.map(t=>last(n,t)),c:past.filter(x=>x.d>=six&&x.who.split('、').includes(n)).length,f:fut.filter(x=>x.who.split('、').includes(n))}}).sort((a,b)=>a.c-b.c||String(b.p.lv).localeCompare(String(a.p.lv)));
