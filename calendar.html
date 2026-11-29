@@ -72,6 +72,8 @@ table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1p
 .pill .tm{font-family:Figtree,sans-serif;color:var(--mut);margin-right:3px}
 .pill.ml{border-radius:0;margin:0 -3px}
 .more{font-size:11.5px;color:var(--mut);padding-left:4px}
+.lvx{font-size:11.5px;color:var(--mut);opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}.mc .lvx{margin-top:auto}
+@media (max-width:760px){.mc .lvx{font-size:0}.mc .lvx::before{content:'·休';font-size:10px}}
 /* 事件列 */
 .ev{--c:#888;display:flex;gap:10px;padding:10px 12px;border:1px solid var(--line);border-left:5px solid var(--c);border-radius:12px;background:var(--card);margin-bottom:8px;cursor:pointer;align-items:flex-start}
 .ev:hover{border-color:var(--c)}
@@ -178,7 +180,7 @@ const until=d=>{const n=days(today,d);return n===0?'今天':n===1?'明天':n===2
 const nid=p=>(p||'c')+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
 
 /* ---------- 分類 ---------- */
-const CATS=[['mtg','晨會','#0e7490'],['cc','癌症討論會','#7c3aed'],['sem','Seminar／Journal','#2563eb'],['conf','學會／研討會','#c77d00'],['dept','科會／行政','#e5484d'],['teach','教學／考試','#1f8a5b'],['social','活動／聚餐','#db2777'],['other','其他','#64748b'],['leave','休假（調度板）','#94a3b8']];
+const CATS=[['mtg','晨會','#0e7490'],['cc','癌症討論會','#7c3aed'],['sem','Seminar／Journal','#2563eb'],['conf','學會／研討會','#c77d00'],['dept','科會／行政','#e5484d'],['teach','教學／考試','#1f8a5b'],['social','活動／聚餐','#db2777'],['other','其他','#64748b'],['leave','休假','#94a3b8']];
 const ECATS=CATS.filter(c=>c[0]!=='leave');
 const CN=Object.fromEntries(CATS.map(x=>[x[0],x[1]])),CC=Object.fromEntries(CATS.map(x=>[x[0],x[2]]));
 const guessCat=t=>{t=String(t);return /晨會/.test(t)?'mtg':/癌症|tumor\s*board|combined\s*conf/i.test(t)?'cc':/seminar|journal|讀書會|book\s*reading|chart\s*run/i.test(t)?'sem':/年會|研討會|學會|congress|symposium|月會|AUA|EAU|TUA|meeting/i.test(t)?'conf':/科會|科務|行政|主治會議|評鑑|會議/.test(t)?'dept':/課程|考試|口試|教學|workshop|訓練|OSCE|甄審/i.test(t)?'teach':/聚餐|尾牙|春酒|旅遊|歡送|迎新|聚會|活動/.test(t)?'social':'other'};
@@ -205,7 +207,10 @@ const PPL=()=>((S.people&&S.people.people)||[]).filter(p=>p&&p.id&&p.on!==false)
 const pname=p=>p.full||p.n;
 const plv=p=>p.role==='R'?(p.lv||'R'):p.role==='F'?'Fellow':(p.lv||'主治');
 const GRP=[['VS','主治醫師'],['F','Fellow'],['R','住院醫師']];
-const invited=o=>{if(o.aud==='none')return[];const L=PPL();const base=o.aud==='VS'?L.filter(p=>p.role==='VS'):o.aud==='R'?L.filter(p=>p.role==='R'||p.role==='F'):o.aud==='pick'?L.filter(p=>(o.ppl||[]).includes(p.id)):L;
+/* 只有重要醫學會（學會／研討會，不含投稿截止）和 Seminar 要調查出席，其他活動不顯示出席 */
+const ATT_CATS=['conf','sem'];
+const needsAtt=o=>!!o&&ATT_CATS.includes(o.cat)&&o.kind!=='投稿截止'&&o.aud!=='none';
+const invited=o=>{if(!needsAtt(o))return[];const L=PPL();const base=o.aud==='VS'?L.filter(p=>p.role==='VS'):o.aud==='R'?L.filter(p=>p.role==='R'||p.role==='F'):o.aud==='pick'?L.filter(p=>(o.ppl||[]).includes(p.id)):L;
  const A=CAL().att[o.key]||{};return L.filter(p=>base.includes(p)||A[p.id])};
 /* 休假：調度板設定 config/main 的 leaves（住院醫師 id）／vsLeaves（主治名字） */
 function leaveOf(p,d){const c=S.cfg||{};
@@ -252,7 +257,7 @@ function occs(a,b,all){const C=CAL(),out=[];
   if((hid&&!all)||out.some(o=>o.src!=='r'&&o.date===x.date))return;
   out.push({id:key,title:x.title,date:x.date,end:'',time:'',tend:'',place:'',note:x.pre?'議程有預報':'',cat:mDefCat(x.title),aud:'all',key,src:'g',wk:x.wk,hidden:hid})});
  /* 調度板的休假登記（唯讀，不用回覆出席） */
- leaveItems(a,b).forEach(x=>out.push(x));
+ /* 休假不當成活動，只在日期旁邊淡淡顯示（leaveTxt） */
  return out.filter(o=>all||!hideCats.includes(o.cat)).sort((x,y)=>x.date<y.date?-1:x.date>y.date?1:(x.time||'99')<(y.time||'99')?-1:(x.time||'99')>(y.time||'99')?1:0)}
 /* ---------- 其他網站的資料 ---------- */
 const MP=()=>{const m=S.mp||(S.mp={});m.events=m.events||[];m.items=m.items||[];m.ov=m.ov||{};m.hideAuto=m.hideAuto||{};return m};
@@ -271,6 +276,9 @@ function leaveItems(a,b){const c=S.cfg||{},out=[];
  (c.leaves||[]).forEach(l=>{const e=l.to||l.from;if(!l.from||l.from>b||e<a)return;const who=pnm(l.r);out.push({id:'l'+l.r+l.from,title:`${who} ${l.type||'休假'}${l.half==='am'?'（上午）':l.half==='pm'?'（下午）':''}`,date:l.from,end:e>l.from?e:'',time:'',tend:'',place:'',note:'',cat:'leave',aud:'none',key:'l:'+l.r+'@'+l.from,src:'l'})});
  (c.vsLeaves||[]).forEach(l=>{const e=l.to||l.from;if(!l.from||!l.s||l.from>b||e<a)return;out.push({id:'lv'+l.s+l.from,title:`${l.s} 主治休假`,date:l.from,end:e>l.from?e:'',time:'',tend:'',place:'',note:'',cat:'leave',aud:'none',key:'l:vs_'+l.s+'@'+l.from,src:'l'})});
  return out}
+/* 某天的休假名單（淡色小字；分類按鈕「休假」關掉就不顯示） */
+const leaveNames=d=>hideCats.includes('leave')?[]:leaveItems(d,d).map(x=>x.title);
+const leaveTxt=d=>{const L=leaveNames(d);return L.length?`<div class="lvx" title="${esc('休假：'+L.join('、'))}">休假：${esc(L.join('、'))}</div>`:''};
 /* 當天值班（調度板 config/main 的 duty：['人員id:角色']） */
 function dutyOf(d){const L=((S.cfg||{}).duty||{})[d]||[];return [['sec','二線'],['icu','ICU'],['w1','一線'],['tot','總值'],['','值班']].map(([k,v])=>{const n=L.filter(x=>(String(x).split(':')[1]||'')===k).map(x=>pnm(String(x).split(':')[0]));return n.length?v+' '+n.join('、'):''}).filter(Boolean).join('　')}
 /* 癌症討論會下次日期（試算表「週會名單」B1，?action=cancerStatus 只回日期與人數） */
@@ -299,7 +307,7 @@ function navBar(pg){let ttl='';
  else if(pg==='week'){const a=addD(cur,-dow(cur)),b=addD(a,6);ttl=`${+a.slice(5,7)}/${+a.slice(8)} – ${+b.slice(5,7)}/${+b.slice(8)}`}
  else if(pg==='list'||pg==='att'){const b=addD(cur,pg==='att'?55:41);ttl=`${+cur.slice(5,7)}/${+cur.slice(8)} 起 ${pg==='att'?8:6} 週`}
  return `<div class="bar"><div class="seg"><button data-act="nav" data-n="-1" aria-label="上一頁">‹</button><button data-act="nav" data-n="0">今天</button><button data-act="nav" data-n="1" aria-label="下一頁">›</button></div><span class="ttl">${ttl}</span>
-  <span style="flex:1"></span>${pg==='list'||pg==='att'?`<label class="note row" style="gap:4px"><input type="checkbox" data-ch="noRoutine" ${noRoutine?'checked':''} style="min-height:0">隱藏每週例行</label>`:''}
+  <span style="flex:1"></span>${pg==='list'?`<label class="note row" style="gap:4px"><input type="checkbox" data-ch="noRoutine" ${noRoutine?'checked':''} style="min-height:0">隱藏每週例行</label>`:''}
   <button class="btn s" data-act="ics" title="把這個畫面的活動加到 Google 日曆／iPhone／Outlook">⬇ 加入日曆（.ics）</button>${edit?`<button class="btn s p" data-act="new" data-d="${pg==='month'?sel:cur}">＋ 新增活動</button>`:''}</div>`}
 function rangeOf(pg){if(pg==='month'){const a=cur.slice(0,7)+'-01';return[a,addD(addM(a,1),-1)]}if(pg==='week'){const a=addD(cur,-dow(cur));return[a,addD(a,6)]}if(pg==='att')return[cur,addD(cur,55)];return[cur,addD(cur,41)]}
 
@@ -309,32 +317,32 @@ function monthPage(){const m0=cur.slice(0,7)+'-01',start=addD(m0,-dow(m0)),last=
  for(let d=start;d<=end;d=addD(d,1)){const L=O.filter(o=>o.date<=d&&evEnd(o)>=d),p=meP(),max=4;
   cells.push(`<div class="mc ${d.slice(0,7)!==cur.slice(0,7)?'out':''} ${d===today?'td':''} ${d===sel?'sel':''}" data-act="day" data-d="${d}"><span class="dn ${dow(d)%6===0?'we':''}">${+d.slice(8)}</span>
    ${L.slice(0,max).map(o=>{const s=p&&invited(o).includes(p)?stOf(o,p):'';return `<button class="pill${o.src==='o'||o.src==='g'?' ocr':''}" style="--c:${CC[o.cat]||'#888'}" data-act="open" data-k="${esc(o.key)}" title="${esc(tmTxt(o)+' '+o.title+(o.place?' @'+o.place:''))}">${s?ST[s][0]+' ':''}${o.time&&o.date===d?`<span class="tm">${esc(o.time)}</span>`:''}${esc(o.title)}</button>`}).join('')}
-   ${L.length>max?`<span class="more">還有 ${L.length-max} 項</span>`:''}</div>`)}
+   ${L.length>max?`<span class="more">還有 ${L.length-max} 項</span>`:''}${leaveNames(d).length?`<span class="lvx" title="${esc('休假：'+leaveNames(d).join('、'))}">休 ${leaveNames(d).length}</span>`:''}</div>`)}
  const SL=O.filter(o=>o.date<=sel&&evEnd(o)>=sel);
  return navBar('month')+catBar()+`<div class="mgrid">${[...DOW].map((x,i)=>`<div class="dh ${i%6===0?'we':''}">${x}</div>`).join('')}${cells.join('')}</div>
   <section style="margin-top:14px"><div class="dayh ${sel===today?'td':''}">${md(sel)} <span class="note">${until(sel)}</span>${edit?`<button class="btn s" data-act="new" data-d="${sel}">＋ 這天新增</button>`:''}</div>
-  ${dutyOf(sel)?`<p class="note" style="margin:0 2px 8px">🌙 值班：${esc(dutyOf(sel))}</p>`:''}
+  ${dutyOf(sel)?`<p class="note" style="margin:0 2px 4px">🌙 值班：${esc(dutyOf(sel))}</p>`:''}${leaveTxt(sel).replace('class="lvx"','class="lvx" style="margin:0 0 8px"')}
   ${SL.length?SL.map(o=>evCard(o)).join(''):'<p class="note">這天沒有活動。</p>'}</section>`}
 
 /* ---------- 週 ---------- */
 function weekPage(){const a=addD(cur,-dow(cur)),O=occs(a,addD(a,6));
  return navBar('week')+catBar()+`<div class="wgrid">${[0,1,2,3,4,5,6].map(i=>{const d=addD(a,i),L=O.filter(o=>o.date<=d&&evEnd(o)>=d);
-  return `<div class="wcol ${d===today?'td':''}"><h4><span>${DOW[i]} <span class="t">${+d.slice(5,7)}/${+d.slice(8)}</span></span>${edit?`<button class="btn s" data-act="new" data-d="${d}" aria-label="這天新增" style="min-height:24px;padding:0 8px">＋</button>`:''}</h4>${L.map(o=>evCard(o,{noTime:true})).join('')||'<span class="note">—</span>'}</div>`}).join('')}</div>`}
+  return `<div class="wcol ${d===today?'td':''}"><h4><span>${DOW[i]} <span class="t">${+d.slice(5,7)}/${+d.slice(8)}</span></span>${edit?`<button class="btn s" data-act="new" data-d="${d}" aria-label="這天新增" style="min-height:24px;padding:0 8px">＋</button>`:''}</h4>${L.map(o=>evCard(o,{noTime:true})).join('')||'<span class="note">—</span>'}${leaveTxt(d)}</div>`}).join('')}</div>`}
 
 /* ---------- 時程表 ---------- */
 function listPage(){const[a,b]=rangeOf('list');let O=occs(a,b);if(noRoutine)O=O.filter(o=>o.src!=='r');
  const ds=[...new Set(O.map(o=>o.date))];let mo='';
  return navBar('list')+catBar()+(ds.length?ds.map(d=>{const m=d.slice(0,7),h=m!==mo?`<h3>${+m.slice(0,4)} 年 ${+m.slice(5)} 月</h3>`:'';mo=m;
-  return h+`<div class="dayh ${d===today?'td':''}">${md(d)} <span class="note">${until(d)}</span></div>${O.filter(o=>o.date===d).map(o=>evCard(o)).join('')}`}).join(''):'<p class="note">這段期間沒有活動。</p>')}
+  return h+`<div class="dayh ${d===today?'td':''}">${md(d)} <span class="note">${until(d)}</span></div>${O.filter(o=>o.date===d).map(o=>evCard(o)).join('')}${leaveTxt(d)}`}).join(''):'<p class="note">這段期間沒有活動。</p>')}
 
 /* ---------- 出席表 ---------- */
-function attPage(){const[a,b]=rangeOf('att');let O=occs(a,b);if(noRoutine)O=O.filter(o=>o.src!=='r');const L=PPL();
+function attPage(){const[a,b]=rangeOf('att');let O=occs(a,b).filter(needsAtt);const L=PPL();
  if(!L.length)return navBar('att')+'<p class="note">人員名冊還沒有人（在科務入口「人員名冊」新增）。</p>';
  const gfirst=new Set(GRP.map(([r])=>(L.find(p=>p.role===r)||{}).id).filter(Boolean));
  const tot=Object.fromEntries(L.map(p=>[p.id,0]));
  const rows=O.map(o=>{const inv=new Set(invited(o).map(p=>p.id));return `<tr><td class="ev0" data-act="open" data-k="${esc(o.key)}"><b style="color:${CC[o.cat]}">${esc(o.title)}</b><span class="note">${md(o.date)} ${esc(o.time||'')}</span> ${cntHtml(o)}</td>
   ${L.map(p=>{const s=inv.has(p.id)?stOf(o,p):'x';if(s==='y')tot[p.id]++;const ok=inv.has(p.id)&&canSet(p.id)&&s!=='L';return `<td class="${gfirst.has(p.id)?'grp ':''}${ok?'cl':''}" ${ok?`data-act="cyc" data-k="${esc(o.key)}" data-p="${esc(p.id)}"`:''} title="${esc(pname(p)+'：'+(s==='x'?'不在邀請名單':s==='L'?leaveOf(p,o.date):ST[s][1]))}"><span class="st ${s}">${s==='x'?'·':ST[s][0]}</span></td>`}).join('')}</tr>`}).join('');
- return navBar('att')+catBar()+`<p class="note">✓ 參加　✗ 不參加　? 未定　休＝調度板登記休假　空白＝還沒回覆。${edit?'點格子切換狀態。':'點自己那一欄可以切換（先在右上選「我是」）；改別人的要按「✏️ 編輯」。'}</p>
+ return navBar('att')+catBar()+`<p class="note">只列重要醫學會（學會／研討會）與 Seminar。✓ 參加　✗ 不參加　? 未定　休＝調度板登記休假　空白＝還沒回覆。${edit?'點格子切換狀態。':'點自己那一欄可以切換（先在右上選「我是」）；改別人的要按「✏️ 編輯」。'}</p>
  ${O.length?`<div class="att"><table><thead><tr><th class="ev0">活動</th>${L.map(p=>`<th class="${gfirst.has(p.id)?'grp':''}" ${p.id===me?'style="color:var(--scrub)"':''}>${esc(pname(p))}<small>${esc(plv(p))}</small></th>`).join('')}</tr></thead>
  <tbody>${rows}<tr><td class="ev0"><b>參加次數</b></td>${L.map(p=>`<td class="${gfirst.has(p.id)?'grp':''}"><b>${tot[p.id]||''}</b></td>`).join('')}</tr></tbody></table></div>`:'<p class="note">這段期間沒有活動。</p>'}`}
 
@@ -406,7 +414,7 @@ function detailDialog(){const o=findOcc(openKey);if(!o){openKey='';return''}
  return `<div class="imodal" data-act="close"><div class="ibox" role="dialog" aria-label="${esc(o.title)}">
  <div class="row" style="justify-content:space-between;align-items:flex-start"><h2 style="margin:0">${esc(o.title)}</h2><button class="btn s" data-act="close" aria-label="關閉">✕</button></div>
  <div class="row" style="margin:4px 0 10px">${catChip(o.cat)}${o.hidden?' <span class="chip a">不顯示中</span>':''}</div>
- <dl class="dl"><dt>日期</dt><dd>${esc(dateTxt(o))} <span class="note">${until(o.date)}</span></dd>${tmTxt(o)?`<dt>時間</dt><dd>${esc(tmTxt(o))}</dd>`:''}${o.place?`<dt>地點</dt><dd>${esc(o.place)}</dd>`:''}${o.note?`<dt>備註</dt><dd>${esc(o.note)}</dd>`:''}${o.sub?`<dt>行程表</dt><dd>${o.sub.map(esc).join('<br>')}</dd>`:''}${o.url?`<dt>官網</dt><dd><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.url.replace(/^https?:\/\//,'').slice(0,40))} ↗</a></dd>`:''}${srcTxt(o)?`<dt>來源</dt><dd class="note">${esc(srcTxt(o))}</dd>`:''}<dt>對象</dt><dd>${esc((AUD.find(x=>x[0]===o.aud)||AUD[0])[1])}（${inv.length} 人）</dd></dl>
+ <dl class="dl"><dt>日期</dt><dd>${esc(dateTxt(o))} <span class="note">${until(o.date)}</span></dd>${tmTxt(o)?`<dt>時間</dt><dd>${esc(tmTxt(o))}</dd>`:''}${o.place?`<dt>地點</dt><dd>${esc(o.place)}</dd>`:''}${o.note?`<dt>備註</dt><dd>${esc(o.note)}</dd>`:''}${o.sub?`<dt>行程表</dt><dd>${o.sub.map(esc).join('<br>')}</dd>`:''}${o.url?`<dt>官網</dt><dd><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.url.replace(/^https?:\/\//,'').slice(0,40))} ↗</a></dd>`:''}${srcTxt(o)?`<dt>來源</dt><dd class="note">${esc(srcTxt(o))}</dd>`:''}${needsAtt(o)?`<dt>對象</dt><dd>${esc((AUD.find(x=>x[0]===o.aud)||AUD[0])[1])}（${inv.length} 人）</dd>`:''}</dl>
  ${ag.length?`<h3>晨會議程</h3><ol style="margin:0;padding-left:22px">${ag.slice(0,15).map(t=>`<li>${esc(t)}</li>`).join('')}</ol>`:''}
  <div class="row" style="margin-top:10px"><a class="btn s" href="${esc(gcal(o))}" target="_blank" rel="noopener">＋ Google 日曆</a><button class="btn s" data-act="ics1" data-k="${esc(o.key)}">⬇ .ics</button>
   ${edit&&o.src==='e'?`<button class="btn s" data-act="edit1" data-k="${esc(o.key)}">✏️ 編輯</button><button class="btn s d" data-act="del1" data-k="${esc(o.key)}">刪除</button>`:''}
@@ -417,9 +425,9 @@ function detailDialog(){const o=findOcc(openKey);if(!o){openKey='';return''}
   ${edit&&o.src==='o'?`<button class="btn s p" data-act="ocrok" data-k="${esc(o.key)}">✓ 確認，加入行事曆</button><button class="btn s" data-act="hideo" data-k="${esc(o.key)}">${o.hidden?'恢復顯示':'辨識錯了，不顯示'}</button>`:''}
   ${edit&&o.src==='m'?`<button class="btn s" data-act="medit" data-k="${esc(o.key)}">✏️ 編輯</button><button class="btn s d" data-act="mdel" data-k="${esc(o.key)}">刪除</button><button class="btn s" data-act="hidem" data-id="${esc(o.id)}">${o.hidden?'恢復顯示':'只在行事曆不顯示'}</button>`:''}</div>
  ${o.cat==='cc'&&o.src==='r'&&o.date===ccDate()&&S.cc?`<p class="note">🎗️ 癌症討論會名單已排入 ${+S.cc.listed||0} 人 <a href="cancer.html">看名單 →</a></p>`:''}
- ${o.aud==='none'?'':`<h3>出席 ${cntHtml(o)}</h3>`}${me||o.aud==='none'?'':'<p class="note" style="margin-top:0">先在右上角選「我是：」，就能直接回覆自己要不要參加。</p>'}
+ ${!needsAtt(o)?'':`<h3>出席 ${cntHtml(o)}</h3>`}${me||!needsAtt(o)?'':'<p class="note" style="margin-top:0">先在右上角選「我是：」，就能直接回覆自己要不要參加。</p>'}
  ${GRP.map(([r,n])=>{const L=inv.filter(p=>p.role===r);return L.length?`<div class="note" style="margin-top:8px">${n}（${L.length}）</div><div class="plist">${L.map(p=>{const lv=leaveOf(p,o.date);return `<div class="prow"><span class="nm" ${p.id===me?'style="font-weight:700;color:var(--scrub)"':''}>${esc(pname(p))} <span class="note">${esc(plv(p))}</span>${lv?` <span class="chip a">${esc(lv)}</span>`:''}</span>${rsvp(o,p,true)}</div>`}).join('')}</div>`:''}).join('')}
- ${edit&&others.length&&o.aud!=='none'?`<details style="margin-top:10px"><summary class="note">不在邀請名單的人（${others.length}）</summary><div class="plist">${others.map(p=>`<div class="prow"><span class="nm">${esc(pname(p))} <span class="note">${esc(plv(p))}</span></span>${rsvp(o,p,true)}</div>`).join('')}</div></details>`:''}
+ ${edit&&others.length&&needsAtt(o)?`<details style="margin-top:10px"><summary class="note">不在邀請名單的人（${others.length}）</summary><div class="plist">${others.map(p=>`<div class="prow"><span class="nm">${esc(pname(p))} <span class="note">${esc(plv(p))}</span></span>${rsvp(o,p,true)}</div>`).join('')}</div></details>`:''}
  </div></div>`}
 
 /* ---------- 新增／編輯 ---------- */
@@ -433,8 +441,8 @@ function formDialog(){const f=form;
  <label>地點<input name="place" value="${esc(f.place||'')}" placeholder="例：第一會議室、高雄長庚"></label>
  <label>備註<input name="note" value="${esc(f.note||'')}" placeholder="報名方式、要準備的東西…（不要填病人資料）"></label>
  <div class="row"><label class="row" style="gap:4px;flex:none"><input type="checkbox" name="pre" ${f.pre?'checked':''} style="min-height:0;width:auto;display:inline">需要在晨會預報</label><label>預報的人<input name="preWho" value="${esc(f.preWho||'')}" placeholder="可多人，用、分隔"></label></div>
- <label>參加對象<select name="aud" id="faud">${AUD.map(([k,n])=>`<option value="${k}" ${(f.aud||'all')===k?'selected':''}>${n}</option>`).join('')}</select></label>
- <div class="pick" id="fppl" ${f.aud==='pick'?'':'hidden'}>${PPL().map(p=>`<label><input type="checkbox" name="ppl" value="${esc(p.id)}" ${(f.ppl||[]).includes(p.id)?'checked':''}>${esc(pname(p))}</label>`).join('')||'<span class="note">人員名冊沒有人</span>'}</div>
+ <div id="faudw" ${ATT_CATS.includes(f.cat)?'':'hidden'}><label>參加對象<span class="note">（學會／研討會、Seminar 才調查出席）</span><select name="aud" id="faud">${AUD.map(([k,n])=>`<option value="${k}" ${(f.aud||'all')===k?'selected':''}>${n}</option>`).join('')}</select></label>
+ <div class="pick" id="fppl" ${f.aud==='pick'?'':'hidden'}>${PPL().map(p=>`<label><input type="checkbox" name="ppl" value="${esc(p.id)}" ${(f.ppl||[]).includes(p.id)?'checked':''}>${esc(pname(p))}</label>`).join('')||'<span class="note">人員名冊沒有人</span>'}</div></div>
  <div class="row" style="margin-top:12px"><button class="btn p" type="submit">儲存</button><button class="btn" type="button" data-act="fcancel">取消</button>${f.id&&f.kind==='rule'?'<span style="flex:1"></span><button class="btn d" type="button" data-act="rdel">刪除例行會議</button>':''}</div></form></div>`}
 
 /* ---------- 日曆匯出 ---------- */
@@ -473,7 +481,7 @@ function render(){let pg=page();if(pg==='setup'&&!edit)pg='month';
  if(S.loading&&!S.cal&&!S.people){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
  const y=scrollY,ae=document.activeElement,aid=ae&&ae.id;const txt=$('#imptxt')?$('#imptxt').value:null;
  $('#app').innerHTML=subnav+(pg==='week'?weekPage():pg==='list'?listPage():pg==='att'?attPage():pg==='setup'?setupPage():monthPage())
-  +`<p class="note foot">出席狀態全科共用：選「我是」後點 ✓／✗／? 回覆自己的；休假從刀房調度板的休假登記自動帶入。和晨會網站雙向同步：這裡的單次活動會出現在晨會網站「重要會議」（勾「需要在晨會預報」會自動排預報），晨會網站的會議在這裡也能改；調度板的休假、值班與癌症討論會日期自動帶入。請勿填病人姓名、病歷號。</p>`
+  +`<p class="note foot">出席只調查重要醫學會與 Seminar：選「我是」後點 ✓／✗／? 回覆自己的；休假從刀房調度板的休假登記自動帶入。和晨會網站雙向同步：這裡的單次活動會出現在晨會網站「重要會議」（勾「需要在晨會預報」會自動排預報），晨會網站的會議在這裡也能改；調度板的休假、值班與癌症討論會日期自動帶入。請勿填病人姓名、病歷號。</p>`
   +(openKey?detailDialog():'')+(form?formDialog():'');
  if(txt!=null&&$('#imptxt'))$('#imptxt').value=txt;if(aid&&$('#'+aid)&&aid!=='imptxt')$('#'+aid).focus();scrollTo(0,y)}
 
@@ -540,6 +548,7 @@ document.addEventListener('change',e=>{const el=e.target,c=el.dataset&&el.datase
  if(el.id==='aipdf'&&el.files&&el.files[0]){aiUpload(el.files[0]);return}
  if(el.id==='icsf'&&el.files&&el.files[0]){const fr=new FileReader();fr.onload=()=>{imp=markDup(parseIcs(fr.result));render()};fr.readAsText(el.files[0]);return}
  if(el.id==='faud'){$('#fppl').hidden=el.value!=='pick';return}
+ if(el.name==='cat'&&el.closest('#evf')){$('#faudw').hidden=!ATT_CATS.includes(el.value);return}
  if(!c)return;
  if(c==='me'){me=el.value;LS.set('calMe',me);if(window.AUTH&&AUTH.me())AUTH.savePrefs({me}).catch(()=>{});render()}
  else if(c==='noRoutine'){noRoutine=el.checked;LS.set('calNoRoutine',noRoutine);render()}
