@@ -1185,7 +1185,8 @@ const lvDefAb=lv=>{const m={R1:[2,1,1,1,1,1,0,1,1,1,0],R2:[2,2,2,1,1,1,1,2,2,2,0
 const fullOf=r=>(String(r.alias||'').split(/[,，]/)[0]||'').trim();
 const resToP=(r,old)=>({id:r.id,n:r.n,full:fullOf(r)||(old&&old.full)||'',role:r.lv==='Fellow'?'F':'R',lv:r.lv,on:!!r.on});
 function rosterFromCfg(){const now=Date.now();return{ts:now,people:[...cfg.res.map(r=>({...resToP(r),ts:now})),...cfg.sur.map(x=>({id:'vs_'+x.n,n:x.n,full:x.n,role:'VS',lv:x.t||'主治醫師',on:true,ts:now}))]}}
-function applyRoster(R){let ch=false;for(const p of R.people||[]){if(p.role==='VS'){if(p.on!==false&&p.n&&!cfg.sur.some(x=>x.n===p.n)){cfg.sur.push({n:p.n,p:5,sp:1});ch=true}continue}
+function applyRoster(R){let ch=false;for(const p of R.people||[]){if(p.role==='NP')continue;  // 專科護理師只在名冊與行事曆，不進刀房人力
+  if(p.role==='VS'){if(p.on!==false&&p.n&&!cfg.sur.some(x=>x.n===p.n)){cfg.sur.push({n:p.n,p:5,sp:1});ch=true}continue}
   let r=cfg.res.find(x=>x.id===p.id);if(!r){if(p.on===false||cfg.res.some(x=>x.n===p.n))continue;r={id:p.id,n:p.n,lv:p.role==='F'?'Fellow':(p.lv||'R1'),on:true,ab:lvDefAb(p.role==='F'?'Fellow':p.lv)};if(p.full&&p.full!==p.n)r.alias=p.full;cfg.res.push(r);ch=true;continue}
   const lv=p.role==='F'?'Fellow':(p.lv||r.lv),on=p.on!==false;let al=r.alias||'';if(p.full&&p.full!==p.n&&fullOf(r)!==p.full)al=[p.full,...String(al).split(/[,，]/).map(x=>x.trim()).filter(x=>x&&x!==p.full)].join(',');
   if(r.n!==p.n||r.lv!==lv||!!r.on!==on||al!==(r.alias||'')){r.n=p.n;r.lv=lv;r.on=on;if(al)r.alias=al;ch=true}}return ch}
