@@ -5,7 +5,7 @@
   "description": "泌尿科今日總覽、人員名冊、交班、意見回饋與更新紀錄",
   "lang": "zh-Hant-TW",
   "start_url": "./hub.html?source=pwa",
-  "scope": "./",
+  "scope": "./hub.html",
   "display": "standalone",
   "background_color": "#f4f7f7",
   "theme_color": "#2e346e",

@@ -4,8 +4,8 @@
   "short_name": "刀房調度",
   "description": "泌尿科每日刀序、人力、急診刀與術前準備",
   "lang": "zh-Hant-TW",
-  "start_url": "./?source=pwa",
-  "scope": "./",
+  "start_url": "./index.html?source=pwa",
+  "scope": "./index.html",
   "display": "standalone",
   "background_color": "#f4f7f7",
   "theme_color": "#0b5563",
@@ -32,7 +32,7 @@
   "shortcuts": [
     {
       "name": "急診刀",
-      "url": "./#er",
+      "url": "./index.html#er",
       "icons": [
         {
           "src": "icon-192.png?v=2",
@@ -42,20 +42,10 @@
     },
     {
       "name": "術前準備",
-      "url": "./#prep",
+      "url": "./index.html#prep",
       "icons": [
         {
           "src": "icon-192.png?v=2",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
-      "name": "科務入口",
-      "url": "./hub.html",
-      "icons": [
-        {
-          "src": "hub-icon-192.png?v=2",
           "sizes": "192x192"
         }
       ]
