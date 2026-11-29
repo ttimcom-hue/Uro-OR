@@ -243,12 +243,17 @@ function dutyFix_(D,src,ts){if(!D||!D.year||!D.month||!D.how||D.how==='表頭'||
   const g=dutyMonth_(String(src||'').replace(/^(上傳|Drive)：/,''),new Date(ts||Date.now()),dutyMax_(D));return{...D,year:g.y,month:g.m,how:g.how,fixed:1}}
 function calDocAI_(blob,name,opt){opt=opt||{};const mt=String(blob.getContentType()||'');const b64=Utilities.base64Encode(blob.getBytes());
   const doc=/pdf/i.test(mt)||/\.pdf$/i.test(name)?{type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}}:{type:'image',source:{type:'base64',media_type:/^image\//.test(mt)?mt:aiMime_(name||'x.jpg'),data:b64}};
-  const r=aiCall_([doc,{type:'text',text:'這是泌尿科的行程或班表文件（檔名：'+(name||'')+'），可能有好幾頁、每頁是不同的表。請讀出：\n'
+  return calDocRun_(doc,name,opt)}
+/* 科內人員名單（只有姓名）：讓 AI 把看不清楚的字校正成名冊上的名字（例如「謝佳壓」→「謝佳駤」） */
+function rosterNames_(){try{const R=JSON.parse(dataGet_('common/people')||'null');return((R&&R.people)||[]).filter(p=>p&&p.on!==false).map(p=>p.full||p.n).filter(Boolean).slice(0,80)}catch(e){return[]}}
+function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
+  const r=aiCall_([doc,{type:'text',text:'這是泌尿科的行程或班表文件（來源：'+(name||'')+'），可能有好幾頁、每頁是不同的表。請讀出：\n'
     +'1) events：「開會行程表」、研討會邀請函或會議時程裡的每一場會議：日期（YYYY-MM-DD，年份看文件標題）、開始與結束時間、名稱、主講人或負責人（who，人名去掉稱謂、多人用「、」）、地點、類別。'
     +'類別：本科的晨會、科務會議、Journal reading、討論會、教學等是「科內會議」；他院、聯合、線上聯合討論會是「院際會議」；研討會邀請函是「醫學會」或「課程」。\n'
     +'研討會、邀請函、演講這類有議程表的活動，整場只列一筆：名稱＝研討會主題，時間＝整場的開始到結束，who＝講者（多位用「、」），地點照原文；議程裡的 Opening、Closing、Discussion、各個講題都不要各列一筆。\n'
     +'2) ward：「外科部病房值班表」每天一筆；er：「泌尿外科急診值班表」每天一筆；eswl：「碎石人力表」每天一筆（整列空白的日子不要列）。人名照原文。\n'
     +'3) leaves：人力表下方的休假、出國、訓練與代理說明，每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'
+    +(ros.length?'本科人員名冊（表上的人名若跟其中一位只差一個字、字形相近，多半是讀錯字，請寫成名冊上的寫法；差兩個字以上就是別人，照原文；其他科的人照原文）：'+ros.join('、')+'\n':'')
     +'沒有的表給空陣列。不要輸出電話分機、門診、刀房人力，也不要輸出任何病人資料。'}],{schema:AI_DOC_SCHEMA})||{};
   let Y=+r.year||0;if(Y&&Y<1911)Y+=1911;let M=+r.month||0,how='表頭';
   const days=(a,f)=>(Array.isArray(a)?a:[]).filter(x=>+x.d>=1&&+x.d<=31).map(f);
@@ -355,13 +360,13 @@ function calWrite_(k,obj,dropPrefix){const L=LockService.getScriptLock();L.waitL
    班表：同一個月較新的檔案蓋過較舊的（逐日）；休假：同一人同一天開始的只留較新的一筆 */
 function meetingCalRead(){const R=calRead_(),items=[],duty={},lv={};let ts=0;
   const acc={};Object.keys(R).filter(k=>/^acc:/.test(k)).forEach(k=>acc[k.slice(4)]={found:R[k].found||[],url:R[k].url||'',ts:R[k].ts||0});
-  Object.keys(R).filter(k=>k!=='conf'&&!/^acc:/.test(k)).sort((a,b)=>(R[a].ts||0)-(R[b].ts||0)).forEach(k=>{const o=R[k];ts=Math.max(ts,o.ts||0);(o.items||[]).forEach(x=>items.push({...x,sk:k,src:o.src||k}));
+  Object.keys(R).filter(k=>k!=='conf'&&!/^acc:/.test(k)).sort((a,b)=>(R[a].ts||0)-(R[b].ts||0)).forEach(k=>{const o=R[k];ts=Math.max(ts,o.ts||0);(o.items||[]).forEach(x=>items.push({...x,sk:k,src:o.src||k,...(o.file&&(o.file.id||o.file.url)?{file:{id:o.file.id||'',url:o.file.url||'',name:o.file.name||'',mime:o.file.mime||''}}:{})}));
     const D=dutyFix_(o.duty,o.src,o.ts);if(D&&D.year&&D.month){const mo=D.year+'-'+String(D.month).padStart(2,'0'),T=duty[mo]=duty[mo]||{ts:0,src:[],ward:{},er:{},eswl:{}};
       ['ward','er','eswl'].forEach(t=>(D[t]||[]).forEach(x=>{const{d,...v}=x;T[t][String(d).padStart(2,'0')]=v}));T.ts=Math.max(T.ts,o.ts||0);T.src.push(o.src||k)}
     (o.leaves||[]).forEach(l=>lv[l.name+'|'+l.from]={...l,src:o.src||k})});
   confItems_(R.conf).forEach(x=>items.push({...x,sk:'conf'}));
   /* 上傳與 Drive 讀到的檔案清單（入口、行事曆列出來可刪除；只有班表、沒有會議的檔案也列） */
-  const files=Object.keys(R).filter(k=>/^[uf]:/.test(k)).map(k=>{const o=R[k],D=dutyFix_(o.duty,o.src,o.ts);
+  const files=Object.keys(R).filter(k=>/^[ufw]:/.test(k)).map(k=>{const o=R[k],D=dutyFix_(o.duty,o.src,o.ts);
     return{k,src:o.src||k,ts:o.ts||0,n:(o.items||[]).length,duty:D&&D.year?D.year+'-'+String(D.month).padStart(2,'0'):'',how:D?D.how||'':'',dn:D?dutyMax_(D):0,lv:(o.leaves||[]).length}}).sort((a,b)=>b.ts-a.ts);
   return{ts,ai:!!aiKey_(),files,confTs:(R.conf&&R.conf.ts)||0,tuaTs:(R.tua&&R.tua.ts)||0,acc,items,duty,leaves:Object.values(lv).sort((a,b)=>a.from<b.from?-1:1)}}
 const MTG_PDF_RE=/開會行程|會議行程|行程表|人力表|行事曆|值班|班表/;
@@ -375,7 +380,7 @@ function meetingCal(){if(!aiKey_())return meetingCalRead();const t0=Date.now(),R
   try{walk(DriveApp.getFolderById(MTG_FOLDER),0,false)}catch(e){console.log(e)}
   try{walk(DriveApp.getFolderById(inboxFolder_()),0,true)}catch(e){console.log('收件匣',e)}
   files.forEach(x=>{if(Date.now()-t0>240000)return;const k='f:'+x.getId()+'|'+x.getLastUpdated().getTime();if((R[k]&&R[k].v>=2)||x.getSize()>25*1024*1024)return;  // v2＝連班表、休假一起讀；舊版讀過的會重讀一次
-    try{calWrite_(k,{src:'Drive：'+x.getName(),v:2,...calDocAI_(x.getBlob(),x.getName())},'f:'+x.getId()+'|')}catch(e){console.log('行程 PDF',x.getName(),e)}});
+    try{calWrite_(k,{src:'Drive：'+x.getName(),v:2,file:{id:x.getId(),name:x.getName(),mime:x.getMimeType()},...calDocAI_(x.getBlob(),x.getName())},'f:'+x.getId()+'|')}catch(e){console.log('行程 PDF',x.getName(),e)}});
   // 2) 學會日期：每 7 天用網路搜尋更新一次
   // 2) 醫學會、TUA 行事曆、錄取名單：每 CONF_DAYS 天（預設 3 天）上網更新一次
   if(Date.now()-t0<200000){try{confRefresh_(false)}catch(e){console.log('學會',e)}}
@@ -385,10 +390,42 @@ function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請
   const bytes=Utilities.base64Decode(String(b.data||''));if(bytes.length>20*1024*1024)throw new Error('檔案太大（上限 20 MB）');
   const name=String(b.name||'上傳檔案').slice(0,80),got=calDocAI_(Utilities.newBlob(bytes,String(b.mime||''),name),name,{month:b.month}),items=got.items;
   const k='u:'+Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,bytes).map(x=>(x+256).toString(16).slice(-2)).join('');
-  calWrite_(k,{src:'上傳：'+name,v:2,...got});
+  /* 有讀到會議、而且不是班表／人力表的檔案，存成行事曆附件（存失敗不影響辨識結果） */
+  let file=null;if(items.length&&!got.duty&&!(got.leaves||[]).length){try{file=attSave_(bytes,String(b.mime||'application/octet-stream'),name)}catch(e){console.log('附件',e)}}
+  calWrite_(k,{src:'上傳：'+name,v:2,file,...got});
   const dutyN=got.duty?['ward','er','eswl'].reduce((m,t)=>Math.max(m,(got.duty[t]||[]).length),0):0;
   return{k,n:items.length,duty:dutyN,dutyMo:got.duty?got.duty.year+'/'+got.duty.month+(got.duty.how&&got.duty.how!=='表頭'?'（依'+got.duty.how+'判斷）':''):'',lv:(got.leaves||[]).length,cal:meetingCalRead()}}
-function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[uf]:/.test(k))throw new Error('只能刪除上傳或 Drive 的行程');calWrite_(k,null);return meetingCalRead()}
+function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[ufw]:/.test(k))throw new Error('只能刪除上傳、網址或 Drive 的行程');
+  const o=calRead_()[k];if(o&&o.file&&o.file.own)attTrash_(o.file.id);calWrite_(k,null);return meetingCalRead()}
+/* 會議網址（學會、研討會、報名頁）：Apps Script 抓網頁文字交給 AI，只存辨識出的會議；網頁要登入或靠 JavaScript 才顯示內容的讀不到 */
+function meetingUrl_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');
+  const url=String(b.url||'').trim();if(!/^https?:\/\/[^\s]+$/i.test(url))throw new Error('網址格式不對');
+  const r=UrlFetchApp.fetch(url,{muteHttpExceptions:true,followRedirects:true,headers:{'User-Agent':'Mozilla/5.0 (uro-calendar)'}});
+  if(r.getResponseCode()>=400)throw new Error('打不開這個網址（'+r.getResponseCode()+'）');
+  const ct=String(r.getHeaders()['Content-Type']||r.getHeaders()['content-type']||'');let doc;
+  if(/pdf|image\//i.test(ct)){const bl=r.getBlob();doc=/pdf/i.test(ct)?{type:'document',source:{type:'base64',media_type:'application/pdf',data:Utilities.base64Encode(bl.getBytes())}}:{type:'image',source:{type:'base64',media_type:ct.split(';')[0],data:Utilities.base64Encode(bl.getBytes())}}}
+  else{const txt=pageText_(r.getContentText());if(txt.length<40)throw new Error('這個網頁讀不到文字（可能要登入或用 JavaScript 顯示），請改用截圖上傳');doc={type:'text',text:'以下是網頁 '+url+' 的內容：\n'+txt}}
+  const got=calDocRun_(doc,url,{month:b.month});got.items.forEach(x=>{if(!x.url)x.url=url});
+  const k='w:'+Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,url).map(x=>(x+256).toString(16).slice(-2)).join('');
+  calWrite_(k,{src:'網址：'+url.slice(0,80),v:2,file:{url},...got});return{k,n:got.items.length,duty:0,lv:(got.leaves||[]).length,cal:meetingCalRead()}}
+/* HTML → 純文字（去掉 script／style、標籤），最多 30000 字 */
+function pageText_(h){const t=String(h||'').replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi,' ').replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi,'\n').replace(/<[^>]+>/g,' ')
+  .replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#(\d+);/g,(m,n)=>String.fromCharCode(+n));
+  return t.replace(/[ \t]+/g,' ').replace(/\n\s*\n+/g,'\n').trim().slice(0,30000)}
+/* 會議附件：上傳的會議圖片／PDF（有讀到會議、而且不是班表）存一份到 Apps Script 自己建立的「泌尿科 行事曆附件」資料夾，
+   設成知道連結的人可以檢視（行事曆網站顯示縮圖與連結）。用 Drive REST API＋drive.file 權限，只能動程式自己建的檔案。 */
+function attFolder_(){const P=PropertiesService.getScriptProperties();let id=P.getProperty('ATT_FOLDER');if(id)return id;
+  const h={Authorization:'Bearer '+ScriptApp.getOAuthToken()};
+  const r=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files?fields=id',{method:'post',contentType:'application/json',headers:h,muteHttpExceptions:true,payload:JSON.stringify({name:'泌尿科 行事曆附件（自動建立，請勿放病人資料）',mimeType:'application/vnd.google-apps.folder'})});
+  if(r.getResponseCode()>=300)throw new Error('建立附件資料夾失敗 '+r.getResponseCode());id=JSON.parse(r.getContentText()).id;P.setProperty('ATT_FOLDER',id);return id}
+function attSave_(bytes,mime,name){const h={Authorization:'Bearer '+ScriptApp.getOAuthToken()},bd='at'+Date.now();
+  const meta=JSON.stringify({name:name,parents:[attFolder_()]});
+  const body=Utilities.newBlob('--'+bd+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+meta+'\r\n--'+bd+'\r\nContent-Type: '+mime+'\r\n\r\n').getBytes().concat(bytes).concat(Utilities.newBlob('\r\n--'+bd+'--').getBytes());
+  const r=UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'post',contentType:'multipart/related; boundary='+bd,payload:body,headers:h,muteHttpExceptions:true});
+  if(r.getResponseCode()>=300)throw new Error('附件存檔失敗 '+r.getResponseCode());const id=JSON.parse(r.getContentText()).id;
+  UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+id+'/permissions',{method:'post',contentType:'application/json',headers:h,muteHttpExceptions:true,payload:JSON.stringify({role:'reader',type:'anyone'})});
+  return{id,name,mime,own:1}}
+function attTrash_(id){try{UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+id,{method:'delete',headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true})}catch(e){}}
 function mtgBlob_(file){
   if(file.getMimeType()==='application/vnd.google-apps.presentation'){
     return UrlFetchApp.fetch('https://docs.google.com/presentation/d/'+file.getId()+'/export/pptx',{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()}}).getBlob()}
@@ -618,6 +655,7 @@ function doPost(e){const b=JSON.parse(e.postData.contents);if(TOKEN&&b.token!==T
   if(b.action==='cancerImport'){return run(()=>cancerImport_(b.text))}
   if(b.action==='meetingUpload')return run(()=>meetingUpload_(b));
   if(b.action==='calDel')return run(()=>calDel_(b));
+  if(b.action==='meetingUrl')return run(()=>meetingUrl_(b));
   if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key)));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
   const k=String(b.key||'');if(!k||PRIVATE_KEY.test(k))return out({ok:false,err:'key'});
   dataSet_(k,JSON.stringify(b.value));return out({ok:true})}
