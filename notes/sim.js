@@ -61,10 +61,13 @@ function checkBlocks(list) {
   assert.ok(total <= 1000, '一次超過 1000 個區塊');
 }
 let deptAppends = 0;
+let bid = 0;
+const blockParent = {};
+const withIds = (pageId, list) => (list || []).map(b => { const x = Object.assign({ id: 'b' + (++bid) }, b); blockParent[x.id] = pageId; return x; });
 function notion(method, url, body, auth) {
   const p = url.replace('https://api.notion.com/v1', '');
   let m;
-  const pageDb = id => (pages[id] ? pages[id].db : (id.split('_')[0] && pages[id.split('_')[0]] ? pages[id.split('_')[0]].db : ''));
+  const pageDb = id => (pages[id] ? pages[id].db : blockParent[id] && pages[blockParent[id]] ? pages[blockParent[id]].db : '');
   const db = (m = p.match(/^\/databases\/(db\d)/)) ? m[1] : (m = p.match(/^\/(?:pages|blocks)\/(\w+)/)) ? pageDb(m[1]) : (body && body.parent ? body.parent.database_id : '');
   if (db) assert.strictEqual(auth, TOKENS[db], '用錯 token 寫到 ' + db);
   if (db === 'db2' && method === 'patch' && /children$/.test(p) && opt.deptFailAt && ++deptAppends >= opt.deptFailAt) {
@@ -86,16 +89,28 @@ function notion(method, url, body, auth) {
     if (!pr['上課日期']) pr['上課日期'] = { date: null };
     pages[id] = { id, db: body.parent.database_id, url: 'https://notion.example/' + id, properties: pr, last_edited_time: String(Date.now()) };
     checkBlocks(body.children || []);
-    children[id] = (body.children || []).slice();
+    children[id] = withIds(id, body.children);
     return pages[id];
   }
   if ((m = p.match(/^\/blocks\/(\w+)\/children$/)) && method === 'patch') {
     checkBlocks(body.children);
-    children[m[1]] = (children[m[1]] || []).concat(body.children);
-    return { results: [] };
+    const list = children[m[1]] || [];
+    const add = withIds(m[1], body.children);
+    const at = body.after ? list.findIndex(b => b.id === body.after) + 1 : list.length;
+    assert.ok(at > 0 || !body.after, 'after 找不到區塊');
+    list.splice(at, 0, ...add);
+    children[m[1]] = list;
+    pages[m[1]].last_edited_time = String(++bid);
+    return { results: add };
   }
   if ((m = p.match(/^\/blocks\/(\w+)\/children/)) && method === 'get') {
-    return { results: (children[m[1]] || []).map((b, i) => Object.assign({ id: m[1] + '_' + i, has_children: false }, b)), has_more: false };
+    return { results: (children[m[1]] || []).map(b => Object.assign({ has_children: false }, b)), has_more: false };
+  }
+  if ((m = p.match(/^\/blocks\/(\w+)$/)) && method === 'delete') {
+    const pgId = blockParent[m[1]];
+    children[pgId] = children[pgId].filter(b => b.id !== m[1]);
+    pages[pgId].last_edited_time = String(++bid);
+    return {};
   }
   if ((m = p.match(/^\/pages\/(\w+)$/))) {
     if (method === 'get') return pages[m[1]];
@@ -107,6 +122,8 @@ function notion(method, url, body, auth) {
 
 // ---------- Gemini ----------
 let transcribeCalls = 0;
+let detailOk = 0;
+let kpCalls = 0;
 let dayLimited = false;
 let minuteLimited = false;
 const TRANSCRIPT_A = Array.from({ length: 30 }, (_, i) => `[00:${String(i * 2).padStart(2, '0')}:00] ${i === 5 ? '【強調】' : ''}今天介紹攝護腺癌的篩檢與治療，第 ${i + 1} 段，tamsulosin 0.4 mg。${'講課內容'.repeat(30)}`).join('\n');
@@ -135,16 +152,21 @@ function gemini(model, body) {
       minuteLimited = true;
       return { code: 429, body: { error: { message: 'retry', details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '2s' }] } } };
     }
+    detailOk++;
+    const qa = detailOk === 2 ? [{ t: 'h2', x: '空的小節' }, { t: 'h2', x: 'Q&A 與討論' }, { t: 'p', x: '聽眾問：停藥多久？答：三週。' }] : [];
     return ok(JSON.stringify({ blocks: [
-      { t: 'h1', x: 'Task 2：攝護腺癌篩檢' }, { t: 'p', x: '**PSA** ≥ 4 ng/mL 要進一步評估 [1]。' + '甲'.repeat(2600) },
+      { t: 'h1', x: 'Task 2：攝護腺癌篩檢' }, { t: 'h2', x: '沒有內容的標題' }, { t: 'p', x: '**PSA** ≥ 4 ng/mL 要進一步評估 [1]。' + '甲'.repeat(2600) },
       { t: 'ul', x: 'tamsulosin 4 mg' }, { t: 'ul', x: '第二層', lv: 1 },
       { t: 'table', rows: [['藥物', '劑量']].concat(Array.from({ length: 120 }, (_, i) => ['藥' + i, i + ' mg'])) },
       { t: 'eq', x: '\\frac{PSA}{volume}' }
-    ] }));
+    ].concat(qa) }));
   }
   if (text.includes('校對編輯')) return ok(JSON.stringify({ corrections: [{ wrong: 'tamsulosin 4 mg', right: 'tamsulosin 0.4 mg', reason: '逐字稿 0.4 mg' }] }));
-  if (text.includes('核心重點')) return ok(JSON.stringify({ blocks: [{ t: 'ul', x: '**重點** 一' }, { t: 'h3', x: 'Take-home message' }, { t: 'ul', x: '早期篩檢' }] }));
-  if (text.includes('總編輯')) return ok(JSON.stringify({ needs_reorganization: false, reason: '完整', courses: [] }));
+  if (text.includes('總編輯')) return ok(JSON.stringify({ needs_reorganization: false, reason: '完整', duplicate_segments: [], courses: [] }));
+  if (text.includes('為整堂課整理一次')) {
+    kpCalls++;
+    return ok(JSON.stringify({ blocks: [{ t: 'ul', x: '' }, { t: 'ul', x: '**重點** 一' }, { t: 'h3', x: 'Take-home message' }, { t: 'ul', x: '早期篩檢' }] }));
+  }
   throw new Error('未模擬的 prompt：' + text.slice(0, 60));
 }
 
@@ -204,6 +226,20 @@ const ctx = vm.createContext({
 // Utilities.formatDate 給 yyyy-MM-dd 用：日期
 ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' : new Date(d).toISOString();
 
+if (opt.legacy) {
+  const T = x => ({ rich_text: [{ type: 'text', text: { content: x }, plain_text: x }] });
+  const id = 'p' + (++pid);
+  pages[id] = { id, db: 'db1', url: 'https://notion.example/' + id, last_edited_time: '1',
+    properties: { Name: { title: [{ plain_text: '舊頁面', text: { content: '舊頁面' } }] }, '上課日期': { date: { start: '2026-11-28' } } } };
+  children[id] = withIds(id, [
+    { type: 'heading_1', heading_1: T('結石治療') }, { type: 'paragraph', paragraph: T('結石內容'.repeat(80)) },
+    { type: 'divider', divider: {} }, { type: 'heading_1', heading_1: T('核心重點 (Key Points)') },
+    { type: 'heading_1', heading_1: T('第二段') }, { type: 'paragraph', paragraph: T('第二段內容'.repeat(40)) },
+    { type: 'heading_1', heading_1: T('核心重點 (Key Points)') }, { type: 'heading_3', heading_3: T('Take-home message') },
+    { type: 'divider', divider: {} }, { type: 'heading_2', heading_2: T('Q&A 與討論環節') }, { type: 'paragraph', paragraph: T('問答') }
+  ]);
+}
+
 // 表單上傳者的通知信
 props['FM_f1'] = JSON.stringify({ email: 'resident@example.com', title: '', speaker: '', date: '', tags: [], slides: [] });
 
@@ -219,7 +255,7 @@ const tr = Object.values(files).find(f => f.name.startsWith('逐字稿_'));
 assert.ok(tr && tr.folder === 'done' && !tr.content.includes('被截斷的半'), '逐字稿存到已處理且沒有殘句');
 assert.strictEqual((tr.content.match(/\[00:28:00\]/g) || []).length, 1, '接續處不重複');
 assert.ok(files.f1.folder === 'done' && files.f2.folder === 'done', '錄音與同名投影片都歸檔');
-const pg = Object.values(pages).filter(x => x.db === 'db1');
+const pg = Object.values(pages).filter(x => x.db === 'db1' && x.properties.Name.title[0].plain_text !== '舊頁面');
 const pg2 = Object.values(pages).filter(x => x.db === 'db2');
 assert.strictEqual(pg.length, 1);
 assert.strictEqual(pg2.length, 1, '科內 workspace 也要有一頁');
@@ -229,7 +265,8 @@ if (opt.deptFailAt) {
   assert.ok(sent.some(x => x.subj.includes('科內 workspace 無法寫入')), '寄出副目標失敗通知');
   assert.ok(!mail.body.includes(pg2[0].url), '失敗的目標不放進通知連結');
 } else {
-  assert.strictEqual(JSON.stringify(children[pg2[0].id]), JSON.stringify(children[pg[0].id]), '兩邊內容相同');
+  const noIds = l => JSON.stringify(l, (k, v) => (k === 'id' ? undefined : v));
+  assert.strictEqual(noIds(children[pg2[0].id]), noIds(children[pg[0].id]), '兩邊內容相同');
   assert.ok(mail.body.includes(pg[0].url) && mail.body.includes(pg2[0].url), '通知信附兩邊連結');
   assert.ok(out.includes('[當日統整｜我的 workspace]') && out.includes('[當日統整｜科內 workspace]'), '兩邊各自統整');
 }
@@ -243,7 +280,30 @@ assert.ok(flat.includes('tamsulosin 0.4 mg') && !flat.includes('tamsulosin 4 mg'
 assert.ok(!flat.includes('[1]'), '去掉引用標記');
 assert.ok(blocks.some(b => b.type === 'equation'), '複雜公式轉 equation');
 assert.ok(blocks.filter(b => b.type === 'table').length >= 2, '長表格拆開');
-assert.ok(flat.includes('核心重點 (Key Points)'));
+// 核心重點：整頁只有一段、有條列、在 Q&A 之前；沒有空標題
+const txt = b => ((b[b.type] && b[b.type].rich_text) || []).map(t => t.text.content).join('');
+function checkKp(list, label) {
+  const kp = list.map((b, i) => (/^heading_/.test(b.type) && /核心重點/.test(txt(b)) ? i : -1)).filter(i => i >= 0);
+  assert.strictEqual(kp.length, 1, label + '：核心重點只出現一次');
+  const qa = list.findIndex(b => /^heading_[12]$/.test(b.type) && /^Q&A/.test(txt(b)));
+  const between = list.slice(kp[0] + 1, qa < 0 ? list.length : qa);
+  assert.ok(between.some(b => b.type === 'bulleted_list_item' && txt(b)), label + '：核心重點有條列內容');
+  assert.ok(!between.some(b => /^heading_[12]$/.test(b.type)), label + '：核心重點緊接在 Q&A 之前');
+  assert.ok(!between.some(b => b.type === 'bulleted_list_item' && !txt(b)), label + '：沒有空白條列');
+  list.forEach((b, i) => {
+    const lv = /^heading_(\d)$/.exec(b.type);
+    if (!lv) return;
+    const n = list[i + 1];
+    const nl = n && /^heading_(\d)$/.exec(n.type);
+    assert.ok(n && n.type !== 'divider' && !(nl && +nl[1] <= +lv[1]), label + '：空標題「' + txt(b) + '」');
+  });
+}
+checkKp(blocks, '新頁面');
+if (opt.legacy) {
+  const old = Object.values(pages).find(x => x.properties.Name.title[0].plain_text === '舊頁面');
+  checkKp(children[old.id], '舊頁面');
+  assert.ok(JSON.stringify(children[old.id]).includes('第二段內容'), '舊頁面內容保留');
+}
 assert.ok(out.includes('今日額度用完') && out.includes('每分鐘上限'), '429 判讀');
 assert.ok(sent.some(s => s.to === 'resident@example.com' && s.subj.includes('課程筆記完成')), '寄通知給上傳者');
 assert.ok(out.includes('結構完整，不需重組'), '當日統整有跑');
@@ -252,5 +312,5 @@ console.log(`✓ ${opt.name}：Gemini 呼叫 ${calls.gen.length} 次（細節萃
 
 }
 
-runScenario({ name: '兩個 workspace 都寫入' });
+runScenario({ name: '兩個 workspace 都寫入、舊頁面的核心重點重整', legacy: true });
 runScenario({ name: '科內 workspace 中途失敗，主要照常完成', deptFailAt: 2 });

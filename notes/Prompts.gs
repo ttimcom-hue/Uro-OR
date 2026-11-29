@@ -85,7 +85,7 @@ const PROMPTS = {
 
 輸出格式（JSON）：blocks 陣列，每個區塊：
 - t：h1／h2／h3（標題）、p（段落）、ul（項目符號）、ol（編號清單）、quote（引述）、eq（獨立公式）、table（表格）
-- x：文字內容。行內只用 **粗體** 與 $公式$；簡單比較直接寫符號（PSA ≤ 4 ng/mL、p < 0.05、風險上升 > 300%），不要用 $ 包起來；只有分數、根號、上下標才用 LaTeX。
+- x：文字內容（每個區塊都要有；table 的 x 寫表格標題或空字串）。行內只用 **粗體** 與 $公式$；簡單比較直接寫符號（PSA ≤ 4 ng/mL、p < 0.05、風險上升 > 300%），不要用 $ 包起來；只有分數、根號、上下標才用 LaTeX。
 - lv：條列層級，0＝第一層，1＝第二層（只有 ul／ol 用）
 - rows：只有 table 用，二維陣列，第一列是欄位名稱`,
 
@@ -104,18 +104,20 @@ const PROMPTS = {
 【筆記】
 {{NOTES}}`,
 
-  // ⑤ 核心重點
-  KEYPOINTS: `請「只針對」本場次「{{SESSION_TITLE}}」（講者：{{SESSION_SPEAKER}}）的逐字稿，整理「核心重點 (Key Points)」。
-重要與結論：講者重複強調、語氣加重（逐字稿標【強調】的句子）、或總結性的發言，整理成本次課程最重要的核心觀念與臨床結論。
+  // ⑤ 核心重點：整頁（同一堂課）筆記都完成、當日統整後只做一次，插在 Q&A 之前
+  KEYPOINTS: `下面是一堂泌尿科課程「{{TITLE}}」（講者：{{SPEAKER}}）整理好的完整筆記。請為整堂課整理一次「核心重點 (Key Points)」。
+重要與結論：講者重複強調、語氣加重或總結性的發言，整理成本次課程最重要的核心觀念與臨床結論。
 要求：
-1. 5～10 點，用 ul 條列，每點 1～2 句，關鍵詞 **粗體**；最後一個區塊用 h3「Take-home message」加 1～3 點 ul。
-2. 不需開場白，不要重複寫課程標題。
-3. ${FAITHFUL_RULE}
-4. ${PRIVACY_RULE}
-5. 輸出格式與筆記相同（JSON blocks，t 只用 h3／ul／p／table）。簡單比較直接寫 ≥ ≤ > <，不要加 $ 符號。
+1. 先用 5～10 個 ul 條列核心重點，每點 1～2 句，關鍵詞 **粗體**；同一個觀念只寫一次（筆記裡重複出現的個案或討論，合併成一點）。
+2. 最後一個標題用 h3「Take-home message」，下面接 1～3 個 ul。
+3. 每個區塊都要有 x（文字內容），不要輸出空白的條列。
+4. 不需開場白，不要重複課程標題，不要寫 Q&A 的問答細節。
+5. 只根據筆記內容，不要加入筆記沒有的知識；數字、劑量、試驗名稱照筆記原文。
+6. ${PRIVACY_RULE}
+7. 輸出格式：JSON blocks，t 只用 h3／ul／p。簡單比較直接寫 ≥ ≤ > <，不要加 $ 符號。
 
-【逐字稿】
-{{TRANSCRIPT}}`,
+【筆記】
+{{NOTES}}`,
 
   // ⑥ 當日統整（沿用原本規則）
   RECONCILE: `你是一位專業的泌尿科醫學會議總編輯。以下提供同一天（{{CLASS_DATE}}）在 Notion 中已生成的所有筆記頁面，以及每頁拆解後的內容段落（Segment ID 格式如 P1_S1、P2_S3）。
@@ -125,11 +127,13 @@ const PROMPTS = {
 2. 【講者介紹錯位】：錄音 A 沒錄到自己的講者介紹，反而在尾端錄到下一場（錄音 B）的講者介紹，甚至導致錄音 A 的講者名稱誤植、錄音 B 缺少講者名稱。請把該段講者介紹移到正確課程的 intro_segments，並修正兩場課程正確的 speaker 姓名。
 3. 【獨立 Q&A 或跨場次 Q&A 歸位】：某頁只有單場的 Q&A、或某頁開頭／結尾錄到別場的 Q&A，請將其移入對應課程的 qa_segments。若確實為跨多場且無法歸屬單一課程的「綜合討論」，可保留為獨立課程。
 4. 【漏合併的同場筆記（多合 1）】：兩頁其實是同一場演講的上／下半場，應合併至同一課程。
+5. 【重複內容】：同一個個案、同一段講解或同一組 Q&A 在不同段落（同一頁或不同頁）重複出現時，只保留內容最完整的那一段，其他重複段落放進 duplicate_segments（不要放進任何課程）。只有「明顯是同一段內容」才算重複，主題相近但內容不同的不算。
 
 【嚴格規則】
-- 若當天所有頁面都已經各自是獨立且完整的課程，請回傳 needs_reorganization = false，courses 回傳空陣列 []。
+- 有重複內容（第 5 點）就要 needs_reorganization = true。
+- 若當天所有頁面都已經各自是獨立且完整的課程、也沒有重複內容，請回傳 needs_reorganization = false，courses 回傳空陣列 []。
 - 若需要重組（needs_reorganization = true）：
-  1. 每個原始 Segment ID 只能出現一次，且不可遺漏任何一個，也不可捏造不存在的 ID。
+  1. 每個原始 Segment ID 只能出現一次（課程或 duplicate_segments 其中之一），且不可遺漏任何一個，也不可捏造不存在的 ID。
   2. 每堂課程填入：title（25 字以內，不含 # 或 Markdown 符號）、speaker（無資訊填 ""）、tags（嚴格只從指定分類清單挑 1～2 個）、intro_segments、main_segments、qa_segments（各依時間排序，無則 []）、source_page_keys（例如 ["P1", "P3"]）。
 
 指定分類清單：[{{CATEGORIES}}]
@@ -152,7 +156,7 @@ const SCHEMAS = {
             lv: { type: 'INTEGER' },
             rows: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'STRING' } } }
           },
-          required: ['t']
+          required: ['t', 'x']
         }
       }
     },
@@ -217,6 +221,7 @@ const SCHEMAS = {
     properties: {
       needs_reorganization: { type: 'BOOLEAN' },
       reason: { type: 'STRING' },
+      duplicate_segments: { type: 'ARRAY', items: { type: 'STRING' } },
       courses: {
         type: 'ARRAY',
         items: {
@@ -234,6 +239,6 @@ const SCHEMAS = {
         }
       }
     },
-    required: ['needs_reorganization', 'reason', 'courses']
+    required: ['needs_reorganization', 'reason', 'duplicate_segments', 'courses']
   }
 };
