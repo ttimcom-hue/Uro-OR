@@ -363,7 +363,9 @@ function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請
   const bytes=Utilities.base64Decode(String(b.data||''));if(bytes.length>20*1024*1024)throw new Error('檔案太大（上限 20 MB）');
   const name=String(b.name||'上傳檔案').slice(0,80),got=calDocAI_(Utilities.newBlob(bytes,String(b.mime||''),name),name),items=got.items;
   const k='u:'+Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,bytes).map(x=>(x+256).toString(16).slice(-2)).join('');
-  calWrite_(k,{src:'上傳：'+name,v:2,...got});return{k,n:items.length,cal:meetingCalRead()}}
+  calWrite_(k,{src:'上傳：'+name,v:2,...got});
+  const dutyN=got.duty?['ward','er','eswl'].reduce((m,t)=>Math.max(m,(got.duty[t]||[]).length),0):0;
+  return{k,n:items.length,duty:dutyN,lv:(got.leaves||[]).length,cal:meetingCalRead()}}
 function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[uf]:/.test(k))throw new Error('只能刪除上傳或 Drive 的行程');calWrite_(k,null);return meetingCalRead()}
 function mtgBlob_(file){
   if(file.getMimeType()==='application/vnd.google-apps.presentation'){
