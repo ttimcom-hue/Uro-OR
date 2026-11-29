@@ -166,6 +166,31 @@ t('Prompt 範本：變數都有填到', () => {
   ['BLOCKS', 'SESSIONS', 'VERIFY', 'RECONCILE'].forEach(k => assert.ok(L.SCHEMAS[k], k));
 });
 
+t('重複內容判斷、接續轉錄去重', () => {
+  assert.ok(L.textSim_('[00:01:00] 71歲女士腫瘤14公分使用 sunitinib', '[00:30:00] 71歲的女士，腫瘤約14公分，使用sunitinib') > 0.45);
+  assert.ok(L.textSim_('今天講結石的雷射碎石', '攝護腺癌的荷爾蒙治療') < 0.1);
+  const prev = '[00:10:00] 第一個個案是七十一歲女性，腫瘤十四公分，侵犯肝臟與大血管，分期 T4M1，使用 sunitinib 四個月後縮小。'.repeat(3);
+  const add = prev + '\n[00:40:00] 接下來討論手術前停藥三週、術後二到三週恢復用藥，以及免疫治療是否需要停藥的問題，這是全新的內容。'.repeat(3);
+  const r = L.dedupeAgainst_(prev, add);
+  assert.ok(r.dropped >= 1 && r.text.includes('停藥三週') && !r.text.includes('七十一歲'));
+});
+
+t('空標題刪除、核心重點只留一段並插在 Q&A 之前', () => {
+  const types = L.removeEmptyHeadings_([{ type: 'heading_1' }, { type: 'heading_1' }, { type: 'paragraph' }, { type: 'heading_2' }, { type: 'heading_2' }, { type: 'heading_3' }]).map(b => b.type);
+  assert.deepStrictEqual(Array.from(types), ['heading_1', 'paragraph']);
+  const B = (type, text) => ({ type, text });
+  const page = [B('heading_1', 'RCC'), B('paragraph'), B('divider'), B('heading_1', '核心重點 (Key Points)'), B('heading_1', '個案'), B('bulleted_list_item'),
+    B('heading_1', '核心重點 (Key Points)'), B('heading_3', 'Take-home message'), B('heading_1', '綜合討論'), B('paragraph'), B('divider'), B('heading_2', 'Q&A 與討論環節'), B('paragraph')];
+  const p = L.planKeyPoints_(page);
+  assert.strictEqual(p.ok, false);
+  assert.deepStrictEqual(Array.from(p.del), [2, 3, 6, 7]);
+  assert.strictEqual(p.insertBefore, 11);
+  const good = [B('heading_1', 'RCC'), B('paragraph'), B('divider'), B('heading_1', '核心重點 (Key Points)'), B('bulleted_list_item'), B('heading_3', 'Take-home message'),
+    B('bulleted_list_item'), B('divider'), B('heading_2', 'Q&A 與討論'), B('paragraph')];
+  assert.strictEqual(L.planKeyPoints_(good).ok, true);
+  assert.strictEqual(L.planKeyPoints_(good.slice(0, 7)).ok, true);   // 沒有 Q&A：在頁尾也算對
+});
+
 t('==螢光筆== 與粗體可以並用，落單的 == 拿掉', () => {
   const rt = JSON.parse(JSON.stringify(L.richText_('一般 ==**renal colic**== 與 ==hematuria== 結束 ==')));
   const colic = rt.find(x => x.text.content === 'renal colic');

@@ -1110,3 +1110,115 @@ function parseJsonLoose_(text) {
   const s = String(text || '').replace(/^\s*```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '').trim();
   return JSON.parse(s);
 }
+
+// ---------- 重複內容、空標題、核心重點位置 ----------
+
+// 兩段文字的相似度（字元 3-gram Jaccard，忽略空白、標點、時間戳記）
+function textSim_(a, b) {
+  const norm = s => String(s || '').replace(/\[\d{1,2}:\d{2}(?::\d{2})?\]|【[^】]*】|〔[^〕]*〕/g, '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+  const grams = s => { const g = new Set(); for (let i = 0; i + 3 <= s.length; i++) g.add(s.slice(i, i + 3)); return g; };
+  const A = grams(norm(a));
+  const B = grams(norm(b));
+  if (!A.size || !B.size) return 0;
+  let inter = 0;
+  A.forEach(x => { if (B.has(x)) inter++; });
+  return inter / (A.size + B.size - inter);
+}
+
+// 接續轉錄的新內容：和前面逐字稿重複（相似度 ≥ th）的段落丟掉
+function dedupeAgainst_(prev, add, th) {
+  th = th || 0.45;
+  const chunks = s => {
+    const out = [];
+    let cur = [];
+    let len = 0;
+    String(s || '').split('\n').forEach(l => {
+      if (!l.trim()) return;
+      cur.push(l);
+      len += l.length;
+      if (len >= 300) { out.push(cur.join('\n')); cur = []; len = 0; }
+    });
+    if (cur.length) out.push(cur.join('\n'));
+    return out;
+  };
+  const P = chunks(prev);
+  let dropped = 0;
+  const kept = chunks(add).filter(c => {
+    const dup = P.some(p => textSim_(p, c) >= th);
+    if (dup) dropped++;
+    return !dup;
+  });
+  return { text: kept.join('\n'), dropped: dropped };
+}
+
+function headingLevel_(b) {
+  const m = b && /^heading_([123])$/.exec(b.type);
+  return m ? +m[1] : 0;
+}
+
+// 刪掉沒有內容的標題（後面緊接同級或更高級標題、分隔線、或結尾）
+function removeEmptyHeadings_(blocks) {
+  let list = (blocks || []).slice();
+  for (let changed = true; changed;) {
+    changed = false;
+    list = list.filter((b, i) => {
+      const lv = headingLevel_(b);
+      if (!lv) return true;
+      const n = list[i + 1];
+      const nl = headingLevel_(n);
+      const empty = !n || n.type === 'divider' || (nl && nl <= lv);
+      if (empty) changed = true;
+      return !empty;
+    });
+  }
+  return list;
+}
+
+const KP_TITLE = '核心重點 (Key Points)';
+
+function isKeyPointsHeading_(text) {
+  return /核心重點|key\s*points|take[-\s]?home/i.test(String(text || ''));
+}
+
+function isQaHeading_(text) {
+  return /^\s*(Q\s*&\s*A|QA\b|問答|聽眾提問|現場提問|提問與討論)/i.test(String(text || ''));
+}
+
+// blocks：[{ type, text }]（頂層）。回傳要刪掉的核心重點區段索引、以及核心重點應該插入的位置（插在這個索引之前；-1＝最後）
+function planKeyPoints_(blocks) {
+  const del = new Set();
+  let kpRegions = 0;
+  let kpHasList = false;
+  let kpStart = -1;
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    const lv = headingLevel_(b);
+    if (!lv || !isKeyPointsHeading_(b.text)) continue;
+    if (lv === 1 || !kpRegions || kpStart < 0) { kpRegions++; kpStart = i; }
+    if (i > 0 && blocks[i - 1].type === 'divider') del.add(i - 1);
+    del.add(i);
+    let j = i + 1;
+    for (; j < blocks.length; j++) {
+      const nb = blocks[j];
+      const nlv = headingLevel_(nb);
+      if (nb.type === 'divider') break;
+      if (nlv && !isKeyPointsHeading_(nb.text) && nlv <= Math.max(lv, 2)) break;
+      if (/list_item$/.test(nb.type)) kpHasList = true;
+      del.add(j);
+    }
+    i = j - 1;
+  }
+  const rest = blocks.map((b, i) => ({ b: b, i: i })).filter(x => !del.has(x.i));
+  const qa = rest.find(x => headingLevel_(x.b) && headingLevel_(x.b) <= 2 && isQaHeading_(x.b.text));
+  const insertBefore = qa ? qa.i : -1;
+  // 已經是「剛好一段、有內容、位置正確」就不用重做
+  let ok = false;
+  if (kpRegions === 1 && kpHasList) {
+    const first = Math.min.apply(null, Array.from(del));
+    const last = Math.max.apply(null, Array.from(del));
+    const after = blocks.slice(last + 1).find(b => b.type !== 'divider');
+    ok = qa ? (after && after === qa.b) : last === blocks.length - 1 || blocks.slice(last + 1).every(b => b.type === 'divider');
+    if (first < 0) ok = false;
+  }
+  return { ok: ok, del: Array.from(del).sort((a, b) => a - b), insertBefore: insertBefore };
+}

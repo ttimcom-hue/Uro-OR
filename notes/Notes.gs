@@ -492,7 +492,14 @@ function transcribeStep_(job) {
 
   const r = callGemini_(parts, { tier: 'quality', temperature: 0.1, tag: '逐字稿' });
   const prev = readTranscript_(job);
-  let text = job.cursor ? mergeContinuation_(prev, r.text, job.cursor) : r.text;
+  let text = r.text;
+  if (job.cursor) {
+    // 接續轉錄：模型給的時間點不一定準，和前面重複的段落丟掉，避免同一段內容出現兩次
+    const add = mergeContinuation_('', r.text, job.cursor);
+    const dd = dedupeAgainst_(prev, add);
+    if (dd.dropped) Logger.log(`接續轉錄：丟掉 ${dd.dropped} 段和前面重複的內容。`);
+    text = dd.text ? prev.replace(/\s+$/, '') + '\n' + dd.text : prev;
+  }
 
   if (r.finishReason === 'MAX_TOKENS' && isAudio && (job.contCount || 0) < 12) {
     const cut = trimToLastTs_(text);
@@ -632,27 +639,22 @@ function writeNotes_(job, ctxs, sp) {
         saveJob_(sp, job);
         continue;
       }
+      // 教科書可能把章節標題留給下一個 Task 接續，所以只對錄音刪空標題
       if (book) appendBookAll_(job, s, ctxs, res);
-      else appendAll_(s, ctxs, jsonBlocksToNotion_(res.blocks));
+      else appendAll_(s, ctxs, removeEmptyHeadings_(jsonBlocksToNotion_(res.blocks)));
       if (res.h1 != null) s.h1 = res.h1;
       s.next++;
       saveJob_(sp, job);
     }
     if (!s.kp) {
-      if (elapsed_() > MAX_RUN_MS) return false;
-      Logger.log(`${label} 核心重點…`);
-      let blocks;
       if (book) {
-        blocks = bookKeyPointBlocks_(job, s);
-      } else {
-        const kp = callGemini_([{ text: fill_(PROMPTS.KEYPOINTS, {
-          SESSION_TITLE: s.title,
-          SESSION_SPEAKER: s.speaker || '未提及',
-          TRANSCRIPT: formatSegments_(segs, s.from, s.to)
-        }) }], { tier: 'bulk', schema: SCHEMAS.BLOCKS, temperature: 0.3, tag: '核心重點' });
-        blocks = parseBlocks_(kp.text);
+        // 教科書：每章最後寫核心重點（不參加當日統整）
+        if (elapsed_() > MAX_RUN_MS) return false;
+        Logger.log(`${label} 核心重點…`);
+        const blocks = bookKeyPointBlocks_(job, s);
+        appendAll_(s, ctxs, [nb_('divider', {}), nb_('heading_1', { rich_text: richText_(KP_TITLE) })].concat(jsonBlocksToNotion_(blocks)));
       }
-      appendAll_(s, ctxs, [nb_('divider', {}), nb_('heading_1', { rich_text: richText_('核心重點 (Key Points)') })].concat(jsonBlocksToNotion_(blocks)));
+      // 錄音：核心重點改成當日統整後整頁只做一次（ensureKeyPoints_），插在 Q&A 之前
       s.kp = true;
       saveJob_(sp, job);
     }
@@ -669,9 +671,9 @@ function runDetail_(job, s, task, segs) {
     SESSION_SPEAKER: s.speaker || '未提及',
     OUTLINE: s.tasks.map((t, i) => `Task ${i + 1}：${t.t}`).join('\n'),
     TASK_TITLE: task.t,
-    BEFORE: task.f > s.from ? formatSegments_(segs, task.f - 1, task.f - 1) : '（無）',
+    BEFORE: task.f > s.from ? '…' + segs[task.f - 2].text.slice(-300) : '（無）',
     BODY: formatSegments_(segs, task.f, task.e),
-    AFTER: task.e < s.to ? formatSegments_(segs, task.e + 1, task.e + 1) : '（無）',
+    AFTER: task.e < s.to ? segs[task.e].text.slice(0, 300) + '…' : '（無）',
     SLIDES_NOTE: slides.length ? '附上的 PDF 是投影片：可以用來補足講者口述時提到的數據、表格與圖說，但只整理本 Task 講到的投影片，不要整理講者沒講到的頁面。' : '',
     GLOSSARY: ''
   });
@@ -783,7 +785,17 @@ function finishJob_(job, sp, ctxs) {
   else notifyDone_(job);
   Logger.log(`全部完成：${job.fileName}（${job.sessions.length} 場）`);
 
-  if (CONFIG.AUTO_RECONCILE_SAME_DAY && job.classDate && job.mode !== 'book') {
+  if (job.mode === 'book') {
+    // 教科書不做當日統整，核心重點已寫在每章最後
+  } else if (!CONFIG.AUTO_RECONCILE_SAME_DAY) {
+    // 不做當日統整時，檔案完成就補核心重點
+    ctxs.forEach(c => job.sessions.forEach(s => {
+      const pg = s.pages && s.pages[c.t.key];
+      if (!pg || s.off[c.t.key]) return;
+      try { ensureKeyPoints_(c, pg.id); } catch (e) { if (e.kind === 'quota') throw e; Logger.log('核心重點失敗：' + e); }
+    }));
+    useTarget_(ctxs[0].t);
+  } else if (job.classDate) {
     const remaining = getSortedCandidateFiles_().some(c => c.classDate === job.classDate);
     if (remaining) {
       Logger.log(`${job.classDate} 還有檔案沒處理，全部做完再統整。`);

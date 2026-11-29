@@ -123,7 +123,7 @@ const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${Str
 const addD=(s,n)=>{const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return iso(d)};
 const DOW='日一二三四五六';const md=s=>`${+s.slice(5,7)}/${+s.slice(8)}（${DOW[new Date(s+'T00:00:00').getDay()]}）`;
 const today=iso(new Date()),tmr=addD(today,1);
-const ROLE={VS:'主治醫師',R:'住院醫師',F:'Fellow'};
+const ROLE={VS:'主治醫師',R:'住院醫師',F:'Fellow',NP:'專科護理師'};   // NP：只用在名冊、行事曆出席，調度板不排刀
 const NOTION_URL='https://shengmin.notion.site/a40ece61b33441b8950284c54ab01f55';
 /* 錄音轉筆記：Google 表單網址（建好表單後填入；空白時列在「規劃中」） */
 const NOTE_FORM_URL='https://docs.google.com/forms/d/e/1FAIpQLSe6mVpIe7WckWCqwguFEkI41ogokJ5o6H55SBWhKY5jqiAj8g/viewform';
@@ -193,15 +193,15 @@ function home(){if(S.err==='nosync')return setupCard();
  <p class="note" style="margin-top:-6px">目前版本 <b>v${CHANGELOG[0].v}</b>・${esc(CHANGELOG[0].t)}　<a href="#fb">💬 意見回饋・更新紀錄 →</a></p>`}
 
 function people(){if(S.err==='nosync')return setupCard();const all=P();
- const L=all.filter(p=>filt==='cur'?p.on!==false:filt==='off'?p.on===false:true).sort((a,b)=>(a.on===false)-(b.on===false)||'VSFR'.indexOf(a.role)-'VSFR'.indexOf(b.role)||String(b.lv).localeCompare(String(a.lv))||String(a.n).localeCompare(String(b.n)));
+ const L=all.filter(p=>filt==='cur'?p.on!==false:filt==='off'?p.on===false:true).sort((a,b)=>(a.on===false)-(b.on===false)||'VSFRNP'.indexOf(a.role)-'VSFRNP'.indexOf(b.role)||String(b.lv).localeCompare(String(a.lv))||String(a.n).localeCompare(String(b.n)));
  const cnt=r=>all.filter(p=>p.on!==false&&p.role===r).length;
- return `<section class="card"><h2>人員名冊 <small>主治 ${cnt('VS')}・Fellow ${cnt('F')}・住院醫師 ${cnt('R')}；所有工具共用這份名單。改姓名、級別、在職會同步到刀房調度板；手術能力在調度板設定。${S.people&&S.people.seeded?'<b>目前顯示的是從調度板帶入的名單，第一次修改後就會存成正式名冊。</b>':''}</small></h2>
+ return `<section class="card"><h2>人員名冊 <small>主治 ${cnt('VS')}・Fellow ${cnt('F')}・住院醫師 ${cnt('R')}・專科護理師 ${cnt('NP')}；所有工具共用這份名單。改姓名、級別、在職會同步到刀房調度板；手術能力在調度板設定。${S.people&&S.people.seeded?'<b>目前顯示的是從調度板帶入的名單，第一次修改後就會存成正式名冊。</b>':''}</small></h2>
  <div class="row" style="margin-bottom:10px"><div class="seg">${[['cur','在職'],['off','已離開'],['all','全部']].map(([k,v])=>`<button class="${filt===k?'on':''}" data-act="filt" data-v="${k}">${v}</button>`).join('')}</div>
-  <button class="btn p" data-act="add" data-r="R">＋住院醫師</button><button class="btn" data-act="add" data-r="VS">＋主治醫師</button><button class="btn" data-act="add" data-r="F">＋Fellow</button><span class="note" id="pmsg">${saving?'儲存中…':''}</span></div>
+  <button class="btn p" data-act="add" data-r="R">＋住院醫師</button><button class="btn" data-act="add" data-r="VS">＋主治醫師</button><button class="btn" data-act="add" data-r="F">＋Fellow</button><button class="btn" data-act="add" data-r="NP">＋專科護理師</button><span class="note" id="pmsg">${saving?'儲存中…':''}</span></div>
  <table class="stack"><thead><tr><th>簡稱（排班顯示）</th><th>全名</th><th>身分</th><th>級別／職稱</th><th>在職</th></tr></thead><tbody>
  ${L.map(p=>`<tr class="${p.on===false?'off':''}"><td data-l="簡稱"><input data-ch="pf" data-id="${esc(p.id)}" data-f="n" value="${esc(p.n)}" style="width:100px"></td><td data-l="全名"><input data-ch="pf" data-id="${esc(p.id)}" data-f="full" value="${esc(p.full||'')}" style="width:110px"></td>
   <td data-l="身分"><select data-ch="pf" data-id="${esc(p.id)}" data-f="role">${Object.entries(ROLE).map(([k,v])=>`<option value="${k}" ${p.role===k?'selected':''}>${v}</option>`).join('')}</select></td>
-  <td data-l="級別／職稱">${p.role==='R'?`<select data-ch="pf" data-id="${esc(p.id)}" data-f="lv">${['R1','R2','R3','R4','R5','CR'].map(l=>`<option ${p.lv===l?'selected':''}>${l}</option>`).join('')}</select>`:p.role==='F'?'Fellow':`<input data-ch="pf" data-id="${esc(p.id)}" data-f="lv" value="${esc(p.lv||'')}" placeholder="部長、主任…" style="width:110px">`}</td>
+  <td data-l="級別／職稱">${p.role==='R'?`<select data-ch="pf" data-id="${esc(p.id)}" data-f="lv">${['R1','R2','R3','R4','R5','CR'].map(l=>`<option ${p.lv===l?'selected':''}>${l}</option>`).join('')}</select>`:p.role==='F'?'Fellow':`<input data-ch="pf" data-id="${esc(p.id)}" data-f="lv" value="${esc(p.lv||'')}" placeholder="${p.role==='NP'?'專科護理師':'部長、主任…'}" style="width:110px">`}</td>
   <td data-l="在職"><label class="row" style="gap:4px"><input type="checkbox" data-ch="pf" data-id="${esc(p.id)}" data-f="on" ${p.on!==false?'checked':''} style="min-height:0">${p.on!==false?'在職':'已離開'}</label></td></tr>`).join('')}</tbody></table>
  <p class="note">離開的人請取消「在職」而不要刪除，舊的排班紀錄才對得起來。名冊只放姓名與職級，請勿填病人資料。</p></section>`}
 
@@ -223,6 +223,9 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.15',d:'2026-11-30',t:'專科護理師加入名冊、值班休假自動標註無法參加',s:['科務入口','行事曆'],i:['人員名冊新增「專科護理師」身分（不會被排進刀房人力），行事曆出席可選專師為對象','出席調查：沒回覆的人當天值班會標「值班無法參加」、休假標「休假無法參加」，複製到 LINE 的名單也一樣']},
+ {v:'2.14',d:'2026-11-29',t:'出席調查連結、班表月份判斷、研討會只列一場',s:['行事曆','科務入口'],i:['行事曆的學會／Seminar 活動可以「複製出席連結」貼到 LINE，大家點開選自己就能回覆；也能一鍵複製成 LINE 接龍格式，或把已經在 LINE 接龍的名單貼進來自動登記','沒寫年月的班表（例如外科部值班表截圖）改從檔名或上傳日期判斷月份，上傳後顯示讀到幾天值班、套用哪個月','研討會邀請函整場只列一個會議（主題、講者、地點），不再把 Opening、Closing 各列一場']},
+ {v:'2.13',d:'2026-11-29',t:'錄音轉筆記：核心重點只放一次、去除重複內容',s:['科務入口'],i:['同一堂課的核心重點整頁只整理一次，放在 Q&A 之前','同一個個案或討論重複出現時只保留最完整的一份，空標題自動刪除']},
  {v:'2.12',d:'2026-11-29',t:'每個網站都能各自裝成 App',s:['刀房調度板','科務入口','晨會','交班','癌症討論會'],i:['刀房調度板、科務入口、晨會、交班、癌症討論會可以同時各自加到主畫面，不會再顯示「已安裝」','修正：科務入口有本機暫存資料時，打開可能出現「網頁沒有正常載入」']},
  {v:'2.11',d:'2026-11-29',t:'科務入口可以直接上傳班表與行程',s:['科務入口'],i:['首頁新增「📥 上傳班表、開會行程、研討會邀請函」：選 PDF 或照片，AI 讀出值班、休假代理與會議，更新首頁、行事曆、晨會網站與調度板','檔案本身不存；也可以照舊放進 Drive「泌尿科 科務收件匣」']},
  {v:'2.10',d:'2026-11-29',t:'同事也能用 AI 加功能',s:['科務入口'],i:['「💬 回饋・更新」新增「🛠️ 想自己動手加功能？」：附教學連結，用 Claude Code、ChatGPT 等 AI 工具修改網站並送出申請','修改都要經管理者審核才會上線；不要給 AI 任何病人資料']},
@@ -281,7 +284,7 @@ function mePage(){if(!window.AUTH)return '<section class="card"><p>登入元件�
  const m=AUTH.me(),pf=APREF();
  if(!m)return `<section class="card" style="text-align:center"><h2 style="justify-content:center">👤 我的帳號</h2><p>用 Google 帳號登入後，可以：</p><ul style="text-align:left;max-width:420px;margin:0 auto 10px"><li>查看黃部長交班、癌症討論會（限交班單有共用的帳號）</li><li>記住「我是誰」，首頁直接顯示你今晚的值班、行事曆自動選好你</li><li>設定外觀、入口打開時的分頁、調度板預設模式，換手機也一樣</li></ul><button class="btn p" data-alogin>🔑 用 Google 帳號登入</button></section>`;
  const sel=(k,opts,v)=>`<select data-ch="pref" data-k="${k}">${opts.map(([a,b])=>`<option value="${a}" ${String(v||'')===a?'selected':''}>${b}</option>`).join('')}</select>`;
- const ppl=P().filter(p=>p.on!==false).sort((a,b)=>'VSFR'.indexOf(a.role)-'VSFR'.indexOf(b.role)||String(a.n).localeCompare(String(b.n)));
+ const ppl=P().filter(p=>p.on!==false).sort((a,b)=>'VSFRNP'.indexOf(a.role)-'VSFRNP'.indexOf(b.role)||String(a.n).localeCompare(String(b.n)));
  return `<section class="card"><div class="row" style="gap:14px;align-items:center">${m.pic?`<img src="${esc(m.pic)}" alt="" width="56" height="56" referrerpolicy="no-referrer" style="border-radius:50%">`:'<span style="font-size:40px">👤</span>'}
   <div style="flex:1"><b style="font-size:18px">${esc(AUTH.name())}</b><div class="note">${esc(m.email)}</div>
   <div class="row" style="margin-top:4px;gap:6px">${m.ok?'<span class="chip g">✓ 可看交班單、癌症討論會</span>':'<span class="chip a">交班單、癌症討論會：未開放</span>'}</div></div>
@@ -330,12 +333,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  if(k==='fbdel'){if(!confirm('刪除這則回饋？'))return;const id=b.dataset.id;fbSave(L=>{const i=L.findIndex(x=>x.id===id);if(i>=0)L.splice(i,1)})}
  if(k==='fbadd'){const t=$('#fbText').value.trim();if(!t){fbMsg='請先寫下內容';render();return}const name=$('#fbName').value.trim(),cat=$('#fbCat').value;LS.set('fbname',name);const n=new Date(),pad=x=>String(x).padStart(2,'0');
   const f={id:'f'+Date.now().toString(36),name,cat,text:t,at:`${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}T${pad(n.getHours())}:${pad(n.getMinutes())}`,st:'new'};fbShow='open';fbDraft=t;fbSave(L=>L.push(f)).then(()=>{if(fbMsg==='已儲存'){fbDraft='';fbMsg='已送出，謝謝！';render()}})}
- if(k==='add'){const r=b.dataset.r;const p={id:'p'+Date.now().toString(36),n:'新成員',full:'',role:r,lv:r==='R'?'R1':r==='F'?'Fellow':'主治醫師',on:true,ts:Date.now()};savePeople(f=>f.people.push(p))}
+ if(k==='add'){const r=b.dataset.r;const p={id:'p'+Date.now().toString(36),n:'新成員',full:'',role:r,lv:r==='R'?'R1':r==='F'?'Fellow':r==='NP'?'專科護理師':'主治醫師',on:true,ts:Date.now()};savePeople(f=>f.people.push(p))}
  if(k==='ladd'){S.links=S.links||{items:[]};S.links.items.push({n:'新連結',u:'',d:''});render();saveLinks()}
  if(k==='ldel'){S.links.items.splice(+b.dataset.i,1);render();saveLinks()}
  if(k==='conn'){const u=$('#u').value.trim();if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)){alert('網址應以 https://script.google.com/ 開頭');return}gs={url:u,token:$('#tk').value.trim(),on:true};LS.set('gsync',gs);load()}});
 document.addEventListener('change',e=>{const el=e.target;const v=el.type==='checkbox'?el.checked:el.value.trim();
- if(el.dataset.ch==='pf'){const id=el.dataset.id,f=el.dataset.f;savePeople(R=>{const p=R.people.find(x=>x.id===id);if(!p)return;p[f]=v;if(f==='role')p.lv=v==='R'?'R1':v==='F'?'Fellow':'主治醫師';p.ts=Date.now()})}
+ if(el.dataset.ch==='pf'){const id=el.dataset.id,f=el.dataset.f;savePeople(R=>{const p=R.people.find(x=>x.id===id);if(!p)return;p[f]=v;if(f==='role')p.lv=v==='R'?'R1':v==='F'?'Fellow':v==='NP'?'專科護理師':'主治醫師';p.ts=Date.now()})}
  if(el.dataset.ch==='fbDone'||el.dataset.ch==='fbRe'){const id=el.dataset.id,f=el.dataset.ch==='fbDone';fbSave(L=>{const x=L.find(y=>y.id===id);if(x){if(f)x.st=v?'done':'new';else x.re=v}})}
  if(el.dataset.ch==='lf'){S.links.items[+el.dataset.i][el.dataset.f]=v;saveLinks()}});
 addEventListener('hashchange',render);
@@ -370,11 +373,14 @@ function upCard(){return `<div class="card" style="margin-top:10px"><div class="
  <span class="row" style="gap:6px"><button class="btn p" data-act="upPick">選擇檔案</button><input type="file" id="upFile" data-ch="upFile" accept="application/pdf,image/*" hidden></span></div>
  <p class="note" style="margin:6px 0 0">PDF 或照片（20 MB 以內，多頁 PDF 不用拆）。AI 會讀出值班、休假代理與會議，更新這裡、📆 行事曆、晨會網站與調度板；檔案本身不會存。也可以直接放進 Drive「泌尿科 科務收件匣」。<b>請勿上傳有病人資料的檔案。</b></p>
  ${upMsg?`<p class="note" id="upMsg" style="margin:6px 0 0">${esc(upMsg)}</p>`:''}</div>`}
+/* 上傳結果的說明（行事曆 calendar.html 有同一段） */
+const upResult=(name,v)=>{const p=[];if(v.duty)p.push(`值班 ${v.duty} 天（${v.dutyMo||'?'}）`);if(v.lv)p.push(`休假代理 ${v.lv} 筆`);if(v.n)p.push(`會議 ${v.n} 場`);
+ return p.length?`✓ ${name}：${p.join('、')}。讀錯的話，到 📆 行事曆「⚙ 例行與匯入」刪除這份後重傳。`:`✗ ${name}：沒有讀到會議、班表或休假。請確認是清楚的班表／行程表（照片要拍正、整張入鏡），或換 PDF 再試。`};
 async function upSend(f){if(f.size>20*1024*1024){alert('檔案太大（上限 20 MB）');return}upMsg='AI 辨識中…（約 30 秒～1 分鐘，可以先做別的事）';render();
  const data=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=no;fr.readAsDataURL(f)});
  try{const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',action:'meetingUpload',name:f.name,mime:f.type,data}))});const j=await r.json();
   if(!j.ok)throw new Error(j.err==='請先登入'||j.err==='auth'?'請先登入（右上角「👤 我的帳號」）':j.err||'fail');const v=j.value||{};if(v.cal)S.mc=v.cal;
-  upMsg=`✓ ${f.name}：會議 ${v.n||0} 場`+(v.duty?`、值班 ${v.duty} 天`:'')+(v.lv?`、休假代理 ${v.lv} 筆`:'')+'。名字或日期不對，請到 📆 行事曆「⚙ 例行與匯入」刪除這份後重傳。';toast('上傳完成，已更新')}
+  upMsg=upResult(f.name,v);toast(v.n||v.duty||v.lv?'上傳完成，已更新':'沒有讀到內容')}
  catch(e){upMsg='失敗：'+String(e.message||e).slice(0,120)}render()}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act=upPick]');if(b){const i=$('#upFile');if(i)i.click()}});
 document.addEventListener('change',e=>{const el=e.target;if(el.dataset&&el.dataset.ch==='upFile'){const f=el.files&&el.files[0];el.value='';if(f)upSend(f)}});

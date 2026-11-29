@@ -12,7 +12,7 @@ const ctx = {
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n' + JSON.stringify(reply) + '\n```' }] } }] }) }; } },
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8') + '\nthis.T={calDocAI_,meetingCalRead,aiKey_};this.setRead=f=>{calRead_=f};', ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8') + '\nthis.T={calDocAI_,meetingCalRead,aiKey_,dutyMonth_};this.setRead=f=>{calRead_=f};', ctx);
 const T = ctx.T;
 assert.ok(T.aiKey_());
 reply = {
@@ -47,4 +47,16 @@ assert.strictEqual(m.duty['2026-11'].ward['02'].w1, '保留');
 assert.strictEqual(m.duty['2026-11'].er['01'].vs, '趙主治');
 assert.strictEqual(m.leaves.length, 1);
 assert.ok(m.items.some(x => x.title === 'Journal reading' && x.src === '新'));
+// 班表沒寫年月：檔名 → 上傳日期（15 號以後算下個月）
+const dm = (n, d) => { const r = T.dutyMonth_(n, new Date(d + 'T12:00:00Z')); return r.y + '-' + r.m + ' ' + r.how; };
+assert.strictEqual(dm('2026.11 GU 人力表.pdf', '2026-10-29'), '2026-11 檔名');
+assert.strictEqual(dm('202612班表.png', '2026-11-29'), '2026-12 檔名');
+assert.strictEqual(dm('115年1月值班.jpg', '2026-12-20'), '2026-1 檔名');
+assert.strictEqual(dm('1月值班.jpg', '2026-12-20'), '2027-1 檔名');
+assert.strictEqual(dm('IMG_0001.png', '2026-11-29'), '2026-12 上傳日期');
+assert.strictEqual(dm('IMG_0001.png', '2026-11-03'), '2026-11 上傳日期');
+assert.strictEqual(dm('IMG_0001.png', '2026-12-20'), '2027-1 上傳日期');
+reply = { ...reply, year: 0, month: 0, events: [] };
+const r2 = T.calDocAI_({ getContentType: () => 'image/png', getBytes: () => [1] }, '2026.11 外科部值班.png');
+assert.strictEqual(r2.duty.year + '-' + r2.duty.month + ' ' + r2.duty.how, '2026-11 檔名');
 console.log('✓ 通過');
