@@ -366,7 +366,7 @@ function meetingCalRead(){const R=calRead_(),items=[],duty={},lv={};let ts=0;
     (o.leaves||[]).forEach(l=>lv[l.name+'|'+l.from]={...l,src:o.src||k})});
   confItems_(R.conf).forEach(x=>items.push({...x,sk:'conf'}));
   /* 上傳與 Drive 讀到的檔案清單（入口、行事曆列出來可刪除；只有班表、沒有會議的檔案也列） */
-  const files=Object.keys(R).filter(k=>/^[ufw]:/.test(k)).map(k=>{const o=R[k],D=dutyFix_(o.duty,o.src,o.ts);
+  const files=Object.keys(R).filter(k=>/^[ufwl]:/.test(k)).map(k=>{const o=R[k],D=dutyFix_(o.duty,o.src,o.ts);
     return{k,src:o.src||k,ts:o.ts||0,n:(o.items||[]).length,duty:D&&D.year?D.year+'-'+String(D.month).padStart(2,'0'):'',how:D?D.how||'':'',dn:D?dutyMax_(D):0,lv:(o.leaves||[]).length}}).sort((a,b)=>b.ts-a.ts);
   return{ts,ai:!!aiKey_(),files,confTs:(R.conf&&R.conf.ts)||0,tuaTs:(R.tua&&R.tua.ts)||0,acc,items,duty,leaves:Object.values(lv).sort((a,b)=>a.from<b.from?-1:1)}}
 const MTG_PDF_RE=/開會行程|會議行程|行程表|人力表|行事曆|值班|班表/;
@@ -395,10 +395,10 @@ function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請
   calWrite_(k,{src:'上傳：'+name,v:2,file,...got});
   const dutyN=got.duty?['ward','er','eswl'].reduce((m,t)=>Math.max(m,(got.duty[t]||[]).length),0):0;
   return{k,n:items.length,duty:dutyN,dutyMo:got.duty?got.duty.year+'/'+got.duty.month+(got.duty.how&&got.duty.how!=='表頭'?'（依'+got.duty.how+'判斷）':''):'',lv:(got.leaves||[]).length,cal:meetingCalRead()}}
-function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[ufw]:/.test(k))throw new Error('只能刪除上傳、網址或 Drive 的行程');
+function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[ufwl]:/.test(k))throw new Error('只能刪除上傳、網址、LINE 或 Drive 的行程');
   const o=calRead_()[k];if(o&&o.file&&o.file.own)attTrash_(o.file.id);calWrite_(k,null);return meetingCalRead()}
 /* 會議網址（學會、研討會、報名頁）：Apps Script 抓網頁文字交給 AI，只存辨識出的會議；網頁要登入或靠 JavaScript 才顯示內容的讀不到 */
-function meetingUrl_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');
+function meetingUrl_(b,internal){if(!internal&&authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');  // internal＝LINE 機器人呼叫if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');
   const url=String(b.url||'').trim();if(!/^https?:\/\/[^\s]+$/i.test(url))throw new Error('網址格式不對');
   const r=UrlFetchApp.fetch(url,{muteHttpExceptions:true,followRedirects:true,headers:{'User-Agent':'Mozilla/5.0 (uro-calendar)'}});
   if(r.getResponseCode()>=400)throw new Error('打不開這個網址（'+r.getResponseCode()+'）');
@@ -643,7 +643,8 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.key){const r=readKey_(p.key,p.sess);return r.deny?deny():out({ok:true,value:r.v})}
   // 不再提供 Apps Script 版網頁：HtmlService 網頁可讓任何人呼叫所有伺服器函式（包含讀交班單原文），一律改用 GitHub Pages
   return menuPage_()}
-function doPost(e){const b=JSON.parse(e.postData.contents);if(TOKEN&&b.token!==TOKEN)return out({ok:false,err:'token'});
+function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==='function')return lineHook_(e);  // LINE 機器人 webhook（Line.gs）
+  const b=JSON.parse(e.postData.contents);if(TOKEN&&b.token!==TOKEN)return out({ok:false,err:'token'});
   const run=f=>{try{return out({ok:true,value:f()})}catch(x){return out({ok:false,err:String(x&&x.message||x)})}};
   if(b.action==='login')return run(()=>authLogin_(b.id_token));
   if(b.action==='claim')return run(()=>authClaim_(b.code));

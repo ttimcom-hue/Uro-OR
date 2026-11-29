@@ -321,6 +321,7 @@ function home(){const all=mItems(),M=MP(),d=nextMtg(),ag=agenda(d,all),tl=timeli
   ${t0.L.length?`<ul class="tl">${t0.L.slice(0,8).map(tlItem).join('')}</ul>`:'<p class="note">還沒有議程。</p>'}</section>
  <section class="card"><h2>📌 重要公告與規定 <small><a href="#notice">看全部公告與細項 →</a>　長期有效的規定；${edit?'在「紀錄」或下方按「📌 釘選」加入':'由總醫師整理'}</small></h2>
   ${pins.length?`<ul class="nl">${pins.map(x=>`<li><b>${esc(x.title)}</b>${linesHtml(noteLines(x),3)}<div class="note">${md(x.d)}晨會公告${M.pins[x.k].until?`・有效到 ${md(M.pins[x.k].until)}`:''} ${pinBtn(M,x)}</div></li>`).join('')}</ul>`:'<p class="note">還沒有釘選的規定。</p>'}
+  ${(()=>{/* LINE 群組「#公告」（Line.gs 存在 line/notices） */const L=((S.ln&&S.ln.items)||[]).filter(x=>x&&x.text&&Date.now()-x.t<28*864e5).slice(0,5);return L.length?`<h3>💬 LINE 公告</h3><ul class="nl">${L.map(x=>`<li><span style="white-space:pre-wrap">${esc(x.text)}</span> <span class="note">${new Date(x.t).getMonth()+1}/${new Date(x.t).getDate()}${x.by?'・'+esc(x.by):''}</span></li>`).join('')}</ul>`:''})()}
   ${recent.length?`<h3>最近 4 週的公告</h3><ul class="nl">${recent.map(x=>`<li>${chip(x.t)} ${esc(x.title)}${x.note?` <span class="note">${esc(x.note)}</span>`:''}${imgSub(x)} <span class="note">${md(x.d)}</span> ${pinBtn(M,x)}</li>`).join('')}</ul>`:''}
   ${edit?`<div class="row" style="margin-top:8px"><button class="btn s p" data-act="nadd">＋ 新增公告（記在下次晨會）</button></div>`:''}</section>
  <section class="card"><h2>📅 重要會議 <small>按「Google 日曆」或「.ics」加到自己的行事曆，前一天會提醒</small>${EV.length>1?`<button class="btn s" data-act="icsall">⬇ 全部加入日曆（.ics）</button>`:''}</h2>
@@ -426,7 +427,7 @@ function render(){const pg=page();
  const y=scrollY;$('#app').innerHTML=pplList()+(pg==='notice'?noticePage():pg==='plan'?planPage():pg==='next'?nextPage():pg==='log'?logPage():pg==='stat'?statPage():home())+`<p class="note foot">議程由每週主簡報的 OUTLINE 頁自動讀取，只有標題，不含簡報內容。請勿在這裡填病人姓名、病歷號。</p>`;scrollTo(0,y)}
 
 async function load(){S.loading=true;render();if(!on()){S.loading=false;render();return}
- const k=['common/people','meeting/drive','meeting/plan','calendar/events','meeting/cal'];const r=await getMany(k);const v=i=>r[i].status==='fulfilled'?r[i].value:null;S.mc=v(4);
+ const k=['common/people','meeting/drive','meeting/plan','calendar/events','meeting/cal','line/notices'];const r=await getMany(k);const v=i=>r[i].status==='fulfilled'?r[i].value:null;S.mc=v(4);S.ln=v(5);
  S.err=r.every(x=>x.status==='rejected')?'conn':'';S.people=v(0);S.md=v(1);S.mp=v(2);S.cal=v(3);S.loading=false;lastLoad=Date.now();render()}
 async function savePlan(mut){saving++;try{const fresh=(await get('meeting/plan'))||S.mp||{};S.mp=fresh;const M=MP();mut(M);M.ts=Date.now();await set('meeting/plan',M);syncPing('meeting/plan')}catch(e){alert('儲存失敗，請稍後再試')}saving--;render()}
 /* 行事曆（calendar/events）建立的單次活動：在這裡也能編輯、刪除，存回行事曆 */
