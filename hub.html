@@ -135,12 +135,13 @@ const TOOLS=[
  {i:'🗓️',n:'刀房調度板',u:'./',d:'每日刀序、住院醫師人力、急診刀、術前準備、值班表',sub:[['import','📥 匯入刀表'],['plan','今日排程'],['er','急診刀'],['prep','術前準備'],['res','人力與能力']]},
  {i:'🕣',n:'晨會',u:'meeting.html',d:'重要公告與規定、重要會議日曆、未來晨會時程、紀錄與統計（獨立網站）'},
  {i:'📆',n:'科內行事曆',u:'calendar.html',d:'晨會、癌症討論會、Seminar、學會與科內活動；月曆／週／時程表切換，每個人是否參加',sub:[['month','月曆'],['list','時程表'],['att','出席表']]},
+ {i:'🧮',n:'住院醫師排班',u:'roster.html',d:'每月值班（刀班、ICU、急診）：填休假與不可值班的日子，一鍵自動排班、換班、統計，匯出 Excel／LINE、套用到調度板',sub:[['t=grid','班表'],['t=stats','統計']]},
  {i:'📝',n:'泌尿科交班',u:'handoff.html',phi:1,d:'黃部長住院（交班單）、其他主治交班、出院、特殊個案（獨立網站，交班單共用帳號登入）'},
  {i:'🎗️',n:'癌症討論會',u:'cancer.html',phi:1,d:'下次討論會要挑的個案、討論後注意事項、達文西術前、統計（獨立網站，資料在 Google 試算表）'},
  {i:'📒',n:'Notion 科內筆記',u:NOTION_URL,d:'科內共筆、規範與教學資料',ext:1}]
  .concat(NOTE_FORM_URL?[{i:'🎙️',n:'錄音轉筆記',u:NOTE_FORM_URL,d:'上傳課程／演講錄音（可附投影片），AI 整理成 Notion 筆記，完成後寄信通知；請勿上傳含病人資料的內容',ext:1}]:[])
  .concat(PDF_FORM_URL?[{i:'📖',n:'PDF 轉筆記',u:PDF_FORM_URL,d:'上傳教科書章節（例如 Campbell 的 Chapter (12).pdf）、論文或指引，AI 整理成 Notion 泌尿醫學知識庫的筆記（自動放進對應章節、貼圖、螢光筆、Key Points），完成後寄信通知；已經有筆記的章節不會覆蓋',ext:1}]:[]);
-const SOON=['科會事項追蹤','住院醫師排班'].concat(NOTE_FORM_URL?[]:['錄音轉筆記']).concat(PDF_FORM_URL?[]:['PDF 轉筆記']);
+const SOON=['科會事項追蹤'].concat(NOTE_FORM_URL?[]:['錄音轉筆記']).concat(PDF_FORM_URL?[]:['PDF 轉筆記']);
 let S={people:null,links:null,cfg:null,dT:null,dM:null,er:null,err:'',loading:true},filt='cur',saving=0;
 const isStand=()=>{try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}};
 const page=()=>(location.hash||'#'+(APREF().start||'home')).slice(1);
@@ -226,6 +227,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.20',d:'2026-11-30',t:'住院醫師排班',s:['科務入口','刀房調度板'],i:['新的「🧮 排班」：每月值班表（值＝刀班、值(ICU)＋ICU 單位、急診），跟原本的 Excel 一樣的格式與統計表（平日／週六／週日含連假）','填不可值班、盡量不要、想值的日子（調度板休假自動帶入），一鍵自動排班：不連值、班數與假日平均、累計平衡；手動排的會鎖定','換班、復原、公告後異動紀錄；匯出 Excel、LINE 訊息、個人 .ics 行事曆、列印，並可套用到刀房調度板的值班人力']},
  {v:'2.19',d:'2026-11-30',t:'LINE 機器人',s:['科務入口','晨會','行事曆'],i:['科內群組的 LINE 小幫手：打「出席」按按鈕回覆參加、「值班」「我的值班」「行程」「晨會」查詢','群組打「#公告 …」會同步到科務入口與晨會網站；傳會議圖片後打「#會議」，AI 放進行事曆並附上圖片','需要管理者先申請 LINE 官方帳號並設定金鑰（見開發說明「LINE 機器人」）']},
  {v:'2.18',d:'2026-11-30',t:'PDF 轉筆記（教科書、論文、指引）',s:['科務入口'],i:['新的「📖 PDF 轉筆記」：用 Google 表單上傳教科書章節、論文或指引 PDF，AI 依 NotebookLM 的整理方式分段做成 Notion 筆記，完成後寄信通知（表單網址設定好之前先列在「規劃中」）','教科書自動寫進泌尿醫學知識庫裡對應的章節分頁（例如 Campbell Urology → Ch 12），已經有筆記的章節不會覆蓋；論文、指引放在對應的研究類型／學會頁','原文粗體與 Key Points 自動加螢光筆、漏抓的粗體字與表格自動補上、圖片自動貼在圖像描述旁、流程圖轉成步驟']},
  {v:'2.17',d:'2026-11-30',t:'班表人名校正、會議網址、會議圖片附件',s:['科務入口','行事曆','刀房調度板'],i:['AI 辨識班表時參考人員名冊，把讀錯一個字的人名（例如「謝佳壓」）校正回來；調度板和行事曆比對時錯一個字也算同一人','入口上傳區塊可以貼會議網址（學會、研討會網頁）讓 AI 讀出會議','上傳的會議圖片／PDF 會附在行事曆活動上（顯示縮圖與原檔連結）']},
@@ -320,7 +322,7 @@ function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p
 
 /* 科務入口分頁列：行事曆（calendar.html）是入口的一頁，用同一個分頁列；癌症討論會、交班、晨會、調度板是獨立網站。
    calendar.html 的 hubTabs() 要跟這裡一致。 */
-function hubTabs(pg){return [['home','首頁'],['cal','📆 行事曆'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')
+function hubTabs(pg){return [['home','首頁'],['cal','📆 行事曆'],['roster','🧮 排班'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')
  +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
 function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html');return}if(pg==='cc'){location.replace('cancer.html');return}if(pg==='cal'){location.replace('calendar.html');return}
  $('#sub').textContent=`總醫師工具箱・${md(today)}`;

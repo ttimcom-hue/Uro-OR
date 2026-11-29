@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<script>/* 安裝版（加到主畫面）重新打開時回到「這個 App 的網站」：例如在刀房調度板 App 裡點到科務入口，退出重進會回到調度板；退出時本來就在調度板就不動。
+  App 從主畫面圖示打開時網址帶 ?source=pwa（manifest 的 start_url）→ 記下這個 App 的網站（or:pwaHome）。
+  之後若是「新的一次開啟」（sessionStorage 是空的，iOS 會直接開回上次的頁面）或離開超過 10 分鐘再回來，而目前不在那個網站，就轉回去。
+  同一次使用中點來點去不受影響；行事曆（calendar.html）算科務入口的一部分。所有網站的 <head> 都有這一段，要一起改。 */
+(function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:')return;
+var site=function(p){return p.replace(/(index|calendar|roster)\.html$/,function(m,a){return a==="index"?"":"hub.html"})},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
+if(/[?&]source=pwa(&|$)/.test(location.search))L.setItem(K,here);
+else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('or:pwaSess','1');go(h);return}}
+S.setItem('or:pwaSess','1');
+var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
+}catch(e){}})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="科務入口"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="hub.webmanifest"><link rel="apple-touch-icon" href="hub-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="hub-favicon.png?v=2"><meta name="theme-color" content="#0b5563"><meta property="og:title" content="泌尿科 科務入口・住院醫師排班"><meta property="og:description" content="住院醫師值班（刀班、ICU、急診）自動排班、換班、統計與匯出"><meta property="og:image" content="og-hub.png?v=2"><meta property="og:type" content="website">
+<title>住院醫師排班・泌尿科 科務入口</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f5f9,#0f0e16);--card:light-dark(#fff,#1a1824);--ink:light-dark(#1b1830,#e7e5f2);--mut:light-dark(#625d7a,#9c97b4);--line:light-dark(#dcdae6,#2e2b3d);--scrub:light-dark(#0b5563,#0e6474);--soft:light-dark(#e4f0f1,#15313a);--red:#e5484d;--redbg:light-dark(#fdecec,#3a1a1c);--amb:#c77d00;--ambbg:light-dark(#fff4dc,#3a2c10);--ok:#1f8a5b;--okbg:light-dark(#e3f5ec,#13321f)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans TC",system-ui,sans-serif}
+.t{font-family:Figtree,"Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+header{background:var(--scrub);color:#fff;padding:18px max(4vw,14px) 0}
+.hrow{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:flex-end;justify-content:space-between;max-width:1200px;margin:auto}
+h1{font:800 clamp(24px,3.4vw,34px)/1.1 Figtree,"Noto Sans TC",sans-serif;margin:0}
+.sub{opacity:.85;font-size:14px}
+.tabs{display:flex;gap:4px;max-width:1200px;margin:14px auto 0;overflow-x:auto}
+.tabs a{color:#fff;text-decoration:none;border-radius:10px 10px 0 0;padding:11px 18px;opacity:.8;flex:none;min-height:44px}
+.tabs a[aria-current=page]{background:var(--bg);color:var(--ink);opacity:1;font-weight:700}
+.tabs .sep{flex:none;width:1px;background:rgba(255,255,255,.3);margin:10px 6px}
+.tabs a.ext{font-size:14px}
+.hbtn{color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:99px;padding:3px 12px;font:inherit;font-size:13px;text-decoration:none;white-space:nowrap;cursor:pointer}
+.hbtn.on{background:#fff;color:var(--scrub)}
+.hside{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.hside select{min-height:30px;padding:2px 6px;font-size:13px;border-radius:99px;background:rgba(255,255,255,.95);color:#1b1830}
+main{max-width:1200px;margin:auto;padding:16px max(3vw,10px) 60px}
+section{margin-bottom:18px}
+h2{font:700 19px/1.3 "Noto Sans TC",sans-serif;margin:0 0 10px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+h2 small{font-weight:400;color:var(--mut);font-size:13px}
+h3{font-size:15px;margin:14px 0 6px;color:var(--mut);font-weight:700}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.note{color:var(--mut);font-size:13px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 14px;font:inherit;min-height:40px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:4px}
+.btn.p{background:var(--scrub);color:#fff;border-color:var(--scrub)}.btn.s{min-height:32px;padding:4px 10px;font-size:13.5px}.btn.d{color:var(--red)}
+input,select,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:38px}
+table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{font-size:13px;color:var(--mut);font-weight:500}
+.chip{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12.5px;background:var(--soft);white-space:nowrap}
+.chip.g{background:var(--okbg);color:var(--ok)}.chip.r{background:var(--redbg);color:var(--red)}.chip.a{background:var(--ambbg);color:var(--amb)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}.seg button{border:0;background:none;color:var(--ink);padding:6px 12px;font:inherit;cursor:pointer;min-height:36px}.seg button.on{background:var(--scrub);color:#fff}
+/* 工具列 */
+.bar{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.bar .ttl{font:800 22px/1.2 Figtree,"Noto Sans TC",sans-serif;margin:0 4px;white-space:nowrap}
+.bar .mon{display:inline-flex;align-items:center;gap:2px}
+.bar .seg{overflow-x:auto;max-width:100%}.bar .seg button{white-space:nowrap}table.set .btn{white-space:nowrap}
+.mine{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
+.pal{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin:0 0 10px;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--card);position:sticky;top:0;z-index:6}
+.pal button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:4px 11px;font:inherit;font-size:13.5px;cursor:pointer;min-height:34px;white-space:nowrap}
+.pal button.on{background:var(--scrub);color:#fff;border-color:var(--scrub)}
+.pal .lbl{font-size:12.5px;color:var(--mut);margin-right:2px}
+.chip.b{background:#1b1830;color:#fff}
+/* 班表格 */
+.gwrap{overflow:auto;max-height:78vh;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+table.g{border-collapse:separate;border-spacing:0;width:max-content;font-size:13.5px}
+table.g th,table.g td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:0 4px;height:30px;text-align:center;white-space:nowrap}
+table.g thead th,table.g tfoot th{position:sticky;background:var(--card);z-index:3;color:#1b1830;font-weight:700;font-size:13.5px;min-width:62px;padding:4px}
+table.g thead th{top:0}table.g tfoot th{bottom:0}
+table.g th.dc,table.g td.dc{position:sticky;left:0;z-index:2;background:var(--card);min-width:52px;color:var(--ink);font-family:Figtree,"Noto Sans TC",sans-serif}
+table.g thead th.dc,table.g tfoot th.dc{z-index:4}
+table.g td.dc small{color:var(--mut);font-size:11px;margin-left:3px}
+table.g th.pc{cursor:pointer}
+table.g th.rc{background:var(--soft);color:var(--ink);min-width:64px}
+table.g td.rc{min-width:64px;color:var(--ink)}
+table.g td.c{min-width:62px;position:relative}
+tr.sat td{background:light-dark(#fff2cc,#3a3214)}tr.hol td{background:light-dark(#ffd966,#4a3a0c)}
+tr.sat td.dc,tr.hol td.dc{color:light-dark(#9a5b00,#ffcf70)}
+table.g td.x{background:#111!important;color:#888;font-size:11px}
+table.g td.no::after{content:"△";position:absolute;right:2px;top:0;font-size:10px;color:var(--red)}
+table.g td.want::after{content:"○";position:absolute;right:2px;top:0;font-size:10px;color:var(--ok)}
+table.g td.lk{font-weight:800}
+table.g td.lk::before{content:"";position:absolute;left:2px;top:3px;width:5px;height:5px;border-radius:50%;background:var(--scrub)}
+table.g td.icu{color:light-dark(#8a1c1c,#ff9b9b)}
+table.g td.bad{box-shadow:inset 0 0 0 2px var(--red)}
+table.g td.sel{box-shadow:inset 0 0 0 3px var(--scrub)}
+table.g td.miss{color:var(--red);font-weight:700}
+table.g td.nn{color:var(--line)}
+table.g .me{background-image:linear-gradient(light-dark(rgba(11,85,99,.10),rgba(120,220,240,.12)),light-dark(rgba(11,85,99,.10),rgba(120,220,240,.12)))}
+table.g.ed td.c,table.g.ed td.rc,table.g.ed td.dc{cursor:pointer}
+table.g.ed td.c:hover,table.g.ed td.rc:hover{outline:2px solid var(--scrub);outline-offset:-2px}
+.legend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);margin:8px 2px}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid var(--line)}
+/* 小選單 */
+.pop{position:fixed;z-index:50;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:10px;width:260px;font-size:14px}
+.pop b{display:block;margin-bottom:6px}
+.pop .row{gap:5px;margin:4px 0}.pop .btn{min-height:34px;padding:4px 10px;font-size:13.5px}
+.pop .btn.on{background:var(--scrub);color:#fff;border-color:var(--scrub)}
+/* 問題清單、統計 */
+.iss{margin:0;padding:0;list-style:none;max-height:260px;overflow:auto}
+.iss li{padding:4px 2px;border-bottom:1px dashed var(--line);font-size:13.5px;cursor:pointer}
+.iss li.err::before{content:"⛔ "}.iss li.warn::before{content:"⚠️ "}.iss li.info::before{content:"💬 "}
+table.sx{border-collapse:separate;border-spacing:0;width:max-content;font-size:13.5px}
+table.sx th,table.sx td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 8px;text-align:center;min-width:56px}
+table.sx thead th{color:#1b1830;font-weight:700}
+table.sx td.l,table.sx th.l{text-align:left;position:sticky;left:0;background:var(--card);min-width:96px}
+table.sx tr.tot td{background:var(--soft);font-weight:700}
+table.sx td.hi{color:var(--red);font-weight:700}table.sx td.lo{color:#2563eb;font-weight:700}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.sw{display:inline-block;width:22px;height:22px;border-radius:6px;border:1px solid var(--line);cursor:pointer;vertical-align:middle}
+.sw.on{outline:2px solid var(--ink);outline-offset:1px}
+table.set td,table.set th{padding:5px 6px;font-size:13.5px}
+table.set input[type=number]{width:64px}
+table.set input[type=checkbox]{min-height:0;width:18px;height:18px}
+.tg{display:inline-flex;gap:3px;flex-wrap:wrap}
+.tg label{display:inline-flex;gap:3px;align-items:center;font-size:13px;border:1px solid var(--line);border-radius:99px;padding:1px 8px;cursor:pointer}
+.tg input{min-height:0}
+.kpi{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 14px;min-width:110px}
+.kpi b{display:block;font:800 22px Figtree,sans-serif}.kpi span{font-size:12.5px;color:var(--mut)}
+.kpi .r b{color:var(--red)}.kpi .g b{color:var(--ok)}
+@media (max-width:760px){table.g th,table.g td{height:28px;font-size:12.5px}table.g thead th,table.g td.c{min-width:50px}.pal{position:static}}
+@media print{
+ header,.bar,.pal,.noprint,.foot,.tabs{display:none!important}
+ body{background:#fff;color:#000;font-size:11px}main{padding:0;max-width:none}
+ .gwrap{overflow:visible;max-height:none;border:0}
+ table.g th,table.g td{height:20px;font-size:11px}
+ .card{border:0;padding:0}
+ .printonly{display:block!important}
+ @page{size:A4 portrait;margin:8mm}
+}
+.printonly{display:none}
+</style>
+</head>
+<body>
+<header><div class="hrow"><div><h1>泌尿科 科務入口</h1><div class="sub" id="sub"></div></div><div class="hside"><span class="sub" id="sync"></span><span class="hside" id="tools"></span></div></div>
+<nav class="tabs" id="tabs"></nav></header>
+<main id="app"><p class="note">載入中…</p></main>
+<script src="auth.js?v=1"></script>
+<script>
+/* ==ENGINE== 排班核心（純函式，不碰畫面；node 測試：node test/roster-test.js）
+   名詞：ICU 班＝值(ICU)，一天可能有好幾個 ICU 單位（4BI、3BI前、3BI後、3BI全…）；刀班＝值（可上刀的值班）；急診＝當天值班的人兼（預設 ICU 的人優先）。
+   日別 t：wd 平日、sat 週六、hol 週日與國定假日（統計表的「日(含連假)」）。 */
+const RE=(()=>{
+const pad=n=>String(n).padStart(2,'0');
+/* 國定假日（含補假）。2026 依行政院公告；2027 為推算，請在「月份設定」確認。週六、週日本來就是假日，不必列。 */
+const HOL={'2026-01-01':'元旦','2026-02-15':'小年夜','2026-02-16':'除夕','2026-02-17':'春節','2026-02-18':'春節','2026-02-19':'春節','2026-02-20':'春節補假','2026-02-27':'和平紀念日補假','2026-02-28':'和平紀念日',
+ '2026-04-03':'兒童節補假','2026-04-04':'兒童節','2026-04-05':'清明節','2026-04-06':'清明節補假','2026-05-01':'勞動節','2026-06-19':'端午節','2026-09-25':'中秋節','2026-09-28':'教師節',
+ '2026-10-09':'國慶日補假','2026-10-10':'國慶日','2026-10-25':'臺灣光復節','2026-10-26':'光復節補假','2026-12-25':'行憲紀念日',
+ '2027-01-01':'元旦','2027-02-04':'小年夜','2027-02-05':'除夕','2027-02-06':'春節','2027-02-07':'春節','2027-02-08':'春節','2027-02-09':'春節補假','2027-02-10':'春節補假','2027-02-28':'和平紀念日','2027-03-01':'和平紀念日補假',
+ '2027-04-04':'兒童節','2027-04-05':'清明節','2027-04-06':'兒童節補假','2027-04-30':'勞動節補假','2027-05-01':'勞動節','2027-06-09':'端午節','2027-09-15':'中秋節','2027-09-28':'教師節',
+ '2027-10-10':'國慶日','2027-10-11':'國慶日補假','2027-10-25':'臺灣光復節','2027-12-24':'行憲紀念日補假','2027-12-25':'行憲紀念日'};
+const daysIn=ym=>new Date(+ym.slice(0,4),+ym.slice(5,7),0).getDate();
+const dsOf=(ym,d)=>ym+'-'+pad(d);
+const dowOf=ds=>new Date(ds+'T00:00:00').getDay();
+const autoType=ds=>HOL[ds]||dowOf(ds)===0?'hol':dowOf(ds)===6?'sat':'wd';
+const addMonth=(ym,n)=>{const d=new Date(+ym.slice(0,4),+ym.slice(5,7)-1+n,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)};
+const TPL_KEYS=['w1','w2','w3','w4','w5','sat','hol'];
+const tplOf=(cfg,ds,t)=>{const T=(cfg&&cfg.tpl)||{};return t==='wd'?(T['w'+dowOf(ds)]||T.w1):(T[t]||T.hol)||{icu:[],or:0}};
+/* 一個月的每一天：{d, ds, dow, t, hol 假日名, icu:[需要的 ICU 單位], or:需要幾個刀班} */
+function days(ym,cfg,mon){mon=mon||{};const n=daysIn(ym),out=[];
+ for(let d=1;d<=n;d++){const ds=dsOf(ym,d),t=(mon.dt||{})[d]||autoType(ds),tp=tplOf(cfg,ds,t),nd=(mon.need||{})[d]||{};
+  out.push({d,ds,dow:dowOf(ds),t,hol:HOL[ds]||'',icu:(nd.icu||tp.icu||[]).slice(),or:nd.or!=null?+nd.or:+(tp.or||0)})}
+ return out}
+const sq=x=>x*x;
+const rng=seed=>{let a=seed>>>0||1;return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
+/* 每人應該分到幾班（可有小數）：依份量 w 平分，扣掉累計多值的 carry；只能值 ICU／只能值刀的人受該類班數限制。
+   P：[{id,icu,or,w,max,tgt}]，tgt＝這個月手動指定的班數 */
+function targets(P,nIcu,nOr,carry){carry=carry||{};const N=nIcu+nOr,T={};
+ const el=P.filter(p=>p.icu||p.or);if(!el.length||!N)return Object.fromEntries(P.map(p=>[p.id,{n:0,icu:0,or:0}]));
+ const man=el.filter(p=>p.tgt!=null&&p.tgt!==''),free=el.filter(p=>!(p.tgt!=null&&p.tgt!==''));
+ man.forEach(p=>T[p.id]=+p.tgt);
+ let rem=Math.max(0,N-man.reduce((s,p)=>s+(+p.tgt),0));
+ const W=free.reduce((s,p)=>s+(+p.w||1),0)||1;
+ free.forEach(p=>T[p.id]=rem*(+p.w||1)/W-Math.max(-3,Math.min(3,+carry[p.id]||0)));
+ // 夾在 0～上限之間，再把差額按份量分回去（重複幾次）
+ const capOf=p=>p.max!=null&&p.max!==''?+p.max:Infinity;
+ for(let it=0;it<8;it++){let s=0;free.forEach(p=>{T[p.id]=Math.max(0,Math.min(capOf(p),T[p.id]));s+=T[p.id]});const diff=rem-s;if(Math.abs(diff)<1e-6)break;
+  const room=free.filter(p=>diff>0?T[p.id]<capOf(p):T[p.id]>0);const w2=room.reduce((a,p)=>a+(+p.w||1),0);if(!w2)break;room.forEach(p=>T[p.id]+=diff*(+p.w||1)/w2)}
+ // 只能值某一類的人：總數不能超過那一類的班數
+ const fix=(grp,cap)=>{const s=grp.reduce((a,p)=>a+T[p.id],0);if(s<=cap+1e-9)return;const k=cap/s;let ex=0;grp.forEach(p=>{ex+=T[p.id]*(1-k);T[p.id]*=k});
+  const oth=el.filter(p=>!grp.includes(p)&&free.includes(p)&&T[p.id]<capOf(p));const w2=oth.reduce((a,p)=>a+(+p.w||1),0);if(w2)oth.forEach(p=>T[p.id]+=ex*(+p.w||1)/w2)};
+ const A=el.filter(p=>p.icu&&!p.or),B=el.filter(p=>!p.icu&&p.or),C=el.filter(p=>p.icu&&p.or);
+ fix(A,nIcu);fix(B,nOr);
+ const sA=A.reduce((a,p)=>a+T[p.id],0),sB=B.reduce((a,p)=>a+T[p.id],0),icuL=Math.max(0,nIcu-sA),orL=Math.max(0,nOr-sB),fr=icuL+orL?icuL/(icuL+orL):0;
+ const out={};P.forEach(p=>out[p.id]={n:0,icu:0,or:0});
+ A.forEach(p=>out[p.id]={n:T[p.id],icu:T[p.id],or:0});B.forEach(p=>out[p.id]={n:T[p.id],icu:0,or:T[p.id]});
+ C.forEach(p=>out[p.id]={n:T[p.id],icu:T[p.id]*fr,or:T[p.id]*(1-fr)});
+ return out}
+const W={unfill:1000,x:400,no:25,want:8,n:14,k:8,h:9,s:6,gap:4,blk:8};
+/* 自動排班。
+   inp={days, ppl:[{id,icu,or,w,max,tgt}], req:{pid:{d:'x'|'no'|'want'}}, fixed:{d:{icu:{單位:pid}, or:[pid]}}（鎖定、不動的班）,
+        prev:{pid:[上個月最後幾天的值班，用 0、-1、-2… 表示]}, rules:{gap 最少間隔（2＝不連值）, soft 建議間隔, block 同一個連假只值一次}, carry:{pid:前幾月多值的班數}, seed, restarts, iters}
+   回傳 {asg:{d:{icu:{單位:pid},or:[pid]}}, cost, unfilled:[{d,k,u}], T 目標} */
+function solve(inp){const D=inp.days,P=inp.ppl.filter(p=>p.icu||p.or),req=inp.req||{},fixed=inp.fixed||{},prev=inp.prev||{},R=Object.assign({gap:2,soft:3,block:true},inp.rules||{});
+ const gap=Math.max(1,+R.gap||1),soft=Math.max(gap,+R.soft||gap),ids=new Set(P.map(p=>p.id)),byId=Object.fromEntries(P.map(p=>[p.id,p]));
+ const slots=[];
+ D.forEach(dy=>{const fx=fixed[dy.d]||{},fi=fx.icu||{},units=dy.icu.slice();Object.keys(fi).forEach(u=>{if(!units.includes(u))units.push(u)});
+  units.forEach(u=>slots.push({d:dy.d,t:dy.t,k:'icu',u,fx:fi[u]||null}));
+  const fo=(fx.or||[]).filter(Boolean),n=Math.max(dy.or,fo.length);for(let i=0;i<n;i++)slots.push({d:dy.d,t:dy.t,k:'or',u:i,fx:fo[i]||null})});
+ const nIcu=slots.filter(s=>s.k==='icu').length,nOr=slots.length-nIcu;
+ const T=targets(P,nIcu,nOr,inp.carry);
+ // 期望的假日、週六班數（照每人兩類目標分配）
+ const cnt=(k,t)=>slots.filter(s=>s.k===k&&s.t===t).length;
+ const hI=nIcu?cnt('icu','hol')/nIcu:0,hO=nOr?cnt('or','hol')/nOr:0,sI=nIcu?cnt('icu','sat')/nIcu:0,sO=nOr?cnt('or','sat')/nOr:0;
+ P.forEach(p=>{const t=T[p.id];t.hol=t.icu*hI+t.or*hO;t.sat=t.icu*sI+t.or*sO});
+ // 連假區塊：連續的非平日算同一塊
+ const blk={};let b=0,last=-9;D.forEach(dy=>{if(dy.t!=='wd'){if(last!==dy.d-1)b++;blk[dy.d]=b;last=dy.d}});
+ const cands=slots.map(s=>s.fx?[]:P.filter(p=>(s.k==='icu'?p.icu:p.or)&&(req[p.id]||{})[s.d]!=='x').map(p=>p.id));
+ const wants=[];Object.entries(req).forEach(([pid,o])=>{if(ids.has(pid))Object.entries(o||{}).forEach(([d,v])=>{if(v==='want')wants.push([pid,+d])})});
+ const capOf=pid=>{const p=byId[pid];return p&&p.max!=null&&p.max!==''?+p.max:Infinity};
+ const ok=(A,i,pid)=>{const d=slots[i].d;let n=0;
+  for(let j=0;j<A.length;j++){if(j===i||A[j]!==pid)continue;n++;if(Math.abs(slots[j].d-d)<gap)return false}
+  if(n+1>capOf(pid))return false;
+  for(const x of prev[pid]||[])if(d-x<gap)return false;return true};
+ function cost(A){let c=0;const st={};P.forEach(p=>st[p.id]={n:0,icu:0,or:0,hol:0,sat:0,ds:[]});
+  for(let i=0;i<slots.length;i++){const s=slots[i],pid=A[i];if(!pid){c+=W.unfill;continue}const x=st[pid];if(!x)continue;
+   x.n++;x[s.k]++;if(s.t==='hol')x.hol++;else if(s.t==='sat')x.sat++;x.ds.push(s.d);const r=(req[pid]||{})[s.d];if(r==='no')c+=W.no;else if(r==='x')c+=W.x}
+  for(const[pid,d]of wants)if(!st[pid].ds.includes(d))c+=W.want;
+  for(const p of P){const x=st[p.id],t=T[p.id];c+=W.n*sq(x.n-t.n)+W.k*(sq(x.icu-t.icu)+sq(x.or-t.or))+W.h*sq(x.hol-t.hol)+W.s*sq(x.sat-t.sat);
+   const ds=(prev[p.id]||[]).concat(x.ds).sort((a,b)=>a-b);for(let i=1;i<ds.length;i++){const g=ds[i]-ds[i-1];if(g<soft)c+=W.gap*(soft-g)}
+   if(R.block){const seen={};for(const d of x.ds){const k=blk[d];if(k){if(seen[k])c+=W.blk;seen[k]=1}}}}
+  return c}
+ const free=slots.map((s,i)=>i).filter(i=>!slots[i].fx);
+ let best=null,bestC=Infinity;const restarts=inp.restarts||10,iters=inp.iters||3000;
+ for(let r=0;r<restarts;r++){const rnd=rng((inp.seed||1)*7919+r*104729);
+  const A=slots.map(s=>s.fx);
+  // 貪婪：候選人少的格子先排
+  const order=free.slice().sort((a,b)=>cands[a].length-cands[b].length||rnd()-.5);
+  for(const i of order){let bp=null,bc=Infinity;for(const pid of cands[i]){if(!ok(A,i,pid))continue;A[i]=pid;const c=cost(A)+rnd()*3;if(c<bc){bc=c;bp=pid}A[i]=null}A[i]=bp}
+  // 退火：換人或兩格互換
+  let cur=cost(A);const T0=6;
+  for(let it=0;it<iters&&free.length;it++){const temp=T0*(1-it/iters)+0.05;const i=free[Math.floor(rnd()*free.length)];
+   if(rnd()<0.55){const cs=cands[i];if(!cs.length)continue;const pid=rnd()<0.08?null:cs[Math.floor(rnd()*cs.length)];if(pid===A[i])continue;const old=A[i];A[i]=null;if(pid&&!ok(A,i,pid)){A[i]=old;continue}A[i]=pid;
+    const c=cost(A);if(c<=cur||rnd()<Math.exp((cur-c)/temp))cur=c;else A[i]=old}
+   else{const j=free[Math.floor(rnd()*free.length)];if(i===j||A[i]===A[j])continue;const pi=A[i],pj=A[j];
+    if((pj&&!cands[i].includes(pj))||(pi&&!cands[j].includes(pi)))continue;A[i]=null;A[j]=null;
+    if((pj&&!ok(A,i,pj))){A[i]=pi;A[j]=pj;continue}A[i]=pj;if(pi&&!ok(A,j,pi)){A[i]=pi;A[j]=pj;continue}A[j]=pi;
+    const c=cost(A);if(c<=cur||rnd()<Math.exp((cur-c)/temp))cur=c;else{A[i]=pi;A[j]=pj}}}
+  // 收尾：空格再補一次
+  for(const i of free)if(!A[i]){let bp=null,bc=Infinity;for(const pid of cands[i]){if(!ok(A,i,pid))continue;A[i]=pid;const c=cost(A);if(c<bc){bc=c;bp=pid}A[i]=null}A[i]=bp}
+  cur=cost(A);if(cur<bestC){bestC=cur;best=A.slice()}}
+ if(!best)best=slots.map(s=>s.fx);
+ const asg={},unfilled=[];
+ slots.forEach((s,i)=>{const pid=best[i];if(!pid){unfilled.push({d:s.d,k:s.k,u:s.u});return}const a=asg[s.d]=asg[s.d]||{icu:{},or:[]};if(s.k==='icu')a.icu[s.u]=pid;else a.or.push(pid)});
+ return{asg,cost:Math.round(bestC),unfilled,T}}
+/* 急診：預設由當天 ICU 的人兼（rule='icu'），沒有 ICU 就由刀班兼；rule='or' 反過來。好幾個人可選時，選目前急診最少的。manual：{d:pid}（手動指定） */
+function erPick(D,asg,manual,rule,units){manual=manual||{};const n={},out={};
+ for(const dy of D){const a=asg[dy.d]||{icu:{},or:[]};const icu=(units||[]).concat(Object.keys(a.icu||{})).filter((u,i,s)=>s.indexOf(u)===i).map(u=>(a.icu||{})[u]).filter(Boolean),or=(a.or||[]).filter(Boolean);
+  const all=icu.concat(or);if(!all.length)continue;let p=manual[dy.d];
+  if(!p||!all.includes(p)){const pool=rule==='or'?(or.length?or:icu):(icu.length?icu:or);p=pool.slice().sort((x,y)=>(n[x]||0)-(n[y]||0))[0]}
+  out[dy.d]=p;n[p]=(n[p]||0)+1}
+ return out}
+/* 統計（同 Excel 的統計表）：每人 icu／er／or／all 各分 wd、sat、hol、tot */
+function stats(D,asg,er,ids){const z=()=>({wd:0,sat:0,hol:0,tot:0}),S={};(ids||[]).forEach(id=>S[id]={icu:z(),er:z(),or:z(),all:z(),ds:[]});
+ const g=id=>S[id]=S[id]||{icu:z(),er:z(),or:z(),all:z(),ds:[]};const add=(o,t)=>{o[t]++;o.tot++};
+ for(const dy of D){const a=asg[dy.d];if(a){Object.values(a.icu||{}).forEach(id=>{if(!id)return;const s=g(id);add(s.icu,dy.t);add(s.all,dy.t);s.ds.push(dy.d)});
+   (a.or||[]).forEach(id=>{if(!id)return;const s=g(id);add(s.or,dy.t);add(s.all,dy.t);s.ds.push(dy.d)})}
+  if(er&&er[dy.d])add(g(er[dy.d]).er,dy.t)}
+ Object.values(S).forEach(s=>{s.ds.sort((a,b)=>a-b);let m=Infinity;for(let i=1;i<s.ds.length;i++)m=Math.min(m,s.ds[i]-s.ds[i-1]);s.minGap=m===Infinity?null:m});
+ return S}
+/* 檢查：缺人、不可值班卻被排、間隔太近、同一天兩個班、不能值該類班、超過上限、盡量不要卻被排 */
+function check(D,asg,inp){const req=inp.req||{},P=inp.ppl||[],byId=Object.fromEntries(P.map(p=>[p.id,p])),prev=inp.prev||{},gap=Math.max(1,+((inp.rules||{}).gap)||2),out=[],nm=inp.name||(x=>x);
+ const per={};
+ for(const dy of D){const a=asg[dy.d]||{icu:{},or:[]};const icu=a.icu||{},or=(a.or||[]).filter(Boolean);
+  dy.icu.forEach(u=>{if(!icu[u])out.push({lv:'err',d:dy.d,k:'icu',u,msg:`${u} 沒有人`})});
+  if(or.length<dy.or)out.push({lv:'err',d:dy.d,k:'or',msg:`刀班少 ${dy.or-or.length} 人`});
+  const today=[];Object.entries(icu).forEach(([u,id])=>{if(id)today.push([id,'icu',u])});or.forEach(id=>today.push([id,'or']));
+  const seen={};today.forEach(([id,k,u])=>{if(seen[id])out.push({lv:'err',d:dy.d,pid:id,msg:`${nm(id)} 同一天排了兩個班`});seen[id]=1;
+   const r=(req[id]||{})[dy.d],p=byId[id];
+   if(r==='x')out.push({lv:'err',d:dy.d,pid:id,msg:`${nm(id)} 這天不能值班`});else if(r==='no')out.push({lv:'warn',d:dy.d,pid:id,msg:`${nm(id)} 這天希望不要值班`});
+   if(p&&!(k==='icu'?p.icu:p.or))out.push({lv:'warn',d:dy.d,pid:id,msg:`${nm(id)} 設定為不值${k==='icu'?' ICU':'刀班'}`});
+   if(!p)out.push({lv:'warn',d:dy.d,pid:id,msg:`${nm(id)} 不在本月排班名單`});
+   (per[id]=per[id]||[]).push(dy.d)})}
+ Object.entries(per).forEach(([id,ds])=>{const all=(prev[id]||[]).concat(ds).sort((a,b)=>a-b);
+  for(let i=1;i<all.length;i++){const g=all[i]-all[i-1];if(g>0&&g<gap)out.push({lv:'err',d:all[i],pid:id,msg:all[i-1]<=0?`${nm(id)} 跟上個月底的值班間隔太近`:`${nm(id)} ${all[i-1]} 日、${all[i]} 日值班間隔太近`})}
+  const p=byId[id];if(p&&p.max!=null&&p.max!==''&&ds.length>+p.max)out.push({lv:'warn',pid:id,msg:`${nm(id)} 排了 ${ds.length} 班，超過上限 ${p.max}`})});
+ Object.entries(req).forEach(([id,o])=>Object.entries(o||{}).forEach(([d,v])=>{if(v==='want'&&!(per[id]||[]).includes(+d)&&byId[id])out.push({lv:'info',d:+d,pid:id,msg:`${nm(id)} 想值 ${d} 日，沒有排到`})}));
+ return out.sort((a,b)=>(a.d||99)-(b.d||99))}
+return{HOL,daysIn,dsOf,dowOf,autoType,addMonth,TPL_KEYS,days,targets,solve,erPick,stats,check}})();
+if(typeof module!=='undefined')module.exports=RE;
+/* ==/ENGINE== */
+
+/* ===== 住院醫師排班（roster.html，科務入口的一頁） =====
+   資料鍵：
+   roster/cfg  {ts, units:[ICU 單位], tpl:{w1…w5,sat,hol:{icu:[單位],or:刀班人數}}, res:{人員id:{icu,or,w 份量,max 上限,color,show,ord}},
+                rules:{gap 最少間隔,soft 建議間隔,er:'icu'|'or',carry 累計平衡,block 同一連假只值一次}, disp:'full'|'n'}
+   roster/YYYY-MM {ts, dt:{日:'wd'|'sat'|'hol'}（改日別）, need:{日:{icu:[單位],or:n}}（改當天需求）, req:{人員id:{日:'x'|'no'|'want'}}（不可／盡量不要／想值）,
+                asg:{日:{icu:{單位:人員id}, or:[人員id], m:{人員id:1}（手動、鎖定）}}, er:{日:人員id}（手動指定急診）, pp:{人員id:{skip 本月不排, tgt 目標班數, max 上限}},
+                pub:{ts}（已公告）, log:[{t,s}]（公告後的異動）, sum:{人員id:{n 實際班數, t 目標}}（累計平衡用）, note}
+   讀：common/people（住院醫師名單；id 與調度板 cfg.res 相同）、config/main（調度板休假 cfg.leaves 自動當「不可」）、meeting/cal（人力表的休假）。
+   寫：「套用到刀房調度板」把這個月的刀班／ICU 寫進 config/main 的 cfg.duty（id:sec＝二線可上刀、id:icu＝ICU）。
+   只放住院醫師姓名與日期，不放病人資料。 */
+const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const NOTION_URL='https://shengmin.notion.site/a40ece61b33441b8950284c54ab01f55';
+const LS={get(k){try{return JSON.parse(localStorage.getItem('or:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('or:'+k,JSON.stringify(v))}catch(e){}}};
+let gs=LS.get('gsync');if(!gs||!gs.url)gs={url:SYNC_URL,token:'',on:true};
+const on=()=>gs.on&&gs.url;
+const AQ=()=>window.AUTH?AUTH.q():'',AB=o=>window.AUTH?AUTH.body(o):o;
+const q_=k=>gs.url+(gs.url.includes('?')?'&':'?')+k+'&token='+encodeURIComponent(gs.token||'')+AQ();
+async function get(key){const r=await fetch(q_('key='+encodeURIComponent(key)));const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value}
+async function getMany(keys){try{const r=await fetch(q_('keys='+encodeURIComponent(keys.join(','))));const j=await r.json();if(j.ok&&j.value&&typeof j.value==='object'&&!Array.isArray(j.value))return keys.map(k=>({status:'fulfilled',value:j.value[k]??null}))}catch(e){}return Promise.allSettled(keys.map(get))}
+async function set(key,value){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',key,value}))});const j=await r.json();if(!j.ok)throw new Error(j.err||'fail')}
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const DOW='日一二三四五六';
+const TODAY=iso(new Date());
+const TN={wd:'平',sat:'六',hol:'日(含連假)'};
+const COLORS=['','#c9c9c9','#a4c2f4','#cfe2f3','#ffe599','#ffff00','#b6d7a8','#e69138','#d5a6bd','#ea9999','#b4a7d6','#76d7c4'];
+const DEF_UNITS=['4BI','3BI前','3BI後','3BI全'];
+const defCfg=()=>({units:DEF_UNITS.slice(),tpl:Object.fromEntries(RE.TPL_KEYS.map(k=>[k,{icu:['3BI全'],or:1}])),res:{},rules:{gap:2,soft:3,er:'icu',carry:true,block:true},disp:'full'});
+const nextYm=()=>{const d=new Date();return d.getDate()>=10?RE.addMonth(TODAY.slice(0,7),1):TODAY.slice(0,7)};
+let ym=(location.hash.match(/m=(\d{4}-\d{2})/)||[])[1]||LS.get('rosterYm')||nextYm();
+let tab=(location.hash.match(/t=(\w+)/)||[])[1]||'grid';
+let edit=!!LS.get('rosterEdit'),brush='menu',me=LS.get('rosterMe')||'',pop=null,swapSel=null,busy='',msg='',undo=[],saving=0,dirty=0,saveT=null;
+const S={people:null,cfg:null,mon:null,prev:null,hist:{},board:null,mcal:null,loading:true,err:''};
+const CFG=()=>S.cfg||(S.cfg=defCfg());
+const MON=()=>S.mon||(S.mon={});
+
+/* ---------- 人員 ---------- */
+const allPeople=()=>((S.people&&S.people.people)||(S.board&&S.board.res||[]).map(r=>({id:r.id,n:r.n,full:'',role:r.lv==='Fellow'?'F':'R',lv:r.lv,on:r.on!==false})));
+const LVO=['CR','R5','R4','R3','R2','R1'];
+function residents(){const used=new Set();Object.values(MON().asg||{}).forEach(a=>{Object.values(a.icu||{}).forEach(x=>used.add(x));(a.or||[]).forEach(x=>used.add(x))});
+ const res=CFG().res||{};
+ return allPeople().filter(p=>p.role==='R'&&(p.on!==false||used.has(p.id))||used.has(p.id))
+  .sort((a,b)=>((res[a.id]||{}).ord??999)-((res[b.id]||{}).ord??999)||LVO.indexOf(a.lv)-LVO.indexOf(b.lv)||String(a.n).localeCompare(String(b.n)))}
+const lvDef=lv=>/R[12]$/.test(lv||'')?{icu:true,or:false}:/R3$/.test(lv||'')?{icu:true,or:true}:{icu:false,or:true};
+const rc=p=>Object.assign({w:1,max:'',color:'',show:true},lvDef(p.lv),(CFG().res||{})[p.id]||{});
+const shown=()=>residents().filter(p=>rc(p).show!==false);
+const nameOf=id=>{const p=allPeople().find(x=>x.id===id);if(!p)return id||'';return CFG().disp==='n'?p.n:(p.full||p.n)};
+const pp=id=>(MON().pp||{})[id]||{};
+/* 給排班引擎的名單：顯示中、本月沒有「不排」 */
+const engPeople=()=>shown().filter(p=>!pp(p.id).skip).map(p=>{const c=rc(p),o=pp(p.id);return{id:p.id,icu:!!c.icu,or:!!c.or,w:+c.w||1,max:o.max!=null&&o.max!==''?o.max:c.max,tgt:o.tgt!=null&&o.tgt!==''?o.tgt:null}});
+
+/* ---------- 月份資料 ---------- */
+const DAYS=()=>RE.days(ym,CFG(),MON());
+const A=d=>{const m=MON();m.asg=m.asg||{};return m.asg[d]=m.asg[d]||{icu:{},or:[],m:{}}};
+const dutyOf=(d,id)=>{const a=(MON().asg||{})[d];if(!a)return null;for(const[u,x]of Object.entries(a.icu||{}))if(x===id)return{k:'icu',u};if((a.or||[]).includes(id))return{k:'or'};return null};
+/* 休假：調度板 cfg.leaves（全天＝不可、半天＝盡量不要）＋人力表休假（meeting/cal.leaves，比對姓名） */
+function leaveMap(){const out={},n=RE.daysIn(ym),f=ym+'-01',t=ym+'-'+pad(n);const put=(id,a,b,v,why)=>{if(!id)return;for(let d=1;d<=n;d++){const ds=ym+'-'+pad(d);if(ds>=a&&ds<=b){const o=out[id]=out[id]||{};if(o[d]!=='x')o[d]={v,why}}}};
+ ((S.board||{}).leaves||[]).forEach(l=>{if(!l||!l.from)return;const b=l.to||l.from;if(b<f||l.from>t)return;put(l.r,l.from,b,!l.half||l.half==='all'?'x':'no',l.type||'休假')});
+ const ppl=allPeople();((S.mcal||{}).leaves||[]).forEach(l=>{if(!l||!l.from)return;const b=l.to||l.from;if(b<f||l.from>t)return;const nm=String(l.name||'').replace(/醫師$/,'').trim();
+  const p=ppl.find(x=>x.role==='R'&&(x.full===nm||x.n===nm||(x.full&&nm.endsWith(x.n))));if(p)put(p.id,l.from,b,'x',l.reason||'休假')});
+ return out}
+function reqAll(){const L=leaveMap(),R=JSON.parse(JSON.stringify(MON().req||{}));Object.entries(L).forEach(([id,o])=>Object.entries(o).forEach(([d,x])=>{R[id]=R[id]||{};if(x.v==='x'||!R[id][d])R[id][d]=x.v}));return{req:R,L}}
+const prevDuty=()=>{const pm=S.prev;if(!pm||!pm.asg)return{};const pym=RE.addMonth(ym,-1),n=RE.daysIn(pym),o={};
+ Object.entries(pm.asg).forEach(([d,a])=>{d=+d;if(d<n-6)return;const ids=Object.values(a.icu||{}).concat(a.or||[]);ids.forEach(id=>{if(id)(o[id]=o[id]||[]).push(d-n)})});return o};
+const carry=()=>{if(!CFG().rules||CFG().rules.carry===false)return{};const c={};Object.values(S.hist).forEach(m=>{if(!m||!m.sum)return;Object.entries(m.sum).forEach(([id,x])=>{c[id]=(c[id]||0)+(+x.n||0)-(+x.t||0)})});return c};
+const rules=()=>Object.assign({gap:2,soft:3,er:'icu',carry:true,block:true},CFG().rules||{});
+function slotCounts(D){let i=0,o=0;D.forEach(dy=>{const a=(MON().asg||{})[dy.d]||{};const ex=Object.keys(a.icu||{}).filter(u=>!dy.icu.includes(u)).length;i+=dy.icu.length+ex;o+=Math.max(dy.or,(a.or||[]).length)});return{i,o}}
+const targetsNow=D=>{const c=slotCounts(D);return RE.targets(engPeople(),c.i,c.o,carry())};
+const erNow=D=>RE.erPick(D,MON().asg||{},MON().er||{},rules().er,CFG().units);
+function issues(D){const{req}=reqAll();return RE.check(D,MON().asg||{},{req,ppl:engPeople(),prev:prevDuty(),rules:rules(),name:nameOf})}
+
+/* ---------- 存檔 ---------- */
+function snapshot(){undo.push(JSON.stringify(MON()));if(undo.length>40)undo.shift()}
+function mut(fn,logText){snapshot();const m=MON();fn(m);if(m.pub&&logText){m.log=m.log||[];m.log.push({t:Date.now(),s:logText});if(m.log.length>200)m.log=m.log.slice(-200)}
+ m.ts=Date.now();LS.set('roster/'+ym,m);queueSave();render()}
+function queueSave(){dirty=1;clearTimeout(saveT);saveT=setTimeout(saveNow,900);render0()}
+async function saveNow(){if(!on()){dirty=0;return}clearTimeout(saveT);const m=MON(),k='roster/'+ym;
+ try{const D=DAYS(),T=targetsNow(D),st=RE.stats(D,m.asg||{},{},shown().map(p=>p.id));m.sum={};engPeople().forEach(p=>{m.sum[p.id]={n:(st[p.id]||{all:{tot:0}}).all.tot,t:Math.round(T[p.id].n*100)/100}});
+  saving++;render0();await set(k,m);dirty=0}catch(e){S.err='save'}saving--;render0()}
+async function saveCfg(fn){const c=CFG();fn(c);c.ts=Date.now();LS.set('roster/cfg',c);render();if(!on())return;try{saving++;render0();await set('roster/cfg',c)}catch(e){S.err='save'}saving--;render0()}
+addEventListener('beforeunload',e=>{if(dirty){saveNow();e.preventDefault();e.returnValue=''}});
+addEventListener('pagehide',()=>{if(dirty)try{navigator.sendBeacon&&navigator.sendBeacon(gs.url,JSON.stringify(AB({token:gs.token||'',key:'roster/'+ym,value:MON()})))}catch(e){}});
+
+/* ---------- 載入 ---------- */
+const newer=(a,b)=>!a?b:!b?a:(+a.ts||0)>=(+b.ts||0)?a:b;
+async function load(){const keys=['common/people','roster/cfg','roster/'+ym,'roster/'+RE.addMonth(ym,-1),'config/main','meeting/cal'];for(let i=2;i<=6;i++)keys.push('roster/'+RE.addMonth(ym,-i));
+ S.cfg=newer(null,LS.get('roster/cfg'))||S.cfg;S.mon=LS.get('roster/'+ym)||S.mon;
+ if(!on()){S.loading=false;S.err='nosync';render();return}
+ try{const r=await getMany(keys);const v=i=>r[i]&&r[i].status==='fulfilled'?r[i].value:null;
+  S.people=v(0)||S.people;const c=newer(v(1),LS.get('roster/cfg'));if(c)S.cfg=c;
+  if(!dirty){const m=newer(v(2),LS.get('roster/'+ym));S.mon=m||{};if(m&&v(2)&&m!==v(2)&&(+m.ts||0)>(+v(2).ts||0)){dirty=1;queueSave()}}
+  S.prev=v(3);S.board=(v(4)||{}).cfg||null;S.mcal=v(5);S.hist={};S.hist[RE.addMonth(ym,-1)]=v(3);for(let i=2;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=v(4+i);
+  S.err=''}catch(e){S.err='conn'}
+ S.loading=false;fixCfg();render()}
+function fixCfg(){const c=CFG(),d=defCfg();c.units=c.units&&c.units.length?c.units:d.units;c.tpl=Object.assign(d.tpl,c.tpl||{});c.res=c.res||{};c.rules=Object.assign(d.rules,c.rules||{});c.disp=c.disp||'full'}
+function goMonth(n){if(dirty)saveNow();ym=RE.addMonth(ym,n);LS.set('rosterYm',ym);S.mon=LS.get('roster/'+ym)||null;S.prev=null;undo=[];pop=null;swapSel=null;setHash();S.loading=true;render();load()}
+const setHash=()=>{history.replaceState(null,'','#t='+tab+'&m='+ym)};
+
+/* ---------- 自動排班 ---------- */
+function autoRun(mode){const D=DAYS(),m=MON(),{req}=reqAll(),fixed={};
+ D.forEach(dy=>{const a=(m.asg||{})[dy.d];if(!a)return;const keep=id=>id&&(mode==='fill'||(a.m||{})[id]);const f={icu:{},or:[]};
+  Object.entries(a.icu||{}).forEach(([u,id])=>{if(keep(id))f.icu[u]=id});(a.or||[]).forEach(id=>{if(keep(id))f.or.push(id)});fixed[dy.d]=f});
+ const P=engPeople();if(!P.length){msg='名單裡沒有可以排班的住院醫師，請先到「⚙️ 人員與規則」設定。';render();return}
+ busy='排班中…';render();
+ setTimeout(()=>{const t0=Date.now();const r=RE.solve({days:D,ppl:P,req,fixed,prev:prevDuty(),rules:rules(),carry:carry(),seed:Date.now()%100000,restarts:14,iters:3500});
+  mut(m=>{const old=m.asg||{};m.asg={};D.forEach(dy=>{const a=r.asg[dy.d];if(!a)return;const lk={};const om=(old[dy.d]||{}).m||{};
+    const f=fixed[dy.d]||{};Object.values(a.icu).concat(a.or).forEach(id=>{if(om[id]&&(Object.values(f.icu||{}).includes(id)||(f.or||[]).includes(id)))lk[id]=1});
+    m.asg[dy.d]={icu:a.icu,or:a.or,m:lk}});
+   const er=m.er||{};Object.keys(er).forEach(d=>{if(!dutyOf(+d,er[d]))delete er[d]})},'自動排班');
+  busy='';const left=r.unfilled.length;msg=`✓ 自動排班完成（${((Date.now()-t0)/1000).toFixed(1)} 秒）。`+(left?`還有 ${left} 格排不進去（可能因為休假、不可值班或間隔規則），請看下方「需要處理」。`:'全部排滿。')+'不滿意可以再按一次，或按「↩ 復原」。';render()},30)}
+
+/* ---------- 編輯動作 ---------- */
+function clearDuty(m,d,id){const a=(m.asg||{})[d];if(!a)return;Object.keys(a.icu||{}).forEach(u=>{if(a.icu[u]===id)delete a.icu[u]});a.or=(a.or||[]).filter(x=>x!==id);if(a.m)delete a.m[id];if(m.er&&m.er[d]===id)delete m.er[d]}
+function setDuty(d,id,k,u){const D=DAYS(),dy=D[d-1];mut(m=>{clearDuty(m,d,id);const a=A(d);if(k==='icu'){const old=a.icu[u];if(old&&old!==id){if(a.m)delete a.m[old]}a.icu[u]=id}else a.or.push(id);a.m=a.m||{};a.m[id]=1},`${md(d)} ${nameOf(id)} → ${k==='icu'?'值(ICU) '+u:'值'}`)}
+function freeUnit(d){const dy=DAYS()[d-1],a=(MON().asg||{})[d]||{icu:{}};return dy.icu.find(u=>!(a.icu||{})[u])}
+function setReq(d,id,v){mut(m=>{m.req=m.req||{};const o=m.req[id]=m.req[id]||{};if(!v||o[d]===v)delete o[d];else o[d]=v;if(v==='x')clearDuty(m,d,id)})}
+const md=d=>{const ds=RE.dsOf(ym,d);return `${+ym.slice(5)}/${d}（${DOW[RE.dowOf(ds)]}）`};
+function applyBrush(d,id,ev){const du=dutyOf(d,id);
+ if(brush==='menu'){openPop(d,id,ev);return}
+ if(brush==='or'){if(du&&du.k==='or')mut(m=>clearDuty(m,d,id),`${md(d)} ${nameOf(id)} 取消值班`);else setDuty(d,id,'or');return}
+ if(brush==='icu'){if(du&&du.k==='icu'){mut(m=>clearDuty(m,d,id),`${md(d)} ${nameOf(id)} 取消值班`);return}const u=freeUnit(d);if(u)setDuty(d,id,'icu',u);else openPop(d,id,ev);return}
+ if(brush==='x'||brush==='no'||brush==='want'){setReq(d,id,brush);return}
+ if(brush==='clr'){mut(m=>{clearDuty(m,d,id);if(m.req&&m.req[id])delete m.req[id][d]},du?`${md(d)} ${nameOf(id)} 取消值班`:'');return}
+ if(brush==='lock'){if(!du)return;mut(m=>{const a=A(d);a.m=a.m||{};if(a.m[id])delete a.m[id];else a.m[id]=1});return}
+ if(brush==='swap'){doSwap(d,id);return}}
+function doSwap(d,id){const du=dutyOf(d,id);
+ if(!swapSel){if(!du){msg='換班：先點一個「有排班」的格子，再點要交換的人。';render();return}swapSel={d,id};msg=`換班：已選 ${md(d)} ${nameOf(id)} 的班，再點要換給誰（同一天點別人＝代班或互換；別天有班的人＝兩人對調）。`;render();return}
+ const s=swapSel;swapSel=null;if(s.d===d&&s.id===id){msg='';render();return}
+ const a1=dutyOf(s.d,s.id);if(!a1){render();return}const b1=dutyOf(d,id);
+ mut(m=>{clearDuty(m,s.d,s.id);if(b1)clearDuty(m,d,id);
+  const put=(dd,who,du)=>{if(dutyOf(dd,who))clearDuty(m,dd,who);const a=A(dd);if(du.k==='icu')a.icu[du.u]=who;else a.or.push(who);a.m=a.m||{};a.m[who]=1};
+  if(s.d===d){put(d,id,a1);if(b1)put(d,s.id,b1)}else{put(s.d,id,a1);if(b1)put(d,s.id,b1)}},
+  s.d===d?`${md(d)} ${nameOf(s.id)} ⇄ ${nameOf(id)}`:b1?`換班：${md(s.d)} ${nameOf(s.id)} ⇄ ${md(d)} ${nameOf(id)}`:`代班：${md(s.d)} ${nameOf(s.id)} → ${nameOf(id)}`);
+ msg='✓ 已換班，請看下方「需要處理」有沒有新的問題。';render()}
+function openPop(d,id,ev){const r=(ev&&ev.target.closest('td')||document.body).getBoundingClientRect();pop={d,id,x:Math.min(innerWidth-270,Math.max(6,r.left)),y:r.bottom+4>innerHeight-330?Math.max(6,r.top-330):r.bottom+4};render()}
+function popHtml(){if(!pop)return'';const{d,id}=pop,du=dutyOf(d,id),dy=DAYS()[d-1],a=(MON().asg||{})[d]||{icu:{}},r=((MON().req||{})[id]||{})[d],L=(leaveMap()[id]||{})[d];
+ const units=CFG().units.filter(u=>dy.icu.includes(u)).concat(CFG().units.filter(u=>!dy.icu.includes(u)));
+ return `<div class="pop" style="left:${pop.x}px;top:${pop.y}px" role="dialog" aria-label="排班選單"><b>${md(d)}・${esc(nameOf(id))}</b>${L?`<div class="note">${L.v==='x'?'⛔':'⚠️'} 調度板／人力表：${esc(L.why)}</div>`:''}
+ <div class="row"><button class="btn ${du&&du.k==='or'?'on':''}" data-pop="or">值（刀）</button></div>
+ <div class="row"><span class="note">值(ICU)：</span>${units.map(u=>{const who=(a.icu||{})[u];return `<button class="btn ${du&&du.k==='icu'&&du.u===u?'on':''}" data-pop="icu" data-u="${esc(u)}" title="${who?'目前：'+esc(nameOf(who)):dy.icu.includes(u)?'今天需要':'今天不需要（會加開）'}">${esc(u)}${who&&who!==id?'・'+esc(nameOf(who).slice(-2)):dy.icu.includes(u)?'':'＋'}</button>`}).join('')}</div>
+ <div class="row"><button class="btn ${r==='x'?'on':''}" data-pop="x">⬛ 不可</button><button class="btn ${r==='no'?'on':''}" data-pop="no">△ 盡量不要</button><button class="btn ${r==='want'?'on':''}" data-pop="want">○ 想值</button></div>
+ <div class="row">${du?`<button class="btn" data-pop="lock">${(a.m||{})[id]?'🔓 解除鎖定':'📌 鎖定'}</button><button class="btn d" data-pop="del">取消值班</button>`:''}${r?`<button class="btn" data-pop="unreq">清除註記</button>`:''}<button class="btn" data-pop="close">關閉</button></div>
+ ${du?'<p class="note" style="margin:4px 0 0">鎖定的班（左上小點）重新自動排班時不會被換掉；手動排的會自動鎖定。</p>':''}</div>`}
+
+/* ---------- 畫面 ---------- */
+function hubTabs(){return [['home','首頁'],['cal','📆 行事曆'],['roster','🧮 排班'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'hub.html#'+k}" ${k==='roster'?'aria-current="page"':''}>${v}</a>`).join('')
+ +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
+function render0(){const e=$('#sync');if(e)e.textContent=busy||(saving?'儲存中…':dirty?'尚未儲存…':S.loading?'讀取中…':S.err==='conn'?'無法連上同步，顯示可能不是最新':S.err==='save'?'⚠️ 儲存失敗，稍後會再試':S.err==='nosync'?'未設定同步（只存在這台裝置）':'已同步')}
+const TABS=[['grid','📋 班表'],['stats','📊 統計'],['set','⚙️ 人員與規則'],['out','📤 匯出・公告']];
+function render(){render0();$('#sub').textContent='住院醫師排班';$('#tabs').innerHTML=hubTabs();
+ $('#tools').innerHTML=`${window.AUTH?AUTH.badge('hub.html#me'):''}<label class="sub" style="display:flex;gap:4px;align-items:center">我是<select data-ch="me" aria-label="我是"><option value="">（選擇）</option>${residents().map(p=>`<option value="${esc(p.id)}" ${me===p.id?'selected':''}>${esc(nameOf(p.id))}</option>`).join('')}</select></label><a href="#" class="hbtn" data-share>🔗 分享</a>`;
+ if(S.loading&&!S.mon){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
+ const m=MON(),D=DAYS();
+ const bar=`<div class="bar"><span class="mon"><button class="btn s" data-act="mon" data-n="-1" aria-label="上個月">◀</button><span class="ttl">${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月</span><button class="btn s" data-act="mon" data-n="1" aria-label="下個月">▶</button></span>
+  ${m.pub?`<span class="chip g">✓ 已公告 ${new Date(m.pub.ts).toLocaleDateString('zh-TW')}</span>`:'<span class="chip a">草稿</span>'}
+  <div class="seg">${TABS.map(([k,v])=>`<button class="${tab===k?'on':''}" data-act="tab" data-v="${k}">${v}</button>`).join('')}</div>
+  <button class="btn s ${edit?'p':''}" data-act="edit">${edit?'✓ 編輯中':'✏️ 編輯'}</button></div>`;
+ $('#app').innerHTML=bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(tab==='stats'?statsPage(D):tab==='set'?setPage(D):tab==='out'?outPage(D):gridPage(D))+popHtml()}
+
+function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=erNow(D),iss=issues(D),badSet=new Set(iss.filter(x=>x.lv==='err'&&x.pid&&x.d).map(x=>x.d+'|'+x.pid));
+ const ppl=P.length?P:[];const missUnit=(dy,u)=>dy.icu.includes(u)&&!((m.asg||{})[dy.d]||{icu:{}}).icu[u];
+ const head=`<tr><th class="dc">日</th>${ppl.map(p=>`<th class="pc ${me===p.id?'me':''}" style="background:${rc(p).color||'var(--soft)'};${rc(p).color?'':'color:var(--ink)'}" data-act="me1" data-id="${esc(p.id)}" title="${esc(p.lv||'')}${pp(p.id).skip?'（本月不排）':''}">${esc(nameOf(p.id))}${pp(p.id).skip?'<br><small>不排</small>':''}</th>`).join('')}<th class="rc">急診</th><th class="rc">刀</th>${U.map(u=>`<th class="rc">${esc(u)}</th>`).join('')}</tr>`;
+ const rows=D.map(dy=>{const a=(m.asg||{})[dy.d]||{icu:{},or:[],m:{}};const today=RE.dsOf(ym,dy.d)===TODAY;
+  const cells=ppl.map(p=>{const du=dutyOf(dy.d,p.id),r=(req[p.id]||{})[dy.d],lv=(L[p.id]||{})[dy.d],lk=(a.m||{})[p.id];
+   const cls=['c',me===p.id?'me':'',r==='x'?'x':'',r==='no'?'no':'',r==='want'?'want':'',du&&du.k==='icu'?'icu':'',lk?'lk':'',badSet.has(dy.d+'|'+p.id)?'bad':'',swapSel&&swapSel.d===dy.d&&swapSel.id===p.id?'sel':''].filter(Boolean).join(' ');
+   const txt=du?(du.k==='icu'?'值(ICU)':'值'):r==='x'&&lv?esc(lv.why).slice(0,2):'';
+   return `<td class="${cls}" data-c="${dy.d}|${esc(p.id)}" title="${esc(nameOf(p.id))} ${dy.d} 日${du&&du.k==='icu'?'・'+esc(du.u):''}${lv?'・'+esc(lv.why):''}${r==='no'?'・盡量不要':r==='want'?'・想值':''}">${txt}</td>`}).join('');
+  const orIds=(a.or||[]).filter(Boolean);
+  const orTxt=orIds.length?orIds.map(nameOf).map(esc).join('、'):dy.or?'缺':'';
+  const units=U.map(u=>{const id=(a.icu||{})[u];return `<td class="rc ${missUnit(dy,u)?'miss':id?'':'nn'}" data-r="u|${dy.d}|${esc(u)}">${id?esc(nameOf(id)):missUnit(dy,u)?'缺':dy.icu.includes(u)?'':'·'}</td>`}).join('');
+  return `<tr class="${dy.t}"><td class="dc" data-r="day|${dy.d}" title="${esc(dy.hol)}${(m.dt||{})[dy.d]?'（手動改日別）':''}">${today?'<b style="color:var(--scrub)">●</b>':''}${dy.d}<small>${DOW[dy.dow]}${dy.hol?'・假':''}</small></td>${cells}<td class="rc ${er[dy.d]&&(m.er||{})[dy.d]?'lk':''}" data-r="er|${dy.d}">${er[dy.d]?esc(nameOf(er[dy.d])):''}</td><td class="rc ${orIds.length<dy.or?'miss':''}" data-r="or|${dy.d}">${orTxt}</td>${units}</tr>`}).join('');
+ const nE=iss.filter(x=>x.lv==='err').length,nW=iss.filter(x=>x.lv==='warn').length;
+ const pal=edit?`<div class="pal noprint"><span class="lbl">點格子＝</span>${[['menu','☰ 選單'],['or','值（刀）'],['icu','值(ICU)'],['x','⬛ 不可'],['no','△ 盡量不要'],['want','○ 想值'],['swap','⇄ 換班'],['lock','📌 鎖定'],['clr','✕ 清除'],['need','🛠 需求・假日']].map(([k,v])=>`<button class="${brush===k?'on':''}" data-act="brush" data-v="${k}">${v}</button>`).join('')}
+   <span class="lbl" style="margin-left:6px">｜</span><button data-act="auto" title="保留鎖定的班，其餘重排">⚡ 自動排班</button><button data-act="fill" title="現有的都不動，只補空格">➕ 只補空格</button><button data-act="undo" ${undo.length?'':'disabled'}>↩ 復原</button><button data-act="clearAuto">🧹 清除未鎖定</button><button data-act="lockAll">📌 全部鎖定</button></div>`:'';
+ const tip=edit?(brush==='need'?'<p class="note noprint">需求模式：點右邊「刀」「ICU 單位」格子切換這天要不要排；點左邊日期切換 平日→週六→假日→自動。</p>':brush==='swap'?'<p class="note noprint">換班：先點有班的格子，再點要換的人（同一天＝代班／互換；不同天＝兩人對調）。換完自動鎖定。</p>':''):`<p class="note noprint">要排班或填不可值班的日子，按右上「✏️ 編輯」。點名字可以標出自己的那一欄。</p>`;
+ const leg=`<div class="legend"><span><i style="background:#111"></i>不可（休假自動帶入）</span><span>△ 盡量不要</span><span>○ 想值</span><span><i style="background:light-dark(#fff2cc,#3a3214)"></i>週六</span><span><i style="background:light-dark(#ffd966,#4a3a0c)"></i>週日・國定假日</span><span>● 左上小點＝鎖定（手動）</span><span style="color:var(--red)">缺＝還沒排</span></div>`;
+ const mine=me&&!edit?myCard(D,er):'';
+ return `${pal}${tip}${mine}<div class="printonly"><h2>${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月 泌尿科住院醫師班表</h2></div>
+ <div class="gwrap"><table class="g ${edit?'ed':''}"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${head}</tfoot></table></div>${leg}
+ <div class="grid2 noprint" style="margin-top:12px"><section class="card"><h2>需要處理 <small>${nE?`<span class="chip r">${nE} 個問題</span>`:'<span class="chip g">沒有問題</span>'} ${nW?`<span class="chip a">${nW} 個提醒</span>`:''}</small></h2>${iss.length?`<ul class="iss">${iss.slice(0,80).map(x=>`<li class="${x.lv}" ${x.d?`data-act="jump" data-d="${x.d}"`:''}>${x.d?`<b class="t">${md(x.d)}</b> `:''}${esc(x.msg)}</li>`).join('')}</ul>`:'<p class="note">全部排滿，沒有違反規則。</p>'}</section>
+ ${miniStats(D)}</div>${logCard()}`}
+function myCard(D,er){const ds=D.filter(dy=>dutyOf(dy.d,me));if(!shown().some(p=>p.id===me))return'';
+ return `<div class="card noprint" style="margin-bottom:10px"><div class="mine"><b>${esc(nameOf(me))} 的 ${+ym.slice(5)} 月值班（${ds.length} 班）</b>${ds.map(dy=>{const du=dutyOf(dy.d,me);return `<span class="chip ${dy.t!=='wd'?'a':''}">${dy.d}（${DOW[dy.dow]}）${du.k==='icu'?'ICU '+esc(du.u):'刀'}${er[dy.d]===me?'＋急診':''}</span>`}).join('')||'<span class="note">沒有班</span>'}</div></div>`}
+function miniStats(D){const T=targetsNow(D),st=RE.stats(D,MON().asg||{},erNow(D),shown().map(p=>p.id)),P=engPeople();
+ return `<section class="card"><h2>每人班數 <small>實際／目標</small></h2><table class="sx"><thead><tr><th class="l">名字</th><th>ICU</th><th>刀</th><th>急診</th><th>假日</th><th>總數</th><th>目標</th></tr></thead><tbody>${P.map(p=>{const s=st[p.id],t=T[p.id],d=s.all.tot-t.n;
+  return `<tr><td class="l">${esc(nameOf(p.id))}</td><td>${s.icu.tot||''}</td><td>${s.or.tot||''}</td><td>${s.er.tot||''}</td><td>${s.all.hol+s.all.sat||''}</td><td class="${d>=1?'hi':d<=-1?'lo':''}"><b>${s.all.tot}</b></td><td class="note">${t.n.toFixed(1)}</td></tr>`}).join('')}</tbody></table><p class="note">紅字＝比目標多 1 班以上、藍字＝少 1 班以上。詳細看「📊 統計」。</p></section>`}
+function logCard(){const L=(MON().log||[]).slice().reverse();if(!MON().pub||!L.length)return'';return `<section class="card noprint" style="margin-top:12px"><h2>公告後的異動 <small>${L.length} 筆</small></h2><ul class="iss">${L.slice(0,60).map(x=>`<li class="info">${new Date(x.t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}　${esc(x.s)}</li>`).join('')}</ul></section>`}
+
+function statsPage(D){const P=shown(),st=RE.stats(D,MON().asg||{},erNow(D),P.map(p=>p.id)),T=targetsNow(D),c=carry(),iss=issues(D);
+ const ths=`<th class="l"></th>${P.map(p=>`<th style="background:${rc(p).color||'var(--soft)'};${rc(p).color?'':'color:var(--ink)'}">${esc(nameOf(p.id))}</th>`).join('')}<th class="l" style="position:static">合計</th>`;
+ const grp=(k,label)=>['wd','sat','hol'].map(t=>`<tr><td class="l">${TN[t]}</td>${P.map(p=>`<td>${st[p.id][k][t]||''}</td>`).join('')}<td>${P.reduce((a,p)=>a+st[p.id][k][t],0)||''}</td></tr>`).join('')+`<tr class="tot"><td class="l">${label}</td>${P.map(p=>`<td>${st[p.id][k].tot||''}</td>`).join('')}<td>${P.reduce((a,p)=>a+st[p.id][k].tot,0)}</td></tr>`;
+ const R=rules(),pts={wd:1,sat:1.5,hol:2};
+ const filled=D.reduce((a,dy)=>{const x=(MON().asg||{})[dy.d]||{};return a+Object.values(x.icu||{}).filter(Boolean).length+(x.or||[]).filter(Boolean).length},0),need=slotCounts(D);
+ const nE=iss.filter(x=>x.lv==='err').length;
+ return `<div class="kpi"><div><b>${filled}／${need.i+need.o}</b><span>已排／需要的班</span></div><div class="${nE?'r':'g'}"><b>${nE}</b><span>違規・缺人</span></div><div><b>${D.filter(d=>d.t!=='wd').length}</b><span>週末・假日天數</span></div><div><b>${engPeople().length}</b><span>本月排班人數</span></div></div>
+ <section class="card"><h2>班數統計 <small>同 Excel 統計表：平日／週六／週日（含連假）</small></h2><div class="gwrap" style="max-height:none"><table class="sx"><thead><tr>${ths}</tr></thead><tbody>
+ ${grp('icu','ICU 班')}${grp('er','GU 急診班')}${grp('or','刀班')}${grp('all','總班數')}
+ <tr><td class="l">目標班數</td>${P.map(p=>`<td class="note">${pp(p.id).skip?'不排':T[p.id]?T[p.id].n.toFixed(1):''}</td>`).join('')}<td></td></tr>
+ <tr><td class="l">差距</td>${P.map(p=>{const t=T[p.id];if(!t||pp(p.id).skip)return'<td></td>';const d=st[p.id].all.tot-t.n;return `<td class="${d>=1?'hi':d<=-1?'lo':''}">${d>0?'+':''}${d.toFixed(1)}</td>`}).join('')}<td></td></tr>
+ <tr><td class="l">加權點數</td>${P.map(p=>{const a=st[p.id].all;return `<td>${(a.wd*pts.wd+a.sat*pts.sat+a.hol*pts.hol)||''}</td>`}).join('')}<td></td></tr>
+ <tr><td class="l">最短間隔（天）</td>${P.map(p=>{const g=st[p.id].minGap;return `<td class="${g!=null&&g<R.soft?'hi':''}">${g??''}</td>`}).join('')}<td></td></tr>
+ <tr><td class="l">前 6 個月累計</td>${P.map(p=>{const v=c[p.id];return `<td class="${v>=1?'hi':v<=-1?'lo':''}">${v?(v>0?'+':'')+v.toFixed(1):''}</td>`}).join('')}<td></td></tr>
+ </tbody></table></div><p class="note">目標＝這個月需要的班數依「份量」平分（只值 ICU／只值刀的人以該類班數為限），${R.carry!==false?'再扣掉前幾個月多值的班（累計平衡，最多 ±3 班）':'不考慮前幾個月（累計平衡已關閉）'}。加權點數：平日 1、週六 1.5、週日與假日 2，只供參考。</p></section>
+ <section class="card"><h2>每個人的值班日</h2><table class="set"><tbody>${P.map(p=>{const s=st[p.id];return `<tr><td style="white-space:nowrap"><b>${esc(nameOf(p.id))}</b></td><td>${s.ds.map(d=>{const du=dutyOf(d,p.id),dy=D[d-1];return `<span class="chip ${dy.t!=='wd'?'a':''}" title="${du&&du.k==='icu'?'ICU '+esc(du.u):'刀'}">${d}${DOW[dy.dow]}${du&&du.k==='icu'?'·I':''}</span>`}).join(' ')||'<span class="note">沒有班</span>'}</td></tr>`}).join('')}</tbody></table><p class="note">·I＝ICU；橘色＝週末或假日。</p></section>`}
+
+function setPage(D){const c=CFG(),R=rules(),P=residents(),m=MON();
+ const resRows=P.map((p,i)=>{const x=rc(p),o=pp(p.id);return `<tr><td><input type="checkbox" data-ch="rs" data-id="${esc(p.id)}" data-f="show" ${x.show!==false?'checked':''} aria-label="顯示"></td><td style="white-space:nowrap"><button class="btn s" data-act="ord" data-id="${esc(p.id)}" data-n="-1" aria-label="往前">↑</button><button class="btn s" data-act="ord" data-id="${esc(p.id)}" data-n="1" aria-label="往後">↓</button></td>
+  <td><b>${esc(nameOf(p.id))}</b> <span class="note">${esc(p.lv||'')}${p.on===false?'・已離開':''}</span></td>
+  <td style="white-space:nowrap">${COLORS.map(col=>`<span class="sw ${x.color===col?'on':''}" data-act="color" data-id="${esc(p.id)}" data-v="${col}" style="background:${col||'transparent'}" title="${col||'無'}"></span>`).join(' ')}</td>
+  <td><input type="checkbox" data-ch="rs" data-id="${esc(p.id)}" data-f="icu" ${x.icu?'checked':''} aria-label="可值 ICU"></td><td><input type="checkbox" data-ch="rs" data-id="${esc(p.id)}" data-f="or" ${x.or?'checked':''} aria-label="可值刀班"></td>
+  <td><input type="number" step="0.1" min="0" data-ch="rs" data-id="${esc(p.id)}" data-f="w" value="${x.w}" aria-label="份量"></td><td><input type="number" min="0" data-ch="rs" data-id="${esc(p.id)}" data-f="max" value="${x.max}" placeholder="—" aria-label="每月上限"></td>
+  <td style="border-left:2px solid var(--line)"><input type="checkbox" data-ch="pp" data-id="${esc(p.id)}" data-f="skip" ${o.skip?'checked':''} aria-label="本月不排"></td><td><input type="number" min="0" data-ch="pp" data-id="${esc(p.id)}" data-f="tgt" value="${o.tgt??''}" placeholder="自動" aria-label="本月目標"></td><td><input type="number" min="0" data-ch="pp" data-id="${esc(p.id)}" data-f="max" value="${o.max??''}" placeholder="—" aria-label="本月上限"></td>
+  <td><button class="btn s" data-act="allX" data-id="${esc(p.id)}" title="整個月填「不可」（外派、出國）">整月不可</button></td></tr>`}).join('');
+ const tplRows=RE.TPL_KEYS.map(k=>{const t=c.tpl[k]||{icu:[],or:0};return `<tr><td>${{w1:'週一',w2:'週二',w3:'週三',w4:'週四',w5:'週五',sat:'週六',hol:'週日・假日'}[k]}</td><td><span class="tg">${c.units.map(u=>`<label><input type="checkbox" data-ch="tpl" data-k="${k}" data-u="${esc(u)}" ${t.icu.includes(u)?'checked':''}>${esc(u)}</label>`).join('')}</span></td><td><input type="number" min="0" max="5" data-ch="tplor" data-k="${k}" value="${+t.or||0}" aria-label="刀班人數"></td></tr>`}).join('');
+ const hols=D.filter(d=>d.t!=='wd'||(m.dt||{})[d.d]);
+ return `<section class="card"><h2>住院醫師 <small>名單來自科務入口「人員名冊」（身分＝住院醫師、在職）；改名字、級別請到名冊</small></h2><div class="gwrap" style="max-height:none"><table class="set"><thead><tr><th>顯示</th><th>順序</th><th>名字</th><th>欄位顏色</th><th>可值 ICU</th><th>可值刀</th><th title="1＝一般；0.5＝只排一半；1.2＝多排一點">份量</th><th>每月上限</th><th style="border-left:2px solid var(--line)">本月不排</th><th>本月目標</th><th>本月上限</th><th></th></tr></thead><tbody>${resRows||'<tr><td colspan="12" class="note">名冊裡還沒有住院醫師，請先到科務入口「人員名冊」新增。</td></tr>'}</tbody></table></div>
+ <p class="note">預設：R1–R2 只值 ICU、R3 兩種都值、R4 以上只值刀，可以自己改。「份量」決定平分的比例；右邊三欄只影響 ${+ym.slice(5)} 月（例如外派的人勾「本月不排」，或指定這個月要值幾班）。</p></section>
+ <div class="grid2"><section class="card"><h2>每天需要的班 <small>範本；個別日子在班表「🛠 需求・假日」模式點格子修改</small></h2><table class="set"><thead><tr><th></th><th>ICU 單位</th><th>刀班人數</th></tr></thead><tbody>${tplRows}</tbody></table>
+  <label class="note" style="display:block;margin-top:8px">ICU 單位名稱（逗號分隔）<input data-ch="units" value="${esc(c.units.join('，'))}" style="width:100%"></label>
+  <div class="row" style="margin-top:8px"><button class="btn s" data-act="resetNeed">${+ym.slice(5)} 月全部改回範本</button><span class="note">已個別修改 ${Object.keys(m.need||{}).length} 天</span></div></section>
+ <section class="card"><h2>排班規則</h2><table class="set"><tbody>
+  <tr><td>最少間隔</td><td><select data-ch="rule" data-f="gap">${[1,2,3,4].map(n=>`<option value="${n}" ${+R.gap===n?'selected':''}>${n===1?'可以連值':n===2?'不連值（至少隔 1 天）':`至少隔 ${n-1} 天`}</option>`).join('')}</select><div class="note">一定要遵守（也會檢查上個月底）</div></td></tr>
+  <tr><td>建議間隔</td><td><select data-ch="rule" data-f="soft">${[2,3,4,5].map(n=>`<option value="${n}" ${+R.soft===n?'selected':''}>盡量隔 ${n-1} 天以上（Q${n}）</option>`).join('')}</select></td></tr>
+  <tr><td>急診由誰兼</td><td><select data-ch="rule" data-f="er"><option value="icu" ${R.er!=='or'?'selected':''}>ICU 的人優先，沒有 ICU 才由刀班兼</option><option value="or" ${R.er==='or'?'selected':''}>刀班的人優先</option></select><div class="note">好幾人可選時輪流；班表上點「急診」格子可以手動換人</div></td></tr>
+  <tr><td>同一個連假</td><td><label><input type="checkbox" data-ch="rule" data-f="block" ${R.block!==false?'checked':''}> 盡量只值一天</label></td></tr>
+  <tr><td>累計平衡</td><td><label><input type="checkbox" data-ch="rule" data-f="carry" ${R.carry!==false?'checked':''}> 前 6 個月多值的人這個月少排（最多 ±3 班）</label></td></tr>
+  <tr><td>名字顯示</td><td><select data-ch="disp"><option value="full" ${c.disp!=='n'?'selected':''}>全名</option><option value="n" ${c.disp==='n'?'selected':''}>簡稱</option></select></td></tr>
+ </tbody></table></section></div>
+ <section class="card"><h2>${+ym.slice(5)} 月的週末與假日 <small>國定假日已內建（${ym.slice(0,4)==='2026'?'115 年行政院公告':'推算，請確認'}）；補班日或臨時放假在班表「🛠 需求・假日」模式點日期修改</small></h2>
+  <p>${hols.map(d=>`<span class="chip ${d.t==='hol'?'a':d.t==='sat'?'':'g'}">${d.d} 日（${DOW[d.dow]}）${TN[d.t]}${d.hol?'・'+esc(d.hol):''}${(m.dt||{})[d.d]?'・手動':''}</span>`).join(' ')}</p></section>`}
+
+function outPage(D){const m=MON(),P=shown();
+ return `<div class="grid2"><section class="card"><h2>📤 匯出</h2><div class="row" style="flex-direction:column;align-items:stretch">
+  <button class="btn" data-act="xls">⬇️ 下載 Excel 檔（含顏色、黑格、統計表）</button>
+  <button class="btn" data-act="tsv">📋 複製表格（貼到 Excel／Google 試算表）</button>
+  <button class="btn" data-act="line">💬 複製成 LINE 訊息</button>
+  <button class="btn" data-act="print">🖨️ 列印／存成 PDF</button></div>
+  <h3>個人行事曆</h3><div class="row"><select id="icsWho" aria-label="選人">${P.map(p=>`<option value="${esc(p.id)}" ${me===p.id?'selected':''}>${esc(nameOf(p.id))}</option>`).join('')}</select><button class="btn" data-act="ics">📅 下載 .ics（加到手機／Google 日曆）</button></div>
+  <p class="note">.ics 只包含這個月的值班；換班後要重新下載。</p></section>
+ <section class="card"><h2>🗓️ 套用到刀房調度板</h2><p class="note">把 ${+ym.slice(5)} 月的「值（刀）」寫成調度板的二線（可上刀）、「值(ICU)」寫成 ICU（不能上刀），調度板就會自動扣掉當天值班與 ICU 的人力；入口首頁、LINE 機器人的「值班」也會一起更新。調度板裡同一個月原本的二線／ICU 會被取代（一線、總值不動）。</p>
+  <button class="btn p" data-act="board">套用到刀房調度板</button> <span class="note" id="bmsg">${m.board?'上次套用：'+new Date(m.board).toLocaleString('zh-TW'):''}</span></section>
+ <section class="card"><h2>📣 公告</h2>${m.pub?`<p>已在 ${new Date(m.pub.ts).toLocaleString('zh-TW')} 公告。之後的修改會記在班表下方「公告後的異動」。</p><button class="btn" data-act="unpub">改回草稿</button>`:`<p class="note">排好、大家確認後按「公告」：班表標示「已公告」，之後換班都會留下紀錄。</p><button class="btn p" data-act="pub">✓ 公告這個月的班表</button>`}
+  <h3>備註</h3><textarea data-ch="note" rows="3" style="width:100%" placeholder="例如：換班請先找好人再告訴總醫師">${esc(m.note||'')}</textarea></section>
+ <section class="card"><h2>📥 從上個月複製設定</h2><p class="note">把上個月的「本月不排／目標／上限」帶到這個月（不會複製班）。</p><button class="btn" data-act="copyPP">帶入上個月的人員設定</button></section></div>`}
+
+/* ---------- 匯出 ---------- */
+function gridMatrix(D,opt){const P=shown(),U=CFG().units,m=MON(),{req,L}=reqAll(),er=erNow(D);
+ const head=['',...P.map(p=>nameOf(p.id)),'急診','刀',...U];
+ const rows=D.map(dy=>{const a=(m.asg||{})[dy.d]||{icu:{},or:[]};return[String(dy.d),...P.map(p=>{const du=dutyOf(dy.d,p.id),r=(req[p.id]||{})[dy.d];return du?(du.k==='icu'?'值(ICU)':'值'):r==='x'?(opt&&opt.x!=null?opt.x:'休'):''}),er[dy.d]?nameOf(er[dy.d]):'',(a.or||[]).filter(Boolean).map(nameOf).join('、'),...U.map(u=>(a.icu||{})[u]?nameOf(a.icu[u]):'')]});
+ return{head,rows,P,U}}
+function statsMatrix(D){const P=shown(),st=RE.stats(D,MON().asg||{},erNow(D),P.map(p=>p.id));const out=[['',...P.map(p=>nameOf(p.id))]];
+ [['icu','ICU 班'],['er','GU 急診班'],['or','刀班'],['all','總班數']].forEach(([k,l])=>{['wd','sat','hol'].forEach(t=>out.push([TN[t],...P.map(p=>st[p.id][k][t]||'')]));out.push([l,...P.map(p=>st[p.id][k].tot||'')])});return out}
+function download(name,text,type){const b=new Blob([text],{type});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500)}
+function xlsHtml(D){const{head,rows,P,U}=gridMatrix(D,{x:''}),m=MON(),{req}=reqAll();const sm=statsMatrix(D);
+ const th=(t,bg)=>`<th style="background:${bg||'#eeeeee'};border:1px solid #999;font-weight:bold">${esc(t)}</th>`;
+ const hr=`<tr>${th('')}${P.map(p=>th(nameOf(p.id),rc(p).color||'#eeeeee')).join('')}${th('急診')}${th('刀')}${U.map(u=>th(u)).join('')}</tr>`;
+ const body=rows.map((r,i)=>{const dy=D[i],bg=dy.t==='hol'?'#ffd966':dy.t==='sat'?'#fff2cc':'#ffffff';return `<tr>${r.map((v,j)=>{const p=P[j-1];const x=p&&((req[p.id]||{})[dy.d]==='x')&&!v;return `<td style="border:1px solid #999;text-align:center;background:${x?'#000000':bg}">${esc(v)}</td>`}).join('')}</tr>`}).join('');
+ const st=sm.map((r,i)=>`<tr>${r.map((v,j)=>`<td style="border:1px solid #999;text-align:center;${i===0&&j?'font-weight:bold;background:'+(rc(P[j-1]).color||'#eeeeee'):''}${/班|班數/.test(r[0])&&i?';font-weight:bold;background:#d9d9d9':''}">${esc(v)}</td>`).join('')}</tr>`).join('');
+ return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><h3>${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月 泌尿科住院醫師班表</h3><table>${hr}${body}${hr}</table><br><table>${st}</table>${m.note?`<p>${esc(m.note)}</p>`:''}</body></html>`}
+function lineText(D){const m=MON(),er=erNow(D);const L=[`📋 ${+ym.slice(5)} 月泌尿科住院醫師班表${m.pub?'':'（草稿）'}`];
+ D.forEach(dy=>{const a=(m.asg||{})[dy.d]||{icu:{},or:[]};const icu=CFG().units.filter(u=>(a.icu||{})[u]).map(u=>`${nameOf(a.icu[u])}(${u})`);const or=(a.or||[]).filter(Boolean).map(nameOf);
+  if(!icu.length&&!or.length)return;L.push(`${+ym.slice(5)}/${dy.d}${DOW[dy.dow]}${dy.t!=='wd'?'*':''}　${or.length?'刀 '+or.join('、'):''}${or.length&&icu.length?'｜':''}${icu.length?'ICU '+icu.join('、'):''}${er[dy.d]?'｜急診 '+nameOf(er[dy.d]):''}`)});
+ if(m.note)L.push('',m.note);L.push('','（* 週末・假日）');return L.join('\n')}
+function icsText(D,id){const m=MON(),er=erNow(D),now=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Uro-OR//roster//ZH','CALSCALE:GREGORIAN','X-WR-CALNAME:泌尿科值班'];
+ D.forEach(dy=>{const du=dutyOf(dy.d,id);if(!du)return;const d0=RE.dsOf(ym,dy.d).replace(/-/g,''),n=new Date(RE.dsOf(ym,dy.d)+'T00:00:00');n.setDate(n.getDate()+1);const d1=iso(n).replace(/-/g,'');
+  L.push('BEGIN:VEVENT',`UID:roster-${ym}-${dy.d}-${id}@uro-or`,`DTSTAMP:${now}`,`DTSTART;VALUE=DATE:${d0}`,`DTEND;VALUE=DATE:${d1}`,`SUMMARY:${du.k==='icu'?'值班 ICU '+du.u:'值班（刀）'}${er[dy.d]===id?'＋急診':''}`,'TRANSP:TRANSPARENT','END:VEVENT')});
+ L.push('END:VCALENDAR');return L.join('\r\n')}
+async function pushBoard(D){const b=$('#bmsg');if(!on()){if(b)b.textContent='未設定同步';return}if(!confirm(`把 ${+ym.slice(5)} 月的刀班／ICU 寫進刀房調度板？調度板同月原本的二線、ICU 會被取代。`))return;
+ if(b)b.textContent='套用中…';
+ try{const v=await get('config/main');if(!v||!v.cfg)throw new Error('讀不到調度板設定');const c=v.cfg;c.duty=c.duty||{};const ids=new Set(residents().map(p=>p.id));const resIds=new Set((c.res||[]).map(r=>r.id));let n=0,miss=new Set();
+  D.forEach(dy=>{const ds=dy.ds,cur=(c.duty[ds]||[]).filter(x=>{const[r,ro]=String(x).split(':');return!(ids.has(r)&&(ro==='sec'||ro==='icu'||!ro))});const a=(MON().asg||{})[dy.d]||{icu:{},or:[]};
+   (a.or||[]).filter(Boolean).forEach(id=>{if(!resIds.has(id))miss.add(nameOf(id));cur.push(id+':sec');n++});Object.values(a.icu||{}).filter(Boolean).forEach(id=>{if(!resIds.has(id))miss.add(nameOf(id));cur.push(id+':icu');n++});
+   if(cur.length)c.duty[ds]=cur;else delete c.duty[ds]});
+  const o={cfg:c,ts:Date.now()};await set('config/main',o);LS.set('config/main',o);S.board=c;
+  mut(m=>{m.board=Date.now()});msg=`✓ 已套用到刀房調度板：${n} 人次。`+(miss.size?`${[...miss].join('、')} 不在調度板名單，調度板不會顯示。`:'');render()}catch(e){const b2=$('#bmsg');if(b2)b2.textContent='套用失敗：'+e.message}}
+
+/* ---------- 事件 ---------- */
+document.addEventListener('click',e=>{
+ if(pop&&!e.target.closest('.pop')&&!e.target.closest('td.c')){pop=null;render();return}
+ const pb=e.target.closest('[data-pop]');if(pb){const k=pb.dataset.pop,{d,id}=pop;pop=null;
+  if(k==='or')setDuty(d,id,'or');else if(k==='icu')setDuty(d,id,'icu',pb.dataset.u);else if(k==='x'||k==='no'||k==='want')setReq(d,id,k);
+  else if(k==='del')mut(m=>clearDuty(m,d,id),`${md(d)} ${nameOf(id)} 取消值班`);else if(k==='unreq')mut(m=>{if(m.req&&m.req[id])delete m.req[id][d]});
+  else if(k==='lock')mut(m=>{const a=A(d);a.m=a.m||{};if(a.m[id])delete a.m[id];else a.m[id]=1});else render();return}
+ const td=e.target.closest('td[data-c]');if(td&&edit){const[d,id]=td.dataset.c.split('|');if(MON().pub&&!pubOk())return;applyBrush(+d,id,e);return}
+ const rcEl=e.target.closest('td[data-r]');if(rcEl&&edit){const[k,d,u]=rcEl.dataset.r.split('|');onRight(k,+d,u);return}
+ const b=e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act,D=DAYS();
+ if(k==='mon')return goMonth(+b.dataset.n);
+ if(k==='tab'){tab=b.dataset.v;pop=null;setHash();render();scrollTo(0,0);return}
+ if(k==='edit'){edit=!edit;LS.set('rosterEdit',edit);pop=null;swapSel=null;render();return}
+ if(k==='brush'){brush=b.dataset.v;swapSel=null;msg='';render();return}
+ if(k==='msgx'){msg='';render();return}
+ if(k==='me1'){me=me===b.dataset.id?'':b.dataset.id;LS.set('rosterMe',me);render();return}
+ if(k==='jump'){const r=document.querySelector(`td[data-r="day|${b.dataset.d}"]`);if(r){r.scrollIntoView({block:'center',behavior:'smooth'});r.parentElement.style.outline='2px solid var(--red)';setTimeout(()=>{r.parentElement.style.outline=''},1600)}return}
+ if(k==='auto'){if(MON().pub&&!pubOk())return;const n=D.reduce((a,dy)=>a+Object.keys(((MON().asg||{})[dy.d]||{}).icu||{}).length+(((MON().asg||{})[dy.d]||{}).or||[]).length,0);if(n&&!confirm('重新自動排班：鎖定的班（左上小點）不動，其他的會重排。確定？'))return;autoRun('all');return}
+ if(k==='fill'){if(MON().pub&&!pubOk())return;autoRun('fill');return}
+ if(k==='undo'){const s=undo.pop();if(s){S.mon=JSON.parse(s);S.mon.ts=Date.now();LS.set('roster/'+ym,S.mon);queueSave();msg='已復原上一步。';render()}return}
+ if(k==='clearAuto'){if(!confirm('清除所有「沒有鎖定」的班？'))return;mut(m=>{Object.values(m.asg||{}).forEach(a=>{const lk=a.m||{};Object.keys(a.icu||{}).forEach(u=>{if(!lk[a.icu[u]])delete a.icu[u]});a.or=(a.or||[]).filter(id=>lk[id])})},'清除未鎖定的班');return}
+ if(k==='lockAll'){mut(m=>{Object.values(m.asg||{}).forEach(a=>{a.m=a.m||{};Object.values(a.icu||{}).concat(a.or||[]).forEach(id=>{if(id)a.m[id]=1})})});msg='已全部鎖定，重新自動排班時不會被換掉。';render();return}
+ if(k==='ord'){const L=residents().map(p=>p.id),i=L.indexOf(b.dataset.id),j=i+(+b.dataset.n);if(j<0||j>=L.length)return;[L[i],L[j]]=[L[j],L[i]];saveCfg(c=>{L.forEach((id,n)=>{c.res[id]=Object.assign({},c.res[id]||{},{ord:n})})});return}
+ if(k==='color'){saveCfg(c=>{c.res[b.dataset.id]=Object.assign({},c.res[b.dataset.id]||{},{color:b.dataset.v})});return}
+ if(k==='allX'){const id=b.dataset.id;if(!confirm(`${nameOf(id)} 整個 ${+ym.slice(5)} 月都填「不可」？（已排的班會取消）`))return;mut(m=>{m.req=m.req||{};const o=m.req[id]={};D.forEach(dy=>{o[dy.d]='x';clearDuty(m,dy.d,id)})});return}
+ if(k==='resetNeed'){if(!confirm('個別修改過的每日需求全部改回範本？'))return;mut(m=>{m.need={}});return}
+ if(k==='xls'){download(`住院醫師班表-${ym}.xls`,'﻿'+xlsHtml(D),'application/vnd.ms-excel');return}
+ if(k==='tsv'){const{head,rows}=gridMatrix(D);const t=[head,...rows].map(r=>r.join('\t')).join('\n')+'\n\n'+statsMatrix(D).map(r=>r.join('\t')).join('\n');copyText(t).then(ok=>toast(ok?'✓ 已複製，貼到 Excel／Google 試算表即可':'複製失敗'));return}
+ if(k==='line'){copyText(lineText(D)).then(ok=>toast(ok?'✓ 已複製 LINE 訊息':'複製失敗'));return}
+ if(k==='print'){const t=tab;tab='grid';render();setTimeout(()=>{print();tab=t;render()},100);return}
+ if(k==='ics'){const id=$('#icsWho').value;if(!id)return;download(`值班-${nameOf(id)}-${ym}.ics`,icsText(D,id),'text/calendar');return}
+ if(k==='board'){pushBoard(D);return}
+ if(k==='pub'){if(issues(D).some(x=>x.lv==='err')&&!confirm('班表還有缺人或違規，仍要公告？'))return;mut(m=>{m.pub={ts:Date.now()};m.log=[]});return}
+ if(k==='unpub'){if(!confirm('改回草稿？（異動紀錄會保留到下次公告）'))return;mut(m=>{m.pub=null});return}
+ if(k==='copyPP'){const pm=S.prev;if(!pm||!pm.pp){toast('上個月沒有人員設定');return}mut(m=>{m.pp=JSON.parse(JSON.stringify(pm.pp))});toast('✓ 已帶入');return}
+});
+let pubAsked=0;const pubOk=()=>{if(pubAsked)return true;if(confirm('這個月的班表已經公告，修改會記錄在「公告後的異動」。繼續修改？')){pubAsked=1;return true}return false};
+function onRight(k,d,u){const D=DAYS(),dy=D[d-1],m=MON();
+ if(k==='day'){if(brush!=='need'){toast('要改日別（平日／週六／假日），先選上方「🛠 需求・假日」');return}const auto=RE.autoType(dy.ds),seq=['wd','sat','hol'],cur=(m.dt||{})[d];const next=cur?seq[(seq.indexOf(cur)+1)%3]:seq[(seq.indexOf(auto)+1)%3];
+  mut(mm=>{mm.dt=mm.dt||{};if(next===auto)delete mm.dt[d];else mm.dt[d]=next});return}
+ if(k==='er'){const a=(m.asg||{})[d]||{icu:{},or:[]};const all=Object.values(a.icu||{}).concat(a.or||[]).filter(Boolean);if(all.length<2){toast(all.length?'這天只有一個人值班':'這天沒有人值班');return}
+  const cur=erNow(D)[d],nx=all[(all.indexOf(cur)+1)%all.length];mut(mm=>{mm.er=mm.er||{};mm.er[d]=nx},`${md(d)} 急診改由 ${nameOf(nx)}`);return}
+ if(brush!=='need'){toast('要改這天需不需要排，先選上方「🛠 需求・假日」；要排人請點左邊人名欄');return}
+ if(k==='or'){const n=dy.or?0:1;mut(mm=>{mm.need=mm.need||{};mm.need[d]=Object.assign({icu:dy.icu},mm.need[d]||{},{or:n});if(!n){const a=(mm.asg||{})[d];if(a)(a.or||[]).forEach(id=>{if(!(a.m||{})[id])clearDuty(mm,d,id)})}});return}
+ if(k==='u'){const has=dy.icu.includes(u);mut(mm=>{mm.need=mm.need||{};const nd=mm.need[d]=Object.assign({or:dy.or},mm.need[d]||{});nd.icu=has?dy.icu.filter(x=>x!==u):dy.icu.concat(u);if(has){const a=(mm.asg||{})[d];if(a&&a.icu&&a.icu[u]&&!(a.m||{})[a.icu[u]])delete a.icu[u]}});return}}
+document.addEventListener('change',e=>{const el=e.target,k=el.dataset.ch;if(!k)return;const v=el.type==='checkbox'?el.checked:el.value;
+ if(k==='me'){me=v;LS.set('rosterMe',me);if(window.AUTH&&AUTH.me())AUTH.savePrefs({rosterMe:v}).catch(()=>{});render();return}
+ if(k==='rs'){const f=el.dataset.f;saveCfg(c=>{c.res[el.dataset.id]=Object.assign({},rc(allPeople().find(p=>p.id===el.dataset.id)||{}),c.res[el.dataset.id]||{},{[f]:f==='w'?(+v||1):f==='max'?(v===''?'':+v):v})});return}
+ if(k==='pp'){const f=el.dataset.f;mut(m=>{m.pp=m.pp||{};const o=m.pp[el.dataset.id]=m.pp[el.dataset.id]||{};if(f==='skip')o.skip=v;else o[f]=v===''?null:+v});return}
+ if(k==='tpl'){saveCfg(c=>{const t=c.tpl[el.dataset.k]=c.tpl[el.dataset.k]||{icu:[],or:0};const s=new Set(t.icu);v?s.add(el.dataset.u):s.delete(el.dataset.u);t.icu=c.units.filter(u=>s.has(u))});return}
+ if(k==='tplor'){saveCfg(c=>{(c.tpl[el.dataset.k]=c.tpl[el.dataset.k]||{icu:[],or:0}).or=Math.max(0,+v||0)});return}
+ if(k==='units'){const L=String(v).split(/[,，、\s]+/).map(x=>x.trim()).filter(Boolean);if(!L.length)return;saveCfg(c=>{c.units=[...new Set(L)];RE.TPL_KEYS.forEach(t=>{if(c.tpl[t])c.tpl[t].icu=c.tpl[t].icu.filter(u=>c.units.includes(u))})});return}
+ if(k==='rule'){const f=el.dataset.f;saveCfg(c=>{c.rules[f]=el.type==='checkbox'?v:(f==='er'?v:+v)});return}
+ if(k==='disp'){saveCfg(c=>{c.disp=v});return}
+ if(k==='note'){mut(m=>{m.note=v});return}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(pop||swapSel)){pop=null;swapSel=null;msg='';render()}
+ if((e.ctrlKey||e.metaKey)&&e.key==='z'&&edit&&undo.length&&!/INPUT|TEXTAREA/.test(e.target.tagName)){e.preventDefault();const s=undo.pop();S.mon=JSON.parse(s);S.mon.ts=Date.now();queueSave();render()}});
+addEventListener('storage',e=>{if(e.key==='or:roster/'+ym&&!dirty){S.mon=LS.get('roster/'+ym);render()}});
+addEventListener('hashchange',()=>{const t=(location.hash.match(/t=(\w+)/)||[])[1];if(t&&t!==tab){tab=t;render()}});
+load();setInterval(()=>{if(!document.hidden&&!dirty&&!saving&&!pop&&!busy)load()},120000);
+if(window.AUTH){AUTH.init(gs.url,gs.token);addEventListener('auth:change',()=>{const pm=AUTH.prefs().rosterMe;if(pm&&!me)me=pm;render()})}
+
+/* ===== 一鍵分享／複製連結（[data-share]）===== */
+const SHARE_T='泌尿科 住院醫師班表';
+function shareLink(){return location.origin+location.pathname.replace(/[^/]*$/,'')+'roster.html?openExternalBrowser=1#t=grid&m='+ym}
+function toast(t){const d=document.createElement('div');d.textContent=t;d.setAttribute('role','status');d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1b1830;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;z-index:10000;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
+async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch(e){const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}a.remove();return ok}}
+document.addEventListener('click',async e=>{const a=e.target.closest&&e.target.closest('[data-share]');if(!a)return;e.preventDefault();e.stopPropagation();
+ const url=shareLink(),text=SHARE_T+`（${+ym.slice(5)} 月）`;
+ if(navigator.share&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)){try{await navigator.share({title:SHARE_T,text,url});return}catch(x){if(x&&x.name==='AbortError')return}}
+ if(await copyText(text+'\n'+url))toast('✓ 已複製連結，貼到 LINE 或訊息就能分享');else prompt('複製這個連結分享給大家：',url)},true);
+</script>
+</body>
+</html>
