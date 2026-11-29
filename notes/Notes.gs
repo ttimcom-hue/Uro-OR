@@ -17,6 +17,52 @@ const NOTION = 'https://api.notion.com/v1';
 let RUN_START = Date.now();
 const elapsed_ = () => Date.now() - RUN_START;
 
+// ================= Notion 目標（同時寫入多個 workspace） =================
+// notion_() 用「目前目標」的 token；切換目標用 useTarget_()
+
+let NT = { key: 'main', prefix: 'NOTION', label: 'Notion' };
+
+function useTarget_(t) {
+  NT = t;
+  return t;
+}
+
+function notionTargets_() {
+  return (CONFIG.NOTION_TARGETS || [{ key: 'main', prefix: 'NOTION', label: 'Notion' }])
+    .filter(t => secretOrEmpty_(t.prefix + '_TOKEN') && secretOrEmpty_(t.prefix + '_DATABASE_ID'));
+}
+
+// 讀每個目標的資料庫與欄位：主要目標失敗就丟錯；其他目標失敗只通知並略過這次
+function openTargets_() {
+  const list = notionTargets_();
+  if (!list.length) throw systemError_('指令碼屬性缺少 Notion 設定（NOTION_TOKEN＋NOTION_DATABASE_ID）');
+  const out = [];
+  list.forEach((t, i) => {
+    useTarget_(t);
+    try {
+      const db = resolveNotionDatabase_();
+      out.push({ t: t, dbId: db.id, schema: resolveDatabaseSchema_(db.properties || {}) });
+    } catch (e) {
+      if (i === 0) throw e;
+      targetAlert_(t, e);
+    }
+  });
+  useTarget_(out[0].t);
+  return out;
+}
+
+// 副目標出錯：記錄，一天最多寄一封信
+function targetAlert_(t, e) {
+  Logger.log(`⚠️ ${t.label} 寫入失敗，這次略過：${e}`);
+  const sp = PropertiesService.getScriptProperties();
+  const k = 'NOTE_TARGET_ALERT_' + t.key;
+  const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  if (sp.getProperty(k) === day) return;
+  sp.setProperty(k, day);
+  sendAlert_(`【課程筆記】${t.label} 無法寫入`, [`寫入「${t.label}」的 Notion 失敗，主要目標照常寫入。`, '', String(e).slice(0, 800), '',
+    'OAuth 授權的目標：到控制台按「🔗 連結 Notion」重新授權；API token：確認資料庫的 Connections 還有這個 integration。'].join('\n'));
+}
+
 // ================= 手動工具（在 Apps Script 上方選單選函式 → 執行） =================
 
 /** 排除問題後執行：解除自動暫停 */
@@ -51,14 +97,21 @@ function setupTimeTrigger() {
 
 /** 檢查設定：指令碼屬性、Drive 資料夾、Notion 資料庫、Gemini 模型 */
 function checkSetup() {
-  ['GEMINI_API_KEY', 'NOTION_TOKEN', 'NOTION_DATABASE_ID', 'INPUT_FOLDER_ID', 'PROCESSED_FOLDER_ID'].forEach(k => {
+  ['GEMINI_API_KEY', 'INPUT_FOLDER_ID', 'PROCESSED_FOLDER_ID'].forEach(k => {
     Logger.log(`${secretOrEmpty_(k) ? '✓' : '✗ 缺少'} ${k}`);
+  });
+  (CONFIG.NOTION_TARGETS || []).forEach(t => {
+    const ok = secretOrEmpty_(t.prefix + '_TOKEN') && secretOrEmpty_(t.prefix + '_DATABASE_ID');
+    Logger.log(`${ok ? '✓' : '－ 未設定'} Notion 目標「${t.label}」（${t.prefix}_TOKEN、${t.prefix}_DATABASE_ID）`);
   });
   Logger.log('待整理資料夾：' + DriveApp.getFolderById(secret_('INPUT_FOLDER_ID')).getName());
   Logger.log('已處理資料夾：' + DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID')).getName());
-  const db = resolveNotionDatabase_();
-  Logger.log('Notion 資料庫：' + ((db.title || []).map(t => t.plain_text).join('') || db.id));
-  Logger.log('欄位對應：' + JSON.stringify(resolveDatabaseSchema_(db.properties || {})));
+  notionTargets_().forEach(t => {
+    useTarget_(t);
+    const db = resolveNotionDatabase_();
+    Logger.log(`Notion「${t.label}」資料庫：` + ((db.title || []).map(x => x.plain_text).join('') || db.id));
+    Logger.log('  欄位對應：' + JSON.stringify(resolveDatabaseSchema_(db.properties || {})));
+  });
   Logger.log('模型（品質）：' + candidateModels_('quality').join(', '));
   Logger.log('模型（大量）：' + candidateModels_('bulk').join(', '));
 }
@@ -85,13 +138,12 @@ function processFilesToNotes() {
       return;
     }
 
-    const db = resolveNotionDatabase_();
-    const schema = resolveDatabaseSchema_(db.properties || {});
+    const ctxs = openTargets_();
     let job = loadJob_(sp);
 
     if (!job) {
       if (CONFIG.AUTO_RECONCILE_SAME_DAY) {
-        const ran = processPendingReconciliations_(db.id, schema, sp);
+        const ran = processPendingReconciliations_(ctxs, sp);
         if (ran && elapsed_() > MAX_RUN_MS - 30000) return;
       }
       job = startNextJob_(sp);
@@ -102,7 +154,7 @@ function processFilesToNotes() {
     }
 
     label = job.fileName;
-    runJob_(job, db.id, schema, sp);
+    runJob_(job, ctxs, sp);
     sp.deleteProperty(BREAKER_KEY);
   } catch (err) {
     handleFailure_(sp, label, err);
@@ -111,7 +163,7 @@ function processFilesToNotes() {
   }
 }
 
-function runJob_(job, dbId, schema, sp) {
+function runJob_(job, ctxs, sp) {
   for (let guard = 0; guard < 50; guard++) {
     if (job.stage === 'prepare') {
       prepareJob_(job);
@@ -120,12 +172,12 @@ function runJob_(job, dbId, schema, sp) {
       transcribeStep_(job);
     } else if (job.stage === 'sessions') {
       if (elapsed_() > MAX_RUN_MS - 60000) return log_('留給下次排程拆解場次。');
-      planSessions_(job, dbId, schema);
+      planSessions_(job, ctxs[0]);
     } else if (job.stage === 'notes') {
-      if (!writeNotes_(job, dbId, schema, sp)) return;
+      if (!writeNotes_(job, ctxs, sp)) return;
       job.stage = 'finish';
     } else if (job.stage === 'finish') {
-      finishJob_(job, sp, dbId, schema);
+      finishJob_(job, sp, ctxs);
       return;
     } else {
       throw new Error('未知的進度階段：' + job.stage);
@@ -399,7 +451,10 @@ function readTranscript_(job) {
 
 // ---------- sessions：場次與 Task 拆解 ----------
 
-function planSessions_(job, dbId, schema) {
+function planSessions_(job, P) {
+  useTarget_(P.t);
+  const dbId = P.dbId;
+  const schema = P.schema;
   const segs = segmentTranscript_(readTranscript_(job), CONFIG.SEGMENT_CHARS);
   if (!segs.length) throw fileError_('逐字稿是空的');
   const N = segs.length;
@@ -447,8 +502,8 @@ function planSessions_(job, dbId, schema) {
       from: s.from,
       to: s.to,
       merge: merge,
-      pageId: '',
-      pageUrl: '',
+      pages: {},
+      off: {},
       tasks: tasks.map(t => ({ t: String(t.title).slice(0, 60), f: t.from, e: t.to })),
       next: 0,
       kp: false
@@ -462,13 +517,19 @@ function planSessions_(job, dbId, schema) {
 
 // ---------- notes：逐 Task 細節萃取 → 查核 → 寫入 Notion ----------
 
-function writeNotes_(job, dbId, schema, sp) {
+function writeNotes_(job, ctxs, sp) {
   const segs = segmentTranscript_(readTranscript_(job), CONFIG.SEGMENT_CHARS);
+  const active = {};
+  ctxs.forEach(c => { active[c.t.key] = true; });
   while (job.cur < job.sessions.length) {
     const s = job.sessions[job.cur];
     const label = `[場次 ${job.cur + 1}/${job.sessions.length}]`;
-    if (!s.pageId) {
-      ensurePage_(job, s, dbId, schema);
+    // 已經開始寫、但這次連不上的副目標：之後不再寫（避免那邊缺段卻不知道），已寄信通知
+    Object.keys(s.pages).forEach(k => {
+      if (!active[k] && !s.off[k]) { s.off[k] = 1; Logger.log(`${label} 「${k}」這次連不上，這份筆記在那邊會不完整。`); }
+    });
+    if (ctxs.some(c => !s.pages[c.t.key] && !s.off[c.t.key])) {
+      ensurePages_(job, s, ctxs);
       saveJob_(sp, job);
     }
     while (s.next < s.tasks.length) {
@@ -482,7 +543,7 @@ function writeNotes_(job, dbId, schema, sp) {
         saveJob_(sp, job);
         continue;
       }
-      appendBlocks_(s.pageId, jsonBlocksToNotion_(res.blocks));
+      appendAll_(s, ctxs, jsonBlocksToNotion_(res.blocks));
       s.next++;
       saveJob_(sp, job);
     }
@@ -495,7 +556,7 @@ function writeNotes_(job, dbId, schema, sp) {
         TRANSCRIPT: formatSegments_(segs, s.from, s.to)
       }) }], { tier: 'bulk', schema: SCHEMAS.BLOCKS, temperature: 0.3, tag: '核心重點' });
       const blocks = parseBlocks_(kp.text);
-      appendBlocks_(s.pageId, [nb_('divider', {}), nb_('heading_1', { rich_text: richText_('核心重點 (Key Points)') })].concat(jsonBlocksToNotion_(blocks)));
+      appendAll_(s, ctxs, [nb_('divider', {}), nb_('heading_1', { rich_text: richText_('核心重點 (Key Points)') })].concat(jsonBlocksToNotion_(blocks)));
       s.kp = true;
       saveJob_(sp, job);
     }
@@ -552,28 +613,67 @@ function parseBlocks_(text) {
   return markdownToJsonBlocks_(text);
 }
 
-function ensurePage_(job, s, dbId, schema) {
-  if (s.merge) {
-    const page = fetchNotionPage_(s.merge);
-    if (page) {
-      s.pageId = page.id;
-      s.pageUrl = page.url || '';
-      updateEmptyProps_(page, schema, job, s);
-      appendBlocks_(s.pageId, [nb_('divider', {})]);
-      Logger.log(`已合併到既有頁面：${s.title}`);
-      return;
+// 每個目標各建一頁（或合併到既有頁）；副目標失敗只標記略過
+function ensurePages_(job, s, ctxs) {
+  ctxs.forEach((c, i) => {
+    const k = c.t.key;
+    if (s.pages[k] || s.off[k]) return;
+    useTarget_(c.t);
+    try {
+      s.pages[k] = ensurePageFor_(job, s, c, i === 0);
+    } catch (e) {
+      if (i === 0) throw e;
+      s.off[k] = 1;
+      targetAlert_(c.t, e);
     }
-    s.merge = '';
+  });
+  useTarget_(ctxs[0].t);
+}
+
+function ensurePageFor_(job, s, c, primary) {
+  let mergeId = '';
+  if (primary) mergeId = s.merge;
+  else if (s.mergeTitle) {
+    // 主要目標合併到「某標題」的頁面 → 副目標找同一天、同標題的頁面
+    const same = getSameDayNotionPages_(c.dbId, c.schema, job.classDate).find(p => p.title === s.mergeTitle);
+    mergeId = same ? same.id : '';
   }
-  const page = createNotionPage_(dbId, buildProps_(schema, s.title, job.classDate, s.tags, s.speaker, job.fileUrl), []);
-  s.pageId = page.id;
-  s.pageUrl = page.url || '';
-  Logger.log(`已建立 Notion 頁面：${s.title}｜講者：${s.speaker || '未提及'}｜分類：${(s.tags || []).join(', ')}`);
+  if (mergeId) {
+    const page = fetchNotionPage_(mergeId);
+    if (page) {
+      if (primary) s.mergeTitle = extractPropPlainText_((page.properties || {})[c.schema.titleProp]) || s.title;
+      updateEmptyProps_(page, c.schema, job, s);
+      appendBlocks_(page.id, [nb_('divider', {})]);
+      Logger.log(`已合併到「${c.t.label}」既有頁面：${s.title}`);
+      return { id: page.id, url: page.url || '' };
+    }
+  }
+  const page = createNotionPage_(c.dbId, buildProps_(c.schema, s.title, job.classDate, s.tags, s.speaker, job.fileUrl), []);
+  Logger.log(`已在「${c.t.label}」建立頁面：${s.title}｜講者：${s.speaker || '未提及'}｜分類：${(s.tags || []).join(', ')}`);
+  return { id: page.id, url: page.url || '' };
+}
+
+// 同一批區塊寫到每個目標：先寫主要目標（失敗就丟錯、整個 Task 下次重做），再寫其他目標
+function appendAll_(s, ctxs, blocks) {
+  ctxs.forEach((c, i) => {
+    const k = c.t.key;
+    const pg = s.pages[k];
+    if (!pg || s.off[k]) return;
+    useTarget_(c.t);
+    try {
+      appendBlocks_(pg.id, blocks);
+    } catch (e) {
+      if (i === 0) throw e;
+      s.off[k] = 1;
+      targetAlert_(c.t, e);
+    }
+  });
+  useTarget_(ctxs[0].t);
 }
 
 // ---------- finish ----------
 
-function finishJob_(job, sp, dbId, schema) {
+function finishJob_(job, sp, ctxs) {
   deleteGeminiFiles_(job);
   const processed = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
   [job.fileId].concat(job.slidesIds || []).forEach(id => {
@@ -590,7 +690,7 @@ function finishJob_(job, sp, dbId, schema) {
       Logger.log(`${job.classDate} 還有檔案沒處理，全部做完再統整。`);
     } else {
       enqueueReconcileDate_(sp, job.classDate);
-      if (elapsed_() < MAX_RUN_MS - 35000) processPendingReconciliations_(dbId, schema, sp);
+      if (elapsed_() < MAX_RUN_MS - 35000) processPendingReconciliations_(ctxs, sp);
     }
   }
 }
@@ -599,7 +699,10 @@ function notifyDone_(job) {
   const to = job.meta && job.meta.email;
   if (!to) return;
   try {
-    const links = job.sessions.map(s => `・${s.title}${s.speaker ? `（${s.speaker}）` : ''}\n  ${s.pageUrl || ''}`).join('\n');
+    const label = {};
+    (CONFIG.NOTION_TARGETS || []).forEach(t => { label[t.key] = t.label; });
+    const links = job.sessions.map(s => `・${s.title}${s.speaker ? `（${s.speaker}）` : ''}\n`
+      + Object.keys(s.pages || {}).filter(k => !s.off[k] && s.pages[k].url).map(k => `  ${label[k] || k}：${s.pages[k].url}`).join('\n')).join('\n');
     MailApp.sendEmail(to, `【課程筆記完成】${job.sessions[0] ? job.sessions[0].title : job.fileName}`, [
       `你上傳的「${job.fileName}」已整理成 Notion 筆記：`, '', links, '',
       '同一天的筆記全部完成後，系統會再自動校對拆場、講者介紹與 Q&A 歸位，頁面連結可能會變動；找不到時請到資料庫依上課日期查看。',
@@ -818,7 +921,7 @@ function discoverModels_() {
 
 function notion_(method, path, body) {
   for (let attempt = 0; attempt < 4; attempt++) {
-    const opt = { method: method, headers: { Authorization: 'Bearer ' + secret_('NOTION_TOKEN'), 'Notion-Version': '2022-06-28' }, muteHttpExceptions: true };
+    const opt = { method: method, headers: { Authorization: 'Bearer ' + secret_(NT.prefix + '_TOKEN'), 'Notion-Version': '2022-06-28' }, muteHttpExceptions: true };
     if (body !== undefined) {
       opt.contentType = 'application/json';
       opt.payload = JSON.stringify(body);
@@ -845,13 +948,13 @@ function normalizeNotionId_(id) {
 }
 
 function resolveNotionDatabase_() {
-  const id = secretOrEmpty_('NOTION_DATABASE_ID');
-  if (!id) throw systemError_('指令碼屬性缺少 NOTION_DATABASE_ID');
+  const id = secretOrEmpty_(NT.prefix + '_DATABASE_ID');
+  if (!id) throw systemError_(`指令碼屬性缺少 ${NT.prefix}_DATABASE_ID`);
   try {
     return notion_('get', `/databases/${id}`);
   } catch (e) {
-    if (e.code === 401) throw systemError_('Notion Token 無效：請檢查指令碼屬性 NOTION_TOKEN。');
-    if (e.code === 404) throw systemError_('找不到 Notion 資料庫：請在資料庫右上角「⋯ → Connections」加入這個 integration，並確認 NOTION_DATABASE_ID。');
+    if (e.code === 401) throw systemError_(`「${NT.label}」的 Notion token 無效或已撤銷（${NT.prefix}_TOKEN）。`);
+    if (e.code === 404) throw systemError_(`找不到「${NT.label}」的 Notion 資料庫：請在資料庫右上角「⋯ → Connections」加入這個 connection（OAuth 授權時要勾選這個資料庫），並確認 ${NT.prefix}_DATABASE_ID。`);
     throw e;
   }
 }

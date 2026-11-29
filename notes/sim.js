@@ -5,11 +5,14 @@ const path = require('path');
 const vm = require('vm');
 const assert = require('assert');
 
+function runScenario(opt) {
 const logs = [];
 const props = {
   GEMINI_API_KEY: 'test-key', NOTION_TOKEN: 'test-token', NOTION_DATABASE_ID: 'db1',
-  INPUT_FOLDER_ID: 'in', PROCESSED_FOLDER_ID: 'done'
+  INPUT_FOLDER_ID: 'in', PROCESSED_FOLDER_ID: 'done',
+  NOTION_DEPT_TOKEN: 'dept-token', NOTION_DEPT_DATABASE_ID: 'db2'
 };
+const TOKENS = { db1: 'Bearer test-token', db2: 'Bearer dept-token' };
 const sent = [];
 const calls = { gen: [], upload: 0, chunks: 0 };
 
@@ -57,12 +60,20 @@ function checkBlocks(list) {
   list.forEach(walk);
   assert.ok(total <= 1000, '一次超過 1000 個區塊');
 }
-function notion(method, url, body) {
+let deptAppends = 0;
+function notion(method, url, body, auth) {
   const p = url.replace('https://api.notion.com/v1', '');
   let m;
-  if (method === 'get' && p === '/databases/db1') return { id: 'db1', title: [{ plain_text: '課程筆記' }], properties: dbProps };
-  if (method === 'post' && p === '/databases/db1/query') {
-    let list = Object.values(pages).filter(x => !x.archived);
+  const pageDb = id => (pages[id] ? pages[id].db : (id.split('_')[0] && pages[id.split('_')[0]] ? pages[id.split('_')[0]].db : ''));
+  const db = (m = p.match(/^\/databases\/(db\d)/)) ? m[1] : (m = p.match(/^\/(?:pages|blocks)\/(\w+)/)) ? pageDb(m[1]) : (body && body.parent ? body.parent.database_id : '');
+  if (db) assert.strictEqual(auth, TOKENS[db], '用錯 token 寫到 ' + db);
+  if (db === 'db2' && method === 'patch' && /children$/.test(p) && opt.deptFailAt && ++deptAppends >= opt.deptFailAt) {
+    const e = new Error('dept down'); e.code = 400; throw e;
+  }
+  if (method === 'get' && (m = p.match(/^\/databases\/(db\d)$/))) return { id: m[1], title: [{ plain_text: '課程筆記' }], properties: dbProps };
+  if (method === 'post' && (m = p.match(/^\/databases\/(db\d)\/query$/))) {
+    const qdb = m[1];
+    let list = Object.values(pages).filter(x => !x.archived && x.db === qdb);
     const f = body.filter;
     if (f && f.date && f.date.equals) list = list.filter(x => x.properties['上課日期'].date && x.properties['上課日期'].date.start === f.date.equals);
     if (f && f.title) list = list.filter(x => x.properties.Name.title[0].plain_text === f.title.equals);
@@ -73,7 +84,7 @@ function notion(method, url, body) {
     const pr = JSON.parse(JSON.stringify(body.properties));
     pr.Name.title[0].plain_text = pr.Name.title[0].text.content;
     if (!pr['上課日期']) pr['上課日期'] = { date: null };
-    pages[id] = { id, url: 'https://notion.example/' + id, properties: pr, last_edited_time: String(Date.now()) };
+    pages[id] = { id, db: body.parent.database_id, url: 'https://notion.example/' + id, properties: pr, last_edited_time: String(Date.now()) };
     checkBlocks(body.children || []);
     children[id] = (body.children || []).slice();
     return pages[id];
@@ -146,7 +157,10 @@ function fetchMock(url, opt) {
     getContent: () => body,
     getHeaders: () => headers || {}, getAllHeaders: () => headers || {}
   });
-  if (url.startsWith('https://api.notion.com')) return resp(200, notion(method, url, opt.payload ? JSON.parse(opt.payload) : undefined));
+  if (url.startsWith('https://api.notion.com')) {
+    try { return resp(200, notion(method, url, opt.payload ? JSON.parse(opt.payload) : undefined, opt.headers.Authorization)); }
+    catch (e) { if (e.code) return resp(e.code, { message: e.message }); throw e; }
+  }
   if (url.includes('/upload/v1beta/files')) { calls.upload++; return resp(200, {}, { 'X-Goog-Upload-URL': 'https://upload.example/s' + calls.upload }); }
   if (url.startsWith('https://upload.example/')) {
     calls.chunks++;
@@ -181,11 +195,11 @@ const ctx = vm.createContext({
   UrlFetchApp: { fetch: fetchMock },
   Utilities: { sleep: () => {}, formatDate: (d) => new Date(d).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4}-\d{2}-\d{2}) 00:00$/, '$1') },
   Session: { getScriptTimeZone: () => 'Asia/Taipei', getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }), getActiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
-  MailApp: { sendEmail: (to, subj) => sent.push({ to, subj }) },
+  MailApp: { sendEmail: (to, subj, body) => sent.push({ to, subj, body }) },
   ScriptApp: { getOAuthToken: () => 'tok', getService: () => ({ getUrl: () => '' }) },
   MimeType: { GOOGLE_DOCS: 'application/vnd.google-apps.document', PLAIN_TEXT: 'text/plain' }
 });
-['Lib.gs', 'Prompts.gs', 'Config.gs', 'Notes.gs', 'Reconcile.gs', 'WebApp.gs'].forEach(f =>
+['Lib.gs', 'Prompts.gs', 'Config.gs', 'Notes.gs', 'Reconcile.gs', 'WebApp.gs', 'NotesUpdater.gs'].forEach(f =>
   vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx, { filename: f }));
 // Utilities.formatDate 給 yyyy-MM-dd 用：日期
 ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' : new Date(d).toISOString();
@@ -205,8 +219,20 @@ const tr = Object.values(files).find(f => f.name.startsWith('逐字稿_'));
 assert.ok(tr && tr.folder === 'done' && !tr.content.includes('被截斷的半'), '逐字稿存到已處理且沒有殘句');
 assert.strictEqual((tr.content.match(/\[00:28:00\]/g) || []).length, 1, '接續處不重複');
 assert.ok(files.f1.folder === 'done' && files.f2.folder === 'done', '錄音與同名投影片都歸檔');
-const pg = Object.values(pages);
+const pg = Object.values(pages).filter(x => x.db === 'db1');
+const pg2 = Object.values(pages).filter(x => x.db === 'db2');
 assert.strictEqual(pg.length, 1);
+assert.strictEqual(pg2.length, 1, '科內 workspace 也要有一頁');
+const mail = sent.find(x => x.to === 'resident@example.com');
+if (opt.deptFailAt) {
+  assert.ok(children[pg2[0].id].length < children[pg[0].id].length, '科內那頁中途失敗後不再寫');
+  assert.ok(sent.some(x => x.subj.includes('科內 workspace 無法寫入')), '寄出副目標失敗通知');
+  assert.ok(!mail.body.includes(pg2[0].url), '失敗的目標不放進通知連結');
+} else {
+  assert.strictEqual(JSON.stringify(children[pg2[0].id]), JSON.stringify(children[pg[0].id]), '兩邊內容相同');
+  assert.ok(mail.body.includes(pg[0].url) && mail.body.includes(pg2[0].url), '通知信附兩邊連結');
+  assert.ok(out.includes('[當日統整｜我的 workspace]') && out.includes('[當日統整｜科內 workspace]'), '兩邊各自統整');
+}
 assert.strictEqual(pg[0].properties.Name.title[0].plain_text, '攝護腺癌新進展', '檔名標題優先');
 assert.deepStrictEqual(pg[0].properties['分類'].multi_select.map(x => x.name), ['腫瘤'], '只留清單內分類');
 const blocks = children[pg[0].id];
@@ -222,4 +248,9 @@ assert.ok(out.includes('今日額度用完') && out.includes('每分鐘上限'),
 assert.ok(sent.some(s => s.to === 'resident@example.com' && s.subj.includes('課程筆記完成')), '寄通知給上傳者');
 assert.ok(out.includes('結構完整，不需重組'), '當日統整有跑');
 const detailCalls = calls.gen.filter(c => c.kind.includes('你正在為泌尿科醫師整理')).length;
-console.log(`✓ 模擬完成：Gemini 呼叫 ${calls.gen.length} 次（細節萃取 ${detailCalls}），上傳分段 ${calls.chunks}，Notion 區塊 ${blocks.length}`);
+console.log(`✓ ${opt.name}：Gemini 呼叫 ${calls.gen.length} 次（細節萃取 ${detailCalls}），上傳分段 ${calls.chunks}，Notion 區塊 ${blocks.length}`);
+
+}
+
+runScenario({ name: '兩個 workspace 都寫入' });
+runScenario({ name: '科內 workspace 中途失敗，主要照常完成', deptFailAt: 2 });

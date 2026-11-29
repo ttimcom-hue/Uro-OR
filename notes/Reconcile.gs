@@ -1,20 +1,20 @@
 // ================= 錄音筆記：當日統整（拆場／講者介紹／Q&A 歸位） =================
 // 邏輯沿用原本版本：讀當天所有頁面 → 依標題與分隔線切段 → AI 規劃 → 先建新頁、全部成功才封存舊頁（30 天內可還原）
 
-/** 手動：統整今天的筆記 */
+/** 手動：統整今天的筆記（每個 Notion 目標各自統整） */
 function reconcileTodayNotes() {
   return withLock_(() => reconcileNotesByDate(Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd'), true));
 }
 
-/** 手動：統整資料庫裡最近一個上課日期 */
+/** 手動：統整主要目標裡最近一個上課日期（每個目標都統整那一天） */
 function reconcileLatestDateNotes() {
   return withLock_(() => {
-    const db = resolveNotionDatabase_();
-    const schema = resolveDatabaseSchema_(db.properties || {});
-    if (!schema.dateProp) throw new Error('Notion 資料庫缺少日期欄位。');
-    const dates = getRecentNotionDates_(db.id, schema, 1);
+    const ctxs = openTargets_();
+    const P = ctxs[0];
+    if (!P.schema.dateProp) throw new Error('Notion 資料庫缺少日期欄位。');
+    const dates = getRecentNotionDates_(P.dbId, P.schema, 1);
     if (!dates.length) return Logger.log('找不到有上課日期的筆記。');
-    return reconcileInternal_(db.id, schema, dates[0], PropertiesService.getScriptProperties(), true);
+    ctxs.forEach(c => reconcileInternal_(c, dates[0], PropertiesService.getScriptProperties(), true));
   });
 }
 
@@ -22,24 +22,24 @@ function reconcileLatestDateNotes() {
 function reconcileAllRecentDates() {
   return withLock_(() => {
     RUN_START = Date.now();
-    const db = resolveNotionDatabase_();
-    const schema = resolveDatabaseSchema_(db.properties || {});
-    if (!schema.dateProp) throw new Error('Notion 資料庫缺少日期欄位。');
     const sp = PropertiesService.getScriptProperties();
-    for (const d of getRecentNotionDates_(db.id, schema, 14)) {
-      if (elapsed_() > MAX_RUN_MS - 25000) return Logger.log(`時間快到了，停在 ${d} 之前；再執行一次繼續。`);
-      reconcileInternal_(db.id, schema, d, sp, false);
+    for (const c of openTargets_()) {
+      if (!c.schema.dateProp) continue;
+      useTarget_(c.t);
+      for (const d of getRecentNotionDates_(c.dbId, c.schema, 14)) {
+        if (elapsed_() > MAX_RUN_MS - 25000) return Logger.log(`時間快到了，停在「${c.t.label}」${d} 之前；再執行一次繼續。`);
+        reconcileInternal_(c, d, sp, false);
+      }
     }
     Logger.log('近期上課日期統整完成。');
   });
 }
 
-/** 統整指定日期（'YYYY-MM-DD'） */
+/** 統整指定日期（'YYYY-MM-DD'），每個 Notion 目標各自統整 */
 function reconcileNotesByDate(targetDate, force) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(targetDate || '').trim())) throw new Error('日期格式要是 YYYY-MM-DD');
-  const db = resolveNotionDatabase_();
-  const schema = resolveDatabaseSchema_(db.properties || {});
-  return reconcileInternal_(db.id, schema, String(targetDate).trim(), PropertiesService.getScriptProperties(), force === undefined ? true : !!force);
+  const sp = PropertiesService.getScriptProperties();
+  return openTargets_().map(c => reconcileInternal_(c, String(targetDate).trim(), sp, force === undefined ? true : !!force));
 }
 
 function withLock_(fn) {
@@ -54,36 +54,46 @@ function enqueueReconcileDate_(sp, d) {
   saveJson_(sp, PENDING_RECONCILE_KEY, list.slice(-20));
 }
 
-function processPendingReconciliations_(dbId, schema, sp) {
+function processPendingReconciliations_(ctxs, sp) {
   const pending = loadJson_(sp, PENDING_RECONCILE_KEY, []);
   if (!pending.length) return false;
   const remaining = [];
   let ran = false;
-  pending.forEach((d, i) => {
+  pending.forEach(d => {
     if (remaining.length || elapsed_() > MAX_RUN_MS - 30000) { remaining.push(d); return; }
-    try {
-      reconcileInternal_(dbId, schema, d, sp, false);
-      ran = true;
-    } catch (e) {
-      if (e.kind === 'quota') { remaining.push(d); return; }
-      Logger.log(`[當日統整] ${d} 失敗，留到下次：${e}`);
-      remaining.push(d);
-    }
+    let ok = true;
+    ctxs.forEach((c, i) => {
+      if (!ok && i === 0) return;
+      try {
+        reconcileInternal_(c, d, sp, false);   // 已統整、沒變動的目標會直接略過
+        ran = true;
+      } catch (e) {
+        if (e.kind === 'quota' || i === 0) ok = false;
+        Logger.log(`[當日統整｜${c.t.label}] ${d} 失敗${i === 0 || e.kind === 'quota' ? '，留到下次' : ''}：${e}`);
+      }
+    });
+    useTarget_(ctxs[0].t);
+    if (!ok) remaining.push(d);
   });
   if (remaining.length) saveJson_(sp, PENDING_RECONCILE_KEY, remaining);
   else sp.deleteProperty(PENDING_RECONCILE_KEY);
   return ran;
 }
 
-function reconcileInternal_(dbId, schema, classDate, sp, force) {
+function reconcileInternal_(c, classDate, sp, force) {
+  useTarget_(c.t);
+  const dbId = c.dbId;
+  const schema = c.schema;
+  const sigKey = RECONCILE_SIG_KEY + (c.t.key === 'main' ? '' : '_' + c.t.key);
+  const tag = `[當日統整｜${c.t.label}]`;
   if (!schema.dateProp) return { changed: false, reason: 'no_date_prop' };
   const pages = getSameDayPagesFull_(dbId, schema, classDate);
   if (!pages.length) return { changed: false, reason: 'no_pages' };
 
   const sig = pages.map(p => `${p.id}:${p.lastEditedTime}`).sort().join('|');
-  const sigs = loadJson_(sp, RECONCILE_SIG_KEY, {});
+  const sigs = loadJson_(sp, sigKey, {});
   if (!force && sigs[classDate] === sig) {
-    Logger.log(`[當日統整] ${classDate} 沒有變動，略過。`);
+    Logger.log(`${tag} ${classDate} 沒有變動，略過。`);
     return { changed: false, reason: 'already_reconciled' };
   }
 
@@ -94,11 +104,11 @@ function reconcileInternal_(dbId, schema, classDate, sp, force) {
   });
   const total = records.reduce((n, r) => n + r.segments.length, 0);
   if (!total) {
-    saveSig_(sp, classDate, sig);
+    saveSig_(sp, sigKey, classDate, sig);
     return { changed: false, reason: 'empty_pages' };
   }
 
-  Logger.log(`[當日統整] ${classDate}：${pages.length} 頁、${total} 段，呼叫 AI 規劃…`);
+  Logger.log(`${tag} ${classDate}：${pages.length} 頁、${total} 段，呼叫 AI 規劃…`);
   const prompt = fill_(PROMPTS.RECONCILE, {
     CLASS_DATE: classDate,
     CATEGORIES: CONFIG.UROLOGY_CATEGORIES.join(', '),
@@ -110,24 +120,24 @@ function reconcileInternal_(dbId, schema, classDate, sp, force) {
   const plan = parseJsonLoose_(res.text);
 
   if (!plan || !plan.needs_reorganization || !Array.isArray(plan.courses) || !plan.courses.length) {
-    Logger.log(`[當日統整] ${classDate} 結構完整，不需重組。${(plan && plan.reason) || ''}`);
-    saveSig_(sp, classDate, sig);
+    Logger.log(`${tag} ${classDate} 結構完整，不需重組。${(plan && plan.reason) || ''}`);
+    saveSig_(sp, sigKey, classDate, sig);
     return { changed: false, reason: 'no_changes_needed' };
   }
-  Logger.log(`[當日統整] ${classDate} 需要重組成 ${plan.courses.length} 堂：${plan.reason || ''}`);
+  Logger.log(`${tag} ${classDate} 需要重組成 ${plan.courses.length} 堂：${plan.reason || ''}`);
   const result = applyReconcilePlan_(dbId, schema, classDate, records, plan);
   const after = getSameDayPagesFull_(dbId, schema, classDate);
-  saveSig_(sp, classDate, after.map(p => `${p.id}:${p.lastEditedTime}`).sort().join('|'));
-  Logger.log(`[當日統整] ${classDate} 完成：新建 ${result.createdCount}、保留 ${result.keptCount}、封存 ${result.archivedCount}。`);
+  saveSig_(sp, sigKey, classDate, after.map(p => `${p.id}:${p.lastEditedTime}`).sort().join('|'));
+  Logger.log(`${tag} ${classDate} 完成：新建 ${result.createdCount}、保留 ${result.keptCount}、封存 ${result.archivedCount}。`);
   return Object.assign({ changed: true }, result);
 }
 
-function saveSig_(sp, d, sig) {
-  const map = loadJson_(sp, RECONCILE_SIG_KEY, {});
+function saveSig_(sp, sigKey, d, sig) {
+  const map = loadJson_(sp, sigKey, {});
   map[d] = sig;
   const keys = Object.keys(map).sort();
   keys.slice(0, Math.max(0, keys.length - 30)).forEach(k => delete map[k]);
-  saveJson_(sp, RECONCILE_SIG_KEY, map);
+  saveJson_(sp, sigKey, map);
 }
 
 function applyReconcilePlan_(dbId, schema, classDate, records, plan) {

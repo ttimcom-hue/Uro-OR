@@ -1,7 +1,8 @@
 // ================= 錄音筆記：使用者設定 =================
 // ⚠️ 金鑰與資料夾／資料庫 ID 不要寫在這裡（這個 repo 是公開的）。
 // 到 Apps Script「專案設定（齒輪）→ 指令碼屬性」新增：
-//   必填：GEMINI_API_KEY、NOTION_TOKEN、NOTION_DATABASE_ID、INPUT_FOLDER_ID、PROCESSED_FOLDER_ID
+//   必填：GEMINI_API_KEY、INPUT_FOLDER_ID、PROCESSED_FOLDER_ID，以及至少一個 Notion 目標（見下方 NOTION_TARGETS）
+//   Notion 目標：NOTION_TOKEN＋NOTION_DATABASE_ID（我的 workspace）、NOTION_DEPT_TOKEN＋NOTION_DEPT_DATABASE_ID（科內 workspace）
 //   選填：FAILED_FOLDER_ID（處理失敗的檔案搬到這裡）、FORM_ID（Google 表單上傳）、NOTIFY_EMAIL（異常通知收件人，預設自己）
 
 const CONFIG = {
@@ -30,7 +31,15 @@ const CONFIG = {
     'VUR', 'hypospadias', 'cryptorchidism', 'UPJO', 'pyeloplasty', 'kidney transplantation', 'UTI', 'Fournier\'s gangrene'
   ],
 
-  // 3. Notion 資料庫欄位（會先讀資料庫結構自動對齊；名稱不同時改這裡）
+  // 3. Notion 目標：同一份筆記同時寫進這些 workspace（指令碼屬性有填 前綴_TOKEN 與 前綴_DATABASE_ID 的才會啟用）
+  //    第一個啟用的是「主要目標」：場次合併判斷以它為準；它寫入失敗會重試，其他目標失敗只寄信通知、不影響主要目標
+  //    oauth：用 OAuth 授權取得 token（控制台「連結 Notion」會存到這個目標）
+  NOTION_TARGETS: [
+    { key: 'main', prefix: 'NOTION', label: '我的 workspace' },
+    { key: 'dept', prefix: 'NOTION_DEPT', label: '科內 workspace', oauth: true }
+  ],
+
+  // 4. Notion 資料庫欄位（每個目標各自讀資料庫結構自動對齊；名稱不同時改這裡）（會先讀資料庫結構自動對齊；名稱不同時改這裡）
   NOTION_TITLE_PROP: 'Name',
   NOTION_DATE_PROP: '上課日期',
   NOTION_SPEAKER_PROP: 'Speaker',
@@ -38,10 +47,10 @@ const CONFIG = {
   NOTION_SOURCE_PROP: '',          // 選填：URL 類型欄位（例如「原始檔」），放 Drive 原檔連結；頁面內容不放原檔 Callout
   AUTO_RECONCILE_SAME_DAY: true,   // 同日檔案都處理完後，自動拆場／講者介紹／Q&A 歸位
 
-  // 4. 泌尿科分類（AI 只會從這裡挑）
+  // 5. 泌尿科分類（AI 只會從這裡挑）
   UROLOGY_CATEGORIES: ['腫瘤', '結石', '男性學', '排尿障礙與婦女泌尿', '微創與達文西手術', '感染', '小兒泌尿', '腎臟移植', '其他'],
 
-  // 5. Google 表單上傳（題目名稱要和表單一致；見 notes/開發說明.md）
+  // 6. Google 表單上傳（題目名稱要和表單一致；見 notes/開發說明.md）
   FORM_FIELDS: {
     title: '課程名稱',
     speaker: '講者',
@@ -51,7 +60,7 @@ const CONFIG = {
     slides: '投影片（選填）'
   },
 
-  // 6. 檔案與執行
+  // 7. 檔案與執行
   MAX_FILE_MB: 500,                // Gemini File API 上限 2 GB；錄音超過約 90 分鐘建議分檔
   MAX_FILE_FAILS: 3,               // 同一個檔案失敗幾次就移到「失敗」，不再卡住後面的檔案
   MAX_SYSTEM_FAILS: 3              // 非檔案問題（Notion 權限、網路）連續幾次就暫停並寄信

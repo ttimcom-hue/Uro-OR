@@ -166,13 +166,20 @@ function onNoteFormSubmit(e) {
 // ================= Notion OAuth（沒辦法在科內 workspace 建 API token 時用） =================
 // 1. 在「自己的」Notion workspace 建 OAuth connection，Installable in 選 Any workspace，
 //    Redirect URI 填這個網頁應用程式的 /exec 網址（執行 notionAuthorizeUrl 會印出來）。
-// 2. 指令碼屬性填 NOTION_CLIENT_ID、NOTION_CLIENT_SECRET。
+// 2. 指令碼屬性填 NOTION_CLIENT_ID、NOTION_CLIENT_SECRET，以及要寫入的資料庫 NOTION_DEPT_DATABASE_ID。
 // 3. 執行 notionAuthorizeUrl，打開印出的網址 → 選科內 workspace → 只勾「課程筆記」資料庫 → 允許。
-//    回到這個網頁後，token 會自動存成 NOTION_TOKEN（有 refresh token 也會存，過期自動更新）。
+//    回到這個網頁後，token 會自動存成 NOTION_DEPT_TOKEN（CONFIG.NOTION_TARGETS 標 oauth 的目標；有 refresh token 也會存，過期自動更新）。
 
-/** 印出 Notion 授權網址 */
+function oauthTarget_() {
+  const t = (CONFIG.NOTION_TARGETS || []).find(x => x.oauth);
+  if (!t) throw new Error('CONFIG.NOTION_TARGETS 沒有標 oauth: true 的目標');
+  return t;
+}
+
+/** 印出 Notion 授權網址（授權結果存到 CONFIG.NOTION_TARGETS 裡標 oauth 的目標） */
 function notionAuthorizeUrl() {
   const url = notionAuthorizeUrl_();
+  Logger.log(`授權後 token 會存到「${oauthTarget_().label}」（${oauthTarget_().prefix}_TOKEN）；資料庫 ID 請填 ${oauthTarget_().prefix}_DATABASE_ID。`);
   Logger.log('Redirect URI（填到 Notion connection 設定）：' + notionRedirectUri_());
   Logger.log('用瀏覽器打開這個網址完成授權：' + url);
   return url;
@@ -198,12 +205,13 @@ function notionOAuthCallback_(p) {
   const sp = PropertiesService.getScriptProperties();
   if (!p.state || p.state !== sp.getProperty('NOTION_OAUTH_STATE')) throw new Error('state 不符，請重新執行 notionAuthorizeUrl');
   sp.deleteProperty('NOTION_OAUTH_STATE');
-  const j = notionTokenRequest_({ grant_type: 'authorization_code', code: p.code, redirect_uri: notionRedirectUri_() });
-  return `已連結 Notion workspace「${j.workspace_name || ''}」。請確認授權時有勾選課程筆記資料庫，再執行 checkSetup。`;
+  const t = oauthTarget_();
+  const j = notionTokenRequest_({ grant_type: 'authorization_code', code: p.code, redirect_uri: notionRedirectUri_() }, t.prefix);
+  return `已連結 Notion workspace「${j.workspace_name || ''}」，存成「${t.label}」。請確認授權時有勾選課程筆記資料庫、指令碼屬性已填 ${t.prefix}_DATABASE_ID，再執行 checkSetup。`;
 }
 
 // 換 token／更新 token，結果存進指令碼屬性
-function notionTokenRequest_(body) {
+function notionTokenRequest_(body, prefix) {
   const basic = Utilities.base64Encode(secret_('NOTION_CLIENT_ID') + ':' + secret_('NOTION_CLIENT_SECRET'));
   const res = UrlFetchApp.fetch('https://api.notion.com/v1/oauth/token', {
     method: 'post',
@@ -215,17 +223,17 @@ function notionTokenRequest_(body) {
   const j = JSON.parse(res.getContentText() || '{}');
   if (res.getResponseCode() !== 200 || !j.access_token) throw new Error(`${res.getResponseCode()} ${res.getContentText().slice(0, 300)}`);
   const sp = PropertiesService.getScriptProperties();
-  sp.setProperty('NOTION_TOKEN', j.access_token);
-  if (j.refresh_token) sp.setProperty('NOTION_REFRESH_TOKEN', j.refresh_token);
+  sp.setProperty(prefix + '_TOKEN', j.access_token);
+  if (j.refresh_token) sp.setProperty(prefix + '_REFRESH_TOKEN', j.refresh_token);
   return j;
 }
 
 // notion_ 遇到 401 時呼叫：有 refresh token 就換新 token，成功回 true
 function refreshNotionToken_() {
-  const rt = secretOrEmpty_('NOTION_REFRESH_TOKEN');
+  const rt = secretOrEmpty_(NT.prefix + '_REFRESH_TOKEN');
   if (!rt || !secretOrEmpty_('NOTION_CLIENT_ID')) return false;
   try {
-    notionTokenRequest_({ grant_type: 'refresh_token', refresh_token: rt });
+    notionTokenRequest_({ grant_type: 'refresh_token', refresh_token: rt }, NT.prefix);
     Logger.log('Notion token 已自動更新。');
     return true;
   } catch (e) {
