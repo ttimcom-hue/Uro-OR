@@ -1,7 +1,7 @@
 // ================= 錄音筆記：主流程 =================
 // 排程（每 10 分鐘）執行 processFilesToNotes。一次最多跑約 3 分鐘，進度存在指令碼屬性，下次接著做。
 // 階段：prepare（上傳到 Gemini／讀文字）→ transcribe（逐字稿，存到 Drive）→ sessions（場次與 Task）→ notes（逐 Task 寫入 Notion）→ finish
-// 教科書 PDF（job.mode = 'book'，見 Book.gs）：prepare → outline（結構導覽）→ notes → finish
+// 教科書／論文／指引 PDF（job.mode = 'book'，見 Book.gs）：prepare → outline（結構導覽）→ dest（寫到哪一頁）→ notes → finish
 
 const JOB_KEY = 'NOTE_JOB_V3';
 const BREAKER_KEY = 'NOTE_BREAKER_V3';
@@ -119,14 +119,26 @@ function checkSetup() {
       Logger.log(`✗ Notion「${t.label}」：${e.message}`);
       diagnoseNotion_(t);
     }
-    const bookDb = secretOrEmpty_(t.prefix + '_BOOK_DATABASE_ID');
-    if (!bookDb) { Logger.log(`  － 教科書筆記寫進同一個資料庫（不填日期）；要分開就設 ${t.prefix}_BOOK_DATABASE_ID`); return; }
-    try {
-      const db = resolveNotionDatabase_(bookDb, t.prefix + '_BOOK_DATABASE_ID');
-      Logger.log(`✓ Notion「${t.label}」教科書資料庫：` + ((db.title || []).map(x => x.plain_text).join('') || db.id));
-    } catch (e) {
-      Logger.log(`✗ Notion「${t.label}」教科書資料庫：${e.message}`);
-    }
+    ['TEXTBOOK', 'PAPER', 'GUIDELINE'].forEach(K => {
+      const label = { TEXTBOOK: '教科書', PAPER: '論文', GUIDELINE: '指引' }[K];
+      const pageId = secretOrEmpty_(`${t.prefix}_${K}_PAGE_ID`);
+      const dbId = secretOrEmpty_(`${t.prefix}_${K}_DATABASE_ID`) || secretOrEmpty_(`${t.prefix}_BOOK_DATABASE_ID`);
+      try {
+        if (pageId) {
+          const p = notion_('get', `/pages/${pageId}`);
+          const tk = Object.keys(p.properties || {}).find(k => p.properties[k].type === 'title');
+          const kids = listChildPages_(pageId);
+          Logger.log(`✓ ${label}：寫到頁面「${tk ? extractPropPlainText_(p.properties[tk]) : pageId}」底下（現有分頁 ${kids.pages.length} 個）`);
+        } else if (dbId) {
+          const db = resolveNotionDatabase_(dbId, `${t.prefix}_${K}_DATABASE_ID`);
+          Logger.log(`✓ ${label}：寫到資料庫「${(db.title || []).map(x => x.plain_text).join('') || db.id}」`);
+        } else {
+          Logger.log(`  － ${label}：寫進課程筆記資料庫（不填日期）；可設 ${t.prefix}_${K}_PAGE_ID（上層頁面）或 ${t.prefix}_${K}_DATABASE_ID`);
+        }
+      } catch (e) {
+        Logger.log(`✗ ${label}（${t.label}）：${e.message}。頁面要在「⋯ → Connections」加入這個 connection（OAuth 要重新授權並勾選）。`);
+      }
+    });
   });
   Logger.log('模型（品質）：' + candidateModels_('quality').join(', '));
   Logger.log('模型（大量）：' + candidateModels_('bulk').join(', '));
@@ -200,7 +212,6 @@ function processFilesToNotes() {
 
 function runJob_(job, ctxs, sp) {
   const book = job.mode === 'book';
-  if (book) ctxs = bookCtxs_(ctxs);
   for (let guard = 0; guard < 50; guard++) {
     if (job.stage === 'prepare') {
       if (book) prepareBook_(job);
@@ -208,6 +219,8 @@ function runJob_(job, ctxs, sp) {
     } else if (job.stage === 'outline') {
       if (elapsed_() > MAX_RUN_MS - 60000) return log_('留給下次排程做結構導覽。');
       planBook_(job);
+    } else if (job.stage === 'dest') {
+      planBookDest_(job, ctxs);
     } else if (job.stage === 'transcribe') {
       if (elapsed_() > HEAVY_START_MS) return log_('逐字稿要長時間呼叫，留給下次排程。');
       transcribeStep_(job);
@@ -287,7 +300,7 @@ function getSortedCandidateFiles_() {
       const name = f.getName();
       if (/^\[失敗\]/.test(name)) continue;
       if (!(name.toLowerCase().endsWith('.pdf') || f.getMimeType() === 'application/pdf')) { Logger.log('教科書資料夾只處理 PDF，略過：' + name); continue; }
-      files.push({ file: f, name: name, info: bookInfo_(), key: baseNameKey_(name) });
+      files.push({ file: f, name: name, info: bookInfo_(bookKindFromName_(name)), key: baseNameKey_(name) });
     }
   }
   // 自動更新時 Book.gs 可能比 Notes.gs 晚一小時裝好：先略過教科書，不要算成失敗
@@ -332,7 +345,7 @@ function detectInputInfo_(file) {
   const mime = file.getMimeType();
   if (mime === MimeType.GOOGLE_DOCS) return { kind: 'text', isGoogleDoc: true, label: '逐字稿（Google 文件）' };
   if (/\.(txt|md|srt|vtt)$/.test(name) || mime === 'text/plain') return { kind: 'text', isGoogleDoc: false, label: '逐字稿' };
-  if ((name.endsWith('.pdf') || mime === 'application/pdf') && isBookFileName_(file.getName())) return bookInfo_();
+  if ((name.endsWith('.pdf') || mime === 'application/pdf') && isBookFileName_(file.getName())) return bookInfo_(bookKindFromName_(file.getName()));
   if (name.endsWith('.pdf') || mime === 'application/pdf') return { kind: 'pdf', mimeType: 'application/pdf', label: '逐字稿（PDF）' };
   const AUDIO = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm' };
   const ext = (name.match(/\.([a-z0-9]+)$/) || [])[1];
@@ -605,7 +618,8 @@ function writeNotes_(job, ctxs, sp) {
         saveJob_(sp, job);
         continue;
       }
-      appendAll_(s, ctxs, jsonBlocksToNotion_(res.blocks));
+      if (book) appendBookAll_(job, s, ctxs, res);
+      else appendAll_(s, ctxs, jsonBlocksToNotion_(res.blocks));
       if (res.h1 != null) s.h1 = res.h1;
       s.next++;
       saveJob_(sp, job);
@@ -699,6 +713,7 @@ function ensurePages_(job, s, ctxs) {
 }
 
 function ensurePageFor_(job, s, c, primary) {
+  if (job.mode === 'book') return ensureBookPage_(job, s, c);
   let mergeId = '';
   if (primary) mergeId = s.merge;
   else if (s.mergeTitle) {
@@ -716,9 +731,7 @@ function ensurePageFor_(job, s, c, primary) {
       return { id: page.id, url: page.url || '' };
     }
   }
-  // 教科書寫進課程筆記資料庫時不填日期（當日統整才不會把它和同一天的課程混在一起）
-  const date = job.mode === 'book' && !c.sepDb ? '' : job.classDate;
-  const page = createNotionPage_(c.dbId, buildProps_(c.schema, s.title, date, s.tags, s.speaker, job.fileUrl), []);
+  const page = createNotionPage_(c.dbId, buildProps_(c.schema, s.title, job.classDate, s.tags, s.speaker, job.fileUrl), []);
   Logger.log(`已在「${c.t.label}」建立頁面：${s.title}｜講者：${s.speaker || '未提及'}｜分類：${(s.tags || []).join(', ')}`);
   return { id: page.id, url: page.url || '' };
 }
@@ -745,13 +758,15 @@ function appendAll_(s, ctxs, blocks) {
 
 function finishJob_(job, sp, ctxs) {
   deleteGeminiFiles_(job);
+  if (job.imgFile) { try { DriveApp.getFileById(job.imgFile).setTrashed(true); } catch (e) {} }
   const processed = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
   [job.fileId].concat(job.slidesIds || []).forEach(id => {
     try { DriveApp.getFileById(id).moveTo(processed); } catch (e) { Logger.log('歸檔失敗：' + e); }
     sp.deleteProperty(FORM_META_PREFIX + id);
   });
   sp.deleteProperty(JOB_KEY);
-  notifyDone_(job);
+  if (job.skipped) Logger.log(`略過：${job.fileName}（${job.skipped}），PDF 已移到已處理。`);
+  else notifyDone_(job);
   Logger.log(`全部完成：${job.fileName}（${job.sessions.length} 場）`);
 
   if (CONFIG.AUTO_RECONCILE_SAME_DAY && job.classDate && job.mode !== 'book') {

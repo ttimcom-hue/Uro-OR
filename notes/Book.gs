@@ -1,36 +1,24 @@
-// ================= 教科書 PDF → Notion 筆記 =================
-// 和錄音筆記共用排程、Gemini 呼叫、Notion 寫入與失敗處理（Notes.gs），這裡只放教科書專用的步驟。
-// 哪些 PDF 走這裡：放在 BOOK_FOLDER_ID 資料夾的 PDF，或待整理資料夾裡檔名開頭標 [書]／[教科書]／[課本] 的 PDF。
-// 階段：prepare（上傳 PDF 到 Gemini）→ outline（結構導覽：拆 Task Blocks）→ notes（逐 Task 細節萃取 → 補漏檢查 → 寫入；最後核心重點）→ finish
+// ================= 教科書／論文／指引 PDF → Notion 筆記 =================
+// 和錄音筆記共用排程、Gemini 呼叫、Notion 寫入與失敗處理（Notes.gs），這裡只放 PDF 筆記專用的步驟。
+// 哪些 PDF 走這裡：BOOK_FOLDER_ID 資料夾的 PDF（AI 判斷類型），或檔名開頭標 [書]／[paper]／[指引] 等的 PDF（見 Lib.gs 的 BOOK_KINDS）。
+// 階段：prepare（上傳 PDF 到 Gemini、建圖片索引）→ outline（結構導覽）→ dest（決定寫到哪一頁）→ notes（逐 Task 細節萃取 → 補漏檢查 → 貼圖 → 寫入；最後核心重點）→ finish
 // 和原本 NotebookLM 手動流程的對應：
 //   1. 結構導覽 → BOOK_OUTLINE（程式記住每個 Task 的頁碼與章節，不用手動改 Task 編號）
-//   2. 細節萃取 → BOOK_DETAIL（每個 Task 一次；同一個章節大標題只出現一次 H1）
+//   2. 細節萃取 → BOOK_DETAIL（每個 Task 一次；同一個大標題只出現一次 H1；流程圖轉成步驟／表格）
 //   3. 人工作業：粗體字螢光筆 → 原文粗體用 ==…== 自動轉螢光筆；漏抓的粗體字、沒做的表格 → BOOK_CHECK 自動補在 Task 最後
-//      圖片 → 🖼️ 圖像描述 Callout（寫圖號與頁碼，截圖貼在旁邊即可）
+//      圖片 → PDF 內嵌的 JPEG 圖自動貼在對應的 🖼️ 圖像描述後面（向量圖、流程圖拆不出來，靠文字筆記）
 //   4. 核心重點 → BOOK_KEYPOINTS（提取 Key Points／Summary 框格，整段加螢光筆）
+//
+// 寫到哪裡（每個 Notion 目標各自設定，指令碼屬性；前綴＝NOTION 或 NOTION_DEPT，類型＝TEXTBOOK／PAPER／GUIDELINE）：
+//   1. 前綴_類型_PAGE_ID：上層頁面。教科書會在底下（含下一層，例如「教科書 → Campbell Urology → 各章」）找對應章節的分頁寫進去，
+//      找不到就新建分頁；論文、指引每份新建一個分頁
+//   2. 前綴_類型_DATABASE_ID（或通用的 前綴_BOOK_DATABASE_ID）：資料庫，一份一筆，填日期
+//   3. 都沒設：寫進課程筆記資料庫，不填日期（當日統整才不會和同一天的課程混在一起）
 
-// 每個 Notion 目標可以另外指定教科書資料庫（指令碼屬性 前綴_BOOK_DATABASE_ID）；沒指定就寫進課程筆記資料庫、不填日期
-// （不填日期，當日統整就不會把教科書筆記和同一天的課程混在一起）
-function bookCtxs_(ctxs) {
-  const out = [];
-  ctxs.forEach((c, i) => {
-    const id = secretOrEmpty_(c.t.prefix + '_BOOK_DATABASE_ID');
-    if (!id) { out.push(Object.assign({}, c, { sepDb: false })); return; }
-    useTarget_(c.t);
-    try {
-      const db = resolveNotionDatabase_(id, c.t.prefix + '_BOOK_DATABASE_ID');
-      out.push({ t: c.t, dbId: db.id, schema: resolveDatabaseSchema_(db.properties || {}), sepDb: true });
-    } catch (e) {
-      if (i === 0) throw e;
-      targetAlert_(c.t, e);
-    }
-  });
-  useTarget_(out[0].t);
-  return out;
-}
+const BOOK_KIND_LABEL = { textbook: '教科書', paper: '論文', guideline: '指引' };
 
-function bookInfo_() {
-  return { kind: 'book', mimeType: 'application/pdf', label: '教科書 PDF' };
+function bookInfo_(kind) {
+  return { kind: 'book', bookKind: kind || '', mimeType: 'application/pdf', label: (BOOK_KIND_LABEL[kind] || '教科書／論文／指引') + ' PDF' };
 }
 
 // ---------- prepare ----------
@@ -38,8 +26,28 @@ function bookInfo_() {
 function prepareBook_(job) {
   const f = DriveApp.getFileById(job.fileId);
   if (f.getSize() > (CONFIG.BOOK_MAX_MB || 50) * 1024 * 1024) throw fileError_(`PDF 超過 ${CONFIG.BOOK_MAX_MB || 50} MB，請先拆成單章`);
+  if (CONFIG.BOOK_IMAGES !== false && !job.imgFile) buildImageIndex_(job, f);
   job.gem = uploadDriveFileToGemini_(job.fileId, 'application/pdf', f.getSize(), job.fileName);
   job.stage = 'outline';
+}
+
+// 找出 PDF 內嵌的 JPEG 圖與所在頁碼，存成「已處理」資料夾裡的 JSON（貼圖時用位移從 Drive 讀出原圖）
+function buildImageIndex_(job, f) {
+  if (f.getSize() > (CONFIG.BOOK_IMAGE_MAX_MB || 30) * 1024 * 1024) { Logger.log('PDF 太大，不自動貼圖。'); return; }
+  try {
+    const idx = pdfImageIndex_(f.getBlob().getDataAsString('ISO-8859-1'), { minPx: CONFIG.BOOK_IMAGE_MIN_PX || 150 });
+    idx.used = [];
+    const folder = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
+    job.imgFile = folder.createFile(`圖片索引_${job.fileName.replace(/\.[^/.]+$/, '')}.json`, JSON.stringify(idx), 'application/json').getId();
+    Logger.log(`PDF ${idx.pages} 頁，找到 ${idx.images.length} 張可以貼的圖。`);
+  } catch (e) {
+    Logger.log('建立圖片索引失敗，這份不自動貼圖：' + e);
+  }
+}
+
+function readImageIndex_(job) {
+  if (!job.imgFile) return null;
+  try { return JSON.parse(DriveApp.getFileById(job.imgFile).getBlob().getDataAsString('UTF-8')); } catch (e) { return null; }
 }
 
 // Gemini 暫存檔 46 小時後失效：失效就重傳
@@ -54,9 +62,11 @@ function bookPdfPart_(job) {
 // ---------- outline：結構導覽（Task Blocks） ----------
 
 function planBook_(job) {
+  const hintKind = job.info.bookKind || '';
   const r = callGemini_([bookPdfPart_(job), { text: fill_(PROMPTS.BOOK_OUTLINE, {
     TASK_WORDS: CONFIG.BOOK_TASK_WORDS || 2000,
-    CATEGORIES: CONFIG.UROLOGY_CATEGORIES.join(', ')
+    CATEGORIES: CONFIG.UROLOGY_CATEGORIES.join(', '),
+    KIND_HINT: hintKind ? `（使用者已指定是 ${hintKind}）` : ''
   }) }], { tier: 'quality', schema: SCHEMAS.BOOK_OUTLINE, temperature: 0.2, tag: '結構導覽' });
   let o = {};
   try { o = parseJsonLoose_(r.text) || {}; } catch (e) { throw new Error('結構導覽 JSON 解析失敗：' + e); }
@@ -67,18 +77,27 @@ function planBook_(job) {
   const tasks = normalizeBookTasks_(o.tasks, pages);
   if (!tasks.length) throw fileError_('無法拆解這份 PDF 的結構（可能是掃描圖片、沒有文字）');
 
+  const kind = normBookKind_(hintKind || o.doc_type);
   const fm = parseFilenameMeta_(stripBookMark_(job.fileName));
   const allowed = CONFIG.UROLOGY_CATEGORIES;
   const userTags = (job.meta.tags && job.meta.tags.length) ? job.meta.tags : fm.userTags.filter(t => allowed.indexOf(t) >= 0);
   const aiTags = (o.tags || []).map(String).filter(t => allowed.indexOf(t) >= 0);
-  const title = job.meta.title || String(o.chapter_title || '').replace(/^#+\s*/, '').trim() || fm.userTitle || fm.rawBaseName;
+  const docTitle = String(o.doc_title || o.chapter_title || '').replace(/^#+\s*/, '').trim();
+  const chapterNo = kind === 'textbook' ? Math.max(0, Math.round(+o.chapter_number || 0)) : 0;
+  const base = job.meta.title || docTitle || fm.userTitle || fm.rawBaseName;
   job.sessions = [{
-    title: title.slice(0, 120),
+    title: (chapterNo && !job.meta.title && chapterNo_(base) !== chapterNo ? `Chapter ${chapterNo} ${base}` : base).slice(0, 120),
+    docTitle: (docTitle || base).slice(0, 120),
+    kind: kind,
+    chapter: chapterNo,
+    book: String(o.book_title || '').slice(0, 80),
+    cite: kind === 'paper' ? String(o.short_cite || '').slice(0, 120) : '',
     speaker: '',
     tags: userTags.length ? userTags : aiTags,
     merge: '',
     pages: {},
     off: {},
+    dest: {},
     tasks: tasks,
     next: 0,
     kp: false,
@@ -86,23 +105,165 @@ function planBook_(job) {
   }];
   job.totalPages = pages;
   job.cur = 0;
-  job.stage = 'notes';
-  Logger.log(`結構導覽完成：「${title}」${pages ? pages + ' 頁，' : ''}${tasks.length} 個 Task｜`
+  job.stage = 'dest';
+  Logger.log(`結構導覽完成：${BOOK_KIND_LABEL[kind]}「${job.sessions[0].title}」${pages ? pages + ' 頁，' : ''}${tasks.length} 個 Task｜`
     + tasks.map((t, i) => `${i + 1}. ${t.t}（p.${t.f}–${t.e}）`).join('；').slice(0, 600));
+}
+
+// ---------- dest：決定每個 Notion 目標寫到哪裡 ----------
+
+function planBookDest_(job, ctxs) {
+  const s = job.sessions[0];
+  ctxs.forEach((c, i) => {
+    const k = c.t.key;
+    if (s.dest[k] || s.off[k]) return;
+    useTarget_(c.t);
+    let d;
+    try {
+      d = resolveBookDest_(s, c);
+    } catch (e) {
+      if (i === 0) throw e;
+      s.off[k] = 1;
+      targetAlert_(c.t, e);
+      return;
+    }
+    if (d.type === 'page' && d.hasContent && (CONFIG.BOOK_EXISTING_PAGE || 'skip') === 'skip') {
+      Logger.log(`「${c.t.label}」的「${d.title}」已經有筆記，略過（要接在後面寫就把 CONFIG.BOOK_EXISTING_PAGE 改成 'append'）。`);
+      if (i === 0) { job.skipped = `「${d.title}」已經有筆記`; return; }
+      s.off[k] = 1;
+      return;
+    }
+    s.dest[k] = d;
+    Logger.log(`「${c.t.label}」寫到：${d.type === 'page' ? `既有分頁「${d.title}」` : d.type === 'child' ? `新分頁（建在「${d.under}」底下）` : '資料庫'}`);
+  });
+  useTarget_(ctxs[0].t);
+  job.stage = job.skipped ? 'finish' : 'notes';
+}
+
+function resolveBookDest_(s, c) {
+  const K = s.kind.toUpperCase();
+  const pre = c.t.prefix;
+  const parent = secretOrEmpty_(`${pre}_${K}_PAGE_ID`);
+  if (parent) {
+    const top = listChildPages_(parent);
+    if (s.kind === 'textbook') {
+      let hit = matchChapterPage_(top.pages, s.chapter, s.docTitle);
+      let home = { id: parent, list: top, title: '指定的上層頁面' };
+      if (!hit) {
+        // 下一層：書名相符的頁面（例如 教科書 → Campbell Urology → 各章）
+        const books = top.pages.filter(p => s.book && titleSimilarity_(p.title, s.book) >= 0.5).slice(0, 3);
+        for (const b of books) {
+          const sub = listChildPages_(b.id);
+          if (!hit) hit = matchChapterPage_(sub.pages, s.chapter, s.docTitle);
+          if (home.id === parent) home = { id: b.id, list: sub, title: b.title };
+          if (hit) break;
+        }
+      }
+      if (hit) return { type: 'page', id: hit.id, title: hit.title, hasContent: pageHasContent_(hit.id) };
+      return childDest_(home.id, home.list, home.title);
+    }
+    const same = top.pages.find(p => titleSimilarity_(p.title, s.docTitle) >= 0.9 && titleWords_(s.docTitle).length >= 3);
+    if (same) return { type: 'page', id: same.id, title: same.title, hasContent: pageHasContent_(same.id) };
+    return childDest_(parent, top, '指定的上層頁面');
+  }
+  const dbId = secretOrEmpty_(`${pre}_${K}_DATABASE_ID`) || secretOrEmpty_(`${pre}_BOOK_DATABASE_ID`);
+  if (dbId) {
+    const db = resolveNotionDatabase_(dbId, `${pre}_${K}_DATABASE_ID`);
+    return { type: 'db', dbId: db.id, date: 1 };
+  }
+  return { type: 'db', dbId: c.dbId, date: 0 };
+}
+
+// 新分頁：上層頁面裡只有資料庫（章節做成資料庫）時，建在那個資料庫裡
+function childDest_(id, list, title) {
+  if (!list.pages.length && list.dbs.length === 1) return { type: 'child', parent: list.dbs[0], parentType: 'database', under: title };
+  return { type: 'child', parent: id, parentType: 'page', under: title };
+}
+
+// 頁面底下的分頁（child_page）與內嵌資料庫裡的頁面
+function listChildPages_(pageId) {
+  const pages = [];
+  const dbs = [];
+  let cursor = '';
+  for (let n = 0; n < 10; n++) {
+    const j = notion_('get', `/blocks/${pageId}/children?page_size=100${cursor ? '&start_cursor=' + cursor : ''}`);
+    (j.results || []).forEach(b => {
+      if (b.type === 'child_page') pages.push({ id: b.id, title: (b.child_page && b.child_page.title) || '' });
+      else if (b.type === 'child_database') dbs.push(b.id);
+    });
+    if (!j.has_more || !j.next_cursor) break;
+    cursor = j.next_cursor;
+  }
+  dbs.forEach(dbId => {
+    try {
+      const q = notion_('post', `/databases/${dbId}/query`, { page_size: 100 });
+      (q.results || []).forEach(p => {
+        const props = p.properties || {};
+        const tk = Object.keys(props).find(k => props[k].type === 'title');
+        pages.push({ id: p.id, title: tk ? extractPropPlainText_(props[tk]) : '' });
+      });
+    } catch (e) {
+      Logger.log('讀不到內嵌資料庫，略過：' + e.message);
+    }
+  });
+  return { pages: pages, dbs: dbs };
+}
+
+// 頁面裡有沒有內容（空白段落不算）
+function pageHasContent_(pageId) {
+  const j = notion_('get', `/blocks/${pageId}/children?page_size=20`);
+  return (j.results || []).some(b => {
+    if (b.type !== 'paragraph') return true;
+    return ((b.paragraph && b.paragraph.rich_text) || []).some(r => String(r.plain_text || (r.text && r.text.content) || '').trim());
+  });
+}
+
+// Notes.gs 的 ensurePageFor_ 遇到 PDF 筆記時呼叫
+function ensureBookPage_(job, s, c) {
+  const d = s.dest[c.t.key];
+  if (!d) throw new Error('沒有決定寫入位置');
+  if (d.type === 'page') {
+    const page = fetchNotionPage_(d.id);
+    if (!page) throw new Error(`找不到分頁「${d.title}」（可能被刪除或沒有分享給這個 connection）`);
+    if (d.hasContent) appendBlocks_(page.id, [nb_('divider', {})]);
+    Logger.log(`寫進「${c.t.label}」既有分頁：${d.title}`);
+    return { id: page.id, url: page.url || '' };
+  }
+  const icon = { type: 'emoji', emoji: s.kind === 'paper' ? '📄' : s.kind === 'guideline' ? '📋' : '📖' };
+  if (d.type === 'child' && d.parentType === 'page') {
+    const page = notion_('post', '/pages', { parent: { page_id: d.parent }, icon: icon, properties: { title: { title: [{ text: { content: s.title.slice(0, 200) } }] } } });
+    Logger.log(`已在「${c.t.label}」的「${d.under}」底下新建分頁：${s.title}`);
+    return { id: page.id, url: page.url || '' };
+  }
+  const dbId = d.type === 'child' ? d.parent : d.dbId;
+  const db = notion_('get', `/databases/${dbId}`);
+  const schema = resolveDatabaseSchema_(db.properties || {});
+  const date = d.type === 'db' && !d.date ? '' : job.classDate;
+  const page = notion_('post', '/pages', { parent: { database_id: dbId }, icon: icon, properties: buildProps_(schema, s.title, date, s.tags, '', job.fileUrl) });
+  Logger.log(`已在「${c.t.label}」資料庫建立頁面：${s.title}｜分類：${(s.tags || []).join(', ')}`);
+  return { id: page.id, url: page.url || '' };
 }
 
 // ---------- 細節萃取 → 補漏檢查 ----------
 
+function kindRule_(s) {
+  return BOOK_KIND_RULES[s.kind] || BOOK_KIND_RULES.textbook;
+}
+
 function runBookDetail_(job, s, task) {
   const n = s.tasks.indexOf(task) + 1;
+  const kr = kindRule_(s);
   const prompt = fill_(PROMPTS.BOOK_DETAIL, {
-    CHAPTER: s.title,
+    KIND_NAME: kr.name,
+    CHAPTER: s.docTitle || s.title,
     OUTLINE: s.tasks.map((t, i) => `Task ${i + 1}：${t.t}（p.${t.f}–${t.e}）${t.sec ? '：' + t.sec : ''}`).join('\n'),
     N: n,
     FROM: task.f,
     TO: task.e,
     SECTIONS: task.sec || task.t,
-    PREV_H1: s.h1 ? `上一個 Task 的章節大標題（h1）是「${s.h1}」：本 Task 如果還在同一個大標題底下，第一個區塊照樣寫這個 h1（程式會自動去掉重複），接著從 h2 開始。` : '這是第一個 Task：第一個區塊是整章的章節大標題 h1。',
+    PREV_H1: s.h1 ? `上一個 Task 的大標題（h1）是「${s.h1}」：本 Task 如果還在同一個大標題底下，第一個區塊照樣寫這個 h1（程式會自動去掉重複），接著從 h2 開始。` : '這是第一個 Task：第一個區塊是 h1。',
+    STRUCTURE: kr.structure,
+    KIND_RULES: kr.rules,
     LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文'
   });
   const r = callGemini_([bookPdfPart_(job), { text: prompt }], { tier: 'bulk', schema: SCHEMAS.BLOCKS, temperature: 0.3, tag: '細節萃取' });
@@ -113,6 +274,7 @@ function runBookDetail_(job, s, task) {
   }
   const d = dropRepeatedH1_(parseBlocks_(r.text), s.h1);
   let blocks = d.blocks;
+  if (n === 1 && s.cite) blocks.unshift({ t: 'p', x: '**出處**：' + s.cite });
 
   if (CONFIG.BOOK_CHECK !== false && blocks.length) {
     try {
@@ -135,14 +297,87 @@ function runBookDetail_(job, s, task) {
       Logger.log('補漏檢查失敗，略過這一步：' + e);
     }
   }
-  return { blocks: blocks, h1: d.lastH1 };
+
+  // 圖片：本 Task 頁碼範圍內、還沒貼過的圖，插在對應的圖像描述後面
+  const idx = readImageIndex_(job);
+  let used = [];
+  if (idx && idx.images.length) {
+    const usedSet = {};
+    (idx.used || []).forEach(k => { usedSet[k] = 1; });
+    const imgs = idx.images.map((im, k) => ({ k: k, p: im.p })).filter(im => !usedSet[im.k] && im.p >= task.f && im.p <= task.e);
+    const il = interleaveImages_(blocks, imgs);
+    blocks = il.blocks;
+    used = il.used;
+  }
+  return { blocks: blocks, h1: d.lastH1, used: used, idx: idx };
+}
+
+// 同一批區塊寫到每個目標；圖片要用各自的 token 上傳，所以每個目標各自轉換
+function appendBookAll_(job, s, ctxs, res) {
+  ctxs.forEach((c, i) => {
+    const k = c.t.key;
+    const pg = s.pages[k];
+    if (!pg || s.off[k]) return;
+    useTarget_(c.t);
+    try {
+      const list = res.blocks.map(b => {
+        if (b.t !== 'img') return b;
+        const im = res.idx && res.idx.images[b.k];
+        if (!im) return null;
+        try {
+          const id = notionUploadJpeg_(driveBytes_(job.fileId, im.o, im.l), `p${im.p}_${b.k + 1}.jpg`);
+          return { t: 'raw', block: nb_('image', { type: 'file_upload', file_upload: { id: id }, caption: richText_(`p.${im.p}`) }) };
+        } catch (e) {
+          if (e.kind === 'system') throw e;
+          Logger.log(`圖片 p.${im.p} 上傳失敗，略過：${e.message}`);
+          return null;
+        }
+      }).filter(Boolean);
+      appendBlocks_(pg.id, jsonBlocksToNotion_(list));
+    } catch (e) {
+      if (i === 0) throw e;
+      s.off[k] = 1;
+      targetAlert_(c.t, e);
+    }
+  });
+  useTarget_(ctxs[0].t);
+  if (res.used && res.used.length && res.idx) {
+    res.idx.used = (res.idx.used || []).concat(res.used);
+    DriveApp.getFileById(job.imgFile).setContent(JSON.stringify(res.idx));
+  }
+}
+
+function driveBytes_(fileId, offset, length) {
+  const r = UrlFetchApp.fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`, {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: `bytes=${offset}-${offset + length - 1}` },
+    muteHttpExceptions: true
+  });
+  if (r.getResponseCode() !== 206 && r.getResponseCode() !== 200) throw new Error('讀取 Drive 檔案失敗：' + r.getResponseCode());
+  return r.getContent();
+}
+
+// Notion 檔案上傳（單檔 ≤ 5 MB）：建立 → 傳送 → 回傳 file_upload id，放進 image 區塊
+function notionUploadJpeg_(bytes, name) {
+  const j = notion_('post', '/file_uploads', { mode: 'single_part', filename: name, content_type: 'image/jpeg' });
+  const res = UrlFetchApp.fetch(`${NOTION}/file_uploads/${j.id}/send`, {
+    method: 'post',
+    headers: { Authorization: 'Bearer ' + secret_(NT.prefix + '_TOKEN'), 'Notion-Version': '2022-06-28' },
+    payload: { file: Utilities.newBlob(bytes, 'image/jpeg', name) },
+    muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) throw new Error(`Notion 圖片上傳失敗 ${res.getResponseCode()}：${res.getContentText().slice(0, 200)}`);
+  return j.id;
 }
 
 // ---------- 核心重點 (Key Points) ----------
 
 function bookKeyPointBlocks_(job, s) {
+  const kr = kindRule_(s);
   const r = callGemini_([bookPdfPart_(job), { text: fill_(PROMPTS.BOOK_KEYPOINTS, {
-    CHAPTER: s.title,
+    KIND_NAME: kr.name,
+    CHAPTER: s.docTitle || s.title,
+    KP_RULES: kr.kp,
+    KP_NONE: kr.kpNone ? `如果原文沒有這些框格：第一個區塊用 p 寫「${kr.kpNone}」，再整理 5～10 點最重要的觀念。` : '整理 5～10 點，每點 1～2 句。',
     LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文'
   }) }], { tier: 'bulk', schema: SCHEMAS.BLOCKS, temperature: 0.2, tag: '核心重點' });
   let blocks = parseBlocks_(r.text);
