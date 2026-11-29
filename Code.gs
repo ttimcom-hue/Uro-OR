@@ -74,8 +74,9 @@ function mtgWeek_(f,cache,yr){const mmdd=f.getName();const files=[];let main=nul
   const w={d:y+'-'+mmdd.slice(0,2)+'-'+mmdd.slice(2),fk:(yr||'')+'/'+mmdd,files,outline:[]};
   if(main){w.mid=main.getId();w.mt=main.getLastUpdated().getTime();w.mn=main.getName();
     const c=cache[w.mid+'|'+w.mt];let blob=null;const B=()=>blob||(blob=mtgBlob_(main));
-    if(c&&c.outline&&c.outline.length){w.outline=c.outline;w.how=c.how}
-    else{try{const r=mtgOutline_(B());w.outline=r.items;w.how=r.how}catch(e){w.err=String(e).slice(0,120)}}
+    // v2：多存公告／會議投影片的內文（notes）；舊快取沒有 notes 的重讀一次
+    if(c&&c.outline&&c.outline.length&&c.v===2){w.outline=c.outline;w.how=c.how;w.notes=c.notes||[];w.v=2}
+    else{try{const r=mtgOutline_(B());w.outline=r.items;w.how=r.how;w.notes=r.notes;w.v=2}catch(e){w.err=String(e).slice(0,120)}}
     // 截圖辨識：只做最近 3 週～未來 5 週的晨會，簡報沒改過就沿用上次結果
     // 有設定 CLAUDE_API_KEY 之後，舊的 OCR 結果會用 AI 重新辨識一次
     if(c&&c.img&&(c.imgBy==='ai'||!aiKey_())){w.img=c.img;w.imgBy=c.imgBy||'ocr'}
@@ -320,10 +321,23 @@ function mtgOutline_(blob){
   const paras=b=>{const s=b.getDataAsString('UTF-8');const out=[];const re=/<a:p(?:\s[^>]*)?>([\s\S]*?)<\/a:p>/g;let m;
     while((m=re.exec(s))){const t=dec((m[1].match(/<a:t(?:\s[^>]*)?>[^<]*<\/a:t>/g)||[]).map(x=>x.replace(/<[^>]+>/g,'')).join('')).replace(/\s+/g,' ').trim();
       if(t&&!/^\d+$/.test(t)&&!/^20\d\d[.\/-]\d/.test(t))out.push(t)}return out};
-  const all=slides.map(paras);
+  const all=slides.map(paras),notes=mtgNotes_(slides,dec);
   const oi=all.findIndex(p=>p.some(t=>/^(outline|agenda|大綱|議程)$/i.test(t)));
-  if(oi>=0)return{how:'outline',items:all[oi].filter(t=>!/^(outline|agenda|大綱|議程)$/i.test(t)).slice(0,20)};
-  const seen=new Set();return{how:'titles',items:all.slice(1).map(p=>p[0]).filter(t=>t&&!seen.has(t)&&seen.add(t)).slice(0,15)}}
+  if(oi>=0)return{how:'outline',items:all[oi].filter(t=>!/^(outline|agenda|大綱|議程)$/i.test(t)).slice(0,20),notes};
+  const seen=new Set();return{how:'titles',items:all.slice(1).map(p=>p[0]).filter(t=>t&&!seen.has(t)&&seen.add(t)).slice(0,15),notes}}
+/* 公告／規定、會議類投影片的內文（晨會網站「公告／規定」顯示細項）：
+   標題要像公告或會議，而且不是 MM、預報、個案、影像；表格一列一行（儲存格用 ｜ 隔開）；
+   含長串數字、病歷、床號、歲、病人等字眼的行一律丟掉。每週最多 12 張、每張最多 25 行。 */
+const MTG_NOTE_RE=/注意事項|須知|決議|規定|公告|排刀|人力|抽籤|值班|流程|政策|提醒|連假|業務|調整|改善|機制|評核|CCC|chart\s*run|book\s*reading|報名|投稿|會議|月會|年會|研討|課程|masterclass|meeting|congress/i;
+function mtgNotes_(slides,dec){const out=[],bad=s=>/\d{6,}|病歷|床號|\d\s*歲|y\/o|病人|患者|身分證/i.test(s);
+  const txt=x=>dec((x.match(/<a:t(?:\s[^>]*)?>[^<]*<\/a:t>/g)||[]).map(t=>t.replace(/<[^>]+>/g,'')).join('')).replace(/\s+/g,' ').trim();
+  slides.forEach((b,i)=>{if(!i||out.length>=12)return;let x=b.getDataAsString('UTF-8');const rows=[];
+    x=x.replace(/<a:tbl>[\s\S]*?<\/a:tbl>/g,t=>{(t.match(/<a:tr\b[\s\S]*?<\/a:tr>/g)||[]).forEach(tr=>{const c=(tr.match(/<a:tc\b[\s\S]*?<\/a:tc>/g)||[]).map(txt);if(c.some(Boolean))rows.push(c.join(' ｜ '))});return''});
+    const ps=[];const re=/<a:p(?:\s[^>]*)?>([\s\S]*?)<\/a:p>/g;let m;while((m=re.exec(x))){const t=txt(m[1]);if(t&&!/^\d+$/.test(t)&&!/^20\d\d[.\/-]\d/.test(t))ps.push(t)}
+    const title=ps[0]||'';if(!title||/^(outline|agenda|大綱|議程)$/i.test(title)||AI_CLIN.test(title)||!MTG_NOTE_RE.test(title))return;
+    const lines=ps.slice(1).concat(rows).filter(t=>t!==title&&!bad(t)&&t.length<=300);
+    if(lines.length)out.push({title:title.slice(0,80),lines:[...new Set(lines)].slice(0,25)})});
+  return out}
 // ===== 登入與權限（Google 帳號）=====
 // 1) 病人相關資料（交班單術前數值 handoff、Drive 討論會掃描 cancerScan）只給「核可帳號」：
 //    ＝黃部長交班單（hoDocId()）的擁有者、編輯者、檢視者／加註者，加上指令碼屬性 AUTH_EXTRA（逗號分隔 email）。每 10 分鐘重抓一次。
