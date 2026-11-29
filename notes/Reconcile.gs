@@ -86,50 +86,99 @@ function reconcileInternal_(c, classDate, sp, force) {
   const schema = c.schema;
   const sigKey = RECONCILE_SIG_KEY + (c.t.key === 'main' ? '' : '_' + c.t.key);
   const tag = `[當日統整｜${c.t.label}]`;
+  const sigOf = list => list.map(p => `${p.id}:${p.lastEditedTime}`).sort().join('|');
   if (!schema.dateProp) return { changed: false, reason: 'no_date_prop' };
   const pages = getSameDayPagesFull_(dbId, schema, classDate);
   if (!pages.length) return { changed: false, reason: 'no_pages' };
 
-  const sig = pages.map(p => `${p.id}:${p.lastEditedTime}`).sort().join('|');
   const sigs = loadJson_(sp, sigKey, {});
-  if (!force && sigs[classDate] === sig) {
+  if (!force && sigs[classDate] === sigOf(pages)) {
     Logger.log(`${tag} ${classDate} 沒有變動，略過。`);
     return { changed: false, reason: 'already_reconciled' };
   }
 
+  let result = { changed: false, reason: 'no_changes_needed' };
   const records = pages.map((page, idx) => {
     const key = `P${idx + 1}`;
     const seg = segmentPageBlocks_(key, fetchBlocksRecursive_(page.id, 0));
     return { pageKey: key, page: page, sourceCallouts: seg.sourceCallouts, segments: seg.segments };
   });
   const total = records.reduce((n, r) => n + r.segments.length, 0);
-  if (!total) {
-    saveSig_(sp, sigKey, classDate, sig);
-    return { changed: false, reason: 'empty_pages' };
+  if (total) {
+    Logger.log(`${tag} ${classDate}：${pages.length} 頁、${total} 段，呼叫 AI 規劃…`);
+    const prompt = fill_(PROMPTS.RECONCILE, {
+      CLASS_DATE: classDate,
+      CATEGORIES: CONFIG.UROLOGY_CATEGORIES.join(', '),
+      DAY_PAGES_DIGEST: records.map(r =>
+        `=== 頁面 ${r.pageKey} | 標題：${r.page.title} | 目前 Speaker：${r.page.speaker || '未填'} | 目前分類：${r.page.tags || '未填'} ===\n`
+        + r.segments.map(segmentDigest_).join('\n')).join('\n\n')
+    });
+    const res = callGemini_([{ text: prompt }], { tier: 'quality', schema: SCHEMAS.RECONCILE, temperature: 0.1, tag: '當日統整' });
+    const plan = parseJsonLoose_(res.text);
+    if (!plan || !plan.needs_reorganization || !Array.isArray(plan.courses) || !plan.courses.length) {
+      Logger.log(`${tag} ${classDate} 結構完整，不需重組。${(plan && plan.reason) || ''}`);
+    } else {
+      Logger.log(`${tag} ${classDate} 需要重組成 ${plan.courses.length} 堂：${plan.reason || ''}`);
+      result = Object.assign({ changed: true }, applyReconcilePlan_(dbId, schema, classDate, records, plan));
+      Logger.log(`${tag} ${classDate} 完成：新建 ${result.createdCount}、保留 ${result.keptCount}、封存 ${result.archivedCount}、去除重複 ${result.duplicateCount}。`);
+    }
   }
 
-  Logger.log(`${tag} ${classDate}：${pages.length} 頁、${total} 段，呼叫 AI 規劃…`);
-  const prompt = fill_(PROMPTS.RECONCILE, {
-    CLASS_DATE: classDate,
-    CATEGORIES: CONFIG.UROLOGY_CATEGORIES.join(', '),
-    DAY_PAGES_DIGEST: records.map(r =>
-      `=== 頁面 ${r.pageKey} | 標題：${r.page.title} | 目前 Speaker：${r.page.speaker || '未填'} | 目前分類：${r.page.tags || '未填'} ===\n`
-      + r.segments.map(segmentDigest_).join('\n')).join('\n\n')
+  // 每一頁只留一段核心重點，插在 Q&A 之前（舊的、空的、重複的會刪掉重做）
+  getSameDayPagesFull_(dbId, schema, classDate).forEach(p => {
+    try {
+      if (ensureKeyPoints_(c, p.id, p)) Logger.log(`${tag} 「${p.title}」已整理核心重點。`);
+    } catch (e) {
+      if (e.kind === 'quota') throw e;
+      Logger.log(`${tag} 「${p.title}」核心重點失敗：${e}`);
+    }
   });
-  const res = callGemini_([{ text: prompt }], { tier: 'quality', schema: SCHEMAS.RECONCILE, temperature: 0.1, tag: '當日統整' });
-  const plan = parseJsonLoose_(res.text);
+  saveSig_(sp, sigKey, classDate, sigOf(getSameDayPagesFull_(dbId, schema, classDate)));
+  return result;
+}
 
-  if (!plan || !plan.needs_reorganization || !Array.isArray(plan.courses) || !plan.courses.length) {
-    Logger.log(`${tag} ${classDate} 結構完整，不需重組。${(plan && plan.reason) || ''}`);
-    saveSig_(sp, sigKey, classDate, sig);
-    return { changed: false, reason: 'no_changes_needed' };
+// 整頁的核心重點：只有一段、有內容、在 Q&A 之前（或頁尾）。不符合就刪掉舊的，依整頁筆記重新產生。回傳是否有改
+function ensureKeyPoints_(c, pageId, info) {
+  useTarget_(c.t);
+  const blocks = fetchBlocksRecursive_(pageId, 0);
+  const plan = planKeyPoints_(blocks.map(b => ({ type: b.type, text: /^heading_/.test(b.type) ? blockPlainText_(b) : '' })));
+  if (plan.ok) return false;
+  const del = new Set(plan.del);
+  const notes = blocks.filter((b, i) => !del.has(i)).map(blockPlainText_).filter(Boolean).join('\n');
+  if (notes.replace(/\s/g, '').length < 200) return false;
+
+  const prompt = fill_(PROMPTS.KEYPOINTS, { TITLE: (info && info.title) || '', SPEAKER: (info && info.speaker) || '未提及', NOTES: notes.slice(0, 80000) });
+  const hasList = list => list.some(b => (b.t === 'ul' || b.t === 'ol') && String(b.x || '').trim());
+  let kp = parseBlocks_(callGemini_([{ text: prompt }], { tier: 'bulk', schema: SCHEMAS.BLOCKS, temperature: 0.3, tag: '核心重點' }).text);
+  if (!hasList(kp)) {
+    Logger.log('核心重點 JSON 沒有條列內容，改用 Markdown 重試。');
+    kp = markdownToJsonBlocks_(callGemini_([{ text: prompt + '\n\n（這次請直接用 Markdown 條列輸出，不要 JSON。）' }], { tier: 'bulk', temperature: 0.3, tag: '核心重點（重試）' }).text);
   }
-  Logger.log(`${tag} ${classDate} 需要重組成 ${plan.courses.length} 堂：${plan.reason || ''}`);
-  const result = applyReconcilePlan_(dbId, schema, classDate, records, plan);
-  const after = getSameDayPagesFull_(dbId, schema, classDate);
-  saveSig_(sp, sigKey, classDate, after.map(p => `${p.id}:${p.lastEditedTime}`).sort().join('|'));
-  Logger.log(`${tag} ${classDate} 完成：新建 ${result.createdCount}、保留 ${result.keptCount}、封存 ${result.archivedCount}。`);
-  return Object.assign({ changed: true }, result);
+  kp = kp.filter(b => b.t === 'table' || String(b.x || '').trim());
+  if (!hasList(kp)) {
+    Logger.log('核心重點沒有產生內容，保留原狀。');
+    return false;
+  }
+
+  plan.del.forEach(i => {
+    try { notion_('delete', `/blocks/${blocks[i].id}`); } catch (e) { Logger.log('刪除舊核心重點失敗：' + e); }
+    Utilities.sleep(250);
+  });
+  const add = [nb_('divider', {}), nb_('heading_1', { rich_text: richText_(KP_TITLE) })].concat(removeEmptyHeadings_(jsonBlocksToNotion_(kp)));
+  let anchor = plan.insertBefore - 1;
+  while (anchor >= 0 && (del.has(anchor) || blocks[anchor].type === 'divider')) anchor--;   // 插在 Q&A 前的分隔線之前
+  if (plan.insertBefore >= 0 && anchor >= 0) {
+    let after = blocks[anchor].id;
+    batchBlocks_(add).forEach(b => {
+      const r = notion_('patch', `/blocks/${pageId}/children`, { children: b, after: after });
+      const res = (r && r.results) || [];
+      if (res.length) after = res[res.length - 1].id;
+      Utilities.sleep(350);
+    });
+  } else {
+    appendBlocks_(pageId, add);
+  }
+  return true;
 }
 
 function saveSig_(sp, sigKey, d, sig) {
@@ -173,9 +222,12 @@ function applyReconcilePlan_(dbId, schema, classDate, records, plan) {
       src: Object.keys(src).sort()
     });
   });
+  // AI 判定重複的段落：不放進任何課程（已被放進課程的以課程為準）
+  const dups = pick(plan.duplicate_segments);
+  if (dups.length) Logger.log(`[當日統整] 去除重複段落：${dups.map(id => `${id}「${(segMap[id].heading || segMap[id].plainText).slice(0, 30)}」`).join('、')}`);
   if (!courses.length) {
     Logger.log('[當日統整] AI 規劃沒有有效段落，取消變更。');
-    return { createdCount: 0, keptCount: records.length, archivedCount: 0 };
+    return { createdCount: 0, keptCount: records.length, archivedCount: 0, duplicateCount: 0 };
   }
 
   // 防遺漏：AI 漏掉的段落補回原頁所屬的課程
@@ -212,21 +264,21 @@ function applyReconcilePlan_(dbId, schema, classDate, records, plan) {
     }));
     const push = id => segMap[id].blocks.forEach(b => { const x = cloneBlock_(b, 0); if (x) blocks.push(x); });
     if (c.intro.length) {
-      const h = segMap[c.intro[0]].heading;
-      if (!h || !/講者介紹|主講人介紹|speaker/i.test(h)) blocks.push(nb_('heading_1', { rich_text: richText_('講者介紹') }));
+      const hasIntroHeading = c.intro.some(id => segMap[id].blocks.some(b => headingLevel_(b) && /講者介紹|主講人介紹|speaker/i.test(blockPlainText_(b))));
+      if (!hasIntroHeading) blocks.push(nb_('heading_1', { rich_text: richText_('講者介紹') }));
       c.intro.forEach(push);
       if (c.main.length || c.qa.length) blocks.push(nb_('divider', {}));
     }
     c.main.forEach(push);
     if (c.qa.length) {
       if (c.intro.length || c.main.length) blocks.push(nb_('divider', {}));
-      const h = segMap[c.qa[0]].heading;
-      if (!h || !/q\s*&\s*a|qa|問答|綜合討論|提問/i.test(h)) blocks.push(nb_('heading_1', { rich_text: richText_('Q&A 與討論') }));
+      const hasQaHeading = c.qa.some(id => segMap[id].blocks.some(b => headingLevel_(b) && /q\s*&\s*a|qa|問答|綜合討論|提問/i.test(blockPlainText_(b))));
+      if (!hasQaHeading) blocks.push(nb_('heading_1', { rich_text: richText_('Q&A 與討論') }));
       c.qa.forEach(push);
     }
     let tags = c.tags;
     if (!tags.length && pageMap[c.src[0]]) tags = pageMap[c.src[0]].page.tagsList;
-    createNotionPage_(dbId, buildProps_(schema, c.title, classDate, tags, c.speaker, ''), blocks);
+    createNotionPage_(dbId, buildProps_(schema, c.title, classDate, tags, c.speaker, ''), removeEmptyHeadings_(blocks));
     created++;
     Logger.log(`[當日統整] 新頁「${c.title}」講者介紹 ${c.intro.length}／正課 ${c.main.length}／Q&A ${c.qa.length}`);
   });
@@ -238,7 +290,7 @@ function applyReconcilePlan_(dbId, schema, classDate, records, plan) {
     archived++;
     Utilities.sleep(350);
   });
-  return { createdCount: created, keptCount: Object.keys(kept).length, archivedCount: archived };
+  return { createdCount: created, keptCount: Object.keys(kept).length, archivedCount: archived, duplicateCount: dups.length };
 }
 
 function updatePageMeta_(p, schema, c) {
@@ -329,7 +381,7 @@ function segmentPageBlocks_(pageKey, blocks) {
   const flush = () => {
     if (!cur.length) return;
     const text = cur.map(blockPlainText_).filter(Boolean).join('\n').trim();
-    if (text) segments.push({ id: `${pageKey}_S${segments.length + 1}`, pageKey: pageKey, heading: heading, blocks: cur, plainText: text });
+    if (text && !isKeyPointsHeading_(heading)) segments.push({ id: `${pageKey}_S${segments.length + 1}`, pageKey: pageKey, heading: heading, blocks: cur, plainText: text });
     cur = [];
     heading = '';
   };
