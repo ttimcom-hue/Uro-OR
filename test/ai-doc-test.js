@@ -12,7 +12,7 @@ const ctx = {
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n' + JSON.stringify(reply) + '\n```' }] } }] }) }; } },
 };
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8') + '\nthis.T={calDocAI_,meetingCalRead,aiKey_,dutyMonth_};this.setRead=f=>{calRead_=f};', ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8') + '\nthis.T={calDocAI_,meetingCalRead,aiKey_,dutyMonth_,dutyFix_};this.setRead=f=>{calRead_=f};', ctx);
 const T = ctx.T;
 assert.ok(T.aiKey_());
 reply = {
@@ -59,4 +59,20 @@ assert.strictEqual(dm('IMG_0001.png', '2026-12-20'), '2027-1 上傳日期');
 reply = { ...reply, year: 0, month: 0, events: [] };
 const r2 = T.calDocAI_({ getContentType: () => 'image/png', getBytes: () => [1] }, '2026.11 外科部值班.png');
 assert.strictEqual(r2.duty.year + '-' + r2.duty.month + ' ' + r2.duty.how, '2026-11 檔名');
+// 檔名裡的完整日期是截圖日，不是班表月份；31 天的表不會配到 30 天的月份
+const dm3 = (n, d, max) => { const r = T.dutyMonth_(n, new Date(d + 'T12:00:00Z'), max); return r.y + '-' + r.m; };
+assert.strictEqual(dm3('螢幕擷取畫面 2026-11-27 092955.png', '2026-11-30', 31), '2026-12');
+assert.strictEqual(dm3('螢幕擷取畫面 2026-11-03 092955.png', '2026-11-30', 30), '2026-11');
+assert.strictEqual(dm3('Screenshot_20261127-0930.png', '2026-11-30', 31), '2026-12');
+assert.strictEqual(dm3('2026.11 值班.png', '2026-11-30', 31), '2026-12');   // 11 月沒有 31 號 → 往後
+assert.strictEqual(dm3('2026.12 值班.png', '2026-11-30', 31), '2026-12');
+// 已存的錯誤月份自動更正；表頭、舊版（沒有 how）不動
+const bad = { year: 2026, month: 11, how: '檔名', ward: [{ d: 31, w1: 'x' }], er: [], eswl: [] };
+const fx = T.dutyFix_(bad, '上傳：螢幕擷取畫面 2026-11-27 092955.png', Date.parse('2026-11-30'));
+assert.strictEqual(fx.year + '-' + fx.month, '2026-12');
+assert.strictEqual(T.dutyFix_({ ...bad, how: '表頭' }, 'x', 0).month, 11);
+assert.strictEqual(T.dutyFix_({ ...bad, how: undefined }, 'x', 0).month, 11);
+// 上傳時手動指定月份
+const r3 = T.calDocAI_({ getContentType: () => 'image/png', getBytes: () => [1] }, '螢幕擷取畫面 2026-11-27.png', { month: '2027-01' });
+assert.strictEqual(r3.duty.year + '-' + r3.duty.month + ' ' + r3.duty.how, '2027-1 手動指定');
 console.log('✓ 通過');
