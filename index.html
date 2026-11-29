@@ -527,7 +527,7 @@ document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest
 async function gsGet(key){if(GAS){const v=await gasCall('apiGet',key);return v?JSON.parse(v):null}const r=await fetch(gs.url+(gs.url.includes('?')?'&':'?')+'key='+encodeURIComponent(key)+'&token='+encodeURIComponent(gs.token));const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value}
 async function gsSet(key,value,keep){if(GAS){await gasCall('apiSet',key,JSON.stringify(value));return}const r=await fetch(gs.url,{method:'POST',keepalive:!!keep,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:gs.token,key,value})});const j=await r.json();if(!j.ok)throw new Error(j.err||'fail')}
 async function gsFlush(path,obj){if(writing[path]){writing[path].next=obj;return}writing[path]={};try{await gsSet(path,obj);syncState='gs';if(!writing[path].next){pendP.delete(path);lastSaved=new Date()}}catch(e){syncState='err';setTimeout(()=>{if(pendP.has(path)){const v=LS.get(path);if(v)gsFlush(path,v)}},15000)}const nx=writing[path].next;delete writing[path];if(nx)gsFlush(path,nx);const el=$('#sync');if(el)el.textContent=syncTxt()}
-async function gsBoot(){if(!gsOn())return loadNext();try{const c0=await gsGet('config/main'),cl=LS.get('config/main'),c=newer(c0,cl);if(c&&c.cfg)cfg=fixCfg(c.cfg);if(c&&c===cl&&c0&&(+cl.ts||0)>(+c0.ts||0))persist('config/main',{cfg});const d0=await gsGet('days/'+curDate);const loc=LS.get('days/'+curDate);const d=newer(d0,loc);if(d&&d===loc&&d0&&(+loc.ts||0)>(+d0.ts||0))persist('days/'+curDate,loc);if(d){day=d;for(const k of Object.keys(newDay(curDate)))if(day[k]==null)day[k]=newDay(curDate)[k]}syncState='gs'}catch(e){syncState='err'}render();rosterSync()}
+async function gsBoot(){if(!gsOn())return loadNext();try{const c0=await gsGet('config/main'),cl=LS.get('config/main'),c=newer(c0,cl);if(c&&c.cfg)cfg=fixCfg(c.cfg);if(c&&c===cl&&c0&&(+cl.ts||0)>(+c0.ts||0))persist('config/main',{cfg});const d0=await gsGet('days/'+curDate);const loc=LS.get('days/'+curDate);const d=newer(d0,loc);if(d&&d===loc&&d0&&(+loc.ts||0)>(+d0.ts||0))persist('days/'+curDate,loc);if(d){day=d;for(const k of Object.keys(newDay(curDate)))if(day[k]==null)day[k]=newDay(curDate)[k]}syncState='gs'}catch(e){syncState='err'}render();rosterSync().then(inboxDuty)}
 const saveCfg=()=>persist('config/main',{cfg});
 const saveDay=()=>{delete day.demo;persist('days/'+day.date,day)};
 const syncTxt=()=>(pendP.size?'儲存中…・':lastSaved?`已自動儲存 ${String(lastSaved.getHours()).padStart(2,'0')}:${String(lastSaved.getMinutes()).padStart(2,'0')}・`:'')+(syncState==='gs'?'已同步 Google 試算表':syncState==='cloud'?'已同步到雲端':syncState==='err'?'雲端同步失敗，暫存於本機':'僅存於此瀏覽器');
@@ -849,12 +849,21 @@ async function dutyImgParse(f){const msg=t=>{const m=$('#dutyimgmsg');if(m)m.tex
  try{let v;if(typeof sampler.json==='function')v=await sampler.json(prompt,{images:[f],modelTier:'default'});else{const r=await sampler(prompt,{images:[f],modelTier:'default'});const m=String(r.text).match(/\{[\s\S]*\}/);v=m?JSON.parse(m[0]):null}
   if(!v||!Array.isArray(v.days)){msg('沒有讀到日期列，請確認圖片。');return}
   let Y=+v.year||+mo.slice(0,4),M=+v.month||+mo.slice(5,7);if(Y<1911)Y+=1911;const pad=n=>String(n).padStart(2,'0');
-  const match=name=>{name=String(name||'').replace(/\s/g,'');if(!name)return null;const r=cfg.res.find(r=>resKeys(r).some(k=>k&&(name.includes(k)||k.includes(name)&&name.length>=2)));return r?r.id:null};
-  cfg.duty=cfg.duty||{};let n=0,days=0;
-  for(const row of v.days){const d=+row.d;if(!d||d>31)continue;const ds=`${Y}-${pad(M)}-${pad(d)}`;const L=[];const add=(nm,ro)=>{const id=match(nm);if(id&&!L.some(x=>x.startsWith(id+':')))L.push(id+':'+ro)};
-   add(row.gu2,'sec');add(row.gu1,'w1');(Array.isArray(row.icu)?row.icu:[row.icu]).forEach(x=>add(x,'icu'));add(row.tot,'tot');days++;
-   if(L.length){cfg.duty[ds]=L;n+=L.length}else delete cfg.duty[ds]}
+  const {n,days}=applyDutyRows(Y,M,v.days.map(r=>({d:r.d,w1:r.gu1,sec:r.gu2,icu:r.icu,tot:r.tot})));
   dutyMonth=`${Y}-${pad(M)}`;saveCfg();render();msg(`已匯入 ${Y}/${M} 共 ${days} 天、本科 ${n} 人次。請對照月曆，名字不對可點掉重加。`)}catch(e){msg(e&&e.code==='rate_limited'?'請稍後再試':'辨識失敗，請改用貼上文字。')}}
+/* 外科部病房值班表一列一天 {d,w1:GU 一線,sec:GU 二線,icu:[4BI、3BI…],tot:總值}（人名）→ cfg.duty；只留對得到本科住院醫師的名字 */
+function applyDutyRows(Y,M,rows){const pad=x=>String(x).padStart(2,'0');
+ const match=name=>{name=String(name||'').replace(/\s/g,'');if(!name)return null;const r=cfg.res.find(r=>resKeys(r).some(k=>k&&(name.includes(k)||k.includes(name)&&name.length>=2)));return r?r.id:null};
+ cfg.duty=cfg.duty||{};let n=0,days=0;
+ for(const row of rows){const d=+row.d;if(!d||d>31)continue;const ds=`${Y}-${pad(M)}-${pad(d)}`;const L=[];const add=(nm,ro)=>{const id=match(nm);if(id&&!L.some(x=>x.startsWith(id+':')))L.push(id+':'+ro)};
+  add(row.sec,'sec');add(row.w1,'w1');(Array.isArray(row.icu)?row.icu:[row.icu]).forEach(x=>add(x,'icu'));add(row.tot,'tot');days++;
+  if(L.length){cfg.duty[ds]=L;n+=L.length}else delete cfg.duty[ds]}
+ return{n,days}}
+/* Drive 科務收件匣（Inbox.gs）辨識出的外科部病房值班表：每個月份的檔案有更新（ts 變大）才套用一次，之後手動修改不會被蓋掉 */
+async function inboxDuty(){if(!gsOn())return;try{const v=await gsGet('inbox/duty');if(!v||!v.months)return;cfg.dutyAuto=cfg.dutyAuto||{};let msg=[];
+ for(const[mo,o]of Object.entries(v.months)){const rows=Object.entries(o.ward||{}).map(([d,r])=>({d:+d,...r}));if(!rows.length||(+cfg.dutyAuto[mo]||0)>=(+o.ts||0))continue;
+  const[Y,M]=mo.split('-').map(Number);const r=applyDutyRows(Y,M,rows);cfg.dutyAuto[mo]=+o.ts;msg.push(`${M} 月 ${r.days} 天`)}
+ if(msg.length){saveCfg();render();toast('已從 Drive 收件匣套用值班表：'+msg.join('、'))}}catch(e){}}
 function satView(){const mo=dutyMonth||day.date.slice(0,7);const[Y,M]=mo.split('-').map(Number);const n=new Date(Date.UTC(Y,M,0)).getUTCDate();const res=cfg.res.filter(r=>r.on);const sats=[];for(let d=1;d<=n;d++){const ds=`${mo}-${String(d).padStart(2,'0')}`;if(dowOf(ds)===6)sats.push(ds)}
  return `<section class="card"><h2>週六人力 ${Y}/${M} <small>每月預排；點名字切換：不上 → 報一天（刀房）→ 報半天（上午刀房）→ 上午 OPD → 值班</small></h2>
  <div class="row" style="margin-bottom:8px"><button class="btn p" data-act="satAuto">依值班表自動建議本月週六</button><span class="note">規則：週五值班的人上午 cover OPD（報半天）；週六值班的人進刀房；週日值班的人週六不排；其餘挑 R3 以上補到刀房約 2 人，盡量輪流。</span></div>
