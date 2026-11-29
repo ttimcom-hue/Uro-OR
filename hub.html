@@ -221,7 +221,9 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    全站唯一的回饋處：調度板、晨會等其他頁面只放連到 hub.html#fb 的按鈕（可帶 ?from= 預選類別，例：hub.html?from=or#fb）。
    資料鍵 feedback/list {items:[{id,name,cat,text,at,st:'new'|'done',re}], ts}（與舊版調度板回饋同一份）。
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
+const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.10',d:'2026-11-29',t:'同事也能用 AI 加功能',s:['科務入口'],i:['「💬 回饋・更新」新增「🛠️ 想自己動手加功能？」：附教學連結，用 Claude Code、ChatGPT 等 AI 工具修改網站並送出申請','修改都要經管理者審核才會上線；不要給 AI 任何病人資料']},
  {v:'2.9',d:'2026-11-29',t:'錄音轉筆記上線',s:['科務入口'],i:['首頁「工具」新增「🎙️ 錄音轉筆記」：開 Google 表單上傳課程錄音（可附投影片 PDF），整理好的 Notion 筆記連結會寄到你的信箱','請勿上傳含病人姓名、病歷號的內容']},
  {v:'2.8',d:'2026-11-29',t:'錄音轉筆記（準備中）',s:['科務入口'],i:['新的「🎙️ 錄音轉筆記」：用 Google 表單上傳課程錄音與投影片，AI 先轉逐字稿再整理成 Notion 筆記，完成後寄信通知','表單網址設定好之前先列在「規劃中」','科內 Notion 不能建 API token 時，可改用 OAuth 授權寫入；筆記可同時寫進個人與科內 Notion','Apps Script 從 GitHub 自動更新，不用再手動貼程式']},
  {v:'2.7',d:'2026-11-29',t:'免費 Gemini 辨識班表與行程、預報提前 2–3 週、休假代理',s:['晨會','行事曆','科務入口','刀房調度板','癌症討論會'],i:['沒有 Claude 金鑰時改用免費的 Gemini；Drive「科務收件匣」裡的班表、開會行程、研討會邀請函（PDF 或照片）每小時自動辨識','入口首頁顯示今天的泌尿科急診、碎石值班與休假代理；調度板自動套用外科部病房值班表；行事曆休假旁顯示代理','預報改成會議前 2–3 週；Journal reading、Chart run 不用預報，Chart run 一週前在行事曆提醒','癌症討論會：議程照片用免費 OCR 讀出病歷號、日期、Plan、主治與報告醫師']},
@@ -257,6 +259,9 @@ function fbPage(){if(S.err==='nosync')return setupCard();
   <div class="row"><input id="fbName" placeholder="你的名字（可不填）" style="width:160px" value="${esc(LS.get('fbname')||(window.AUTH?AUTH.name():''))}"><select id="fbCat" aria-label="哪個網站">${FBC.map(c=>`<option ${c===pre?'selected':''}>${c}</option>`).join('')}</select></div>
   <textarea id="fbText" rows="3" style="width:100%;margin-top:8px" placeholder="例：希望首頁可以顯示明天的值班…（請勿填病人姓名或病歷號）">${esc(fbDraft)}</textarea>
   <div class="row"><button class="btn p" data-act="fbadd">送出回饋</button><span class="note">${esc(fbMsg)}</span></div></section>
+ <section class="card" style="margin-top:14px"><h2>🛠️ 想自己動手加功能？ <small>用 AI 改網站，管理者審核後上線</small></h2>
+  <p class="note" style="margin:4px 0 8px">不會寫程式也可以：用 Claude Code、ChatGPT（Codex）、GitHub Copilot、Google Jules 等 AI 工具，白話描述你想要的功能，AI 會修改程式並送出修改申請（PR），管理者看過、合併後網站就會更新。請先把 GitHub 帳號告訴管理者開權限。這個專案是公開的，<b>不要給 AI 任何病人資料</b>。</p>
+  <div class="row"><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="${GH_GUIDE}" target="_blank" rel="noopener">📖 看教學（協作說明）</a><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="https://github.com/ttimcom-hue/Uro-OR" target="_blank" rel="noopener">GitHub 專案</a></div></section>
  <section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="seg"><button class="${fbShow==='open'?'on':''}" data-act="fbshow" data-v="open">待處理 ${open.length}</button><button class="${fbShow==='done'?'on':''}" data-act="fbshow" data-v="done">已解決 ${done.length}</button></div><span class="note">處理完把左邊打勾，就會移到「已解決」。</span></div>
   ${L.length?`<ul class="fbl">${L.map(item).join('')}</ul>`:`<p class="note">${fbShow==='done'?'還沒有已解決的回饋。':'沒有待處理的回饋。'}</p>`}</section>
  <section class="card" style="margin-top:14px"><h2>📋 版本紀錄 <small>目前 v${CHANGELOG[0].v}</small></h2>
