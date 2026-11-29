@@ -13,6 +13,7 @@ const GH_RAW = 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/';
 const GH_FILES = [
   ['Code.gs', 'Code', 'SERVER_JS', /^function doGet\b/m],
   ['cancer/CancerSheet.gs', 'CancerSheet', 'SERVER_JS', /^function setupCancerSheet\b/m],
+  ['Line.gs', 'Line', 'SERVER_JS', /^function lineHook_\b/m],
   ['Updater.gs', 'Updater', 'SERVER_JS', /^function updateFromGitHub\b/m],
   ['index.html', 'index', 'HTML', null],
 ];

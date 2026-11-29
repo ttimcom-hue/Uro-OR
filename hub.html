@@ -143,7 +143,7 @@ const isStand=()=>{try{return matchMedia('(display-mode: standalone)').matches||
 const page=()=>(location.hash||'#'+(APREF().start||'home')).slice(1);
 
 /* 載入：先用上次存在本機的資料立刻畫出來（hubcache），背景再一次向 Apps Script 取最新資料 */
-const KEYS=()=>['common/people','common/links','config/main','days/'+today,'days/'+tmr,'er/list','common/handoff','meeting/drive','meeting/plan','feedback/list','calendar/events','meeting/cal'];
+const KEYS=()=>['common/people','common/links','config/main','days/'+today,'days/'+tmr,'er/list','common/handoff','meeting/drive','meeting/plan','feedback/list','calendar/events','meeting/cal','line/notices'];
 /* 首頁「接下來兩週」：行事曆的單次活動＋晨會網站的重要會議（例行的晨會、癌症討論會不列），點進行事曆 */
 function upcoming(){const end=addD(today,14),L=[],seen=new Set();
  const add=(e,src)=>{if(!e||e.del||!e.date||e.date>end||(e.end&&e.end>e.date?e.end:e.date)<today||['mtg','cc'].includes(e.cat))return;const k=e.date+'|'+e.title;if(seen.has(k))return;seen.add(k);L.push({...e,src})};
@@ -153,7 +153,7 @@ function upcoming(){const end=addD(today,14),L=[],seen=new Set();
  return `<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between"><b>📆 接下來兩週</b><a class="note" href="calendar.html#list">看行事曆 →</a></div>
   ${L.length?`<ul style="margin:6px 0 0;padding-left:20px">${L.slice(0,8).map(e=>{const s=me&&(att[e.src+':'+e.id+'@'+e.date]||{})[me];return `<li><a href="calendar.html#list" style="color:inherit">${md(e.date)} ${esc(e.time||'')} <b>${esc(e.title)}</b></a>${e.place?` <span class="note">${esc(e.place)}</span>`:''}${s?` <span class="chip">${ST[s]}</span>`:''}</li>`}).join('')}</ul>`:'<p class="note" style="margin:6px 0 0">沒有登記的活動。</p>'}</div>`}
 function apply(m){const v=k=>m[k]===undefined?null:m[k];
- S.people=v('common/people');S.links=v('common/links');S.cfg=v('config/main')&&v('config/main').cfg;S.dT=v('days/'+today);S.dM=v('days/'+tmr);S.er=v('er/list');S.ho=v('common/handoff');S.md=v('meeting/drive');S.mp=v('meeting/plan');S.fb=v('feedback/list');S.cal=v('calendar/events');S.mc=v('meeting/cal');
+ S.people=v('common/people');S.links=v('common/links');S.cfg=v('config/main')&&v('config/main').cfg;S.dT=v('days/'+today);S.dM=v('days/'+tmr);S.er=v('er/list');S.ho=v('common/handoff');S.md=v('meeting/drive');S.mp=v('meeting/plan');S.fb=v('feedback/list');S.cal=v('calendar/events');S.mc=v('meeting/cal');S.ln=v('line/notices');
  if(!S.people&&S.cfg)S.people=seed(S.cfg)}
 {const c=LS.get('hubcache');if(c&&c.m){apply(c.m);if(c.cc)S.cc=c.cc;S.loading=false;S.stale=true}}
 async function load(){if(!S.stale)S.loading=true;render();if(!on()){S.loading=false;S.err='nosync';render();return}ccLoad();
@@ -187,7 +187,7 @@ function home(){if(S.err==='nosync')return setupCard();
    <dt>今晚值班</dt><dd>${duty||wardTxt||'<span class="note">值班表未匯入（放進 Drive 科務收件匣，或在調度板「人力與能力」匯入）</span>'}</dd>
    ${erDuty?`<dt>泌尿科急診</dt><dd>${erDuty}</dd>`:''}${eswl?`<dt>碎石</dt><dd>${eswl}</dd>`:''}${ibLv.length?`<dt>休假代理</dt><dd>${esc(ibLv.join('；'))}</dd>`:''}
    <dt>住院醫師休假</dt><dd>${lv.length?esc(lv.join('、')):'<span class="note">無</span>'}</dd>
-   <dt>主治休假</dt><dd>${vl.length?vl.join('、'):'<span class="note">無</span>'}</dd></dl></div>${upCard()}${upcoming()}</section>
+   <dt>主治休假</dt><dd>${vl.length?vl.join('、'):'<span class="note">無</span>'}</dd></dl></div>${lnCard()}${upCard()}${upcoming()}</section>
  <section><h2>② 工具</h2><div class="grid">${TOOLS.map(tool).join('')}</div><p class="note" style="margin:8px 2px 0">規劃中：${SOON.join('・')}</p></section>
  <section><h2>③ 常用連結 <small><a href="#links">編輯</a></small></h2>${lk.length?`<div class="grid">${lk.map(l=>`<a class="tool" href="${esc(l.u)}" target="_blank" rel="noopener"><b>${esc(l.n)}</b><p>${esc(l.d||l.u)}</p></a>`).join('')}</div>`:'<p class="note">還沒有其他連結。可以在「常用連結」分頁加入醫院系統入口等。</p>'}</section>
  <p class="note" style="margin-top:-6px">目前版本 <b>v${CHANGELOG[0].v}</b>・${esc(CHANGELOG[0].t)}　<a href="#fb">💬 意見回饋・更新紀錄 →</a></p>`}
@@ -223,6 +223,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.18',d:'2026-11-30',t:'LINE 機器人',s:['科務入口','晨會','行事曆'],i:['科內群組的 LINE 小幫手：打「出席」按按鈕回覆參加、「值班」「我的值班」「行程」「晨會」查詢','群組打「#公告 …」會同步到科務入口與晨會網站；傳會議圖片後打「#會議」，AI 放進行事曆並附上圖片','需要管理者先申請 LINE 官方帳號並設定金鑰（見開發說明「LINE 機器人」）']},
  {v:'2.17',d:'2026-11-30',t:'班表人名校正、會議網址、會議圖片附件',s:['科務入口','行事曆','刀房調度板'],i:['AI 辨識班表時參考人員名冊，把讀錯一個字的人名（例如「謝佳壓」）校正回來；調度板和行事曆比對時錯一個字也算同一人','入口上傳區塊可以貼會議網址（學會、研討會網頁）讓 AI 讀出會議','上傳的會議圖片／PDF 會附在行事曆活動上（顯示縮圖與原檔連結）']},
  {v:'2.16',d:'2026-11-30',t:'修正班表月份判斷、入口可管理上傳的檔案',s:['科務入口','刀房調度板','行事曆'],i:['截圖檔名裡的日期（例如「螢幕擷取畫面 2026-11-27」）不再被當成班表月份；表上 31 天就不會配到 30 天的月份。已上傳的會自動更正','上傳時可以選「班表月份」；上傳區塊列出已上傳的檔案（讀到幾天值班、哪個月），可以直接刪除']},
  {v:'2.15',d:'2026-11-30',t:'專科護理師加入名冊、值班休假自動標註無法參加',s:['科務入口','行事曆'],i:['人員名冊新增「專科護理師」身分（不會被排進刀房人力），行事曆出席可選專師為對象','出席調查：沒回覆的人當天值班會標「值班無法參加」、休假標「休假無法參加」，複製到 LINE 的名單也一樣']},
@@ -371,10 +372,15 @@ function shareLink(){const h=location.hash&&!/^#(home)?$/.test(location.hash)?lo
    只存辨識出的會議、值班、休假代理（meeting/cal），檔案本身不存；也可以直接放進 Drive「泌尿科 科務收件匣」。 */
 /* function 宣告與 var 會提升：首頁在 load() 第一次畫面（有本機快取時）就會叫 upCard()，那時還沒執行到這一行 */
 var upMsg='',upMo='';
+/* 📢 LINE 公告：群組裡打「#公告 …」由 LINE 機器人（Line.gs）存進 line/notices；首頁列最近 30 天、最多 5 則 */
+function lnCard(){const L=((S.ln&&S.ln.items)||[]).filter(x=>x&&x.text&&Date.now()-x.t<30*864e5).slice(0,5);if(!L.length)return'';
+ return `<div class="card" style="margin-top:10px"><b>📢 LINE 公告</b>${L.map(x=>`<div style="padding:6px 0;border-bottom:1px solid var(--line,#ddd)"><div style="white-space:pre-wrap">${esc(x.text)}</div><div class="note">${new Date(x.t).getMonth()+1}/${new Date(x.t).getDate()}${x.by?'・'+esc(x.by):''} <button class="btn s" data-act="lnDel" data-id="${esc(x.id)}" style="min-height:22px;padding:0 6px">刪除</button></div></div>`).join('')}</div>`}
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-act=lnDel]');if(!b||!confirm('刪除這則公告？'))return;
+ try{const N=(await get('line/notices'))||{items:[]};N.items=(N.items||[]).filter(x=>x.id!==b.dataset.id);N.ts=Date.now();await set('line/notices',N);S.ln=N;render()}catch(x){alert('刪除失敗')}});
 /* 班表月份選單：自動（表頭→檔名→上傳日期）或指定本月、下個月、下下個月 */
 function upMonths(){const d=new Date(),o=[];for(let i=0;i<3;i++){const x=new Date(d.getFullYear(),d.getMonth()+i,1);o.push(`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}`)}return o}
 function upFiles(){const F=((S.mc&&S.mc.files)||[]).slice(0,8);if(!F.length)return'';
- return `<details style="margin-top:6px" ${upMsg?'open':''}><summary class="note">已上傳／讀到的檔案（${F.length}）</summary>${F.map(f=>`<div class="row" style="justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px solid var(--line,#ddd)"><span class="note" style="flex:1">${esc(f.src.replace(/^上傳：/,'⬆ ').replace(/^Drive：/,'📁 ').replace(/^網址：/,'🔗 '))}：${[f.duty?`值班 ${f.dn} 天（${+f.duty.slice(0,4)}/${+f.duty.slice(5)}${f.how&&f.how!=='表頭'?'・依'+f.how:''}）`:'',f.lv?`休假代理 ${f.lv} 筆`:'',f.n?`會議 ${f.n} 場`:''].filter(Boolean).join('、')||'沒有讀到內容'}</span>${/^[uw]:/.test(f.k)?`<button class="btn s" data-act="upDel" data-k="${esc(f.k)}">刪除</button>`:'<span class="note">刪除請移出 Drive 收件匣</span>'}</div>`).join('')}</details>`}
+ return `<details style="margin-top:6px" ${upMsg?'open':''}><summary class="note">已上傳／讀到的檔案（${F.length}）</summary>${F.map(f=>`<div class="row" style="justify-content:space-between;gap:6px;padding:4px 0;border-bottom:1px solid var(--line,#ddd)"><span class="note" style="flex:1">${esc(f.src.replace(/^上傳：/,'⬆ ').replace(/^Drive：/,'📁 ').replace(/^網址：/,'🔗 ').replace(/^LINE：/,'💬 '))}：${[f.duty?`值班 ${f.dn} 天（${+f.duty.slice(0,4)}/${+f.duty.slice(5)}${f.how&&f.how!=='表頭'?'・依'+f.how:''}）`:'',f.lv?`休假代理 ${f.lv} 筆`:'',f.n?`會議 ${f.n} 場`:''].filter(Boolean).join('、')||'沒有讀到內容'}</span>${/^[uwl]:/.test(f.k)?`<button class="btn s" data-act="upDel" data-k="${esc(f.k)}">刪除</button>`:'<span class="note">刪除請移出 Drive 收件匣</span>'}</div>`).join('')}</details>`}
 function upCard(){return `<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>📥 上傳班表、開會行程、研討會邀請函、會議網址</b>
  <span class="row" style="gap:6px"><select data-ch="upMo" aria-label="班表月份"><option value="">班表月份：自動判斷</option>${upMonths().map(m=>`<option value="${m}" ${upMo===m?'selected':''}>班表是 ${+m.slice(0,4)}/${+m.slice(5)}</option>`).join('')}</select><button class="btn p" data-act="upPick">選擇檔案</button><input type="file" id="upFile" data-ch="upFile" accept="application/pdf,image/*" hidden></span></div>
  <p class="note" style="margin:6px 0 0">PDF 或照片（20 MB 以內，多頁 PDF 不用拆）。AI 會讀出值班、休假代理與會議，更新這裡、📆 行事曆、晨會網站與調度板。會議的圖片／PDF 會當成行事曆附件（知道連結的人可以看）；班表、人力表不存檔。也可以直接放進 Drive「泌尿科 科務收件匣」。<b>請勿上傳有病人資料的檔案。</b></p>
