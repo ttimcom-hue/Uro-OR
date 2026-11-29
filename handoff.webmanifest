@@ -5,7 +5,7 @@
   "description": "黃部長住院、其他主治交班、出院、特殊個案",
   "lang": "zh-Hant-TW",
   "start_url": "./handoff.html?source=pwa",
-  "scope": "./",
+  "scope": "./handoff.html",
   "display": "standalone",
   "background_color": "#f4f7f7",
   "theme_color": "#0b5563",

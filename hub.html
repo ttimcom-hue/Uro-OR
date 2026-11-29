@@ -223,6 +223,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.12',d:'2026-11-29',t:'每個網站都能各自裝成 App',s:['刀房調度板','科務入口','晨會','交班','癌症討論會'],i:['刀房調度板、科務入口、晨會、交班、癌症討論會可以同時各自加到主畫面，不會再顯示「已安裝」','修正：科務入口有本機暫存資料時，打開可能出現「網頁沒有正常載入」']},
  {v:'2.11',d:'2026-11-29',t:'科務入口可以直接上傳班表與行程',s:['科務入口'],i:['首頁新增「📥 上傳班表、開會行程、研討會邀請函」：選 PDF 或照片，AI 讀出值班、休假代理與會議，更新首頁、行事曆、晨會網站與調度板','檔案本身不存；也可以照舊放進 Drive「泌尿科 科務收件匣」']},
  {v:'2.10',d:'2026-11-29',t:'同事也能用 AI 加功能',s:['科務入口'],i:['「💬 回饋・更新」新增「🛠️ 想自己動手加功能？」：附教學連結，用 Claude Code、ChatGPT 等 AI 工具修改網站並送出申請','修改都要經管理者審核才會上線；不要給 AI 任何病人資料']},
  {v:'2.9',d:'2026-11-29',t:'錄音轉筆記上線',s:['科務入口'],i:['首頁「工具」新增「🎙️ 錄音轉筆記」：開 Google 表單上傳課程錄音（可附投影片 PDF），整理好的 Notion 筆記連結會寄到你的信箱','請勿上傳含病人姓名、病歷號的內容']},
@@ -363,11 +364,12 @@ const SHARE_T='泌尿科 科務入口';
 function shareLink(){const h=location.hash&&!/^#(home)?$/.test(location.hash)?location.hash:'';const base=location.origin+location.pathname.replace(/[^/]*$/,'')+'hub.html';return base+'?openExternalBrowser=1'+h}
 /* 📥 上傳班表、開會行程、研討會邀請函：送給 Apps Script AI 辨識（action=meetingUpload，同行事曆「例行與匯入」）。
    只存辨識出的會議、值班、休假代理（meeting/cal），檔案本身不存；也可以直接放進 Drive「泌尿科 科務收件匣」。 */
-let upMsg='';
-const upCard=()=>`<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>📥 上傳班表、開會行程、研討會邀請函</b>
+/* function 宣告與 var 會提升：首頁在 load() 第一次畫面（有本機快取時）就會叫 upCard()，那時還沒執行到這一行 */
+var upMsg='';
+function upCard(){return `<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>📥 上傳班表、開會行程、研討會邀請函</b>
  <span class="row" style="gap:6px"><button class="btn p" data-act="upPick">選擇檔案</button><input type="file" id="upFile" data-ch="upFile" accept="application/pdf,image/*" hidden></span></div>
  <p class="note" style="margin:6px 0 0">PDF 或照片（20 MB 以內，多頁 PDF 不用拆）。AI 會讀出值班、休假代理與會議，更新這裡、📆 行事曆、晨會網站與調度板；檔案本身不會存。也可以直接放進 Drive「泌尿科 科務收件匣」。<b>請勿上傳有病人資料的檔案。</b></p>
- ${upMsg?`<p class="note" id="upMsg" style="margin:6px 0 0">${esc(upMsg)}</p>`:''}</div>`;
+ ${upMsg?`<p class="note" id="upMsg" style="margin:6px 0 0">${esc(upMsg)}</p>`:''}</div>`}
 async function upSend(f){if(f.size>20*1024*1024){alert('檔案太大（上限 20 MB）');return}upMsg='AI 辨識中…（約 30 秒～1 分鐘，可以先做別的事）';render();
  const data=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=no;fr.readAsDataURL(f)});
  try{const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',action:'meetingUpload',name:f.name,mime:f.type,data}))});const j=await r.json();
