@@ -213,7 +213,8 @@ const needsAtt=o=>!!o&&ATT_CATS.includes(o.cat)&&o.kind!=='投稿截止'&&o.aud!
 const invited=o=>{if(!needsAtt(o))return[];const L=PPL();const base=o.aud==='VS'?L.filter(p=>p.role==='VS'):o.aud==='R'?L.filter(p=>p.role==='R'||p.role==='F'):o.aud==='NP'?L.filter(p=>p.role==='NP'):o.aud==='pick'?L.filter(p=>(o.ppl||[]).includes(p.id)):L;
  const A=CAL().att[o.key]||{};return L.filter(p=>base.includes(p)||A[p.id])};
 /* 休假：調度板設定 config/main 的 leaves（住院醫師 id）／vsLeaves（主治名字） */
-const nmIs=(p,x)=>!!x&&(x===p.n||x===p.full||(!!p.full&&x.length>=2&&p.full.endsWith(x)));
+/* 同一人：簡稱、全名，或全名／對方寫的名字結尾是對方（「江亭易」對到只填簡稱「亭易」的人） */
+const nmIs=(p,x)=>!!x&&(x===p.n||x===p.full||(!!p.full&&x.length>=2&&p.full.endsWith(x))||(!!p.n&&p.n.length>=2&&x.length>p.n.length&&x.endsWith(p.n)));
 function leaveOf(p,d){const c=S.cfg||{};
  /* 人力表讀到的休假（meeting/cal.leaves，依姓名，主治、住院醫師、專師都適用） */
  const ml=((S.mc&&S.mc.leaves)||[]).find(l=>nmIs(p,l.name)&&l.from<=d&&(l.to||l.from)>=d);if(ml)return ml.reason||'休假';
@@ -464,7 +465,7 @@ function attText(o){const inv=invited(o),c=counts(o);
 const attNorm=s=>String(s||'').replace(/悦/g,'悅').replace(/[\s　]/g,'');
 function attParse(txt){const P=PPL(),got={},miss=[];
  String(txt||'').split(/\n/).forEach(l=>{const m=l.match(/^\s*\d*\s*[.、)）]?\s*([\u4e00-\u9fff]{2,4})\s*[\/／:：]\s*(.+)$/);if(!m)return;const n=attNorm(m[1]),st=m[2];
-  const p=P.find(x=>attNorm(x.full)===n||attNorm(x.n)===n)||P.find(x=>x.full&&attNorm(x.full).endsWith(n)&&n.length>=2);
+  const p=P.find(x=>attNorm(x.full)===n||attNorm(x.n)===n)||P.find(x=>x.full&&attNorm(x.full).endsWith(n)&&n.length>=2)||P.find(x=>x.n&&attNorm(x.n).length>=2&&n.endsWith(attNorm(x.n)));
   const v=/不參加|無法|不克|不能|請假|不去/.test(st)?'n':/未定|待定|再說|\?|？/.test(st)?'m':/參加|出席|會到|可以|ok|\+1/i.test(st)?'y':'';
   if(!v)return;if(p)got[p.id]=v;else miss.push(m[1])});
  return{got,miss}}
