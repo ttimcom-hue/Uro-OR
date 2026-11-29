@@ -450,6 +450,7 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.action==='meetingScan')return run(meetingScan);
   if(p.action==='meetingCal')return run(meetingCal);
   if(p.action==='cancerStatus')return run(cancerStatus);
+  if(p.action==='ics')return ContentService.createTextOutput(icsFeed_(String(p.me||''),p.r==='1')).setMimeType(ContentService.MimeType.ICAL);
   if(p.action==='handoff'){if(!canPHI_(p.sess))return deny();return run(()=>handoffFor_(p.dates))}
   // ?keys=a,b,c：一次讀多個鍵（入口網頁載入用，只讀一次 data 工作表）；沒權限的鍵回 null 並列在 denied
   if(p.keys){const ks=String(p.keys).split(',').slice(0,40),denied=ks.filter(k=>PRIVATE_KEY.test(k));
@@ -563,3 +564,36 @@ function hoApi_(b){if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()
   if(b.op==='row')return hoRowOp_(b.row||{},who);
   const L=LockService.getScriptLock();L.waitLock(15000);try{if(b.op==='put'){const it=b.item||{};if(who)it.by=it.by||who;hoItemPut_(it)}else if(b.op==='del')hoItemDel_(b.id);else throw new Error('bad op')}finally{L.releaseLock()}
   return{items:hoItems_(),at:Date.now()}}
+
+/* ---------- 個人 Google 日曆訂閱（?action=ics&me=人員id[&r=1]） ----------
+   Google 日曆／iPhone「用網址訂閱」：只列這個人在行事曆回覆「✓ 參加」的活動（calendar/events 的 att），r=1 另加每週晨會、癌症討論會。
+   只有會議名稱、時間、地點，沒有病人資料。Google 日曆大約每 8–24 小時重抓一次。 */
+const ICS_DEF_RULES=[{id:'r_mtg',title:'科部晨會',cat:'mtg',freq:'w',dow:2,from:'2026-01-01',time:'07:25',place:'554'},{id:'r_cc',title:'GU 癌症討論會',cat:'cc',freq:'w',dow:4,from:'2026-01-01',time:'07:25',place:'554'}];
+function icsFeed_(me,withR){
+  const V=dataGetMany_(['calendar/events','meeting/plan','meeting/cal','common/people']),C=V['calendar/events']||{},M=V['meeting/plan']||{},MC=V['meeting/cal']||{};
+  const P=((V['common/people']||{}).people||[]).find(x=>x&&x.id===me),att=C.att||{},out=[];
+  const D=s=>new Date(s+'T00:00:00Z'),iso=d=>d.toISOString().slice(0,10),add=(s,n)=>iso(new Date(D(s).getTime()+n*864e5));
+  const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd'),from=add(today,-60),to=add(today,400);
+  const k30=t=>String(t||'').replace(/@/g,'').slice(0,30);
+  if(me)Object.keys(att).forEach(k=>{if((att[k]||{})[me]!=='y')return;const at=k.lastIndexOf('@'),c=k.indexOf(':');if(at<0||c<0)return;const d=k.slice(at+1),src=k.slice(0,c),id=k.slice(c+1,at);if(d<from||d>to)return;
+    let o=null;
+    if(src==='e'){const x=(C.events||[]).find(y=>y&&y.id===id&&!y.del);if(x)o={title:x.title,date:x.date,end:x.end,time:x.time,tend:x.tend,place:x.place,note:x.note}}
+    else if(src==='r'){const x=(C.rules||ICS_DEF_RULES).find(y=>y&&y.id===id&&!y.del);if(x)o={title:x.title,date:d,time:x.time,tend:x.tend,place:x.place}}
+    else if(src==='m'){const x=(M.events||[]).find(y=>y&&y.id===id&&!y.del);if(x)o={title:x.title,date:x.date,end:x.end,time:x.time,place:x.place,note:x.note}}
+    else if(src==='a'){const x=(MC.items||[]).find(y=>y&&y.d===d&&k30(y.title)===id);o=x?{title:x.title,date:x.d,end:x.end,time:x.t,tend:x.tend,place:x.place}:{title:id,date:d}}
+    else o={title:id,date:d};
+    if(o&&o.title&&o.date)out.push(Object.assign(o,{uid:k}))});
+  if(withR){const C2=C.skip||{},hit=(r,d)=>{const w=D(d).getUTCDay();if(w!==+r.dow||(r.from&&d<r.from)||(r.until&&d>r.until))return false;if(r.freq==='w')return true;
+      if(r.freq==='2w')return((Math.round((D(d)-D(r.from||'2026-01-04'))/864e5)/7)%2+2)%2===0;if(r.freq==='ml')return add(d,7).slice(5,7)!==d.slice(5,7);return Math.ceil(+d.slice(8)/7)===+String(r.freq).slice(1)};
+    (C.rules||ICS_DEF_RULES).filter(r=>r&&!r.del&&r.on!==false&&(r.cat==='mtg'||r.cat==='cc')).forEach(r=>{for(let d=add(today,-14);d<=add(today,120);d=add(d,1))if(hit(r,d)&&!C2[r.id+'@'+d]&&!out.some(o=>o.uid==='r:'+r.id+'@'+d))out.push({title:r.title,date:d,time:r.time,tend:r.tend,place:r.place,uid:'r:'+r.id+'@'+d})})}
+  const tx=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);
+  const ymd=s=>s.replace(/-/g,''),hm=t=>t.replace(':','')+'00',p1=t=>String(Math.min(+t.slice(0,2)+1,23)).padStart(2,'0')+t.slice(2);
+  const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z',nm=P?(P.full||P.n):'';
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//uro-or//calendar-feed//ZH','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:'+tx('泌尿科行事曆'+(nm?'（'+nm+'）':'')),'X-WR-TIMEZONE:Asia/Taipei','REFRESH-INTERVAL;VALUE=DURATION:PT6H','X-PUBLISHED-TTL:PT6H',
+    'BEGIN:VTIMEZONE','TZID:Asia/Taipei','BEGIN:STANDARD','DTSTART:19700101T000000','TZOFFSETFROM:+0800','TZOFFSETTO:+0800','TZNAME:CST','END:STANDARD','END:VTIMEZONE'];
+  out.forEach(o=>{const t=/^\d\d:\d\d/.test(o.time||'')?o.time.slice(0,5):'',e=o.end&&o.end>o.date?o.end:o.date;
+    L.push('BEGIN:VEVENT','UID:'+String(o.uid).replace(/[^\w@.\-]/g,c=>'_'+c.charCodeAt(0).toString(16))+'@uro-calendar','DTSTAMP:'+stamp,'SUMMARY:'+tx(o.title));
+    if(t)L.push('DTSTART;TZID=Asia/Taipei:'+ymd(o.date)+'T'+hm(t),'DTEND;TZID=Asia/Taipei:'+ymd(e)+'T'+hm(/^\d\d:\d\d/.test(o.tend||'')?o.tend.slice(0,5):p1(t)));
+    else L.push('DTSTART;VALUE=DATE:'+ymd(o.date),'DTEND;VALUE=DATE:'+ymd(add(e,1)));
+    if(o.place)L.push('LOCATION:'+tx(o.place));if(o.note)L.push('DESCRIPTION:'+tx(o.note));L.push('END:VEVENT')});
+  L.push('END:VCALENDAR');return L.join('\r\n')}
