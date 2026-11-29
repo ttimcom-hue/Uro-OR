@@ -125,6 +125,8 @@ const DOW='日一二三四五六';const md=s=>`${+s.slice(5,7)}/${+s.slice(8)}�
 const today=iso(new Date()),tmr=addD(today,1);
 const ROLE={VS:'主治醫師',R:'住院醫師',F:'Fellow'};
 const NOTION_URL='https://shengmin.notion.site/a40ece61b33441b8950284c54ab01f55';
+/* 錄音轉筆記：Google 表單網址（建好表單後填入；空白時列在「規劃中」） */
+const NOTE_FORM_URL='';
 const CANCER_URL='https://docs.google.com/spreadsheets/d/1OaCFv8mcIf8lKyyX__Tj_at4Y8KsX5q50r7F2F6riiI/edit';
 /* 首頁「工具」：ext＝開新分頁；sub＝調度板分頁捷徑 */
 const TOOLS=[
@@ -133,8 +135,9 @@ const TOOLS=[
  {i:'📆',n:'科內行事曆',u:'calendar.html',d:'晨會、癌症討論會、Seminar、學會與科內活動；月曆／週／時程表切換，每個人是否參加',sub:[['month','月曆'],['list','時程表'],['att','出席表']]},
  {i:'📝',n:'泌尿科交班',u:'handoff.html',phi:1,d:'黃部長住院（交班單）、其他主治交班、出院、特殊個案（獨立網站，交班單共用帳號登入）'},
  {i:'🎗️',n:'癌症討論會',u:'cancer.html',phi:1,d:'下次討論會要挑的個案、討論後注意事項、達文西術前、統計（獨立網站，資料在 Google 試算表）'},
- {i:'📒',n:'Notion 科內筆記',u:NOTION_URL,d:'科內共筆、規範與教學資料',ext:1}];
-const SOON=['科會事項追蹤','住院醫師排班'];
+ {i:'📒',n:'Notion 科內筆記',u:NOTION_URL,d:'科內共筆、規範與教學資料',ext:1}]
+ .concat(NOTE_FORM_URL?[{i:'🎙️',n:'錄音轉筆記',u:NOTE_FORM_URL,d:'上傳課程／演講錄音（可附投影片），AI 整理成 Notion 筆記，完成後寄信通知；請勿上傳含病人資料的內容',ext:1}]:[]);
+const SOON=['科會事項追蹤','住院醫師排班'].concat(NOTE_FORM_URL?[]:['錄音轉筆記']);
 let S={people:null,links:null,cfg:null,dT:null,dM:null,er:null,err:'',loading:true},filt='cur',saving=0;
 const isStand=()=>{try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}};
 const page=()=>(location.hash||'#'+(APREF().start||'home')).slice(1);
@@ -219,6 +222,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    資料鍵 feedback/list {items:[{id,name,cat,text,at,st:'new'|'done',re}], ts}（與舊版調度板回饋同一份）。
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const CHANGELOG=[
+ {v:'2.8',d:'2026-11-29',t:'錄音轉筆記（準備中）',s:['科務入口'],i:['新的「🎙️ 錄音轉筆記」：用 Google 表單上傳課程錄音與投影片，AI 先轉逐字稿再整理成 Notion 筆記，完成後寄信通知','表單網址設定好之前先列在「規劃中」','科內 Notion 不能建 API token 時，可改用 OAuth 授權寫入；筆記可同時寫進個人與科內 Notion','Apps Script 從 GitHub 自動更新，不用再手動貼程式']},
  {v:'2.7',d:'2026-11-29',t:'免費 Gemini 辨識班表與行程、預報提前 2–3 週、休假代理',s:['晨會','行事曆','科務入口','刀房調度板','癌症討論會'],i:['沒有 Claude 金鑰時改用免費的 Gemini；Drive「科務收件匣」裡的班表、開會行程、研討會邀請函（PDF 或照片）每小時自動辨識','入口首頁顯示今天的泌尿科急診、碎石值班與休假代理；調度板自動套用外科部病房值班表；行事曆休假旁顯示代理','預報改成會議前 2–3 週；Journal reading、Chart run 不用預報，Chart run 一週前在行事曆提醒','癌症討論會：議程照片用免費 OCR 讀出病歷號、日期、Plan、主治與報告醫師']},
  {v:'2.6',d:'2026-11-29',t:'交班：即將入院、出院名單、帶入舊資料與癌症討論會',s:['泌尿科交班'],i:['新增「即將入院」分頁（交班單即將入院名單），可編輯、刪除，按「🛏 入院」整列搬到目前住院中','出院分頁讀交班單「已出院名單」各月份，可以搜尋所有月份，同一位病人顯示住院幾次；按出院會整列搬到當月出院分頁','老病人再住院：用病歷號查以前住院，一鍵帶入 Past history、Present illness 等到即將入院','癌症討論會追蹤表的診斷、結論、注意事項、PSA／MRI／切片會自動帶入新住院病人，卡片上也能一鍵寫入交班單']},
  {v:'2.5',d:'2026-11-29',t:'行事曆同步到個人 Google 日曆',s:['行事曆'],i:['行事曆右上「📅 Google 日曆」：選「我是」後產生個人訂閱網址，一鍵加到 Google 日曆（iPhone／Mac 行事曆也可）','只放自己回覆「✓ 參加」的醫學會、Seminar，可選擇加上每週晨會、癌症討論會；取消參加會自動拿掉','Google 日曆約每 8～24 小時更新一次']},

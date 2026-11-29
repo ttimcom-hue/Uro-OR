@@ -1,0 +1,256 @@
+// 模擬整條流程（假的 Drive／Gemini／Notion，只用假資料）：node notes/sim.js
+// 檢查：大檔分段上傳、逐字稿截斷接續、429 切換／等待、Task 範圍修正、查核修正、Notion 寫入限制、歸檔、通知信、當日統整
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const assert = require('assert');
+
+function runScenario(opt) {
+const logs = [];
+const props = {
+  GEMINI_API_KEY: 'test-key', NOTION_TOKEN: 'test-token', NOTION_DATABASE_ID: 'db1',
+  INPUT_FOLDER_ID: 'in', PROCESSED_FOLDER_ID: 'done',
+  NOTION_DEPT_TOKEN: 'dept-token', NOTION_DEPT_DATABASE_ID: 'db2'
+};
+const TOKENS = { db1: 'Bearer test-token', db2: 'Bearer dept-token' };
+const sent = [];
+const calls = { gen: [], upload: 0, chunks: 0 };
+
+// ---------- Drive ----------
+let fid = 0;
+const files = {};
+function mkFile(name, folder, size, content, mime) {
+  const id = 'f' + (++fid);
+  const f = {
+    id, name, folder, size, content: content || '', mime: mime || 'application/octet-stream', created: new Date('2026-11-28T09:00:00+08:00'),
+    getId: () => id, getName: () => f.name, setName: n => { f.name = n; }, getSize: () => f.size, getMimeType: () => f.mime,
+    getDateCreated: () => f.created, getUrl: () => 'https://drive.example/' + id,
+    getBlob: () => ({ getDataAsString: () => f.content }), setContent: c => { f.content = c; f.size = c.length; },
+    moveTo: folderObj => { f.folder = folderObj.id; }
+  };
+  files[id] = f;
+  return f;
+}
+function folder(id) {
+  return {
+    id, getName: () => id,
+    getFiles: () => { const l = Object.values(files).filter(f => f.folder === id); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
+    createFile: (name, content, mime) => mkFile(name, id, content.length, content, mime)
+  };
+}
+mkFile('20261128 攝護腺癌新進展.m4a', 'in', 20 * 1024 * 1024 + 123, '', 'audio/mp4');
+mkFile('20261128 攝護腺癌新進展.pdf', 'in', 3 * 1024 * 1024, '', 'application/pdf');
+
+// ---------- Notion ----------
+const pages = {};
+const children = {};
+let pid = 0;
+const dbProps = { Name: { type: 'title' }, '上課日期': { type: 'date' }, Speaker: { type: 'multi_select' }, '分類': { type: 'multi_select' } };
+function checkBlocks(list) {
+  assert.ok(list.length <= 100, '頂層超過 100');
+  let total = 0;
+  const walk = b => {
+    total++;
+    const d = b[b.type];
+    (d.rich_text || []).forEach(rt => { if (rt.text) assert.ok(rt.text.content.length <= 2000, 'rich_text > 2000'); });
+    assert.ok(!d.rich_text || d.rich_text.length <= 100, 'rich_text 超過 100 段');
+    if (d.cells) d.cells.forEach(c => assert.ok(c.length <= 100));
+    (d.children || []).forEach(walk);
+  };
+  list.forEach(walk);
+  assert.ok(total <= 1000, '一次超過 1000 個區塊');
+}
+let deptAppends = 0;
+function notion(method, url, body, auth) {
+  const p = url.replace('https://api.notion.com/v1', '');
+  let m;
+  const pageDb = id => (pages[id] ? pages[id].db : (id.split('_')[0] && pages[id.split('_')[0]] ? pages[id.split('_')[0]].db : ''));
+  const db = (m = p.match(/^\/databases\/(db\d)/)) ? m[1] : (m = p.match(/^\/(?:pages|blocks)\/(\w+)/)) ? pageDb(m[1]) : (body && body.parent ? body.parent.database_id : '');
+  if (db) assert.strictEqual(auth, TOKENS[db], '用錯 token 寫到 ' + db);
+  if (db === 'db2' && method === 'patch' && /children$/.test(p) && opt.deptFailAt && ++deptAppends >= opt.deptFailAt) {
+    const e = new Error('dept down'); e.code = 400; throw e;
+  }
+  if (method === 'get' && (m = p.match(/^\/databases\/(db\d)$/))) return { id: m[1], title: [{ plain_text: '課程筆記' }], properties: dbProps };
+  if (method === 'post' && (m = p.match(/^\/databases\/(db\d)\/query$/))) {
+    const qdb = m[1];
+    let list = Object.values(pages).filter(x => !x.archived && x.db === qdb);
+    const f = body.filter;
+    if (f && f.date && f.date.equals) list = list.filter(x => x.properties['上課日期'].date && x.properties['上課日期'].date.start === f.date.equals);
+    if (f && f.title) list = list.filter(x => x.properties.Name.title[0].plain_text === f.title.equals);
+    return { results: list, has_more: false };
+  }
+  if (method === 'post' && p === '/pages') {
+    const id = 'p' + (++pid);
+    const pr = JSON.parse(JSON.stringify(body.properties));
+    pr.Name.title[0].plain_text = pr.Name.title[0].text.content;
+    if (!pr['上課日期']) pr['上課日期'] = { date: null };
+    pages[id] = { id, db: body.parent.database_id, url: 'https://notion.example/' + id, properties: pr, last_edited_time: String(Date.now()) };
+    checkBlocks(body.children || []);
+    children[id] = (body.children || []).slice();
+    return pages[id];
+  }
+  if ((m = p.match(/^\/blocks\/(\w+)\/children$/)) && method === 'patch') {
+    checkBlocks(body.children);
+    children[m[1]] = (children[m[1]] || []).concat(body.children);
+    return { results: [] };
+  }
+  if ((m = p.match(/^\/blocks\/(\w+)\/children/)) && method === 'get') {
+    return { results: (children[m[1]] || []).map((b, i) => Object.assign({ id: m[1] + '_' + i, has_children: false }, b)), has_more: false };
+  }
+  if ((m = p.match(/^\/pages\/(\w+)$/))) {
+    if (method === 'get') return pages[m[1]];
+    if (body.archived) pages[m[1]].archived = true;
+    return pages[m[1]];
+  }
+  throw new Error('未模擬的 Notion API：' + method + ' ' + p);
+}
+
+// ---------- Gemini ----------
+let transcribeCalls = 0;
+let dayLimited = false;
+let minuteLimited = false;
+const TRANSCRIPT_A = Array.from({ length: 30 }, (_, i) => `[00:${String(i * 2).padStart(2, '0')}:00] ${i === 5 ? '【強調】' : ''}今天介紹攝護腺癌的篩檢與治療，第 ${i + 1} 段，tamsulosin 0.4 mg。${'講課內容'.repeat(30)}`).join('\n');
+function gemini(model, body) {
+  const text = body.contents[0].parts.map(x => x.text || '').join('');
+  calls.gen.push({ model, kind: text.slice(0, 20) });
+  const ok = (t, fr) => ({ code: 200, body: { candidates: [{ content: { parts: [{ text: t }] }, finishReason: fr || 'STOP' }] } });
+  if (model === 'gemini-3.5-flash-lite' && !dayLimited) {
+    dayLimited = true;
+    return { code: 429, body: { error: { message: 'Quota exceeded, limit: 500', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } } };
+  }
+  if (text.includes('專業聽打員')) {
+    transcribeCalls++;
+    const lines = TRANSCRIPT_A.split('\n');
+    if (transcribeCalls === 1) return ok(lines.slice(0, 16).join('\n') + '\n[00:32:00] 被截斷的半', 'MAX_TOKENS');
+    assert.ok(text.includes('[00:32:00]'), '接續時要帶入時間點');
+    return ok(lines.slice(14).join('\n'));
+  }
+  if (text.includes('分析這份逐字稿包含')) {
+    const n = +text.match(/共 (\d+) 段/)[1];
+    return ok(JSON.stringify({ sessions: [{ merge_page_id: '', title: 'AI 取的標題', speaker: '王醫師', tags: ['腫瘤', '不存在的分類'], from_seg: 1, to_seg: n - 2,
+      tasks: [{ title: 'Task 1：篩檢', from_seg: 1, to_seg: 3 }, { title: '治療', from_seg: 5, to_seg: n }] }] }));
+  }
+  if (text.includes('極度詳細的整理')) {
+    if (model === 'gemini-3.1-flash-lite' && !minuteLimited) {
+      minuteLimited = true;
+      return { code: 429, body: { error: { message: 'retry', details: [{ '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '2s' }] } } };
+    }
+    return ok(JSON.stringify({ blocks: [
+      { t: 'h1', x: 'Task 2：攝護腺癌篩檢' }, { t: 'p', x: '**PSA** ≥ 4 ng/mL 要進一步評估 [1]。' + '甲'.repeat(2600) },
+      { t: 'ul', x: 'tamsulosin 4 mg' }, { t: 'ul', x: '第二層', lv: 1 },
+      { t: 'table', rows: [['藥物', '劑量']].concat(Array.from({ length: 120 }, (_, i) => ['藥' + i, i + ' mg'])) },
+      { t: 'eq', x: '\\frac{PSA}{volume}' }
+    ] }));
+  }
+  if (text.includes('校對編輯')) return ok(JSON.stringify({ corrections: [{ wrong: 'tamsulosin 4 mg', right: 'tamsulosin 0.4 mg', reason: '逐字稿 0.4 mg' }] }));
+  if (text.includes('核心重點')) return ok(JSON.stringify({ blocks: [{ t: 'ul', x: '**重點** 一' }, { t: 'h3', x: 'Take-home message' }, { t: 'ul', x: '早期篩檢' }] }));
+  if (text.includes('總編輯')) return ok(JSON.stringify({ needs_reorganization: false, reason: '完整', courses: [] }));
+  throw new Error('未模擬的 prompt：' + text.slice(0, 60));
+}
+
+function fetchMock(url, opt) {
+  opt = opt || {};
+  const method = (opt.method || 'get').toLowerCase();
+  const resp = (code, body, headers) => ({
+    getResponseCode: () => code,
+    getContentText: () => (typeof body === 'string' ? body : JSON.stringify(body)),
+    getContent: () => body,
+    getHeaders: () => headers || {}, getAllHeaders: () => headers || {}
+  });
+  if (url.startsWith('https://api.notion.com')) {
+    try { return resp(200, notion(method, url, opt.payload ? JSON.parse(opt.payload) : undefined, opt.headers.Authorization)); }
+    catch (e) { if (e.code) return resp(e.code, { message: e.message }); throw e; }
+  }
+  if (url.includes('/upload/v1beta/files')) { calls.upload++; return resp(200, {}, { 'X-Goog-Upload-URL': 'https://upload.example/s' + calls.upload }); }
+  if (url.startsWith('https://upload.example/')) {
+    calls.chunks++;
+    if (opt.headers['X-Goog-Upload-Command'].includes('finalize')) return resp(200, { file: { name: 'files/x' + calls.upload, uri: 'https://gem.example/x' + calls.upload } });
+    return resp(200, {});
+  }
+  if (url.startsWith('https://www.googleapis.com/drive/v3/files/')) {
+    const [a, b] = opt.headers.Range.replace('bytes=', '').split('-').map(Number);
+    return resp(206, new Array(b - a + 1));
+  }
+  let m;
+  if ((m = url.match(/v1beta\/models\/([\w.-]+):generateContent/))) {
+    const r = gemini(m[1], JSON.parse(opt.payload));
+    return resp(r.code, r.body);
+  }
+  if (url.includes('/v1beta/models?')) return resp(200, { models: [] });
+  if (url.match(/v1beta\/files\//)) return resp(200, method === 'delete' ? {} : { state: 'ACTIVE' });
+  throw new Error('未模擬的網址：' + url);
+}
+
+const ctx = vm.createContext({
+  console,
+  Logger: { log: s => logs.push(String(s)) },
+  PropertiesService: { getScriptProperties: () => ({
+    getProperty: k => (k in props ? props[k] : null), setProperty: (k, v) => { assert.ok(String(v).length < 9000, k + ' 超過 9KB'); props[k] = String(v); },
+    deleteProperty: k => { delete props[k]; }, getProperties: () => Object.assign({}, props)
+  }) },
+  LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
+  CacheService: { getScriptCache: () => ({ get: () => null, put: () => {}, remove: () => {} }) },
+  DriveApp: { getFolderById: folder, getFileById: id => { if (!files[id]) throw new Error('no file'); return files[id]; } },
+  DocumentApp: {},
+  UrlFetchApp: { fetch: fetchMock },
+  Utilities: { sleep: () => {}, formatDate: (d) => new Date(d).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4}-\d{2}-\d{2}) 00:00$/, '$1') },
+  Session: { getScriptTimeZone: () => 'Asia/Taipei', getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }), getActiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
+  MailApp: { sendEmail: (to, subj, body) => sent.push({ to, subj, body }) },
+  ScriptApp: { getOAuthToken: () => 'tok', getService: () => ({ getUrl: () => '' }) },
+  MimeType: { GOOGLE_DOCS: 'application/vnd.google-apps.document', PLAIN_TEXT: 'text/plain' }
+});
+['Lib.gs', 'Prompts.gs', 'Config.gs', 'Notes.gs', 'Reconcile.gs', 'WebApp.gs', 'NotesUpdater.gs'].forEach(f =>
+  vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx, { filename: f }));
+// Utilities.formatDate 給 yyyy-MM-dd 用：日期
+ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' : new Date(d).toISOString();
+
+// 表單上傳者的通知信
+props['FM_f1'] = JSON.stringify({ email: 'resident@example.com', title: '', speaker: '', date: '', tags: [], slides: [] });
+
+for (let i = 0; i < 20 && (i === 0 || props.NOTE_JOB_V3); i++) ctx.processFilesToNotes();
+
+const out = logs.join('\n');
+if (process.argv.includes('-v')) console.log(out);
+assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
+assert.ok(!props.NOTE_BREAKER_V3 || !JSON.parse(props.NOTE_BREAKER_V3).paused, '不應該暫停');
+assert.ok(calls.chunks >= 4, '20 MB 錄音要分段上傳');
+assert.strictEqual(transcribeCalls, 2, '逐字稿應該接續一次');
+const tr = Object.values(files).find(f => f.name.startsWith('逐字稿_'));
+assert.ok(tr && tr.folder === 'done' && !tr.content.includes('被截斷的半'), '逐字稿存到已處理且沒有殘句');
+assert.strictEqual((tr.content.match(/\[00:28:00\]/g) || []).length, 1, '接續處不重複');
+assert.ok(files.f1.folder === 'done' && files.f2.folder === 'done', '錄音與同名投影片都歸檔');
+const pg = Object.values(pages).filter(x => x.db === 'db1');
+const pg2 = Object.values(pages).filter(x => x.db === 'db2');
+assert.strictEqual(pg.length, 1);
+assert.strictEqual(pg2.length, 1, '科內 workspace 也要有一頁');
+const mail = sent.find(x => x.to === 'resident@example.com');
+if (opt.deptFailAt) {
+  assert.ok(children[pg2[0].id].length < children[pg[0].id].length, '科內那頁中途失敗後不再寫');
+  assert.ok(sent.some(x => x.subj.includes('科內 workspace 無法寫入')), '寄出副目標失敗通知');
+  assert.ok(!mail.body.includes(pg2[0].url), '失敗的目標不放進通知連結');
+} else {
+  assert.strictEqual(JSON.stringify(children[pg2[0].id]), JSON.stringify(children[pg[0].id]), '兩邊內容相同');
+  assert.ok(mail.body.includes(pg[0].url) && mail.body.includes(pg2[0].url), '通知信附兩邊連結');
+  assert.ok(out.includes('[當日統整｜我的 workspace]') && out.includes('[當日統整｜科內 workspace]'), '兩邊各自統整');
+}
+assert.strictEqual(pg[0].properties.Name.title[0].plain_text, '攝護腺癌新進展', '檔名標題優先');
+assert.deepStrictEqual(pg[0].properties['分類'].multi_select.map(x => x.name), ['腫瘤'], '只留清單內分類');
+const blocks = children[pg[0].id];
+const flat = JSON.stringify(blocks);
+assert.ok(!flat.includes('callout'), '頁面開頭不放 Callout');
+assert.ok(!flat.includes('Task 2'), '標題去掉 Task 字樣');
+assert.ok(flat.includes('tamsulosin 0.4 mg') && !flat.includes('tamsulosin 4 mg'), '查核修正已套用');
+assert.ok(!flat.includes('[1]'), '去掉引用標記');
+assert.ok(blocks.some(b => b.type === 'equation'), '複雜公式轉 equation');
+assert.ok(blocks.filter(b => b.type === 'table').length >= 2, '長表格拆開');
+assert.ok(flat.includes('核心重點 (Key Points)'));
+assert.ok(out.includes('今日額度用完') && out.includes('每分鐘上限'), '429 判讀');
+assert.ok(sent.some(s => s.to === 'resident@example.com' && s.subj.includes('課程筆記完成')), '寄通知給上傳者');
+assert.ok(out.includes('結構完整，不需重組'), '當日統整有跑');
+const detailCalls = calls.gen.filter(c => c.kind.includes('你正在為泌尿科醫師整理')).length;
+console.log(`✓ ${opt.name}：Gemini 呼叫 ${calls.gen.length} 次（細節萃取 ${detailCalls}），上傳分段 ${calls.chunks}，Notion 區塊 ${blocks.length}`);
+
+}
+
+runScenario({ name: '兩個 workspace 都寫入' });
+runScenario({ name: '科內 workspace 中途失敗，主要照常完成', deptFailAt: 2 });
