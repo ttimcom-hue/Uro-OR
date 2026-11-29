@@ -160,8 +160,8 @@ function autoEvents(all){const M=MP(),map={};
   if(x.t==='pre'){e.pre=true;e.preDone.push({d:x.d,who:x.who})}});
  return Object.values(map).filter(e=>!M.hideAuto[e.date+'|'+e.title])}
 /* ---------- Drive 科務收件匣（開會行程表、研討會邀請函）---------- */
-/* 要預報的人：講者在人員名冊、不是主治，而且不是例行會議（同 Inbox.gs 的 INBOX_NO_PRE／inboxPreWho_） */
-const NOPRE=/科務會議|新知介紹|Combined Conference|多專科討論會|Orientation|CR teaching|住院醫師討論|Opening|Closing|^Discussion$/i;
+/* 要預報的人：講者在人員名冊、不是主治，而且不是例行會議或 Journal、Chart run（同 Inbox.gs 的 INBOX_NO_PRE／inboxPreWho_）；Chart run 改成一週前日曆提醒 */
+const NOPRE=/科務會議|新知介紹|Combined Conference|多專科討論會|Orientation|CR teaching|住院醫師討論|Journal|Chart run|Book reading|Opening|Closing|^Discussion$/i,REMIND=/Chart run/i;
 const ibWho=e=>NOPRE.test(e.title)?[]:[...new Set((e.speakers||[]).map(mcanon).filter(n=>{const p=mpers(n);return p&&p.on!==false&&p.role!=='VS'}))];
 const ibAll=()=>((S.ib&&S.ib.events)||[]);
 function ibEvents(){const M=MP();return ibAll().filter(e=>e.kind!=='morning'||ibWho(e).length).map(e=>{const w=ibWho(e);
@@ -229,7 +229,7 @@ const tlItem=x=>x.k==='have'?`<li>${chip(x.t)} ${esc(x.title)}${whoX(x)}</li>`
 
 /* 近兩週開會行程：Drive 收件匣「開會行程表」裡本科早上的會議 */
 function mornCard(){const L=ibAll().filter(e=>e.kind==='morning'&&e.date>=today&&days(today,e.date)<=14);if(!L.length)return'';
- return `<section class="card"><h2>📋 近兩週開會行程 <small>來自 Drive 科務收件匣的開會行程表</small></h2><ul class="nl">${L.map(e=>{const w=ibWho(e);return `<li><b>${md(e.date)}</b> ${esc(e.time||'')}${e.endTime?'–'+esc(e.endTime):''} ${esc(e.title)}${e.speakers&&e.speakers.length?` <span class="note">${esc(e.speakers.map(mcanon).join('、'))}</span>`:e.host?` <span class="note">${esc(e.host)}</span>`:''}${e.place?` <span class="note">・${esc(e.place)}</span>`:''}${w.length?` <span class="chip b">預報 ${md(preMtg(e.date))}</span>`:''}</li>`}).join('')}</ul></section>`}
+ return `<section class="card"><h2>📋 近兩週開會行程 <small>來自 Drive 科務收件匣的開會行程表</small></h2><ul class="nl">${L.map(e=>{const w=ibWho(e);return `<li><b>${md(e.date)}</b> ${esc(e.time||'')}${e.endTime?'–'+esc(e.endTime):''} ${esc(e.title)}${e.speakers&&e.speakers.length?` <span class="note">${esc(e.speakers.map(mcanon).join('、'))}</span>`:e.host?` <span class="note">${esc(e.host)}</span>`:''}${e.place?` <span class="note">・${esc(e.place)}</span>`:''}${w.length?` <span class="chip b">預報 ${md(preMtg(e.date))}</span>`:''}${REMIND.test(e.title)?` <span class="chip a">${md(addD(e.date,-7))} 提醒</span>`:''}</li>`}).join('')}</ul></section>`}
 function home(){const all=mItems(),M=MP(),d=nextMtg(),ag=agenda(d,all),tl=timeline(4,all),EV=allEvents(all).filter(e=>evEnd(e)>=today&&days(today,e.date)<=120);
  const pins=all.filter(x=>NOTICE.includes(x.t)&&!x.hide&&!x.dup&&pinned(M,x.k)).sort((a,b)=>a.d<b.d?1:-1);
  const recent=all.filter(x=>NOTICE.includes(x.t)&&!x.hide&&!x.dup&&x.d&&x.d<=d&&days(x.d,today)<=28&&!pinned(M,x.k)).sort((a,b)=>a.d<b.d?1:-1);

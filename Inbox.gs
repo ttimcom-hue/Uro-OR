@@ -15,8 +15,10 @@ const INBOX_MODELS = ['gemini-3.5-flash', 'gemini-flash-latest', 'gemini-2.5-fla
 const INBOX_MIME = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
 const INBOX_MAX_BYTES = 18 * 1024 * 1024;   // Gemini 一次請求上限約 20 MB
 const CAL_NAME = '泌尿科 科部行事曆';
-// 不需要預報的例行會議（題目符合就不排預報）
-const INBOX_NO_PRE = /科務會議|新知介紹|Combined Conference|多專科討論會|Orientation|CR teaching|住院醫師討論|Opening|Closing|^Discussion$/i;
+// 不需要預報的例行會議與晨間報告（題目符合就不排預報）
+const INBOX_NO_PRE = /科務會議|新知介紹|Combined Conference|多專科討論會|Orientation|CR teaching|住院醫師討論|Journal|Chart run|Book reading|Opening|Closing|^Discussion$/i;
+// 不預報、但要在一週前的日曆放一則提醒
+const INBOX_REMIND = /Chart run/i;
 
 const INBOX_PROMPT = `你是醫院泌尿科的行政助理。這個檔案可能有好幾頁，每頁可能是不同的表。請讀出下面的資料，只輸出一個 JSON 物件，沒有的部分給空陣列或空字串：
 {
@@ -25,6 +27,7 @@ const INBOX_PROMPT = `你是醫院泌尿科的行政助理。這個檔案可能�
  "ward": 「外科部病房值班表」（欄位有 GS/PDS、GU/CS/CVS、NS/PS、總值、4BI、3BI…）每天一筆 {"d":日,"w1":"GU/CS/CVS 欄的人名（一線）","sec":"GU/CS/CVS 右邊那一欄「二線」的人名","icu":["4BI、3BI 前段、3BI 後段、3BI 全 等欄位的所有人名"],"tot":"總值欄人名"},
  "er": 「泌尿外科急診值班表」每天一筆 {"d":日,"er1":"一線值班","er2":"二線值班","vs":"主治值班","tot":"總值"},
  "eswl": 「碎石人力表」每天一筆，整列空白的日子不要列 {"d":日,"r":"一線值班","vs":"主治值班"},
+ "leaves": 「人力表」等文件裡的休假、出國、訓練與代理說明，每位請假的人一筆 {"name":"請假的人（去掉稱謂）","from":"YYYY-MM-DD","to":"YYYY-MM-DD","reason":"原文的事由，例如 年休、USANZ 住院醫師訓練","subs":[{"from":"YYYY-MM-DD","to":"YYYY-MM-DD","name":"代理人（去掉稱謂）"}]}；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，每段的起訖日期寫清楚,
  "events": 「開會行程表」、研討會邀請函、會議通知裡的每一場會議，每場一筆 {"date":"YYYY-MM-DD","end":"結束日期（跨天才填）","time":"開始時間 HH:MM","endTime":"結束時間 HH:MM","title":"主題（原文）","speakers":["報告人、講者或負責人的姓名，去掉醫師、主任、部長等稱謂"],"host":"負責的單位或職稱（例如 總醫師、GU 住院醫師、新光醫院）","place":"地點","kind":"morning＝開會行程表裡本科早上的會議；conference＝研討會、學會、外院會議、邀請函；other＝其他","note":"邀請函才填：每個講題一行「時間 講題 — 講者（醫院）」"}
 }
 人名照原文的繁體中文，看不清楚的字依常見人名補全。日期一律寫成西元 YYYY-MM-DD；表上只有日的，用表頭的年月補齊。`;
@@ -116,6 +119,8 @@ function inboxGemini_(blob, mime) {
 // ---------- 以下是純資料處理（node 可測：node inbox-test.js）----------
 const inboxPad_ = n => String(n).padStart(2, '0');
 const inboxName_ = s => String(s || '').replace(/\s+/g, '').replace(/(醫師|主任|部長|教授|院長)$/, '');
+// 'YYYY-MM-DD'、'YYYY/M/D'、民國年 → 'YYYY-MM-DD'；看不懂回 ''
+const inboxDate_ = s => { const m = String(s || '').trim().match(/^(\d{3,4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/); if (!m) return ''; let y = +m[1]; if (y < 1911) y += 1911; return `${y}-${inboxPad_(m[2])}-${inboxPad_(m[3])}`; };
 // Gemini 的結果整理成固定格式；有病人資料就什麼都不留
 function inboxClean_(d, model) {
   d = d || {};
@@ -124,12 +129,8 @@ function inboxClean_(d, model) {
   if (Y && Y < 1911) Y += 1911;
   const days = (a, f) => (Array.isArray(a) ? a : []).filter(r => +r.d >= 1 && +r.d <= 31).map(f);
   const ev = (Array.isArray(d.events) ? d.events : []).map(e => {
-    let date = String(e.date || '').trim().replace(/\//g, '-');
-    const m = date.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-    if (!m) return null;
-    let y = +m[1]; if (y < 1911) y += 1911;
-    date = `${y}-${inboxPad_(m[2])}-${inboxPad_(m[3])}`;
-    const end = /^\d{4}-\d{1,2}-\d{1,2}$/.test(String(e.end || '')) ? String(e.end).split('-').map((x, i) => i ? inboxPad_(x) : x).join('-') : '';
+    const date = inboxDate_(e.date), end = inboxDate_(e.end);
+    if (!date) return null;
     const tm = s => { const t = String(s || '').match(/(\d{1,2})[:：](\d\d)/); return t ? inboxPad_(t[1]) + ':' + t[2] : ''; };
     return {
       date, end: end > date ? end : '', time: tm(e.time), endTime: tm(e.endTime),
@@ -140,8 +141,14 @@ function inboxClean_(d, model) {
       note: String(e.note || '').trim().slice(0, 600),
     };
   }).filter(e => e && e.title);
+  const lv = (Array.isArray(d.leaves) ? d.leaves : []).map(l => {
+    const from = inboxDate_(l.from), to = inboxDate_(l.to) || from, name = inboxName_(l.name);
+    if (!from || !name) return null;
+    const subs = (Array.isArray(l.subs) ? l.subs : []).map(x => ({ from: inboxDate_(x.from) || from, to: inboxDate_(x.to) || to, name: inboxName_(x.name) })).filter(x => x.name);
+    return { name, from, to: to < from ? from : to, reason: String(l.reason || '').replace(/\s+/g, ' ').trim().slice(0, 60), subs };
+  }).filter(Boolean);
   return {
-    model, year: Y, month: M, events: ev,
+    model, year: Y, month: M, events: ev, leaves: lv,
     ward: days(d.ward, r => ({ d: +r.d, w1: inboxName_(r.w1), sec: inboxName_(r.sec), icu: (Array.isArray(r.icu) ? r.icu : [r.icu]).map(inboxName_).filter(Boolean), tot: inboxName_(r.tot) })),
     er: days(d.er, r => ({ d: +r.d, er1: inboxName_(r.er1), er2: inboxName_(r.er2), vs: inboxName_(r.vs), tot: inboxName_(r.tot) })),
     eswl: days(d.eswl, r => ({ d: +r.d, r: inboxName_(r.r), vs: inboxName_(r.vs) })).filter(r => r.r || r.vs),
@@ -151,11 +158,12 @@ const inboxHash_ = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.
 // 合併所有檔案：同一天同主題只留一筆（較新的檔案優先）；班表依月份，較新的檔案蓋過較舊的
 function inboxMerge_(rows) {
   const sorted = rows.slice().sort((a, b) => a.mt - b.mt);
-  const evs = new Map(), months = {};
+  const evs = new Map(), months = {}, lvs = new Map();
   let ts = 0;
   sorted.forEach(r => {
     const j = r.j || {};
     ts = Math.max(ts, r.mt);
+    (j.leaves || []).forEach(l => lvs.set(l.name + '|' + l.from, Object.assign({}, l, { id: 'lv:' + inboxHash_(l.name + '|' + l.from), src: r.n })));
     (j.events || []).forEach(e => {
       const k = e.date + '|' + e.title.toLowerCase().replace(/[^a-z0-9一-鿿]/g, '');
       evs.set(k, Object.assign({}, e, { id: 'ib:' + e.date + ':' + inboxHash_(k), src: r.n }));
@@ -172,8 +180,10 @@ function inboxMerge_(rows) {
       duty: ['ward', 'er', 'eswl'].filter(k => ((r.j || {})[k] || []).length) })),
     events: [...evs.values()].sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1)),
     months,
+    leaves: [...lvs.values()].sort((a, b) => (a.from < b.from ? -1 : 1)),
   };
 }
+const inboxAddDays_ = (date, n) => { const d = new Date(date + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 // 預報日：會議日前 14–20 天的那個週二（晨會）＝提前 2–3 週
 function inboxPreDate_(date) {
   const d = new Date(date + 'T00:00:00Z');
@@ -196,7 +206,16 @@ function calWanted_(merged, plan, people, from, to) {
     const desc = [e.speakers.length ? '報告：' + e.speakers.join('、') : '', e.host ? '負責：' + e.host : '', e.note, '來源：' + e.src].filter(Boolean).join('\n');
     add(e.id, { date: e.date, end: e.end, time: e.time, endTime: e.endTime, title: e.title, place: e.place, desc });
     const who = inboxPreWho_(e, people);
+    if (INBOX_REMIND.test(e.title)) add(e.id + ':remind', { date: inboxAddDays_(e.date, -7), title: `提醒：下週 ${e.title}${e.speakers.length ? '（' + e.speakers.join('、') + '）' : ''}`, place: '', desc: `${+e.date.slice(5, 7)}/${+e.date.slice(8)} ${e.time || ''} ${e.title}，一週前提醒` });
     if (who.length && e.kind !== 'other') add(e.id + ':pre', { date: inboxPreDate_(e.date), time: '07:30', endTime: '08:30', title: `預報：${e.title}（${who.join('、')}）`, place: '晨會', desc: `${+e.date.slice(5, 7)}/${+e.date.slice(8)} ${e.title} 的預報（提前 2–3 週）` });
+  });
+  // 休假與代理：整段期間的全天事件（跨到範圍內就放）
+  (merged.leaves || []).forEach(l => {
+    if (l.to < from || l.from > to) return;
+    const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+    const subs = l.subs.length === 1 ? '代理 ' + l.subs[0].name : l.subs.map(x => `${md(x.from)}${x.to > x.from ? '–' + md(x.to) : ''} ${x.name}`).join('、');
+    out[l.id] = { date: l.from, end: l.to > l.from ? l.to : '', time: '', endTime: '', title: `${l.name} ${l.reason || '休假'}${subs ? '（' + subs + '）' : ''}`, place: '',
+      desc: [`${md(l.from)}–${md(l.to)} ${l.reason}`].concat(l.subs.map(x => `代理：${md(x.from)}–${md(x.to)} ${x.name}`)).concat('來源：' + l.src).join('\n') };
   });
   ((plan && plan.events) || []).filter(e => !e.del && e.date).forEach(e => {
     add('mp:' + e.id, { date: e.date, end: e.end || '', time: e.time || '', endTime: '', title: e.title, place: e.place || '', desc: e.note || '' });
@@ -209,7 +228,7 @@ function calWanted_(merged, plan, people, from, to) {
 // ---------- 給網站讀（Code.gs apiGet 轉過來）----------
 function inboxRead(part) {
   const m = inboxMerge_(inboxRows_());
-  return part === 'duty' ? { ts: m.ts, months: m.months } : { ts: m.ts, files: m.files, events: m.events };
+  return part === 'duty' ? { ts: m.ts, months: m.months, leaves: m.leaves } : { ts: m.ts, files: m.files, events: m.events };
 }
 
 // ---------- Google 日曆 ----------
@@ -250,7 +269,7 @@ function calSync() {
       ev = cal.createAllDayEvent(w.title, new Date(w.date + 'T00:00:00+08:00'), e, opt);
     } else ev = cal.createAllDayEvent(w.title, new Date(w.date + 'T00:00:00+08:00'), opt);
     ev.setTag('uroKey', k); ev.setTag('uroSig', w.sig);
-    if (!/^預報/.test(w.title)) ev.addPopupReminder(24 * 60);
+    if (w.time) ev.addPopupReminder(24 * 60);   // 有時間的會議前一天提醒；全天事件（休假、提醒）不另外提醒
     add++;
   });
   return `日曆新增 ${add - upd}、更新 ${upd}、刪除 ${del}`;

@@ -133,6 +133,7 @@ function home(){if(S.err==='nosync')return setupCard();
  const ibm=((S.ibd&&S.ibd.months)||{})[today.slice(0,7)]||{},dd=today.slice(8),er0=(ibm.er||{})[dd],sw=(ibm.eswl||{})[dd],wd=(ibm.ward||{})[dd];
  const lab=(a)=>a.filter(([,v])=>v).map(([k,v])=>k+' '+v).map(esc).join('　');
  const erDuty=er0?lab([['一線',er0.er1],['二線',er0.er2],['主治',er0.vs],['總值',er0.tot]]):'',eswl=sw?lab([['一線',sw.r],['主治',sw.vs]]):'';
+ const ibLv=((S.ibd&&S.ibd.leaves)||[]).filter(l=>l.from<=today&&l.to>=today).map(l=>{const sb=(l.subs||[]).filter(x=>x.from<=today&&x.to>=today).map(x=>x.name);return l.name+(l.reason?'（'+l.reason+'）':'')+(sb.length?'，代理 '+sb.join('、'):'')});
  const wardTxt=!duty&&wd?lab([['GU 一線',wd.w1],['二線',wd.sec],['總值',wd.tot]]):'';
  const tu=new Set(TOOLS.map(t=>t.u)),lk=((S.links&&S.links.items)||[]).filter(l=>l.u&&!tu.has(l.u));
  const tool=t=>{const tg=t.ext?'target="_blank" rel="noopener"':'';return `<div class="tool"><a class="go" href="${t.u}" ${tg}><b><span class="ic">${t.i}</span>${t.n}${t.ext?' <small class="note">↗</small>':''}</b><p>${t.d}</p></a>${t.sub?`<div class="row" style="gap:6px;margin-top:8px">${t.sub.map(([k,v])=>`<a class="btn s" style="text-decoration:none" href="${t.u}#${k}">${v}</a>`).join('')}</div>`:''}</div>`};
@@ -140,7 +141,7 @@ function home(){if(S.err==='nosync')return setupCard();
   ${(()=>{let d=today;for(let i=0;i<7&&new Date(d+'T00:00:00').getDay()!==2;i++)d=addD(d,1);const w=((S.md&&S.md.weeks)||[]).find(x=>x.d===d),n=(w?(w.outline||[]).length:0)+(((S.mp&&S.mp.items)||[]).filter(x=>!x.del&&x.d===d).length);return `<a class="kpi" href="meeting.html"><span>下次晨會 ${md(d)}</span><b>${n?n+' 項':'—'}</b><span>${w?'簡報已上傳':'還沒有簡報'}</span></a>`})()}${ccKpi()}<a class="kpi" href="./#er"><span>急診刀待處理</span><b>${er.length} 台</b><span>${er.length?`插刀 ${ct('insert')}・緊急 ${ct('urgent')}・一般急 ${ct('general')}`:'目前沒有'}</span></a></div>
   <div class="card" style="margin-top:10px"><dl class="dl">
    <dt>今晚值班</dt><dd>${duty||wardTxt||'<span class="note">值班表未匯入（放進 Drive 科務收件匣，或在調度板「人力與能力」匯入）</span>'}</dd>
-   ${erDuty?`<dt>泌尿科急診</dt><dd>${erDuty}</dd>`:''}${eswl?`<dt>碎石</dt><dd>${eswl}</dd>`:''}
+   ${erDuty?`<dt>泌尿科急診</dt><dd>${erDuty}</dd>`:''}${eswl?`<dt>碎石</dt><dd>${eswl}</dd>`:''}${ibLv.length?`<dt>休假代理</dt><dd>${esc(ibLv.join('；'))}</dd>`:''}
    <dt>住院醫師休假</dt><dd>${lv.length?esc(lv.join('、')):'<span class="note">無</span>'}</dd>
    <dt>主治休假</dt><dd>${vl.length?vl.join('、'):'<span class="note">無</span>'}</dd></dl></div></section>
  <section><h2>② 工具</h2><div class="grid">${TOOLS.map(tool).join('')}</div><p class="note" style="margin:8px 2px 0">規劃中：${SOON.join('・')}</p></section>
@@ -205,7 +206,7 @@ function handoff(){if(S.err==='nosync')return setupCard();const hu=(S.ho&&S.ho.u
    資料鍵 feedback/list {items:[{id,name,cat,text,at,st:'new'|'done',re}], ts}（與舊版調度板回饋同一份）。
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const CHANGELOG=[
- {v:'1.9',d:'2026-11-29',t:'Drive 科務收件匣：班表、開會行程、研討會自動辨識',s:['晨會','科務入口','刀房調度板'],i:['班表、開會行程表、研討會邀請函（PDF 或照片）放進 Drive「科務收件匣」，每小時用 Gemini 辨識','晨會網站顯示研討會與近兩週開會行程；要報告的住院醫師自動排在會議前 2–3 週預報，並同步到 Google「泌尿科 科部行事曆」','入口首頁顯示今天的泌尿科急診與碎石值班；調度板自動套用外科部病房值班表']},
+ {v:'1.9',d:'2026-11-29',t:'Drive 科務收件匣：班表、開會行程、研討會自動辨識',s:['晨會','科務入口','刀房調度板'],i:['班表、開會行程表、研討會邀請函（PDF 或照片）放進 Drive「科務收件匣」，每小時用 Gemini 辨識','晨會網站顯示研討會與近兩週開會行程；研討會等要上台報告的住院醫師自動排在前 2–3 週預報（Journal reading、Chart run 不用），Chart run 前一週提醒','會議、預報、休假與代理同步到 Google「泌尿科 科部行事曆」','入口首頁顯示今天的泌尿科急診、碎石值班與休假代理；調度板自動套用外科部病房值班表']},
  {v:'1.8',d:'2026-11-28',t:'討論會照片自動辨識',s:['癌症討論會'],i:['把議程表的照片或截圖（JPG、PNG）放進 Drive「討論會照片」資料夾，每小時用 Google 免費 OCR 讀出病歷號、討論會日期、Plan、主治與報告醫師，更新個案追蹤','只補空白欄位、更新狀態，手寫的 Discussion 不讀；圖片匯入的個案在備註欄標「圖片辨識（請核對）」']},
  {v:'1.7',d:'2026-11-23',t:'一鍵分享連結',s:['科務入口','刀房調度板','晨會'],i:['三個網站標題列都有「🔗 分享」：手機直接叫出分享選單（LINE、訊息…），電腦自動複製連結','分享的是目前這一頁（例如癌症討論會、急診刀），對方點開就到同一頁，LINE 會用手機瀏覽器開啟']},
  {v:'1.6',d:'2026-11-23',t:'入口加速、新圖示、意見回饋集中',s:['科務入口','刀房調度板','晨會'],i:['科務入口打開時先顯示上次的資料，背景再一次讀取最新資料，不用再等好幾秒','三個網站換上新的主畫面圖示與分享縮圖（刀房＝青綠、科務＝靛藍、晨會＝橘）','意見回饋集中到科務入口這一頁；調度板、晨會只留「💬 意見回饋」按鈕','新增版本紀錄']},
