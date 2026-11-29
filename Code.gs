@@ -254,12 +254,64 @@ const MTG_CONF=[
  {key:'aua',title:'AUA2027 美國泌尿科醫學會年會',date:'2027-05-21',end:'2027-05-24',place:'San Diego Convention Center',deadline:'2026-11-02',late:'',url:'https://www.auanet.org/AUA2027'},
  {key:'tua',title:'TUA 年會',date:'',end:'',place:'',deadline:'',late:'',url:'https://www.tua.org.tw/',note:'2026 年在 8/22–23，2027 日期待公布'},
  {key:'uaa',title:'UAA 亞洲泌尿科醫學會年會',date:'2027-09-08',end:'2027-09-11',place:'Bangkok（待官方確認）',deadline:'',late:'',url:''}];
+/* 醫學會最新資訊（網路搜尋）：日期、地點、投稿截止、錄取通知日／名單、報名開放／早鳥／截止 */
 function confAI_(){const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
-  const r=aiCall_([{type:'text',text:'今天是 '+today+'。請用網路搜尋，查下列醫學會「下一次（今天以後還沒結束）」的年會：會議日期、地點、摘要投稿截止日（含 late-breaking）。以官方網站為準。\n'
+  const r=aiCall_([{type:'text',text:'今天是 '+today+'。請用網路搜尋，查下列醫學會「下一次（今天以後還沒結束）」的年會，以官方網站為準：\n'
     +MTG_CONF.map(c=>'- '+c.key+'：'+c.title.replace(/\d{4}|第\S+屆|第\S+回/g,'').trim()).join('\n')
-    +'\n只回一個 JSON 物件，不要其他文字：{"confs":[{"key":"…","title":"含年份的正式名稱","date":"YYYY-MM-DD","end":"YYYY-MM-DD","place":"…","deadline":"YYYY-MM-DD","late":"YYYY-MM-DD","url":"官方網址"}]}。'
-    +'查不到的欄位用空字串，不要猜。'}],{effort:'medium',tools:[{type:'web_search_20260209',name:'web_search',max_uses:10}]});
-  return ((r&&r.confs)||[]).filter(c=>c&&MTG_CONF.some(x=>x.key===c.key)).map(c=>({key:c.key,title:String(c.title||'').slice(0,60),date:aiD_(c.date),end:aiD_(c.end),place:String(c.place||'').slice(0,60),deadline:aiD_(c.deadline),late:aiD_(c.late),url:/^https?:\/\//.test(c.url||'')?String(c.url).slice(0,200):''}))}
+    +'\n每個要查：會議日期、地點、摘要投稿截止（含 late-breaking）、錄取通知日、錄取名單或議程是否已經公布（有就給網址）、報名開放日、早鳥報名截止、報名截止。\n'
+    +'只回一個 JSON 物件，不要其他文字：{"confs":[{"key":"…","title":"含年份的正式名稱","date":"YYYY-MM-DD","end":"YYYY-MM-DD","place":"…","deadline":"YYYY-MM-DD","late":"YYYY-MM-DD",'
+    +'"notify":"YYYY-MM-DD","result_url":"已公布的錄取名單／議程網址","reg_open":"YYYY-MM-DD","early":"YYYY-MM-DD","reg_close":"YYYY-MM-DD","url":"官方網址"}]}。查不到的欄位用空字串，不要猜。'}],
+    {effort:'medium',tools:[{type:'web_search_20260209',name:'web_search',max_uses:15}]});
+  const u=x=>/^https?:\/\//.test(x||'')?String(x).slice(0,200):'';
+  return ((r&&r.confs)||[]).filter(c=>c&&MTG_CONF.some(x=>x.key===c.key)).map(c=>({key:c.key,title:String(c.title||'').slice(0,60),date:aiD_(c.date),end:aiD_(c.end),place:String(c.place||'').slice(0,60),
+    deadline:aiD_(c.deadline),late:aiD_(c.late),notify:aiD_(c.notify),result_url:u(c.result_url),reg_open:aiD_(c.reg_open),early:aiD_(c.early),reg_close:aiD_(c.reg_close),url:u(c.url)}))}
+/* 錄取名單公布後：到名單裡找奇美醫院（Chi Mei）泌尿科的作者，對照投稿狀況表的人名 */
+function accAI_(c,people){const r=aiCall_([{type:'text',text:c.title+' 的錄取名單／議程'+(c.result_url?'（'+c.result_url+'）':'')+' 已經公布。請用網路搜尋或讀取名單，找出所有作者單位是奇美醫院（Chi Mei Medical Center，台南永康）泌尿科的摘要。'
+    +(people.length?'特別注意這些人：'+people.join('、')+'。':'')+'\n只回一個 JSON 物件：{"found":[{"name":"作者中文或英文名","title":"摘要題目","type":"Podium／Oral／Poster／Video／未知"}],"url":"名單網址"}。找不到就回空陣列，不要猜。'}],
+    {effort:'medium',tools:[{type:'web_search_20260209',name:'web_search',max_uses:8}]});
+  return{found:((r&&r.found)||[]).slice(0,30).map(x=>({name:String(x.name||'').slice(0,40),title:String(x.title||'').slice(0,160),type:String(x.type||'').slice(0,20)})),url:/^https?:\/\//.test((r&&r.url)||'')?String(r.url).slice(0,200):(c.result_url||'')}}
+/* 台灣泌尿科醫學會行事曆：抓網頁（有嵌入 Google 日曆就讀它的公開 .ics），再請 AI 挑出值得列的會議：
+   大型會議（TUA 年會／半年會、國際會議）、南部（嘉義以南）舉辦、奇美醫院主辦／協辦／有奇美講者的 */
+const TUA_CAL_URL='https://www.tua.org.tw/tua/tw/77-weblink/155-calendar';
+function tuaFetch_(){const H={muteHttpExceptions:true,followRedirects:true,headers:{'User-Agent':'Mozilla/5.0'}};
+  const r=UrlFetchApp.fetch(aiProp_('TUA_CAL_URL')||TUA_CAL_URL,H);if(r.getResponseCode()>=300)throw new Error('TUA 行事曆 '+r.getResponseCode());const html=r.getContentText();
+  const ids=[...new Set((html.match(/calendar\.google\.com\/calendar\/(?:embed|htmlembed)\?[^"'\s>]+/g)||[]).flatMap(u=>(u.replace(/&amp;/g,'&').match(/[?&]src=([^&]+)/g)||[]).map(x=>decodeURIComponent(x.replace(/^[?&]src=/,'')))))];
+  const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd'),lim=Utilities.formatDate(new Date(Date.now()+400*864e5),'Asia/Taipei','yyyy-MM-dd'),ev=[];
+  ids.slice(0,4).forEach(id=>{try{const t=UrlFetchApp.fetch('https://calendar.google.com/calendar/ical/'+encodeURIComponent(id)+'/public/basic.ics',H).getContentText();ev.push(...icsEvents_(t).filter(e=>e.date>=today&&e.date<=lim))}catch(e){console.log('TUA ics',id,e)}});
+  if(ev.length)return{how:'ics',text:ev.slice(0,250).map(e=>[e.date+(e.end?'～'+e.end:''),e.time,e.title,e.place,e.desc].filter(Boolean).join('｜')).join('\n')};
+  const txt=html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi,' ').replace(/<a\s[^>]*href="([^"]+)"[^>]*>/gi,' [$1] ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/\s+/g,' ');
+  return{how:'html',text:txt.slice(0,40000)}}
+function icsEvents_(t){const L=String(t||'').replace(/\r\n[ \t]/g,'').replace(/\n[ \t]/g,'').split(/\r?\n/),out=[];let e=null;
+  const tw=v=>{const m=String(v).match(/(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)\d*(Z)?)?/);if(!m)return{};let d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3],+(m[4]||0),+(m[5]||0)));if(m[6])d=new Date(d.getTime()+8*3600e3);
+    const iso=d.toISOString();return{date:iso.slice(0,10),time:m[4]?iso.slice(11,16):''}};
+  const un=s=>s.replace(/\\n/g,' ').replace(/\\([,;\\])/g,'$1');
+  L.forEach(l=>{if(l==='BEGIN:VEVENT')e={};else if(l==='END:VEVENT'){if(e&&e.date&&e.title)out.push(e);e=null}else if(e){const i=l.indexOf(':');if(i<0)return;const k=l.slice(0,i).split(';')[0],v=l.slice(i+1);
+    if(k==='SUMMARY')e.title=un(v).slice(0,120);else if(k==='LOCATION')e.place=un(v).slice(0,80);else if(k==='DESCRIPTION')e.desc=un(v).replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').slice(0,200);
+    else if(k==='DTSTART'){const x=tw(v);e.date=x.date;e.time=x.time}else if(k==='DTEND'){const x=tw(v);if(x.date){let d=x.date;if(/VALUE=DATE/.test(l)||!x.time){const dd=new Date(d+'T00:00:00Z');dd.setUTCDate(dd.getUTCDate()-1);d=dd.toISOString().slice(0,10)}e.end=d}}}});
+  out.forEach(e=>{if(e.end&&e.end<=e.date)delete e.end});return out}
+function tuaAI_(){const src=tuaFetch_(),today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
+  const r=aiCall_([{type:'text',text:'以下是台灣泌尿科醫學會（TUA）網站行事曆的內容（'+(src.how==='ics'?'每行一個活動：日期｜時間｜名稱｜地點｜說明':'網頁文字')+'）。今天是 '+today+'。\n'
+    +'我們是台南永康奇美醫院泌尿科。請只挑出值得列入科內行事曆的活動：\n①大型會議：TUA 年會、半年會、國際或全國性大會、專科醫師甄審相關；②在南部（嘉義、台南、高雄、屏東）舉辦的會議、研討會、課程、南區月會；③奇美醫院主辦、協辦或有奇美醫師演講的活動。\n'
+    +'北部、中部的小型課程、廠商說明會不要列。每個活動給：名稱、日期、結束日、時間、地點、類別（醫學會／院際會議／課程／其他）、為什麼列（大型／南部／奇美）、報名開放日、報名截止日、網址（有就給）。\n'
+    +'只回一個 JSON 物件：{"events":[{"title":"","date":"YYYY-MM-DD","end":"","time":"HH:MM","place":"","kind":"","why":"","reg_open":"","reg_close":"","url":""}]}。沒有的欄位用空字串，不要猜。\n\n'+src.text}],{effort:'low'});
+  const out=[];((r&&r.events)||[]).slice(0,40).forEach(x=>{const d=aiD_(x.date);if(!d||d<today)return;const kind=['醫學會','院際會議','課程'].indexOf(x.kind)>=0?x.kind:'其他',url=/^https?:\/\//.test(x.url||'')?String(x.url).slice(0,200):TUA_CAL_URL,title=String(x.title||'').slice(0,60);if(!title)return;
+    out.push({title,d,end:aiD_(x.end)>d?aiD_(x.end):'',t:aiT_(x.time),tend:'',place:String(x.place||'').slice(0,60),who:'',kind,url,note:x.why?'TUA 行事曆・'+String(x.why).slice(0,20):'TUA 行事曆'});
+    if(aiD_(x.reg_open)&&aiD_(x.reg_open)>=today)out.push({title:title+' 開放報名',d:aiD_(x.reg_open),end:'',t:'',tend:'',place:'',who:'',kind:'開放報名',url,note:''});
+    if(aiD_(x.reg_close)&&aiD_(x.reg_close)>=today)out.push({title:title+' 報名截止',d:aiD_(x.reg_close),end:'',t:'',tend:'',place:'',who:'',kind:'報名截止',url,note:''})});
+  return{items:out,how:src.how}}
+/* 多久上網更新一次（天）：指令碼屬性 CONF_DAYS，預設 3 */
+const confDays_=()=>Math.max(1,+aiProp_('CONF_DAYS')||3);
+function confRefresh_(force){const t0=Date.now(),R=calRead_(),due=k=>force||!R[k]||Date.now()-(R[k].ts||0)>confDays_()*864e5,log=[];
+  if(due('conf')){try{calWrite_('conf',{src:'學會（AI 網路搜尋）',confs:confAI_()});log.push('學會')}catch(e){console.log('學會',e);log.push('學會失敗：'+e.message)}}
+  if(due('tua')&&Date.now()-t0<150000){try{calWrite_('tua',{src:'TUA 學會行事曆（AI 挑選）',...tuaAI_()});log.push('TUA')}catch(e){console.log('TUA',e);log.push('TUA 失敗：'+e.message)}}
+  // 錄取名單：已公布（有名單網址）或錄取通知日已到，且投稿狀況表有人投這個會 → 每 3 天找一次，通知日後 45 天就不找了
+  let subs=[];try{subs=((JSON.parse(dataGet_('meeting/plan')||'{}')||{}).subs||[]).filter(x=>x&&!x.del)}catch(e){}
+  const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd'),R2=calRead_(),A={};(((R2.conf||{}).confs)||[]).forEach(c=>A[c.key]=c);
+  confItems_(R2.conf).filter(x=>x.kind==='醫學會').forEach(x=>{if(Date.now()-t0>200000)return;const a=A[x.ck]||{},mine=subs.filter(s=>s.ck===x.ck);if(!mine.length)return;
+    const nd=a.notify||'';if(!a.result_url&&!(nd&&nd<=today))return;if(nd&&Utilities.formatDate(new Date(Date.now()-45*864e5),'Asia/Taipei','yyyy-MM-dd')>nd)return;
+    const k='acc:'+x.ck;if(!force&&R2[k]&&Date.now()-(R2[k].ts||0)<3*864e5)return;
+    try{calWrite_(k,{src:x.title+' 錄取名單（AI）',ck:x.ck,...accAI_({title:x.title,result_url:a.result_url},[...new Set(mine.map(s=>s.who).filter(Boolean))])});log.push('錄取名單 '+x.ck)}catch(e){console.log('錄取',e)}});
+  return log}
 function confItems_(ai){const A={};((ai&&ai.confs)||[]).forEach(c=>A[c.key]=c);const out=[];
   MTG_CONF.forEach(c0=>{const a=A[c0.key]||{},c={...c0};
     // AI 查到「比內建更新（日期較晚）」或內建沒有的欄位才覆蓋
@@ -268,7 +320,10 @@ function confItems_(ai){const A={};((ai&&ai.confs)||[]).forEach(c=>A[c.key]=c);c
     const base={src:c.ai?'學會（AI 網路搜尋）':'學會（內建）',url:c.url||'',ck:c.key};
     out.push({...base,title:c.title,d:c.date,end:c.end&&c.end>c.date?c.end:'',t:'',tend:'',place:c.place,who:'',kind:'醫學會',note:c.note||''});
     if(c.deadline)out.push({...base,title:c.title+' 投稿截止',d:c.deadline,end:'',t:'',tend:'',place:'',who:'',kind:'投稿截止'});
-    if(c.late)out.push({...base,title:c.title+' late-breaking 投稿截止',d:c.late,end:'',t:'',tend:'',place:'',who:'',kind:'投稿截止'})});
+    if(c.late)out.push({...base,title:c.title+' late-breaking 投稿截止',d:c.late,end:'',t:'',tend:'',place:'',who:'',kind:'投稿截止'});
+    const ex=(k,t,kind,u)=>{if(a[k]&&(!a.date||a.date===c.date))out.push({...base,title:c.title+' '+t,d:a[k],end:'',t:'',tend:'',place:'',who:'',kind,url:u||base.url})};
+    ex('notify','錄取結果公布','錄取公告',a.result_url);ex('reg_open','開放報名','開放報名');ex('early','早鳥報名截止','報名截止');ex('reg_close','報名截止','報名截止');
+    if(a.result_url&&!a.notify&&(!a.date||a.date===c.date))out.push({...base,title:c.title+' 錄取名單已公布',d:Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd'),end:'',t:'',tend:'',place:'',who:'',kind:'錄取公告',url:a.result_url})});
   return out}
 /* 存放：綁定試算表的「meeting_cal」工作表，一個來源一列：A＝來源鍵、B＝JSON、C＝時間 */
 function calSheet_(){const ss=SpreadsheetApp.getActiveSpreadsheet();return ss.getSheetByName('meeting_cal')||ss.insertSheet('meeting_cal')}
@@ -280,12 +335,13 @@ function calWrite_(k,obj,dropPrefix){const L=LockService.getScriptLock();L.waitL
    duty:{'YYYY-MM':{ts,src,ward:{DD:{w1,sec,icu,tot}},er:{DD:{er1,er2,vs,tot}},eswl:{DD:{r,vs}}}}, leaves:[{name,from,to,reason,subs:[{from,to,name}],src}]}
    班表：同一個月較新的檔案蓋過較舊的（逐日）；休假：同一人同一天開始的只留較新的一筆 */
 function meetingCalRead(){const R=calRead_(),items=[],duty={},lv={};let ts=0;
-  Object.keys(R).filter(k=>k!=='conf').sort((a,b)=>(R[a].ts||0)-(R[b].ts||0)).forEach(k=>{const o=R[k];ts=Math.max(ts,o.ts||0);(o.items||[]).forEach(x=>items.push({...x,sk:k,src:o.src||k}));
+  const acc={};Object.keys(R).filter(k=>/^acc:/.test(k)).forEach(k=>acc[k.slice(4)]={found:R[k].found||[],url:R[k].url||'',ts:R[k].ts||0});
+  Object.keys(R).filter(k=>k!=='conf'&&!/^acc:/.test(k)).sort((a,b)=>(R[a].ts||0)-(R[b].ts||0)).forEach(k=>{const o=R[k];ts=Math.max(ts,o.ts||0);(o.items||[]).forEach(x=>items.push({...x,sk:k,src:o.src||k}));
     const D=o.duty;if(D&&D.year&&D.month){const mo=D.year+'-'+String(D.month).padStart(2,'0'),T=duty[mo]=duty[mo]||{ts:0,src:[],ward:{},er:{},eswl:{}};
       ['ward','er','eswl'].forEach(t=>(D[t]||[]).forEach(x=>{const{d,...v}=x;T[t][String(d).padStart(2,'0')]=v}));T.ts=Math.max(T.ts,o.ts||0);T.src.push(o.src||k)}
     (o.leaves||[]).forEach(l=>lv[l.name+'|'+l.from]={...l,src:o.src||k})});
   confItems_(R.conf).forEach(x=>items.push({...x,sk:'conf'}));
-  return{ts,ai:!!aiKey_(),confTs:(R.conf&&R.conf.ts)||0,items,duty,leaves:Object.values(lv).sort((a,b)=>a.from<b.from?-1:1)}}
+  return{ts,ai:!!aiKey_(),confTs:(R.conf&&R.conf.ts)||0,tuaTs:(R.tua&&R.tua.ts)||0,acc,items,duty,leaves:Object.values(lv).sort((a,b)=>a.from<b.from?-1:1)}}
 const MTG_PDF_RE=/開會行程|會議行程|行程表|人力表|行事曆|值班|班表/;
 /* 科務收件匣：這個資料夾裡的 PDF／圖片不看檔名全部讀（班表、開會行程、研討會邀請函）；可用指令碼屬性 INBOX_FOLDER 換 */
 const INBOX_FOLDER_ID='1FlikmzL30XyEwt6g92CRhTVPLH3v-tsX';
@@ -299,7 +355,8 @@ function meetingCal(){if(!aiKey_())return meetingCalRead();const t0=Date.now(),R
   files.forEach(x=>{if(Date.now()-t0>240000)return;const k='f:'+x.getId()+'|'+x.getLastUpdated().getTime();if((R[k]&&R[k].v>=2)||x.getSize()>25*1024*1024)return;  // v2＝連班表、休假一起讀；舊版讀過的會重讀一次
     try{calWrite_(k,{src:'Drive：'+x.getName(),v:2,...calDocAI_(x.getBlob(),x.getName())},'f:'+x.getId()+'|')}catch(e){console.log('行程 PDF',x.getName(),e)}});
   // 2) 學會日期：每 7 天用網路搜尋更新一次
-  if((!R.conf||Date.now()-(R.conf.ts||0)>7*864e5)&&Date.now()-t0<200000){try{calWrite_('conf',{src:'學會（AI 網路搜尋）',confs:confAI_()})}catch(e){console.log('學會',e)}}
+  // 2) 醫學會、TUA 行事曆、錄取名單：每 CONF_DAYS 天（預設 3 天）上網更新一次
+  if(Date.now()-t0<200000){try{confRefresh_(false)}catch(e){console.log('學會',e)}}
   return meetingCalRead()}
 /* 網站上傳（行事曆「匯入活動」）：要登入；只存辨識出的會議，不存檔案 */
 function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');
@@ -515,6 +572,7 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.action==='cancerScan'){if(!canPHI_(p.sess))return deny();return run(cancerDriveScan)}
   if(p.action==='meetingScan')return run(meetingScan);
   if(p.action==='meetingCal')return run(meetingCal);
+  if(p.action==='confRefresh'){if(authOn()&&!sessEmail_(p.sess))return deny();return run(()=>{if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');const log=confRefresh_(true);return{log,cal:meetingCalRead()}})}
   if(p.action==='cancerStatus')return run(cancerStatus);
   if(p.action==='ics')return ContentService.createTextOutput(icsFeed_(String(p.me||''),p.r==='1')).setMimeType(ContentService.MimeType.ICAL);
   if(p.action==='handoff'){if(!canPHI_(p.sess))return deny();return run(()=>handoffFor_(p.dates))}
