@@ -530,38 +530,67 @@ function hoTbl_(b){if(!b)return null;const ts=b.getTables();for(let i=0;i<ts.len
 function hoCells_(r){const c=[];for(let j=0;j<7;j++)c.push(j<r.getNumCells()?r.getCell(j).getText():'');return c}
 function hoParas_(b){const o=[];if(!b)return o;const E=DocumentApp.ElementType;for(let i=0;i<b.getNumChildren();i++){const e=b.getChild(i),t=e.getType();if(t===E.PARAGRAPH||t===E.LIST_ITEM){const s=e.asText().getText().trim();if(s&&!/歡迎大家共同編輯/.test(s))o.push(s)}}return o}
 function hoCurTab_(T){return T.find(t=>/住院中/.test(t.title))||T[0]}
+function hoUpTab_(T,cur){return T.find(t=>t!==cur&&/入院/.test(t.title)&&!/出院/.test(t.title))}
+const hoIsMonth_=t=>/^\d{4}-\d{2}$/.test(String(t.title||'').trim());   // 「已出院名單」底下的月份子分頁（2026-11…）
+function hoRowsOf_(t){const o=[];if(!t)return o;for(let i=0;i<t.getNumRows();i++)o.push(hoCells_(t.getRow(i)));if(o.length&&/past history/i.test(o[0][1]))o.shift();return o.filter(c=>c.some(x=>String(x).trim()))}
+const hoMrn_=s=>(String(s||'').match(/(?:^|\D)(\d{7,9})(?!\d)/)||[])[1]||'';
+// 癌症討論會追蹤表：用病歷號查「個案追蹤」與「達文西術前」（只讀）
+function hoCancer_(mrns){const want={};(mrns||[]).forEach(m=>{m=String(m||'').replace(/\D/g,'');if(m)want[m]=1});const out={};if(!Object.keys(want).length)return out;
+  let ss;try{ss=SpreadsheetApp.openById(CANCER_ID)}catch(e){return out}
+  const tr=ss.getSheetByName('個案追蹤');if(tr&&tr.getLastRow()>1){tr.getRange(2,1,tr.getLastRow()-1,17).getDisplayValues().forEach(r=>{const m=String(r[2]).replace(/\D/g,'');if(!want[m])return;
+    (out[m]=out[m]||{}).trk=(out[m].trk||[]).concat([{st:r[0],opd:r[3],op:r[4],mtg:r[5],vs:r[8],dx:r[9],concl:r[10],path:r[11],todo:r[14]}])})}
+  const dv=ss.getSheetByName('達文西術前');if(dv&&dv.getLastRow()>1){dv.getRange(2,1,dv.getLastRow()-1,19).getDisplayValues().forEach(r=>{const m=String(r[3]).replace(/\D/g,'');if(!want[m])return;
+    (out[m]=out[m]||{}).dv={psa:r[8],bx:r[9],bxd:r[10],mri:r[12],tpv:r[13],adt:r[14],hx:r[15],iief:r[16],note:r[17]}})}
+  return out}
 function hoDocRead_(){const id=hoDocId(),doc=DocumentApp.openById(id),T=hoTabsOf_(doc);
-  const cur=hoCurTab_(T),up=T.find(t=>t!==cur&&/入院/.test(t.title)&&!/出院/.test(t.title)),dc=T.find(t=>/出院/.test(t.title));
-  const rows=t=>{const o=[];if(!t)return o;for(let i=0;i<t.getNumRows();i++)o.push(hoCells_(t.getRow(i)));if(o.length&&/past history/i.test(o[0][1]))o.shift();return o.filter(c=>c.some(x=>String(x).trim()))};
-  return{url:'https://docs.google.com/document/d/'+id+'/edit',
-    cur:rows(hoTbl_(cur.body)).map(c=>({c,f:hoF(c),ops:hoOps(c)})),notes:hoParas_(cur.body),
-    up:up?rows(hoTbl_(up.body)).map(c=>({c,f:hoF(c),ops:hoOps(c)})):[],upNotes:up?hoParas_(up.body):[],
-    dcNotes:dc?hoParas_(dc.body):[],at:Date.now()}}
-function hoSheet_(){const ss=SpreadsheetApp.getActiveSpreadsheet();let s=ss.getSheetByName('交班資料');if(!s){s=ss.insertSheet('交班資料');s.getRange(1,1,1,4).setValues([['id','kind','json','ts']]);try{s.hideSheet()}catch(e){}}return s}
-function hoItems_(){const s=hoSheet_(),n=s.getLastRow();if(n<2)return[];return s.getRange(2,1,n-1,3).getValues().filter(r=>r[0]).map(r=>{try{return JSON.parse(r[2])}catch(e){return null}}).filter(Boolean)}
-function hoItemPut_(it){if(!it||!it.id||!/^(vs|dc|sp)$/.test(it.kind))throw new Error('bad item');it.ts=Date.now();const s=hoSheet_(),n=s.getLastRow();
-  const ids=n>1?s.getRange(2,1,n-1,1).getValues().map(r=>String(r[0])):[];const i=ids.indexOf(String(it.id));const row=i<0?n+1:i+2;
-  s.getRange(row,1,1,4).setValues([[it.id,it.kind,JSON.stringify(it),new Date()]]);return it}
-function hoItemDel_(id){const s=hoSheet_(),n=s.getLastRow();if(n<2)return;const ids=s.getRange(2,1,n-1,1).getValues().map(r=>String(r[0]));const i=ids.indexOf(String(id));if(i>=0)s.deleteRow(i+2)}
+  const cur=hoCurTab_(T),up=hoUpTab_(T,cur);const R=t=>hoRowsOf_(hoTbl_(t&&t.body)).map(c=>({c,f:hoF(c),ops:hoOps(c)}));
+  const d={url:'https://docs.google.com/document/d/'+id+'/edit',cur:R(cur),notes:hoParas_(cur.body),up:up?R(up):[],upNotes:up?hoParas_(up.body):[],
+    months:T.filter(hoIsMonth_).map(t=>t.title.trim()).sort().reverse(),at:Date.now()};
+  d.cancer=hoCancer_([...d.cur,...d.up].map(r=>hoMrn_(r.c[0])));return d}
+// 已出院名單（所有月份子分頁）→ [{m:'2026-11', c:[7 格]}]，新的月份在前、同月新的在前
+function hoDcDoc_(force){const C=CacheService.getScriptCache();if(!force){const h=C.get('hoDc');if(h)try{return JSON.parse(h)}catch(e){}}
+  const T=hoTabsOf_(DocumentApp.openById(hoDocId())),out=[];
+  T.filter(hoIsMonth_).sort((a,b)=>b.title.localeCompare(a.title)).forEach(t=>{hoRowsOf_(hoTbl_(t.body)).reverse().forEach(c=>out.push({m:t.title.trim(),c}))});
+  const r={rows:out,at:Date.now()};try{C.put('hoDc',JSON.stringify(r),120)}catch(e){}return r}
+// 用病歷號查：以前住院（交班單出院月份＋網站出院名單）與癌症討論會資料
+function hoLookup_(mrn){mrn=String(mrn||'').replace(/\D/g,'');if(mrn.length<6)throw new Error('病歷號太短');
+  const prev=hoDcDoc_(false).rows.filter(x=>hoMrn_(x.c[0])===mrn);
+  hoItems_().filter(x=>x.kind==='dc'&&(hoMrn_(x.c?x.c[0]:'')===mrn||hoMrn_(x.pt)===mrn)).forEach(x=>prev.push({m:String(x.dcd||'').slice(0,7),c:x.c||[`${x.bed||''}\n${x.pt||''}`,'',x.dx||'','','','',x.note||''],site:1}));
+  return{mrn,prev,cancer:hoCancer_([mrn])[mrn]||null}}
+// 依第一行的 M/D 排序插入（即將入院）；否則接在最後
+function hoAppend_(t,next,byDate){const n=Math.max(7,t.getRow(0).getNumCells());let at=-1;
+  if(byDate){const k_=s=>{const m=String(s||'').match(/^\s*(\d{1,2})\/(\d{1,2})/);return m?(+m[1])*100+(+m[2]):null},k=k_(next[0]);
+    if(k!=null)for(let i=1;i<t.getNumRows();i++){const kk=k_(hoCells_(t.getRow(i))[0]);if(kk!=null&&kk>k&&kk-k<600){at=i;break}}}
+  const r=at<0?t.appendTableRow():t.insertTableRow(at);for(let j=0;j<n;j++)r.appendTableCell(String(next[j]==null?'':next[j]));return r}
 function hoSiteLoad_(force){const C=CacheService.getScriptCache();let doc=null,err='';
   if(!force){const h=C.get('hoSite');if(h)try{doc=JSON.parse(h)}catch(e){}}
   if(!doc){try{doc=hoDocRead_();try{C.put('hoSite',JSON.stringify(doc),60)}catch(e){}}catch(e){err=String(e.message||e)}}
   return{doc,docErr:err,items:hoItems_(),at:Date.now()}}
-// 改交班單「目前住院中」表格：用整列原文找到那一列（別人先改過就回 conflict），edit／add／dc（出院＝存一份到出院名單再刪列）
-function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);try{
-  const doc=DocumentApp.openById(hoDocId()),t=hoTbl_(hoCurTab_(hoTabsOf_(doc)).body);if(!t)throw new Error('交班單找不到 7 欄的表格');
+// 改交班單：tab＝cur（目前住院中）／up（即將入院名單）。用整列原文找到那一列（別人先改過就回 conflict）。
+// edit／add／del／admit（即將入院→目前住院中，可改床號）／dc（出院：整列搬到「已出院名單」的當月子分頁；沒有那個月份分頁就存到網站出院名單）
+function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);let note='';try{
+  const doc=DocumentApp.openById(hoDocId()),T=hoTabsOf_(doc),cur=hoCurTab_(T),up=hoUpTab_(T,cur),src=b.tab==='up'?up:cur;
+  const t=hoTbl_(src&&src.body);if(!t)throw new Error(b.tab==='up'?'交班單找不到「即將入院名單」的表格':'交班單找不到 7 欄的表格');
   const nx=j=>String((b.next||[])[j]==null?'':b.next[j]);
-  if(b.op==='add'){const r=t.appendTableRow();for(let j=0;j<7;j++)r.appendTableCell(nx(j))}
+  if(b.op==='add')hoAppend_(t,(b.next||[]).map(String),b.tab==='up');
   else{let idx=-1;for(let i=0;i<t.getNumRows()&&idx<0;i++){const c=hoCells_(t.getRow(i));if(c.every((x,j)=>x===String((b.orig||[])[j]||'')))idx=i}
     if(idx<0)throw new Error('conflict');const r=t.getRow(idx);
     if(b.op==='edit'){for(let j=0;j<7&&j<r.getNumCells();j++)if(r.getCell(j).getText()!==nx(j))r.getCell(j).setText(nx(j))}
-    else if(b.op==='dc'){const m=b.meta||{};hoItemPut_({id:'dc'+Date.now().toString(36),kind:'dc',src:'黃冠華',c:hoCells_(r),dcd:m.dcd||'',note:m.note||'',by:m.by||who||''});t.removeRow(idx)}
+    else if(b.op==='del')t.removeRow(idx);
+    else if(b.op==='admit'){const ct=hoTbl_(cur.body);if(!ct||src===cur)throw new Error('bad op');ct.appendTableRow(r.copy());
+      const nr=ct.getRow(ct.getNumRows()-1);if(b.bed){const l=nr.getCell(0).getText().split('\n');l[0]=String(b.bed);nr.getCell(0).setText(l.join('\n'))}t.removeRow(idx)}
+    else if(b.op==='dc'){const m=b.meta||{},ym=String(m.dcd||'').slice(0,7),dt=T.find(x=>hoIsMonth_(x)&&x.title.trim()===ym),dtb=dt&&hoTbl_(dt.body);
+      if(dtb){dtb.appendTableRow(r.copy());if(m.note){const nr=dtb.getRow(dtb.getNumRows()-1);nr.getCell(Math.min(6,nr.getNumCells()-1)).appendParagraph('出院後：'+m.note)}note='moved:'+ym}
+      else{hoItemPut_({id:'dc'+Date.now().toString(36),kind:'dc',src:'黃冠華',c:hoCells_(r),dcd:m.dcd||'',note:m.note||'',by:m.by||who||''});note='site:'+ym}
+      t.removeRow(idx)}
     else throw new Error('bad op')}
-  doc.saveAndClose();CacheService.getScriptCache().remove('hoSite')}finally{L.releaseLock()}
-  return hoSiteLoad_(true)}
+  doc.saveAndClose();CacheService.getScriptCache().removeAll(['hoSite','hoDc'])}finally{L.releaseLock()}
+  const r=hoSiteLoad_(true);r.note=note;return r}
 function hoApi_(b){if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()?sessEmail_(b.sess):'';const me=em?meFor_(em):null,who=me?(me.name||em.split('@')[0]):'';
   if(b.op==='load'){const r=hoSiteLoad_(!!b.force);r.me={who,email:em};return r}
   if(b.op==='row')return hoRowOp_(b.row||{},who);
+  if(b.op==='dcdoc')return hoDcDoc_(!!b.force);
+  if(b.op==='lookup')return hoLookup_(b.mrn);
   const L=LockService.getScriptLock();L.waitLock(15000);try{if(b.op==='put'){const it=b.item||{};if(who)it.by=it.by||who;hoItemPut_(it)}else if(b.op==='del')hoItemDel_(b.id);else throw new Error('bad op')}finally{L.releaseLock()}
   return{items:hoItems_(),at:Date.now()}}
 
