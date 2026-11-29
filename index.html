@@ -961,7 +961,10 @@ async function dutyImgParse(f){const msg=t=>{const m=$('#dutyimgmsg');if(m)m.tex
   dutyMonth=`${Y}-${pad(M)}`;saveCfg();render();msg(`已匯入 ${Y}/${M} 共 ${days} 天、本科 ${n} 人次。請對照月曆，名字不對可點掉重加。`)}catch(e){msg(e&&e.code==='rate_limited'?'請稍後再試':'辨識失敗，請改用貼上文字。')}}
 /* 外科部病房值班表一列一天 {d,w1:GU 一線,sec:GU 二線,icu:[4BI、3BI…],tot:總值}（人名）→ cfg.duty；只留對得到本科住院醫師的名字 */
 function applyDutyRows(Y,M,rows){const pad=x=>String(x).padStart(2,'0');
- const match=name=>{name=String(name||'').replace(/\s/g,'');if(!name)return null;const r=cfg.res.find(r=>resKeys(r).some(k=>k&&(name.includes(k)||k.includes(name)&&name.length>=2)));return r?r.id:null};
+ /* 班表上的人名對到本科住院醫師；AI 讀錯一個字（「謝佳壓」→謝佳駤）也算，但要只對到一個人 */
+ const near1=(a,b)=>a.length===b.length&&a.length>=3&&[...a].filter((c,i)=>c!==b[i]).length===1;
+ const match=name=>{name=String(name||'').replace(/\s/g,'');if(!name)return null;const r=cfg.res.find(r=>resKeys(r).some(k=>k&&(name.includes(k)||k.includes(name)&&name.length>=2)));if(r)return r.id;
+  const L=cfg.res.filter(r=>resKeys(r).some(k=>k&&near1(name,k)));return L.length===1?L[0].id:null};
  cfg.duty=cfg.duty||{};let n=0,days=0;
  for(const row of rows){const d=+row.d;if(!d||d>31)continue;const ds=`${Y}-${pad(M)}-${pad(d)}`;const L=[];const add=(nm,ro)=>{const id=match(nm);if(id&&!L.some(x=>x.startsWith(id+':')))L.push(id+':'+ro)};
   add(row.sec,'sec');add(row.w1,'w1');(Array.isArray(row.icu)?row.icu:[row.icu]).forEach(x=>add(x,'icu'));add(row.tot,'tot');days++;
