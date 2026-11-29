@@ -60,7 +60,9 @@ const CONFIG = {
     date: '上課日期',
     tags: '分類',
     audio: '錄音檔',
-    slides: '投影片（選填）'
+    slides: '投影片（選填）',
+    pdf: 'PDF 檔',                 // PDF 轉筆記表單（PDF_FORM_ID）：教科書章節、論文、指引
+    pdfKind: '文件類型'            // 選項：自動判斷／教科書／論文／指引
   },
 
   // 7. 檔案與執行

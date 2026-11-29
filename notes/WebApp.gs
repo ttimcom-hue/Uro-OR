@@ -124,12 +124,24 @@ go('status','讀取狀態');
 // 表單題目（名稱要和 CONFIG.FORM_FIELDS 一致）：課程名稱、講者、上課日期（日期題）、分類（核取方塊）、錄音檔（檔案上傳）、投影片（選填）（檔案上傳）
 // 表單設定要「收集電子郵件地址」，完成後才能寄通知給上傳者。
 
-/** 只要執行一次：把表單的「提交時」觸發器接到 onNoteFormSubmit（需先在指令碼屬性填 FORM_ID） */
+/** 只要執行一次：把表單的「提交時」觸發器接到 onNoteFormSubmit（指令碼屬性 FORM_ID＝錄音表單、PDF_FORM_ID＝PDF 表單，有填的才接） */
 function setupFormTrigger() {
-  const formId = secret_('FORM_ID');
+  const ids = ['FORM_ID', 'PDF_FORM_ID'].map(k => [k, secretOrEmpty_(k)]).filter(x => x[1]);
+  if (!ids.length) throw new Error('指令碼屬性缺少 FORM_ID 或 PDF_FORM_ID');
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'onNoteFormSubmit').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('onNoteFormSubmit').forForm(FormApp.openById(formId)).onFormSubmit().create();
-  Logger.log('已建立表單觸發器。');
+  ids.forEach(([k, id]) => {
+    ScriptApp.newTrigger('onNoteFormSubmit').forForm(FormApp.openById(id)).onFormSubmit().create();
+    Logger.log(`已建立表單觸發器：${k}`);
+  });
+}
+
+// 表單的「文件類型」選項 → textbook／paper／guideline（自動判斷回傳 ''）
+function formBookKind_(v) {
+  const s = String(v || '');
+  if (/教科書|課本|textbook/i.test(s)) return 'textbook';
+  if (/論文|文獻|paper/i.test(s)) return 'paper';
+  if (/指引|指南|guideline/i.test(s)) return 'guideline';
+  return '';
 }
 
 function onNoteFormSubmit(e) {
@@ -139,6 +151,8 @@ function onNoteFormSubmit(e) {
   const meta = { email: r.getRespondentEmail() || '', at: Date.now(), title: '', speaker: '', date: '', tags: [] };
   let audio = [];
   let slides = [];
+  let pdfs = [];
+  let bookKind = '';
   r.getItemResponses().forEach(ir => {
     const title = ir.getItem().getTitle().trim();
     const v = ir.getResponse();
@@ -148,7 +162,26 @@ function onNoteFormSubmit(e) {
     else if (title === F.tags) meta.tags = (Array.isArray(v) ? v : String(v || '').split(/[,，、]/)).map(x => String(x).trim()).filter(x => CONFIG.UROLOGY_CATEGORIES.indexOf(x) >= 0);
     else if (title === F.audio) audio = [].concat(v || []);
     else if (title === F.slides) slides = [].concat(v || []);
+    else if (title === F.pdf) pdfs = [].concat(v || []);
+    else if (title === F.pdfKind) bookKind = formBookKind_(v);
   });
+  // PDF 筆記：搬到 PDF 資料夾（沒設就放待整理資料夾、檔名加 [書]／[paper]／[指引] 標記）
+  if (pdfs.length) {
+    const bookFolderId = secretOrEmpty_('BOOK_FOLDER_ID');
+    const dest = DriveApp.getFolderById(bookFolderId || secret_('INPUT_FOLDER_ID'));
+    const mark = { textbook: '[書] ', paper: '[paper] ', guideline: '[指引] ' }[bookKind] || '[書] ';
+    pdfs.forEach(id => {
+      try {
+        const f = DriveApp.getFileById(id);
+        if (!bookFolderId && !isBookFileName_(f.getName())) f.setName(mark + f.getName());
+        f.moveTo(dest);
+        PropertiesService.getScriptProperties().setProperty(FORM_META_PREFIX + id, JSON.stringify(Object.assign({}, meta, { bookKind: bookKind, slides: [] })));
+      } catch (err) {
+        Logger.log('PDF 搬移失敗：' + err);
+      }
+    });
+    Logger.log(`表單上傳 PDF ${pdfs.length} 份（${bookKind || '自動判斷類型'}）`);
+  }
   const input = DriveApp.getFolderById(secret_('INPUT_FOLDER_ID'));
   const sp = PropertiesService.getScriptProperties();
   slides.forEach(id => { try { DriveApp.getFileById(id).moveTo(input); } catch (err) { Logger.log('投影片搬移失敗：' + err); } });
