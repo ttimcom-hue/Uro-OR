@@ -108,12 +108,36 @@ function checkSetup() {
   Logger.log('已處理資料夾：' + DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID')).getName());
   notionTargets_().forEach(t => {
     useTarget_(t);
-    const db = resolveNotionDatabase_();
-    Logger.log(`Notion「${t.label}」資料庫：` + ((db.title || []).map(x => x.plain_text).join('') || db.id));
-    Logger.log('  欄位對應：' + JSON.stringify(resolveDatabaseSchema_(db.properties || {})));
+    try {
+      const db = resolveNotionDatabase_();
+      Logger.log(`✓ Notion「${t.label}」資料庫：` + ((db.title || []).map(x => x.plain_text).join('') || db.id));
+      Logger.log('  欄位對應：' + JSON.stringify(resolveDatabaseSchema_(db.properties || {})));
+    } catch (e) {
+      Logger.log(`✗ Notion「${t.label}」：${e.message}`);
+      diagnoseNotion_(t);
+    }
   });
   Logger.log('模型（品質）：' + candidateModels_('quality').join(', '));
   Logger.log('模型（大量）：' + candidateModels_('bulk').join(', '));
+}
+
+// 找不到資料庫時：判斷填的 ID 是不是頁面，並列出這個 token 看得到的資料庫
+function diagnoseNotion_(t) {
+  const id = secretOrEmpty_(t.prefix + '_DATABASE_ID');
+  try {
+    const p = notion_('get', `/pages/${id}`);
+    Logger.log(`  → ${t.prefix}_DATABASE_ID 是一個「頁面」不是資料庫（${p.url || id}）。請打開頁面裡的資料庫（⋯ → 以整頁開啟／Open as full page），用網址中「?v=」前面那 32 碼。`);
+  } catch (e) {
+    if (e.code === 401) { Logger.log('  → token 無效或已撤銷，請重新授權。'); return; }
+  }
+  try {
+    const j = notion_('post', '/search', { filter: { property: 'object', value: 'database' }, page_size: 50 });
+    const list = (j.results || []).map(d => `    ・${(d.title || []).map(x => x.plain_text).join('') || '（未命名）'}：${d.id.replace(/-/g, '')}`);
+    if (list.length) Logger.log(`  → 這個 connection 看得到的資料庫（把正確的 ID 填到 ${t.prefix}_DATABASE_ID）：\n` + list.join('\n'));
+    else Logger.log('  → 這個 connection 一個資料庫都看不到：授權時沒有勾選資料庫。請重新「連結 Notion」，在選頁面那一步勾選課程筆記資料庫（或它所在的上層頁面），或在資料庫「⋯ → Connections」加入。注意「連結的資料庫（linked view）」不算，要勾原始資料庫。');
+  } catch (e) {
+    Logger.log('  → 無法列出資料庫：' + e.message);
+  }
 }
 
 // ================= 主流程 =================
