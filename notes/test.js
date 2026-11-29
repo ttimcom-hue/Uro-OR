@@ -191,4 +191,82 @@ t('空標題刪除、核心重點只留一段並插在 Q&A 之前', () => {
   assert.strictEqual(L.planKeyPoints_(good.slice(0, 7)).ok, true);   // 沒有 Q&A：在頁尾也算對
 });
 
+t('==螢光筆== 與粗體可以並用，落單的 == 拿掉', () => {
+  const rt = JSON.parse(JSON.stringify(L.richText_('一般 ==**renal colic**== 與 ==hematuria== 結束 ==')));
+  const colic = rt.find(x => x.text.content === 'renal colic');
+  assert.deepStrictEqual(colic.annotations, { bold: true, color: 'yellow_background' });
+  assert.deepStrictEqual(rt.find(x => x.text.content === 'hematuria').annotations, { color: 'yellow_background' });
+  assert.ok(!rt.some(x => x.text.content.includes('==')));
+  assert.ok(!rt.find(x => x.text.content.includes('結束')).annotations, '落單的 == 不會讓後面變色');
+});
+
+t('圖像描述 fig → 🖼️ Callout；Markdown 備案也認得', () => {
+  const b = JSON.parse(JSON.stringify(L.jsonBlocksToNotion_([{ t: 'fig', x: 'Figure 12-3（p.5）：PSA 與年齡的關係' }])));
+  assert.strictEqual(b[0].type, 'callout');
+  assert.strictEqual(b[0].callout.icon.emoji, '🖼️');
+  assert.ok(b[0].callout.rich_text[0].text.content.startsWith('[圖像描述：Figure 12-3'));
+  const md = L.markdownToJsonBlocks_('# 標題\n[圖像描述：流程圖]\n內文');
+  assert.strictEqual(md[1].t, 'fig');
+  assert.strictEqual(md[1].x, '流程圖');
+  assert.ok(L.blocksToText_([{ t: 'fig', x: 'A' }]).includes('[圖像描述：A]'));
+});
+
+t('教科書檔名標記', () => {
+  assert.ok(L.isBookFileName_('[書] Campbell ch12.pdf'));
+  assert.ok(L.isBookFileName_('【教科書】Smith.pdf'));
+  assert.ok(L.isBookFileName_('[Textbook] x.pdf'));
+  assert.ok(!L.isBookFileName_('[腫瘤] 攝護腺癌.pdf'));
+  const fm = L.parseFilenameMeta_(L.stripBookMark_('[書][腫瘤] Campbell ch12.pdf'));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(fm.userTags)), ['腫瘤']);
+  assert.strictEqual(fm.userTitle, 'Campbell ch12');
+});
+
+t('結構導覽：頁碼修正、去掉 Task 字樣', () => {
+  const r = JSON.parse(JSON.stringify(L.normalizeBookTasks_([
+    { title: 'History', sections: ['Chief complaint'], from_page: 1, to_page: 4 },
+    { title: 'Pain Part 1', sections: ['Pain'], from_page: 5, to_page: 5 },
+    { title: 'Pain Part 2', sections: ['Pain'], from_page: 5, to_page: 3 },
+    { title: 'Task 2：Imaging', sections: ['CT', 'MRI'], from_page: 8, to_page: 12 },
+    { title: '', sections: [] },
+    { title: 'Appendix', sections: ['Tables'], from_page: 0, to_page: 99 }
+  ], 20)));
+  assert.deepStrictEqual(r.map(x => x.t), ['History', 'Pain Part 1', 'Pain Part 2', 'Imaging', 'Appendix']);
+  assert.deepStrictEqual(r[2], { t: 'Pain Part 2', sec: 'Pain', f: 5, e: 5 });
+  assert.strictEqual(r[3].sec, 'CT／MRI');
+  assert.deepStrictEqual([r[4].f, r[4].e], [12, 20], '缺起頁接在前一個後面、迄頁不超過總頁數');
+});
+
+t('教科書 Task 截斷時拆半', () => {
+  const a = L.splitBookTask_({ t: 'X', sec: 'A／B', f: 3, e: 8 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(a.map(x => [x.f, x.e]))), [[3, 5], [6, 8]]);
+  const b = L.splitBookTask_({ t: 'X', sec: 'A／B／C', f: 4, e: 4 });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(b.map(x => x.sec))), ['A／B', 'C']);
+  assert.strictEqual(L.splitBookTask_({ t: 'X', sec: 'A', f: 4, e: 4 }), null);
+});
+
+t('同一個 H1 不重複；核心重點加螢光筆；補漏區塊', () => {
+  const d = L.dropRepeatedH1_([{ t: 'h1', x: '**Chapter 1** Evaluation' }, { t: 'h2', x: 'History' }], 'Chapter 1 evaluation');
+  assert.strictEqual(d.blocks[0].t, 'h2');
+  assert.strictEqual(d.lastH1, 'Chapter 1 evaluation');
+  const d2 = L.dropRepeatedH1_([{ t: 'h1', x: 'Imaging' }, { t: 'p', x: 'a' }], 'Chapter 1');
+  assert.strictEqual(d2.blocks.length, 2);
+  assert.strictEqual(d2.lastH1, 'Imaging');
+  const hl = L.highlightBlocks_([{ t: 'ul', x: '**PSA** ==重要==' }, { t: 'h3', x: '分組' }]);
+  assert.strictEqual(hl[0].x, '==**PSA** 重要==');
+  assert.strictEqual(hl[1].x, '分組');
+  const sup = L.bookSupplementBlocks_([{ t: 'p', x: '**Hematuria** 是…' }],
+    [{ term: 'hematuria', note: '已經有了' }, { term: 'Pneumaturia', note: '尿中有氣體' }],
+    [{ title: 'Table 1-1', rows: [['A', 'B'], ['1', '2']] }, { title: '只有標題列', rows: [['A']] }]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(sup.map(b => b.t))), ['h3', 'ul', 'p', 'table']);
+  assert.strictEqual(sup[1].x, '==**Pneumaturia**==：尿中有氣體');
+  assert.strictEqual(L.bookSupplementBlocks_([], [], []).length, 0);
+});
+
+t('教科書 Prompt 變數都有填到', () => {
+  const v = { TASK_WORDS: 2000, CATEGORIES: 'a', CHAPTER: 'c', OUTLINE: 'o', N: 1, FROM: 1, TO: 2, SECTIONS: 's', PREV_H1: '', LANGUAGE: 'zh', NOTES: 'n' };
+  ['BOOK_OUTLINE', 'BOOK_DETAIL', 'BOOK_CHECK', 'BOOK_KEYPOINTS'].forEach(k => assert.ok(!/\{\{\w+\}\}/.test(L.fill_(L.PROMPTS[k], v)), k));
+  ['BOOK_OUTLINE', 'BOOK_CHECK'].forEach(k => assert.ok(L.SCHEMAS[k], k));
+  assert.ok(L.SCHEMAS.BLOCKS.properties.blocks.items.properties.t.enum.includes('fig'));
+});
+
 console.log(`\n全部通過（${n} 項）`);

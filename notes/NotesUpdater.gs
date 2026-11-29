@@ -1,7 +1,7 @@
 // ================= 錄音筆記：從 GitHub 自動更新（不用再手動貼程式） =================
 // 第一次：新專案只要貼 appsscript.json 和這個檔，執行 notesSetupAutoUpdate() 並授權，其他檔案會自動抓下來。
 // 之後：每小時檢查 GitHub main 分支的 notes/ 資料夾，有變更就
-//   1) 更新專案裡的 Lib、Prompts、Config、Notes、Reconcile、WebApp、NotesUpdater（其他檔案不動）
+//   1) 更新專案裡的 Lib、Prompts、Config、Notes、Book、Reconcile、WebApp、NotesUpdater（其他檔案不動）
 //   2) 建新版本並更新網頁應用程式部署（/exec 網址不變，OAuth Redirect URI 不用改）
 // 需要：script.google.com/home/usersettings 開啟「Google Apps Script API」。
 // ⚠️ 不要在 Apps Script 編輯器直接改這些檔，下次更新會被 GitHub 版本蓋掉；金鑰放指令碼屬性，不受影響。
@@ -13,6 +13,7 @@ const NU_FILES = [
   ['Prompts.gs', 'Prompts', /^const PROMPTS\b/m],
   ['Config.gs', 'Config', /^const CONFIG\b/m],
   ['Notes.gs', 'Notes', /^function processFilesToNotes\b/m],
+  ['Book.gs', 'Book', /^function planBook_\b/m],
   ['Reconcile.gs', 'Reconcile', /^function reconcileInternal_\b/m],
   ['WebApp.gs', 'WebApp', /^function doGet\b/m],
   ['NotesUpdater.gs', 'NotesUpdater', /^function notesUpdateFromGitHub\b/m]

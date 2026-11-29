@@ -1,5 +1,5 @@
 // 模擬整條流程（假的 Drive／Gemini／Notion，只用假資料）：node notes/sim.js
-// 檢查：大檔分段上傳、逐字稿截斷接續、429 切換／等待、Task 範圍修正、查核修正、Notion 寫入限制、歸檔、通知信、當日統整
+// 檢查：大檔分段上傳、逐字稿截斷接續、教科書 PDF（結構導覽、H1 不重複、螢光筆、補漏、Key Points）、429 切換／等待、Task 範圍修正、查核修正、Notion 寫入限制、歸檔、通知信、當日統整
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -12,7 +12,9 @@ const props = {
   INPUT_FOLDER_ID: 'in', PROCESSED_FOLDER_ID: 'done',
   NOTION_DEPT_TOKEN: 'dept-token', NOTION_DEPT_DATABASE_ID: 'db2'
 };
-const TOKENS = { db1: 'Bearer test-token', db2: 'Bearer dept-token' };
+const TOKENS = { db1: 'Bearer test-token', db2: 'Bearer dept-token', db3: 'Bearer test-token' };
+if (opt.book) props.BOOK_FOLDER_ID = 'book';
+if (opt.bookDb) props.NOTION_BOOK_DATABASE_ID = 'db3';
 const sent = [];
 const calls = { gen: [], upload: 0, chunks: 0 };
 
@@ -38,8 +40,13 @@ function folder(id) {
     createFile: (name, content, mime) => mkFile(name, id, content.length, content, mime)
   };
 }
-mkFile('20261128 攝護腺癌新進展.m4a', 'in', 20 * 1024 * 1024 + 123, '', 'audio/mp4');
-mkFile('20261128 攝護腺癌新進展.pdf', 'in', 3 * 1024 * 1024, '', 'application/pdf');
+if (opt.book) {
+  mkFile('[腫瘤] Campbell ch12.pdf', 'book', 2 * 1024 * 1024, '', 'application/pdf');
+  mkFile('[書] Smith ch3.pdf', 'in', 1024 * 1024, '', 'application/pdf');
+} else {
+  mkFile('20261128 攝護腺癌新進展.m4a', 'in', 20 * 1024 * 1024 + 123, '', 'audio/mp4');
+  mkFile('20261128 攝護腺癌新進展.pdf', 'in', 3 * 1024 * 1024, '', 'application/pdf');
+}
 
 // ---------- Notion ----------
 const pages = {};
@@ -131,6 +138,30 @@ function gemini(model, body) {
   const text = body.contents[0].parts.map(x => x.text || '').join('');
   calls.gen.push({ model, kind: text.slice(0, 20) });
   const ok = (t, fr) => ({ code: 200, body: { candidates: [{ content: { parts: [{ text: t }] }, finishReason: fr || 'STOP' }] } });
+  const hasPdf = body.contents[0].parts.some(x => x.file_data && x.file_data.mime_type === 'application/pdf');
+  if (text.includes('請掃描附上 PDF 的全文')) {
+    assert.ok(hasPdf, '結構導覽要附 PDF');
+    return ok(JSON.stringify({ chapter_title: 'Chapter 12 Evaluation', tags: ['腫瘤', '亂寫'], total_pages: 20, tasks: [
+      { title: 'Task 1：History', sections: ['Chief complaint', 'Pain'], from_page: 1, to_page: 4 },
+      { title: 'Imaging', sections: ['CT', 'MRI'], from_page: 5, to_page: 12 },
+      { title: 'Laboratory', sections: ['Urinalysis'], from_page: 13, to_page: 20 }] }));
+  }
+  if (text.includes('學術筆記整理專家') && text.includes('極度詳細的整理')) {
+    assert.ok(hasPdf, '細節萃取要附 PDF');
+    const m = text.match(/PDF 第 (\d+)–(\d+) 頁/);
+    if (m[1] === '5' && m[2] === '12') return ok('{"blocks":[{"t":"h1","x":"被截', 'MAX_TOKENS');
+    return ok(JSON.stringify({ blocks: [
+      { t: 'h1', x: 'Chapter 12 Evaluation' }, { t: 'h2', x: `第 ${m[1]} 頁起` },
+      { t: 'ul', x: '==**Hematuria**== 劑量 2 mg' }, { t: 'fig', x: `Figure 12-${m[1]}（p.${m[1]}）：流程圖` }
+    ] }));
+  }
+  if (text.includes('教科書筆記的校對編輯')) {
+    return ok(JSON.stringify({ corrections: [{ wrong: '劑量 2 mg', right: '劑量 0.2 mg' }], missing: [{ term: 'Pneumaturia', note: '尿中有氣體' }, { term: 'hematuria', note: '重複' }], tables: [] }));
+  }
+  if (text.includes('完整提取原文重點')) {
+    assert.ok(hasPdf, '核心重點要附 PDF');
+    return ok(JSON.stringify({ blocks: [{ t: 'ul', x: '**PSA** 是重點' }, { t: 'ul', x: '第二點' }] }));
+  }
   if (model === 'gemini-3.5-flash-lite' && !dayLimited) {
     dayLimited = true;
     return { code: 429, body: { error: { message: 'Quota exceeded, limit: 500', details: [{ '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } } };
@@ -221,7 +252,7 @@ const ctx = vm.createContext({
   ScriptApp: { getOAuthToken: () => 'tok', getService: () => ({ getUrl: () => '' }) },
   MimeType: { GOOGLE_DOCS: 'application/vnd.google-apps.document', PLAIN_TEXT: 'text/plain' }
 });
-['Lib.gs', 'Prompts.gs', 'Config.gs', 'Notes.gs', 'Reconcile.gs', 'WebApp.gs', 'NotesUpdater.gs'].forEach(f =>
+['Lib.gs', 'Prompts.gs', 'Config.gs', 'Notes.gs', 'Book.gs', 'Reconcile.gs', 'WebApp.gs', 'NotesUpdater.gs'].forEach(f =>
   vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx, { filename: f }));
 // Utilities.formatDate 給 yyyy-MM-dd 用：日期
 ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' : new Date(d).toISOString();
@@ -243,10 +274,48 @@ if (opt.legacy) {
 // 表單上傳者的通知信
 props['FM_f1'] = JSON.stringify({ email: 'resident@example.com', title: '', speaker: '', date: '', tags: [], slides: [] });
 
-for (let i = 0; i < 20 && (i === 0 || props.NOTE_JOB_V3); i++) ctx.processFilesToNotes();
+for (let i = 0; i < 20 && (i === 0 || props.NOTE_JOB_V3 || (opt.book && i < 4)); i++) ctx.processFilesToNotes();
+
+function checkBook(out) {
+  assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
+  assert.ok(!props.NOTE_BREAKER_V3 || !JSON.parse(props.NOTE_BREAKER_V3).paused, '不應該暫停');
+  const mainDb = opt.bookDb ? 'db3' : 'db1';
+  const pg = Object.values(pages).filter(x => x.db === mainDb);
+  const pg2 = Object.values(pages).filter(x => x.db === 'db2');
+  assert.strictEqual(pg.length, 2, '兩份 PDF 各一頁');
+  assert.strictEqual(pg2.length, 2, '科內 workspace 也要有');
+  if (opt.bookDb) assert.ok(!Object.values(pages).some(x => x.db === 'db1'), '有教科書資料庫就不寫進課程筆記資料庫');
+  pg.forEach(p => assert.strictEqual(!!p.properties['上課日期'].date, !!opt.bookDb, opt.bookDb ? '教科書資料庫要填日期' : '同一個資料庫時不填日期'));
+  pg2.forEach(p => assert.ok(!p.properties['上課日期'].date, '科內沒有教科書資料庫：不填日期'));
+  assert.ok(pg.every(p => p.properties.Name.title[0].plain_text === 'Chapter 12 Evaluation'), '標題用章節大標題');
+  assert.ok(pg.every(p => JSON.stringify(p.properties['分類'].multi_select.map(x => x.name)) === '["腫瘤"]'), '分類只留清單內的');
+  pg.forEach(p => {
+    const blocks = children[p.id];
+    const flat = JSON.stringify(blocks);
+    const h1 = blocks.filter(b => b.type === 'heading_1').map(b => b.heading_1.rich_text.map(r => r.text.content).join(''));
+    assert.deepStrictEqual(h1, ['Chapter 12 Evaluation', '核心重點 (Key Points)'], '同一個章節大標題只出現一次');
+    assert.ok(blocks.some(b => b.type === 'callout' && b.callout.icon.emoji === '🖼️'), '圖像描述 Callout');
+    assert.ok(flat.includes('yellow_background'), '原文粗體加螢光筆');
+    assert.ok(flat.includes('劑量 0.2 mg') && !flat.includes('劑量 2 mg'), '補漏檢查修正數據');
+    assert.ok(flat.includes('補充：原文粗體與表格') && flat.includes('Pneumaturia'), '補上漏抓的粗體字');
+    assert.ok((flat.match(/尿中有氣體/g) || []).length === 4 && !flat.includes('重複'), '已經有的粗體字不重複補');
+    const kpAt = blocks.findIndex(b => b.type === 'heading_1' && JSON.stringify(b).includes('核心重點'));
+    const kp = blocks.slice(kpAt + 1);
+    assert.ok(kp.length === 2 && kp.every(b => b.bulleted_list_item.rich_text.every(r => r.annotations && r.annotations.color === 'yellow_background')), '核心重點整段螢光筆');
+    assert.ok(flat.includes('第 5 頁起') && flat.includes('第 9 頁起'), '被截斷的 Task 依頁碼拆半重做');
+  });
+  const noIdsB = l => JSON.stringify(l, (k, v) => (k === 'id' ? undefined : v));
+  assert.strictEqual(noIdsB(children[pg2[0].id]), noIdsB(children[pg[0].id]), '兩邊內容相同');
+  assert.ok(Object.values(files).filter(f => f.name.endsWith('.pdf')).every(f => f.folder === 'done'), 'PDF 都歸檔');
+  assert.ok(!Object.values(files).some(f => f.name.startsWith('逐字稿_')), '教科書不產生逐字稿檔');
+  assert.ok(!out.includes('當日統整'), '教科書不跑當日統整');
+  const detail = calls.gen.filter(c => c.kind.includes('你現在是一位專業的學術筆記')).length;
+  console.log(`✓ ${opt.name}：Gemini 呼叫 ${calls.gen.length} 次（結構導覽＋細節萃取＋核心重點 ${detail}），Notion 頁面 ${pg.length}`);
+}
 
 const out = logs.join('\n');
 if (process.argv.includes('-v')) console.log(out);
+if (opt.book) return checkBook(out);
 assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
 assert.ok(!props.NOTE_BREAKER_V3 || !JSON.parse(props.NOTE_BREAKER_V3).paused, '不應該暫停');
 assert.ok(calls.chunks >= 4, '20 MB 錄音要分段上傳');
@@ -314,3 +383,5 @@ console.log(`✓ ${opt.name}：Gemini 呼叫 ${calls.gen.length} 次（細節萃
 
 runScenario({ name: '兩個 workspace 都寫入、舊頁面的核心重點重整', legacy: true });
 runScenario({ name: '科內 workspace 中途失敗，主要照常完成', deptFailAt: 2 });
+runScenario({ name: '教科書 PDF（資料夾與 [書] 檔名）', book: true });
+runScenario({ name: '教科書 PDF 寫進另外的教科書資料庫', book: true, bookDb: true });

@@ -5,7 +5,7 @@
   "description": "下次討論會、注意事項、達文西術前、統計",
   "lang": "zh-Hant-TW",
   "start_url": "./cancer.html?source=pwa",
-  "scope": "./",
+  "scope": "./cancer.html",
   "display": "standalone",
   "background_color": "#f4f7f7",
   "theme_color": "#0b5563",

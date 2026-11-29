@@ -1,6 +1,7 @@
 // ================= 錄音筆記：主流程 =================
 // 排程（每 10 分鐘）執行 processFilesToNotes。一次最多跑約 3 分鐘，進度存在指令碼屬性，下次接著做。
 // 階段：prepare（上傳到 Gemini／讀文字）→ transcribe（逐字稿，存到 Drive）→ sessions（場次與 Task）→ notes（逐 Task 寫入 Notion）→ finish
+// 教科書 PDF（job.mode = 'book'，見 Book.gs）：prepare → outline（結構導覽）→ notes → finish
 
 const JOB_KEY = 'NOTE_JOB_V3';
 const BREAKER_KEY = 'NOTE_BREAKER_V3';
@@ -106,6 +107,8 @@ function checkSetup() {
   });
   Logger.log('待整理資料夾：' + DriveApp.getFolderById(secret_('INPUT_FOLDER_ID')).getName());
   Logger.log('已處理資料夾：' + DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID')).getName());
+  const bookFolder = secretOrEmpty_('BOOK_FOLDER_ID');
+  Logger.log(bookFolder ? '教科書資料夾：' + DriveApp.getFolderById(bookFolder).getName() : '－ 未設定 BOOK_FOLDER_ID（教科書 PDF 也可以放待整理資料夾，檔名開頭加 [書]）');
   notionTargets_().forEach(t => {
     useTarget_(t);
     try {
@@ -115,6 +118,14 @@ function checkSetup() {
     } catch (e) {
       Logger.log(`✗ Notion「${t.label}」：${e.message}`);
       diagnoseNotion_(t);
+    }
+    const bookDb = secretOrEmpty_(t.prefix + '_BOOK_DATABASE_ID');
+    if (!bookDb) { Logger.log(`  － 教科書筆記寫進同一個資料庫（不填日期）；要分開就設 ${t.prefix}_BOOK_DATABASE_ID`); return; }
+    try {
+      const db = resolveNotionDatabase_(bookDb, t.prefix + '_BOOK_DATABASE_ID');
+      Logger.log(`✓ Notion「${t.label}」教科書資料庫：` + ((db.title || []).map(x => x.plain_text).join('') || db.id));
+    } catch (e) {
+      Logger.log(`✗ Notion「${t.label}」教科書資料庫：${e.message}`);
     }
   });
   Logger.log('模型（品質）：' + candidateModels_('quality').join(', '));
@@ -188,9 +199,15 @@ function processFilesToNotes() {
 }
 
 function runJob_(job, ctxs, sp) {
+  const book = job.mode === 'book';
+  if (book) ctxs = bookCtxs_(ctxs);
   for (let guard = 0; guard < 50; guard++) {
     if (job.stage === 'prepare') {
-      prepareJob_(job);
+      if (book) prepareBook_(job);
+      else prepareJob_(job);
+    } else if (job.stage === 'outline') {
+      if (elapsed_() > MAX_RUN_MS - 60000) return log_('留給下次排程做結構導覽。');
+      planBook_(job);
     } else if (job.stage === 'transcribe') {
       if (elapsed_() > HEAVY_START_MS) return log_('逐字稿要長時間呼叫，留給下次排程。');
       transcribeStep_(job);
@@ -219,6 +236,7 @@ function startNextJob_(sp) {
   const meta = picked.meta || {};
   const job = {
     v: 3,
+    mode: picked.info.kind === 'book' ? 'book' : '',
     createdAt: Date.now(),
     stage: 'prepare',
     fileId: picked.file.getId(),
@@ -260,6 +278,24 @@ function getSortedCandidateFiles_() {
     if (f.getSize() > CONFIG.MAX_FILE_MB * 1024 * 1024) { Logger.log(`略過（超過 ${CONFIG.MAX_FILE_MB} MB）：${name}`); continue; }
     files.push({ file: f, name: name, info: info, key: baseNameKey_(name) });
   }
+  // 教科書資料夾：裡面的 PDF 都走教科書模式
+  const bookFolderId = secretOrEmpty_('BOOK_FOLDER_ID');
+  if (bookFolderId) {
+    const bit = DriveApp.getFolderById(bookFolderId).getFiles();
+    while (bit.hasNext()) {
+      const f = bit.next();
+      const name = f.getName();
+      if (/^\[失敗\]/.test(name)) continue;
+      if (!(name.toLowerCase().endsWith('.pdf') || f.getMimeType() === 'application/pdf')) { Logger.log('教科書資料夾只處理 PDF，略過：' + name); continue; }
+      files.push({ file: f, name: name, info: bookInfo_(), key: baseNameKey_(name) });
+    }
+  }
+  // 自動更新時 Book.gs 可能比 Notes.gs 晚一小時裝好：先略過教科書，不要算成失敗
+  if (typeof planBook_ !== 'function') {
+    for (let i = files.length - 1; i >= 0; i--) {
+      if (files[i].info.kind === 'book') { Logger.log('Book.gs 還沒裝好（等下次自動更新或執行 notesUpdateNow），先略過：' + files[i].name); files.splice(i, 1); }
+    }
+  }
 
   // 同名（去副檔名）的 PDF 視為那個錄音的投影片，不單獨處理
   const audioKeys = {};
@@ -296,6 +332,7 @@ function detectInputInfo_(file) {
   const mime = file.getMimeType();
   if (mime === MimeType.GOOGLE_DOCS) return { kind: 'text', isGoogleDoc: true, label: '逐字稿（Google 文件）' };
   if (/\.(txt|md|srt|vtt)$/.test(name) || mime === 'text/plain') return { kind: 'text', isGoogleDoc: false, label: '逐字稿' };
+  if ((name.endsWith('.pdf') || mime === 'application/pdf') && isBookFileName_(file.getName())) return bookInfo_();
   if (name.endsWith('.pdf') || mime === 'application/pdf') return { kind: 'pdf', mimeType: 'application/pdf', label: '逐字稿（PDF）' };
   const AUDIO = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm' };
   const ext = (name.match(/\.([a-z0-9]+)$/) || [])[1];
@@ -549,7 +586,8 @@ function planSessions_(job, P) {
 // ---------- notes：逐 Task 細節萃取 → 查核 → 寫入 Notion ----------
 
 function writeNotes_(job, ctxs, sp) {
-  const segs = segmentTranscript_(readTranscript_(job), CONFIG.SEGMENT_CHARS);
+  const book = job.mode === 'book';
+  const segs = book ? [] : segmentTranscript_(readTranscript_(job), CONFIG.SEGMENT_CHARS);
   const active = {};
   ctxs.forEach(c => { active[c.t.key] = true; });
   while (job.cur < job.sessions.length) {
@@ -566,19 +604,32 @@ function writeNotes_(job, ctxs, sp) {
     while (s.next < s.tasks.length) {
       if (elapsed_() > MAX_RUN_MS) { Logger.log(`${label} 時間到，已存進度（${s.next}/${s.tasks.length}），下次接續。`); return false; }
       const task = s.tasks[s.next];
-      Logger.log(`${label} Task ${s.next + 1}/${s.tasks.length}：${task.t}（S${task.f}–S${task.e}）`);
-      const res = runDetail_(job, s, task, segs);
+      Logger.log(`${label} Task ${s.next + 1}/${s.tasks.length}：${task.t}（${book ? `p.${task.f}–${task.e}` : `S${task.f}–S${task.e}`}）`);
+      const res = book ? runBookDetail_(job, s, task) : runDetail_(job, s, task, segs);
       if (res.split) {
         s.tasks.splice(s.next, 1, res.split[0], res.split[1]);
         Logger.log(`${label} 輸出太長，拆成兩半重做。`);
         saveJob_(sp, job);
         continue;
       }
-      appendAll_(s, ctxs, removeEmptyHeadings_(jsonBlocksToNotion_(res.blocks)));
+      // 教科書可能把章節標題留給下一個 Task 接續，所以只對錄音刪空標題
+      appendAll_(s, ctxs, book ? jsonBlocksToNotion_(res.blocks) : removeEmptyHeadings_(jsonBlocksToNotion_(res.blocks)));
+      if (res.h1 != null) s.h1 = res.h1;
       s.next++;
       saveJob_(sp, job);
     }
-    s.kp = true;   // 核心重點改成整頁統整後只做一次（ensureKeyPoints_），插在 Q&A 之前
+    if (!s.kp) {
+      if (book) {
+        // 教科書：每章最後寫核心重點（不參加當日統整）
+        if (elapsed_() > MAX_RUN_MS) return false;
+        Logger.log(`${label} 核心重點…`);
+        const blocks = bookKeyPointBlocks_(job, s);
+        appendAll_(s, ctxs, [nb_('divider', {}), nb_('heading_1', { rich_text: richText_(KP_TITLE) })].concat(jsonBlocksToNotion_(blocks)));
+      }
+      // 錄音：核心重點改成當日統整後整頁只做一次（ensureKeyPoints_），插在 Q&A 之前
+      s.kp = true;
+      saveJob_(sp, job);
+    }
     job.cur++;
     saveJob_(sp, job);
   }
@@ -667,7 +718,9 @@ function ensurePageFor_(job, s, c, primary) {
       return { id: page.id, url: page.url || '' };
     }
   }
-  const page = createNotionPage_(c.dbId, buildProps_(c.schema, s.title, job.classDate, s.tags, s.speaker, job.fileUrl), []);
+  // 教科書寫進課程筆記資料庫時不填日期（當日統整才不會把它和同一天的課程混在一起）
+  const date = job.mode === 'book' && !c.sepDb ? '' : job.classDate;
+  const page = createNotionPage_(c.dbId, buildProps_(c.schema, s.title, date, s.tags, s.speaker, job.fileUrl), []);
   Logger.log(`已在「${c.t.label}」建立頁面：${s.title}｜講者：${s.speaker || '未提及'}｜分類：${(s.tags || []).join(', ')}`);
   return { id: page.id, url: page.url || '' };
 }
@@ -703,7 +756,9 @@ function finishJob_(job, sp, ctxs) {
   notifyDone_(job);
   Logger.log(`全部完成：${job.fileName}（${job.sessions.length} 場）`);
 
-  if (!CONFIG.AUTO_RECONCILE_SAME_DAY) {
+  if (job.mode === 'book') {
+    // 教科書不做當日統整，核心重點已寫在每章最後
+  } else if (!CONFIG.AUTO_RECONCILE_SAME_DAY) {
     // 不做當日統整時，檔案完成就補核心重點
     ctxs.forEach(c => job.sessions.forEach(s => {
       const pg = s.pages && s.pages[c.t.key];
@@ -730,10 +785,12 @@ function notifyDone_(job) {
     (CONFIG.NOTION_TARGETS || []).forEach(t => { label[t.key] = t.label; });
     const links = job.sessions.map(s => `・${s.title}${s.speaker ? `（${s.speaker}）` : ''}\n`
       + Object.keys(s.pages || {}).filter(k => !s.off[k] && s.pages[k].url).map(k => `  ${label[k] || k}：${s.pages[k].url}`).join('\n')).join('\n');
-    MailApp.sendEmail(to, `【課程筆記完成】${job.sessions[0] ? job.sessions[0].title : job.fileName}`, [
+    const book = job.mode === 'book';
+    MailApp.sendEmail(to, `【${book ? '教科書' : '課程'}筆記完成】${job.sessions[0] ? job.sessions[0].title : job.fileName}`, [
       `你上傳的「${job.fileName}」已整理成 Notion 筆記：`, '', links, '',
-      '同一天的筆記全部完成後，系統會再自動校對拆場、講者介紹與 Q&A 歸位，頁面連結可能會變動；找不到時請到資料庫依上課日期查看。',
-      '筆記由 AI 依錄音整理，數據與劑量請以原始資料為準。'
+      book ? '🖼️ 圖像描述的位置可以貼上 PDF 截圖；螢光筆是原文粗體與 Key Points。'
+        : '同一天的筆記全部完成後，系統會再自動校對拆場、講者介紹與 Q&A 歸位，頁面連結可能會變動；找不到時請到資料庫依上課日期查看。',
+      `筆記由 AI 依${book ? '原文' : '錄音'}整理，數據與劑量請以原始資料為準。`
     ].join('\n'));
   } catch (e) {
     Logger.log('通知信寄送失敗：' + e);
@@ -974,14 +1031,15 @@ function normalizeNotionId_(id) {
   return String(id || '').replace(/-/g, '').trim().toLowerCase();
 }
 
-function resolveNotionDatabase_() {
-  const id = secretOrEmpty_(NT.prefix + '_DATABASE_ID');
-  if (!id) throw systemError_(`指令碼屬性缺少 ${NT.prefix}_DATABASE_ID`);
+function resolveNotionDatabase_(idOverride, propName) {
+  const key = propName || NT.prefix + '_DATABASE_ID';
+  const id = idOverride || secretOrEmpty_(key);
+  if (!id) throw systemError_(`指令碼屬性缺少 ${key}`);
   try {
     return notion_('get', `/databases/${id}`);
   } catch (e) {
     if (e.code === 401) throw systemError_(`「${NT.label}」的 Notion token 無效或已撤銷（${NT.prefix}_TOKEN）。`);
-    if (e.code === 404) throw systemError_(`找不到「${NT.label}」的 Notion 資料庫：請在資料庫右上角「⋯ → Connections」加入這個 connection（OAuth 授權時要勾選這個資料庫），並確認 ${NT.prefix}_DATABASE_ID。`);
+    if (e.code === 404) throw systemError_(`找不到「${NT.label}」的 Notion 資料庫：請在資料庫右上角「⋯ → Connections」加入這個 connection（OAuth 授權時要勾選這個資料庫），並確認 ${key}。`);
     throw e;
   }
 }
@@ -1166,7 +1224,11 @@ function loadJob_(sp) {
 function saveJob_(sp, job) {
   let s = JSON.stringify(job);
   if (s.length > 8500 && job.sessions) {
-    job.sessions.forEach(x => x.tasks.forEach(t => { t.t = t.t.slice(0, 20); }));
+    job.sessions.forEach(x => x.tasks.forEach(t => { if (t.sec) t.sec = t.sec.slice(0, 60); }));
+    s = JSON.stringify(job);
+  }
+  if (s.length > 8500 && job.sessions) {
+    job.sessions.forEach(x => x.tasks.forEach(t => { t.t = t.t.slice(0, 20); if (t.sec) t.sec = t.sec.slice(0, 24); }));
     s = JSON.stringify(job);
   }
   sp.setProperty(JOB_KEY, s);

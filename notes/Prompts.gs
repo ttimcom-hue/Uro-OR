@@ -1,10 +1,15 @@
 // ================= 錄音筆記：Prompt 與 JSON 格式 =================
 // 流程：① 逐字稿（只有這一步聽錄音）→ ② 場次與 Task 拆解 → ③ 每個 Task 細節萃取 → ④ 數據查核 → ⑤ 核心重點 →（同日檔案都做完）⑥ 當日統整
-// {{變數}} 由 Notes.gs 代入。
+// 教科書 PDF（Book.gs）：① 結構導覽（Task Blocks）→ ② 每個 Task 細節萃取 → ③ 補漏檢查（數據、粗體、表格）→ ④ 核心重點 (Key Points)
+// {{變數}} 由 Notes.gs／Book.gs 代入。
 
 const PRIVACY_RULE = '病人隱私：內容提到病人姓名、病歷號、床號、身分證號、電話、生日、住址時，一律改寫成【病人】【病歷號】等，不要寫出原本的資料；個案只保留臨床上有意義的資訊（年齡層、性別、診斷、處置、結果）。';
 
 const FAITHFUL_RULE = '忠實原文：只整理逐字稿裡講者真的講到的內容，不要用你自己的知識補充、推論或更新；逐字稿標【聽不清】或「〔?〕」的地方，如果無法從上下文確定，就在筆記裡保留「〔?〕」，不要猜。數字、劑量、單位、百分比、年份、分期分級、試驗名稱必須和逐字稿一字不差。';
+
+const BOOK_ROLE = '你現在是一位專業的學術筆記整理專家，擅長將複雜的教科書內容轉化為結構清晰、易於理解的筆記，並確保內容完整、不遺漏細節。';
+
+const BOOK_FAITHFUL_RULE = '保持客觀：請忠實反映原文，不要用你自己的知識補充、推論或更新；數字、劑量、單位、百分比、年份、分期分級、研究與藥物名稱必須和原文一致。';
 
 const PROMPTS = {
   // ① 逐字稿：只有這一步會把錄音送給 Gemini，之後都用文字（省額度，也能精準切段）
@@ -139,7 +144,74 @@ const PROMPTS = {
 指定分類清單：[{{CATEGORIES}}]
 
 【本日（{{CLASS_DATE}}）Notion 現有筆記與段落清單】
-{{DAY_PAGES_DIGEST}}`
+{{DAY_PAGES_DIGEST}}`,
+
+  // ================= 教科書 PDF =================
+  // ① 結構導覽：整份 PDF 拆成 Task Blocks（每個 Task 原文不超過 {{TASK_WORDS}} 字）
+  BOOK_OUTLINE: `${BOOK_ROLE}
+
+請掃描附上 PDF 的全文，將本 PDF 的內容依照臨床邏輯與長度平衡，拆解成「分次總結任務 (Task Blocks)」，輸出 JSON。
+規則：
+1. 每個 Task 填：title（這個 Task 的簡短名稱，通常就是主要的章節標題，不要寫「Task 1」）、sections（包含的章節標題，照 PDF 原文、英文保留原文）、from_page／to_page（PDF 檔案的第幾頁，第一頁＝1，不是書上印的頁碼）。
+2. 字數限制：確保每個 Task 所涵蓋的原文內容絕對不超過 {{TASK_WORDS}} 字（英文以單字計）。
+3. 如果某個子標題內文過長，請將其進一步拆分為「Part 1」「Part 2」（title 寫「子標題 Part 1」，sections 寫同一個子標題）。
+4. Task 依原文順序排列，全部接起來要涵蓋整份 PDF 的正文，不重疊、不遺漏；目錄、參考文獻、索引、版權頁、廣告不用列。
+5. chapter_title：整份 PDF 的章節大標題，照原文（例如「Chapter 12 Evaluation of the Urologic Patient」）。
+6. tags：嚴格只從指定分類清單挑 1～2 個。
+7. total_pages：PDF 總頁數。
+
+指定分類清單：[{{CATEGORIES}}]`,
+
+  // ② 細節萃取（每個 Task 一次；附整份 PDF，只整理指定頁碼與章節）
+  BOOK_DETAIL: `${BOOK_ROLE}
+
+附上的 PDF 是「{{CHAPTER}}」。全章的 Task 導覽（只供參考，不要輸出）：
+{{OUTLINE}}
+
+請針對 Task {{N}} 的內容進行極度詳細的整理：PDF 第 {{FROM}}–{{TO}} 頁，包含章節：{{SECTIONS}}。
+只整理這些章節；同一頁上屬於前後 Task 的內容不要整理。
+{{PREV_H1}}
+
+要求如下：
+1. 結構：禁止將任何任務描述設為標題（不要寫「Task {{N}}」「細節萃取」）。請直接從 PDF 的章節大標題開始，並將其設定為 h1。章節內的次級小標（Section）設定為 h2。內文中的細項子標題設定為 h3。不要用 h4 以下；更細的層次用條列的第二層（lv: 1）。
+2. 條列細節：包含所有定義、分類、理論依據與變數。
+3. 數據／案例：若原文中有提到具體的數據、實驗結果或案例，請務必保留。
+4. 重點強調：核心術語請用 **粗體** 標示，重要的邏輯推導請用條列呈現。
+5. 原文粗體：PDF 原文以粗體印刷的詞句，在筆記中用 ==…== 包起來（會轉成螢光筆標註），可以和粗體並用，例如 ==**renal colic**==。原文不是粗體的字不要加 ==。
+6. 圖片標註：若該部分提到圖表（如流程圖、數據圖、影像、示意圖），請在對應位置插入一個 fig 區塊，x 寫「圖號與圖名（第幾頁）：描述該圖表的變數關係與關鍵意義」。
+7. 結構化表格：針對複雜的比較概念（如 A 與 B 的差異），請製作 table 呈現。針對文章內已有的表格也製作成簡易好讀的 table（數據都要保留）。
+8. ${BOOK_FAITHFUL_RULE}
+9. 語言：{{LANGUAGE}}
+10. 不要寫引用標記（例如 [1]），不要畫 ASCII 文字圖、方框圖。
+
+輸出格式（JSON）：blocks 陣列，每個區塊：
+- t：h1／h2／h3（標題）、p（段落）、ul（項目符號）、ol（編號清單）、quote（引述）、eq（獨立公式）、table（表格）、fig（圖像描述）
+- x：文字內容。行內只用 **粗體**、==螢光筆== 與 $公式$；簡單比較直接寫符號（≥ ≤ > <），只有分數、根號、上下標才用 LaTeX。
+- lv：條列層級，0＝第一層，1＝第二層（只有 ul／ol 用）
+- rows：只有 table 用，二維陣列，第一列是欄位名稱`,
+
+  // ③ 補漏檢查（取代原本人工作業的第 4 步）：數據比對、原文粗體沒抓到的、重要表格沒做的
+  BOOK_CHECK: `你是醫學教科書筆記的校對編輯。附上的 PDF 是原文；下面是根據 PDF 第 {{FROM}}–{{TO}} 頁（章節：{{SECTIONS}}）整理的筆記。請只檢查這個範圍，輸出 JSON：
+1. corrections：筆記與原文「明確不一致」的數字、劑量、單位、百分比、分期分級、研究與藥物名稱、比較方向。wrong 必須是筆記裡一字不差、連續出現的字串（越短越好但要能唯一辨識）；right 是依原文修正後的片段；reason 一句話。只是用字風格不同不要列。
+2. missing：原文以粗體印刷、但筆記裡完全沒有出現的詞句。term 寫原文粗體字（英文保留原文），note 是根據原文那一段製作的盡量簡短筆記（1～2 句，{{LANGUAGE}}）。筆記已經提到的不要列。
+3. tables：原文中看起來重要、但筆記沒有做成表格的表格。title 寫表號與表名，rows 是簡易好讀的版本（第一列是欄位名稱，數據都要保留）。筆記已經有的不要列。
+沒有就回傳空陣列。${BOOK_FAITHFUL_RULE}
+
+【筆記】
+{{NOTES}}`,
+
+  // ④ 核心重點：提取 PDF 內 Key Points／Summary 框格
+  BOOK_KEYPOINTS: `${BOOK_ROLE}
+
+針對附上 PDF「{{CHAPTER}}」的內容，請執行以下總結任務：
+完整提取原文重點 (Key Points Extraction)：請先掃描全文，將 PDF 內標註為「Key Points」或「Summary」框格中的所有內容原文提取出來，不得遺漏任何一項。請以條列式呈現並整理成簡短易讀的重點整理。
+要求：
+1. 用 ul 條列（需要時用 lv: 1 第二層），關鍵詞 **粗體**；原文框格有分組或小標時，用 h3 當分組標題。
+2. 不要輸出「核心重點 (Key Points)」這個標題（程式會加），也不要重複寫章節標題。
+3. 如果整份 PDF 都沒有 Key Points／Summary 框格：第一個區塊用 p 寫「原文沒有 Key Points／Summary 框格，以下依各節重點整理。」，再整理 5～10 點最重要的觀念。
+4. ${BOOK_FAITHFUL_RULE}
+5. 語言：{{LANGUAGE}}
+6. 輸出格式與筆記相同（JSON blocks，t 只用 h3／ul／p／table）。`,
 };
 
 const SCHEMAS = {
@@ -151,7 +223,7 @@ const SCHEMAS = {
         items: {
           type: 'OBJECT',
           properties: {
-            t: { type: 'STRING', enum: ['h1', 'h2', 'h3', 'p', 'ul', 'ol', 'quote', 'eq', 'table'] },
+            t: { type: 'STRING', enum: ['h1', 'h2', 'h3', 'p', 'ul', 'ol', 'quote', 'eq', 'table', 'fig'] },
             x: { type: 'STRING' },
             lv: { type: 'INTEGER' },
             rows: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'STRING' } } }
@@ -214,6 +286,56 @@ const SCHEMAS = {
       }
     },
     required: ['corrections']
+  },
+
+  BOOK_OUTLINE: {
+    type: 'OBJECT',
+    properties: {
+      chapter_title: { type: 'STRING' },
+      tags: { type: 'ARRAY', items: { type: 'STRING' } },
+      total_pages: { type: 'INTEGER' },
+      tasks: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            title: { type: 'STRING' },
+            sections: { type: 'ARRAY', items: { type: 'STRING' } },
+            from_page: { type: 'INTEGER' },
+            to_page: { type: 'INTEGER' }
+          },
+          required: ['title', 'sections', 'from_page', 'to_page']
+        }
+      }
+    },
+    required: ['chapter_title', 'tags', 'total_pages', 'tasks']
+  },
+
+  BOOK_CHECK: {
+    type: 'OBJECT',
+    properties: {
+      corrections: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: { wrong: { type: 'STRING' }, right: { type: 'STRING' }, reason: { type: 'STRING' } },
+          required: ['wrong', 'right']
+        }
+      },
+      missing: {
+        type: 'ARRAY',
+        items: { type: 'OBJECT', properties: { term: { type: 'STRING' }, note: { type: 'STRING' } }, required: ['term', 'note'] }
+      },
+      tables: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: { title: { type: 'STRING' }, rows: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'STRING' } } } },
+          required: ['title', 'rows']
+        }
+      }
+    },
+    required: ['corrections', 'missing', 'tables']
   },
 
   RECONCILE: {

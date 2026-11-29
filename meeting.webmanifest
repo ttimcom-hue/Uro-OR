@@ -5,7 +5,7 @@
   "description": "泌尿科晨會：重要公告與規定、重要會議、未來晨會時程",
   "lang": "zh-Hant-TW",
   "start_url": "./meeting.html?source=pwa",
-  "scope": "./",
+  "scope": "./meeting.html",
   "display": "standalone",
   "background_color": "#f4f7f7",
   "theme_color": "#0b5563",

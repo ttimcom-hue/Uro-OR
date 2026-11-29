@@ -72,25 +72,38 @@ function inlineMath_(s) {
   return out;
 }
 
-function withBold_(item, bold) {
-  if (bold) item.annotations = { bold: true };
+const HIGHLIGHT_COLOR = 'yellow_background';   // ==螢光筆== 的顏色（Notion 預設的黃色螢光筆）
+
+function withStyle_(item, bold, hl) {
+  if (bold || hl) {
+    item.annotations = {};
+    if (bold) item.annotations.bold = true;
+    if (hl) item.annotations.color = HIGHLIGHT_COLOR;
+  }
   return item;
 }
 
-// 文字 → Notion rich_text 陣列（支援 **粗體**、$公式$；每段 ≤ 2000 字，不會截斷內容）
+// 文字 → Notion rich_text 陣列（支援 **粗體**、==螢光筆==、$公式$；每段 ≤ 2000 字，不會截斷內容）
+// 落單的 ** 或 == 直接拿掉（不會讓後面整段變粗體）
 function richText_(text) {
-  const s = stripCitations_(text);
+  let s = stripCitations_(text);
+  ['**', '=='].forEach(mk => {
+    const n = s.split(mk).length - 1;
+    if (n % 2) { const k = s.lastIndexOf(mk); s = s.slice(0, k) + s.slice(k + 2); }
+  });
   const items = [];
-  s.split(/(\*\*[^*\n]+?\*\*)/g).forEach(part => {
+  let bold = false;
+  let hl = false;
+  s.split(/(\*\*|==)/g).forEach(part => {
+    if (part === '**') { bold = !bold; return; }
+    if (part === '==') { hl = !hl; return; }
     if (!part) return;
-    const bold = part.length > 4 && part.startsWith('**') && part.endsWith('**');
-    const body = bold ? part.slice(2, -2) : part.replace(/\*\*/g, '');
-    inlineMath_(body).forEach(it => {
+    inlineMath_(part).forEach(it => {
       if (it.eq) {
-        items.push(withBold_({ type: 'equation', equation: { expression: it.eq } }, bold));
+        items.push(withStyle_({ type: 'equation', equation: { expression: it.eq } }, bold, hl));
       } else {
         chunkText_(it.text, NOTION_TEXT_MAX).forEach(c => {
-          if (c) items.push(withBold_({ type: 'text', text: { content: c } }, bold));
+          if (c) items.push(withStyle_({ type: 'text', text: { content: c } }, bold, hl));
         });
       }
     });
@@ -99,7 +112,8 @@ function richText_(text) {
 }
 
 // ---------- 筆記區塊（Gemini JSON）→ Notion 區塊 ----------
-// Gemini 輸出：{ blocks: [{ t: 'h1'|'h2'|'h3'|'p'|'ul'|'ol'|'quote'|'eq'|'table', x: 文字, lv: 0|1, rows: [[儲存格]] }] }
+// Gemini 輸出：{ blocks: [{ t: 'h1'|'h2'|'h3'|'p'|'ul'|'ol'|'quote'|'eq'|'table'|'fig', x: 文字, lv: 0|1, rows: [[儲存格]] }] }
+// fig＝圖像描述（教科書模式）：轉成灰底 🖼️ Callout，方便之後在這裡貼上 PDF 截圖
 
 function nb_(type, data) {
   return { object: 'block', type: type, [type]: data };
@@ -198,6 +212,13 @@ function jsonBlocksToNotion_(list) {
       return;
     }
     if (!x) return;
+    if (t === 'fig') {
+      const rt = richText_('[圖像描述：' + x.replace(/^\[?\s*圖像描述\s*[:：]\s*/, '').replace(/\]\s*$/, '') + ']');
+      for (let i = 0; i < rt.length; i += NOTION_RT_ITEMS) {
+        out.push(nb_('callout', { rich_text: rt.slice(i, i + NOTION_RT_ITEMS), icon: { type: 'emoji', emoji: '🖼️' }, color: 'gray_background' }));
+      }
+      return;
+    }
     textBlocks_(t === 'quote' ? 'quote' : 'paragraph', x).forEach(k => out.push(k));
   });
   return out;
@@ -261,6 +282,7 @@ function markdownToJsonBlocks_(md) {
     let m;
     if (/^([-*_])\1{2,}$/.test(tr.replace(/\s/g, ''))) out.push({ t: 'divider' });
     else if ((m = tr.match(/^(#{1,6})\s+(.*)$/))) out.push({ t: 'h' + m[1].length, x: m[2] });
+    else if ((m = tr.match(/^\[\s*圖像描述\s*[:：]\s*(.*?)\]?$/))) out.push({ t: 'fig', x: m[1] });
     else if ((m = raw.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/))) {
       out.push({ t: /\d/.test(m[2]) ? 'ol' : 'ul', x: m[3], lv: m[1].replace(/\t/g, '  ').length >= 2 ? 1 : 0 });
     } else if ((m = tr.match(/^>\s?(.*)$/))) out.push({ t: 'quote', x: m[1] });
@@ -312,6 +334,7 @@ function blocksToText_(list) {
     if (b.t === 'ol') return ((+b.lv || 0) ? '  ' : '') + '1. ' + x;
     if (b.t === 'table') return (b.rows || []).map(r => '| ' + (r || []).join(' | ') + ' |').join('\n');
     if (b.t === 'eq') return '$$' + x + '$$';
+    if (b.t === 'fig') return '[圖像描述：' + x + ']';
     return x;
   }).filter(Boolean).join('\n');
 }
@@ -338,6 +361,96 @@ function applyCorrections_(list, corrections) {
     });
   });
   return n;
+}
+
+// ---------- 教科書 PDF ----------
+
+// 檔名開頭標 [書]／[教科書]／[課本]／[book]／[textbook] 的 PDF 走教科書模式
+const BOOK_MARK_RE = /^\s*[\[【]\s*(?:書|教科書|課本|book|textbook)\s*[\]】]\s*/i;
+
+function isBookFileName_(name) {
+  return BOOK_MARK_RE.test(String(name || ''));
+}
+
+function stripBookMark_(name) {
+  return String(name || '').replace(BOOK_MARK_RE, '');
+}
+
+// Gemini 拆好的 Task → [{ t: 標題, sec: 包含的章節, f: 起頁, e: 迄頁 }]
+// 照 AI 給的順序；頁碼夾在 1～總頁數，缺起頁就接在前一個 Task 的結尾頁
+function normalizeBookTasks_(raw, totalPages) {
+  const N = +totalPages >= 1 ? Math.round(+totalPages) : 9999;
+  let prevEnd = 1;
+  const out = [];
+  (Array.isArray(raw) ? raw : []).forEach(r => {
+    if (!r) return;
+    const title = String(r.title || '').replace(/^#+\s*/, '').replace(/^Task\s*\d+\s*[:：.、\-]?\s*/i, '').trim();
+    const secs = (Array.isArray(r.sections) ? r.sections : []).map(x => String(x || '').trim()).filter(Boolean);
+    if (!title && !secs.length) return;
+    let f = Math.round(+r.from_page);
+    let e = Math.round(+r.to_page);
+    if (!(f >= 1)) f = prevEnd;
+    if (!(e >= f)) e = f;
+    f = Math.min(f, N);
+    e = Math.min(Math.max(e, f), N);
+    out.push({ t: (title || secs[0]).slice(0, 60), sec: secs.join('／').slice(0, 160), f: f, e: e });
+    prevEnd = e;
+  });
+  return out;
+}
+
+// 細節萃取輸出被截斷：多頁就依頁碼對半，同一頁就依章節對半；不能再拆回傳 null
+function splitBookTask_(task) {
+  if (task.e > task.f) {
+    const mid = Math.floor((task.f + task.e) / 2);
+    return [Object.assign({}, task, { t: `${task.t}（上）`, e: mid }), Object.assign({}, task, { t: `${task.t}（下）`, f: mid + 1 })];
+  }
+  const secs = String(task.sec || '').split('／').filter(Boolean);
+  if (secs.length >= 2) {
+    const h = Math.ceil(secs.length / 2);
+    return [Object.assign({}, task, { t: `${task.t}（上）`, sec: secs.slice(0, h).join('／') }),
+      Object.assign({}, task, { t: `${task.t}（下）`, sec: secs.slice(h).join('／') })];
+  }
+  return null;
+}
+
+function normHeading_(x) {
+  return String(x || '').replace(/[*=#]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+// 每個 Task 都從章節大標題 h1 開始：和上一個 Task 的 h1 相同就拿掉，避免同一個 H1 重複出現
+// 回傳 { blocks, lastH1 }
+function dropRepeatedH1_(blocks, lastH1) {
+  const list = (Array.isArray(blocks) ? blocks : []).filter(b => b && b.t);
+  if (list.length && list[0].t === 'h1' && lastH1 && normHeading_(list[0].x) === normHeading_(lastH1)) list.shift();
+  let h = lastH1 || '';
+  list.forEach(b => { if (b.t === 'h1' && String(b.x || '').trim()) h = String(b.x).trim(); });
+  return { blocks: list, lastH1: h.slice(0, 120) };
+}
+
+// 核心重點整段加螢光筆（原本流程第 5 步：Key point 也要用螢光筆標註）
+function highlightBlocks_(blocks) {
+  return (Array.isArray(blocks) ? blocks : []).map(b => {
+    if (!b || ['ul', 'ol', 'p'].indexOf(b.t) < 0 || !String(b.x || '').trim()) return b;
+    return Object.assign({}, b, { x: '==' + String(b.x).replace(/==/g, '').trim() + '==' });
+  });
+}
+
+// 補漏檢查的結果 → 區塊：筆記裡沒出現的原文粗體詞句（簡短筆記）、沒做成表格的原文表格
+function bookSupplementBlocks_(blocks, missing, tables) {
+  const text = normHeading_(blocksToText_(blocks));
+  const terms = (Array.isArray(missing) ? missing : [])
+    .filter(m => m && String(m.term || '').trim() && String(m.note || '').trim())
+    .filter(m => text.indexOf(normHeading_(m.term)) < 0);
+  const tbls = (Array.isArray(tables) ? tables : []).filter(t => t && Array.isArray(t.rows) && t.rows.length >= 2);
+  if (!terms.length && !tbls.length) return [];
+  const out = [{ t: 'h3', x: '補充：原文粗體與表格' }];
+  terms.forEach(m => out.push({ t: 'ul', x: `==**${String(m.term).replace(/[*=]/g, '').trim()}**==：${String(m.note).trim()}` }));
+  tbls.forEach(t => {
+    if (String(t.title || '').trim()) out.push({ t: 'p', x: '**' + String(t.title).replace(/\*\*/g, '').trim() + '**' });
+    out.push({ t: 'table', rows: t.rows });
+  });
+  return out;
 }
 
 // ---------- 逐字稿 ----------
