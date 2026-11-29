@@ -344,7 +344,7 @@ function meetingCalRead(){const R=calRead_(),items=[],duty={},lv={};let ts=0;
   return{ts,ai:!!aiKey_(),confTs:(R.conf&&R.conf.ts)||0,tuaTs:(R.tua&&R.tua.ts)||0,acc,items,duty,leaves:Object.values(lv).sort((a,b)=>a.from<b.from?-1:1)}}
 const MTG_PDF_RE=/開會行程|會議行程|行程表|人力表|行事曆|值班|班表/;
 /* 科務收件匣：這個資料夾裡的 PDF／圖片不看檔名全部讀（班表、開會行程、研討會邀請函）；可用指令碼屬性 INBOX_FOLDER 換 */
-const INBOX_FOLDER_ID='1FlikmzL30XyEwt6g92CRhTVPLH3v-tsX';
+const INBOX_FOLDER_ID='1K8R7LY2w3sdRp4KUPjOdfbA7FoAks1ac';  // chimeigucr@gmail.com 的「泌尿科 科務收件匣」
 function inboxFolder_(){const v=aiProp_('INBOX_FOLDER').trim();return(v.match(/folders\/([\w-]{20,})/)||v.match(/^([\w-]{20,})$/)||[])[1]||INBOX_FOLDER_ID}
 function meetingCal(){if(!aiKey_())return meetingCalRead();const t0=Date.now(),R=calRead_();
   // 1) 晨會資料夾裡的開會行程 PDF／圖片（檔名含「開會行程、人力表、行程表…」）
