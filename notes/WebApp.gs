@@ -9,6 +9,12 @@ function doGet(e) {
     return HtmlService.createHtmlOutput('<p style="font-family:sans-serif;padding:24px">沒有權限。課程錄音請用科務入口的「🎙️ 錄音轉筆記」表單上傳。</p>').setTitle('課程筆記');
   }
   const p = (e && e.parameter) || {};
+  if (p.code || p.error) {
+    let ok = true;
+    let msg = '';
+    try { msg = notionOAuthCallback_(p); } catch (err) { ok = false; msg = 'Notion 授權失敗：' + err; }
+    return HtmlService.createHtmlOutput(resultHtml_(ok, msg)).setTitle('課程筆記');
+  }
   if (p.action) {
     let ok = true;
     let msg = '';
@@ -46,6 +52,7 @@ function executeAction_(action, p) {
   if (action === 'reconcile_all_recent') { reconcileAllRecentDates(); return '已統整最近 14 個上課日期。'; }
   if (action === 'reset_pause') { resetErrorPause(); return '已解除自動暫停。'; }
   if (action === 'status') return statusText_();
+  if (action === 'notion_auth_url') return notionAuthorizeUrl_();
   throw new Error('未知的指令：' + action);
 }
 
@@ -103,7 +110,8 @@ input{padding:9px;border:1px solid #e2e8f0;border-radius:8px;font-size:14px}
 <div class="card"><h3>🛠 其他</h3><div class="g">
 <button onclick="go('process_now','處理待整理檔案')"><b>🚀 立即處理新檔</b><small>不用等排程</small></button>
 <button onclick="go('reconcile_all_recent','統整近兩週')"><b>📚 近兩週全部統整</b><small>沒變動的會略過</small></button>
-<button onclick="go('reset_pause','解除暫停')"><b>🔓 解除自動暫停</b><small>排除問題後再按</small></button></div></div>
+<button onclick="go('reset_pause','解除暫停')"><b>🔓 解除自動暫停</b><small>排除問題後再按</small></button>
+<button onclick="google.script.run.withSuccessHandler(function(u){window.open(u,'_blank')}).withFailureHandler(function(e){document.getElementById('st').textContent='❌ '+(e&&e.message||e)}).panelAction('notion_auth_url',{})"><b>🔗 連結 Notion（OAuth）</b><small>科內 workspace 不能建 API token 時用</small></button></div></div>
 </div><script>
 document.getElementById('d').value=new Date().toISOString().slice(0,10);
 function go(a,desc,p){var st=document.getElementById('st');st.textContent='⏳ '+desc+'中…（可能要 30 秒以上）';
@@ -153,4 +161,75 @@ function onNoteFormSubmit(e) {
     }
   });
   Logger.log(`表單上傳：${meta.title || '(未填名稱)'}，錄音 ${audio.length}、投影片 ${slides.length}`);
+}
+
+// ================= Notion OAuth（沒辦法在科內 workspace 建 API token 時用） =================
+// 1. 在「自己的」Notion workspace 建 OAuth connection，Installable in 選 Any workspace，
+//    Redirect URI 填這個網頁應用程式的 /exec 網址（執行 notionAuthorizeUrl 會印出來）。
+// 2. 指令碼屬性填 NOTION_CLIENT_ID、NOTION_CLIENT_SECRET。
+// 3. 執行 notionAuthorizeUrl，打開印出的網址 → 選科內 workspace → 只勾「課程筆記」資料庫 → 允許。
+//    回到這個網頁後，token 會自動存成 NOTION_TOKEN（有 refresh token 也會存，過期自動更新）。
+
+/** 印出 Notion 授權網址 */
+function notionAuthorizeUrl() {
+  const url = notionAuthorizeUrl_();
+  Logger.log('Redirect URI（填到 Notion connection 設定）：' + notionRedirectUri_());
+  Logger.log('用瀏覽器打開這個網址完成授權：' + url);
+  return url;
+}
+
+function notionRedirectUri_() {
+  const u = secretOrEmpty_('NOTION_REDIRECT_URI') || ScriptApp.getService().getUrl() || '';
+  if (!u) throw new Error('請先部署成網頁應用程式（只有我自己），或在指令碼屬性填 NOTION_REDIRECT_URI');
+  return u;
+}
+
+function notionAuthorizeUrl_() {
+  const state = Utilities.getUuid();
+  PropertiesService.getScriptProperties().setProperty('NOTION_OAUTH_STATE', state);
+  return 'https://api.notion.com/v1/oauth/authorize?owner=user&response_type=code'
+    + '&client_id=' + encodeURIComponent(secret_('NOTION_CLIENT_ID'))
+    + '&redirect_uri=' + encodeURIComponent(notionRedirectUri_())
+    + '&state=' + encodeURIComponent(state);
+}
+
+function notionOAuthCallback_(p) {
+  if (p.error) throw new Error(p.error);
+  const sp = PropertiesService.getScriptProperties();
+  if (!p.state || p.state !== sp.getProperty('NOTION_OAUTH_STATE')) throw new Error('state 不符，請重新執行 notionAuthorizeUrl');
+  sp.deleteProperty('NOTION_OAUTH_STATE');
+  const j = notionTokenRequest_({ grant_type: 'authorization_code', code: p.code, redirect_uri: notionRedirectUri_() });
+  return `已連結 Notion workspace「${j.workspace_name || ''}」。請確認授權時有勾選課程筆記資料庫，再執行 checkSetup。`;
+}
+
+// 換 token／更新 token，結果存進指令碼屬性
+function notionTokenRequest_(body) {
+  const basic = Utilities.base64Encode(secret_('NOTION_CLIENT_ID') + ':' + secret_('NOTION_CLIENT_SECRET'));
+  const res = UrlFetchApp.fetch('https://api.notion.com/v1/oauth/token', {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Basic ' + basic, 'Notion-Version': '2022-06-28' },
+    payload: JSON.stringify(body),
+    muteHttpExceptions: true
+  });
+  const j = JSON.parse(res.getContentText() || '{}');
+  if (res.getResponseCode() !== 200 || !j.access_token) throw new Error(`${res.getResponseCode()} ${res.getContentText().slice(0, 300)}`);
+  const sp = PropertiesService.getScriptProperties();
+  sp.setProperty('NOTION_TOKEN', j.access_token);
+  if (j.refresh_token) sp.setProperty('NOTION_REFRESH_TOKEN', j.refresh_token);
+  return j;
+}
+
+// notion_ 遇到 401 時呼叫：有 refresh token 就換新 token，成功回 true
+function refreshNotionToken_() {
+  const rt = secretOrEmpty_('NOTION_REFRESH_TOKEN');
+  if (!rt || !secretOrEmpty_('NOTION_CLIENT_ID')) return false;
+  try {
+    notionTokenRequest_({ grant_type: 'refresh_token', refresh_token: rt });
+    Logger.log('Notion token 已自動更新。');
+    return true;
+  } catch (e) {
+    Logger.log('Notion token 更新失敗：' + e);
+    return false;
+  }
 }

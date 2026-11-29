@@ -826,6 +826,7 @@ function notion_(method, path, body) {
     const res = UrlFetchApp.fetch(NOTION + path, opt);
     const code = res.getResponseCode();
     if (code >= 200 && code < 300) return JSON.parse(res.getContentText());
+    if (code === 401 && attempt === 0 && refreshNotionToken_()) continue;   // OAuth token 過期
     if ((code === 429 || code === 409 || code >= 500) && attempt < 3) {
       const h = res.getHeaders();
       const ra = +(h['Retry-After'] || h['retry-after'] || 0);
