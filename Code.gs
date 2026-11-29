@@ -138,12 +138,16 @@ function mtgImgParse_(text,wd){
   const pl=L.map(s=>s.match(/^(?:地點|地址|會場|場地|venue|location)\s*[:：]?\s*(.+)/i)).find(Boolean);
   return[{d:hit.d,end:hit.end,t,title:title.replace(/^[【\[「]|[】\]」]$/g,'').slice(0,40),place:pl&&!bad(pl[1])?pl[1].slice(0,40):''}]}
 
-/* ---------- AI 辨識（Claude API）：截圖、每月開會行程 PDF、學會日期 ----------
-   金鑰放在 Apps Script「專案設定 → 指令碼屬性」CLAUDE_API_KEY（**不要寫進 repo**）。沒有金鑰時：截圖用上面的 Drive OCR，PDF 與學會日期不自動更新。
+/* ---------- AI 辨識（Claude API 或免費的 Gemini API）：截圖、每月開會行程 PDF／班表、學會日期 ----------
+   金鑰放在 Apps Script「專案設定 → 指令碼屬性」（**不要寫進 repo**）：CLAUDE_API_KEY（優先）或 GEMINI_KEY（Google AI Studio 免費額度；
+   免費方案送出的內容可能被 Google 用來改善產品，所以只送會議投影片、行程表、班表，不送病人資料）。GEMINI_MODEL 可指定 Gemini 模型。
+   兩把都沒有時：截圖用上面的 Drive OCR，PDF 與學會日期不自動更新。
    送去辨識的只有：會議相關投影片的文字與圖片（跳過 MM、預報、個案等可能有病人資料的投影片）、開會行程 PDF；只存回會議名稱、日期、時間、地點、負責人。 */
 const AI_MODEL='claude-opus-5-5';
-function aiKey_(){try{return PropertiesService.getScriptProperties().getProperty('CLAUDE_API_KEY')||''}catch(e){return ''}}
-function aiCall_(content,o){o=o||{};const key=aiKey_();if(!key)throw new Error('沒有設定 CLAUDE_API_KEY');
+const GEM_MODELS=['gemini-3.5-flash','gemini-flash-latest','gemini-2.5-flash'];
+function aiProp_(k){try{return PropertiesService.getScriptProperties().getProperty(k)||''}catch(e){return ''}}
+function aiKey_(){return aiProp_('CLAUDE_API_KEY')||aiProp_('GEMINI_KEY')}
+function aiCall_(content,o){o=o||{};const key=aiProp_('CLAUDE_API_KEY');if(!key){if(aiProp_('GEMINI_KEY'))return gemCall_(content,o);throw new Error('沒有設定 CLAUDE_API_KEY 或 GEMINI_KEY')}
   const body={model:AI_MODEL,max_tokens:o.max||16000,fallbacks:'default',output_config:{effort:o.effort||'low'},messages:[{role:'user',content}]};
   if(o.schema)body.output_config.format={type:'json_schema',schema:o.schema};
   if(o.tools)body.tools=o.tools;
@@ -158,6 +162,23 @@ function aiCall_(content,o){o=o||{};const key=aiKey_();if(!key)throw new Error('
     if(o.schema)return JSON.parse(txt);
     const m=txt.match(/\{[\s\S]*\}/);return m?JSON.parse(m[0]):null}
   throw new Error('Claude 沒有完成')}
+/* Gemini：把 Claude 格式的 content（text／image／document）轉成 Gemini parts；schema 改成文字要求＋JSON 輸出；網路搜尋改用 google_search */
+function gemCall_(content,o){const key=aiProp_('GEMINI_KEY'),pick=aiProp_('GEMINI_MODEL');
+  const parts=content.map(c=>c.type==='text'?{text:c.text}:{inline_data:{mime_type:c.source.media_type,data:c.source.data}});
+  if(o.schema)parts.push({text:'只輸出一個 JSON 物件，符合這個 JSON Schema（每個欄位都要有，沒有資料就用空字串、0 或空陣列）：'+JSON.stringify(o.schema)});
+  const body={contents:[{role:'user',parts}],generationConfig:{temperature:0}};
+  if(o.tools)body.tools=[{google_search:{}}];else if(o.schema)body.generationConfig.responseMimeType='application/json';
+  let why='';
+  for(const m of(pick?[pick]:GEM_MODELS)){
+    const r=UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'post',contentType:'application/json',muteHttpExceptions:true,headers:{'x-goog-api-key':key},payload:JSON.stringify(body)});
+    const code=r.getResponseCode();if(code===404){why+=m+' 不存在；';continue}
+    if(code===429)throw new Error('Gemini 429：免費額度用完或太頻繁，下次再試');
+    if(code>=300)throw new Error('Gemini '+code+'：'+r.getContentText().slice(0,160));
+    const j=JSON.parse(r.getContentText()||'{}'),txt=((((j.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');
+    const t=txt.replace(/^\s*```(?:json)?/,'').replace(/```\s*$/,'').trim();
+    if(o.schema&&!o.tools)return JSON.parse(t);
+    const mm=t.match(/\{[\s\S]*\}/);return mm?JSON.parse(mm[0]):null}
+  throw new Error('找不到可用的 Gemini 模型（'+why+'）請在指令碼屬性設定 GEMINI_MODEL')}
 const AI_KINDS=['科內會議','院際會議','醫學會','投稿截止','課程','其他'];
 const AI_EV_SCHEMA={type:'object',additionalProperties:false,required:['events'],properties:{events:{type:'array',items:{type:'object',additionalProperties:false,
   required:['title','date','end','time','tend','place','who','kind'],properties:{
@@ -165,7 +186,7 @@ const AI_EV_SCHEMA={type:'object',additionalProperties:false,required:['events']
   time:{type:'string',description:'開始時間 HH:MM，24 小時制，沒有就空字串'},tend:{type:'string',description:'結束時間 HH:MM，沒有就空字串'},
   place:{type:'string'},who:{type:'string',description:'主講人／負責人／主辦單位，沒有就空字串'},kind:{type:'string',enum:AI_KINDS}}}}}};
 const aiD_=s=>/^20\d\d-\d\d-\d\d$/.test(String(s||''))?String(s):'',aiT_=s=>{const m=String(s||'').match(/^(\d{1,2}):(\d\d)/);return m&&+m[1]<24?m[1].padStart(2,'0')+':'+m[2]:''};
-function aiEvents_(content){const r=aiCall_(content,{schema:AI_EV_SCHEMA});
+function aiEvents_(content){const r=Array.isArray(content)?aiCall_(content,{schema:AI_EV_SCHEMA}):content;
   return ((r&&r.events)||[]).map(e=>({title:String(e.title||'').trim().slice(0,60),d:aiD_(e.date),end:aiD_(e.end),t:aiT_(e.time),tend:aiT_(e.tend),place:String(e.place||'').slice(0,60),who:String(e.who||'').slice(0,40),kind:AI_KINDS.indexOf(e.kind)>=0?e.kind:'其他'}))
     .filter(e=>e.title&&e.d).map(e=>{if(e.end&&e.end<=e.d)e.end='';return e}).slice(0,60)}
 const AI_IMG=/\.(png|jpe?g|gif|webp)$/i,AI_CLIN=/預報|\bMM\b|Mortality|Morbidity|case|個案|病例|再入院|事件|影像學|術後|併發/i;
@@ -193,13 +214,35 @@ function mtgImgAI_(blob,wd){
     +'請列出裡面提到的每一個活動：名稱、日期、時間、地點、主辦或主講人、類別。投稿或報名截止也各列一筆（類別「投稿截止」，名稱寫「某會議 投稿截止」）。\n'
     +'年份沒寫時，用 '+wd+' 之後最近的那一天。只列圖片或文字裡明確看得到的資訊，看不清楚的欄位留空字串，不要猜；早於 '+wd+' 的活動不要列。'});
   return aiEvents_(content).filter(e=>e.d>=wd).slice(0,15)}
-/* 每月開會行程 PDF（或圖片）→ 會議清單 */
+/* 每月行程文件（PDF 或圖片）→ 會議清單＋班表＋休假代理 {items, duty:{year,month,ward,er,eswl}, leaves}
+   班表（只存人名）：ward＝外科部病房值班表（GU/CS/CVS 一線 w1、二線 sec、4BI／3BI icu、總值 tot；調度板套進 config/main.duty）、
+   er＝泌尿外科急診值班（er1、er2、vs 主治、tot 總值）、eswl＝碎石人力（r 一線、vs 主治）；leaves＝人力表下方的休假、出國、訓練與代理。不存電話分機。 */
+const S_=(d)=>({type:'string',description:d||''}),SA_=(p,req)=>({type:'array',items:{type:'object',additionalProperties:false,required:req||Object.keys(p),properties:p}});
+const AI_DOC_SCHEMA={type:'object',additionalProperties:false,required:['events','year','month','ward','er','eswl','leaves'],properties:{
+  events:AI_EV_SCHEMA.properties.events,year:{type:'integer',description:'表頭的西元年（民國年加 1911），沒有就 0'},month:{type:'integer',description:'表頭的月份，沒有就 0'},
+  ward:SA_({d:{type:'integer'},w1:S_('GU/CS/CVS 欄（一線）人名'),sec:S_('GU/CS/CVS 右邊「二線」欄人名'),icu:{type:'array',items:{type:'string'},description:'4BI、3BI 前段、3BI 後段、3BI 全 等欄的人名'},tot:S_('總值')}),
+  er:SA_({d:{type:'integer'},er1:S_('一線值班'),er2:S_('二線值班'),vs:S_('主治值班'),tot:S_('總值')}),
+  eswl:SA_({d:{type:'integer'},r:S_('一線值班'),vs:S_('主治值班')}),
+  leaves:SA_({name:S_('請假的人'),from:S_('YYYY-MM-DD'),to:S_('YYYY-MM-DD'),reason:S_('事由原文，例如 年休、USANZ 住院醫師訓練'),subs:SA_({from:S_('YYYY-MM-DD'),to:S_('YYYY-MM-DD'),name:S_('代理人')})})}};
+const aiNm_=s=>String(s||'').replace(/\s+/g,'').replace(/(醫師|主任|部長|教授|院長)$/,'').slice(0,8);
 function calDocAI_(blob,name){const mt=String(blob.getContentType()||'');const b64=Utilities.base64Encode(blob.getBytes());
-  const doc=/pdf/i.test(mt)||/\.pdf$/i.test(name)?{type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}}:{type:'image',source:{type:'base64',media_type:aiMime_(name||'x.jpg'),data:b64}};
-  return aiEvents_([doc,{type:'text',text:'這是泌尿科每月的行程文件（檔名：'+(name||'')+'）。請只看其中的「開會行程表」或會議時程，每一場會議列一筆：\n'
-    +'日期（YYYY-MM-DD，年份看文件標題）、開始與結束時間、名稱、主講人或負責人、地點、類別。\n'
-    +'類別：本科的晨會、科務會議、Journal reading、討論會、教學等是「科內會議」；他院、聯合、線上聯合討論會是「院際會議」。\n'
-    +'不要列出值班表、人力表、門診、刀房人力、電話分機，也不要輸出任何病人資料。'}])}
+  const doc=/pdf/i.test(mt)||/\.pdf$/i.test(name)?{type:'document',source:{type:'base64',media_type:'application/pdf',data:b64}}:{type:'image',source:{type:'base64',media_type:/^image\//.test(mt)?mt:aiMime_(name||'x.jpg'),data:b64}};
+  const r=aiCall_([doc,{type:'text',text:'這是泌尿科的行程或班表文件（檔名：'+(name||'')+'），可能有好幾頁、每頁是不同的表。請讀出：\n'
+    +'1) events：「開會行程表」、研討會邀請函或會議時程裡的每一場會議：日期（YYYY-MM-DD，年份看文件標題）、開始與結束時間、名稱、主講人或負責人（who，人名去掉稱謂、多人用「、」）、地點、類別。'
+    +'類別：本科的晨會、科務會議、Journal reading、討論會、教學等是「科內會議」；他院、聯合、線上聯合討論會是「院際會議」；研討會邀請函是「醫學會」或「課程」。\n'
+    +'2) ward：「外科部病房值班表」每天一筆；er：「泌尿外科急診值班表」每天一筆；eswl：「碎石人力表」每天一筆（整列空白的日子不要列）。人名照原文。\n'
+    +'3) leaves：人力表下方的休假、出國、訓練與代理說明，每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'
+    +'沒有的表給空陣列。不要輸出電話分機、門診、刀房人力，也不要輸出任何病人資料。'}],{schema:AI_DOC_SCHEMA})||{};
+  let Y=+r.year||0;if(Y&&Y<1911)Y+=1911;const M=+r.month||0;
+  const items=aiEvents_({events:r.events});
+  const days=(a,f)=>(Array.isArray(a)?a:[]).filter(x=>+x.d>=1&&+x.d<=31).map(f);
+  const duty={year:Y,month:M,
+    ward:days(r.ward,x=>({d:+x.d,w1:aiNm_(x.w1),sec:aiNm_(x.sec),icu:(Array.isArray(x.icu)?x.icu:[]).map(aiNm_).filter(Boolean),tot:aiNm_(x.tot)})),
+    er:days(r.er,x=>({d:+x.d,er1:aiNm_(x.er1),er2:aiNm_(x.er2),vs:aiNm_(x.vs),tot:aiNm_(x.tot)})),
+    eswl:days(r.eswl,x=>({d:+x.d,r:aiNm_(x.r),vs:aiNm_(x.vs)})).filter(x=>x.r||x.vs)};
+  const leaves=(Array.isArray(r.leaves)?r.leaves:[]).map(l=>{const from=aiD_(l.from),to=aiD_(l.to)||from,n=aiNm_(l.name);if(!from||!n)return null;
+    return{name:n,from,to:to<from?from:to,reason:String(l.reason||'').replace(/\s+/g,' ').trim().slice(0,40),subs:(Array.isArray(l.subs)?l.subs:[]).map(x=>({from:aiD_(x.from)||from,to:aiD_(x.to)||to,name:aiNm_(x.name)})).filter(x=>x.name)}}).filter(Boolean);
+  return{items,duty:Y&&M&&(duty.ward.length||duty.er.length||duty.eswl.length)?duty:null,leaves}}
 /* 重要醫學會：內建清單（2026/11 查證，來源見 url）＋每週用 Claude 網路搜尋補上、更新 */
 const MTG_CONF=[
  {key:'tua_mid',title:'TUA 半年會（第12屆半年會暨學術演講會）',date:'2027-01-16',end:'',place:'台北新光醫院 友誼大樓',deadline:'2026-11-01',late:'',url:'https://www.tua.org.tw/tua/tw/mid-year-meeting'},
@@ -232,28 +275,37 @@ function calRead_(){const sh=calSheet_(),n=sh.getLastRow(),R={};if(n)sh.getRange
 function calWrite_(k,obj,dropPrefix){const L=LockService.getScriptLock();L.waitLock(20000);try{const sh=calSheet_(),n=sh.getLastRow();
   const rows=n?sh.getRange(1,1,n,3).getValues():[];for(let i=rows.length-1;i>=0;i--){const key=String(rows[i][0]);if(key===k||(dropPrefix&&key.indexOf(dropPrefix)===0))sh.deleteRow(i+1)}
   if(obj){const r=sh.getLastRow()+1,rg=sh.getRange(r,1,1,3);rg.setNumberFormat('@');rg.setValues([[k,JSON.stringify({ts:Date.now(),...obj}),new Date().toISOString()]])}}finally{L.releaseLock()}}
-/* meeting/cal：行事曆的補充活動 {ts, ai:有沒有金鑰, items:[{sk 來源鍵, src 來源說明, kind, title, d, end, t, tend, place, who, url}]} */
-function meetingCalRead(){const R=calRead_(),items=[];let ts=0;
-  Object.keys(R).forEach(k=>{if(k==='conf')return;const o=R[k];ts=Math.max(ts,o.ts||0);(o.items||[]).forEach(x=>items.push({...x,sk:k,src:o.src||k}))});
+/* meeting/cal：行事曆的補充活動 {ts, ai:有沒有金鑰, items:[{sk 來源鍵, src 來源說明, kind, title, d, end, t, tend, place, who, url}],
+   duty:{'YYYY-MM':{ts,src,ward:{DD:{w1,sec,icu,tot}},er:{DD:{er1,er2,vs,tot}},eswl:{DD:{r,vs}}}}, leaves:[{name,from,to,reason,subs:[{from,to,name}],src}]}
+   班表：同一個月較新的檔案蓋過較舊的（逐日）；休假：同一人同一天開始的只留較新的一筆 */
+function meetingCalRead(){const R=calRead_(),items=[],duty={},lv={};let ts=0;
+  Object.keys(R).filter(k=>k!=='conf').sort((a,b)=>(R[a].ts||0)-(R[b].ts||0)).forEach(k=>{const o=R[k];ts=Math.max(ts,o.ts||0);(o.items||[]).forEach(x=>items.push({...x,sk:k,src:o.src||k}));
+    const D=o.duty;if(D&&D.year&&D.month){const mo=D.year+'-'+String(D.month).padStart(2,'0'),T=duty[mo]=duty[mo]||{ts:0,src:[],ward:{},er:{},eswl:{}};
+      ['ward','er','eswl'].forEach(t=>(D[t]||[]).forEach(x=>{const{d,...v}=x;T[t][String(d).padStart(2,'0')]=v}));T.ts=Math.max(T.ts,o.ts||0);T.src.push(o.src||k)}
+    (o.leaves||[]).forEach(l=>lv[l.name+'|'+l.from]={...l,src:o.src||k})});
   confItems_(R.conf).forEach(x=>items.push({...x,sk:'conf'}));
-  return{ts,ai:!!aiKey_(),confTs:(R.conf&&R.conf.ts)||0,items}}
-const MTG_PDF_RE=/開會行程|會議行程|行程表|人力表|行事曆/;
+  return{ts,ai:!!aiKey_(),confTs:(R.conf&&R.conf.ts)||0,items,duty,leaves:Object.values(lv).sort((a,b)=>a.from<b.from?-1:1)}}
+const MTG_PDF_RE=/開會行程|會議行程|行程表|人力表|行事曆|值班|班表/;
+/* 科務收件匣：這個資料夾裡的 PDF／圖片不看檔名全部讀（班表、開會行程、研討會邀請函）；可用指令碼屬性 INBOX_FOLDER 換 */
+const INBOX_FOLDER_ID='1FlikmzL30XyEwt6g92CRhTVPLH3v-tsX';
+function inboxFolder_(){const v=aiProp_('INBOX_FOLDER').trim();return(v.match(/folders\/([\w-]{20,})/)||v.match(/^([\w-]{20,})$/)||[])[1]||INBOX_FOLDER_ID}
 function meetingCal(){if(!aiKey_())return meetingCalRead();const t0=Date.now(),R=calRead_();
   // 1) 晨會資料夾裡的開會行程 PDF／圖片（檔名含「開會行程、人力表、行程表…」）
-  const files=[];const walk=(f,depth)=>{const it=f.getFiles();while(it.hasNext()){const x=it.next();if(MTG_PDF_RE.test(x.getName())&&/pdf|image\//.test(x.getMimeType()))files.push(x)}
-    if(depth<3){const fi=f.getFolders();while(fi.hasNext())walk(fi.next(),depth+1)}};
-  try{walk(DriveApp.getFolderById(MTG_FOLDER),0)}catch(e){console.log(e)}
-  files.forEach(x=>{if(Date.now()-t0>240000)return;const k='f:'+x.getId()+'|'+x.getLastUpdated().getTime();if(R[k]||x.getSize()>25*1024*1024)return;
-    try{calWrite_(k,{src:'Drive：'+x.getName(),items:calDocAI_(x.getBlob(),x.getName())},'f:'+x.getId()+'|')}catch(e){console.log('行程 PDF',x.getName(),e)}});
+  const files=[];const walk=(f,depth,all)=>{const it=f.getFiles();while(it.hasNext()){const x=it.next();if((all||MTG_PDF_RE.test(x.getName()))&&/pdf|image\//.test(x.getMimeType()))files.push(x)}
+    if(depth<3){const fi=f.getFolders();while(fi.hasNext())walk(fi.next(),depth+1,all)}};
+  try{walk(DriveApp.getFolderById(MTG_FOLDER),0,false)}catch(e){console.log(e)}
+  try{walk(DriveApp.getFolderById(inboxFolder_()),0,true)}catch(e){console.log('收件匣',e)}
+  files.forEach(x=>{if(Date.now()-t0>240000)return;const k='f:'+x.getId()+'|'+x.getLastUpdated().getTime();if((R[k]&&R[k].v>=2)||x.getSize()>25*1024*1024)return;  // v2＝連班表、休假一起讀；舊版讀過的會重讀一次
+    try{calWrite_(k,{src:'Drive：'+x.getName(),v:2,...calDocAI_(x.getBlob(),x.getName())},'f:'+x.getId()+'|')}catch(e){console.log('行程 PDF',x.getName(),e)}});
   // 2) 學會日期：每 7 天用網路搜尋更新一次
   if((!R.conf||Date.now()-(R.conf.ts||0)>7*864e5)&&Date.now()-t0<200000){try{calWrite_('conf',{src:'學會（AI 網路搜尋）',confs:confAI_()})}catch(e){console.log('學會',e)}}
   return meetingCalRead()}
 /* 網站上傳（行事曆「匯入活動」）：要登入；只存辨識出的會議，不存檔案 */
-function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY');
+function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');
   const bytes=Utilities.base64Decode(String(b.data||''));if(bytes.length>20*1024*1024)throw new Error('檔案太大（上限 20 MB）');
-  const name=String(b.name||'上傳檔案').slice(0,80),items=calDocAI_(Utilities.newBlob(bytes,String(b.mime||''),name),name);
+  const name=String(b.name||'上傳檔案').slice(0,80),got=calDocAI_(Utilities.newBlob(bytes,String(b.mime||''),name),name),items=got.items;
   const k='u:'+Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,bytes).map(x=>(x+256).toString(16).slice(-2)).join('');
-  calWrite_(k,{src:'上傳：'+name,items});return{k,n:items.length,cal:meetingCalRead()}}
+  calWrite_(k,{src:'上傳：'+name,v:2,...got});return{k,n:items.length,cal:meetingCalRead()}}
 function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[uf]:/.test(k))throw new Error('只能刪除上傳或 Drive 的行程');calWrite_(k,null);return meetingCalRead()}
 function mtgBlob_(file){
   if(file.getMimeType()==='application/vnd.google-apps.presentation'){

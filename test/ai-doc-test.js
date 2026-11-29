@@ -1,0 +1,50 @@
+// 測試 Code.gs 的 AI 辨識（Gemini 轉接、行程文件→會議＋班表＋休假代理、meeting/cal 合併）。全部是假資料，不連網。
+// 用法：node test/ai-doc-test.js
+const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
+const props = { GEMINI_KEY: 'dummy' }, sent = [];
+let reply = null;
+const ctx = {
+  console, JSON,
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null }) },
+  Utilities: { base64Encode: () => 'BASE64', formatDate: d => d.toISOString().slice(0, 10) },
+  UrlFetchApp: { fetch: (url, o) => { sent.push({ url, body: JSON.parse(o.payload) });
+    if (/gemini-3\.5-flash/.test(url)) return { getResponseCode: () => 404, getContentText: () => '{}' };
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n' + JSON.stringify(reply) + '\n```' }] } }] }) }; } },
+};
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8') + '\nthis.T={calDocAI_,meetingCalRead,aiKey_};this.setRead=f=>{calRead_=f};', ctx);
+const T = ctx.T;
+assert.ok(T.aiKey_());
+reply = {
+  events: [{ title: 'Journal reading', date: '2026-11-16', end: '', time: '07:30', tend: '08:30', place: '554', who: '王小明、趙主治', kind: '科內會議' }],
+  year: 115, month: 11,
+  ward: [{ d: 1, w1: '王小明', sec: '李大華醫師', icu: ['陳一一'], tot: '張三三' }, { d: 0, w1: 'x', sec: '', icu: [], tot: '' }],
+  er: [{ d: 1, er1: '王小明', er2: '李大華', vs: '趙主治', tot: '錢部長' }],
+  eswl: [{ d: 1, r: '', vs: '' }, { d: 2, r: '王小明', vs: '趙主治' }],
+  leaves: [{ name: '陳一一醫師', from: '2026-11-30', to: '2026-12-13', reason: '年休', subs: [{ from: '2026-11-30', to: '2026-11-30', name: '李大華醫師' }, { from: '2026-12-01', to: '2026-12-13', name: '林二二' }] }, { name: '', from: 'x', to: '', reason: '', subs: [] }],
+};
+const blob = { getContentType: () => 'application/pdf', getBytes: () => [1, 2, 3] };
+const r = T.calDocAI_(blob, '2026.11 人力表.pdf');
+// Gemini 請求：先試 3.5（404）再換下一個；PDF 用 inline_data；要求 JSON
+assert.ok(/gemini-3\.5-flash/.test(sent[0].url) && /gemini-flash-latest/.test(sent[1].url));
+assert.strictEqual(sent[1].body.contents[0].parts[0].inline_data.mime_type, 'application/pdf');
+assert.strictEqual(sent[1].body.generationConfig.responseMimeType, 'application/json');
+assert.strictEqual(r.items.length, 1);
+assert.strictEqual(r.items[0].who, '王小明、趙主治');
+assert.strictEqual(r.duty.year, 2026);
+assert.strictEqual(r.duty.ward.length, 1);
+assert.strictEqual(r.duty.ward[0].sec, '李大華');
+assert.strictEqual(r.duty.eswl.length, 1);
+assert.strictEqual(r.leaves.length, 1);
+assert.strictEqual(r.leaves[0].name, '陳一一');
+assert.strictEqual(r.leaves[0].subs[0].name, '李大華');
+// meeting/cal 合併：同月較新的檔案逐日蓋過
+const old = { ts: 1, src: '舊', items: [], duty: { year: 2026, month: 11, ward: [{ d: 1, w1: '舊人', sec: '', icu: [], tot: '' }, { d: 2, w1: '保留', sec: '', icu: [], tot: '' }], er: [], eswl: [] }, leaves: [] };
+ctx.setRead(() => ({ 'f:a|1': old, 'f:b|2': { ts: 2, src: '新', ...r } }));
+const m = T.meetingCalRead();
+assert.strictEqual(m.duty['2026-11'].ward['01'].w1, '王小明');
+assert.strictEqual(m.duty['2026-11'].ward['02'].w1, '保留');
+assert.strictEqual(m.duty['2026-11'].er['01'].vs, '趙主治');
+assert.strictEqual(m.leaves.length, 1);
+assert.ok(m.items.some(x => x.title === 'Journal reading' && x.src === '新'));
+console.log('✓ 通過');

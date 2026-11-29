@@ -252,6 +252,10 @@ function occs(a,b,all){const C=CAL(),out=[];
   if(out.some(o=>o.src!=='r'&&o.date===x.d&&near(o.title,x.title)))return;
   const cat=x.kind==='醫學會'||x.kind==='院際會議'||x.kind==='投稿截止'?'conf':x.kind==='課程'?'teach':(g=>g==='other'?'teach':g)(guessCat(x.title));
   out.push({id:key,title:x.title,date:x.d,end:x.end||'',time:x.t||'',tend:x.tend||'',place:x.place||'',note:[x.who,x.note].filter(Boolean).join('；'),cat,aud:'all',key,src:'a',kind:x.kind,srcL:x.src||'',url:x.url||'',sk:x.sk,hidden:hid})});
+ /* Chart run 不預報，改成一週前在行事曆放一則提醒 */
+ ((S.mc&&S.mc.items)||[]).forEach(x=>{if(!x||!x.d||!x.title||!/Chart run/i.test(x.title))return;const d=addD(x.d,-7);if(d>b||d<a)return;const key='a:提醒'+x.title.replace(/@/g,'').slice(0,26)+'@'+d;
+  const hid=!!(C.hideO[key]||autoHidden(d,'提醒：下週 '+x.title));if(hid&&!all)return;
+  out.push({id:key,title:'⏰ 提醒：下週 '+x.title+(x.who?'（'+x.who+'）':''),date:d,end:'',time:'',tend:'',place:'',note:`${md(x.d)} ${x.t||''} ${x.title}`,cat:'teach',aud:'all',key,src:'a',kind:'一週前提醒',srcL:x.src||'',sk:x.sk,hidden:hid})});
  /* 晨會議程標題提到的會議（跟晨會網站「議程提到」同一套規則） */
  agendaEvents().forEach(x=>{if(x.date>b||x.date<a)return;const key='g:'+x.title.replace(/@/g,'').slice(0,30)+'@'+x.date,hid=autoHidden(x.date,x.title);
   if((hid&&!all)||out.some(o=>o.src!=='r'&&o.date===x.date))return;
@@ -272,9 +276,16 @@ function agendaEvents(){const M=MP(),src=[],map={};
   const e=map[date]||(map[date]={date,title:name,wk:x.d,pre:false});if(name.length>e.title.length&&!pre)e.title=name;if(pre)e.pre=true});
  return Object.values(map)}
 const pnm=id=>{const p=PPL().find(x=>x.id===id);if(p)return pname(p);const r=((S.cfg||{}).res||[]).find(x=>x.id===id);return r?r.n:id};
-function leaveItems(a,b){const c=S.cfg||{},out=[];
- (c.leaves||[]).forEach(l=>{const e=l.to||l.from;if(!l.from||l.from>b||e<a)return;const who=pnm(l.r);out.push({id:'l'+l.r+l.from,title:`${who} ${l.type||'休假'}${l.half==='am'?'（上午）':l.half==='pm'?'（下午）':''}`,date:l.from,end:e>l.from?e:'',time:'',tend:'',place:'',note:'',cat:'leave',aud:'none',key:'l:'+l.r+'@'+l.from,src:'l'})});
- (c.vsLeaves||[]).forEach(l=>{const e=l.to||l.from;if(!l.from||!l.s||l.from>b||e<a)return;out.push({id:'lv'+l.s+l.from,title:`${l.s} 主治休假`,date:l.from,end:e>l.from?e:'',time:'',tend:'',place:'',note:'',cat:'leave',aud:'none',key:'l:vs_'+l.s+'@'+l.from,src:'l'})});
+/* 休假＋代理：調度板的 leaves／vsLeaves（sub＝代理醫師），以及 Apps Script 從人力表讀到的休假代理（meeting/cal.leaves，代理可分段；a＝b 時只列當天的代理） */
+function leaveItems(a,b){const c=S.cfg||{},out=[],seen=new Set();
+ const md2=d=>`${+d.slice(5,7)}/${+d.slice(8)}`;
+ ((S.mc&&S.mc.leaves)||[]).forEach(l=>{if(!l||!l.from||!l.name||l.from>b||(l.to||l.from)<a)return;const e=l.to||l.from;
+  const sb=(l.subs||[]).filter(x=>x.name&&x.from<=b&&x.to>=a),one=a===b;
+  const subTxt=sb.length?'（代理 '+(one||sb.length===1?sb.map(x=>x.name).join('、'):sb.map(x=>`${md2(x.from)}${x.to>x.from?'–'+md2(x.to):''} ${x.name}`).join('、'))+'）':'';
+  seen.add(l.name);out.push({id:'lm'+l.name+l.from,title:`${l.name} ${l.reason||'休假'}${subTxt}`,date:l.from,end:e>l.from?e:'',time:'',tend:'',place:'',note:'',cat:'leave',aud:'none',key:'l:m_'+l.name+'@'+l.from,src:'l'})});
+ const dup=n=>[...seen].some(s=>s&&n&&(s===n||s.endsWith(n)||n.endsWith(s)));   // 人力表已經有的人，就不重複列調度板那筆
+ (c.leaves||[]).forEach(l=>{const e=l.to||l.from;if(!l.from||l.from>b||e<a)return;const who=pnm(l.r);if(dup(who))return;out.push({id:'l'+l.r+l.from,title:`${who} ${l.type||'休假'}${l.half==='am'?'（上午）':l.half==='pm'?'（下午）':''}`,date:l.from,end:e>l.from?e:'',time:'',tend:'',place:'',note:'',cat:'leave',aud:'none',key:'l:'+l.r+'@'+l.from,src:'l'})});
+ (c.vsLeaves||[]).forEach(l=>{const e=l.to||l.from;if(!l.from||!l.s||l.from>b||e<a||dup(l.s))return;out.push({id:'lv'+l.s+l.from,title:`${l.s} 主治休假${l.sub?'（代理 '+l.sub+'）':''}`,date:l.from,end:e>l.from?e:'',time:'',tend:'',place:'',note:'',cat:'leave',aud:'none',key:'l:vs_'+l.s+'@'+l.from,src:'l'})});
  return out}
 /* 某天的休假名單（淡色小字；分類按鈕「休假」關掉就不顯示） */
 const leaveNames=d=>hideCats.includes('leave')?[]:leaveItems(d,d).map(x=>x.title);
@@ -440,7 +451,7 @@ function formDialog(){const f=form;
  <div class="row"><label>開始時間<input type="time" name="time" value="${esc(f.time||'')}"></label><label>結束時間<input type="time" name="tend" value="${esc(f.tend||'')}"></label></div>
  <label>地點<input name="place" value="${esc(f.place||'')}" placeholder="例：第一會議室、高雄長庚"></label>
  <label>備註<input name="note" value="${esc(f.note||'')}" placeholder="報名方式、要準備的東西…（不要填病人資料）"></label>
- <div class="row"><label class="row" style="gap:4px;flex:none"><input type="checkbox" name="pre" ${f.pre?'checked':''} style="min-height:0;width:auto;display:inline">需要在晨會預報</label><label>預報的人<input name="preWho" value="${esc(f.preWho||'')}" placeholder="可多人，用、分隔"></label></div>
+ <div class="row"><label class="row" style="gap:4px;flex:none"><input type="checkbox" name="pre" ${f.pre?'checked':''} style="min-height:0;width:auto;display:inline">需要在晨會預報（會議前 2–3 週）</label><label>預報的人<input name="preWho" value="${esc(f.preWho||'')}" placeholder="可多人，用、分隔"></label></div>
  <div id="faudw" ${ATT_CATS.includes(f.cat)?'':'hidden'}><label>參加對象<span class="note">（學會／研討會、Seminar 才調查出席）</span><select name="aud" id="faud">${AUD.map(([k,n])=>`<option value="${k}" ${(f.aud||'all')===k?'selected':''}>${n}</option>`).join('')}</select></label>
  <div class="pick" id="fppl" ${f.aud==='pick'?'':'hidden'}>${PPL().map(p=>`<label><input type="checkbox" name="ppl" value="${esc(p.id)}" ${(f.ppl||[]).includes(p.id)?'checked':''}>${esc(pname(p))}</label>`).join('')||'<span class="note">人員名冊沒有人</span>'}</div></div>
  <div class="row" style="margin-top:12px"><button class="btn p" type="submit">儲存</button><button class="btn" type="button" data-act="fcancel">取消</button>${f.id&&f.kind==='rule'?'<span style="flex:1"></span><button class="btn d" type="button" data-act="rdel">刪除例行會議</button>':''}</div></form></div>`}
