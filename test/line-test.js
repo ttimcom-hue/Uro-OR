@@ -53,7 +53,7 @@ assert.ok(/參加/.test(reply(hook([{ type: 'postback', replyToken: 'rt', source
 assert.strictEqual(store['calendar/events'].att[key].r1, 'y');
 // 值班（調度板＋急診＋休假代理）
 r = reply(hook([text('值班')]));
-assert.ok(/二線 王小明/.test(r) && /泌尿科急診：一線 王小明/.test(r) && /李大華（年休）→代理 王小明/.test(r));
+assert.ok(!/碎石/.test(r) && /二線 王小明/.test(r) && /泌尿科急診：一線 王小明/.test(r) && /李大華（年休）→代理 王小明/.test(r));
 assert.ok(/急診一線/.test(reply(hook([text('我的值班')]))));
 // 公告：同步到網站；有病歷號的不同步
 assert.ok(/已同步/.test(reply(hook([text('#公告 12/5 晚上科內聚餐')]))));

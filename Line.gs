@@ -13,7 +13,7 @@ const LINE_HELP = [
   '🤖 泌尿科小幫手 指令',
   '・出席：近期要調查的活動，按按鈕回覆參加／不參加',
   '・我是 王小明：第一次先綁定自己',
-  '・值班／明天值班：病房、泌尿科急診、碎石值班與休假代理',
+  '・值班／明天值班：病房、泌尿科急診值班與休假代理',
   '・我的值班：我這個月與下個月的值班日',
   '・行程：接下來兩週的活動與醫學會',
   '・晨會：下次晨會議程',
@@ -170,13 +170,12 @@ function lineDuty_(d) {
   Object.keys(R).forEach(k => { if (rd && k !== 'w1' && k !== 'tot') return; const n = L.filter(x => (String(x).split(':')[1] || '') === k).map(x => nm(String(x).split(':')[0])); if (n.length) out.push(R[k] + ' ' + n.join('、')); });
   let mc = {};
   try { mc = meetingCalRead(); } catch (e) { }
-  const D = ((mc.duty || {})[d.slice(0, 7)]) || {}, dd = d.slice(8), er = (D.er || {})[dd], sw = (D.eswl || {})[dd], wd = (D.ward || {})[dd];
+  const D = ((mc.duty || {})[d.slice(0, 7)]) || {}, dd = d.slice(8), er = (D.er || {})[dd], wd = (D.ward || {})[dd];   // 碎石值班有讀，但不顯示
   const lab = a => a.filter(x => x[1]).map(x => x[0] + ' ' + x[1]).join('、');
   const lines = [`🌙 ${lineMd_(d)}（${lineDow_(d)}）值班`];
   if (out.length) lines.push('病房（本科）：' + out.join('　'));
   else if (wd) lines.push('病房：' + lab([['GU 一線', wd.w1], ['二線', wd.sec], ['總值', wd.tot]]));
   if (er) lines.push('泌尿科急診：' + lab([['一線', er.er1], ['二線', er.er2], ['主治', er.vs], ['總值', er.tot]]));
-  if (sw) lines.push('碎石：' + lab([['一線', sw.r], ['主治', sw.vs]]));
   const lv = (mc.leaves || []).filter(l => l.from <= d && l.to >= d).map(l => { const s = (l.subs || []).filter(x => x.from <= d && x.to >= d).map(x => x.name); return l.name + (l.reason ? '（' + l.reason + '）' : '') + (s.length ? '→代理 ' + s.join('、') : ''); });
   (cfg.vsLeaves || []).filter(l => l.from <= d && (l.to || l.from) >= d).forEach(l => lv.push(l.s + ' 主治休假' + (l.sub ? '→代理 ' + l.sub : '')));
   (cfg.leaves || []).filter(l => l.from <= d && (l.to || l.from) >= d).forEach(l => { const n = nm(l.r); if (!lv.some(x => x.indexOf(n) === 0)) lv.push(n + ' ' + (l.type || '休假')); });
@@ -201,8 +200,8 @@ function lineMyDuty_(uid) {
       if (rd.er === me.id) tags.push('急診');
     }
     ((cfg.duty || {})[d] || []).forEach(x => { const [id, ro] = String(x).split(':'); if (id === me.id && (!rd || ro === 'w1' || ro === 'tot')) tags.push({ sec: '二線', icu: 'ICU', w1: '一線', tot: '總值' }[ro] || '值班'); });
-    const D = ((mc.duty || {})[d.slice(0, 7)]) || {}, dd = d.slice(8), er = (D.er || {})[dd] || {}, sw = (D.eswl || {})[dd] || {};
-    if (is(er.er1)) tags.push('急診一線'); if (is(er.er2)) tags.push('急診二線'); if (is(er.vs)) tags.push('急診主治'); if (is(sw.r) || is(sw.vs)) tags.push('碎石');
+    const D = ((mc.duty || {})[d.slice(0, 7)]) || {}, dd = d.slice(8), er = (D.er || {})[dd] || {};
+    if (is(er.er1)) tags.push('急診一線'); if (is(er.er2)) tags.push('急診二線'); if (is(er.vs)) tags.push('急診主治');
     if (tags.length) out.push(`${lineMd_(d)}（${lineDow_(d)}）${[...new Set(tags)].join('、')}`);
   }
   return out.length ? `📅 ${me.full || me.n} 接下來的值班\n` + out.join('\n') : `${me.full || me.n}：接下來兩個月還沒有排到值班（或班表還沒上傳）。`;
