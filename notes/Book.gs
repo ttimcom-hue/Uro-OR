@@ -16,19 +16,53 @@
 //   2. 前綴_類型_DATABASE_ID（或通用的 前綴_BOOK_DATABASE_ID）：資料庫，一份一筆，填日期
 //   3. 都沒設：寫進課程筆記資料庫，不填日期（當日統整才不會和同一天的課程混在一起）
 
-const BOOK_KIND_LABEL = { textbook: '教科書', paper: '論文', guideline: '指引' };
+const BOOK_KIND_LABEL = { textbook: '教科書', paper: '論文', guideline: '指引', slides: '投影片' };
 
 function bookInfo_(kind) {
   return { kind: 'book', bookKind: kind || '', mimeType: 'application/pdf', label: (BOOK_KIND_LABEL[kind] || '教科書／論文／指引') + ' PDF' };
 }
 
+// 簡報檔（.pptx、Google 簡報）先轉成 PDF：之後 Gemini、拆圖都用這份 PDF
+function pdfIdOf_(job) {
+  return job.pdfId || job.fileId;
+}
+
+// 簡報 → PDF（存在「已處理」資料夾，回傳檔案 ID）。Office 檔先用 Drive 轉成 Google 簡報，再匯出 PDF，暫存的 Google 簡報會刪掉
+function slidesToPdf_(fileId) {
+  const src = DriveApp.getFileById(fileId);
+  let gid = fileId;
+  let temp = '';
+  if (src.getMimeType() !== 'application/vnd.google-apps.presentation') {
+    const r = UrlFetchApp.fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/copy?supportsAllDrives=true`, {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      // 暫存檔放「已處理」資料夾：不指定的話會放在原檔旁邊（待整理資料夾），被當成新檔案
+      payload: JSON.stringify({ name: '轉檔暫存_' + src.getName(), mimeType: 'application/vnd.google-apps.presentation', parents: [secret_('PROCESSED_FOLDER_ID')] }),
+      muteHttpExceptions: true
+    });
+    if (r.getResponseCode() !== 200) throw fileError_(`簡報轉檔失敗（${r.getResponseCode()}）：檔案可能損壞、有密碼或超過 100 MB。${r.getContentText().slice(0, 200)}`);
+    gid = temp = JSON.parse(r.getContentText()).id;
+  }
+  try {
+    const pdf = DriveApp.getFileById(gid).getAs('application/pdf');
+    pdf.setName('投影片PDF_' + src.getName().replace(/\.[^/.]+$/, '') + '.pdf');
+    const out = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID')).createFile(pdf);
+    Logger.log(`簡報已轉成 PDF：${out.getName()}（${(out.getSize() / 1048576).toFixed(1)} MB）`);
+    return out.getId();
+  } finally {
+    if (temp) { try { DriveApp.getFileById(temp).setTrashed(true); } catch (e) {} }
+  }
+}
+
 // ---------- prepare ----------
 
 function prepareBook_(job) {
-  const f = DriveApp.getFileById(job.fileId);
+  if (job.info.convert && !job.pdfId) job.pdfId = slidesToPdf_(job.fileId);
+  const f = DriveApp.getFileById(pdfIdOf_(job));
   if (f.getSize() > (CONFIG.BOOK_MAX_MB || 50) * 1024 * 1024) throw fileError_(`PDF 超過 ${CONFIG.BOOK_MAX_MB || 50} MB，請先拆成單章`);
   if (CONFIG.BOOK_IMAGES !== false && !job.imgFile) buildImageIndex_(job, f);
-  job.gem = uploadDriveFileToGemini_(job.fileId, 'application/pdf', f.getSize(), job.fileName);
+  job.gem = uploadDriveFileToGemini_(pdfIdOf_(job), 'application/pdf', f.getSize(), f.getName());
   job.stage = 'outline';
 }
 
@@ -91,8 +125,8 @@ function readImageIndex_(job) {
 // Gemini 暫存檔 46 小時後失效：失效就重傳
 function bookPdfPart_(job) {
   if (!geminiFileValid_(job.gem)) {
-    const f = DriveApp.getFileById(job.fileId);
-    job.gem = uploadDriveFileToGemini_(job.fileId, 'application/pdf', f.getSize(), job.fileName);
+    const f = DriveApp.getFileById(pdfIdOf_(job));
+    job.gem = uploadDriveFileToGemini_(pdfIdOf_(job), 'application/pdf', f.getSize(), f.getName());
   }
   return { file_data: { mime_type: 'application/pdf', file_uri: job.gem.uri } };
 }
@@ -104,7 +138,7 @@ function planBook_(job) {
   const r = callGemini_([bookPdfPart_(job), { text: fill_(PROMPTS.BOOK_OUTLINE, {
     TASK_WORDS: CONFIG.BOOK_TASK_WORDS || 2000,
     CATEGORIES: CONFIG.UROLOGY_CATEGORIES.join(', '),
-    KIND_HINT: hintKind ? `（使用者已指定是 ${hintKind}）` : ''
+    KIND_HINT: hintKind === 'slides' ? '（使用者已指定是 slides：課程或演講投影片）' : hintKind ? `（使用者已指定是 ${hintKind}）` : ''
   }) }], { tier: 'quality', schema: SCHEMAS.BOOK_OUTLINE, temperature: 0.2, tag: '結構導覽' });
   let o = {};
   try { o = parseJsonLoose_(r.text) || {}; } catch (e) { throw new Error('結構導覽 JSON 解析失敗：' + e); }
@@ -131,7 +165,7 @@ function planBook_(job) {
     chapter: chapterNo,
     book: String(o.book_title || '').slice(0, 80),
     cite: kind === 'paper' ? String(o.short_cite || '').slice(0, 120) : '',
-    speaker: '',
+    speaker: kind === 'slides' ? (job.meta.speaker || String(o.speaker || '').trim()).slice(0, 60) : '',
     tags: userTags.length ? userTags : aiTags,
     merge: '',
     pages: {},
@@ -182,7 +216,9 @@ function planBookDest_(job, ctxs) {
 function resolveBookDest_(s, c) {
   const K = s.kind.toUpperCase();
   const pre = c.t.prefix;
-  const parent = secretOrEmpty_(`${pre}_${K}_PAGE_ID`) || secretOrEmpty_(`${pre}_PDF_PAGE_ID`);
+  const slides = s.kind === 'slides';
+  // 投影片是課程筆記：預設寫進課程筆記資料庫、填上課日期與講者；不走知識庫的 PDF_PAGE_ID／BOOK_DATABASE_ID
+  const parent = secretOrEmpty_(`${pre}_${K}_PAGE_ID`) || (slides ? '' : secretOrEmpty_(`${pre}_PDF_PAGE_ID`));
   if (parent) {
     const top = listChildPages_(parent);
     // 「書／學會／研究類型」那一頁：Campbell Urology、EAU guideline、Phase III RCTs…；上層頁面本身就是那一頁時直接用
@@ -197,13 +233,13 @@ function resolveBookDest_(s, c) {
     }
     return childDest_(home.id, home.list, home.title);
   }
-  const dbId = secretOrEmpty_(`${pre}_${K}_DATABASE_ID`) || secretOrEmpty_(`${pre}_BOOK_DATABASE_ID`);
+  const dbId = secretOrEmpty_(`${pre}_${K}_DATABASE_ID`) || (slides ? '' : secretOrEmpty_(`${pre}_BOOK_DATABASE_ID`));
   if (dbId) {
     const db = resolveNotionDatabase_(dbId, `${pre}_${K}_DATABASE_ID`);
     return { type: 'db', dbId: db.id, date: 1 };
   }
   if (!c.dbId) throw systemError_(`「${c.t.label}」沒有設 ${pre}_${K}_PAGE_ID／${pre}_PDF_PAGE_ID，也沒有資料庫可以寫`);
-  return { type: 'db', dbId: c.dbId, date: 0 };
+  return { type: 'db', dbId: c.dbId, date: slides ? 1 : 0 };
 }
 
 // 新分頁：上層頁面裡只有資料庫（章節做成資料庫）時，建在那個資料庫裡
@@ -267,7 +303,7 @@ function ensureBookPage_(job, s, c) {
     Logger.log(`寫進「${c.t.label}」既有分頁：${d.title}`);
     return { id: page.id, url: page.url || '' };
   }
-  const icon = { type: 'emoji', emoji: s.kind === 'paper' ? '📄' : s.kind === 'guideline' ? '📋' : '📖' };
+  const icon = { type: 'emoji', emoji: s.kind === 'paper' ? '📄' : s.kind === 'guideline' ? '📋' : s.kind === 'slides' ? '📊' : '📖' };
   if (d.type === 'child' && d.parentType === 'page') {
     const page = notion_('post', '/pages', { parent: { page_id: d.parent }, icon: icon, properties: { title: { title: [{ text: { content: s.title.slice(0, 200) } }] } } });
     Logger.log(`已在「${c.t.label}」的「${d.under}」底下新建分頁：${s.title}`);
@@ -277,7 +313,7 @@ function ensureBookPage_(job, s, c) {
   const db = notion_('get', `/databases/${dbId}`);
   const schema = resolveDatabaseSchema_(db.properties || {});
   const date = d.type === 'db' && !d.date ? '' : job.classDate;
-  const page = notion_('post', '/pages', { parent: { database_id: dbId }, icon: icon, properties: buildProps_(schema, s.title, date, s.tags, '', job.fileUrl) });
+  const page = notion_('post', '/pages', { parent: { database_id: dbId }, icon: icon, properties: buildProps_(schema, s.title, date, s.tags, s.speaker || '', job.fileUrl) });
   Logger.log(`已在「${c.t.label}」資料庫建立頁面：${s.title}｜分類：${(s.tags || []).join(', ')}`);
   return { id: page.id, url: page.url || '' };
 }
@@ -364,7 +400,7 @@ function appendBookAll_(job, s, ctxs, res) {
         if (!im) return null;
         try {
           const name = `p${im.p}_${b.k + 1}.${im.mime === 'image/png' ? 'png' : 'jpg'}`;
-          const blob = im.id ? DriveApp.getFileById(im.id).getBlob() : Utilities.newBlob(driveBytes_(job.fileId, im.o, im.l), 'image/jpeg', name);
+          const blob = im.id ? DriveApp.getFileById(im.id).getBlob() : Utilities.newBlob(driveBytes_(pdfIdOf_(job), im.o, im.l), 'image/jpeg', name);
           const id = notionUploadImage_(blob, im.mime || 'image/jpeg', name);
           return { t: 'raw', block: nb_('image', { type: 'file_upload', file_upload: { id: id }, caption: richText_(`p.${im.p}`) }) };
         } catch (e) {
@@ -424,4 +460,68 @@ function bookKeyPointBlocks_(job, s) {
   let blocks = parseBlocks_(r.text);
   if (CONFIG.BOOK_HIGHLIGHT_KEYPOINTS !== false) blocks = highlightBlocks_(blocks);
   return blocks;
+}
+
+// ---------- 投影片原檔：上傳到 Notion 頁面最後 ----------
+
+// Notion 檔案上傳：20 MB 以下一次傳，以上分段（每段 10 MB）。免費版 workspace 單檔上限 5 MB，超過會失敗 → 改寫一行說明
+function notionUploadFile_(fileId, name, mime, size) {
+  const send = (id, blob, part) => {
+    const payload = { file: blob };
+    if (part) payload.part_number = String(part);
+    const res = UrlFetchApp.fetch(`${NOTION}/file_uploads/${id}/send`, {
+      method: 'post',
+      headers: { Authorization: 'Bearer ' + secret_(NT.prefix + '_TOKEN'), 'Notion-Version': '2022-06-28' },
+      payload: payload,
+      muteHttpExceptions: true
+    });
+    if (res.getResponseCode() !== 200) throw new Error(`Notion 檔案上傳失敗 ${res.getResponseCode()}：${res.getContentText().slice(0, 200)}`);
+  };
+  if (size <= 20 * 1024 * 1024) {
+    const j = notion_('post', '/file_uploads', { mode: 'single_part', filename: name, content_type: mime });
+    send(j.id, DriveApp.getFileById(fileId).getBlob().setName(name), 0);
+    return j.id;
+  }
+  const PART = 10 * 1024 * 1024;
+  const n = Math.ceil(size / PART);
+  const j = notion_('post', '/file_uploads', { mode: 'multi_part', number_of_parts: n, filename: name, content_type: mime });
+  for (let p = 0; p < n; p++) {
+    const off = p * PART;
+    send(j.id, Utilities.newBlob(driveBytes_(fileId, off, Math.min(PART, size - off)), mime, name), p + 1);
+  }
+  notion_('post', `/file_uploads/${j.id}/complete`, {});
+  return j.id;
+}
+
+// 投影片筆記寫完後，在每個目標頁面最後加「📎 投影片原檔」（Google 簡報上傳轉好的 PDF）
+function attachSlidesFile_(job, s, ctxs) {
+  const src = DriveApp.getFileById(job.fileId);
+  const office = src.getMimeType() !== 'application/vnd.google-apps.presentation';
+  const f = office ? src : DriveApp.getFileById(pdfIdOf_(job));
+  const name = f.getName();
+  const size = f.getSize();
+  const mime = f.getMimeType() || 'application/octet-stream';
+  ctxs.forEach((c, i) => {
+    const k = c.t.key;
+    const pg = s.pages[k];
+    if (!pg || s.off[k]) return;
+    useTarget_(c.t);
+    let tail;
+    try {
+      const id = notionUploadFile_(f.getId(), name, mime, size);
+      tail = [nb_('file', { type: 'file_upload', file_upload: { id: id }, caption: richText_(name) })];
+    } catch (e) {
+      if (e.kind === 'system') throw e;
+      Logger.log(`「${c.t.label}」投影片原檔上傳失敗：${e.message}`);
+      tail = textBlocks_('paragraph', `投影片原檔沒有上傳到 Notion（${(size / 1048576).toFixed(1)} MB；Notion 免費版單檔上限 5 MB）。原檔在 Google Drive「已處理」資料夾：${name}`);
+    }
+    try {
+      appendBlocks_(pg.id, [nb_('divider', {}), nb_('heading_2', { rich_text: richText_('📎 投影片原檔') })].concat(tail));
+    } catch (e) {
+      if (i === 0) throw e;
+      s.off[k] = 1;
+      targetAlert_(c.t, e);
+    }
+  });
+  useTarget_(ctxs[0].t);
 }

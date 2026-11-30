@@ -31,6 +31,13 @@ const BOOK_KIND_RULES = {
     rules: '建議條文：每一條建議（Recommendation／Statement）都要寫，文字忠實原文，並附上建議強度（Strong／Weak、Grade A／B／C…）與證據等級（Level of evidence），同一節的建議用 table 整理（欄位：建議｜強度｜證據等級）。支持建議的關鍵證據與數據也要保留。',
     kp: '請先掃描全文，將 PDF 內「Summary of recommendations」「Key recommendations」「Key Points」「Summary」等框格或總表的所有內容提取出來，不得遺漏任何一項；建議條文附上強度與證據等級，以條列或 table 呈現。',
     kpNone: '原文沒有建議總表或 Key Points 框格，以下依各章節的主要建議整理。'
+  },
+  slides: {
+    name: '課程／演講投影片',
+    structure: 'PDF 的每一頁是一張投影片。依投影片的段落（章節頁、議程頁、主題轉換）設定 h1，同一主題下的小主題設定 h2，細項設定 h3。不要逐張寫「第 N 張投影片」當標題。',
+    rules: '投影片文字多半只是關鍵字：把每張投影片的重點完整寫成筆記（條列或完整句子），保留定義、分類、適應症、步驟、劑量與數據；圖表、表格、影像要寫出它呈現的數據與結論；講者備忘稿（如果 PDF 裡有）也要整理。只根據投影片內容，不要補充投影片沒有的知識；投影片上看不清楚或只有圖、無法判讀的地方，用 fig 區塊描述圖上看得到的內容即可。封面、致謝、參考文獻頁不用整理。',
+    kp: '請先找投影片裡的「Summary」「Conclusion」「Take-home message」「Key Points」等總結頁，完整提取所有內容，不得遺漏；再補上整份投影片最重要的核心觀念與臨床結論。',
+    kpNone: '投影片沒有總結頁，以下依各段落重點整理。'
   }
 };
 
@@ -181,12 +188,13 @@ const PROMPTS = {
 2. 字數限制：確保每個 Task 所涵蓋的原文內容絕對不超過 {{TASK_WORDS}} 字（英文以單字計）。
 3. 如果某個子標題內文過長，請將其進一步拆分為「Part 1」「Part 2」（title 寫「子標題 Part 1」，sections 寫同一個子標題）。
 4. Task 依原文順序排列，全部接起來要涵蓋整份 PDF 的正文，不重疊、不遺漏；目錄、參考文獻、索引、版權頁、廣告不用列。
-5. doc_type：這份 PDF 是 textbook（教科書章節）、paper（期刊論文、研究、綜論）還是 guideline（臨床指引、共識聲明）。{{KIND_HINT}}
+5. doc_type：這份 PDF 是 textbook（教科書章節）、paper（期刊論文、研究、綜論）、guideline（臨床指引、共識聲明）還是 slides（課程或演講投影片，每頁一張投影片）。{{KIND_HINT}}
 6. doc_title：教科書填章節大標題（例如「Evaluation of the Urologic Patient」，不含章號）；論文填論文標題；指引填指引名稱（含學會與年份，例如「EAU Guidelines on Prostate Cancer 2025」）。照原文。
 7. chapter_number：教科書的章號（沒有填 0）。book_title：教科書填書名（例如「Campbell-Walsh-Wein Urology」）；指引填發布的學會（例如 EAU、AUA、NCCN、TUA）；論文填研究類型（例如 Randomized Controlled Trial、Meta-analysis / Systematic Review、Cohort Study、Review）。
 8. short_cite：論文填「第一作者 et al. 期刊縮寫 年份」，其他填 ""。
 9. tags：嚴格只從指定分類清單挑 1～2 個。
 10. total_pages：PDF 總頁數。
+11. speaker：投影片封面或結尾寫的講者姓名與職稱（例如「黃冠華醫師」）；不是投影片或沒有寫就填 ""。投影片的 doc_title 填演講題目，book_title 填會議或課程名稱（沒有就填 ""）。
 
 指定分類清單：[{{CATEGORIES}}]`,
 
@@ -322,7 +330,8 @@ const SCHEMAS = {
   BOOK_OUTLINE: {
     type: 'OBJECT',
     properties: {
-      doc_type: { type: 'STRING', enum: ['textbook', 'paper', 'guideline'] },
+      doc_type: { type: 'STRING', enum: ['textbook', 'paper', 'guideline', 'slides'] },
+      speaker: { type: 'STRING' },
       doc_title: { type: 'STRING' },
       book_title: { type: 'STRING' },
       chapter_number: { type: 'INTEGER' },

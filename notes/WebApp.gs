@@ -141,6 +141,7 @@ function formBookKind_(v) {
   if (/教科書|課本|textbook/i.test(s)) return 'textbook';
   if (/論文|文獻|paper/i.test(s)) return 'paper';
   if (/指引|指南|guideline/i.test(s)) return 'guideline';
+  if (/投影片|簡報|slides?|ppt/i.test(s)) return 'slides';
   return '';
 }
 
@@ -169,7 +170,7 @@ function onNoteFormSubmit(e) {
   if (pdfs.length) {
     const bookFolderId = secretOrEmpty_('BOOK_FOLDER_ID');
     const dest = DriveApp.getFolderById(bookFolderId || secret_('INPUT_FOLDER_ID'));
-    const mark = { textbook: '[書] ', paper: '[paper] ', guideline: '[指引] ' }[bookKind] || '[書] ';
+    const mark = { textbook: '[書] ', paper: '[paper] ', guideline: '[指引] ', slides: '[投影片] ' }[bookKind] || '[書] ';
     pdfs.forEach(id => {
       try {
         const f = DriveApp.getFileById(id);
@@ -184,7 +185,15 @@ function onNoteFormSubmit(e) {
   }
   const input = DriveApp.getFolderById(secret_('INPUT_FOLDER_ID'));
   const sp = PropertiesService.getScriptProperties();
-  slides.forEach(id => { try { DriveApp.getFileById(id).moveTo(input); } catch (err) { Logger.log('投影片搬移失敗：' + err); } });
+  slides.forEach(id => {
+    try {
+      DriveApp.getFileById(id).moveTo(input);
+      // 只有投影片、沒有錄音：投影片自己整理成課程筆記（表單填的名稱、講者、日期照用）
+      if (!audio.length) sp.setProperty(FORM_META_PREFIX + id, JSON.stringify(Object.assign({}, meta, { bookKind: 'slides', slides: [] })));
+    } catch (err) {
+      Logger.log('投影片搬移失敗：' + err);
+    }
+  });
   audio.forEach(id => {
     try {
       DriveApp.getFileById(id).moveTo(input);
