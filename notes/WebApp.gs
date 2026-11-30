@@ -111,7 +111,7 @@ input{padding:9px;border:1px solid #e2e8f0;border-radius:8px;font-size:14px}
 <button onclick="go('process_now','處理待整理檔案')"><b>🚀 立即處理新檔</b><small>不用等排程</small></button>
 <button onclick="go('reconcile_all_recent','統整近兩週')"><b>📚 近兩週全部統整</b><small>沒變動的會略過</small></button>
 <button onclick="go('reset_pause','解除暫停')"><b>🔓 解除自動暫停</b><small>排除問題後再按</small></button>
-<button onclick="google.script.run.withSuccessHandler(function(u){window.open(u,'_blank')}).withFailureHandler(function(e){document.getElementById('st').textContent='❌ '+(e&&e.message||e)}).panelAction('notion_auth_url',{})"><b>🔗 連結 Notion（OAuth）</b><small>科內 workspace 不能建 API token 時用</small></button></div></div>
+${(CONFIG.NOTION_TARGETS || []).some(t => t.oauth) ? `<button onclick="google.script.run.withSuccessHandler(function(u){window.open(u,'_blank')}).withFailureHandler(function(e){document.getElementById('st').textContent='❌ '+(e&&e.message||e)}).panelAction('notion_auth_url',{})"><b>🔗 連結 Notion（OAuth）</b><small>科內 workspace 不能建 API token 時用</small></button>` : ''}</div></div>
 </div><script>
 document.getElementById('d').value=new Date().toISOString().slice(0,10);
 function go(a,desc,p){var st=document.getElementById('st');st.textContent='⏳ '+desc+'中…（可能要 30 秒以上）';
@@ -263,6 +263,7 @@ function notionTokenRequest_(body, prefix) {
 
 // notion_ 遇到 401 時呼叫：有 refresh token 就換新 token，成功回 true
 function refreshNotionToken_() {
+  if (!NT.oauth) return false;   // 用 integration secret 的目標不自動換 token，避免蓋掉手動填的 secret
   const rt = secretOrEmpty_(NT.prefix + '_REFRESH_TOKEN');
   if (!rt || !secretOrEmpty_('NOTION_CLIENT_ID')) return false;
   try {

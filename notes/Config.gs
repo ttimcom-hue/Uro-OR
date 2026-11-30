@@ -36,10 +36,10 @@ const CONFIG = {
 
   // 3. Notion 目標：同一份筆記同時寫進這些 workspace（指令碼屬性有填 前綴_TOKEN 與 前綴_DATABASE_ID 的才會啟用）
   //    第一個啟用的是「主要目標」：場次合併判斷以它為準；它寫入失敗會重試，其他目標失敗只寄信通知、不影響主要目標
-  //    oauth：用 OAuth 授權取得 token（控制台「連結 Notion」會存到這個目標）
+  //    兩個目標都用 integration 的 secret（API token）。要改用 OAuth 授權時才在目標加上 oauth: true（見 notes/開發說明.md 方案 A2）
   NOTION_TARGETS: [
     { key: 'main', prefix: 'NOTION', label: '我的 workspace' },
-    { key: 'dept', prefix: 'NOTION_DEPT', label: '科內 workspace', oauth: true }
+    { key: 'dept', prefix: 'NOTION_DEPT', label: '科內 workspace' }
   ],
 
   // 4. Notion 資料庫欄位（每個目標各自讀資料庫結構自動對齊；名稱不同時改這裡）（會先讀資料庫結構自動對齊；名稱不同時改這裡）
