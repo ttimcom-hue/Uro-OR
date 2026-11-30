@@ -4,6 +4,7 @@
 - 同事協作流程（開分支、送 PR、審核）見 `協作說明.md`：不要直接推 main，一個 PR 只做一件事，PR 說明用白話寫影響哪個網站。
 - 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試。
 - 住院醫師排班：`roster.html`（說明在 `開發說明.md`「住院醫師排班」）。改完跑 `node test/roster-test.js`。
+- A+ 交班小幫手（Chrome 外掛，`aplus-ext/`）：說明在 `開發說明.md`「A+ 交班小幫手」。改完跑 `node test/aplus-ext-test.js`。
 - 課程錄音轉筆記、教科書／論文／指引 PDF 轉筆記：讀 `notes/開發說明.md`。改完跑 `node notes/test.js` 與 `node notes/sim.js`。
 - 這個 repo 是公開的（GitHub Pages）：**不要 commit 病人姓名、病歷號、病情、刀表原始檔或討論會紀錄**，測試只用假資料。
 - 回覆與文件用繁體中文。

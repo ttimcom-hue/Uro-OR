@@ -1,0 +1,87 @@
+/* A+ 交班小幫手：在「A+巡房大聯盟」頁面本身的環境（MAIN world）執行，操作頁面原本的功能。
+   流程：輸入病歷號（頁面自己載入資料）→ 按 A+我要問（頁面自己把所有區塊整理成病人資料）→ 填入問題送出 → 等 AI 回覆完。
+   不自己連任何 AI 或 HIS 介面，全部用頁面原本的按鈕與函式；回覆只用 postMessage 交給外掛的面板（content.js）。 */
+(function () {
+  if (window.__hoxPage) return;
+  window.__hoxPage = 1;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const $ = () => window.jQuery;
+  const busy = () => {
+    const j = $();
+    return (j && j.active > 0) || !!document.querySelector('.blockUI.blockOverlay');
+  };
+  // 頁面跳出的錯誤視窗（SweetAlert）：讀出訊息並關掉
+  function swalErr() {
+    const p = document.querySelector('.swal2-popup.swal2-show, .swal2-container .swal2-popup');
+    if (!p || !p.offsetParent) return '';
+    const t = (p.querySelector('.swal2-title') || p).textContent.trim();
+    const b = p.querySelector('.swal2-confirm');
+    if (b) b.click();
+    return t || '頁面顯示錯誤';
+  }
+  async function waitFor(fn, ms, what) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+      const e = swalErr();
+      if (e) throw new Error(e);
+      const v = fn();
+      if (v) return v;
+      await sleep(300);
+    }
+    throw new Error('等太久：' + what);
+  }
+  async function settle(ms) { // 連續 ms 毫秒都沒有載入中
+    let ok = 0;
+    await waitFor(() => { ok = busy() ? 0 : ok + 300; return ok >= ms; }, 90000, '頁面載入');
+  }
+  const send = (id, o) => window.postMessage(Object.assign({ src: 'hox-p', id }, o), location.origin);
+
+  async function run(id, mrn, q) {
+    const j = $();
+    if (!j || typeof window.S_處理AOAI資料_1 !== 'function') throw new Error('這個頁面不是 A+巡房大聯盟，或還沒載入完');
+    if (!j('#btn_A_plus我要問').length) throw new Error('找不到「A+我要問」按鈕（帳號沒有開放？）');
+    // 1. 換病人
+    send(id, { step: '載入病人資料' });
+    if (String(window.m_ipatient || '') !== mrn) {
+      j('#txt_輸入病歷號').val(mrn).trigger('keyup');
+    }
+    await waitFor(() => j('#div_基本資料').text().indexOf(mrn) >= 0, 60000, '病人資料（已出院或病歷號不對？）');
+    await settle(1500);
+    // 2. A+我要問：頁面會展開所有「more..」並整理資料，最後打開提問視窗
+    send(id, { step: '整理病歷給 A+' });
+    j('#dlg_我要問').empty();
+    window.S_處理AOAI資料_1('QQ_0');
+    await waitFor(() => j('#img_我要問').length && j('#txa_我要問').length, 120000, 'A+我要問視窗');
+    // 3. 送出問題，等串流回覆完成（頁面在完成時把全文放進 m_ai_assistant）
+    send(id, { step: 'A+ 回覆中' });
+    window.m_ai_assistant = '';
+    j('#txa_我要問').val(q);
+    j('#img_我要問').trigger('click');
+    const text = await waitFor(() => {
+      if (window.m_ai_assistant) return String(window.m_ai_assistant);
+      const last = j('#ul_我要問 > li').last().text();
+      if (/^Error:/.test(last)) throw new Error('A+ 回覆失敗：' + last);
+      return '';
+    }, 240000, 'A+ 回覆');
+    await settle(600);
+    try { j('#dialog').dialog('close'); } catch (e) { /* 沒開就算了 */ }
+    return text;
+  }
+
+  let running = false;
+  window.addEventListener('message', async e => {
+    const d = e.data;
+    if (e.source !== window || !d || d.src !== 'hox-c') return;
+    if (d.cmd === 'ping') { send(d.id, { ok: true, mrn: String(window.m_ipatient || '') }); return; }
+    if (d.cmd !== 'run') return;
+    if (running) { send(d.id, { done: true, err: '上一位還在跑' }); return; }
+    running = true;
+    try {
+      const text = await run(d.id, String(d.mrn || ''), String(d.q || ''));
+      send(d.id, { done: true, text });
+    } catch (x) {
+      try { window.jQuery('#dialog').dialog('close'); } catch (e2) { /* ignore */ }
+      send(d.id, { done: true, err: String(x && x.message || x) });
+    } finally { running = false; }
+  });
+})();
