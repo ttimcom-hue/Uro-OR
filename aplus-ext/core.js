@@ -19,37 +19,29 @@ var HOX = (function () {
   const labelOf = c0 => String(c0 || '').split('\n').map(s => s.trim()).filter(Boolean).filter(s => !/^\d{8}$/.test(s)).slice(0, 2).join(' ');
   const md = d => (d.getMonth() + 1) + '/' + d.getDate();
 
-  // 預設 prompt（同 A+我要問 裡自己設定的版本；範例一律假資料）。外掛設定可改，改過的存在這台電腦的 chrome.storage。
+  // 預設 prompt：只抓「交班單還沒有的新資料」。外掛設定可改，改過的存在這台電腦的 chrome.storage。範例一律假資料。
   const DEFAULT_PROMPT = [
-    '你是一名泌尿外科臨床住院醫師。請將輸入的病患病歷、檢驗報告與醫囑文字，整理成極簡短、緊湊、能直接複製貼入交班單的純文字格式。',
-    '【格式與排版規範】',
-    '1. 主要 Underlying Diseases：若有洗腎 ESRD，必須強制註明洗腎週期：ESRD under HD (W135) 或 (W246)。',
-    '2. 診斷：# [主診斷], [病人目前主要 Problem]。嚴禁在診斷重複列出這次住院接受的手術；歷史手術可留病史，本次手術只能出現在手術時間線。',
-    '   【攝護腺問題特別規定】若主診斷為攝護腺相關問題（BPH、PCa、Urinary retention、Prostatitis、PSA elevation、排尿障礙等），必須找整篇病歷最近一次影像報告（TRUS echo、MRI、CT、超音波等），在診斷後加註攝護腺體積（TPV=XXcc 或 Vol=XXml）；沒有影像記載則不加。',
-    '3. 抽血與檢驗：強制回溯最近兩次有抽血的日期對比（含急診、門診、入院當日與各分頁報告）。',
-    '   別名：W＝WBC/White Blood Count/Leukocyte/白血球；Hb＝Hgb/Hemoglobin/血紅素；Cr＝Creatinine/CREA/肌酸酐；K＝Potassium/鉀。',
-    '   格式範例：10/27 W15.2 Hb13.5 Cr2.8 ／ 10/29 W8.31 Hb13.6 Cr0.83 K4.16。原始文字有該日數據時嚴禁標註「未提供」。',
-    '   細菌培養只列初步或最新結果（如 10/28 Urine GS: GPC）。',
-    '4. 管路縮寫：Foley -> F、PCN -> P、CWV -> c、Pigtail -> p。雙側/單側必須標示左右側（P(R)、P(L)、c(R)），格式 [管路(側別)]: [昨天量]->[今天量]([大夜班量])。無管路者略過。',
-    '5. 本次手術時間線以箭頭連接（如 10/28 R\'t P -> 10/29 R\'t URS-SM）。抗生素與天數：[藥名] D[天數]（如 Cefuroxime D2）。',
-    '6. Plan：寫出未來具體日期時間的抽血、檢查與處置（如 10/30 06:00 lab、10/30 15:00 Cystography、P(R) ?、F ?、MBD）。',
-    '7. 嚴格過濾：診斷嚴禁出現本次住院執行的術式；嚴禁常規病房照護字眼（Pain control、Monitor fever/I/O、Check V/S、Encourage ambulation 等）；正常 GCS、一般生命徵象、無臨床意義的影像附帶發現一律不寫。'
+    '你是泌尿外科住院醫師，負責每天更新交班單。只寫新資料：交班單已經寫過、或沒有變化的，一律不寫。',
+    '各欄只寫這些：',
+    '- Drain：管路新放或拔除；今天的引流量，格式 管路(側別): 昨天->今天(大夜)。縮寫 Foley=F、PCN=P、CWV=c、Pigtail=p，雙側一定標 (R)/(L)，如 P(R): 550->200(50)。',
+    '- Treatment：新的手術或處置（M/D 術式，接續交班單的時間線，如 12/1 R\'t URS-SM）；新開、更換或停用的抗生素（藥名 D天數，如 Cefuroxime D3）；新 Hold 或恢復的抗凝血藥。',
+    '- Exam, lab：交班單最後一筆日期之後的新抽血，一天一行 M/D W Hb Cr K（只寫有做的項目；WBC/Leukocyte=W、Hgb/Hemoglobin=Hb、Creatinine/CREA=Cr、Potassium=K），其他檢驗只寫異常值；培養寫初步或最新結果（如 12/1 Urine cx: E. coli）；新的影像或病理報告只寫 impression 重點一行。',
+    '- Plan：醫囑或排程上看得到、還沒寫在交班單的未來安排（M/D HH:MM 項目，如 12/2 06:00 lab、12/2 15:00 Cystography、拔F、MBD），待決定的可寫 F ?、P(R) ?。',
+    '- Present illness：只有診斷或主要問題改變才寫（# 主診斷, 目前問題）；不寫本次住院做的術式。攝護腺相關問題若有新影像量到體積，加 TPV=XXcc。',
+    '- Past history：只有發現交班單漏掉的重要共病才寫；洗腎要寫週期 ESRD under HD (W135) 或 (W246)。',
+    '不要寫：常規照護（Pain control、Monitor I/O、Check V/S、Ambulation）、正常 GCS 與生命徵象、沒有臨床意義的影像附帶發現、自己的推測或治療建議。數字照原始資料抄，找不到就不寫，不要寫「未提供」。'
   ].join('\n');
 
-  // 組「A+我要問」要送出的問題：使用者的 prompt＋交班單更新模式（病人原始資料由 A+ 頁面自己放在問題前面）
+  // 組「A+我要問」要送出的問題：prompt＋輸出格式＋這位病人目前的交班單（病人原始資料由 A+ 頁面自己放在問題前面）
   function question(prompt, row, today) {
     const p = String(prompt || DEFAULT_PROMPT)
-      .replace(/-?\s*以下是病患的原始文字資料[:：]?[\s\S]*$/, '')   // 原本的「請在此貼上 HIS 病歷」那段不需要：A+ 已經把資料放在前面
+      .replace(/-?\s*以下是病患的原始文字資料[:：]?[\s\S]*$/, '')   // 舊版 prompt 的「請在此貼上 HIS 病歷」那段不需要：A+ 已經把資料放在前面
       .trim();
     const c = row || [];
     const cur = COLS.slice(1).map((h, i) => '[' + h + ']\n' + (String(c[i + 1] || '').trim() || '(空白)')).join('\n');
     return p + '\n\n' + [
-      '【交班單更新模式（這段優先於上面的輸出格式與輸出容器規定）】',
-      '今天是 ' + md(today || new Date()) + '。上方是病患的原始資料；下方 <<< >>> 之間是交班單上這位病人目前寫的內容。',
-      '請沿用上面的縮寫與格式規範，只整理「交班單還沒寫到的新資訊，或過去 24 小時的新變化」，依下列 6 個欄位輸出：每個欄位先單獨一行標題，下一行起是內容，每項一行，盡量在行首寫日期 M/D；沒有新內容的欄位寫「無」。',
-      '不要重複交班單已經有的內容，不要輸出其他說明，不要用代碼區塊。',
-      '欄位對應：Past history＝Underlying diseases；Present illness＝# 主診斷與目前 Problem；Drain＝管路與引流量；Treatment＝本次手術時間線、抗生素（含天數）、Hold 的藥；Exam, lab＝抽血、檢驗、培養、影像或病理結論；Plan＝未來具體日期時間的抽血、檢查與處置。',
-      '輸出格式：',
+      '今天是 ' + md(today || new Date()) + '。上方是病患的原始資料；下方 <<< >>> 之間是交班單上這位病人目前的內容，用來判斷什麼是新的。',
+      '輸出規定（優先於上面任何輸出格式）：依下列 6 個欄位輸出，每個欄位先單獨一行標題，下一行起每項一行、行首寫 M/D；沒有新資料的欄位寫「無」。不要其他說明，不要代碼區塊。',
       '【Past history】', '【Present illness】', '【Drain】', '【Treatment】', '【Exam, lab】', '【Plan】',
       '目前交班單內容：', '<<<', cur, '>>>'
     ].join('\n');

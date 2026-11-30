@@ -36,10 +36,23 @@
       S.rows = (v.doc.cur || []).map(r => ({ c: r.c, mrn: H.mrnOf(r.c[0]), label: H.labelOf(r.c[0]) })).filter(r => r.mrn);
       if (v.me && v.me.who) S.who = v.me.who;
     } catch (e) {
-      if (/auth/.test(e.message)) { S.auth = null; await store.del('auth'); S.msg = '登入已過期或沒有交班單權限，請重新登入'; }
+      if (/auth/.test(e.message)) { S.auth = null; await store.del('auth'); S.msg = '設定已失效（超過 30 天沒用）或沒有交班單權限，請重新輸入登入碼'; }
       else S.msg = '讀交班單失敗：' + e.message;
     }
     S.loading = false; render();
+  }
+
+  // 自動續期：剩不到 25 天就用目前的憑證換一組新的 30 天憑證（伺服器的登入碼 code → claim），使用者不用再登入
+  async function renew() {
+    const a = S.auth;
+    if (!a || a.exp - Date.now() > 25 * 864e5) return;
+    try {
+      const code = await gs({ action: 'code', sess: a.token });
+      const v = await gs({ action: 'claim', code });
+      S.auth = { token: v.token, exp: v.exp, me: v.me || a.me };
+      await store.set('auth', S.auth);
+      gs({ action: 'logout', sess: a.token }).catch(() => {});
+    } catch (e) { /* 連不到就下次再試；真的失效時讀交班單會提示重新設定 */ }
   }
 
   // ---------- 和 page.js 溝通 ----------
@@ -161,14 +174,14 @@
     if (!S.open) { root.innerHTML = `<style>${CSS}</style><button class="fab" data-open>🔄 交班</button>`; return; }
     let b = '';
     if (!S.auth) {
-      b += `<p>用科務入口的帳號登入（要是黃部長交班單的共用對象）：</p>
-        <ol class="mut"><li>在自己手機或電腦打開科務入口 →「👤 我的帳號」→ 產生登入碼</li><li>把 8 碼輸入下面</li></ol>
+      b += `<p><b>第一次使用設定（只要一次）</b>：寫入交班單要確認是黃部長交班單的共用對象。</p>
+        <ol class="mut"><li>在自己手機或電腦打開科務入口 →「👤 我的帳號」→ 產生登入碼</li><li>把 8 碼輸入下面。之後外掛會自動續期，不用再登入（超過 30 天都沒用才要重設）。</li></ol>
         <div class="row"><input type="text" id="code" maxlength="9" placeholder="例：AB12CD34" style="text-transform:uppercase"><button class="p" data-claim>登入</button></div>`;
     } else {
       b += `<div class="row"><span class="mut">已登入：${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}</span>
         <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀交班單</button>
         <button data-tp>${S.showPrompt ? '收起 Prompt' : '⚙ Prompt'}</button>
-        <button data-logout>登出</button></div>`;
+        <button data-logout title="清除這台電腦的設定">解除設定</button></div>`;
       if (S.showPrompt) b += `<p class="mut">送給 A+我要問的 prompt（只存在這台電腦）。外掛會在後面自動加上「交班單更新模式」與這位病人目前的交班單內容。</p>
         <textarea id="prompt" rows="10">${esc(S.prompt)}</textarea>
         <div class="row"><button class="p" data-savep>儲存</button><button data-resetp>恢復預設</button></div>`;
@@ -198,7 +211,7 @@
   root.addEventListener('click', async e => {
     const t = e.target.closest('[data-open],[data-close],[data-claim],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-run],[data-stop],[data-write],[data-skip]');
     if (!t) return;
-    if (t.hasAttribute('data-open')) { S.open = true; render(); if (S.auth && !S.rows.length) load(false); return; }
+    if (t.hasAttribute('data-open')) { S.open = true; render(); await renew(); if (S.auth && !S.rows.length) load(false); return; }
     if (t.hasAttribute('data-close')) { S.open = false; render(); return; }
     if (t.hasAttribute('data-claim')) {
       const code = (root.getElementById('code').value || '').trim().toUpperCase();
@@ -208,6 +221,7 @@
     }
     if (t.hasAttribute('data-load')) { load(true); return; }
     if (t.hasAttribute('data-logout')) {
+      if (!confirm('清除這台電腦的設定？之後要重新輸入登入碼。')) return;
       const tok = S.auth && S.auth.token; S.auth = null; S.rows = []; S.res = {}; await store.del('auth');
       if (tok) gs({ action: 'logout', sess: tok }).catch(() => {});
       render(); return;
@@ -237,6 +251,7 @@
   (async () => {
     const a = await store.get('auth');
     S.auth = a && a.exp > Date.now() ? a : null;
+    await renew();
     S.prompt = (await store.get('prompt')) || H.DEFAULT_PROMPT;
     render();
   })();

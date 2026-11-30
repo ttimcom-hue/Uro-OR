@@ -16,7 +16,7 @@ assert.ok(q.startsWith('你是住院醫師。'));
 assert.ok(q.includes('今天是 12/1'));
 assert.ok(q.includes('[Exam, lab]\n11/28 W9.1 Hb12.0 Cr1.10'));
 assert.ok(!q.includes('00001234'), '問題不需要再帶病歷號（A+ 頁面自己有）');
-assert.ok(H.question('', row).startsWith('你是一名泌尿外科'), '沒設定時用預設 prompt');
+assert.ok(H.question('', row).startsWith('你是泌尿外科住院醫師'), '沒設定時用預設 prompt');
 
 // 解析 A+ 回覆：各種標題寫法、「無」略過、代碼區塊
 const reply = [
