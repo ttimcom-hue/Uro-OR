@@ -2,13 +2,14 @@
 // 用法：node test/ai-doc-test.js
 const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
 const props = { GEMINI_KEY: 'dummy' }, sent = [];
-let reply = null;
+let reply = null, failDuty = false;
 const ctx = {
   console, JSON,
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null }) },
   Utilities: { base64Encode: () => 'BASE64', formatDate: d => d.toISOString().slice(0, 10) },
   UrlFetchApp: { fetch: (url, o) => { sent.push({ url, body: JSON.parse(o.payload) });
     if (/gemini-3\.5-flash/.test(url)) return { getResponseCode: () => 404, getContentText: () => '{}' };
+    if (failDuty && /請只讀值班表/.test(JSON.stringify(o.payload))) return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"ward":[' }] } }] }) };
     return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n' + JSON.stringify(reply) + '\n```' }] } }] }) }; } },
 };
 vm.createContext(ctx);
@@ -75,4 +76,12 @@ assert.strictEqual(T.dutyFix_({ ...bad, how: undefined }, 'x', 0).month, 11);
 // 上傳時手動指定月份
 const r3 = T.calDocAI_({ getContentType: () => 'image/png', getBytes: () => [1] }, '螢幕擷取畫面 2026-11-27.png', { month: '2027-01' });
 assert.strictEqual(r3.duty.year + '-' + r3.duty.month + ' ' + r3.duty.how, '2027-1 手動指定');
+// 分兩次問：班表那次被截斷 → 會議、休假照樣保留，err 說明原因
+failDuty = true;
+reply = { events: [{ title: '新知介紹 + 科務會議', date: '2026-12-01', end: '', time: '07:30', tend: '08:30', place: '554', who: '總醫師', kind: '科內會議' }], year: 2026, month: 12, leaves: [], ward: [], er: [], eswl: [] };
+const r4 = T.calDocAI_({ getContentType: () => 'application/pdf', getBytes: () => [1] }, '2026.12 人力表.pdf');
+assert.strictEqual(r4.items.length, 1);
+assert.strictEqual(r4.duty, null);
+assert.ok(/班表：.*截斷/.test(r4.err));
+failDuty = false;
 console.log('✓ 通過');
