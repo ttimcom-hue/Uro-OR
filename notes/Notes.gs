@@ -128,7 +128,10 @@ function checkSetup() {
       if (!secretOrEmpty_(t.prefix + '_DATABASE_ID')) throw new Error(`沒有設 ${t.prefix}_DATABASE_ID：這個目標只寫 PDF 筆記`);
       const db = resolveNotionDatabase_();
       Logger.log(`✓ Notion「${t.label}」資料庫：` + ((db.title || []).map(x => x.plain_text).join('') || db.id));
-      Logger.log('  欄位對應：' + JSON.stringify(resolveDatabaseSchema_(db.properties || {})));
+      const sc = resolveDatabaseSchema_(db.properties || {});
+      Logger.log('  欄位對應：' + JSON.stringify(sc));
+      const miss = [!sc.dateProp && '日期（Date 類型：同日統整、依日期找頁面要用）', !sc.speakerProp && '講者（多選、單選或文字）', !sc.tagsProp && '分類（多選）'].filter(Boolean);
+      if (miss.length) Logger.log(`  ⚠️ 「${t.label}」資料庫缺少欄位：${miss.join('、')}。筆記照常寫入，但這些資訊不會填；建議在資料庫新增。`);
     } catch (e) {
       Logger.log(`${/只寫 PDF/.test(e.message) ? '－' : '✗'} Notion「${t.label}」：${e.message}`);
       if (!/只寫 PDF/.test(e.message)) diagnoseNotion_(t);
@@ -801,9 +804,19 @@ function finishJob_(job, sp, ctxs) {
 
   if (job.mode === 'book') {
     // 教科書不做當日統整，核心重點已寫在每章最後
-  } else if (!CONFIG.AUTO_RECONCILE_SAME_DAY) {
+    return;
+  }
+  // 資料庫沒有日期欄位的目標不會做當日統整（無法依日期找同一天的頁面）：檔案完成就直接補核心重點
+  const noDate = ctxs.filter(c => !c.schema || !c.schema.dateProp);
+  noDate.forEach(c => job.sessions.forEach(s => {
+    const pg = s.pages && s.pages[c.t.key];
+    if (!pg || s.off[c.t.key]) return;
+    try { ensureKeyPoints_(c, pg.id, { title: s.title, speaker: s.speaker }); } catch (e) { if (e.kind === 'quota') throw e; Logger.log(`「${c.t.label}」核心重點失敗：` + e); }
+  }));
+  if (noDate.length) useTarget_(ctxs[0].t);
+  if (!CONFIG.AUTO_RECONCILE_SAME_DAY) {
     // 不做當日統整時，檔案完成就補核心重點
-    ctxs.forEach(c => job.sessions.forEach(s => {
+    ctxs.filter(c => noDate.indexOf(c) < 0).forEach(c => job.sessions.forEach(s => {
       const pg = s.pages && s.pages[c.t.key];
       if (!pg || s.off[c.t.key]) return;
       try { ensureKeyPoints_(c, pg.id); } catch (e) { if (e.kind === 'quota') throw e; Logger.log('核心重點失敗：' + e); }
