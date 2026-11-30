@@ -530,7 +530,7 @@ function dlIcs(list,name){const b=new Blob([icsOf(list)],{type:'text/calendar;ch
 const TABS=[['month','月曆'],['week','週'],['list','時程表'],['att','出席表']];
 /* 行事曆是科務入口的一頁（不是獨立網站）：上方用入口的分頁列（要跟 hub.html 的 hubTabs() 一致），行事曆自己的檢視放在內容最上面 */
 const NOTION_URL='https://shengmin.notion.site/a40ece61b33441b8950284c54ab01f55';
-function hubTabs(){return [['home','首頁'],['cal','📆 行事曆'],['roster','🧮 排班'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'hub.html#'+k}" ${k==='cal'?'aria-current="page"':''}>${v}</a>`).join('')
+function hubTabs(){return [['home','首頁'],['cal','📆 行事曆'],['roster','🧮 排班'],['notes','📝 筆記'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'hub.html#'+k}" ${k==='cal'?'aria-current="page"':''}>${v}</a>`).join('')
  +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
 function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p>行事曆和刀房調度板共用同一個 Google 同步網址。</p>
  <div class="row"><input id="u" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:260px" value="${esc(gs.url)}"><input id="tk" placeholder="密碼（沒有就留空）" value="${esc(gs.token||'')}" style="width:150px"><button class="btn p" data-act="conn">連線</button></div></section>`}

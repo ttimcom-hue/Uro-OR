@@ -1,123 +1,183 @@
-// ================= 錄音筆記：控制台網頁與 Google 表單上傳 =================
-// 網頁應用程式請部署成「執行身分：我」「誰可以存取：只有我自己」。
-// 科內其他人不用這個網頁，改用 Google 表單上傳（onNoteFormSubmit）。
-// 注意：HtmlService 網頁裡的 google.script.run 叫得到所有「不以 _ 結尾」的函式，所以內部函式都以 _ 結尾，
-// 對外的 doGet／panelAction 也會先確認是擁有者本人。
+// ================= 錄音筆記：科務入口用的 API（上傳檔案、處理狀態、控制台） =================
+// 網頁應用程式部署：執行身分「我」、誰可以存取「所有人」。網頁在科務入口「📝 筆記」（hub.html#notes），這裡只回 JSON／純文字。
+// 權限：每個請求帶科務入口的登入憑證（sess），用主程式（Code.gs）的 ?action=me 驗證：
+//   核可帳號（交班單共用對象）、刀表編輯者、管理員 → 可以上傳、看處理狀態；管理員 → 可以按控制台的按鈕。
+// 安全：不回傳 HtmlService 網頁（HtmlService 網頁會開放 google.script.run，任何人都能呼叫不以 _ 結尾的函式），內部函式都以 _ 結尾。
+
+const HUB_API_DEFAULT = 'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';   // 主程式（科務入口）的 Apps Script 網址，hub.html 的 SYNC_URL
+const UPLOADING_PREFIX = '[上傳中] ';
+const UPLOAD_CHUNK = 4 * 1024 * 1024;   // 每段 4 MB（Drive 分段上傳要 256 KB 的倍數）
+const UPLOAD_EXT_RE = /\.(m4a|mp3|wav|aac|ogg|flac|webm|mp4|pdf|pptx?|ppsx?|odp|txt|srt|vtt)$/i;
 
 function doGet(e) {
-  if (!isOwner_()) {
-    return HtmlService.createHtmlOutput('<p style="font-family:sans-serif;padding:24px">沒有權限。課程錄音請用科務入口的「🎙️ 錄音轉筆記」表單上傳。</p>').setTitle('課程筆記');
-  }
   const p = (e && e.parameter) || {};
+  let msg = '課程筆記：上傳與控制台在科務入口的「📝 筆記」。';
   if (p.code || p.error) {
-    let ok = true;
-    let msg = '';
-    try { msg = notionOAuthCallback_(p); } catch (err) { ok = false; msg = 'Notion 授權失敗：' + err; }
-    return HtmlService.createHtmlOutput(resultHtml_(ok, msg)).setTitle('課程筆記');
+    try { msg = notionOAuthCallback_(p); } catch (err) { msg = 'Notion 授權失敗：' + err; }
   }
-  if (p.action) {
-    let ok = true;
-    let msg = '';
-    try { msg = executeAction_(p.action, p); } catch (err) { ok = false; msg = '執行時發生錯誤：' + err; }
-    return HtmlService.createHtmlOutput(resultHtml_(ok, msg)).setTitle('課程筆記');
-  }
-  return HtmlService.createHtmlOutput(panelHtml_()).setTitle('課程筆記控制台')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  return ContentService.createTextOutput(msg);
 }
 
-/** 控制台按鈕（google.script.run 呼叫） */
-function panelAction(action, params) {
-  if (!isOwner_()) throw new Error('沒有權限');
-  return executeAction_(action, params || {});
-}
-
-function isOwner_() {
+function doPost(e) {
+  let b = {};
+  try { b = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (x) {}
+  let res;
   try {
-    const a = Session.getActiveUser().getEmail();
-    return !!a && a === Session.getEffectiveUser().getEmail();
-  } catch (e) {
-    return false;
+    res = { ok: true, value: hubApi_(b) };
+  } catch (x) {
+    res = { ok: false, err: String((x && x.message) || x) };
   }
+  return ContentService.createTextOutput(JSON.stringify(res)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function hubApi_(b) {
+  if (b.op === 'upChunk') return upChunk_(b);            // 上傳中的每一段：用 upInit 拿到的一次性代碼，不再驗證登入（省時間）
+  const me = hubUser_(b.sess);
+  if (!me) throw new Error('auth');
+  const staff = !!(me.ok || me.admin || me.edit);
+  if (b.op === 'whoami') return { email: me.email, staff: staff, admin: !!me.admin };
+  if (!staff) throw new Error('這個帳號沒有權限，請用科內核可的帳號登入（交班單的共用對象）');
+  if (b.op === 'upInit') return upInit_(b, me);
+  if (b.op === 'upCommit') return upCommit_(b, me);
+  if (b.op === 'status') return statusObj_(!!me.admin);
+  if (b.op === 'action') {
+    if (!me.admin) throw new Error('只有管理員可以操作控制台');
+    return executeAction_(String(b.action || ''), b);
+  }
+  throw new Error('未知的操作：' + b.op);
+}
+
+// 用科務入口的登入憑證問主程式「這是誰」，結果快取 10 分鐘
+function hubUser_(sess) {
+  if (!sess) return null;
+  const cache = CacheService.getScriptCache();
+  const key = 'hu:' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(sess))).slice(0, 40);
+  const hit = cache.get(key);
+  if (hit) return JSON.parse(hit);
+  const base = secretOrEmpty_('HUB_API_URL') || HUB_API_DEFAULT;
+  const r = UrlFetchApp.fetch(`${base}?action=me&token=${encodeURIComponent(secretOrEmpty_('HUB_API_TOKEN'))}&sess=${encodeURIComponent(sess)}`, { muteHttpExceptions: true });
+  let j = {};
+  try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
+  const v = j.ok && j.value;
+  if (!v || !v.email) return null;
+  const me = { email: v.email, name: v.name || '', ok: !!v.ok, admin: !!v.admin, edit: !!v.edit };
+  cache.put(key, JSON.stringify(me), 600);
+  return me;
+}
+
+// ---------- 上傳：網頁把檔案切成 4 MB，經這裡轉到 Drive 的分段上傳（檔案直接進待整理資料夾） ----------
+
+function upInit_(b, me) {
+  const name = String(b.name || '').replace(/[\\/:*?"<>|]/g, '_').trim().slice(0, 150);
+  const size = Math.round(+b.size || 0);
+  if (!name || size <= 0) throw new Error('檔案是空的');
+  if (!UPLOAD_EXT_RE.test(name)) throw new Error('不支援的檔案格式：' + name);
+  if (size > CONFIG.MAX_FILE_MB * 1024 * 1024) throw new Error(`檔案超過 ${CONFIG.MAX_FILE_MB} MB：${name}`);
+  const mime = String(b.mime || '') || 'application/octet-stream';
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+    method: 'post',
+    contentType: 'application/json; charset=UTF-8',
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+    payload: JSON.stringify({ name: UPLOADING_PREFIX + name, parents: [secret_('INPUT_FOLDER_ID')], description: '上傳者：' + me.email }),
+    muteHttpExceptions: true
+  });
+  const url = headerOf_(res, 'location');
+  if (!url) throw new Error('建立上傳失敗：' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 200));
+  const token = Utilities.getUuid();
+  CacheService.getScriptCache().put('up:' + token, JSON.stringify({ url: url, size: size }), 21600);
+  return { token: token, chunk: UPLOAD_CHUNK };
+}
+
+function upChunk_(b) {
+  const raw = CacheService.getScriptCache().get('up:' + String(b.token || ''));
+  if (!raw) throw new Error('上傳逾時或代碼無效，請重新上傳');
+  const info = JSON.parse(raw);
+  const bytes = Utilities.base64Decode(String(b.data || ''));
+  const off = Math.round(+b.offset || 0);
+  if (!bytes.length || off < 0 || off + bytes.length > info.size) throw new Error('上傳資料不正確');
+  const res = UrlFetchApp.fetch(info.url, {
+    method: 'put',
+    contentType: 'application/octet-stream',
+    headers: { 'Content-Range': `bytes ${off}-${off + bytes.length - 1}/${info.size}` },
+    payload: bytes,
+    followRedirects: false,
+    muteHttpExceptions: true
+  });
+  const code = res.getResponseCode();
+  if (code === 308) return { next: off + bytes.length };
+  if (code === 200 || code === 201) {
+    CacheService.getScriptCache().remove('up:' + b.token);
+    return { fileId: JSON.parse(res.getContentText()).id };
+  }
+  throw new Error(`上傳失敗（${code}）：${res.getContentText().slice(0, 200)}`);
+}
+
+// 全部檔案傳完：拿掉「[上傳中]」、記下課程名稱／講者／日期／分類／上傳者，排進處理
+function upCommit_(b, me) {
+  const f = b.files || {};
+  const input = secret_('INPUT_FOLDER_ID');
+  const check = ids => [].concat(ids || []).map(String).filter(id => {
+    const file = DriveApp.getFileById(id);
+    const inInput = file.getParents().hasNext() && file.getParents().next().getId() === input;
+    if (!inInput || file.getName().indexOf(UPLOADING_PREFIX) !== 0) throw new Error('檔案不是剛剛上傳的：' + id);
+    file.setName(file.getName().slice(UPLOADING_PREFIX.length));
+    return true;
+  });
+  const audio = check(f.audio);
+  const slides = check(f.slides);
+  const pdfs = check(f.pdf);
+  const m = b.meta || {};
+  const meta = {
+    email: me.email,
+    at: Date.now(),
+    title: String(m.title || '').trim().slice(0, 80),
+    speaker: String(m.speaker || '').trim().slice(0, 60),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(String(m.date || '')) ? String(m.date) : '',
+    tags: [].concat(m.tags || []).map(String).filter(x => CONFIG.UROLOGY_CATEGORIES.indexOf(x) >= 0)
+  };
+  registerUploads_(meta, audio, slides, pdfs, formBookKind_(b.pdfKind));
+  Logger.log(`科務入口上傳（${me.email}）：${meta.title || '(未填名稱)'}，錄音 ${audio.length}、投影片 ${slides.length}、PDF ${pdfs.length}`);
+  return { audio: audio.length, slides: slides.length, pdf: pdfs.length };
+}
+
+// ---------- 處理狀態、控制台 ----------
+
+function statusObj_(admin) {
+  const sp = PropertiesService.getScriptProperties();
+  const job = loadJson_(sp, JOB_KEY, null);
+  const br = loadJson_(sp, BREAKER_KEY, {});
+  const ms = loadJson_(sp, MODEL_STATE_KEY, {});
+  const out = { paused: !!br.paused, pausedAt: br.pausedAt || '', until: br.until && br.until > Date.now() ? fmtTime_(br.until) : '', current: null, queue: [], models: [] };
+  if (br.paused && admin) out.lastError = String(br.lastError || '').slice(0, 300);
+  if (job) {
+    const s = job.sessions && job.sessions[job.cur];
+    const STAGE = { prepare: '上傳到 Gemini', transcribe: '轉逐字稿', sessions: '拆解場次', outline: '結構導覽', dest: '決定寫入位置', notes: '整理筆記', finish: '收尾' };
+    out.current = {
+      name: job.fileName,
+      stage: STAGE[job.stage] || job.stage,
+      progress: s ? `場次 ${job.cur + 1}/${job.sessions.length}，第 ${s.next}/${s.tasks.length} 段` : '',
+      fails: job.fails || 0
+    };
+  }
+  try { out.queue = getSortedCandidateFiles_().slice(0, 30).map(x => ({ name: x.name, date: x.classDate })); } catch (e) {}
+  if (admin) out.models = Object.keys(ms).filter(m => ms[m] > Date.now()).map(m => `${m}（${fmtTime_(ms[m])}）`);
+  out.lastUpdate = sp.getProperty('notesLastUpdate') || '';
+  return out;
 }
 
 function executeAction_(action, p) {
-  if (action === 'process_now') { processFilesToNotes(); return '已執行一次處理（詳細進度看 Apps Script「執行項目」紀錄）。'; }
+  if (action === 'process_now') { processFilesToNotes(); return '已執行一次處理（一次最多約 3 分鐘，沒做完的會由排程接續）。'; }
   if (action === 'reconcile_latest') { reconcileLatestDateNotes(); return '已統整最近一個上課日期的筆記。'; }
-  if (action === 'reconcile_today') { reconcileTodayNotes(); return '已統整今天的筆記。'; }
   if (action === 'reconcile_date') {
     const d = String(p.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('日期格式不對');
     withLock_(() => reconcileNotesByDate(d, true));
     return `已統整 ${d} 的筆記。`;
   }
   if (action === 'reconcile_all_recent') { reconcileAllRecentDates(); return '已統整最近 14 個上課日期。'; }
   if (action === 'reset_pause') { resetErrorPause(); return '已解除自動暫停。'; }
-  if (action === 'status') return statusText_();
-  if (action === 'notion_auth_url') return notionAuthorizeUrl_();
+  if (action === 'update_now') return notesUpdateNow();
   throw new Error('未知的指令：' + action);
-}
-
-function statusText_() {
-  const sp = PropertiesService.getScriptProperties();
-  const job = loadJson_(sp, JOB_KEY, null);
-  const br = loadJson_(sp, BREAKER_KEY, {});
-  const ms = loadJson_(sp, MODEL_STATE_KEY, {});
-  const lines = [];
-  if (br.paused) lines.push(`⛔ 自動暫停中（${br.pausedAt}）：${(br.lastError || '').slice(0, 200)}`);
-  else if (br.until && br.until > Date.now()) lines.push(`⏸ 額度用完，${fmtTime_(br.until)} 後自動接續`);
-  if (job) {
-    const s = job.sessions && job.sessions[job.cur];
-    lines.push(`處理中：${job.fileName}｜階段 ${job.stage}${s ? `｜場次 ${job.cur + 1}/${job.sessions.length}，Task ${s.next}/${s.tasks.length}` : ''}${job.fails ? `｜失敗 ${job.fails} 次` : ''}`);
-  } else {
-    lines.push('目前沒有進行中的檔案。');
-  }
-  const waiting = Object.keys(ms).filter(m => ms[m] > Date.now()).map(m => `${m}（${fmtTime_(ms[m])}）`);
-  if (waiting.length) lines.push('暫停使用的模型：' + waiting.join('、'));
-  try { lines.push(`待整理：${getSortedCandidateFiles_().length} 個檔案`); } catch (e) {}
-  return lines.join('\n');
-}
-
-function escHtml_(s) {
-  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-function resultHtml_(ok, msg) {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="font-family:-apple-system,sans-serif;background:#f8fafc;padding:24px">
-<div style="max-width:520px;margin:auto;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:24px">
-<h2 style="color:${ok ? '#059669' : '#dc2626'};margin-top:0">${ok ? '✅ 完成' : '❌ 失敗'}</h2>
-<p style="white-space:pre-wrap;line-height:1.6">${escHtml_(msg)}</p>
-<a href="${escHtml_(ScriptApp.getService().getUrl() || '?')}">返回控制台</a></div></body></html>`;
-}
-
-function panelHtml_() {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f8fafc;color:#0f172a;margin:0;padding:20px 14px}
-.c{max-width:620px;margin:auto}.card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px;margin-bottom:14px}
-h1{font-size:22px;text-align:center}h3{margin:0 0 12px;font-size:16px}
-.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:480px){.g{grid-template-columns:1fr}}
-button{border:1px solid #e2e8f0;background:#f1f5f9;border-radius:10px;padding:12px;text-align:left;font-size:14px;cursor:pointer}
-button b{display:block;margin-bottom:3px}button small{color:#475569}button.p{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
-#st{white-space:pre-wrap;font-size:13px;line-height:1.6;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-top:12px}
-input{padding:9px;border:1px solid #e2e8f0;border-radius:8px;font-size:14px}
-</style></head><body><div class="c">
-<h1>🩺 課程筆記控制台</h1>
-<div class="card"><h3>📊 狀態</h3><button onclick="go('status','讀取狀態')"><b>🔄 重新整理狀態</b></button><div id="st">讀取中…</div></div>
-<div class="card"><h3>⚡ 當日筆記統整（拆場、講者介紹、Q&A 歸位）</h3><div class="g">
-<button class="p" onclick="go('reconcile_latest','統整最近上課日')"><b>🎯 最近一個上課日</b><small>自動找 Notion 最新日期</small></button>
-<button onclick="go('reconcile_today','統整今天')"><b>📅 今天</b><small>校對今天的筆記</small></button></div>
-<p style="margin:12px 0 0">指定日期：<input type="date" id="d"> <button style="padding:9px 14px" onclick="go('reconcile_date','統整 '+document.getElementById('d').value,{date:document.getElementById('d').value})">統整</button></p></div>
-<div class="card"><h3>🛠 其他</h3><div class="g">
-<button onclick="go('process_now','處理待整理檔案')"><b>🚀 立即處理新檔</b><small>不用等排程</small></button>
-<button onclick="go('reconcile_all_recent','統整近兩週')"><b>📚 近兩週全部統整</b><small>沒變動的會略過</small></button>
-<button onclick="go('reset_pause','解除暫停')"><b>🔓 解除自動暫停</b><small>排除問題後再按</small></button>
-${(CONFIG.NOTION_TARGETS || []).some(t => t.oauth) ? `<button onclick="google.script.run.withSuccessHandler(function(u){window.open(u,'_blank')}).withFailureHandler(function(e){document.getElementById('st').textContent='❌ '+(e&&e.message||e)}).panelAction('notion_auth_url',{})"><b>🔗 連結 Notion（OAuth）</b><small>科內 workspace 不能建 API token 時用</small></button>` : ''}</div></div>
-</div><script>
-document.getElementById('d').value=new Date().toISOString().slice(0,10);
-function go(a,desc,p){var st=document.getElementById('st');st.textContent='⏳ '+desc+'中…（可能要 30 秒以上）';
-google.script.run.withSuccessHandler(function(m){st.textContent=(a==='status'?'':'✅ ')+m}).withFailureHandler(function(e){st.textContent='❌ '+(e&&e.message||e)}).panelAction(a,p||{});}
-go('status','讀取狀態');
-</script></body></html>`;
 }
 
 // ================= Google 表單上傳 =================
@@ -166,6 +226,12 @@ function onNoteFormSubmit(e) {
     else if (title === F.pdf) pdfs = [].concat(v || []);
     else if (title === F.pdfKind) bookKind = formBookKind_(v);
   });
+  registerUploads_(meta, audio, slides, pdfs, bookKind);
+  Logger.log(`表單上傳：${meta.title || '(未填名稱)'}，錄音 ${audio.length}、投影片 ${slides.length}`);
+}
+
+// 表單與科務入口上傳共用：檔案搬到對的資料夾，記下表單資料（FM_檔案ID），排進處理
+function registerUploads_(meta, audio, slides, pdfs, bookKind) {
   // PDF 筆記：搬到 PDF 資料夾（沒設就放待整理資料夾、檔名加 [書]／[paper]／[指引] 標記）
   if (pdfs.length) {
     const bookFolderId = secretOrEmpty_('BOOK_FOLDER_ID');
@@ -202,7 +268,6 @@ function onNoteFormSubmit(e) {
       Logger.log('錄音搬移失敗：' + err);
     }
   });
-  Logger.log(`表單上傳：${meta.title || '(未填名稱)'}，錄音 ${audio.length}、投影片 ${slides.length}`);
 }
 
 // ================= Notion OAuth（沒辦法在科內 workspace 建 API token 時用） =================
