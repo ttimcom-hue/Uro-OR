@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "A+ 交班小幫手（泌尿科）",
+  "version": "0.1.0",
+  "description": "在 A+巡房大聯盟逐一用「A+我要問」整理病人現況，確認後寫進黃部長交班單。",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://script.google.com/*",
+    "https://script.googleusercontent.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://intranet.chimei.org.tw/hasWeb/*", "http://intranet.chimei.org.tw/hasWeb/*"],
+      "include_globs": ["*巡房大聯盟*", "*%E5%B7%A1%E6%88%BF%E5%A4%A7%E8%81%AF%E7%9B%9F*"],
+      "js": ["page.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://intranet.chimei.org.tw/hasWeb/*", "http://intranet.chimei.org.tw/hasWeb/*"],
+      "include_globs": ["*巡房大聯盟*", "*%E5%B7%A1%E6%88%BF%E5%A4%A7%E8%81%AF%E7%9B%9F*"],
+      "js": ["core.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": { "128": "icon-128.png" }
+}

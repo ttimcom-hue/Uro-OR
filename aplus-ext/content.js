@@ -1,0 +1,243 @@
+/* A+ 交班小幫手：右下角的「🔄 交班」面板（外掛自己的環境，畫在 Shadow DOM 裡，不受醫院網頁樣式影響）。
+   1. 用科務入口的 8 碼登入碼登入（和交班網站同一套 Google 帳號、核可名單）。
+   2. 讀黃部長交班單「目前住院中」的病人。
+   3. 勾選病人 → 逐一叫 page.js 在頁面上跑 A+我要問 → 把回覆和交班單比對，只列出新內容。
+   4. 每位病人看過、可修改，按「✅ 寫入交班單」才寫（只在各欄最後加新行，原本內容不動）。
+   病人資料只放在這個分頁的記憶體，不存進 chrome.storage；關掉或重新整理頁面就清掉。 */
+(function () {
+  if (window.top !== window || document.getElementById('hox-root')) return;
+  const H = window.HOX;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const store = {
+    get: k => new Promise(r => chrome.storage.local.get(k, v => r(v[k]))),
+    set: (k, v) => new Promise(r => chrome.storage.local.set({ [k]: v }, r)),
+    del: k => new Promise(r => chrome.storage.local.remove(k, r))
+  };
+  function gs(body) {
+    return new Promise((ok, no) => chrome.runtime.sendMessage({ type: 'gs', body }, j => {
+      if (chrome.runtime.lastError) return no(new Error(chrome.runtime.lastError.message));
+      if (!j || !j.ok) return no(new Error((j && j.err) || '失敗'));
+      ok(j.value);
+    }));
+  }
+
+  // ---------- 狀態 ----------
+  const S = {
+    open: false, auth: null, prompt: '', showPrompt: false, msg: '', loading: false,
+    rows: [], sel: {}, res: {}, running: false, stop: false
+  };
+  const ho = (op, extra) => gs(Object.assign({ action: 'ho', op, sess: S.auth && S.auth.token }, extra || {}));
+
+  async function load(force) {
+    S.loading = true; S.msg = ''; render();
+    try {
+      const v = await ho('load', { force: !!force });
+      if (!v.doc) throw new Error(v.docErr || '讀不到交班單');
+      S.rows = (v.doc.cur || []).map(r => ({ c: r.c, mrn: H.mrnOf(r.c[0]), label: H.labelOf(r.c[0]) })).filter(r => r.mrn);
+      if (v.me && v.me.who) S.who = v.me.who;
+    } catch (e) {
+      if (/auth/.test(e.message)) { S.auth = null; await store.del('auth'); S.msg = '登入已過期或沒有交班單權限，請重新登入'; }
+      else S.msg = '讀交班單失敗：' + e.message;
+    }
+    S.loading = false; render();
+  }
+
+  // ---------- 和 page.js 溝通 ----------
+  let seq = 0;
+  function runPage(mrn, q, onStep) {
+    const id = 'h' + (++seq) + Date.now();
+    return new Promise((ok, no) => {
+      function h(e) {
+        const d = e.data;
+        if (e.source !== window || !d || d.src !== 'hox-p' || d.id !== id) return;
+        if (d.step) onStep(d.step);
+        if (d.done) { window.removeEventListener('message', h); d.err ? no(new Error(d.err)) : ok(d.text); }
+      }
+      window.addEventListener('message', h);
+      window.postMessage({ src: 'hox-c', id, cmd: 'run', mrn, q }, location.origin);
+    });
+  }
+
+  async function runAll() {
+    const list = S.rows.filter(r => S.sel[r.mrn]);
+    if (!list.length) { S.msg = '先勾選病人'; render(); return; }
+    S.running = true; S.stop = false; S.msg = ''; render();
+    for (const r of list) {
+      if (S.stop) break;
+      const x = S.res[r.mrn] = { st: 'run', step: '準備中' };
+      render();
+      try {
+        const text = await runPage(r.mrn, H.question(S.prompt, r.c, new Date()), s => { x.step = s; render(); });
+        x.text = text; x.sug = H.suggest(r.c, text); x.st = 'ok';
+        x.pick = {}; x.sug.cols.forEach(c => { x.pick[c.j] = { on: true, v: c.add.join('\n') }; });
+        if (!x.sug.cols.length) x.st = 'none';
+      } catch (e) { x.st = 'err'; x.err = e.message; }
+      render();
+    }
+    S.running = false; S.msg = S.stop ? '已停止' : '跑完了，請逐一確認後寫入'; render();
+  }
+
+  async function write(mrn) {
+    const x = S.res[mrn]; if (!x || !x.pick) return;
+    const picked = {};
+    Object.keys(x.pick).forEach(j => { if (x.pick[j].on && x.pick[j].v.trim()) picked[j] = x.pick[j].v; });
+    if (!Object.keys(picked).length) { x.note = '沒有勾選要寫入的欄位'; render(); return; }
+    x.st = 'saving'; x.note = ''; render();
+    for (let tryN = 0; tryN < 2; tryN++) {
+      const r = S.rows.find(y => y.mrn === mrn);
+      if (!r) { x.st = 'ok'; x.note = '交班單上找不到這位病人了（出院或被改掉？）'; render(); return; }
+      const next = H.apply(r.c, picked);
+      if (next.every((v, i) => v === String(r.c[i] || ''))) { x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
+      try {
+        await ho('row', { row: { tab: 'cur', op: 'edit', orig: r.c, next } });
+        x.st = 'done'; x.note = '已寫入'; await load(true); return;
+      } catch (e) {
+        if (/conflict/.test(e.message) && tryN === 0) { await load(true); continue; } // 別人剛改過：重讀後再比對一次（只加新行，不會蓋掉別人的字）
+        x.st = 'ok'; x.note = '寫入失敗：' + e.message; render(); return;
+      }
+    }
+  }
+
+  // ---------- 畫面 ----------
+  const host = document.createElement('div');
+  host.id = 'hox-root';
+  host.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483000';
+  const root = host.attachShadow({ mode: 'open' });
+  document.documentElement.appendChild(host);
+
+  const CSS = `
+  *{box-sizing:border-box;font-family:"Microsoft JhengHei","Noto Sans TC",sans-serif}
+  .fab{background:#0b5563;color:#fff;border:0;border-radius:24px;padding:10px 16px;font-size:16px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+  .pn{position:fixed;right:16px;bottom:16px;width:min(560px,96vw);height:min(86vh,900px);background:#fff;color:#0f262b;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.35);display:flex;flex-direction:column;font-size:14px}
+  .hd{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#0b5563;color:#fff;border-radius:14px 14px 0 0}
+  .hd b{flex:1;font-size:16px}
+  .bd{flex:1;overflow:auto;padding:10px 12px}
+  button{font:inherit;border:1px solid #0b5563;background:#fff;color:#0b5563;border-radius:8px;padding:4px 10px;cursor:pointer}
+  button.p{background:#0b5563;color:#fff}
+  button.w{background:#1b7f3b;border-color:#1b7f3b;color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  .hd button{background:transparent;color:#fff;border-color:#fff}
+  .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}
+  input[type=text]{font:inherit;padding:5px 8px;border:1px solid #bbb;border-radius:8px}
+  textarea{width:100%;font:13px/1.45 Consolas,"Microsoft JhengHei",monospace;padding:6px;border:1px solid #bbb;border-radius:8px;resize:vertical}
+  .msg{background:#fff6d6;border:1px solid #e8cf73;border-radius:8px;padding:6px 8px;margin:6px 0}
+  .pt{border-top:1px solid #e2e8ea;padding:6px 0}
+  .pt label.n{display:flex;gap:6px;align-items:center;cursor:pointer}
+  .st{margin-left:auto;font-size:12px;color:#587076;white-space:nowrap}
+  .st.err{color:#b3261e}.st.ok{color:#1b7f3b}
+  .card{background:#f3f8f9;border:1px solid #d5e4e7;border-radius:10px;padding:8px;margin:6px 0 4px 22px}
+  .col{margin:6px 0}
+  .col .h{display:flex;gap:6px;align-items:center;font-weight:bold;color:#0b5563}
+  .old{font-size:12px;color:#7a8a8e;white-space:pre-wrap;max-height:5.5em;overflow:auto;border-left:3px solid #ccd;padding-left:6px;margin:2px 0}
+  details{margin-top:4px}summary{cursor:pointer;color:#587076;font-size:12px}
+  pre{white-space:pre-wrap;font-size:12px;background:#fff;border:1px solid #ddd;border-radius:6px;padding:6px;max-height:240px;overflow:auto}
+  .note{font-size:12px;color:#8a5a00;margin-top:4px}
+  .mut{color:#587076;font-size:12px}`;
+
+  const ST = { run: '執行中', ok: '待確認', none: '沒有新內容', err: '失敗', saving: '寫入中…', done: '已寫入' };
+  function patient(r) {
+    const x = S.res[r.mrn];
+    let h = `<div class="pt"><label class="n"><input type="checkbox" data-sel="${esc(r.mrn)}" ${S.sel[r.mrn] ? 'checked' : ''} ${S.running ? 'disabled' : ''}>
+      <span>${esc(r.label)} <span class="mut">${esc(r.mrn)}</span></span>
+      <span class="st ${x ? (x.st === 'err' ? 'err' : x.st === 'done' ? 'ok' : '') : ''}">${x ? esc(x.st === 'run' ? x.step : ST[x.st]) : ''}</span></label>`;
+    if (x && x.st === 'err') h += `<div class="card"><div class="note">${esc(x.err)}</div></div>`;
+    if (x && (x.st === 'ok' || x.st === 'saving' || x.st === 'done' || x.st === 'none')) {
+      h += '<div class="card">';
+      if (!x.sug.cols.length) h += '<div class="mut">A+ 的回覆和交班單比對後，沒有新的內容。</div>';
+      x.sug.cols.forEach(c => {
+        const p = x.pick[c.j];
+        h += `<div class="col"><div class="h"><input type="checkbox" data-on="${esc(r.mrn)}|${c.j}" ${p.on ? 'checked' : ''}>${esc(c.name)}</div>
+          ${String(r.c[c.j] || '').trim() ? `<div class="old">${esc(String(r.c[c.j]).trim())}</div>` : ''}
+          <textarea rows="${Math.min(8, Math.max(2, p.v.split('\n').length + 1))}" data-v="${esc(r.mrn)}|${c.j}">${esc(p.v)}</textarea></div>`;
+      });
+      if (x.sug.cols.length) h += `<div class="row"><button class="w" data-write="${esc(r.mrn)}" ${x.st === 'saving' ? 'disabled' : ''}>✅ 寫入交班單</button><button data-skip="${esc(r.mrn)}">略過</button></div>`;
+      if (x.note) h += `<div class="note">${esc(x.note)}</div>`;
+      h += `<details><summary>A+ 原始回覆</summary><pre>${esc(x.text)}</pre></details></div>`;
+    }
+    return h + '</div>';
+  }
+
+  function render() {
+    if (!S.open) { root.innerHTML = `<style>${CSS}</style><button class="fab" data-open>🔄 交班</button>`; return; }
+    let b = '';
+    if (!S.auth) {
+      b += `<p>用科務入口的帳號登入（要是黃部長交班單的共用對象）：</p>
+        <ol class="mut"><li>在自己手機或電腦打開科務入口 →「👤 我的帳號」→ 產生登入碼</li><li>把 8 碼輸入下面</li></ol>
+        <div class="row"><input type="text" id="code" maxlength="9" placeholder="例：AB12CD34" style="text-transform:uppercase"><button class="p" data-claim>登入</button></div>`;
+    } else {
+      b += `<div class="row"><span class="mut">已登入：${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}</span>
+        <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀交班單</button>
+        <button data-tp>${S.showPrompt ? '收起 Prompt' : '⚙ Prompt'}</button>
+        <button data-logout>登出</button></div>`;
+      if (S.showPrompt) b += `<p class="mut">送給 A+我要問的 prompt（只存在這台電腦）。外掛會在後面自動加上「交班單更新模式」與這位病人目前的交班單內容。</p>
+        <textarea id="prompt" rows="10">${esc(S.prompt)}</textarea>
+        <div class="row"><button class="p" data-savep>儲存</button><button data-resetp>恢復預設</button></div>`;
+      if (S.loading && !S.rows.length) b += '<p class="mut">讀取交班單…</p>';
+      if (S.rows.length) {
+        const all = S.rows.every(r => S.sel[r.mrn]);
+        b += `<div class="row"><label><input type="checkbox" data-all ${all ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 全選（目前住院中 ${S.rows.length} 位）</label>
+          ${S.running ? '<button data-stop>⏹ 停止</button>' : '<button class="p" data-run>▶ 逐一用 A+ 整理</button>'}</div>`;
+        b += S.rows.map(patient).join('');
+      }
+    }
+    if (S.msg) b = `<div class="msg">${esc(S.msg)}</div>` + b;
+    // 保留正在打字的位置：只有不在面板內輸入時才整個重畫
+    const a = root.activeElement;
+    if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' && a.type === 'text') && S.running) { refreshStatus(); return; }
+    const sc = root.querySelector('.bd'), top = sc ? sc.scrollTop : 0;
+    root.innerHTML = `<style>${CSS}</style><div class="pn"><div class="hd"><b>🔄 A+ → 黃部長交班單</b><button data-close>－</button></div><div class="bd">${b}</div></div>`;
+    const sc2 = root.querySelector('.bd'); if (sc2) sc2.scrollTop = top;
+  }
+  function refreshStatus() { // 打字中只更新狀態文字
+    root.querySelectorAll('.pt').forEach(el => {
+      const cb = el.querySelector('[data-sel]'), x = cb && S.res[cb.getAttribute('data-sel')], st = el.querySelector('.st');
+      if (x && st) st.textContent = x.st === 'run' ? x.step : ST[x.st];
+    });
+  }
+
+  root.addEventListener('click', async e => {
+    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-run],[data-stop],[data-write],[data-skip]');
+    if (!t) return;
+    if (t.hasAttribute('data-open')) { S.open = true; render(); if (S.auth && !S.rows.length) load(false); return; }
+    if (t.hasAttribute('data-close')) { S.open = false; render(); return; }
+    if (t.hasAttribute('data-claim')) {
+      const code = (root.getElementById('code').value || '').trim().toUpperCase();
+      try { const v = await gs({ action: 'claim', code }); S.auth = { token: v.token, exp: v.exp, me: v.me }; await store.set('auth', S.auth); S.msg = ''; load(false); }
+      catch (x) { S.msg = /code/.test(x.message) ? '登入碼錯誤或已過期（10 分鐘內有效、只能用一次）' : '登入失敗：' + x.message; render(); }
+      return;
+    }
+    if (t.hasAttribute('data-load')) { load(true); return; }
+    if (t.hasAttribute('data-logout')) {
+      const tok = S.auth && S.auth.token; S.auth = null; S.rows = []; S.res = {}; await store.del('auth');
+      if (tok) gs({ action: 'logout', sess: tok }).catch(() => {});
+      render(); return;
+    }
+    if (t.hasAttribute('data-tp')) { S.showPrompt = !S.showPrompt; render(); return; }
+    if (t.hasAttribute('data-savep')) { S.prompt = root.getElementById('prompt').value; await store.set('prompt', S.prompt); S.showPrompt = false; S.msg = 'Prompt 已儲存'; render(); return; }
+    if (t.hasAttribute('data-resetp')) { S.prompt = H.DEFAULT_PROMPT; await store.del('prompt'); render(); return; }
+    if (t.hasAttribute('data-run')) { runAll(); return; }
+    if (t.hasAttribute('data-stop')) { S.stop = true; S.msg = '跑完目前這位就停'; render(); return; }
+    if (t.hasAttribute('data-write')) { write(t.getAttribute('data-write')); return; }
+    if (t.hasAttribute('data-skip')) { delete S.res[t.getAttribute('data-skip')]; render(); return; }
+  });
+  root.addEventListener('change', e => {
+    const t = e.target;
+    if (t.hasAttribute('data-sel')) { S.sel[t.getAttribute('data-sel')] = t.checked; render(); }
+    else if (t.hasAttribute('data-all')) { S.rows.forEach(r => { S.sel[r.mrn] = t.checked; }); render(); }
+    else if (t.hasAttribute('data-on')) { const [m, j] = t.getAttribute('data-on').split('|'); S.res[m].pick[j].on = t.checked; }
+  });
+  root.addEventListener('input', e => {
+    const t = e.target;
+    if (t.hasAttribute && t.hasAttribute('data-v')) { const [m, j] = t.getAttribute('data-v').split('|'); S.res[m].pick[j].v = t.value; }
+  });
+  // 執行中打字時暫停重畫；離開輸入框（且不是點到面板裡別的東西）再補畫
+  root.addEventListener('focusout', e => { if (S.running && !e.relatedTarget) setTimeout(render, 0); });
+  root.addEventListener('keydown', e => { if (e.target.id === 'code' && e.key === 'Enter') root.querySelector('[data-claim]').click(); e.stopPropagation(); });
+
+  (async () => {
+    const a = await store.get('auth');
+    S.auth = a && a.exp > Date.now() ? a : null;
+    S.prompt = (await store.get('prompt')) || H.DEFAULT_PROMPT;
+    render();
+  })();
+})();
