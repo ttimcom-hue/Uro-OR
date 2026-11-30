@@ -167,7 +167,7 @@ function aiCall_(content,o){o=o||{};const key=aiProp_('CLAUDE_API_KEY');if(!key)
 function gemCall_(content,o){const key=aiProp_('GEMINI_KEY'),pick=aiProp_('GEMINI_MODEL');
   const parts=content.map(c=>c.type==='text'?{text:c.text}:{inline_data:{mime_type:c.source.media_type,data:c.source.data}});
   if(o.schema)parts.push({text:'只輸出一個 JSON 物件，符合這個 JSON Schema（每個欄位都要有，沒有資料就用空字串、0 或空陣列）：'+JSON.stringify(o.schema)});
-  const body={contents:[{role:'user',parts}],generationConfig:{temperature:0}};
+  const body={contents:[{role:'user',parts}],generationConfig:{temperature:0,maxOutputTokens:o.max||32768}};
   if(o.tools)body.tools=[{google_search:{}}];else if(o.schema)body.generationConfig.responseMimeType='application/json';
   let why='';
   for(const m of(pick?[pick]:GEM_MODELS)){
@@ -175,7 +175,10 @@ function gemCall_(content,o){const key=aiProp_('GEMINI_KEY'),pick=aiProp_('GEMIN
     const code=r.getResponseCode();if(code===404){why+=m+' 不存在；';continue}
     if(code===429)throw new Error('Gemini 429：免費額度用完或太頻繁，下次再試');
     if(code>=300)throw new Error('Gemini '+code+'：'+r.getContentText().slice(0,160));
-    const j=JSON.parse(r.getContentText()||'{}'),txt=((((j.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');
+    const j=JSON.parse(r.getContentText()||'{}'),fin=((j.candidates||[])[0]||{}).finishReason;
+    if(fin==='MAX_TOKENS')throw new Error('Gemini 回覆太長被截斷（表太多），請把 PDF 拆成幾份再傳');
+    if(fin==='SAFETY'||fin==='PROHIBITED_CONTENT')throw new Error('Gemini 拒絕處理這份檔案');
+    const txt=((((j.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');
     const t=txt.replace(/^\s*```(?:json)?/,'').replace(/```\s*$/,'').trim();
     if(o.schema&&!o.tools)return JSON.parse(t);
     const mm=t.match(/\{[\s\S]*\}/);return mm?JSON.parse(mm[0]):null}
@@ -247,14 +250,24 @@ function calDocAI_(blob,name,opt){opt=opt||{};const mt=String(blob.getContentTyp
 /* 科內人員名單（只有姓名）：讓 AI 把看不清楚的字校正成名冊上的名字（例如「謝佳壓」→「謝佳駤」） */
 function rosterNames_(){try{const R=JSON.parse(dataGet_('common/people')||'null');return((R&&R.people)||[]).filter(p=>p&&p.on!==false).map(p=>p.full||p.n).filter(Boolean).slice(0,80)}catch(e){return[]}}
 function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
-  const r=aiCall_([doc,{type:'text',text:'這是泌尿科的行程或班表文件（來源：'+(name||'')+'），可能有好幾頁、每頁是不同的表。請讀出：\n'
-    +'1) events：「開會行程表」、研討會邀請函或會議時程裡的每一場會議：日期（YYYY-MM-DD，年份看文件標題）、開始與結束時間、名稱、主講人或負責人（who，人名去掉稱謂、多人用「、」）、地點、類別。'
+  /* 分兩次問：①會議＋休假代理 ②三張班表。一次全部問，四頁的人力表 PDF 回覆太長會被截斷、整份失敗；分開後一次失敗也保留另一次 */
+  const head='這是泌尿科的行程或班表文件（來源：'+(name||'')+'），可能有好幾頁、每頁是不同的表。year、month＝表頭的西元年月（民國年加 1911），沒有就填 0。\n';
+  const tail=(ros.length?'本科人員名冊（表上的人名若跟其中一位只差一個字、字形相近，多半是讀錯字，請寫成名冊上的寫法；差兩個字以上就是別人，照原文；其他科的人照原文）：'+ros.join('、')+'\n':'')
+    +'沒有的表給空陣列。不要輸出電話分機、門診、刀房人力，也不要輸出任何病人資料。';
+  const pick=(ks)=>({type:'object',additionalProperties:false,required:ks,properties:Object.fromEntries(ks.map(k=>[k,AI_DOC_SCHEMA.properties[k]]))});
+  const r={},errs=[];
+  try{Object.assign(r,aiCall_([doc,{type:'text',text:head
+    +'請只讀「開會行程表」、研討會邀請函或會議時程（events），以及人力表下方的休假、出國、訓練與代理說明（leaves）。\n'
+    +'events：每一場會議：日期（YYYY-MM-DD，年份看文件標題）、開始與結束時間、名稱、主講人或負責人（who，人名去掉稱謂、多人用「、」）、地點、類別。'
     +'類別：本科的晨會、科務會議、Journal reading、討論會、教學等是「科內會議」；他院、聯合、線上聯合討論會是「院際會議」；研討會邀請函是「醫學會」或「課程」。\n'
     +'研討會、邀請函、演講這類有議程表的活動，整場只列一筆：名稱＝研討會主題，時間＝整場的開始到結束，who＝講者（多位用「、」），地點照原文；議程裡的 Opening、Closing、Discussion、各個講題都不要各列一筆。\n'
-    +'2) ward：「外科部病房值班表」每天一筆；er：「泌尿外科急診值班表」每天一筆；eswl：「碎石人力表」每天一筆（整列空白的日子不要列）。人名照原文。\n'
-    +'3) leaves：人力表下方的休假、出國、訓練與代理說明，每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'
-    +(ros.length?'本科人員名冊（表上的人名若跟其中一位只差一個字、字形相近，多半是讀錯字，請寫成名冊上的寫法；差兩個字以上就是別人，照原文；其他科的人照原文）：'+ros.join('、')+'\n':'')
-    +'沒有的表給空陣列。不要輸出電話分機、門診、刀房人力，也不要輸出任何病人資料。'}],{schema:AI_DOC_SCHEMA})||{};
+    +'leaves：每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'+tail}],{schema:pick(['events','year','month','leaves'])})||{})}
+  catch(e){errs.push('會議／休假：'+String(e.message||e).slice(0,100))}
+  try{const d=aiCall_([doc,{type:'text',text:head
+    +'請只讀值班表：ward＝「外科部病房值班表」（欄位有 GS/PDS、GU/CS/CVS、NS/PS、總值、4BI、3BI…）每天一筆；er＝「泌尿外科急診值班表」每天一筆；eswl＝「碎石人力表」每天一筆（整列空白的日子不要列）。人名照原文。\n'+tail}],{schema:pick(['year','month','ward','er','eswl'])})||{};
+    r.ward=d.ward;r.er=d.er;r.eswl=d.eswl;if(!r.year)r.year=d.year;if(!r.month)r.month=d.month}
+  catch(e){errs.push('班表：'+String(e.message||e).slice(0,100))}
+  if(errs.length===2)throw new Error(errs.join('；'));
   let Y=+r.year||0;if(Y&&Y<1911)Y+=1911;let M=+r.month||0,how='表頭';
   const days=(a,f)=>(Array.isArray(a)?a:[]).filter(x=>+x.d>=1&&+x.d<=31).map(f);
   const om=String(opt.month||'').match(/^(20\d\d)-(\d\d)$/);
@@ -267,7 +280,7 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
     eswl:days(r.eswl,x=>({d:+x.d,r:aiNm_(x.r),vs:aiNm_(x.vs)})).filter(x=>x.r||x.vs)};
   const leaves=(Array.isArray(r.leaves)?r.leaves:[]).map(l=>{const from=aiD_(l.from),to=aiD_(l.to)||from,n=aiNm_(l.name);if(!from||!n)return null;
     return{name:n,from,to:to<from?from:to,reason:String(l.reason||'').replace(/\s+/g,' ').trim().slice(0,40),subs:(Array.isArray(l.subs)?l.subs:[]).map(x=>({from:aiD_(x.from)||from,to:aiD_(x.to)||to,name:aiNm_(x.name)})).filter(x=>x.name)}}).filter(Boolean);
-  return{items,duty:Y&&M&&(duty.ward.length||duty.er.length||duty.eswl.length)?duty:null,leaves}}
+  return{items,duty:Y&&M&&(duty.ward.length||duty.er.length||duty.eswl.length)?duty:null,leaves,err:errs.join('；')}}
 /* 重要醫學會：內建清單（2026/11 查證，來源見 url）＋每週用 Claude 網路搜尋補上、更新 */
 const MTG_CONF=[
  {key:'tua_mid',title:'TUA 半年會（第12屆半年會暨學術演講會）',date:'2027-01-16',end:'',place:'台北新光醫院 友誼大樓',deadline:'2026-11-01',late:'',url:'https://www.tua.org.tw/tua/tw/mid-year-meeting'},
@@ -394,7 +407,7 @@ function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請
   let file=null;if(items.length&&!got.duty&&!(got.leaves||[]).length){try{file=attSave_(bytes,String(b.mime||'application/octet-stream'),name)}catch(e){console.log('附件',e)}}
   calWrite_(k,{src:'上傳：'+name,v:2,file,...got});
   const dutyN=got.duty?['ward','er','eswl'].reduce((m,t)=>Math.max(m,(got.duty[t]||[]).length),0):0;
-  return{k,n:items.length,duty:dutyN,dutyMo:got.duty?got.duty.year+'/'+got.duty.month+(got.duty.how&&got.duty.how!=='表頭'?'（依'+got.duty.how+'判斷）':''):'',lv:(got.leaves||[]).length,cal:meetingCalRead()}}
+  return{k,n:items.length,err:got.err||'',duty:dutyN,dutyMo:got.duty?got.duty.year+'/'+got.duty.month+(got.duty.how&&got.duty.how!=='表頭'?'（依'+got.duty.how+'判斷）':''):'',lv:(got.leaves||[]).length,cal:meetingCalRead()}}
 function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[ufwl]:/.test(k))throw new Error('只能刪除上傳、網址、LINE 或 Drive 的行程');
   const o=calRead_()[k];if(o&&o.file&&o.file.own)attTrash_(o.file.id);calWrite_(k,null);return meetingCalRead()}
 /* 會議網址（學會、研討會、報名頁）：Apps Script 抓網頁文字交給 AI，只存辨識出的會議；網頁要登入或靠 JavaScript 才顯示內容的讀不到 */
