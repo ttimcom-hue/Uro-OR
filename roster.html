@@ -288,7 +288,9 @@ if(typeof module!=='undefined')module.exports=RE;
                 rules:{gap 最少間隔,soft 建議間隔,er:'icu'|'or',carry 累計平衡,block 同一連假只值一次}, disp:'full'|'n'}
    roster/YYYY-MM {ts, dt:{日:'wd'|'sat'|'hol'}（改日別）, need:{日:{icu:[單位],or:n}}（改當天需求）, req:{人員id:{日:'x'|'no'|'want'}}（不可／盡量不要／想值）,
                 asg:{日:{icu:{單位:人員id}, or:[人員id], m:{人員id:1}（手動、鎖定）}}, er:{日:人員id}（手動指定急診）, pp:{人員id:{skip 本月不排, tgt 目標班數, max 上限}},
-                pub:{ts}（已公告）, log:[{t,s}]（公告後的異動）, sum:{人員id:{n 實際班數, t 目標}}（累計平衡用）, note}
+                pub:{ts}（已公告）, log:[{t,s}]（公告後的異動）, sum:{人員id:{n 實際班數, t 目標}}（累計平衡用）, note,
+                out:{日:{or:[id],icu:{單位:id},er:id}}（每次存檔算好的結果，含急診；公告後其他網站直接讀這一欄）}
+   同步：公告後，科務入口首頁、行事曆、LINE 機器人直接讀 out；刀房調度板打開時自動套用到 cfg.duty（rosterDuty）。
    讀：common/people（住院醫師名單；id 與調度板 cfg.res 相同）、config/main（調度板休假 cfg.leaves 自動當「不可」）、meeting/cal（人力表的休假）。
    寫：「套用到刀房調度板」把這個月的刀班／ICU 寫進 config/main 的 cfg.duty（id:sec＝二線可上刀、id:icu＝ICU）。
    只放住院醫師姓名與日期，不放病人資料。 */
@@ -353,7 +355,30 @@ const rules=()=>Object.assign({gap:2,soft:3,er:'icu',carry:true,block:true},CFG(
 function slotCounts(D){let i=0,o=0;D.forEach(dy=>{const a=(MON().asg||{})[dy.d]||{};const ex=Object.keys(a.icu||{}).filter(u=>!dy.icu.includes(u)).length;i+=dy.icu.length+ex;o+=Math.max(dy.or,(a.or||[]).length)});return{i,o}}
 const targetsNow=D=>{const c=slotCounts(D);return RE.targets(engPeople(),c.i,c.o,carry())};
 const erNow=D=>RE.erPick(D,MON().asg||{},MON().er||{},rules().er,CFG().units);
-function issues(D){const{req}=reqAll();return RE.check(D,MON().asg||{},{req,ppl:engPeople(),prev:prevDuty(),rules:rules(),name:nameOf})}
+function issues(D){const{req}=reqAll();return RE.check(D,MON().asg||{},{req,ppl:engPeople(),prev:prevDuty(),rules:rules(),name:nameOf}).concat(wardDiff(D))}
+/* 班表上的人名 → 住院醫師 id（全名、簡稱、全名結尾是簡稱；三字以上錯一個字也算，但只能對到一個人） */
+function idByName(name){name=String(name||'').replace(/\s|醫師$/g,'');if(!name)return null;const R=allPeople().filter(p=>p.role==='R');
+ const hit=R.find(p=>p.full===name||p.n===name||(p.full&&name.endsWith(p.n)&&p.n.length>=2)||(name.length>=2&&p.full&&p.full.endsWith(name)));if(hit)return hit.id;
+ const near=R.filter(p=>p.full&&p.full.length===name.length&&name.length>=3&&[...name].filter((c,i)=>c!==p.full[i]).length===1);return near.length===1?near[0].id:null}
+/* 外科部病房值班表（AI 讀的 meeting/cal.duty.ward）跟排班不一樣的日子 */
+function wardDiff(D){const W=((((S.mcal||{}).duty)||{})[ym]||{}).ward||{},out=[];if(!Object.keys(W).length)return out;
+ D.forEach(dy=>{const w=W[pad(dy.d)]||W[dy.d];const a=(MON().asg||{})[dy.d];if(!w||!a)return;const or=(a.or||[]).filter(Boolean),icu=Object.values(a.icu||{}).filter(Boolean);if(!or.length&&!icu.length)return;
+  const sec=idByName(w.sec),wi=(Array.isArray(w.icu)?w.icu:[w.icu]).map(idByName).filter(Boolean);const d=[];
+  if(sec&&!or.includes(sec))d.push(`二線 ${nameOf(sec)}`);wi.forEach(id=>{if(!icu.includes(id))d.push(`ICU ${nameOf(id)}`)});
+  if(d.length)out.push({lv:'info',d:dy.d,msg:`外科部值班表寫 ${d.join('、')}，跟這裡不同`})});return out}
+/* 帶入現有值班：調度板 cfg.duty（二線→刀、ICU→ICU 單位），調度板沒有就用外科部值班表 */
+function existingDuty(D){const B=((S.board||{}).duty)||{},W=((((S.mcal||{}).duty)||{})[ym]||{}).ward||{},ids=new Set(residents().map(p=>p.id)),out={};let src='';
+ D.forEach(dy=>{const L=(B[dy.ds]||[]).map(String),or=[],ic=[];L.forEach(x=>{const[id,ro]=x.split(':');if(!ids.has(id))return;if(ro==='sec')or.push(id);else if(ro==='icu')ic.push(id)});
+  if(or.length||ic.length){out[dy.d]={or,ic};src=src||'調度板'}});
+ if(!Object.keys(out).length)D.forEach(dy=>{const w=W[pad(dy.d)]||W[dy.d];if(!w)return;const sec=idByName(w.sec),ic=(Array.isArray(w.icu)?w.icu:[w.icu]).map(idByName).filter(Boolean);
+  if(sec||ic.length){out[dy.d]={or:sec?[sec]:[],ic};src='外科部值班表'}});
+ return{out,src}}
+function importExisting(){const D=DAYS(),{out,src}=existingDuty(D);const n=Object.keys(out).length;if(!n){toast('調度板和外科部值班表都還沒有這個月的值班');return}
+ const has=D.some(dy=>{const a=(MON().asg||{})[dy.d];return a&&(Object.keys(a.icu||{}).length||(a.or||[]).length)});
+ if(!confirm(`從${src}帶入 ${n} 天的值班${has?'（會取代這個月目前的班）':''}？帶入的班會鎖定。`))return;
+ mut(m=>{m.asg={};D.forEach(dy=>{const o=out[dy.d];if(!o)return;const a={icu:{},or:o.or.slice(),m:{}};const free=dy.icu.concat(CFG().units.filter(u=>!dy.icu.includes(u)));
+  o.ic.forEach(id=>{const u=free.find(x=>!a.icu[x]);if(u)a.icu[u]=id});Object.values(a.icu).concat(a.or).forEach(id=>a.m[id]=1);m.asg[dy.d]=a})},`從${src}帶入值班`);
+ msg=`✓ 已從${src}帶入 ${n} 天。ICU 單位是依當天需要的單位依序放，請確認。`;render()}
 
 /* ---------- 存檔 ---------- */
 function snapshot(){undo.push(JSON.stringify(MON()));if(undo.length>40)undo.shift()}
@@ -361,8 +386,11 @@ function mut(fn,logText){snapshot();const m=MON();fn(m);if(m.pub&&logText){m.log
  m.ts=Date.now();LS.set('roster/'+ym,m);queueSave();render()}
 function queueSave(){dirty=1;clearTimeout(saveT);saveT=setTimeout(saveNow,900);render0()}
 async function saveNow(){if(!on()){dirty=0;return}clearTimeout(saveT);const m=MON(),k='roster/'+ym;
- try{const D=DAYS(),T=targetsNow(D),st=RE.stats(D,m.asg||{},{},shown().map(p=>p.id));m.sum={};engPeople().forEach(p=>{m.sum[p.id]={n:(st[p.id]||{all:{tot:0}}).all.tot,t:Math.round(T[p.id].n*100)/100}});
+ try{const D=DAYS(),T=targetsNow(D),st=RE.stats(D,m.asg||{},{},shown().map(p=>p.id));m.sum={};engPeople().forEach(p=>{m.sum[p.id]={n:(st[p.id]||{all:{tot:0}}).all.tot,t:Math.round(T[p.id].n*100)/100}});m.out=outOf(D);
   saving++;render0();await set(k,m);dirty=0}catch(e){S.err='save'}saving--;render0()}
+/* 給其他網站讀的每日結果（含算好的急診）；ICU 依單位順序 */
+function outOf(D){const m=MON(),er=erNow(D),out={};D.forEach(dy=>{const a=(m.asg||{})[dy.d];if(!a)return;const or=(a.or||[]).filter(Boolean),icu={};
+  CFG().units.concat(Object.keys(a.icu||{})).forEach(u=>{if((a.icu||{})[u]&&!icu[u])icu[u]=a.icu[u]});if(!or.length&&!Object.keys(icu).length)return;out[dy.d]={or,icu,er:er[dy.d]||''}});return out}
 async function saveCfg(fn){const c=CFG();fn(c);c.ts=Date.now();LS.set('roster/cfg',c);render();if(!on())return;try{saving++;render0();await set('roster/cfg',c)}catch(e){S.err='save'}saving--;render0()}
 addEventListener('beforeunload',e=>{if(dirty){saveNow();e.preventDefault();e.returnValue=''}});
 addEventListener('pagehide',()=>{if(dirty)try{navigator.sendBeacon&&navigator.sendBeacon(gs.url,JSON.stringify(AB({token:gs.token||'',key:'roster/'+ym,value:MON()})))}catch(e){}});
@@ -457,7 +485,7 @@ function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=e
   return `<tr class="${dy.t}"><td class="dc" data-r="day|${dy.d}" title="${esc(dy.hol)}${(m.dt||{})[dy.d]?'（手動改日別）':''}">${today?'<b style="color:var(--scrub)">●</b>':''}${dy.d}<small>${DOW[dy.dow]}${dy.hol?'・假':''}</small></td>${cells}<td class="rc ${er[dy.d]&&(m.er||{})[dy.d]?'lk':''}" data-r="er|${dy.d}">${er[dy.d]?esc(nameOf(er[dy.d])):''}</td><td class="rc ${orIds.length<dy.or?'miss':''}" data-r="or|${dy.d}">${orTxt}</td>${units}</tr>`}).join('');
  const nE=iss.filter(x=>x.lv==='err').length,nW=iss.filter(x=>x.lv==='warn').length;
  const pal=edit?`<div class="pal noprint"><span class="lbl">點格子＝</span>${[['menu','☰ 選單'],['or','值（刀）'],['icu','值(ICU)'],['x','⬛ 不可'],['no','△ 盡量不要'],['want','○ 想值'],['swap','⇄ 換班'],['lock','📌 鎖定'],['clr','✕ 清除'],['need','🛠 需求・假日']].map(([k,v])=>`<button class="${brush===k?'on':''}" data-act="brush" data-v="${k}">${v}</button>`).join('')}
-   <span class="lbl" style="margin-left:6px">｜</span><button data-act="auto" title="保留鎖定的班，其餘重排">⚡ 自動排班</button><button data-act="fill" title="現有的都不動，只補空格">➕ 只補空格</button><button data-act="undo" ${undo.length?'':'disabled'}>↩ 復原</button><button data-act="clearAuto">🧹 清除未鎖定</button><button data-act="lockAll">📌 全部鎖定</button></div>`:'';
+   <span class="lbl" style="margin-left:6px">｜</span><button data-act="auto" title="保留鎖定的班，其餘重排">⚡ 自動排班</button><button data-act="fill" title="現有的都不動，只補空格">➕ 只補空格</button><button data-act="import" title="從刀房調度板或外科部值班表帶入已經有的值班">📥 帶入現有值班</button><button data-act="undo" ${undo.length?'':'disabled'}>↩ 復原</button><button data-act="clearAuto">🧹 清除未鎖定</button><button data-act="lockAll">📌 全部鎖定</button></div>`:'';
  const tip=edit?(brush==='need'?'<p class="note noprint">需求模式：點右邊「刀」「ICU 單位」格子切換這天要不要排；點左邊日期切換 平日→週六→假日→自動。</p>':brush==='swap'?'<p class="note noprint">換班：先點有班的格子，再點要換的人（同一天＝代班／互換；不同天＝兩人對調）。換完自動鎖定。</p>':''):`<p class="note noprint">要排班或填不可值班的日子，按右上「✏️ 編輯」。點名字可以標出自己的那一欄。</p>`;
  const leg=`<div class="legend"><span><i style="background:#111"></i>不可（休假自動帶入）</span><span>△ 盡量不要</span><span>○ 想值</span><span><i style="background:light-dark(#fff2cc,#3a3214)"></i>週六</span><span><i style="background:light-dark(#ffd966,#4a3a0c)"></i>週日・國定假日</span><span>● 左上小點＝鎖定（手動）</span><span style="color:var(--red)">缺＝還沒排</span></div>`;
  const mine=me&&!edit?myCard(D,er):'';
@@ -523,8 +551,9 @@ function outPage(D){const m=MON(),P=shown();
   <button class="btn" data-act="print">🖨️ 列印／存成 PDF</button></div>
   <h3>個人行事曆</h3><div class="row"><select id="icsWho" aria-label="選人">${P.map(p=>`<option value="${esc(p.id)}" ${me===p.id?'selected':''}>${esc(nameOf(p.id))}</option>`).join('')}</select><button class="btn" data-act="ics">📅 下載 .ics（加到手機／Google 日曆）</button></div>
   <p class="note">.ics 只包含這個月的值班；換班後要重新下載。</p></section>
- <section class="card"><h2>🗓️ 套用到刀房調度板</h2><p class="note">把 ${+ym.slice(5)} 月的「值（刀）」寫成調度板的二線（可上刀）、「值(ICU)」寫成 ICU（不能上刀），調度板就會自動扣掉當天值班與 ICU 的人力；入口首頁、LINE 機器人的「值班」也會一起更新。調度板裡同一個月原本的二線／ICU 會被取代（一線、總值不動）。</p>
-  <button class="btn p" data-act="board">套用到刀房調度板</button> <span class="note" id="bmsg">${m.board?'上次套用：'+new Date(m.board).toLocaleString('zh-TW'):''}</span></section>
+ <section class="card"><h2>🔄 同步到其他網站</h2><p>${m.pub?'<span class="chip g">✓ 已公告，正在同步</span>':'<span class="chip a">草稿還不會同步</span>'}</p>
+  <p class="note">公告後，${+ym.slice(5)} 月的班表會自動出現在：科務入口首頁「今晚值班」與「我的值班」、行事曆（每天的值班、出席調查標「值班無法參加」）、LINE 機器人「值班／我的值班」，以及刀房調度板（打開時自動把「值（刀）」寫成二線、「值(ICU)」寫成 ICU，扣掉當天人力；一線、總值不動）。之後換班也會跟著更新。外科部值班表再上傳時，調度板這個月以這裡為準。</p>
+  <button class="btn" data-act="board">現在就寫進刀房調度板</button> <span class="note" id="bmsg">${m.board?'上次套用：'+new Date(m.board).toLocaleString('zh-TW'):''}</span></section>
  <section class="card"><h2>📣 公告</h2>${m.pub?`<p>已在 ${new Date(m.pub.ts).toLocaleString('zh-TW')} 公告。之後的修改會記在班表下方「公告後的異動」。</p><button class="btn" data-act="unpub">改回草稿</button>`:`<p class="note">排好、大家確認後按「公告」：班表標示「已公告」，之後換班都會留下紀錄。</p><button class="btn p" data-act="pub">✓ 公告這個月的班表</button>`}
   <h3>備註</h3><textarea data-ch="note" rows="3" style="width:100%" placeholder="例如：換班請先找好人再告訴總醫師">${esc(m.note||'')}</textarea></section>
  <section class="card"><h2>📥 從上個月複製設定</h2><p class="note">把上個月的「本月不排／目標／上限」帶到這個月（不會複製班）。</p><button class="btn" data-act="copyPP">帶入上個月的人員設定</button></section></div>`}
@@ -557,7 +586,7 @@ async function pushBoard(D){const b=$('#bmsg');if(!on()){if(b)b.textContent='未
   D.forEach(dy=>{const ds=dy.ds,cur=(c.duty[ds]||[]).filter(x=>{const[r,ro]=String(x).split(':');return!(ids.has(r)&&(ro==='sec'||ro==='icu'||!ro))});const a=(MON().asg||{})[dy.d]||{icu:{},or:[]};
    (a.or||[]).filter(Boolean).forEach(id=>{if(!resIds.has(id))miss.add(nameOf(id));cur.push(id+':sec');n++});Object.values(a.icu||{}).filter(Boolean).forEach(id=>{if(!resIds.has(id))miss.add(nameOf(id));cur.push(id+':icu');n++});
    if(cur.length)c.duty[ds]=cur;else delete c.duty[ds]});
-  const o={cfg:c,ts:Date.now()};await set('config/main',o);LS.set('config/main',o);S.board=c;
+  c.dutyRoster=c.dutyRoster||{};c.dutyRoster[ym]=+MON().ts||Date.now();const o={cfg:c,ts:Date.now()};await set('config/main',o);LS.set('config/main',o);S.board=c;
   mut(m=>{m.board=Date.now()});msg=`✓ 已套用到刀房調度板：${n} 人次。`+(miss.size?`${[...miss].join('、')} 不在調度板名單，調度板不會顯示。`:'');render()}catch(e){const b2=$('#bmsg');if(b2)b2.textContent='套用失敗：'+e.message}}
 
 /* ---------- 事件 ---------- */
@@ -592,6 +621,7 @@ document.addEventListener('click',e=>{
  if(k==='print'){const t=tab;tab='grid';render();setTimeout(()=>{print();tab=t;render()},100);return}
  if(k==='ics'){const id=$('#icsWho').value;if(!id)return;download(`值班-${nameOf(id)}-${ym}.ics`,icsText(D,id),'text/calendar');return}
  if(k==='board'){pushBoard(D);return}
+ if(k==='import'){if(MON().pub&&!pubOk())return;importExisting();return}
  if(k==='pub'){if(issues(D).some(x=>x.lv==='err')&&!confirm('班表還有缺人或違規，仍要公告？'))return;mut(m=>{m.pub={ts:Date.now()};m.log=[]});return}
  if(k==='unpub'){if(!confirm('改回草稿？（異動紀錄會保留到下次公告）'))return;mut(m=>{m.pub=null});return}
  if(k==='copyPP'){const pm=S.prev;if(!pm||!pm.pp){toast('上個月沒有人員設定');return}mut(m=>{m.pp=JSON.parse(JSON.stringify(pm.pp))});toast('✓ 已帶入');return}

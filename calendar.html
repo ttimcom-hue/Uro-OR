@@ -223,7 +223,10 @@ function leaveOf(p,d){const c=S.cfg||{};
  if(p.role==='VS'){const l=(c.vsLeaves||[]).find(l=>(l.s===p.n||l.s===p.full)&&l.from<=d&&(l.to||l.from)>=d);return l?'休假':''}
  const l=(c.leaves||[]).find(l=>l.r===p.id&&l.from<=d&&(l.to||l.from)>=d);return l?(l.type||'休假')+(l.half==='am'?'・上午':l.half==='pm'?'・下午':''):''}
 /* 當天值班：調度板 config/main.duty（住院醫師 id）＋ AI 讀到的泌尿科急診值班、外科部病房值班（meeting/cal.duty，依姓名） */
-function dutyAt(p,d){if((((S.cfg||{}).duty||{})[d]||[]).some(x=>String(x).split(':')[0]===p.id))return true;
+/* 住院醫師排班（roster.html）已公告的那天：{or:[id],icu:{單位:id},er:id}；沒公告回 null */
+const rosterDay=d=>{const r=(S.ro||{})[d.slice(0,7)];if(!r||!r.pub||!r.out)return null;return r.out[+d.slice(8)]||r.out[d.slice(8)]||{}};
+function dutyAt(p,d){const rd=rosterDay(d);if(rd&&((rd.or||[]).includes(p.id)||Object.values(rd.icu||{}).includes(p.id)))return true;
+ if((((S.cfg||{}).duty||{})[d]||[]).some(x=>{const[id,ro]=String(x).split(':');return id===p.id&&(!rd||ro==='w1'||ro==='tot')}))return true;
  const D=((S.mc&&S.mc.duty)||{})[d.slice(0,7)]||{},dd=d.slice(8),er=(D.er||{})[dd]||{},wd=(D.ward||{})[dd]||{};
  return [er.er1,er.er2,er.vs,wd.w1,wd.sec,wd.tot].concat(wd.icu||[]).some(x=>nmIs(p,x))}
 const ST={y:['✓','參加'],n:['✗','不參加'],m:['?','未定'],L:['休','休假'],D:['班','值班'],'':['·','未回覆']};
@@ -302,7 +305,9 @@ function leaveItems(a,b){const c=S.cfg||{},out=[],seen=new Set();
 const leaveNames=d=>hideCats.includes('leave')?[]:leaveItems(d,d).map(x=>x.title);
 const leaveTxt=d=>{const L=leaveNames(d);return L.length?`<div class="lvx" title="${esc('休假：'+L.join('、'))}">休假：${esc(L.join('、'))}</div>`:''};
 /* 當天值班（調度板 config/main 的 duty：['人員id:角色']） */
-function dutyOf(d){const L=((S.cfg||{}).duty||{})[d]||[];return [['sec','二線'],['icu','ICU'],['w1','一線'],['tot','總值'],['','值班']].map(([k,v])=>{const n=L.filter(x=>(String(x).split(':')[1]||'')===k).map(x=>pnm(String(x).split(':')[0]));return n.length?v+' '+n.join('、'):''}).filter(Boolean).join('　')}
+function dutyOf(d){const L=((S.cfg||{}).duty||{})[d]||[],rd=rosterDay(d);
+ const R=rd?[rd.or&&rd.or.length?'刀 '+rd.or.map(pnm).join('、'):'',Object.keys(rd.icu||{}).length?'ICU '+Object.entries(rd.icu).map(([u,id])=>pnm(id)+'（'+u+'）').join('、'):'',rd.er?'急診 '+pnm(rd.er):''].filter(Boolean):[];
+ return R.concat((rd?[['w1','一線'],['tot','總值']]:[['sec','二線'],['icu','ICU'],['w1','一線'],['tot','總值'],['','值班']]).map(([k,v])=>{const n=L.filter(x=>(String(x).split(':')[1]||'')===k).map(x=>pnm(String(x).split(':')[0]));return n.length?v+' '+n.join('、'):''})).filter(Boolean).join('　')}
 /* 癌症討論會下次日期（試算表「週會名單」B1，?action=cancerStatus 只回日期與人數） */
 function ccDate(){const t=S.cc&&S.cc.mtg;const m=String(t||'').match(/(?:(\d{4})[\/.-])?(\d{1,2})[\/.-](\d{1,2})/);if(!m)return'';let y=+(m[1]||today.slice(0,4));let d=`${y}-${String(+m[2]).padStart(2,'0')}-${String(+m[3]).padStart(2,'0')}`;if(!m[1]&&days(today,d)<-60)d=(y+1)+d.slice(4);return d}
 const mDefCat=t=>{const g=guessCat(t);return g==='other'?'conf':g};
@@ -546,7 +551,8 @@ function render(){let pg=page();if(pg==='setup'&&!edit)pg='month';
 
 let evOpened=false;
 async function load(){S.loading=true;render();if(!on()){S.loading=false;render();return}
- const k=['common/people','config/main','meeting/plan','meeting/drive',KEY,'meeting/cal'];const r=await getMany(k);const v=i=>r[i].status==='fulfilled'?r[i].value:null;S.mc=v(5);
+ const RM=[-1,0,1,2].map(n=>addM(today,n).slice(0,7));
+ const k=['common/people','config/main','meeting/plan','meeting/drive',KEY,'meeting/cal',...RM.map(m=>'roster/'+m)];const r=await getMany(k);const v=i=>r[i].status==='fulfilled'?r[i].value:null;S.mc=v(5);S.ro={};RM.forEach((m,i)=>S.ro[m]=v(6+i));
  S.err=r.every(x=>x.status==='rejected')?'conn':'';S.people=v(0);S.cfg=v(1)&&v(1).cfg;if(!pendingM)S.mp=v(2);S.md=v(3);if(!pending)S.cal=v(4);S.loading=false;lastLoad=Date.now();
  /* 從 LINE 的出席連結（?ev=場次鍵）打開：直接開那個活動 */
  if(!evOpened){evOpened=true;const ev=new URLSearchParams(location.search).get('ev');if(ev&&findOcc(ev)){openKey=ev;sel=ev.slice(ev.lastIndexOf('@')+1);cur=sel}}
