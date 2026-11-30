@@ -64,7 +64,7 @@ function csNextFormula_() {
 function csTodoFormula_() {
   const T = q_(CS.TRK);
   const cond = CS_OPEN.map(s => `(st="${s}")`).join('+');
-  return `=IFERROR(LET(t,${T}!A2:Q,st,INDEX(t,,1),f,SORT(FILTER(t,${cond}),4,TRUE),d,INDEX(f,,4),` +
+  return `=IFERROR(LET(t,${T}!A2:Q,st,INDEX(t,,1),od,INDEX(t,,4),f,SORT(FILTER(t,(${cond})*ISNUMBER(od)*(od>=TODAY())),4,TRUE),d,INDEX(f,,4),` +
     `HSTACK(INDEX(f,,1),d,ARRAYFORMULA(IF(d="","",d-TODAY())),INDEX(f,,2),INDEX(f,,3),INDEX(f,,5),INDEX(f,,11),INDEX(f,,15),` +
     `ARRAYFORMULA(TRIM(INDEX(f,,16)&IF(INDEX(f,,17)="",""," "&TEXT(INDEX(f,,17),"m/d")))))),"（目前沒有）")`;
 }
@@ -424,7 +424,7 @@ function csTracker_(sh) {
 function csTodo_(sh) {
   csReset_(sh);
   sh.getRange('A1').setValue('已討論、還沒開刀：注意事項').setFontWeight('bold').setFontSize(13);
-  sh.getRange('A2').setValue('自動產生（會同步到交班單）。內容請在「個案追蹤」K 討論結論、O–Q 會後待辦修改；狀態改「已開刀」就會消失。')
+  sh.getRange('A2').setValue('自動產生：已討論、手術日在今天以後的病人（會同步到交班單）。注意事項可在「個案追蹤」O 欄或交班單裡修改，兩邊會互相同步；手術日過了就會消失。')
     .setFontColor('#888888');
   const head = ['狀態', '手術日', '剩幾天', '姓名', '病歷號', '預定手術', '討論結論', '注意事項 / 會後待辦', '負責 / 期限'];
   sh.getRange(3, 1, 1, head.length).setValues([head]);
@@ -673,47 +673,69 @@ function csFindTab_(tabs, title) {
 
 function csSyncDoc_(ss, st) {
   if (!st.docUrl) return '未設定交班單網址（說明!B1），略過同步';
-  const trk = ss.getSheetByName(CS.TRK);
-  const n = trk.getLastRow();
-  const v = n > 1 ? trk.getRange(2, 1, n - 1, 17).getValues() : [];
-  const list = v.filter(r => CS_OPEN.includes(String(r[0])) && (String(r[1]).trim() || String(r[2]).trim()))
-    .sort((a, b) => (a[3] instanceof Date ? a[3].getTime() : 9e15) - (b[3] instanceof Date ? b[3].getTime() : 9e15));
-  const head = ['手術日', '病人', '預定手術', '討論結論', '注意事項 / 會後待辦', '負責 / 期限'];
-  const rows = list.map(r => [
-    [csDateStr_(r[3]), r[0] === '已討論-待手術' ? '' : '【' + r[0] + '】'].filter(String).join('\n'),
-    String(r[1]).trim() + '\n' + String(r[2]).trim(),
-    String(r[4]).trim(),
-    String(r[10]).trim(),
-    String(r[14]).trim(),
-    [String(r[15]).trim(), r[16] instanceof Date ? csDateStr_(r[16]) : String(r[16]).trim()].filter(String).join('\n'),
-  ]);
-  const sig = JSON.stringify([st.docUrl, st.docTab, rows]);
-  const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('csDocSig') === sig) return '交班單已是最新';
-
   const id = (st.docUrl.match(/\/document\/d\/([\w-]+)/) || [])[1];
   if (!id) return '交班單網址格式不對（說明!B1）';
   const tab = csFindTab_(DocumentApp.openById(id).getTabs(), st.docTab);
   if (!tab) throw new Error('交班單找不到「' + st.docTab + '」分頁：請在交班單新增一個這個名稱的分頁');
   const body = tab.asDocumentTab().getBody();
+  const props = PropertiesService.getScriptProperties();
+  const wrote = JSON.parse(props.getProperty('ccDocW') || '{}');   // 上次寫到交班單的注意事項（雜湊），用來判斷交班單上有沒有被改
+
+  const trk = ss.getSheetByName(CS.TRK);
+  const n = trk.getLastRow();
+  const v = n > 1 ? trk.getRange(2, 1, n - 1, 17).getValues() : [];
+  const idx = new Map(v.map((r, i) => [String(r[2]).trim().replace(/^'/, ''), i]));
+
+  // 1) 交班單 → 追蹤表：注意事項欄跟上次寫的不一樣，代表在交班單上改過，寫回個案追蹤 O 欄
+  let back = 0;
+  const tb0 = body.getTables()[0];
+  if (tb0) {
+    for (let k = 1; k < tb0.getNumRows(); k++) {
+      const row = tb0.getRow(k);
+      if (row.getNumCells() < 4) continue;
+      const mrn = (row.getCell(1).getText().match(/\d{8}/) || [])[0];
+      const txt = row.getCell(3).getText().trim(), t = txt === '—' ? '' : txt;
+      if (!mrn || !(mrn in wrote) || csHash_(t) === wrote[mrn]) continue;
+      const i = idx.get(mrn);
+      if (i === undefined) continue;
+      trk.getRange(i + 2, 15).setValue(t); v[i][14] = t; back++;
+    }
+  }
+
+  // 2) 追蹤表 → 交班單：只列已討論、手術日在今天以後的病人；四欄就好
+  const today = csToday_();
+  const list = v.filter(r => CS_OPEN.includes(String(r[0])) && r[3] instanceof Date && r[3] >= today && (String(r[1]).trim() || String(r[2]).trim()))
+    .sort((a, b) => a[3] - b[3]);
+  const head = ['手術日', '病人', '手術', '注意事項（可直接在這裡改）'];
+  const rows = list.map(r => [
+    csDateStr_(r[3]),
+    String(r[1]).trim() + ' ' + String(r[2]).trim().replace(/^'/, ''),
+    String(r[4]).trim(),
+    String(r[14]).trim() || '—',
+  ]);
+  const sig = JSON.stringify([st.docUrl, st.docTab, rows]);
+  if (!back && props.getProperty('csDocSig') === sig) return '交班單已是最新';
+
   body.clear();
-  body.appendParagraph('癌症討論會：已討論、還沒開刀的注意事項').setHeading(DocumentApp.ParagraphHeading.HEADING2);
-  body.appendParagraph('自動同步自「癌症討論會追蹤表」，更新於 ' +
-    Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy/MM/dd HH:mm') + '。請到追蹤表修改，這一頁的修改會被覆蓋。')
-    .editAsText().setFontSize(9).setForegroundColor('#888888');
+  body.appendParagraph('癌症討論會注意事項').setHeading(DocumentApp.ParagraphHeading.HEADING2);
+  body.appendParagraph('更新 ' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d HH:mm') + '。只有「注意事項」欄的修改會同步回追蹤表（約一小時內）；其他欄位與表格外的文字會被覆蓋。')
+    .editAsText().setFontSize(9).setForegroundColor('#000000');
+  const w = {};
   if (rows.length) {
     const tb = body.appendTable([head, ...rows]);
-    tb.editAsText().setFontSize(10);
+    tb.editAsText().setFontSize(10).setForegroundColor('#000000');
     const h = tb.getRow(0);
     for (let c = 0; c < head.length; c++) h.getCell(c).setBackgroundColor('#EFEFEF');
     h.editAsText().setBold(true);
-    [70, 75, 110, 150, 150, 65].forEach((w, c) => tb.setColumnWidth(c, w));
+    [60, 95, 120, 245].forEach((x, c) => tb.setColumnWidth(c, x));
+    list.forEach((r, k) => { w[String(r[2]).trim().replace(/^'/, '')] = csHash_(rows[k][3] === '—' ? '' : rows[k][3]); });
   } else {
     body.appendParagraph('（目前沒有）');
   }
   try { const p0 = body.getChild(0); if (p0.getType() === DocumentApp.ElementType.PARAGRAPH && !p0.asParagraph().getText()) p0.removeFromParent(); } catch (e) { /* 只剩一段時不能刪 */ }
   props.setProperty('csDocSig', sig);
-  return '已同步 ' + rows.length + ' 位到交班單';
+  props.setProperty('ccDocW', JSON.stringify(w));
+  return (back ? `交班單改了 ${back} 位的注意事項，已寫回追蹤表；` : '') + '已同步 ' + rows.length + ' 位到交班單';
 }
 
 // ---------- 從 Drive 讀討論會檔案 ----------
