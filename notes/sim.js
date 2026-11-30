@@ -141,7 +141,7 @@ function notion(method, url, body, auth) {
   if (db === 'db2' && method === 'patch' && /children$/.test(p) && opt.deptFailAt && ++deptAppends >= opt.deptFailAt) {
     const e = new Error('dept down'); e.code = 400; throw e;
   }
-  if (method === 'get' && (m = p.match(/^\/databases\/(db\d)$/))) return { id: m[1], title: [{ plain_text: '課程筆記' }], properties: dbProps };
+  if (method === 'get' && (m = p.match(/^\/databases\/(db\d)$/))) return { id: m[1], title: [{ plain_text: '課程筆記' }], properties: m[1] === 'db2' && opt.deptNoDate ? { Name: { type: 'title' } } : dbProps };
   if (method === 'post' && (m = p.match(/^\/databases\/(db\d)\/query$/))) {
     const qdb = m[1];
     let list = Object.values(pages).filter(x => !x.archived && x.db === qdb);
@@ -509,6 +509,8 @@ if (opt.deptFailAt) {
   assert.ok(children[pg2[0].id].length < children[pg[0].id].length, '科內那頁中途失敗後不再寫');
   assert.ok(sent.some(x => x.subj.includes('科內 workspace 無法寫入')), '寄出副目標失敗通知');
   assert.ok(!mail.body.includes(pg2[0].url), '失敗的目標不放進通知連結');
+} else if (opt.deptNoDate) {
+  assert.ok(!out.includes('[當日統整｜科內 workspace]'), '科內沒有日期欄位：不做當日統整');
 } else {
   const noIds = l => JSON.stringify(l, (k, v) => (k === 'id' ? undefined : v));
   assert.strictEqual(noIds(children[pg2[0].id]), noIds(children[pg[0].id]), '兩邊內容相同');
@@ -544,6 +546,7 @@ function checkKp(list, label) {
   });
 }
 checkKp(blocks, '新頁面');
+if (opt.deptNoDate) checkKp(children[pg2[0].id], '科內（資料庫沒有日期欄位，檔案完成就補核心重點）');
 if (opt.legacy) {
   const old = Object.values(pages).find(x => x.properties.Name.title[0].plain_text === '舊頁面');
   checkKp(children[old.id], '舊頁面');
@@ -558,6 +561,7 @@ console.log(`✓ ${opt.name}：Gemini 呼叫 ${calls.gen.length} 次（細節萃
 }
 
 runScenario({ name: '兩個 workspace 都寫入、舊頁面的核心重點重整', legacy: true });
+runScenario({ name: '科內資料庫沒有日期欄位：照常寫入、直接補核心重點', deptNoDate: true });
 runScenario({ name: '科內 workspace 中途失敗，主要照常完成', deptFailAt: 2 });
 runScenario({ name: '教科書 PDF（資料夾與 [書] 檔名）', book: true });
 runScenario({ name: '教科書 PDF 寫進另外的教科書資料庫', book: true, bookDb: true });
