@@ -762,6 +762,13 @@ function hoAppend_(t,next,byDate){const n=Math.max(7,t.getRow(0).getNumCells());
   if(byDate){const k_=s=>{const m=String(s||'').match(/^\s*(\d{1,2})\/(\d{1,2})/);return m?(+m[1])*100+(+m[2]):null},k=k_(next[0]);
     if(k!=null)for(let i=1;i<t.getNumRows();i++){const kk=k_(hoCells_(t.getRow(i))[0]);if(kk!=null&&kk>k&&kk-k<600){at=i;break}}}
   const r=at<0?t.appendTableRow():t.insertTableRow(at);for(let j=0;j<n;j++)r.appendTableCell(String(next[j]==null?'':next[j]));return r}
+// 其他主治交班／網站出院紀錄／特殊個案：試算表隱藏工作表「交班資料」（id、kind、json、ts）
+function hoSheet_(){const ss=SpreadsheetApp.getActiveSpreadsheet();let s=ss.getSheetByName('交班資料');if(!s){s=ss.insertSheet('交班資料');s.getRange(1,1,1,4).setValues([['id','kind','json','ts']]);try{s.hideSheet()}catch(e){}}return s}
+function hoItems_(){const s=hoSheet_(),n=s.getLastRow();if(n<2)return[];return s.getRange(2,1,n-1,3).getValues().filter(r=>r[0]).map(r=>{try{return JSON.parse(r[2])}catch(e){return null}}).filter(Boolean)}
+function hoItemPut_(it){if(!it||!it.id||!/^(vs|dc|sp)$/.test(it.kind))throw new Error('bad item');it.ts=Date.now();const s=hoSheet_(),n=s.getLastRow();
+  const ids=n>1?s.getRange(2,1,n-1,1).getValues().map(r=>String(r[0])):[];const i=ids.indexOf(String(it.id));const row=i<0?n+1:i+2;
+  s.getRange(row,1,1,4).setValues([[it.id,it.kind,JSON.stringify(it),new Date()]]);return it}
+function hoItemDel_(id){const s=hoSheet_(),n=s.getLastRow();if(n<2)return;const ids=s.getRange(2,1,n-1,1).getValues().map(r=>String(r[0]));const i=ids.indexOf(String(id));if(i>=0)s.deleteRow(i+2)}
 function hoSiteLoad_(force){const C=CacheService.getScriptCache();let doc=null,err='';
   if(!force){const h=C.get('hoSite');if(h)try{doc=JSON.parse(h)}catch(e){}}
   if(!doc){try{doc=hoDocRead_();try{C.put('hoSite',JSON.stringify(doc),60)}catch(e){}}catch(e){err=String(e.message||e)}}
