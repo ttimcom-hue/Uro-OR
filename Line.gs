@@ -150,10 +150,24 @@ function linePostback_(ev) {
 }
 
 // ---------- 值班、行程、晨會 ----------
+// 住院醫師排班（roster.html）已公告的那天：{or:[id], icu:{單位:id}, er:id}；沒公告回 null（改用調度板 config/main 的 duty）
+function lineRosterDay_(d, cache) {
+  const mo = d.slice(0, 7);
+  if (!(mo in cache)) cache[mo] = lineJson_('roster/' + mo);
+  const r = cache[mo];
+  if (!r || !r.pub || !r.out) return null;
+  return r.out[+d.slice(8)] || r.out[d.slice(8)] || {};
+}
 function lineDuty_(d) {
   const P = linePeople_(), cfg = ((lineJson_('config/main') || {}).cfg) || {}, nm = id => { const p = P.find(x => x.id === id) || (cfg.res || []).find(x => x.id === id); return p ? (p.full || p.n) : id; };
-  const L = (cfg.duty || {})[d] || [], R = { sec: '二線', icu: 'ICU', w1: '一線', tot: '總值', '': '值班' }, out = [];
-  Object.keys(R).forEach(k => { const n = L.filter(x => (String(x).split(':')[1] || '') === k).map(x => nm(String(x).split(':')[0])); if (n.length) out.push(R[k] + ' ' + n.join('、')); });
+  const L = (cfg.duty || {})[d] || [], R = { sec: '二線', icu: 'ICU', w1: '一線', tot: '總值', '': '值班' }, out = [], rd = lineRosterDay_(d, {});
+  if (rd) {
+    if ((rd.or || []).length) out.push('刀 ' + rd.or.map(nm).join('、'));
+    const ic = Object.keys(rd.icu || {}).map(u => nm(rd.icu[u]) + '（' + u + '）');
+    if (ic.length) out.push('ICU ' + ic.join('、'));
+    if (rd.er) out.push('急診 ' + nm(rd.er));
+  }
+  Object.keys(R).forEach(k => { if (rd && k !== 'w1' && k !== 'tot') return; const n = L.filter(x => (String(x).split(':')[1] || '') === k).map(x => nm(String(x).split(':')[0])); if (n.length) out.push(R[k] + ' ' + n.join('、')); });
   let mc = {};
   try { mc = meetingCalRead(); } catch (e) { }
   const D = ((mc.duty || {})[d.slice(0, 7)]) || {}, dd = d.slice(8), er = (D.er || {})[dd], sw = (D.eswl || {})[dd], wd = (D.ward || {})[dd];
@@ -176,11 +190,17 @@ function lineMyDuty_(uid) {
   const cfg = ((lineJson_('config/main') || {}).cfg) || {}, out = [];
   let mc = {};
   try { mc = meetingCalRead(); } catch (e) { }
-  const is = x => !!x && (x === me.full || x === me.n || (me.full && lineNear1_(x, me.full)));
+  const is = x => !!x && (x === me.full || x === me.n || (me.full && lineNear1_(x, me.full))), rc = {};
   for (let i = 0; i < 62; i++) {   // 今天起約兩個月
     const d = lineToday_(i);
     const tags = [];
-    ((cfg.duty || {})[d] || []).forEach(x => { const [id, ro] = String(x).split(':'); if (id === me.id) tags.push({ sec: '二線', icu: 'ICU', w1: '一線', tot: '總值' }[ro] || '值班'); });
+    const rd = lineRosterDay_(d, rc);
+    if (rd) {
+      if ((rd.or || []).indexOf(me.id) >= 0) tags.push('值（刀）');
+      Object.keys(rd.icu || {}).forEach(u => { if (rd.icu[u] === me.id) tags.push('ICU ' + u); });
+      if (rd.er === me.id) tags.push('急診');
+    }
+    ((cfg.duty || {})[d] || []).forEach(x => { const [id, ro] = String(x).split(':'); if (id === me.id && (!rd || ro === 'w1' || ro === 'tot')) tags.push({ sec: '二線', icu: 'ICU', w1: '一線', tot: '總值' }[ro] || '值班'); });
     const D = ((mc.duty || {})[d.slice(0, 7)]) || {}, dd = d.slice(8), er = (D.er || {})[dd] || {}, sw = (D.eswl || {})[dd] || {};
     if (is(er.er1)) tags.push('急診一線'); if (is(er.er2)) tags.push('急診二線'); if (is(er.vs)) tags.push('急診主治'); if (is(sw.r) || is(sw.vs)) tags.push('碎石');
     if (tags.length) out.push(`${lineMd_(d)}（${lineDow_(d)}）${[...new Set(tags)].join('、')}`);

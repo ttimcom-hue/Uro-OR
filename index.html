@@ -617,7 +617,7 @@ async function flushDays(dates){if(!gsOn()||!dates||!dates.length)return;const k
   try{await gsSetMany(part);part.forEach(x=>pendP.delete(x.key));syncState='gs';lastSaved=new Date()}catch(e){syncState='err';part.forEach((x,k)=>setTimeout(()=>{if(pendP.has(x.key)){const v=LS.get(x.key);if(v)gsFlush(x.key,v)}},15000+k*1500+Math.random()*4000))}
   const el=$('#sync');if(el)el.textContent=syncTxt()}}
 async function gsFlush(path,obj){if(writing[path]){writing[path].next=obj;return}writing[path]={};try{await gsSlot();try{await gsSet(path,obj)}finally{gsFree()}syncState='gs';if(!writing[path].next){pendP.delete(path);lastSaved=new Date()}}catch(e){{syncState='err';setTimeout(()=>{if(pendP.has(path)){const v=LS.get(path);if(v)gsFlush(path,v)}},15000+Math.random()*15000)}}const nx=writing[path].next;delete writing[path];if(nx)gsFlush(path,nx);const el=$('#sync');if(el)el.textContent=syncTxt()}
-async function gsBoot(){if(!gsOn())return loadNext();try{const c0=await gsGet('config/main'),cl=LS.get('config/main'),c=newer(c0,cl);if(c&&c.cfg)cfg=fixCfg(c.cfg);if(c&&c===cl&&c0&&(+cl.ts||0)>(+c0.ts||0))persist('config/main',{cfg});const d0=await gsGet('days/'+curDate);const loc=LS.get('days/'+curDate);const d=newer(d0,loc);if(d&&d===loc&&d0&&(+loc.ts||0)>(+d0.ts||0))persist('days/'+curDate,loc);if(d){day=d;for(const k of Object.keys(newDay(curDate)))if(day[k]==null)day[k]=newDay(curDate)[k]}syncState='gs'}catch(e){syncState='err'}render();rosterSync().then(inboxDuty)}
+async function gsBoot(){if(!gsOn())return loadNext();try{const c0=await gsGet('config/main'),cl=LS.get('config/main'),c=newer(c0,cl);if(c&&c.cfg)cfg=fixCfg(c.cfg);if(c&&c===cl&&c0&&(+cl.ts||0)>(+c0.ts||0))persist('config/main',{cfg});const d0=await gsGet('days/'+curDate);const loc=LS.get('days/'+curDate);const d=newer(d0,loc);if(d&&d===loc&&d0&&(+loc.ts||0)>(+d0.ts||0))persist('days/'+curDate,loc);if(d){day=d;for(const k of Object.keys(newDay(curDate)))if(day[k]==null)day[k]=newDay(curDate)[k]}syncState='gs'}catch(e){syncState='err'}render();rosterSync().then(inboxDuty).then(()=>rosterDuty(true))}
 const saveCfg=()=>persist('config/main',{cfg});
 const saveDay=()=>{delete day.demo;persist('days/'+day.date,day)};
 const syncTxt=()=>(pendP.size?'儲存中…・':lastSaved?`已自動儲存 ${String(lastSaved.getHours()).padStart(2,'0')}:${String(lastSaved.getMinutes()).padStart(2,'0')}・`:'')+(syncState==='gs'?'已同步 Google 試算表':syncState==='cloud'?'已同步到雲端':syncState==='err'?'雲端同步失敗，暫存於本機':'僅存於此瀏覽器');
@@ -635,7 +635,7 @@ async function inboxCheck(){if(inboxBusy||!gsOn())return;inboxBusy=true;try{
  await gsSet('inbox/or',{ts:ib.ts,by:ib.by||'',dates:R.dates,done:Date.now(),txt:''});
  if(R.dates.length)toast(`已套用院內上傳的刀表：${R.dates.map(d=>(+d.slice(5,7))+'/'+(+d.slice(8))).join('、')}`);render()
 }catch(e){}finally{inboxBusy=false}}
-setInterval(()=>{try{inboxCheck();const a=document.activeElement;if(tab==='er'&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))loadER()}catch(e){}},45000);
+setInterval(()=>{try{inboxCheck();rosterDuty();const a=document.activeElement;if(tab==='er'&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))loadER()}catch(e){}},45000);
 async function loadDay(date){setTimeout(()=>{if(day&&Array.isArray(day.er)&&day.er.length)loadER()},50);curDate=date;LS.set('last',date);let d=null;if(gsOn()){try{d=await gsGet('days/'+date)}catch(e){syncState='err'}}if(db){try{const s=await db.doc('days/'+date).get();if(s.exists)d=JSON.parse(JSON.stringify(s.data()))}catch(e){}}
  const loc=LS.get('days/'+date);day=newer(d,loc)||newDay(date);if(loc&&day===loc&&d&&(+loc.ts||0)>(+d.ts||0))persist('days/'+date,day);for(const k of Object.keys(newDay(date)))if(day[k]==null)day[k]=newDay(date)[k]}
 
@@ -965,21 +965,37 @@ async function dutyImgParse(f){const msg=t=>{const m=$('#dutyimgmsg');if(m)m.tex
   const {n,days}=applyDutyRows(Y,M,v.days.map(r=>({d:r.d,w1:r.gu1,sec:r.gu2,icu:r.icu,tot:r.tot})));
   dutyMonth=`${Y}-${pad(M)}`;saveCfg();render();msg(`已匯入 ${Y}/${M} 共 ${days} 天、本科 ${n} 人次。請對照月曆，名字不對可點掉重加。`)}catch(e){msg(e&&e.code==='rate_limited'?'請稍後再試':'辨識失敗，請改用貼上文字。')}}
 /* 外科部病房值班表一列一天 {d,w1:GU 一線,sec:GU 二線,icu:[4BI、3BI…],tot:總值}（人名）→ cfg.duty；只留對得到本科住院醫師的名字 */
-function applyDutyRows(Y,M,rows){const pad=x=>String(x).padStart(2,'0');
+/* only：只套這些角色（住院醫師排班已公告的月份只補一線、總值），其他角色保留原本的 */
+function applyDutyRows(Y,M,rows,only){const pad=x=>String(x).padStart(2,'0');
  /* 班表上的人名對到本科住院醫師；AI 讀錯一個字（「謝佳壓」→謝佳駤）也算，但要只對到一個人 */
  const near1=(a,b)=>a.length===b.length&&a.length>=3&&[...a].filter((c,i)=>c!==b[i]).length===1;
  const match=name=>{name=String(name||'').replace(/\s/g,'');if(!name)return null;const r=cfg.res.find(r=>resKeys(r).some(k=>k&&(name.includes(k)||k.includes(name)&&name.length>=2)));if(r)return r.id;
   const L=cfg.res.filter(r=>resKeys(r).some(k=>k&&near1(name,k)));return L.length===1?L[0].id:null};
  cfg.duty=cfg.duty||{};let n=0,days=0;
- for(const row of rows){const d=+row.d;if(!d||d>31)continue;const ds=`${Y}-${pad(M)}-${pad(d)}`;const L=[];const add=(nm,ro)=>{const id=match(nm);if(id&&!L.some(x=>x.startsWith(id+':')))L.push(id+':'+ro)};
+ for(const row of rows){const d=+row.d;if(!d||d>31)continue;const ds=`${Y}-${pad(M)}-${pad(d)}`;const L=only?(cfg.duty[ds]||[]).filter(x=>!only.includes(String(x).split(':')[1]||'')):[];const add=(nm,ro)=>{if(only&&!only.includes(ro))return;const id=match(nm);if(id&&!L.some(x=>x.startsWith(id+':')))L.push(id+':'+ro)};
   add(row.sec,'sec');add(row.w1,'w1');(Array.isArray(row.icu)?row.icu:[row.icu]).forEach(x=>add(x,'icu'));add(row.tot,'tot');days++;
   if(L.length){cfg.duty[ds]=L;n+=L.length}else delete cfg.duty[ds]}
  return{n,days}}
 /* Apps Script AI 辨識的外科部病房值班表（meeting/cal.duty，來源：科務收件匣或晨會資料夾的班表）：每個月的檔案有更新（ts 變大）才套用一次，之後手動修改不會被蓋掉 */
 async function inboxDuty(){if(!gsOn())return;try{const v=await gsGet('meeting/cal');if(!v||!v.duty)return;cfg.dutyAuto=cfg.dutyAuto||{};const msg=[];
  for(const[mo,o]of Object.entries(v.duty)){const rows=Object.entries(o.ward||{}).map(([d,r])=>({d:+d,...r}));if(!rows.length||(+cfg.dutyAuto[mo]||0)>=(+o.ts||0))continue;
-  const[Y,M]=mo.split('-').map(Number);const r=applyDutyRows(Y,M,rows);cfg.dutyAuto[mo]=+o.ts;msg.push(`${M} 月 ${r.days} 天`)}
+  const[Y,M]=mo.split('-').map(Number);const r=applyDutyRows(Y,M,rows,(cfg.dutyRoster||{})[mo]?['w1','tot']:null);cfg.dutyAuto[mo]=+o.ts;msg.push(`${M} 月 ${r.days} 天`)}
  if(msg.length){saveCfg();render();toast('已從 Drive 班表套用值班：'+msg.join('、'))}}catch(e){}}
+/* 住院醫師排班（roster.html）已公告的月份：roster/YYYY-MM.out（{日:{or:[id],icu:{單位:id},er}}）→ cfg.duty 的二線（刀班）與 ICU。
+   這個月本科住院醫師原本的二線／ICU／未分類值班換成排班的，一線、總值不動；排班有更新（ts 變大）才再套一次（記在 cfg.dutyRoster）。 */
+let rosterDutyAt=0;
+async function rosterDuty(force){if(!gsOn()||(!force&&Date.now()-rosterDutyAt<3e5))return;rosterDutyAt=Date.now();
+ const t=new Date(),mo0=`${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}`,nx=new Date(t.getFullYear(),t.getMonth()+1,1),mo1=`${nx.getFullYear()}-${String(nx.getMonth()+1).padStart(2,'0')}`;
+ const mos=[...new Set([mo0,mo1,dutyMonth||day.date.slice(0,7)])],msg=[];
+ for(const mo of mos){let v=null;try{v=await gsGet('roster/'+mo)}catch(e){continue}cfg.dutyRoster=cfg.dutyRoster||{};
+  if(!v||!v.pub||!v.out){continue}if((+cfg.dutyRoster[mo]||0)>=(+v.ts||0))continue;
+  const[Y,M]=mo.split('-').map(Number),n=new Date(Date.UTC(Y,M,0)).getUTCDate(),ids=new Set(cfg.res.map(r=>r.id));cfg.duty=cfg.duty||{};
+  for(let d=1;d<=n;d++){const ds=`${mo}-${String(d).padStart(2,'0')}`,o=v.out[d]||v.out[String(d).padStart(2,'0')]||{};
+   const L=(cfg.duty[ds]||[]).filter(x=>{const[r,ro]=String(x).split(':');return!(ids.has(r)&&(ro==='sec'||ro==='icu'||!ro))});
+   (o.or||[]).forEach(id=>{if(!L.includes(id+':sec'))L.push(id+':sec')});Object.values(o.icu||{}).forEach(id=>{if(id&&!L.includes(id+':icu'))L.push(id+':icu')});
+   if(L.length)cfg.duty[ds]=L;else delete cfg.duty[ds]}
+  cfg.dutyRoster[mo]=+v.ts;msg.push(`${M} 月`)}
+ if(msg.length){saveCfg();render();toast('已套用住院醫師排班：'+msg.join('、'))}}
 function satView(){const mo=dutyMonth||day.date.slice(0,7);const[Y,M]=mo.split('-').map(Number);const n=new Date(Date.UTC(Y,M,0)).getUTCDate();const res=cfg.res.filter(r=>r.on);const sats=[];for(let d=1;d<=n;d++){const ds=`${mo}-${String(d).padStart(2,'0')}`;if(dowOf(ds)===6)sats.push(ds)}
  return `<section class="card"><h2>週六人力 ${Y}/${M} <small>每月預排；點名字切換：不上 → 報一天（刀房）→ 報半天（上午刀房）→ 上午 OPD → 值班</small></h2>
  <div class="row" style="margin-bottom:8px"><button class="btn p" data-act="satAuto">依值班表自動建議本月週六</button><span class="note">規則：週五值班的人上午 cover OPD（報半天）；週六值班的人進刀房；週日值班的人週六不排；其餘挑 R3 以上補到刀房約 2 人，盡量輪流。</span></div>
@@ -991,7 +1007,9 @@ function satView(){const mo=dutyMonth||day.date.slice(0,7);const[Y,M]=mo.split('
 let dutyMonth=null,advF='',view=LS.get('view')||((typeof innerWidth!=='undefined'&&innerWidth<700)?'m':'v'),mroom='',ppm=+LS.get('ppm')||2,zfit=LS.get('zfit')!==false;
 function dutyView(){const mo=dutyMonth||day.date.slice(0,7);const[Y,M]=mo.split('-').map(Number);const n=new Date(Date.UTC(Y,M,0)).getUTCDate();const off=(new Date(Date.UTC(Y,M-1,1)).getUTCDay()+6)%7;const nm=id=>(cfg.res.find(r=>r.id===id)||{}).n||id;
  const cells=[];for(let i=0;i<off;i++)cells.push('<div></div>');for(let d=1;d<=n;d++){const ds=`${mo}-${String(d).padStart(2,'0')}`,ids=(cfg.duty||{})[ds]||[],w=dowOf(ds);cells.push(`<div class="dcell${ds===day.date?' today':''}${w===0||w===6?' we':''}"><b>${d}</b><div>${ids.map(id=>{const[rid,ro]=String(id).split(':');return `<button class="btn s ${ro?'d'+ro:''}" data-act="dutyDel" data-d="${ds}" data-r="${esc(id)}" title="移除">${esc(nm(rid))}${ro?'·'+ROLEN[ro]:''}</button>`}).join('')}</div><select data-ch="dutyAdd" data-d="${ds}" aria-label="${ds} 加入值班"><option value="">＋</option><optgroup label="二線（可上刀）">${cfg.res.filter(r=>r.on).map(r=>`<option value="${r.id}:sec">${esc(r.n)}</option>`).join('')}</optgroup><optgroup label="ICU（不能上刀）">${cfg.res.filter(r=>r.on).map(r=>`<option value="${r.id}:icu">${esc(r.n)}</option>`).join('')}</optgroup><optgroup label="一線">${cfg.res.filter(r=>r.on).map(r=>`<option value="${r.id}:w1">${esc(r.n)}</option>`).join('')}</optgroup><optgroup label="總值">${cfg.res.filter(r=>r.on).map(r=>`<option value="${r.id}:tot">${esc(r.n)}</option>`).join('')}</optgroup></select></div>`)}
+ const fromRoster=(cfg.dutyRoster||{})[mo]?`<p class="note" style="background:var(--soft);padding:6px 10px;border-radius:8px">🧮 ${M} 月的二線／ICU 來自住院醫師排班（已公告）。要換班請到${LOCAL?'科務入口的「排班」':`<a href="roster.html#t=grid&m=${mo}">住院醫師排班</a>`}；在這裡改的，下次排班更新時會被取代。外科部值班表只補一線、總值。</p>`:'';
  return `<section class="card"><h2>值班表 <small>匯入後，值班隔天下午自動排 pm；值班分 ICU（不能上刀）與二線（可跟小夜刀、急診刀）；週六值班會在公告加「（值班）」</small></h2>
+ ${fromRoster}
  <div class="row"><label class="row" style="gap:6px">月份<input type="month" data-ch="dutyM" value="${mo}"></label><label class="row" style="gap:4px"><input type="checkbox" data-ch="postCall" ${cfg.set.postCall!==false?'checked':''}> 值班隔天下午 pm</label></div>
  <details ${Object.keys(cfg.duty||{}).some(d=>d.startsWith(mo))?'':'open'} style="margin-top:8px"><summary>匯入值班表（圖片或文字）</summary><div class="row" style="margin:6px 0"><button class="btn p" data-act="dutyImgPick">上傳值班表圖片</button><input type="file" id="dutyImg" accept="image/png,image/jpeg,image/gif,image/webp,image/heic,image/heif,image/bmp" hidden data-ch="dutyImg"><span class="note" id="dutyimgmsg">${sampler?'由 Claude 辨識外科部病房值班表：GU 欄的一線／二線、ICU 欄（4BI、3BI）、總值，只取本科住院醫師。':'圖片辨識需在 Claude 線上版開啟；此版本請改用下方貼上文字。'}</span></div><textarea id="dutyTxt" rows="6" style="width:100%" placeholder="從 Excel、Google 試算表或 LINE 複製貼上，支援：&#10;11/23 亭易&#10;23（一）	正宇	華緯&#10;外科部值班表若有 Excel／Word 原檔：選取整張表格（含標題）複製貼上即可，會自動抓 GU 一線／二線、4BI／3BI（ICU）、總值&#10;也可以逐行輸入，例：11/23 ICU 亭易 二線 正宇&#10;或橫式月曆：第一列 1、2、3…31，每位住院醫師一列，格子填 ICU 或 二線"></textarea><div class="row"><button class="btn p" data-act="dutyGo">匯入到 ${Y}/${M}</button><button class="btn" data-act="dutyClear">清除 ${M} 月值班</button></div><p class="note" id="dutymsg">名字可用全名或簡稱；別名可在下方名單的「別名」欄設定（例如 Gary）。</p></details>
  <div class="dcal">${['一','二','三','四','五','六','日'].map(x=>`<div class="dh">${x}</div>`).join('')}${cells.join('')}</div></section>`}

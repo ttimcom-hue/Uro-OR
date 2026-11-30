@@ -147,7 +147,7 @@ const isStand=()=>{try{return matchMedia('(display-mode: standalone)').matches||
 const page=()=>(location.hash||'#'+(APREF().start||'home')).slice(1);
 
 /* 載入：先用上次存在本機的資料立刻畫出來（hubcache），背景再一次向 Apps Script 取最新資料 */
-const KEYS=()=>['common/people','common/links','config/main','days/'+today,'days/'+tmr,'er/list','common/handoff','meeting/drive','meeting/plan','feedback/list','calendar/events','meeting/cal','line/notices'];
+const KEYS=()=>['common/people','common/links','config/main','days/'+today,'days/'+tmr,'er/list','common/handoff','meeting/drive','meeting/plan','feedback/list','calendar/events','meeting/cal','line/notices',...new Set(['roster/'+today.slice(0,7),'roster/'+tmr.slice(0,7)])];
 /* 首頁「接下來兩週」：行事曆的單次活動＋晨會網站的重要會議（例行的晨會、癌症討論會不列），點進行事曆 */
 function upcoming(){const end=addD(today,14),L=[],seen=new Set();
  const add=(e,src)=>{if(!e||e.del||!e.date||e.date>end||(e.end&&e.end>e.date?e.end:e.date)<today||['mtg','cc'].includes(e.cat))return;const k=e.date+'|'+e.title;if(seen.has(k))return;seen.add(k);L.push({...e,src})};
@@ -157,7 +157,7 @@ function upcoming(){const end=addD(today,14),L=[],seen=new Set();
  return `<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between"><b>📆 接下來兩週</b><a class="note" href="calendar.html#list">看行事曆 →</a></div>
   ${L.length?`<ul style="margin:6px 0 0;padding-left:20px">${L.slice(0,8).map(e=>{const s=me&&(att[e.src+':'+e.id+'@'+e.date]||{})[me];return `<li><a href="calendar.html#list" style="color:inherit">${md(e.date)} ${esc(e.time||'')} <b>${esc(e.title)}</b></a>${e.place?` <span class="note">${esc(e.place)}</span>`:''}${s?` <span class="chip">${ST[s]}</span>`:''}</li>`}).join('')}</ul>`:'<p class="note" style="margin:6px 0 0">沒有登記的活動。</p>'}</div>`}
 function apply(m){const v=k=>m[k]===undefined?null:m[k];
- S.people=v('common/people');S.links=v('common/links');S.cfg=v('config/main')&&v('config/main').cfg;S.dT=v('days/'+today);S.dM=v('days/'+tmr);S.er=v('er/list');S.ho=v('common/handoff');S.md=v('meeting/drive');S.mp=v('meeting/plan');S.fb=v('feedback/list');S.cal=v('calendar/events');S.mc=v('meeting/cal');S.ln=v('line/notices');
+ S.people=v('common/people');S.links=v('common/links');S.cfg=v('config/main')&&v('config/main').cfg;S.dT=v('days/'+today);S.dM=v('days/'+tmr);S.er=v('er/list');S.ho=v('common/handoff');S.md=v('meeting/drive');S.mp=v('meeting/plan');S.fb=v('feedback/list');S.cal=v('calendar/events');S.mc=v('meeting/cal');S.ln=v('line/notices');S.ro={};Object.keys(m).filter(k=>k.startsWith('roster/')).forEach(k=>S.ro[k.slice(7)]=m[k]);
  if(!S.people&&S.cfg)S.people=seed(S.cfg)}
 {const c=LS.get('hubcache');if(c&&c.m){apply(c.m);if(c.cc)S.cc=c.cc;S.loading=false;S.stale=true}}
 async function load(){if(!S.stale)S.loading=true;render();if(!on()){S.loading=false;S.err='nosync';render();return}ccLoad();
@@ -168,6 +168,8 @@ async function load(){if(!S.stale)S.loading=true;render();if(!on()){S.loading=fa
  S.loading=false;S.stale=false;render()}
 function seed(c){const now=Date.now();return{ts:now,seeded:true,people:[...(c.res||[]).map(r=>({id:r.id,n:r.n,full:(String(r.alias||'').split(/[,，]/)[0]||'').trim(),role:r.lv==='Fellow'?'F':'R',lv:r.lv,on:!!r.on,ts:now})),...(c.sur||[]).map(x=>({id:'vs_'+x.n,n:x.n,full:x.n,role:'VS',lv:x.t||'主治醫師',on:true,ts:now}))]}}
 const P=()=>(S.people&&S.people.people)||[];
+/* 住院醫師排班（roster.html）已公告的那天：{or:[id],icu:{單位:id},er:id}；沒公告回 null（改用調度板 config/main.duty） */
+const rosterDay=ds=>{const r=(S.ro||{})[ds.slice(0,7)];if(!r||!r.pub||!r.out)return null;return r.out[+ds.slice(8)]||r.out[ds.slice(8)]||{}};
 const nm=id=>{const p=P().find(x=>x.id===id);if(p)return p.n;const r=((S.cfg||{}).res||[]).find(x=>x.id===id);return r?r.n:id};
 
 function home(){if(S.err==='nosync')return setupCard();
@@ -176,7 +178,9 @@ function home(){if(S.err==='nosync')return setupCard();
  const vl=(c.vsLeaves||[]).filter(l=>l.from<=today&&(l.to||l.from)>=today).map(l=>esc(l.s));
  const day=(d,lab,ds)=>{const cs=(d&&d.cases||[]).filter(x=>!x.eve);const rooms=new Set(cs.map(x=>x.room).filter(r=>r!=='ESWL'));return `<a class="kpi" href="./#plan"><span>${lab} ${md(ds)}刀房</span><b>${cs.length?cs.length+' 台':'—'}</b><span>${cs.length?rooms.size+' 間房':'刀表未匯入'}</span></a>`};
  const er=((S.er&&S.er.items)||[]).filter(e=>!e.del&&(e.st||'wait')!=='done');const ct=t=>er.filter(e=>e.t===t).length;
- const duty=[['sec','二線'],['icu','ICU'],['w1','一線'],['tot','總值'],['','']].map(([k,v])=>g(k).length?(v?v+' ':'')+g(k).join('、'):'').filter(Boolean).map(esc).join('　');
+ const rd=rosterDay(today);
+ const duty=(rd?[rd.or&&rd.or.length?'刀 '+rd.or.map(nm).join('、'):'',Object.keys(rd.icu||{}).length?'ICU '+Object.entries(rd.icu).map(([u,id])=>nm(id)+'（'+u+'）').join('、'):'',rd.er?'急診 '+nm(rd.er):''].concat([['w1','一線'],['tot','總值']].map(([k,v])=>g(k).length?v+' '+g(k).join('、'):'')):
+  [['sec','二線'],['icu','ICU'],['w1','一線'],['tot','總值'],['','']].map(([k,v])=>g(k).length?(v?v+' ':'')+g(k).join('、'):'')).filter(Boolean).map(esc).join('　');
  /* Apps Script AI 辨識的班表與休假代理（meeting/cal：科務收件匣、晨會資料夾的人力表／班表） */
  const ibm=((S.mc&&S.mc.duty)||{})[today.slice(0,7)]||{},dd=today.slice(8),er0=(ibm.er||{})[dd],sw=(ibm.eswl||{})[dd],wd=(ibm.ward||{})[dd];
  const lab=a=>a.filter(([,v])=>v).map(([k,v])=>k+' '+v).map(esc).join('　');
@@ -188,7 +192,7 @@ function home(){if(S.err==='nosync')return setupCard();
  return `<section><h2>① 今日總覽 <small>${md(today)}</small></h2><div class="kpis">${day(S.dT,'今天',today)}${day(S.dM,'明天',tmr)}
   ${(()=>{let d=today;for(let i=0;i<7&&new Date(d+'T00:00:00').getDay()!==2;i++)d=addD(d,1);const w=((S.md&&S.md.weeks)||[]).find(x=>x.d===d),n=(w?(w.outline||[]).length:0)+(((S.mp&&S.mp.items)||[]).filter(x=>!x.del&&x.d===d).length);return `<a class="kpi" href="meeting.html"><span>下次晨會 ${md(d)}</span><b>${n?n+' 項':'—'}</b><span>${w?'簡報已上傳':'還沒有簡報'}</span></a>`})()}${ccKpi()}<a class="kpi" href="./#er"><span>急診刀待處理</span><b>${er.length} 台</b><span>${er.length?`插刀 ${ct('insert')}・緊急 ${ct('urgent')}・一般急 ${ct('general')}`:'目前沒有'}</span></a></div>
   <div class="card" style="margin-top:10px"><dl class="dl">${myDay()}
-   <dt>今晚值班</dt><dd>${duty||wardTxt||'<span class="note">值班表未匯入（放進 Drive 科務收件匣，或在調度板「人力與能力」匯入）</span>'}</dd>
+   <dt>今晚值班${rd?' <a class="note" href="roster.html">班表</a>':''}</dt><dd>${duty||wardTxt||'<span class="note">值班表未匯入（放進 Drive 科務收件匣，或在調度板「人力與能力」匯入）</span>'}</dd>
    ${erDuty?`<dt>泌尿科急診</dt><dd>${erDuty}</dd>`:''}${eswl?`<dt>碎石</dt><dd>${eswl}</dd>`:''}${ibLv.length?`<dt>休假代理</dt><dd>${esc(ibLv.join('；'))}</dd>`:''}
    <dt>住院醫師休假</dt><dd>${lv.length?esc(lv.join('、')):'<span class="note">無</span>'}</dd>
    <dt>主治休假</dt><dd>${vl.length?vl.join('、'):'<span class="note">無</span>'}</dd></dl></div>${lnCard()}${upCard()}${upcoming()}</section>
@@ -227,6 +231,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.21',d:'2026-11-30',t:'班表同步到所有網站',s:['科務入口','行事曆','刀房調度板','LINE 機器人'],i:['住院醫師排班公告後，入口首頁「今晚值班」、行事曆、LINE「值班／我的值班」都直接顯示刀班、ICU（含單位）與急診，換班馬上跟著變','刀房調度板打開時自動套用公告的班表（刀→二線、ICU→ICU）；之後再上傳外科部值班表，這個月只補一線、總值，不會蓋掉','排班頁可以「📥 帶入現有值班」（從調度板或外科部值班表），並提醒跟外科部值班表不一樣的日子']},
  {v:'2.20',d:'2026-11-30',t:'住院醫師排班',s:['科務入口','刀房調度板'],i:['新的「🧮 排班」：每月值班表（值＝刀班、值(ICU)＋ICU 單位、急診），跟原本的 Excel 一樣的格式與統計表（平日／週六／週日含連假）','填不可值班、盡量不要、想值的日子（調度板休假自動帶入），一鍵自動排班：不連值、班數與假日平均、累計平衡；手動排的會鎖定','換班、復原、公告後異動紀錄；匯出 Excel、LINE 訊息、個人 .ics 行事曆、列印，並可套用到刀房調度板的值班人力']},
  {v:'2.19',d:'2026-11-30',t:'LINE 機器人',s:['科務入口','晨會','行事曆'],i:['科內群組的 LINE 小幫手：打「出席」按按鈕回覆參加、「值班」「我的值班」「行程」「晨會」查詢','群組打「#公告 …」會同步到科務入口與晨會網站；傳會議圖片後打「#會議」，AI 放進行事曆並附上圖片','需要管理者先申請 LINE 官方帳號並設定金鑰（見開發說明「LINE 機器人」）']},
  {v:'2.18',d:'2026-11-30',t:'PDF 轉筆記（教科書、論文、指引）',s:['科務入口'],i:['新的「📖 PDF 轉筆記」：用 Google 表單上傳教科書章節、論文或指引 PDF，AI 依 NotebookLM 的整理方式分段做成 Notion 筆記，完成後寄信通知（表單網址設定好之前先列在「規劃中」）','教科書自動寫進泌尿醫學知識庫裡對應的章節分頁（例如 Campbell Urology → Ch 12），已經有筆記的章節不會覆蓋；論文、指引放在對應的研究類型／學會頁','原文粗體與 Key Points 自動加螢光筆、漏抓的粗體字與表格自動補上、圖片自動貼在圖像描述旁、流程圖轉成步驟']},
@@ -285,7 +290,9 @@ function fbPage(){if(S.err==='nosync')return setupCard();
 const START=[['home','首頁'],['cal','行事曆'],['people','人員名冊'],['links','常用連結'],['fb','回饋・更新'],['ho','（泌尿科交班網站）'],['cc','（癌症討論會網站）']];
 let meMsg='',meCode='';
 function myDay(){const id=APREF().me;if(!id)return '';const p=P().find(x=>x.id===id);if(!p)return '';const c=S.cfg||{},L=(c.duty||{})[today]||[];
- const role={sec:'二線',icu:'ICU',w1:'一線',tot:'總值','':'值班'};const d=L.map(String).filter(x=>x.split(':')[0]===id).map(x=>role[x.split(':')[1]||'']||'值班');
+ const role={sec:'二線',icu:'ICU',w1:'一線',tot:'總值','':'值班'},rd=rosterDay(today);
+ const d=rd?[...(rd.or||[]).includes(id)?['值（刀）']:[],...Object.entries(rd.icu||{}).filter(([,x])=>x===id).map(([u])=>'ICU '+u),...rd.er===id?['急診']:[],...L.map(String).filter(x=>x.split(':')[0]===id&&/:(w1|tot)$/.test(x)).map(x=>role[x.split(':')[1]])]
+  :L.map(String).filter(x=>x.split(':')[0]===id).map(x=>role[x.split(':')[1]||'']||'值班');
  const lv=(c.leaves||[]).find(l=>l.r===id&&l.from<=today&&(l.to||l.from)>=today);
  return `<dt>👤 ${esc(p.n)}</dt><dd>${d.length?`今晚 <b>${esc(d.join('、'))}</b>`:'今晚沒有值班'}${lv?`・今天休假${lv.type?'（'+esc(lv.type)+'）':''}`:''}</dd>`}
 function mePage(){if(!window.AUTH)return '<section class="card"><p>登入元件載入失敗，請重新整理。</p></section>';

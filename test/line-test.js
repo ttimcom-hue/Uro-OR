@@ -66,6 +66,15 @@ ctx.ai = { items: [{ title: '研討會', d: addD(10) }], duty: null, leaves: [] 
 assert.strictEqual(hook([{ type: 'message', replyToken: 'rt', source: { type: 'group', groupId: 'g1', userId: 'U1' }, message: { type: 'image', id: 'm1' } }]).length, 0);
 assert.ok(/會議 1 場/.test(reply(hook([text('#會議')]))));
 assert.strictEqual(ctx.cal['l:m1'].file.id, 'f1');
+// 住院醫師排班已公告：值班改讀 roster/YYYY-MM.out（刀、ICU 單位、急診），調度板的二線不再重複列
+store['roster/' + today.slice(0, 7)] = { pub: { ts: 1 }, out: { [+today.slice(8)]: { or: ['r2'], icu: { '3BI全': 'r1' }, er: 'r1' } } };
+r = reply(hook([text('值班')]));
+assert.ok(/刀 李大華/.test(r) && /ICU 王小明（3BI全）/.test(r) && /急診 王小明/.test(r), r);
+assert.ok(!/二線 王小明/.test(r), r);
+r = reply(hook([text('我的值班')]));
+assert.ok(/ICU 3BI全/.test(r) && /急診/.test(r), r);
+store['roster/' + today.slice(0, 7)].pub = null;   // 草稿：照舊讀調度板
+assert.ok(/二線 王小明/.test(reply(hook([text('值班')]))));
 // 什麼都沒讀到 → 不存
 ctx.ai = { items: [], duty: null, leaves: [] };
 hook([{ type: 'message', replyToken: 'rt', source: { type: 'user', userId: 'U1' }, message: { type: 'image', id: 'm2' } }]);
