@@ -343,4 +343,15 @@ t('實際命名：Chapter (9).pdf、Ch 9 : 標題、書／學會／研究類型�
   assert.strictEqual(L.imageFileInfo_('cover.jpg'), null);
 });
 
+t('投影片：簡報檔判斷與 [投影片] 標記', () => {
+  assert.ok(L.isPresentationFile_('課程.pptx', ''));
+  assert.ok(L.isPresentationFile_('old.PPT', ''));
+  assert.ok(L.isPresentationFile_('無副檔名', 'application/vnd.google-apps.presentation'));
+  assert.ok(!L.isPresentationFile_('講義.pdf', 'application/pdf'));
+  assert.strictEqual(L.bookKindFromName_('[投影片] 攝護腺癌.pdf'), 'slides');
+  assert.strictEqual(L.bookKindFromName_('【slides】BPH.pdf'), 'slides');
+  assert.strictEqual(L.stripBookMark_('[投影片] 攝護腺癌.pdf'), '攝護腺癌.pdf');
+  assert.strictEqual(L.normBookKind_('slides'), 'slides');
+});
+
 console.log(`\n全部通過（${n} 項）`);

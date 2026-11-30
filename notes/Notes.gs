@@ -299,7 +299,7 @@ function getSortedCandidateFiles_() {
   while (it.hasNext()) {
     const f = it.next();
     const name = f.getName();
-    if (/^\[失敗\]/.test(name)) continue;
+    if (/^\[失敗\]|^轉檔暫存_/.test(name) || f.isTrashed()) continue;
     const info = detectInputInfo_(f);
     if (!info) { Logger.log('略過不支援的格式：' + name); continue; }
     if (f.getSize() > CONFIG.MAX_FILE_MB * 1024 * 1024) { Logger.log(`略過（超過 ${CONFIG.MAX_FILE_MB} MB）：${name}`); continue; }
@@ -324,14 +324,15 @@ function getSortedCandidateFiles_() {
     }
   }
 
-  // 同名（去副檔名）的 PDF 視為那個錄音的投影片，不單獨處理
+  // 同名（去副檔名）的 PDF／簡報檔視為那個錄音的投影片，不單獨處理
   const audioKeys = {};
   files.forEach(x => { if (x.info.kind === 'audio') audioKeys[x.key] = true; });
   const slidesByKey = {};
   const list = [];
   files.forEach(x => {
     const id = x.file.getId();
-    if (x.info.kind === 'pdf' && (formSlides[id] || audioKeys[x.key])) {
+    const slideLike = x.info.kind === 'pdf' || (x.info.kind === 'book' && x.info.bookKind === 'slides');
+    if (slideLike && (formSlides[id] || audioKeys[x.key])) {
       (slidesByKey[x.key] = slidesByKey[x.key] || []).push(id);
       return;
     }
@@ -341,7 +342,7 @@ function getSortedCandidateFiles_() {
   list.forEach(x => {
     const id = x.file.getId();
     x.meta = metaById[id] || null;
-    if (x.info.kind === 'book' && !x.info.bookKind && x.meta && x.meta.bookKind) x.info = bookInfo_(x.meta.bookKind);
+    if (x.meta && x.meta.bookKind && (x.info.kind === 'pdf' || (x.info.kind === 'book' && !x.info.bookKind))) x.info = bookInfo_(x.meta.bookKind);
     const slides = (x.meta && x.meta.slides) || [];
     x.slidesIds = x.info.kind === 'audio' ? Array.from(new Set(slides.concat(slidesByKey[x.key] || []))) : [];
     x.classDate = (x.meta && x.meta.date) || extractDateFromName_(x.name)
@@ -360,6 +361,7 @@ function detectInputInfo_(file) {
   const mime = file.getMimeType();
   if (mime === MimeType.GOOGLE_DOCS) return { kind: 'text', isGoogleDoc: true, label: '逐字稿（Google 文件）' };
   if (/\.(txt|md|srt|vtt)$/.test(name) || mime === 'text/plain') return { kind: 'text', isGoogleDoc: false, label: '逐字稿' };
+  if (isPresentationFile_(name, mime)) return Object.assign(bookInfo_('slides'), { convert: true, label: '投影片（簡報檔）' });
   if ((name.endsWith('.pdf') || mime === 'application/pdf') && isBookFileName_(file.getName())) return bookInfo_(bookKindFromName_(file.getName()));
   if (name.endsWith('.pdf') || mime === 'application/pdf') return { kind: 'pdf', mimeType: 'application/pdf', label: '逐字稿（PDF）' };
   const AUDIO = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm' };
@@ -387,8 +389,9 @@ function prepareJob_(job) {
   job.slides = [];
   (job.slidesIds || []).forEach(id => {
     try {
-      const sf = DriveApp.getFileById(id);
-      job.slides.push(uploadDriveFileToGemini_(id, 'application/pdf', sf.getSize(), sf.getName()));
+      let sf = DriveApp.getFileById(id);
+      if (isPresentationFile_(sf.getName(), sf.getMimeType())) sf = DriveApp.getFileById(slidesToPdf_(id));   // 簡報檔先轉 PDF
+      job.slides.push(uploadDriveFileToGemini_(sf.getId(), 'application/pdf', sf.getSize(), sf.getName()));
     } catch (e) {
       Logger.log('投影片上傳失敗，略過：' + e);
     }
@@ -659,6 +662,12 @@ function writeNotes_(job, ctxs, sp) {
       s.kp = true;
       saveJob_(sp, job);
     }
+    if (book && s.kind === 'slides' && CONFIG.SLIDES_ATTACH_ORIGINAL !== false && !s.att) {
+      if (elapsed_() > MAX_RUN_MS) return false;
+      attachSlidesFile_(job, s, ctxs);
+      s.att = true;
+      saveJob_(sp, job);
+    }
     job.cur++;
     saveJob_(sp, job);
   }
@@ -819,12 +828,14 @@ function notifyDone_(job) {
     (CONFIG.NOTION_TARGETS || []).forEach(t => { label[t.key] = t.label; });
     const links = job.sessions.map(s => `・${s.title}${s.speaker ? `（${s.speaker}）` : ''}\n`
       + Object.keys(s.pages || {}).filter(k => !s.off[k] && s.pages[k].url).map(k => `  ${label[k] || k}：${s.pages[k].url}`).join('\n')).join('\n');
-    const book = job.mode === 'book';
+    const slides = job.mode === 'book' && job.sessions[0] && job.sessions[0].kind === 'slides';
+    const book = job.mode === 'book' && !slides;
     MailApp.sendEmail(to, `【${book ? '教科書' : '課程'}筆記完成】${job.sessions[0] ? job.sessions[0].title : job.fileName}`, [
       `你上傳的「${job.fileName}」已整理成 Notion 筆記：`, '', links, '',
-      book ? '🖼️ 圖像描述的位置可以貼上 PDF 截圖；螢光筆是原文粗體與 Key Points。'
+      slides ? '筆記依投影片內容整理，原始簡報檔附在頁面最後。'
+        : book ? '🖼️ 圖像描述的位置可以貼上 PDF 截圖；螢光筆是原文粗體與 Key Points。'
         : '同一天的筆記全部完成後，系統會再自動校對拆場、講者介紹與 Q&A 歸位，頁面連結可能會變動；找不到時請到資料庫依上課日期查看。',
-      `筆記由 AI 依${book ? '原文' : '錄音'}整理，數據與劑量請以原始資料為準。`
+      `筆記由 AI 依${slides ? '投影片' : book ? '原文' : '錄音'}整理，數據與劑量請以原始資料為準。`
     ].join('\n'));
   } catch (e) {
     Logger.log('通知信寄送失敗：' + e);

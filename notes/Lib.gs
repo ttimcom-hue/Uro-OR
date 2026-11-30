@@ -375,11 +375,18 @@ function applyCorrections_(list, corrections) {
 const BOOK_KINDS = {
   textbook: ['書', '教科書', '課本', 'book', 'textbook'],
   paper: ['paper', '文獻', '論文', '期刊', 'article'],
-  guideline: ['guideline', 'guidelines', '指引', '指南']
+  guideline: ['guideline', 'guidelines', '指引', '指南'],
+  slides: ['投影片', '簡報', 'slides', 'slide', 'ppt', 'pptx']
 };
-const BOOK_MARK_RE = new RegExp('^\\s*[\\[【]\\s*(' + [].concat(BOOK_KINDS.textbook, BOOK_KINDS.paper, BOOK_KINDS.guideline).join('|') + ')\\s*[\\]】]\\s*', 'i');
+const BOOK_MARK_RE = new RegExp('^\\s*[\\[【]\\s*(' + [].concat(BOOK_KINDS.textbook, BOOK_KINDS.paper, BOOK_KINDS.guideline, BOOK_KINDS.slides).join('|') + ')\\s*[\\]】]\\s*', 'i');
 
-// 回傳 'textbook'／'paper'／'guideline'；沒有標記回傳 ''
+// PowerPoint／Keynote 以外的簡報檔：.pptx、.ppt、.odp、Google 簡報（轉成 PDF 給 Gemini 讀）
+function isPresentationFile_(name, mime) {
+  return /\.(pptx?|ppsx?|odp)$/i.test(String(name || ''))
+    || /presentationml|ms-powerpoint|opendocument\.presentation|google-apps\.presentation/.test(String(mime || ''));
+}
+
+// 回傳 'textbook'／'paper'／'guideline'／'slides'；沒有標記回傳 ''
 function bookKindFromName_(name) {
   const m = String(name || '').match(BOOK_MARK_RE);
   if (!m) return '';

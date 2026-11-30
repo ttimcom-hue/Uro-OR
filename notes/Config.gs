@@ -62,13 +62,14 @@ const CONFIG = {
     audio: '錄音檔',
     slides: '投影片（選填）',
     pdf: 'PDF 檔',                 // PDF 轉筆記表單（PDF_FORM_ID）：教科書章節、論文、指引
-    pdfKind: '文件類型'            // 選項：自動判斷／教科書／論文／指引
+    pdfKind: '文件類型'            // 選項：自動判斷／教科書／論文／指引／投影片
   },
 
   // 7. 檔案與執行
   MAX_FILE_MB: 500,                // Gemini File API 上限 2 GB；錄音超過約 90 分鐘建議分檔
   MAX_FILE_FAILS: 3,               // 同一個檔案失敗幾次就移到「失敗」，不再卡住後面的檔案
-  MAX_SYSTEM_FAILS: 3,             // 非檔案問題（Notion 權限、網路）連續幾次就暫停並寄信
+  MAX_SYSTEM_FAILS: 3,
+  SLIDES_ATTACH_ORIGINAL: true,    // 投影片筆記最後附上原始簡報檔（Notion 免費版單檔 ≤ 5 MB，太大會改寫一行說明）             // 非檔案問題（Notion 權限、網路）連續幾次就暫停並寄信
 
   // 8. 教科書／論文／指引 PDF → Notion 筆記（Book.gs；BOOK_FOLDER_ID 資料夾的 PDF，或檔名開頭 [書]／[paper]／[指引] 等的 PDF）
   BOOK_TASK_WORDS: 2000,           // 結構導覽：每個 Task 涵蓋的原文上限（字／英文單字）

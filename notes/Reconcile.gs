@@ -98,10 +98,15 @@ function reconcileInternal_(c, classDate, sp, force) {
   }
 
   let result = { changed: false, reason: 'no_changes_needed' };
-  const records = pages.map((page, idx) => {
+  // 有上傳檔案或圖片的頁面（投影片筆記、原檔附件）不參與重組：Notion 的上傳檔案沒辦法複製到新頁面
+  const locked = {};
+  const fetched = pages.map(page => ({ page: page, blocks: fetchBlocksRecursive_(page.id, 0) }));
+  fetched.forEach(x => { if (x.blocks.some(b => ['file', 'image', 'pdf', 'video', 'audio'].indexOf(b.type) >= 0)) locked[x.page.id] = 1; });
+  if (Object.keys(locked).length) Logger.log(`${tag} ${Object.keys(locked).length} 頁有上傳的檔案或圖片，不參與重組。`);
+  const records = fetched.filter(x => !locked[x.page.id]).map((x, idx) => {
     const key = `P${idx + 1}`;
-    const seg = segmentPageBlocks_(key, fetchBlocksRecursive_(page.id, 0));
-    return { pageKey: key, page: page, sourceCallouts: seg.sourceCallouts, segments: seg.segments };
+    const seg = segmentPageBlocks_(key, x.blocks);
+    return { pageKey: key, page: x.page, sourceCallouts: seg.sourceCallouts, segments: seg.segments };
   });
   const total = records.reduce((n, r) => n + r.segments.length, 0);
   if (total) {
@@ -126,6 +131,7 @@ function reconcileInternal_(c, classDate, sp, force) {
 
   // 每一頁只留一段核心重點，插在 Q&A 之前（舊的、空的、重複的會刪掉重做）
   getSameDayPagesFull_(dbId, schema, classDate).forEach(p => {
+    if (locked[p.id]) return;   // 投影片筆記已經有自己的核心重點
     try {
       if (ensureKeyPoints_(c, p.id, p)) Logger.log(`${tag} 「${p.title}」已整理核心重點。`);
     } catch (e) {
