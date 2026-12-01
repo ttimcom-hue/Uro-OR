@@ -82,4 +82,20 @@ const man = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', '
 [man.background.service_worker, ...man.content_scripts.flatMap(c => c.js), ...Object.values(man.icons)].forEach(f =>
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'aplus-ext', f)), 'manifest 缺檔：' + f));
 
-console.log('aplus-ext 測試通過');
+// aplus.html 的 ZIP 產生器（一鍵下載外掛）：CRC32 標準值、ZIP 結構
+const ah = fs.readFileSync(path.join(__dirname, '..', 'aplus.html'), 'utf8');
+const zsrc = ah.slice(ah.indexOf('/* ==ZIP=='), ah.indexOf('/* ==/ZIP== */'));
+assert.ok(zsrc.length > 500, '找不到 ZIP 區段');
+const zctx = { TextEncoder, Blob, Uint8Array, Uint32Array, DataView, ArrayBuffer, Date }; vm.createContext(zctx);
+vm.runInContext(zsrc + '\nthis.ZIP=ZIP;', zctx);
+assert.strictEqual(zctx.ZIP.crc(new TextEncoder().encode('123456789')), 0xCBF43926);
+(async () => {
+  const buf = Buffer.from(await zctx.ZIP.build([{ name: 'aplus-ext/a.txt', data: new TextEncoder().encode('hi') }, { name: 'aplus-ext/安裝說明.md', data: new TextEncoder().encode('說明') }]).arrayBuffer());
+  assert.strictEqual(buf.readUInt32LE(0), 0x04034b50);
+  const e = buf.length - 22;
+  assert.strictEqual(buf.readUInt32LE(e), 0x06054b50);
+  assert.strictEqual(buf.readUInt16LE(e + 10), 2);
+  assert.strictEqual(buf.readUInt32LE(buf.readUInt32LE(e + 16)), 0x02014b50, '中央目錄位置正確');
+  assert.ok(buf.includes(Buffer.from('aplus-ext/安裝說明.md')), 'UTF-8 檔名');
+  console.log('aplus-ext 測試通過');
+})().catch(e => { console.error(e); process.exit(1); });

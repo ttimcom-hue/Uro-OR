@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="hub-favicon.png">
+<title>A+ 交班小幫手・泌尿科 科務入口</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f5f9,#0f0e16);--card:light-dark(#fff,#1a1824);--ink:light-dark(#1b1830,#e7e5f2);--mut:light-dark(#625d7a,#9c97b4);--line:light-dark(#dcdae6,#2e2b3d);--scrub:#0b5563}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif}
+header{background:var(--scrub);color:#fff;padding:18px max(4vw,14px)}
+header a{color:#fff}
+h1{margin:0;font-size:clamp(22px,3vw,30px)}
+main{max-width:820px;margin:auto;padding:16px max(3vw,10px) 60px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:14px}
+h2{margin:0 0 8px;font-size:18px}
+.n{display:inline-flex;width:26px;height:26px;border-radius:50%;background:var(--scrub);color:#fff;align-items:center;justify-content:center;font-size:14px;margin-right:6px}
+.btn{font:inherit;border:1px solid var(--scrub);background:var(--scrub);color:#fff;border-radius:10px;padding:9px 16px;cursor:pointer;text-decoration:none;display:inline-block}
+.btn.o{background:transparent;color:var(--scrub)}
+@media (prefers-color-scheme:dark){.btn.o{color:#7cc7d3;border-color:#7cc7d3}}
+.btn:disabled{opacity:.5}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.mut{color:var(--mut);font-size:13.5px}
+code{background:light-dark(#eef2f3,#252232);border-radius:6px;padding:1px 6px}
+.code{font:800 30px/1.2 Consolas,monospace;letter-spacing:4px}
+.warn{background:light-dark(#fff6d6,#3a3214);border:1px solid #e8cf73;border-radius:10px;padding:8px 12px;font-size:14px}
+ol{padding-left:22px;margin:6px 0}li{margin:3px 0}
+</style>
+</head>
+<body>
+<header><a href="hub.html" style="text-decoration:none;font-size:14px;opacity:.85">← 科務入口</a><h1>🧩 A+ 交班小幫手</h1>
+<div style="opacity:.85;font-size:14px">Chrome 外掛：在院內 A+巡房大聯盟逐一用 A+我要問整理病人，只列出黃部長交班單還沒有的新資料，確認後寫入</div></header>
+<main>
+<section>
+ <h2><span class="n">1</span>下載外掛</h2>
+ <p>在<b>要使用外掛的院內電腦</b>按下載，會存成 <code>aplus-ext.zip</code>（內容就是 repo 裡最新的 <code>aplus-ext</code> 資料夾）。</p>
+ <div class="row"><button class="btn" id="dl">⬇ 下載外掛（ZIP）</button><span class="mut" id="dlmsg"></span></div>
+ <p class="mut">下載不了（醫院擋網站）？改用 <a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">整個 repo 的 ZIP</a>，解壓縮後裡面的 <code>aplus-ext</code> 資料夾就是外掛。</p>
+</section>
+<section>
+ <h2><span class="n">2</span>安裝到 Chrome（只要一次）</h2>
+ <ol>
+  <li>把 ZIP <b>解壓縮</b>，得到 <code>aplus-ext</code> 資料夾，放在固定位置（例如 <code>D:\aplus-ext</code>，之後不要移動或刪除）。</li>
+  <li>Chrome 網址列貼上 <code>chrome://extensions</code> <button class="btn o" data-copy="chrome://extensions" style="padding:2px 10px">複製</button>（網頁不能直接開這個網址，要自己貼）。</li>
+  <li>打開右上角「<b>開發人員模式</b>」→ 按「<b>載入未封裝項目</b>」→ 選 <code>aplus-ext</code> 資料夾。</li>
+  <li>打開 A+巡房大聯盟，右下角出現 <b>🔄 交班</b> 就完成了。</li>
+ </ol>
+ <p class="mut">更新：重新下載、解壓縮覆蓋同一個資料夾 → <code>chrome://extensions</code> 按外掛的 ↻ → 重新整理 A+巡房大聯盟。Chrome 開啟時若跳出「停用開發人員模式擴充功能」，按「取消」即可。</p>
+</section>
+<section>
+ <h2><span class="n">3</span>第一次設定：登入碼（只要一次）</h2>
+ <p>外掛要確認你是黃部長交班單的共用對象才能寫入。在<b>已登入科務入口的手機或電腦</b>產生 8 碼登入碼，10 分鐘內輸入外掛面板。之後外掛自動續期，不用再登入。</p>
+ <div id="code"></div>
+ <div class="warn">院內電腦登入 Google 出現「已封鎖存取權：授權錯誤（origin_mismatch）」時，不用在院內電腦登入：<b>用手機打開這一頁</b>產生登入碼，再輸入院內電腦的外掛即可。</div>
+</section>
+<section>
+ <h2>每天怎麼用</h2>
+ <ol>
+  <li>A+巡房大聯盟 → 右下角 🔄 交班 → 勾選病人（或全選）→ ▶ 逐一用 A+ 整理（一位約 30 秒到 1 分鐘，跑的時候不要操作 A+ 頁面）。</li>
+  <li>每位病人的卡片：灰字是交班單原本內容，框內是建議新增（可改、可取消勾選）。</li>
+  <li>按 ✅ 寫入交班單：新內容加在各欄最後，原本的字和格式不動；別人同時在改會自動重讀比對，不會蓋掉。</li>
+ </ol>
+ <p class="mut">病人資料只在 A+ 頁面的記憶體裡，關掉就清掉；外掛只按 A+ 頁面原本的按鈕，不自己連 HIS 或 AI。只在自己的電腦用；公用電腦用完請在面板按「解除設定」。</p>
+</section>
+</main>
+<script src="auth.js"></script>
+<script>
+const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=s=>document.querySelector(s);
+
+/* ==ZIP== 不壓縮（STORE）的 ZIP，檔名用 UTF-8。files：[{name, data:Uint8Array}] → Blob */
+const ZIP=(()=>{
+ const T=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;T[n]=c>>>0}
+ const crc=d=>{let c=0xFFFFFFFF;for(let i=0;i<d.length;i++)c=T[(c^d[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
+ function build(files,when){const d=when||new Date(),tm=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),dt=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+  const enc=new TextEncoder(),parts=[],cen=[];let off=0;
+  const hdr=(sig,len)=>{const b=new DataView(new ArrayBuffer(len));b.setUint32(0,sig,true);return b};
+  files.forEach(f=>{const nm=enc.encode(f.name),c=crc(f.data),sz=f.data.length;
+   const L=hdr(0x04034b50,30);L.setUint16(4,20,true);L.setUint16(6,0x0800,true);L.setUint16(8,0,true);L.setUint16(10,tm,true);L.setUint16(12,dt,true);
+   L.setUint32(14,c,true);L.setUint32(18,sz,true);L.setUint32(22,sz,true);L.setUint16(26,nm.length,true);L.setUint16(28,0,true);
+   parts.push(new Uint8Array(L.buffer),nm,f.data);
+   const C=hdr(0x02014b50,46);C.setUint16(4,20,true);C.setUint16(6,20,true);C.setUint16(8,0x0800,true);C.setUint16(10,0,true);C.setUint16(12,tm,true);C.setUint16(14,dt,true);
+   C.setUint32(16,c,true);C.setUint32(20,sz,true);C.setUint32(24,sz,true);C.setUint16(28,nm.length,true);C.setUint32(42,off,true);
+   cen.push(new Uint8Array(C.buffer),nm);off+=30+nm.length+sz});
+  const csz=cen.reduce((a,b)=>a+b.length,0),E=hdr(0x06054b50,22);E.setUint16(8,files.length,true);E.setUint16(10,files.length,true);E.setUint32(12,csz,true);E.setUint32(16,off,true);
+  return new Blob([...parts,...cen,new Uint8Array(E.buffer)],{type:'application/zip'})}
+ return{build,crc}})();
+/* ==/ZIP== */
+
+// 外掛的檔案清單由 manifest.json 決定（背景、content scripts、圖示）＋安裝說明；先抓本站，抓不到改抓 jsDelivr
+const BASES=['aplus-ext/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/'];
+async function grab(base,f){const r=await fetch(base+encodeURI(f),{cache:'no-store'});if(!r.ok)throw new Error(f+' '+r.status);return new Uint8Array(await r.arrayBuffer())}
+async function extFiles(){let last;
+ for(const base of BASES){try{const mb=await grab(base,'manifest.json'),m=JSON.parse(new TextDecoder().decode(mb));
+   const list=[...new Set([m.background&&m.background.service_worker,...(m.content_scripts||[]).flatMap(c=>c.js||[]),...Object.values(m.icons||{}),'安裝說明.md'].filter(Boolean))];
+   const out=[{name:'aplus-ext/manifest.json',data:mb}];for(const f of list)out.push({name:'aplus-ext/'+f,data:await grab(base,f)});return{files:out,ver:m.version}}
+  catch(e){last=e}}
+ throw last}
+$('#dl').onclick=async()=>{const b=$('#dl'),m=$('#dlmsg');b.disabled=true;m.textContent='準備中…';
+ try{const{files,ver}=await extFiles(),blob=ZIP.build(files),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='aplus-ext.zip';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載 v'+ver+'（'+files.length+' 個檔案）'}
+ catch(e){m.textContent='下載失敗：'+e.message+'，請改用下面整個 repo 的 ZIP'}
+ b.disabled=false};
+document.addEventListener('click',async e=>{const c=e.target.closest('[data-copy]');if(!c)return;try{await navigator.clipboard.writeText(c.dataset.copy);c.textContent='已複製'}catch(x){prompt('複製這個網址',c.dataset.copy)}});
+
+// 登入碼（用科務入口的登入）
+let code='',cmsg='';
+function rc(){const el=$('#code');if(!window.AUTH){el.innerHTML='';return}
+ if(!AUTH.signedIn()){el.innerHTML=`<div class="row"><button class="btn" data-alogin>🔑 用 Google 帳號登入</button><span class="mut">登入後才能產生登入碼</span></div>`;return}
+ const me=AUTH.me()||{};
+ el.innerHTML=`<div class="row"><span class="mut">已登入：${esc(me.email||AUTH.name())}${me.ok===false?'（⚠ 這個帳號沒有交班單權限）':''}</span></div>
+  <div class="row"><button class="btn" id="mk">產生登入碼</button>${code?`<span class="code">${esc(code)}</span><span class="mut">10 分鐘內有效、只能用一次</span>`:''}</div>${cmsg?`<p class="mut">${esc(cmsg)}</p>`:''}`;
+ $('#mk').onclick=async()=>{try{code=await AUTH.code();cmsg=''}catch(x){code='';cmsg='產生失敗，請重新登入'}rc()}}
+window.addEventListener('auth:change',rc);
+if(window.AUTH)AUTH.init(SYNC_URL,'').then(rc,rc);rc();
+</script>
+</body>
+</html>
