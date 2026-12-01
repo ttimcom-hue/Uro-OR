@@ -19,13 +19,19 @@ let gisP=null;
 const loadGIS=()=>gisP||(gisP=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=ok;s.onerror=()=>{gisP=null;no(new Error('gis'))};document.head.appendChild(s)}));
 const inApp=()=>/Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent);
 const extLink=()=>location.origin+location.pathname+'?openExternalBrowser=1'+location.hash;
+// Apps Script 版網頁（OR_HOST==='gas'）在 googleusercontent.com 的 iframe 裡，彈出式 Google 登入會 origin_mismatch：
+// 改成整頁跳到 Google 登入，Google 把 id_token POST 回 /exec（Code.gs 的 oauthReturn_），再帶一次性登入碼 ?lc= 回來（init 時換成正式登入）
+const isGas=()=>window.OR_HOST==='gas'&&!!window.OR_EXEC;
+function gasLoginUrl(){const n=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
+ const st=JSON.stringify({pg:window.OR_PAGE||'hub',h:location.hash.slice(1).slice(0,200),n});
+ return 'https://accounts.google.com/o/oauth2/v2/auth?'+new URLSearchParams({client_id:cfg.client,response_type:'id_token',scope:'openid email profile',redirect_uri:window.OR_EXEC,response_mode:'form_post',nonce:n,state:st,prompt:'select_account'}).toString()}
 function done(v){S={token:v.token,exp:v.exp,me:v.me};lsSet(LSK,S);emit()}
 function modal(){const old=document.querySelector('.authm');if(old)old.remove();
  const m=document.createElement('div');m.className='authm';m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10001;padding:12px';
  m.innerHTML=`<div style="background:var(--card,#fff);color:var(--ink,#0f262b);border-radius:16px;max-width:400px;width:100%;padding:18px 20px;font-size:15px;line-height:1.6;box-shadow:0 10px 40px rgba(0,0,0,.3)">
   <b style="font-size:18px">🔑 用 Google 帳號登入</b>
   <p style="margin:6px 0 12px;color:var(--mut,#587076);font-size:13.5px">登入後：黃部長交班單有共用的帳號可以看交班單、癌症討論會；也會記住你的偏好設定。</p>
-  ${inApp()?`<p><b>你現在在 LINE 裡面</b>，Google 不允許在這裡登入，請先改用手機瀏覽器開啟。</p><a href="${esc(extLink())}" style="display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:8px 14px;text-decoration:none">用瀏覽器開啟</a>`:`<div id="gbtn" style="min-height:44px">載入 Google 登入中…</div>`}
+  ${isGas()?`<a id="gbtn" target="_top" href="${esc(gasLoginUrl())}" style="display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 18px;text-decoration:none;font-weight:bold">🔑 用 Google 帳號登入</a><p style="font-size:12.5px;color:var(--mut,#587076);margin:6px 0 0">會先跳到 Google 登入頁，登入後自動回到這一頁。</p>`:inApp()?`<p><b>你現在在 LINE 裡面</b>，Google 不允許在這裡登入，請先改用手機瀏覽器開啟。</p><a href="${esc(extLink())}" style="display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:8px 14px;text-decoration:none">用瀏覽器開啟</a>`:`<div id="gbtn" style="min-height:44px">載入 Google 登入中…</div>`}
   <details style="margin-top:12px"><summary style="cursor:pointer;font-size:13.5px">在主畫面 App 裡跳不出 Google 登入？用登入碼</summary>
    <p style="font-size:13px;color:var(--mut,#587076);margin:6px 0">先在瀏覽器登入，到科務入口「👤 我的帳號」按「產生登入碼」，再把 8 碼輸入這裡（10 分鐘內有效）。</p>
    <div style="display:flex;gap:6px"><input id="acode" placeholder="例：AB12CD34" maxlength="9" autocomplete="one-time-code" style="flex:1;font:inherit;padding:6px 8px;border:1px solid var(--line,#ccc);border-radius:8px;text-transform:uppercase;background:var(--card,#fff);color:inherit"><button data-aclaim style="font:inherit;border:1px solid #0b5563;background:#0b5563;color:#fff;border-radius:8px;padding:6px 12px">登入</button></div></details>
@@ -35,13 +41,15 @@ function modal(){const old=document.querySelector('.authm');if(old)old.remove();
  const fail=e=>msg(/token|aud/.test(e.message)?'Google 登入驗證失敗，請再試一次':/off/.test(e.message)?'登入功能尚未啟用':'登入失敗：'+e.message);
  m.addEventListener('click',async e=>{if(e.target===m||e.target.closest('[data-aclose]'))m.remove();
   if(e.target.closest('[data-aclaim]')){msg('');try{done(await api('claim',{code:m.querySelector('#acode').value}));m.remove()}catch(x){msg(/code/.test(x.message)?'登入碼錯誤或已過期':'登入失敗：'+x.message)}}});
- if(!inApp())loadGIS().then(()=>{const g=window.google&&google.accounts&&google.accounts.id;if(!g)throw new Error('gis');
+ if(!inApp()&&!isGas())loadGIS().then(()=>{const g=window.google&&google.accounts&&google.accounts.id;if(!g)throw new Error('gis');
    g.initialize({client_id:cfg.client,callback:async r=>{msg('驗證中…');try{done(await api('login',{id_token:r.credential}));m.remove()}catch(x){fail(x)}},ux_mode:'popup',itp_support:true});
    const b=m.querySelector('#gbtn');b.textContent='';g.renderButton(b,{theme:'filled_blue',size:'large',text:'signin_with',shape:'pill',locale:'zh-TW',width:280})})
   .catch(()=>{const b=m.querySelector('#gbtn');if(b)b.textContent='Google 登入載入失敗，請確認網路後再試'})}
 const AUTH=window.AUTH={
  ready:null,
  init(u,t){url=u||'';tok=t||'';applyTheme();if(!url&&!cfg)cfg={on:false};
+  try{const sp=new URLSearchParams(location.search),lc=sp.get('lc');if(lc&&url){sp.delete('lc');history.replaceState(null,'',location.pathname+(sp.toString()?'?'+sp:'')+location.hash);
+   api('claim',{code:lc}).then(done,()=>{})}}catch(e){}
   this.ready=(async()=>{if(!url)return;const was=!!(cfg&&cfg.on);try{const r=await fetch(url+qs()+'action=authcfg&token='+encodeURIComponent(tok));const j=await r.json();if(j.ok&&j.value){cfg=j.value;lsSet(CFGK,cfg)}else if(!cfg)cfg={on:false}}catch(e){if(!cfg)cfg={on:false}}
    if(was!==!!cfg.on)emit();if(cfg.on&&S)this.refresh()})();
   return this.ready},
