@@ -5,11 +5,11 @@
 <script>/* 安裝版（加到主畫面）重新打開時回到「這個 App 的網站」：例如在刀房調度板 App 裡點到科務入口，退出重進會回到調度板；退出時本來就在調度板就不動。
   App 從主畫面圖示打開時網址帶 ?source=pwa（manifest 的 start_url）→ 記下這個 App 的網站（or:pwaHome）。
   之後若是「新的一次開啟」（sessionStorage 是空的，iOS 會直接開回上次的頁面）或離開超過 10 分鐘再回來，而目前不在那個網站，就轉回去。
-  同一次使用中點來點去不受影響；行事曆（calendar.html）算科務入口的一部分。所有網站的 <head> 都有這一段，要一起改。 */
+  同一次使用中點來點去不受影響。所有網站的 <head> 都有這一段，要一起改。 */
 (function(){try{if(/^https?:$/.test(location.protocol)&&window.OR_HOST!=='gas'&&/\/$/.test(location.pathname))history.replaceState(null,'',location.pathname+'index.html'+location.search+location.hash)}catch(e){}})();
 /* ↑ 網址是資料夾（…/Uro-OR/）時改成 …/Uro-OR/index.html：調度板 App 的範圍（scope）只有 index.html，這樣才裝得起來、也不會蓋住其他網站的 App */
 (function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:')return;
-var site=function(p){return p.replace(/(index|calendar)\.html$/,function(m,a){return a==='calendar'?'hub.html':''})},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
+var site=function(p){return p.replace(/index\.html$/,'')},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
 if(/[?&]source=pwa(&|$)/.test(location.search))L.setItem(K,here);
 else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('or:pwaSess','1');go(h);return}}
 S.setItem('or:pwaSess','1');

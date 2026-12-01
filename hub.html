@@ -5,9 +5,9 @@
 <script>/* 安裝版（加到主畫面）重新打開時回到「這個 App 的網站」：例如在刀房調度板 App 裡點到科務入口，退出重進會回到調度板；退出時本來就在調度板就不動。
   App 從主畫面圖示打開時網址帶 ?source=pwa（manifest 的 start_url）→ 記下這個 App 的網站（or:pwaHome）。
   之後若是「新的一次開啟」（sessionStorage 是空的，iOS 會直接開回上次的頁面）或離開超過 10 分鐘再回來，而目前不在那個網站，就轉回去。
-  同一次使用中點來點去不受影響；行事曆（calendar.html）算科務入口的一部分。所有網站的 <head> 都有這一段，要一起改。 */
+  同一次使用中點來點去不受影響。所有網站的 <head> 都有這一段，要一起改。 */
 (function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:')return;
-var site=function(p){return p.replace(/(index|calendar)\.html$/,function(m,a){return a==='calendar'?'hub.html':''})},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
+var site=function(p){return p.replace(/index\.html$/,'')},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
 if(/[?&]source=pwa(&|$)/.test(location.search))L.setItem(K,here);
 else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('or:pwaSess','1');go(h);return}}
 S.setItem('or:pwaSess','1');
@@ -231,6 +231,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.26',d:'2026-12-01',t:'行事曆改回獨立網站',s:['行事曆','科務入口'],i:['行事曆有自己的主畫面 App（紫色圖示），可以跟科務入口分開安裝','分頁列直接是月曆／週／時程表／出席表；科務入口的行事曆改成分隔線後的連結']},
  {v:'2.25',d:'2026-11-30',t:'A+ 交班小幫手（Chrome 外掛）',s:['交班'],i:['院內 A+巡房大聯盟頁面加「🔄 交班」：勾選黃部長交班單的住院病人，外掛逐一用 A+我要問整理，只列出交班單還沒有的新資料','看過、可修改後按「✅ 寫入交班單」才寫，新內容加在各欄最後、原本格式不動','安裝說明在 repo 的 aplus-ext/安裝說明.md（第一次輸入登入碼後自動續期）']},
  {v:'2.24',d:'2026-11-30',t:'錄音轉筆記：只有投影片也能做成筆記',s:['科務入口'],i:['表單只上傳 PPT（或 PDF 投影片）、沒有錄音，也會整理成課程筆記，原始簡報檔附在 Notion 頁面最後','錄音附上同名的 PPT 也能當參考投影片（自動轉成 PDF）']},
  {v:'2.23',d:'2026-11-30',t:'不顯示碎石值班',s:['科務入口'],i:['首頁與 LINE 機器人的值班資訊不再顯示碎石值班（資料仍會讀，之後要用可以再打開）']},
@@ -291,7 +292,7 @@ function fbPage(){if(S.err==='nosync')return setupCard();
   ${CHANGELOG.map((c,i)=>`<div class="ver ${i?'':'cur'}"><h3><span class="t">v${c.v}</span>${esc(c.t)} <small class="note">${md(c.d)}・${c.s.map(esc).join('、')}</small></h3><ul>${c.i.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')}</section>`}
 
 /* ===== 👤 我的帳號（#me）：Google 登入、核可狀態、個人偏好（存在伺服器 user/<email>，各網站共用） ===== */
-const START=[['home','首頁'],['cal','行事曆'],['people','人員名冊'],['links','常用連結'],['fb','回饋・更新'],['ho','（泌尿科交班網站）'],['cc','（癌症討論會網站）']];
+const START=[['home','首頁'],['cal','（行事曆網站）'],['people','人員名冊'],['links','常用連結'],['fb','回饋・更新'],['ho','（泌尿科交班網站）'],['cc','（癌症討論會網站）']];
 let meMsg='',meCode='';
 function myDay(){const id=APREF().me;if(!id)return '';const p=P().find(x=>x.id===id);if(!p)return '';const c=S.cfg||{},L=(c.duty||{})[today]||[];
  const role={sec:'二線',icu:'ICU',w1:'一線',tot:'總值','':'值班'},rd=rosterDay(today);
@@ -331,10 +332,10 @@ document.addEventListener('change',async e=>{const el=e.target;if(el.dataset.ch!
 function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p>入口網頁和刀房調度板共用同一個 Google 同步網址。若調度板已經設定好，請先在同一支手機／電腦打開一次<a href="./">刀房調度板</a>，再回來重新整理。</p>
  <div class="row"><input id="u" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:260px" value="${esc(gs.url)}"><input id="tk" placeholder="密碼（沒有就留空）" value="${esc(gs.token||'')}" style="width:150px"><button class="btn p" data-act="conn">連線</button></div></section>`}
 
-/* 科務入口分頁列：行事曆（calendar.html）是入口的一頁，用同一個分頁列；癌症討論會、交班、晨會、調度板是獨立網站。
-   calendar.html 的 hubTabs() 要跟這裡一致。 */
-function hubTabs(pg){return [['home','首頁'],['cal','📆 行事曆'],['roster','🧮 排班'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')
- +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
+/* 科務入口分頁列：排班（roster.html）是入口的一頁，用同一個分頁列；行事曆、癌症討論會、交班、晨會、調度板是獨立網站。
+   roster.html 的 hubTabs() 要跟這裡一致。 */
+function hubTabs(pg){return [['home','首頁'],['roster','🧮 排班'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')
+ +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="calendar.html">📆 行事曆</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
 function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html');return}if(pg==='cc'){location.replace('cancer.html');return}if(pg==='cal'){location.replace('calendar.html');return}
  $('#sub').textContent=`總醫師工具箱・${md(today)}`;
  $('#sync').textContent=S.stale?'更新中…':S.loading?'讀取中…':S.err==='conn'?'無法連上同步，顯示可能不是最新':S.err==='nosync'?'未設定同步':'已同步';
