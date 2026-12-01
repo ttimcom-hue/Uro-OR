@@ -110,6 +110,25 @@ var HOX = (function () {
     return next;
   }
 
-  return { COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm };
+  // 定時自動整理的時間：「6:30, 13:00」→ ['06:30','13:00']（去重、排序；不合法的略過）
+  function parseTimes(str) {
+    const out = [];
+    String(str || '').split(/[\s,，、;；]+/).forEach(t => {
+      const m = t.trim().match(/^(\d{1,2})[:：.]?(\d{2})$/);
+      if (!m || +m[1] > 23 || +m[2] > 59) return;
+      const v = String(+m[1]).padStart(2, '0') + ':' + m[2];
+      if (out.indexOf(v) < 0) out.push(v);
+    });
+    return out.sort();
+  }
+  // 下一次 hh:mm 的時間（毫秒）；已經過了就是明天
+  function nextAt(hhmm, now) {
+    const n = new Date(now == null ? Date.now() : now), [h, m] = hhmm.split(':').map(Number);
+    const d = new Date(n.getFullYear(), n.getMonth(), n.getDate(), h, m, 0, 0);
+    if (d.getTime() <= n.getTime()) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+
+  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm };
 })();
 if (typeof module !== 'undefined') module.exports = HOX;

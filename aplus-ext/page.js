@@ -4,7 +4,17 @@
 (function () {
   if (window.__hoxPage) return;
   window.__hoxPage = 1;
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // 分頁在背景超過 5 分鐘，Chrome 會把 setTimeout 放慢到一分鐘一次；Worker 裡的計時器不受影響，所以兩個一起等，誰先到算誰
+  let wk = null, wn = 0; const wcb = {};
+  try {
+    wk = new Worker(URL.createObjectURL(new Blob(['onmessage=function(e){setTimeout(function(){postMessage(e.data.id)},e.data.ms)}'], { type: 'text/javascript' })));
+    wk.onmessage = e => { const f = wcb[e.data]; delete wcb[e.data]; if (f) f(); };
+  } catch (e) { wk = null; }
+  const sleep = ms => new Promise(r => {
+    let done = false; const fin = () => { if (!done) { done = true; r(); } };
+    setTimeout(fin, ms);
+    if (wk) { const id = ++wn; wcb[id] = fin; try { wk.postMessage({ id, ms }); } catch (e) { delete wcb[id]; } }
+  });
   const $ = () => window.jQuery;
   const busy = () => {
     const j = $();

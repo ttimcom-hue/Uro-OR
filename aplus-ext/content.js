@@ -24,7 +24,8 @@
   // ---------- 狀態 ----------
   const S = {
     open: false, auth: null, prompt: '', showPrompt: false, msg: '', loading: false,
-    rows: [], sel: {}, res: {}, running: false, stop: false
+    rows: [], sel: {}, res: {}, running: false, stop: false,
+    sched: { on: false, times: '06:30' }, showSched: false
   };
   const ho = (op, extra) => gs(Object.assign({ action: 'ho', op, sess: S.auth && S.auth.token }, extra || {}));
 
@@ -88,7 +89,33 @@
       render();
     }
     S.running = false; S.msg = S.stop ? '已停止' : '跑完了，請逐一確認後寫入'; render();
+    const xs = list.map(r => S.res[r.mrn] || {});
+    return { n: list.length, ok: xs.filter(x => x.st === 'ok').length, none: xs.filter(x => x.st === 'none').length, err: xs.filter(x => x.st === 'err').length };
   }
+
+  // 定時自動整理（背景程式在設定的時間叫這裡）：重讀交班單、全選、跑一輪，跑完跳通知。只產生建議，不自動寫入。
+  async function autorun() {
+    if (S.running) return { ok: false, err: '上一輪還在跑' };
+    if (!S.auth) return { ok: false, err: '外掛還沒設定登入碼' };
+    (async () => {
+      S.open = true; S.res = {};
+      await renew(); await load(true);
+      if (!S.auth || !S.rows.length) { chrome.runtime.sendMessage({ type: 'notify', title: 'A+ 交班小幫手：自動整理失敗', message: S.msg || '交班單「目前住院中」沒有病人' }); return; }
+      S.rows.forEach(r => { S.sel[r.mrn] = true; });
+      const c = await runAll();
+      chrome.runtime.sendMessage({ type: 'notify', title: '交班建議準備好了（' + new Date().toTimeString().slice(0, 5) + '）',
+        message: c.ok + ' 位有新內容待確認' + (c.none ? '、' + c.none + ' 位沒有新內容' : '') + (c.err ? '、' + c.err + ' 位失敗' : '') + '。打開 A+巡房大聯盟確認後寫入。' });
+    })();
+    return { ok: true };
+  }
+  const busy = () => S.running || Object.values(S.res).some(x => x.st === 'ok' || x.st === 'saving');
+  chrome.runtime.onMessage.addListener((m, sender, reply) => {
+    if (!m) return;
+    if (m.type === 'busy?') reply({ busy: busy() });
+    else if (m.type === 'autorun') autorun().then(reply);
+    else return;
+    return true;
+  });
 
   async function write(mrn) {
     const x = S.res[mrn]; if (!x || !x.pick) return;
@@ -181,7 +208,12 @@
       b += `<div class="row"><span class="mut">已登入：${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}</span>
         <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀交班單</button>
         <button data-tp>${S.showPrompt ? '收起 Prompt' : '⚙ Prompt'}</button>
+        <button data-ts>${S.showSched ? '收起定時' : '⏰ 定時'}</button>
         <button data-logout title="清除這台電腦的設定">解除設定</button></div>`;
+      b += S.sched.on ? `<div class="mut">⏰ 每天 ${esc(H.parseTimes(S.sched.times).join('、'))} 自動整理（這個 A+ 頁面要一直開著；只產生建議，寫入仍要你確認）</div>` : '';
+      if (S.showSched) b += `<div class="card" style="margin-left:0"><label><input type="checkbox" id="son" ${S.sched.on ? 'checked' : ''}> 每天定時自動用 A+ 整理所有住院病人</label>
+        <div class="row">時間：<input type="text" id="stimes" value="${esc(S.sched.times)}" placeholder="例：06:30, 13:00" style="width:160px"><button class="p" data-saves>儲存</button><button data-runnow ${S.running ? 'disabled' : ''}>現在試跑一次</button></div>
+        <p class="mut">時間到時外掛會把這個分頁切到前面、逐一整理，跑完跳出通知。電腦要開著、不能睡眠；A+ 頁面要保持登入（醫院系統閒置太久會登出的話會失敗並通知）。錯過超過 2 小時（例如電腦睡著）就不補跑。</p></div>`;
       if (S.showPrompt) b += `<p class="mut">送給 A+我要問的 prompt（只存在這台電腦）。外掛會在後面自動加上「交班單更新模式」與這位病人目前的交班單內容。</p>
         <textarea id="prompt" rows="10">${esc(S.prompt)}</textarea>
         <div class="row"><button class="p" data-savep>儲存</button><button data-resetp>恢復預設</button></div>`;
@@ -209,7 +241,7 @@
   }
 
   root.addEventListener('click', async e => {
-    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-run],[data-stop],[data-write],[data-skip]');
+    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-run],[data-stop],[data-write],[data-skip],[data-ts],[data-saves],[data-runnow]');
     if (!t) return;
     if (t.hasAttribute('data-open')) { S.open = true; render(); await renew(); if (S.auth && !S.rows.length) load(false); return; }
     if (t.hasAttribute('data-close')) { S.open = false; render(); return; }
@@ -232,6 +264,14 @@
     if (t.hasAttribute('data-run')) { runAll(); return; }
     if (t.hasAttribute('data-stop')) { S.stop = true; S.msg = '跑完目前這位就停'; render(); return; }
     if (t.hasAttribute('data-write')) { write(t.getAttribute('data-write')); return; }
+    if (t.hasAttribute('data-ts')) { S.showSched = !S.showSched; render(); return; }
+    if (t.hasAttribute('data-saves')) {
+      const on = root.getElementById('son').checked, times = H.parseTimes(root.getElementById('stimes').value);
+      if (on && !times.length) { S.msg = '時間格式例如 06:30 或 06:30, 13:00'; render(); return; }
+      S.sched = { on, times: times.join(', ') || S.sched.times }; await store.set('sched', S.sched);
+      S.showSched = false; S.msg = on ? '已設定：每天 ' + times.join('、') + ' 自動整理' : '已關閉定時自動整理'; render(); return;
+    }
+    if (t.hasAttribute('data-runnow')) { S.showSched = false; chrome.runtime.sendMessage({ type: 'runNow' }); return; }
     if (t.hasAttribute('data-skip')) { delete S.res[t.getAttribute('data-skip')]; render(); return; }
   });
   root.addEventListener('change', e => {
@@ -253,6 +293,7 @@
     S.auth = a && a.exp > Date.now() ? a : null;
     await renew();
     S.prompt = (await store.get('prompt')) || H.DEFAULT_PROMPT;
+    S.sched = Object.assign(S.sched, (await store.get('sched')) || {});
     render();
   })();
 })();
