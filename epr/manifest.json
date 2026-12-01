@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "EPR 病歷匯出到 Google 文件",
+  "version": "1.5.0",
+  "description": "自動逐項點選電子病歷系統的選單，擷取病人所有病歷內容並匯出成 Google 文件（或 HTML 檔）。",
+  "permissions": ["storage", "identity", "activeTab", "tabs"],
+  "host_permissions": [
+    "https://*.chimei.org.tw/*",
+    "https://www.googleapis.com/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "匯出病歷" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.chimei.org.tw/*"],
+      "js": ["hook.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://*.chimei.org.tw/*"],
+      "js": ["content.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ],
+  "oauth2": {
+    "client_id": "請替換成你的-OAuth-用戶端ID.apps.googleusercontent.com",
+    "scopes": ["https://www.googleapis.com/auth/drive.file"]
+  }
+}

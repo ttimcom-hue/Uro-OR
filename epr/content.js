@@ -1,0 +1,1251 @@
+// EPR 病歷匯出 — content script（外掛模式）／書籤模式共用核心
+(() => {
+  const TAG = '__EPR_CAPTURE__';
+  const IS_TOP = window === window.top;
+  // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
+  const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
+  if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
+
+  // ---------- 子框架：只負責把攔截到的資料轉送給最上層 ----------
+  if (!IS_TOP) {
+    const FRAME_ID = Math.random().toString(36).slice(2);
+    window.addEventListener('message', e => {
+      if (e.source !== window || !e.data || !e.data[TAG] || e.data.__fwd || e.data.type === 'ctl') return;
+      try { window.top.postMessage({ ...e.data, __fwd: true, frame: FRAME_ID }, '*'); } catch (err) {}
+    });
+    return;
+  }
+
+  // ---------- 設定 ----------
+  const DEFAULTS = {
+    menuSelector: '#topMenuOption .menuOption',   // 奇美 EPR 上方圖示選單
+    subSelector: '',
+    contentSelector: '',
+    excludeSelector: 'nav.navbar, #topMenu, footer', // 擷取時排除（頁首查詢列、選單列、頁尾）
+    summaryOnly: true,                               // 預設只抓彙總並逐筆點入
+    detailBtns: true,                                // 每一筆就診裡，自動點入明細按鈕
+    detailButtons: '完整版,病摘,醫囑,病程紀錄,病程,護理紀錄,護理,報告,明細,內容',
+    expandSelector: '.accordionTitle',               // 擷取前自動展開被收合的區塊
+    blockSelector: '.panel',                         // 以區塊為單位去除重複內容
+    patientInput: '#txtIpatient',                  // 批量：病歷號輸入欄
+    searchBtn: '.patientSearchBtn',                  // 批量：查詢按鈕
+    exclude: '登出,離開,關閉,列印,說明,首頁,登入,Logout,Exit,Print,Help',
+    skipText: '施工中,建置中,建構中,開發中,維護中,尚未開放,暫停使用,敬請期待,Coming soon,Under construction',
+    autoSkip: [],    // 曾經會開啟外部系統的選單（自動學習，下次預設不勾）
+    maxLabel: 30,
+    format: 'text',  // text（精簡文字，頁數最少、AI 好讀）| table（保留表格）
+    delay: 3,        // 秒：每次點選之間的間隔（另加隨機 0~50%），避免對系統造成負擔
+    quiet: 1.5,      // 秒：無網路請求且畫面無變動多久視為載入完成
+    timeout: 25,     // 秒：單一項目最長等待
+    maxErrors: 3,    // 連續錯誤幾次就自動停止
+    target: 'copy',  // copy（複製貼到 Google 文件）| gdoc（直接上傳，需設定 OAuth）| html（下載）
+    appendApi: false,
+    folderId: ''
+  };
+  const OVERLAY_ID = 'epr-exporter-overlay';
+  const state = {
+    captures: [], capKeys: new Set(), capBytes: 0,
+    pending: new Map(), lastActivity: Date.now(),
+    running: false, stop: false, guard: false,
+    observed: new WeakSet(), events: [], seenBlocks: new Map(), curTitle: ''
+  };
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const LS_KEY = 'eprExporterSettings';
+  const getSettings = async () => {
+    let saved = {};
+    if (HAS_EXT) saved = (await chrome.storage.local.get('settings')).settings || {};
+    else try { saved = JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch (e) {}
+    return { ...DEFAULTS, ...saved };
+  };
+  const saveSettings = async patch => {
+    const s = { ...(await getSettings()), ...patch };
+    if (HAS_EXT) await chrome.storage.local.set({ settings: s });
+    else try { localStorage.setItem(LS_KEY, JSON.stringify(s)); } catch (e) {}
+  };
+  const splitList = str => String(str || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean);
+
+  // ---------- 接收攔截到的資料與事件 ----------
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || !d[TAG]) return;
+    const fid = d.frame || 'top';
+    if (d.type === 'pending') {
+      state.pending.set(fid, d.pending);
+      state.lastActivity = Date.now();
+    } else if (d.type === 'response') {
+      state.lastActivity = Date.now();
+      const key = d.url + '|' + d.text.length + '|' + d.text.slice(0, 300);
+      if (state.capKeys.has(key) || state.capBytes > 150e6) return;
+      state.capKeys.add(key);
+      state.capBytes += d.text.length;
+      state.captures.push({ url: d.url, method: d.method, status: d.status, text: d.text, time: d.time });
+    } else if (d.type === 'blocked') {
+      logEvent('blocked', `已阻擋${d.what}：${shortUrl(d.url)}`);
+    } else if (d.type === 'dialog') {
+      logEvent('dialog', `已攔下系統${d.kind === 'confirm' ? '確認' : '提示'}視窗：${d.msg.slice(0, 150)}`);
+    } else if (d.type === 'httpError') {
+      logEvent('http', `系統回應錯誤 ${d.status}：${shortUrl(d.url)}`, d.status);
+    }
+  });
+
+  function logEvent(kind, msg, status) {
+    state.events.push({ kind, msg, status, item: state.curTitle, time: Date.now() });
+  }
+  function shortUrl(u) {
+    try { const x = new URL(u, location.href); return (x.origin === location.origin ? '' : x.host) + x.pathname; } catch (e) { return String(u).split('?')[0]; }
+  }
+
+  // ---------- 抓取期間的保護：不開新視窗、不跳警示 ----------
+  function setGuard(on) {
+    state.guard = on;
+    for (const d of allDocs()) {
+      try { d.defaultView.postMessage({ [TAG]: true, type: 'ctl', guard: on }, '*'); } catch (e) {}
+    }
+  }
+  function blockLinks(e) {
+    if (!state.guard || !e.target.closest) return;
+    const a = e.target.closest('a[href], area[href]');
+    if (!a || a.closest('#' + OVERLAY_ID)) return;
+    const href = a.getAttribute('href') || '';
+    let external = !!(a.target && !/^_(self|top|parent)$/i.test(a.target));
+    if (/^https?:/i.test(a.href)) { try { if (new URL(a.href).origin !== location.origin) external = true; } catch (err) {} }
+    if (/^(mailto|tel|file|ms-|vbscript):/i.test(href)) external = true;
+    if (external) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      logEvent('blocked', `已阻擋開啟連結：${shortUrl(a.href)}`);
+    }
+  }
+
+  // ---------- DOM 工具 ----------
+  function observe(doc) {
+    if (state.observed.has(doc)) return;
+    state.observed.add(doc);
+    try {
+      new MutationObserver(muts => {
+        if (muts.some(m => !(m.target.closest && m.target.closest('#' + OVERLAY_ID)))) state.lastActivity = Date.now();
+      }).observe(doc, { childList: true, subtree: true, characterData: true });
+      doc.addEventListener('click', blockLinks, true);
+    } catch (e) {}
+  }
+
+  function allDocs(root = document, out = []) {
+    out.push(root);
+    observe(root);
+    if (!HAS_EXT && typeof installHook === 'function') { try { installHook(root.defaultView); } catch (e) {} }
+    for (const f of root.querySelectorAll('iframe,frame')) {
+      try { const d = f.contentDocument; if (d && d.body) allDocs(d, out); } catch (e) {}
+    }
+    return out;
+  }
+
+  function visible(el) {
+    if (!el.getClientRects().length) return false;
+    const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0';
+  }
+
+  const textOf = el => (el.innerText || el.textContent || '').trim().replace(/\s+/g, ' ');
+  const TIP_ATTRS = ['title', 'aria-label', 'data-original-title', 'data-title', 'data-tooltip', 'mattooltip', 'ng-reflect-message', 'alt'];
+  function tipOf(el) {
+    for (const node of [el, ...el.querySelectorAll('*')]) {
+      for (const a of TIP_ATTRS) { const v = node.getAttribute && node.getAttribute(a); if (v && v.trim()) return v.trim(); }
+    }
+    return '';
+  }
+  // 只有圖示沒有文字的選單：依序用 tooltip、圖示名稱當標籤
+  function label(el) {
+    const t = textOf(el);
+    if (t) return t;
+    const tip = tipOf(el);
+    if (tip) return tip;
+    const icon = el.querySelector('i[class*="fa-"], span[class*="fa-"]');
+    if (icon) {
+      const name = [...icon.classList].find(c => /^fa-/.test(c) && !/^fa-(solid|regular|light|brands|fw|lg|\dx)$/.test(c));
+      if (name) return '[' + name.slice(3) + ']';
+    }
+    const img = el.querySelector('img');
+    if (img && img.src) return '[' + img.src.split('/').pop().split('?')[0].replace(/\.\w+$/, '') + ']';
+    return '';
+  }
+  const isIconLabel = t => /^\[.*\]$/.test(t);
+
+  function cssPath(el) {
+    const parts = [];
+    const root = el.ownerDocument.documentElement;
+    while (el && el.nodeType === 1 && el !== root) {
+      if (el.id && !/\d{3,}|^ng-|^mat-/.test(el.id)) { parts.unshift('#' + CSS.escape(el.id)); break; }
+      const tag = el.tagName.toLowerCase();
+      const p = el.parentElement;
+      if (!p) { parts.unshift(tag); break; }
+      const same = [...p.children].filter(c => c.tagName === el.tagName);
+      parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(el) + 1})` : tag);
+      el = p;
+    }
+    return parts.join(' > ');
+  }
+
+  const DYN_CLASS = /^(ng-|cdk-|mat-focus|active|selected|hover|focus|open|current|is-|router-link|show|in$|collapsed|expanded|disabled)/i;
+  function signature(el) {
+    const cls = [...el.classList].filter(c => !DYN_CLASS.test(c));
+    return el.tagName.toLowerCase() + cls.map(c => '.' + CSS.escape(c)).join('');
+  }
+
+  const CLICKABLE = 'a,li,[role=menuitem],[role=treeitem],[role=tab],[role=option],[role=row],button,[ng-click],[onclick],tr,td';
+
+  // 祖先的「穩定」選擇器（優先用 id，其次用非動態的 class），不含 nth-of-type，才能跨多個表格/區塊比對
+  function stableSel(el) {
+    if (el.id && !/\d{3,}|^ng-|^mat-|^cdk/.test(el.id)) return '#' + CSS.escape(el.id);
+    const cls = [...el.classList].filter(k => !DYN_CLASS.test(k) && !/^(col-|row$|container-fluid$|ng-|mat-|cdk)/.test(k));
+    if (cls.length) return el.tagName.toLowerCase() + '.' + CSS.escape(cls[0]);
+    return null;
+  }
+
+  // 使用者點一個就診列 → 推導出能選到「所有同類列（含門診/急診/住院各表）」的 CSS 選擇器
+  function selectorFromExample(target) {
+    let item = target.closest(CLICKABLE);
+    let ptr = null;
+    for (let e = target; e && e !== e.ownerDocument.body; e = e.parentElement) {
+      if (e.ownerDocument.defaultView.getComputedStyle(e).cursor !== 'pointer') break;
+      ptr = e;
+    }
+    if (ptr && (!item || ptr.contains(item))) item = ptr;
+    item = item || target;
+    // 點到儲存格時，改以整列為單位
+    if (/^T[DH]$/.test(item.tagName) && item.parentElement &&
+        [...item.parentElement.children].filter(c => label(c)).length >= 2) item = item.parentElement;
+    const sig = signature(item);
+    const doc = item.ownerDocument;
+    // 從內往外找「有穩定 id/class」的祖先，挑能比對到最多同類列的那個（才能涵蓋每一次就診、各個分類表）
+    let anchorEl = null, anchorCount = 1;
+    for (let c = item.parentElement; c && c !== doc.documentElement; c = c.parentElement) {
+      if (c.tagName === 'BODY') break;
+      const sel = stableSel(c);
+      if (!sel) continue;
+      let n = 0;
+      try { n = c.querySelectorAll(sig).length; } catch (e) {}
+      if (n >= 2 && n >= anchorCount) { anchorEl = c; anchorCount = n; } // 取最包含的穩定容器
+    }
+    if (anchorEl) return `${stableSel(anchorEl)} ${sig}`;
+    // 退而求其次：用 cssPath 的祖先；再不行就只用 sig（findItems 會再過濾）
+    let c = item.parentElement, best = null;
+    while (c && c !== doc.body && c !== doc.documentElement) {
+      if (c.querySelectorAll(sig).length >= 2) best = c;
+      c = c.parentElement;
+    }
+    return best ? `${cssPath(best)} ${sig}` : sig;
+  }
+
+  // 找出所有選單（或子項目）元素
+  function findItems(selector, s, { autoLeft = false } = {}) {
+    const ex = splitList(s.exclude);
+    let els = [];
+    for (const d of allDocs()) {
+      let list;
+      try { list = d.querySelectorAll(selector || 'a,[role=menuitem],[role=treeitem],[role=tab],li,button,[ng-click],[onclick]'); }
+      catch (e) { throw new Error('CSS 選擇器格式錯誤：' + selector); }
+      for (const el of list) {
+        if (el.closest('#' + OVERLAY_ID) || !visible(el)) continue;
+        const t = label(el);
+        if (!t || t.length > s.maxLabel || ex.some(x => t === x || t.includes(x))) continue;
+        if (autoLeft) {
+          const r = absRect(el);
+          if (r.left > window.innerWidth * 0.35 || r.width > window.innerWidth * 0.4) continue;
+        }
+        els.push(el);
+      }
+    }
+    const set = new Set(els);
+    els = els.filter(el => ![...set].some(o => o !== el && el.contains(o)));
+    const counts = {};
+    return els.map(el => {
+      const t = label(el);
+      counts[t] = (counts[t] || 0) + 1;
+      return { el, label: t, n: counts[t] };
+    });
+  }
+
+  function absRect(el) {
+    const r = el.getBoundingClientRect();
+    let left = r.left, top = r.top, w = el.ownerDocument.defaultView;
+    while (w !== window && w.frameElement) {
+      const fr = w.frameElement.getBoundingClientRect();
+      left += fr.left; top += fr.top; w = w.parent;
+    }
+    return { left, top, width: r.width, height: r.height };
+  }
+
+  const itemKey = x => x.label + '#' + x.n;
+  // 偵測選單，並標記：施工中、曾開啟外部系統 → 預設不勾
+  function menuItems(s) {
+    const skipWords = splitList(s.skipText);
+    return findItems(s.menuSelector, s, { autoLeft: !s.menuSelector }).map(x => {
+      const tip = tipOf(x.el) + ' ' + x.label;
+      const construction = skipWords.some(w => tip.toLowerCase().includes(w.toLowerCase()));
+      const external = (s.autoSkip || []).includes(itemKey(x));
+      return { ...x, note: construction ? '施工中' : external ? '外部系統' : '' };
+    });
+  }
+
+  function commonAncestor(els) {
+    if (!els.length) return null;
+    let a = els[0].parentElement;
+    while (a && !els.every(e => e.ownerDocument !== a.ownerDocument || a.contains(e))) a = a.parentElement;
+    return a;
+  }
+
+  function flash(els, color = '#ff5722', ms = 2500) {
+    const saved = els.map(el => [el, el.style.outline, el.style.outlineOffset]);
+    els.forEach(el => { el.style.outline = `2px solid ${color}`; el.style.outlineOffset = '-2px'; });
+    setTimeout(() => saved.forEach(([el, o, off]) => { el.style.outline = o; el.style.outlineOffset = off; }), ms);
+  }
+
+  // ---------- 進度面板 ----------
+  function overlay(html, { done = false } = {}) {
+    let o = document.getElementById(OVERLAY_ID);
+    if (!o) {
+      o = document.createElement('div');
+      o.id = OVERLAY_ID;
+      o.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#1e293b;color:#fff;' +
+        'font:13px/1.5 "Microsoft JhengHei",sans-serif;padding:12px 14px;border-radius:8px;max-width:400px;box-shadow:0 4px 16px #0006';
+      document.documentElement.appendChild(o);
+    }
+    o.innerHTML = `<div style="font-weight:bold;margin-bottom:4px">📋 病歷匯出</div><div class="msg">${html}</div>
+      <div style="margin-top:8px;text-align:right">${done ? '<button data-a="close">關閉</button>' : state.running ? '<button data-a="stop">停止（保留已抓取內容）</button>' : ''}</div>`;
+    o.querySelectorAll('button[data-a]').forEach(b => {
+      b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 10px;cursor:pointer;color:#000';
+      b.onclick = () => { if (b.dataset.a === 'stop') { state.stop = true; b.textContent = '停止中…'; } else o.remove(); };
+    });
+  }
+
+  // ---------- 等待與點選 ----------
+  async function waitIdle(s) {
+    const start = Date.now();
+    await sleep(400);
+    while (Date.now() - start < s.timeout * 1000) {
+      const busy = [...state.pending.values()].some(v => v > 0);
+      if (!busy && Date.now() - state.lastActivity > s.quiet * 1000) return true;
+      await sleep(200);
+    }
+    return false;
+  }
+
+  // 每次點選之間留間隔（另加隨機），避免操作過快造成系統錯誤
+  async function pace(s, factor = 1) {
+    const ms = s.delay * 1000 * factor * (1 + Math.random() * 0.5);
+    const end = Date.now() + ms;
+    while (Date.now() < end && !state.stop) await sleep(200);
+  }
+
+  function clickEl(el) {
+    state.lastActivity = Date.now();
+    try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
+    const opts = { bubbles: true, cancelable: true, view: el.ownerDocument.defaultView };
+    el.dispatchEvent(new MouseEvent('mousedown', opts));
+    el.dispatchEvent(new MouseEvent('mouseup', opts));
+    el.click();
+  }
+
+  async function expandAll(s) {
+    if (!s.expandSelector) return;
+    let n = 0;
+    for (const d of allDocs()) {
+      let toggles = [];
+      try { toggles = d.querySelectorAll(s.expandSelector); } catch (e) { return; }
+      for (const t of toggles) {
+        const h = t.getAttribute('href') || t.getAttribute('data-target') || '';
+        const tgt = h.startsWith('#') ? d.getElementById(h.slice(1)) : null;
+        if (tgt && !tgt.classList.contains('in') && !tgt.classList.contains('show') && visible(t)) {
+          clickEl(t); n++;
+          await sleep(400);
+        }
+      }
+    }
+    if (n) await waitIdle(s);
+    for (const d of allDocs()) d.querySelectorAll('.panel-collapse.collapse:not(.in)').forEach(e => e.classList.add('in'));
+  }
+
+  // ---------- 頁面上的錯誤視窗：記錄後關閉 ----------
+  const DIALOG_SEL = '.modal.in, .modal.show, .swal2-popup, .sweet-alert, .toast, .alert-danger, .mat-snack-bar-container, .mat-mdc-snack-bar-container, .mat-dialog-container, .mat-mdc-dialog-container, .ui-dialog, .layui-layer, [role=alertdialog]';
+  const ERR_RE = /錯誤|異常|失敗|無法|逾時|請重新|請聯絡資訊室|error|exception|fail|timeout/i;
+  const FATAL_RE = /登入|登出|重新登入|連線逾時|session|授權|權限|未授權|login|unauthori|forbidden|401|403/i;
+  const s_exclude = () => 'nav.navbar, footer, #topMenu';
+  function closeDialogs() {
+    const found = [];
+    for (const d of allDocs()) {
+      for (const el of d.querySelectorAll(DIALOG_SEL)) {
+        if (el.closest('#' + OVERLAY_ID) || !visible(el)) continue;
+        const t = textOf(el).slice(0, 200);
+        if (!t || !ERR_RE.test(t)) continue;   // 只處理錯誤／異常視窗；一般明細彈窗交給 closeOverlayModals 靜默關閉
+        found.push(t);
+        const btn = [...el.querySelectorAll('button, a, .close, [data-dismiss], [aria-label=Close]')]
+          .find(b => /確定|關閉|OK|知道|取消|×|✕|close/i.test(textOf(b) + ' ' + (b.getAttribute('aria-label') || '') + ' ' + b.className));
+        if (btn) { try { btn.click(); } catch (e) {} } else el.style.display = 'none';
+      }
+      // 自製的浮動提示窗（例如「注意：系統異常，請聯絡資訊室」）：固定位置、內容含錯誤字眼
+      const seen = new Set(found);
+      for (const el of d.querySelectorAll('body > *, body > * > *, body > * > * > *, body > * > * > * > *')) {
+        if (el.closest('#' + OVERLAY_ID) || !visible(el)) continue;
+        const cs = d.defaultView.getComputedStyle(el);
+        if (cs.position !== 'fixed' && cs.position !== 'absolute') continue;
+        if (cs.position === 'absolute' && !(parseInt(cs.zIndex, 10) >= 100)) continue;
+        const t = textOf(el).slice(0, 200);
+        if (!t || t.length > 300 || !ERR_RE.test(t) || seen.has(t)) continue;
+        if (el.closest(s_exclude())) continue;
+        seen.add(t); found.push(t);
+        const btn = [...el.querySelectorAll('button, a, .close, [data-dismiss], [aria-label=Close]')]
+          .find(x => /確定|關閉|OK|知道|×|✕|close/i.test(textOf(x) + ' ' + (x.getAttribute('aria-label') || '') + ' ' + x.className));
+        if (btn) { try { btn.click(); } catch (e) {} } else el.style.display = 'none';
+      }
+      d.querySelectorAll('.modal-backdrop').forEach(b => b.remove());
+      if (d.body) d.body.classList.remove('modal-open');
+    }
+    return found;
+  }
+
+  // ---------- 擷取內容 ----------
+  const DROP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'SVG', 'CANVAS', 'BUTTON', 'VIDEO', 'AUDIO', 'OBJECT', 'EMBED', 'IMG', 'PICTURE']);
+  const HEAD_SEL = '.panel-heading, .accordionTitle, .panel-title, legend, caption';
+  const LABEL_SEL = '.tableTitle, .tableTitle2, th[scope=row], dt';
+  const isHidden = el => { const cs = el.ownerDocument.defaultView.getComputedStyle(el); return cs.display === 'none' || cs.visibility === 'hidden'; };
+  const isBlock = (el, cs) => /^(block|flex|grid|list-item|table|table-row)/.test(cs.display) || /^(P|DIV|LI|H[1-6]|TR|UL|OL|SECTION|ARTICLE|DL|DT|DD|PRE)$/.test(el.tagName.toUpperCase());
+
+  // 區塊去重：同樣內容的區塊（例如每一頁都重複出現的清單）只保留第一次
+  function dedupeBlock(el, s) {
+    if (!s.blockSelector) return null;
+    let match = false;
+    try { match = el.matches(s.blockSelector); } catch (e) {}
+    if (!match) return null;
+    const t = textOf(el);
+    if (t.length < 60) return null;
+    const head = el.querySelector(HEAD_SEL);
+    const name = head ? textOf(head).slice(0, 30) : t.slice(0, 20);
+    if (state.seenBlocks.has(t)) return `（「${name}」內容同「${state.seenBlocks.get(t)}」，略）`;
+    state.seenBlocks.set(t, state.curTitle);
+    return null;
+  }
+
+  // ===== 精簡文字格式（預設）：表格轉成 Markdown 表格、欄位轉成「名稱：內容」 =====
+  function serText(root, skip, s) {
+    const out = [];
+    let line = '';
+    const flush = () => { const t = line.replace(/[ \t 　]+/g, ' ').trim(); if (t) out.push(t); line = ''; };
+    const softFlush = () => { if (!/[：:]\s*$/.test(line)) flush(); };
+
+    const walk = (node, pre) => {
+      if (node.nodeType === 3) {
+        const v = node.nodeValue;
+        if (!pre) { line += v.replace(/\s+/g, ' '); return; }
+        const parts = v.split(/\r?\n/);
+        parts.forEach((p, i) => { line += p; if (i < parts.length - 1) flush(); });
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      const el = node, tag = el.tagName.toUpperCase();
+      if (skip.has(el) || DROP.has(tag) || el.id === OVERLAY_ID || isHidden(el)) return;
+      const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+
+      if (tag === 'IFRAME' || tag === 'FRAME') {
+        flush();
+        try { const d = el.contentDocument; if (d && d.body) walk(d.body, false); } catch (e) { out.push('[跨網域框架，無法讀取]'); }
+        flush(); return;
+      }
+      if (tag === 'INPUT') {
+        const ty = (el.type || '').toLowerCase();
+        if (ty === 'checkbox' || ty === 'radio') line += el.checked ? '☑' : '☐';
+        else if (!['hidden', 'button', 'submit', 'reset', 'image', 'file', 'password'].includes(ty) && el.value) line += ' ' + el.value + ' ';
+        return;
+      }
+      if (tag === 'SELECT') { if (el.selectedOptions && el.selectedOptions[0]) line += ' ' + el.selectedOptions[0].text + ' '; return; }
+      if (tag === 'TEXTAREA') { flush(); el.value.split(/\r?\n/).forEach(l => { line = l; flush(); }); return; }
+      if (tag === 'BR') { flush(); return; }
+      if (tag === 'TABLE') { flush(); out.push(...tableText(el, skip, s)); return; }
+
+      const dup = dedupeBlock(el, s);
+      if (dup) { flush(); out.push(dup); return; }
+
+      if (el.matches(HEAD_SEL) || /^H[1-6]$/.test(tag)) {
+        const t = textOf(el);
+        if (t) { flush(); out.push('■ ' + t); }
+        return;
+      }
+      if (el.matches(LABEL_SEL)) { flush(); line = textOf(el) + '：'; return; }
+
+      // 兩個短欄位上下排列（例如「病歷號」／「12341234」）→ 合併成一行
+      const kids = [...el.children].filter(c => !isHidden(c));
+      if (kids.length === 2 && !/^(UL|OL|TR|TBODY|THEAD|SELECT)$/.test(tag) && kids.every(k => /^(DIV|SPAN|LABEL|B|STRONG|DT|DD)$/.test(k.tagName.toUpperCase()) && !k.children.length) &&
+          [...el.childNodes].every(n => n.nodeType !== 3 || !n.nodeValue.trim())) {
+        const a = textOf(kids[0]), b = textOf(kids[1]);
+        if (a && b && a.length <= 14 && b.length <= 80) { flush(); out.push(`${a}：${b}`); return; }
+      }
+
+      const block = isBlock(el, cs);
+      if (block) softFlush();
+      if (tag === 'LI') line += '・';
+      const isPre = pre || /pre/.test(cs.whiteSpace);
+      for (const c of el.childNodes) walk(c, isPre);
+      if (block) flush();
+      else if (cs.display === 'table-cell') line += ' ';
+    };
+    walk(root, false);
+    flush();
+    return out.filter((l, i) => l !== out[i - 1]); // 移除連續重複行
+  }
+
+  function cellText(cell, skip, s) {
+    return serText(cell, skip, { ...s, blockSelector: '' }).join(' / ').replace(/\|/g, '／').trim();
+  }
+
+  // 表格：刪空白列與空白欄；有標題列 → Markdown 表格；兩欄 → 「名稱：內容」
+  function tableMatrix(table, skip, s, cellFn) {
+    const rows = [...table.rows].filter(r => !isHidden(r) && !skip.has(r));
+    let m = rows.map(r => ({ head: [...r.cells].every(c => c.tagName === 'TH'), cells: [...r.cells].filter(c => !isHidden(c)).map(c => cellFn(c)) }));
+    m = m.filter(r => r.cells.some(c => c));
+    if (!m.length) return m;
+    const width = Math.max(...m.map(r => r.cells.length));
+    if (!table.querySelector('[colspan],[rowspan]')) {
+      const keep = [...Array(width).keys()].filter(i => m.some(r => !r.head && r.cells[i]) || m.every(r => r.head));
+      m = m.map(r => ({ ...r, cells: keep.map(i => r.cells[i] || '') }));
+    }
+    return m;
+  }
+
+  function tableText(table, skip, s) {
+    const m = tableMatrix(table, skip, s, c => cellText(c, skip, s));
+    if (!m.length) return [];
+    const width = Math.max(...m.map(r => r.cells.length));
+    if (width === 1) return m.map(r => r.cells[0]);
+    if (width === 2 && !m.some(r => r.head)) return m.map(r => r.cells[0] && r.cells[1] ? `${r.cells[0]}：${r.cells[1]}` : r.cells.join(''));
+    const lines = [];
+    m.forEach((r, i) => {
+      lines.push('| ' + r.cells.join(' | ') + ' |');
+      if (r.head && !(m[i + 1] && m[i + 1].head)) lines.push('|' + ' --- |'.repeat(r.cells.length));
+    });
+    return lines;
+  }
+
+  // ===== 表格格式：保留表格，但縮小字級、去空白欄列、移除多餘外框 =====
+  function ser(node, skip, s, pre = false) {
+    if (node.nodeType === 3) {
+      const v = node.nodeValue;
+      if (!pre && !v.trim()) return v.includes('\n') ? '' : ' ';
+      const t = esc(pre ? v : v.replace(/\s+/g, ' '));
+      return pre ? t.replace(/\r?\n/g, '<br>') : t;
+    }
+    if (node.nodeType !== 1) return '';
+    const el = node, tag = el.tagName.toUpperCase();
+    if (skip.has(el) || DROP.has(tag) || el.id === OVERLAY_ID || isHidden(el)) return '';
+    const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+
+    if (tag === 'IFRAME' || tag === 'FRAME') {
+      try { const d = el.contentDocument; return d && d.body ? ser(d.body, skip, s) : ''; }
+      catch (e) { return '<p>[跨網域框架，無法讀取]</p>'; }
+    }
+    if (tag === 'INPUT') {
+      const ty = (el.type || '').toLowerCase();
+      if (ty === 'checkbox' || ty === 'radio') return el.checked ? '☑' : '☐';
+      if (['hidden', 'button', 'submit', 'reset', 'image', 'file', 'password'].includes(ty)) return '';
+      return el.value ? ` ${esc(el.value)} ` : '';
+    }
+    if (tag === 'TEXTAREA') return el.value ? `<p>${esc(el.value).replace(/\r?\n/g, '<br>')}</p>` : '';
+    if (tag === 'SELECT') return el.selectedOptions && el.selectedOptions[0] ? ` ${esc(el.selectedOptions[0].text)} ` : '';
+    if (tag === 'BR') return '<br>';
+    if (tag === 'TABLE') {
+      const m = tableMatrix(el, skip, s, c => [...c.childNodes].map(n => ser(n, skip, s)).join('').trim().replace(/^<div>([\s\S]*)<\/div>$/, '$1'));
+      if (!m.length) return '';
+      return '<table border="1" cellpadding="2" cellspacing="0" style="border-collapse:collapse;font-size:9pt">' +
+        m.map(r => '<tr>' + r.cells.map(c => r.head ? `<th>${c}</th>` : `<td>${c}</td>`).join('') + '</tr>').join('') + '</table>';
+    }
+    const dup = dedupeBlock(el, s);
+    if (dup) return `<p>${esc(dup)}</p>`;
+    if (el.matches(HEAD_SEL) || /^H[1-6]$/.test(tag)) { const t = textOf(el); return t ? `<p><b>■ ${esc(t)}</b></p>` : ''; }
+    if (el.matches(LABEL_SEL)) { const t = textOf(el); return t ? `<b>${esc(t)}：</b>` : ''; }
+
+    const isPre = pre || /pre/.test(cs.whiteSpace);
+    const parts = [...el.childNodes].map(c => ser(c, skip, s, isPre)).filter(x => x && x.trim());
+    const inner = parts.join('');
+    if (!inner.replace(/<br>|&nbsp;|\s/g, '')) return '';
+    if (/^(UL|OL|LI|B|STRONG|I|EM|U|SUB|SUP|PRE|P)$/.test(tag)) { const t = tag.toLowerCase(); return `<${t}>${inner}</${t}>`; }
+    if (isBlock(el, cs)) {
+      // 只包一層的 div 直接展開，避免層層縮排
+      if (parts.length === 1 && /^<(div|p|table|ul|ol)/.test(parts[0])) return parts[0];
+      return `<div>${inner}</div>`;
+    }
+    if (cs.display === 'table-cell') return `${inner} `;
+    if (parseInt(cs.fontWeight, 10) >= 600) return `<b>${inner}</b>`;
+    return inner;
+  }
+
+  // 圖示選單沒有文字時，用新畫面的第一個標題當章節名稱
+  function pageTitle(s) {
+    const skipSel = s.excludeSelector || 'nav,footer';
+    for (const d of allDocs()) {
+      for (const h of d.querySelectorAll('.accordionTitle, .panel-heading, .panel-title, h1, h2, h3, h4, legend')) {
+        if (h.closest(skipSel) || h.closest('#' + OVERLAY_ID) || !visible(h)) continue;
+        const t = textOf(h);
+        if (t && t.length <= 40) return t;
+      }
+    }
+    return '';
+  }
+
+  function contentRoots(s, skip) {
+    if (s.excludeSelector) for (const d of allDocs()) { try { d.querySelectorAll(s.excludeSelector).forEach(e => skip.add(e)); } catch (e) {} }
+    if (s.contentSelector) {
+      const roots = [];
+      for (const d of allDocs()) { try { roots.push(...d.querySelectorAll(s.contentSelector)); } catch (e) {} }
+      if (roots.length) return roots;
+    }
+    return [document.body];
+  }
+
+  // 回傳 { raw: 原始文字（比對用）, body: 文字行陣列或 HTML }
+  function snapshot(s, skipEls = []) {
+    const skip = new Set(skipEls);
+    const roots = contentRoots(s, skip);
+    const raw = roots.map(r => serText(r, skip, { ...s, blockSelector: '' }).join('\n')).join('\n');
+    const body = s.format === 'table'
+      ? roots.map(r => ser(r, skip, s)).join('<hr>')
+      : roots.flatMap(r => serText(r, skip, s));
+    return { raw, body };
+  }
+
+  // ---------- JSON（API 附錄） ----------
+  function tryParse(text) { try { return JSON.parse(text); } catch (e) { return undefined; } }
+  function jsonLines(v, depth = 0) {
+    if (typeof v === 'string' && /^\s*[\[{]/.test(v) && v.length > 2) { const p = tryParse(v); if (p !== undefined) return jsonLines(p, depth); }
+    if (v === null || v === undefined || v === '') return [];
+    if (typeof v !== 'object') return [String(v).replace(/\s+/g, ' ')];
+    const flat = x => (x === null || x === undefined) ? '' : typeof x === 'object' ? JSON.stringify(x) : String(x).replace(/\s+/g, ' ').replace(/\|/g, '／');
+    if (Array.isArray(v)) {
+      if (!v.length) return ['(無資料)'];
+      if (v.every(x => x && typeof x === 'object' && !Array.isArray(x))) {
+        let keys = [...new Set(v.flatMap(Object.keys))];
+        keys = keys.filter(k => v.some(x => flat(x[k]) !== ''));
+        return ['| ' + keys.join(' | ') + ' |', '|' + ' --- |'.repeat(keys.length), ...v.map(x => '| ' + keys.map(k => flat(x[k])).join(' | ') + ' |')];
+      }
+      return v.flatMap(x => jsonLines(x, depth + 1).map(l => '・' + l));
+    }
+    return Object.keys(v).flatMap(k => {
+      const sub = jsonLines(v[k], depth + 1);
+      if (!sub.length) return [];
+      return sub.length === 1 && !sub[0].startsWith('|') ? [`${k}：${sub[0]}`] : [`${k}：`, ...sub];
+    });
+  }
+
+  // ---------- 組成文件 ----------
+  function patientInfo() {
+    const q = new URLSearchParams((location.hash.split('?')[1] || '') + '&' + location.search.slice(1));
+    return { patient: q.get('ipatient') || q.get('chartno') || q.get('patient') || '', user: q.get('iuser') || '' };
+  }
+
+  const linesToHtml = lines => lines.map(l => /^■ /.test(l) ? `<p style="margin:4px 0 0"><b>${esc(l)}</b></p>` : `<p style="margin:0">${esc(l)}</p>`).join('');
+  const htmlToText = html => html.replace(/<br>/g, '\n').replace(/<\/(p|div|tr|li|h\d)>/g, '\n').replace(/<\/t[dh]>/g, ' | ').replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n');
+
+  function eventLines(skipped) {
+    const lines = [];
+    if (skipped.length) { lines.push('■ 略過的項目'); skipped.forEach(x => lines.push(`・${x.title}：${x.reason}`)); }
+    const ev = state.events.filter((e, i, a) => a.findIndex(o => o.msg === e.msg && o.item === e.item) === i);
+    if (ev.length) { lines.push('■ 過程中攔下的視窗與錯誤'); ev.slice(0, 200).forEach(e => lines.push(`・[${e.item || '—'}] ${e.msg}`)); }
+    return lines;
+  }
+
+  function buildDocs(sections, skipped, s, patientOverride) {
+    const info = patientInfo();
+    const patient = patientOverride || info.patient;
+    const user = info.user;
+    const now = new Date();
+    const stamp = now.toLocaleString('zh-TW', { hour12: false });
+    const fileStamp = now.toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    const baseName = `病歷匯出_${patient || '未知病歷號'}_${fileStamp}`;
+    const asText = s.format !== 'table';
+
+    const blocks = sections.map(sec => {
+      const text = asText ? sec.body.join('\n') : htmlToText(sec.body);
+      const html = asText ? linesToHtml(sec.body) : sec.body;
+      return { title: sec.title, text: `【${sec.title}】\n${text || '(無內容)'}`, html: `<h2 style="font-size:13pt;margin:10px 0 4px">${esc(sec.title)}</h2>${html || '<p>(無內容)</p>'}` };
+    });
+    if (s.appendApi && state.captures.length) {
+      const lines = state.captures.flatMap((c, i) => {
+        const p = tryParse(c.text);
+        return [`■ ${i + 1}. ${shortUrl(c.url)}`, ...(p !== undefined ? jsonLines(p) : [c.text.slice(0, 20000)])];
+      });
+      blocks.push({ title: '附錄：系統 API 原始資料', text: '【附錄：系統 API 原始資料】\n' + lines.join('\n'), html: '<h2 style="font-size:13pt">附錄：系統 API 原始資料</h2>' + linesToHtml(lines) });
+    }
+    const log = eventLines(skipped);
+    if (log.length) blocks.push({ title: '擷取紀錄', text: '【擷取紀錄】\n' + log.join('\n'), html: '<h2 style="font-size:13pt">擷取紀錄</h2>' + linesToHtml(log) });
+
+    // Google 文件單一檔約 100 萬字上限，依字數分割
+    const LIMIT = 700000;
+    const parts = [];
+    let cur = [], len = 0;
+    for (const b of blocks) {
+      if (cur.length && len + b.text.length > LIMIT) { parts.push(cur); cur = []; len = 0; }
+      cur.push(b); len += b.text.length;
+    }
+    if (cur.length) parts.push(cur);
+    return parts.map((p, i) => {
+      const name = parts.length > 1 ? `${baseName} (${i + 1}-${parts.length})` : baseName;
+      const title = `病歷匯出${patient ? ' — 病歷號 ' + patient : ''}`;
+      const meta = `匯出時間：${stamp}${user ? '　匯出者：' + user : ''}${parts.length > 1 ? `　第 ${i + 1}/${parts.length} 份` : ''}`;
+      const toc = '目錄：' + p.map((b, j) => `${j + 1}.${b.title}`).join('　');
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(name)}</title></head><body>` +
+        `<div style="font-size:10pt;font-family:'Microsoft JhengHei',Arial,sans-serif"><h1 style="font-size:16pt">${esc(title)}</h1><p>${esc(meta)}</p><p>${esc(toc)}</p>` +
+        p.map(b => b.html).join('') + '</div></body></html>';
+      const text = `${title}\n${meta}\n${toc}\n\n` + p.map(b => b.text).join('\n\n');
+      return { name, html, text };
+    });
+  }
+
+  function download(doc, asText) {
+    const blob = asText ? new Blob(['﻿' + doc.text], { type: 'text/plain;charset=utf-8' }) : new Blob([doc.html], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = doc.name.replace(/^病歷匯出/, 'EPR').replace(/[^\w.()-]/g, '_') + (asText ? '.txt' : '.html');
+    document.documentElement.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000);
+  }
+
+  async function exportDocs(sections, skipped, s) {
+    const docs = buildDocs(sections, skipped, s);
+    if (s.target === 'gdoc' && HAS_EXT) {
+      overlay(`正在上傳到 Google 文件（${docs.length} 份）…`);
+      const res = await chrome.runtime.sendMessage({ type: 'upload', docs: docs.map(d => ({ name: d.name, html: d.html })), folderId: s.folderId });
+      if (res && res.ok) {
+        overlay('✅ 完成！已建立 Google 文件：<br>' + res.files.map(f => `<a href="${esc(f.webViewLink)}" target="_blank" style="color:#93c5fd">${esc(f.name)}</a>`).join('<br>'), { done: true });
+        return;
+      }
+      return finishPanel(docs, s, `⚠️ 直接上傳失敗（${esc(res ? res.error : '未知錯誤')}），請改用下方「複製」或「下載」。<br>`);
+    }
+    if (s.target === 'html') docs.forEach(d => download(d, s.format !== 'table'));
+    finishPanel(docs, s);
+  }
+
+  // 完成畫面：一鍵複製 → 貼到 Google 文件；或下載檔案
+  function finishPanel(docs, s, note = '') {
+    const asText = s.format !== 'table';
+    const sizeInfo = d => `約 ${Math.max(1, Math.round(d.text.length / 1000))} 千字`;
+    const btns = docs.map((d, i) => `<div style="margin:6px 0"><b>${esc(d.name)}</b>（${sizeInfo(d)}）<br>
+      <button data-copy="${i}">📋 複製並開啟 Google 文件</button> <button data-dl="${i}">⬇ 下載${asText ? '文字檔' : ' HTML'}</button></div>`).join('');
+    overlay(`${note}✅ 擷取完成！${docs.length > 1 ? `（內容較多，分成 ${docs.length} 份）` : ''}${btns}
+      <div style="color:#cbd5e1;font-size:12px">按「複製」後會開新的 Google 文件，在文件裡按 <b>Ctrl+V</b> 貼上。<br>
+      若 Google 要求登入而無法登入：請按「下載」，再到可登入的電腦上傳到 Google 雲端硬碟。</div>`, { done: true });
+    const o = document.getElementById(OVERLAY_ID);
+    o.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+      const d = docs[+b.dataset.copy];
+      const ok = await copyRich(d.html, d.text);
+      b.textContent = ok ? '✔ 已複製，請到新文件按 Ctrl+V' : '✖ 複製失敗，請改用下載';
+      if (ok) window.open('https://docs.new', '_blank');
+    });
+    o.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => download(docs[+b.dataset.dl], asText));
+    o.querySelectorAll('[data-copy],[data-dl]').forEach(b => { b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; });
+  }
+
+  async function copyRich(html, plain) {
+    const body = html.replace(/^[\s\S]*?<body>/i, '').replace(/<\/body>[\s\S]*$/i, '');
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([body], { type: 'text/html' }),
+        'text/plain': new Blob([plain], { type: 'text/plain' })
+      })]);
+      return true;
+    } catch (e) {
+      const div = document.createElement('div');
+      div.contentEditable = 'true';
+      div.style.cssText = 'position:fixed;left:-99999px;top:0';
+      div.innerHTML = body;
+      document.body.appendChild(div);
+      const r = document.createRange(); r.selectNodeContents(div);
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (err) {}
+      sel.removeAllRanges(); div.remove();
+      return ok;
+    }
+  }
+
+  // ---------- 主流程 ----------
+  // 點一個項目並擷取；回傳 { snap, ok, blocked, errors, fatal }
+  async function visit(el, s, skipEls, titleFn) {
+    const evStart = state.events.length;
+    clickEl(el);
+    const ok = await waitIdle(s);
+    await expandAll(s);
+    if (titleFn) state.curTitle = titleFn();
+    const snap = snapshot(s, skipEls);
+    const dialogs = closeDialogs();
+    dialogs.forEach(t => logEvent('dialog', '已關閉頁面視窗：' + t.slice(0, 120)));
+    const ev = state.events.slice(evStart);
+    const errTexts = [...ev.filter(e => e.kind === 'dialog').map(e => e.msg), ...dialogs].filter(t => ERR_RE.test(t));
+    const httpErr = ev.filter(e => e.kind === 'http');
+    const fatal = errTexts.some(t => FATAL_RE.test(t)) || httpErr.some(e => e.status === 401 || e.status === 403);
+    return { snap, ok, blocked: ev.some(e => e.kind === 'blocked'), errors: errTexts.length + httpErr.filter(e => e.status >= 500).length, fatal };
+  }
+
+  function isConstruction(raw, s) {
+    const words = splitList(s.skipText);
+    return raw.length < 400 && words.some(w => raw.toLowerCase().includes(w.toLowerCase()));
+  }
+
+  // 關閉點開明細後跳出的視窗／彈窗（不限錯誤訊息），好回到清單點下一筆
+  const MODAL_SEL = '.modal.in, .modal.show, .mat-dialog-container, .mat-mdc-dialog-container, .cdk-overlay-pane, .ui-dialog, .layui-layer, .ant-modal, [role=dialog], [role=alertdialog], .swal2-popup, .el-dialog__wrapper';
+  function closeOverlayModals() {
+    for (const d of allDocs()) {
+      for (const el of d.querySelectorAll(MODAL_SEL)) {
+        if (el.closest('#' + OVERLAY_ID) || !visible(el)) continue;
+        const btn = [...el.querySelectorAll('button, a, .close, [data-dismiss], [aria-label=Close], [aria-label=關閉]')]
+          .find(b => /關閉|close|×|✕|✖|取消|返回|上一頁|回上頁|確定|ok/i.test(textOf(b) + ' ' + (b.getAttribute('aria-label') || '') + ' ' + b.className));
+        if (btn) { try { btn.click(); } catch (e) {} } else el.style.display = 'none';
+      }
+      d.querySelectorAll('.modal-backdrop, .cdk-overlay-backdrop').forEach(b => b.remove());
+      if (d.body) d.body.classList.remove('modal-open');
+    }
+    try { document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', keyCode: 27, which: 27 })); } catch (e) {}
+  }
+
+  // 找出每一筆就診點開後，裡面可再點的「明細按鈕」（入院病摘完整版、住院醫囑、病程紀錄、護理紀錄…）
+  function detailButtons(s) {
+    if (!s.detailBtns || !s.detailButtons) return [];
+    const words = splitList(s.detailButtons);
+    if (!words.length) return [];
+    const re = new RegExp(words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'i');
+    const out = [], seen = new Set();
+    for (const d of allDocs()) {
+      for (const el of d.querySelectorAll('button, a, input[type=button], input[type=submit], [role=button], .btn')) {
+        if (el.closest('#' + OVERLAY_ID) || !visible(el)) continue;
+        if (s.excludeSelector) { try { if (el.closest(s.excludeSelector)) continue; } catch (e) {} }
+        const t = (textOf(el) || el.value || '').trim();
+        if (!t || t.length > 20 || !re.test(t)) continue;
+        if (seen.has(t)) continue; seen.add(t);
+        out.push({ el, label: t });
+      }
+    }
+    return out;
+  }
+
+  // 逐筆點入清單（門診／急診／住院…每一筆），擷取每一筆的完整明細（含裡面的明細按鈕）
+  // baseRaw：清單本身的畫面；baseSeen：清單的去重基準（每一筆都以它為起點，才不會把不同筆互相去重）
+  async function drillRows(parentTitle, s, skipEls, baseRaw, baseSeen, sections, counters, progress, rebuild) {
+    const total = findItems(s.subSelector, s).length;
+    if (!total) return {};
+
+    // 回到清單並點開第 j 筆（modal 類：關彈窗即可；換頁類：先回清單再點該列）
+    const openRow = async (j) => {
+      let list = findItems(s.subSelector, s);
+      if (list.length <= j) {
+        closeOverlayModals(); await sleep(250);
+        list = findItems(s.subSelector, s);
+        if (list.length <= j && rebuild) { await rebuild(); list = findItems(s.subSelector, s); }
+      }
+      if (list.length <= j) return null;
+      const cur = list[j];
+      const r = await visit(cur.el, s, skipEls, () => state.curTitle);
+      return r;
+    };
+
+    for (let j = 0; j < total && !state.stop; j++) {
+      const rowsNow = findItems(s.subSelector, s);
+      const rowLabel = ((rowsNow[j] && rowsNow[j].label) || `第 ${j + 1} 筆`).slice(0, 40);
+      const secTitle = `${parentTitle}${j + 1}：${rowLabel}`;
+      state.curTitle = secTitle;
+      progress(j, total, rowLabel);
+      await pace(s);
+      if (state.stop) break;
+
+      // 每一筆都以清單為去重基準（不同筆之間不互相去重，所以看起來相同的多筆都會各自保留）
+      state.seenBlocks = new Map(baseSeen);
+      const r = await openRow(j);
+      if (!r) break;
+      if (r.fatal) return { fatal: true };
+      counters.consecutive = r.errors ? counters.consecutive + 1 : 0;
+      if (counters.consecutive >= s.maxErrors) return { stopReason: `連續 ${counters.consecutive} 筆發生系統錯誤，已自動停止` };
+
+      if (!r.blocked && r.snap.raw && r.snap.raw !== baseRaw) {
+        sections.push({ title: secTitle + (r.ok ? '' : '（載入逾時）'), body: r.snap.body });
+      }
+      const rowSeen = new Map(state.seenBlocks); // 這一筆已看過的區塊（含剛抓的明細），按鈕只抓「新增」的部分
+
+      // 點入這一筆裡面的明細按鈕（完整病摘、醫囑、病程、護理…），各自擷取
+      const btns = detailButtons(s);
+      for (let bi = 0; bi < btns.length && !state.stop; bi++) {
+        // 重新取得按鈕（前一個按鈕可能改變了畫面）
+        let list = findItems(s.subSelector, s);
+        if (list.length <= j) { await openRow(j); }   // 換頁型：先回到這一筆
+        const bb = detailButtons(s)[bi];
+        if (!bb) continue;
+        state.curTitle = `${secTitle} › ${bb.label}`;
+        progress(j, total, `${rowLabel} › ${bb.label}`);
+        await pace(s, 0.6);
+        if (state.stop) break;
+        state.seenBlocks = new Map(rowSeen);
+        const rb = await visit(bb.el, s, skipEls, () => state.curTitle);
+        if (rb.fatal) return { fatal: true };
+        if (!rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw) {
+          sections.push({ title: `${secTitle} › ${bb.label}` + (rb.ok ? '' : '（載入逾時）'), body: rb.snap.body });
+        }
+        closeOverlayModals();
+      }
+      closeOverlayModals();
+    }
+    return {};
+  }
+
+  // 抓取目前這位病人的所有選取項目；使用模組層級 state（呼叫端負責在批量時重設）
+  // mode 'summary'：把目前畫面（彙總）當作清單，逐筆點入；mode 'menus'：依序點各選單
+  async function collectSections(keys, s, autoSkip, prefix = '', mode = 'menus') {
+    if (mode === 'summary') return collectSummary(s, prefix);
+    const sections = [], skipped = [];
+    let prevRaw = null, consecutive = 0, stopReason = '', fatal = false;
+    const px = prefix ? prefix + ' ' : '';
+    for (let i = 0; i < keys.length && !state.stop; i++) {
+        const k = keys[i];
+        state.curTitle = k.label;
+        overlay(`${px}(${i + 1}/${keys.length}) 讀取「${esc(k.label)}」…<br><span style="color:#cbd5e1;font-size:12px">每項間隔約 ${s.delay} 秒，請勿操作頁面</span>`);
+        const items = menuItems(s);
+        const found = items.find(x => x.label === k.label && x.n === k.n);
+        if (!found) { skipped.push({ title: k.label, reason: '找不到此選單項目' }); continue; }
+        if (found.note === '施工中') { skipped.push({ title: k.label, reason: '施工中' }); continue; }
+        const menuEls = items.map(x => x.el);
+        const menuBox = commonAncestor(menuEls.filter(e => e.ownerDocument === found.el.ownerDocument));
+        const skipEls = [...menuEls];
+        if (menuBox) { const r = menuBox.getBoundingClientRect(); const vw = menuBox.ownerDocument.defaultView; if (r.width * r.height < vw.innerWidth * vw.innerHeight * 0.5) skipEls.push(menuBox); }
+
+        if (i > 0) await pace(s);
+        if (state.stop) break;
+        const titleFn = () => isIconLabel(k.label) ? (pageTitle(s) || k.label) : k.label;
+        const seenBefore = new Map(state.seenBlocks);
+        let r = await visit(found.el, s, skipEls, titleFn);
+        if (r.errors && !r.fatal && !state.stop) {
+          overlay(`「${esc(k.label)}」系統回報錯誤，暫停 ${s.delay * 4} 秒後重試一次…`);
+          await pace(s, 4);
+          const again = menuItems(s).find(x => x.label === k.label && x.n === k.n);
+          if (again && !state.stop) { state.seenBlocks = new Map(seenBefore); r = await visit(again.el, s, skipEls, titleFn); }
+        }
+        if (r.fatal) { stopReason = '系統要求重新登入或權限不足，已自動停止，避免持續送出請求'; fatal = true; break; }
+        consecutive = r.errors ? consecutive + 1 : 0;
+        if (consecutive >= s.maxErrors) { stopReason = `連續 ${consecutive} 項發生系統錯誤，已自動停止以免影響系統`; break; }
+
+        const same = r.snap.raw === prevRaw;
+        const title = same ? k.label : state.curTitle;
+        if (r.blocked && same) {
+          autoSkip.add(itemKey(found));
+          skipped.push({ title, reason: '會開啟院內其他系統（已阻擋，下次預設不勾選）' });
+          continue;
+        }
+        if (isConstruction(r.snap.raw, s)) { skipped.push({ title, reason: '施工中' }); prevRaw = r.snap.raw; continue; }
+        if (same) { skipped.push({ title, reason: '內容與上一項相同（可能沒有資料）' }); continue; }
+        prevRaw = r.snap.raw;
+        sections.push({ title: title + (r.ok ? '' : '（載入逾時，內容可能不完整）') + (r.errors ? '（系統曾回報錯誤）' : ''), body: r.snap.body });
+
+        // 第二層：逐筆點入每一筆就診 / 報告，擷取完整明細
+        if (s.subSelector) {
+          const counters = { consecutive };
+          const rebuild = async () => { const re = menuItems(s).find(x => x.label === k.label && x.n === k.n); if (re) { clickEl(re.el); await waitIdle(s); await expandAll(s); } };
+          const progress = (j, total, rowLabel) => overlay(`${px}(${i + 1}/${keys.length}) ${esc(title)} › 第 ${j + 1}/${total} 筆：${esc(rowLabel)}`);
+          const baseSeen = new Map(state.seenBlocks);
+          const dr = await drillRows(title, s, skipEls, r.snap.raw, baseSeen, sections, counters, progress, rebuild);
+          consecutive = counters.consecutive;
+          if (dr.fatal) { stopReason = '系統要求重新登入或權限不足，已自動停止'; fatal = true; break; }
+          if (dr.stopReason) { stopReason = dr.stopReason; break; }
+        }
+    }
+    if (stopReason || state.stop) skipped.push({ title: '（未完成）', reason: stopReason || '使用者手動停止，之後的項目未擷取' });
+    return { sections, skipped, fatal };
+  }
+
+  // 只抓彙總：把目前畫面當作清單，逐筆點入每一筆就診
+  async function collectSummary(s, prefix = '') {
+    const sections = [], skipped = [];
+    const px = prefix ? prefix + ' ' : '';
+    state.curTitle = '彙總';
+    overlay(`${px}讀取彙總…`);
+    const menuEls = menuItems(s).map(x => x.el);          // 擷取時把選單列本身排除
+    const skipEls = [...menuEls];
+    await waitIdle(s);
+    await expandAll(s);
+    const snap = snapshot(s, skipEls);
+    sections.push({ title: '彙總', body: snap.body });
+    if (!s.subSelector) {
+      skipped.push({ title: '逐筆明細', reason: '尚未設定「每次就診」列，只抓到彙總清單。請在面板按「設定每次就診列」點一筆範例' });
+      return { sections, skipped, fatal: false };
+    }
+    const counters = { consecutive: 0 };
+    // 點入後若整頁換成明細（清單不見了），依序嘗試：關彈窗 → 按「返回」鈕 → 瀏覽器上一頁
+    const rebuild = async () => {
+      closeOverlayModals(); await sleep(200);
+      if (findItems(s.subSelector, s).length) return;
+      for (const d of allDocs()) {
+        const back = [...d.querySelectorAll('button, a, [role=button], .back, .btn')].find(x => visible(x) && /返回|回上頁|上一頁|回彙總|回清單|回總覽|back/i.test(textOf(x) + ' ' + (x.getAttribute('aria-label') || '')));
+        if (back) { clickEl(back); await waitIdle(s); await expandAll(s); if (findItems(s.subSelector, s).length) return; }
+      }
+      history.back(); await waitIdle(s); await expandAll(s);
+    };
+    const progress = (j, total, rowLabel) => overlay(`${px}逐筆明細：第 ${j + 1}/${total} 筆 ${esc(rowLabel)}<br><span style="color:#cbd5e1;font-size:12px">每筆間隔約 ${s.delay} 秒，請勿操作頁面</span>`);
+    const baseSeen = new Map(state.seenBlocks);
+    const dr = await drillRows('就診', s, skipEls, snap.raw, baseSeen, sections, counters, progress, rebuild);
+    if (dr.fatal) skipped.push({ title: '（未完成）', reason: '系統要求重新登入，已自動停止' });
+    else if (dr.stopReason) skipped.push({ title: '（未完成）', reason: dr.stopReason });
+    else if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
+    return { sections, skipped, fatal: !!dr.fatal };
+  }
+
+  // 單一病人
+  async function crawl(keys, mode = 'menus') {
+    const s = await getSettings();
+    state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map();
+    const autoSkip = new Set(s.autoSkip || []);
+    let out = { sections: [], skipped: [] };
+    setGuard(true);
+    try { out = await collectSections(keys, s, autoSkip, '', mode); }
+    catch (e) { out.skipped.push({ title: '（程式錯誤）', reason: String(e.message || e) }); }
+    finally { setGuard(false); state.running = false; state.curTitle = ''; }
+    if (autoSkip.size !== (s.autoSkip || []).length) await saveSettings({ autoSkip: [...autoSkip] });
+    await exportDocs(out.sections, out.skipped, s);
+  }
+
+  // 切換到指定病歷號：填入查詢欄 → 按查詢 → 等載入
+  async function switchPatient(no, s) {
+    const input = document.querySelector(s.patientInput);
+    if (!input) throw new Error(`找不到病歷號輸入欄（${s.patientInput}），請在進階設定確認`);
+    try { input.focus(); } catch (e) {}
+    try {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, no);
+    } catch (e) { input.value = no; }
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', keyCode: 13, which: 13 }));
+    input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'Enter', keyCode: 13, which: 13 }));
+    const btn = document.querySelector(s.searchBtn);
+    if (btn) clickEl(btn);
+    state.lastActivity = Date.now();
+    await waitIdle(s);
+    await sleep(400);
+  }
+
+  // 批量：多位病人，每位各產生一份
+  async function crawlBatch(patients, keys, mode = 'menus') {
+    const s = await getSettings();
+    state.running = true; state.stop = false;
+    const autoSkip = new Set(s.autoSkip || []);
+    // 批量無法用「複製」（剪貼簿一次一份），自動改為下載
+    const bs = { ...s, target: s.target === 'copy' ? 'html' : s.target };
+    const results = [];
+    setGuard(true);
+    try {
+      for (let p = 0; p < patients.length && !state.stop; p++) {
+        const no = patients[p];
+        state.captures = []; state.capKeys.clear(); state.capBytes = 0;
+        state.events = []; state.seenBlocks = new Map();
+        overlay(`病人 ${p + 1}/${patients.length}：病歷號 <b>${esc(no)}</b> — 切換中…`);
+        try { await switchPatient(no, bs); }
+        catch (e) { results.push({ no, error: '切換病人失敗：' + (e.message || e) }); break; }
+        if (state.stop) break;
+        const out = await collectSections(keys, bs, autoSkip, `病人 ${p + 1}/${patients.length}（${esc(no)}）`, mode);
+        const docs = buildDocs(out.sections, out.skipped, bs, no);
+        if (bs.target === 'gdoc' && HAS_EXT) {
+          const res = await chrome.runtime.sendMessage({ type: 'upload', docs: docs.map(d => ({ name: d.name, html: d.html })), folderId: bs.folderId, openTab: false });
+          if (res && res.ok) results.push({ no, files: res.files });
+          else { docs.forEach(d => download(d, bs.format !== 'table')); results.push({ no, downloaded: docs.length, error: '上傳失敗已改下載：' + (res ? res.error : '') }); }
+        } else {
+          docs.forEach(d => download(d, bs.format !== 'table'));
+          results.push({ no, downloaded: docs.length });
+        }
+        if (out.fatal) { results.push({ no: '—', error: '系統要求重新登入，已停止批量' }); break; }
+        if (p < patients.length - 1 && !state.stop) await pace(bs, 2); // 病人之間間隔長一點
+      }
+      if (state.stop) results.push({ no: '—', error: '使用者手動停止，後面的病人未處理' });
+      if (autoSkip.size !== (s.autoSkip || []).length) await saveSettings({ autoSkip: [...autoSkip] });
+    } catch (e) {
+      results.push({ no: '—', error: '程式錯誤：' + (e.message || e) });
+    } finally {
+      setGuard(false); state.running = false; state.curTitle = '';
+    }
+    batchSummary(results, bs);
+  }
+
+  function batchSummary(results, s) {
+    const ok = results.filter(r => !r.error || r.downloaded).length;
+    const rows = results.map(r => {
+      if (r.files) return `<div>✅ ${esc(r.no)}：` + r.files.map(f => `<a href="${esc(f.webViewLink)}" target="_blank" style="color:#93c5fd">Google 文件</a>`).join(' ') + '</div>';
+      if (r.downloaded) return `<div>✅ ${esc(r.no)}：已下載 ${r.downloaded} 檔${r.error ? '（' + esc(r.error) + '）' : ''}</div>`;
+      return `<div>❌ ${esc(r.no)}：${esc(r.error)}</div>`;
+    }).join('');
+    const tip = s.target === 'gdoc'
+      ? ''
+      : '<div style="color:#cbd5e1;font-size:12px;margin-top:4px">檔案已分別下載，請一次上傳到 Google 雲端硬碟，再用右鍵「開啟方式 → Google 文件」轉檔。</div>';
+    overlay(`批量結束（成功 ${ok}/${results.length}）<br>${rows}${tip}`, { done: true });
+  }
+
+  // ---------- 點選範例模式 ----------
+  function startPick(field) {
+    const docs = allDocs();
+    let last = null;
+    overlay(field === 'subSelector'
+      ? '請在頁面上<b>點一筆「就診紀錄／報告」項目</b>（會自動找出同類項目）。按 Esc 取消。'
+      : '請在頁面上<b>點一個病歷選單項目</b>（例如「門診紀錄」），會自動找出整排選單。按 Esc 取消。');
+    const over = e => {
+      if (last) last.style.outline = last.__eprOutline || '';
+      last = e.target.closest(CLICKABLE) || e.target;
+      last.__eprOutline = last.style.outline;
+      last.style.outline = '2px dashed #2196f3';
+    };
+    const cleanup = () => {
+      if (last) last.style.outline = last.__eprOutline || '';
+      docs.forEach(d => {
+        d.removeEventListener('mouseover', over, true);
+        d.removeEventListener('click', click, true);
+        d.removeEventListener('keydown', key, true);
+      });
+    };
+    const click = async e => {
+      if (e.target.closest('#' + OVERLAY_ID)) return;
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      cleanup();
+      const sel = selectorFromExample(e.target);
+      await saveSettings({ [field]: sel });
+      const s = await getSettings();
+      const items = findItems(sel, s);
+      flash(items.map(x => x.el), '#4caf50', 4000);
+      const warn = (field === 'subSelector' && items.length < 2)
+        ? '<div style="color:#fca5a5">⚠️ 只找到 1 筆，可能沒抓到每一次就診。請改點「列」的其他位置（例如日期那一格所在的整列）再試一次；若仍只有 1 筆，把這行選擇器回報給我：<br><code style="color:#fde68a;word-break:break-all">' + esc(sel) + '</code></div>'
+        : (field === 'subSelector' ? `<div style="color:#86efac">共 ${items.length} 筆就診會被逐一點入。</div>` : '');
+      overlay(`已找到 <b>${items.length}</b> 個項目（綠框）。${warn}<br>${HAS_EXT ? '請重新點選外掛圖示，按「開始抓取」。' : ''}`, { done: true });
+      if (!HAS_EXT) setTimeout(showPanel, 1800);
+    };
+    const key = e => { if (e.key === 'Escape') { cleanup(); overlay('已取消', { done: true }); } };
+    docs.forEach(d => {
+      d.addEventListener('mouseover', over, true);
+      d.addEventListener('click', click, true);
+      d.addEventListener('keydown', key, true);
+    });
+  }
+
+  // ---------- 指令 ----------
+  async function handle(msg) {
+    const s = await getSettings();
+    switch (msg.type) {
+      case 'status':
+        return { running: state.running, captures: state.captures.length, ...patientInfo() };
+      case 'detect': {
+        const items = menuItems(s);
+        flash(items.map(x => x.el));
+        return { items: items.map(x => ({ label: x.label, n: x.n, note: x.note })), auto: !s.menuSelector };
+      }
+      case 'pick':
+        startPick(msg.field);
+        return { ok: true };
+      case 'crawl':
+        if (state.running) return { error: '已在執行中' };
+        crawl(msg.items, msg.mode || 'menus');
+        return { ok: true };
+      case 'crawlBatch':
+        if (state.running) return { error: '已在執行中' };
+        crawlBatch(msg.patients, msg.items, msg.mode || 'menus');
+        return { ok: true };
+      case 'exportCurrent': {
+        if (state.running) return { error: '已在執行中' };
+        state.seenBlocks = new Map(); state.events = [];
+        await expandAll(s);
+        await exportDocs([{ title: pageTitle(s) || '目前畫面', body: snapshot(s).body }], [], s);
+        return { ok: true };
+      }
+      case 'stop':
+        state.stop = true;
+        return { ok: true };
+      case 'clearCaptures':
+        state.captures = []; state.capKeys.clear(); state.capBytes = 0;
+        return { ok: true };
+      case 'resetSkip':
+        await saveSettings({ autoSkip: [] });
+        return { ok: true };
+    }
+  }
+
+  if (HAS_EXT) {
+    chrome.runtime.onMessage.addListener((msg, sender, send) => {
+      handle(msg).then(send, e => send({ error: String(e.message || e) }));
+      return true;
+    });
+    return;
+  }
+
+  // ---------- 書籤模式：頁面上的操作面板（取代外掛的彈出視窗） ----------
+  async function showPanel() {
+    if (state.running) return;
+    const s = await getSettings();
+    allDocs(); // 掛上網路攔截
+    const items = menuItems(s);
+    flash(items.map(x => x.el));
+    const { patient } = patientInfo();
+    const sel = (cls, opts, val) => `<select class="${cls}" style="color:#000">${opts.map(([v, t]) => `<option value="${v}" ${String(v) === String(val) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    const summaryOnly = s.summaryOnly !== false;
+    overlay(`病歷號：${esc(patient || '未偵測到')}
+      <div style="margin:6px 0">抓取範圍：<label><input type="radio" name="eprmode" class="m" value="summary" ${summaryOnly ? 'checked' : ''}> 只抓彙總（逐筆點入就診）</label>
+        <label><input type="radio" name="eprmode" class="m" value="menus" ${summaryOnly ? '' : 'checked'}> 自選選單</label></div>
+      <div class="menuWrap" style="${summaryOnly ? 'display:none' : ''}">找到 <b>${items.length}</b> 個選單（橘框）
+        <div class="lst" style="max-height:150px;overflow:auto;background:#0f172a;padding:4px;margin:6px 0;border-radius:4px">
+          ${items.map((x, i) => `<label style="display:block"><input type="checkbox" data-i="${i}" ${x.note ? '' : 'checked'}> ${esc(x.label)}${x.note ? ` <span style="color:#fbbf24">（${x.note}）</span>` : ''}</label>`).join('')}
+        </div></div>
+      <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${s.subSelector ? '#86efac' : '#fbbf24'};margin:4px 0">
+        逐筆就診列：${s.subSelector ? '已設定 ✓' : '尚未設定 — 請按下方「設定每次就診列」，在彙總裡點一筆就診'}</div>
+      格式 ${sel('fmt', [['text', '精簡文字（頁數少、好閱讀）'], ['table', '保留表格']], s.format)}<br>
+      速度 ${sel('spd', [[5, '慢（每項 5 秒，最安全）'], [3, '一般（每項 3 秒）'], [1.5, '快（每項 1.5 秒）']], s.delay)}<br>
+      <label class="sumNote2" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="dbtn" ${s.detailBtns !== false ? 'checked' : ''}> 每筆就診裡自動點入明細（完整病摘、醫囑、病程、護理…）</label><br>
+      <label><input type="checkbox" class="api" ${s.appendApi ? 'checked' : ''}> 附上系統 API 原始資料（頁數會變多）</label>
+      <details style="margin-top:6px"><summary style="cursor:pointer">🧑‍🤝‍🧑 批量：多位病人</summary>
+        <div style="font-size:12px;color:#cbd5e1;margin:4px 0">貼上病歷號，一行一個。會逐一切換病人、各自存一份。批量只能「下載」或「直接上傳」，無法用複製。</div>
+        <textarea class="nos" rows="4" style="width:100%;box-sizing:border-box;color:#000" placeholder="12341234&#10;23456789"></textarea>
+        <button data-b="batch" style="background:#3b82f6;color:#fff;margin-top:4px">▶ 批量抓取</button>
+      </details>
+      <div style="margin-top:8px;display:flex;gap:4px;flex-wrap:wrap">
+        <button data-b="start" style="background:#3b82f6;color:#fff">▶ 開始抓取（這位病人）</button>
+        <button data-b="pickSub">${s.subSelector ? '重設就診列' : '設定每次就診列'}</button>
+        <button data-b="pickMenu">點選範例選單</button>
+        <button data-b="current">只匯出目前畫面</button>
+        ${(s.autoSkip || []).length ? '<button data-b="resetSkip">重設略過清單</button>' : ''}
+        <button data-b="close">關閉</button>
+      </div>
+      <div style="font-size:12px;color:#fbbf24;margin-top:6px">⚠️ 開始前請先把上方「年份範圍」選到最大</div>`);
+    const o = document.getElementById(OVERLAY_ID);
+    const curMode = () => o.querySelector('.m:checked').value;
+    o.querySelectorAll('.m').forEach(r => r.onchange = async () => {
+      await saveSettings({ summaryOnly: curMode() === 'summary' });
+      o.querySelector('.menuWrap').style.display = curMode() === 'summary' ? 'none' : '';
+      o.querySelector('.sumNote').style.display = curMode() === 'summary' ? '' : 'none';
+      o.querySelector('.sumNote2').style.display = curMode() === 'summary' ? '' : 'none';
+    });
+    const chosenKeys = () => [...o.querySelectorAll('.lst input:checked')].map(c => ({ label: items[+c.dataset.i].label, n: items[+c.dataset.i].n }));
+    o.querySelectorAll('[data-b]').forEach(b => {
+      b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
+      b.onclick = async () => {
+        const a = b.dataset.b;
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked });
+        const mode = curMode();
+        if (a === 'close') o.remove();
+        else if (a === 'pickMenu') startPick('menuSelector');
+        else if (a === 'pickSub') {
+          if (s.subSelector) { await saveSettings({ subSelector: '' }); showPanel(); }
+          else startPick('subSelector');
+        } else if (a === 'resetSkip') { await handle({ type: 'resetSkip' }); showPanel(); }
+        else if (a === 'current') handle({ type: 'exportCurrent' });
+        else if (a === 'start') {
+          if (mode === 'menus' && !chosenKeys().length) { alert('請勾選要抓的選單'); return; }
+          crawl(chosenKeys(), mode);
+        }
+        else if (a === 'batch') {
+          const patients = (o.querySelector('.nos').value || '').split(/[\s,，、]+/).map(x => x.trim()).filter(Boolean);
+          if (!patients.length) { alert('請先在批量框貼上病歷號（一行一個）'); return; }
+          if (mode === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
+          if (confirm(`將依序抓取 ${patients.length} 位病人，每位各產生一份檔案。\n每位之間會間隔數秒。確定開始？`)) crawlBatch(patients, chosenKeys(), mode);
+        }
+      };
+    });
+  }
+  window.__eprBookmarklet = { show: showPanel };
+  showPanel();
+})();
