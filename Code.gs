@@ -727,6 +727,8 @@ function hoTest(){const rows=hoRows_();const d=new Date(),iso=x=>Utilities.forma
 function hoTabsOf_(doc){const out=[];const walk=tabs=>(tabs||[]).forEach(t=>{try{out.push({title:t.getTitle(),body:t.asDocumentTab().getBody()})}catch(e){}walk(t.getChildTabs&&t.getChildTabs())});
   if(doc.getTabs)walk(doc.getTabs());if(!out.length)out.push({title:'',body:doc.getBody()});return out}
 function hoTbl_(b){if(!b)return null;const ts=b.getTables();for(let i=0;i<ts.length;i++)if(ts[i].getNumRows()&&ts[i].getRow(0).getNumCells()>=7)return ts[i];return null}
+// 新文字＝舊文字＋換行＋新行（舊文字最後沒有多的空行）→ 回傳新加的行；否則 null
+function hoAppendOnly_(o,n){o=String(o||'');n=String(n||'');if(!o||/\s$/.test(o)||!n.startsWith(o+'\n'))return null;return n.slice(o.length+1).split('\n')}
 function hoCells_(r){const c=[];for(let j=0;j<7;j++)c.push(j<r.getNumCells()?r.getCell(j).getText():'');return c}
 function hoParas_(b){const o=[];if(!b)return o;const E=DocumentApp.ElementType;for(let i=0;i<b.getNumChildren();i++){const e=b.getChild(i),t=e.getType();if(t===E.PARAGRAPH||t===E.LIST_ITEM){const s=e.asText().getText().trim();if(s&&!/歡迎大家共同編輯/.test(s))o.push(s)}}return o}
 function hoCurTab_(T){return T.find(t=>/住院中/.test(t.title))||T[0]}
@@ -782,7 +784,9 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
   if(b.op==='add')hoAppend_(t,(b.next||[]).map(String),b.tab==='up');
   else{let idx=-1;for(let i=0;i<t.getNumRows()&&idx<0;i++){const c=hoCells_(t.getRow(i));if(c.every((x,j)=>x===String((b.orig||[])[j]||'')))idx=i}
     if(idx<0)throw new Error('conflict');const r=t.getRow(idx);
-    if(b.op==='edit'){for(let j=0;j<7&&j<r.getNumCells();j++)if(r.getCell(j).getText()!==nx(j))r.getCell(j).setText(nx(j))}
+    if(b.op==='edit'){for(let j=0;j<7&&j<r.getNumCells();j++){const cell=r.getCell(j),o=cell.getText(),n=nx(j);if(o===n)continue;
+      // 只是在最後加新行（A+ 交班小幫手、交班網站加一行）：用 appendParagraph，原本的粗體等格式不動；其他改法才整格 setText
+      const ad=hoAppendOnly_(o,n);if(ad)ad.forEach(l=>cell.appendParagraph(l));else cell.setText(n)}}
     else if(b.op==='del')t.removeRow(idx);
     else if(b.op==='admit'){const ct=hoTbl_(cur.body);if(!ct||src===cur)throw new Error('bad op');ct.appendTableRow(r.copy());
       const nr=ct.getRow(ct.getNumRows()-1);if(b.bed){const l=nr.getCell(0).getText().split('\n');l[0]=String(b.bed);nr.getCell(0).setText(l.join('\n'))}t.removeRow(idx)}

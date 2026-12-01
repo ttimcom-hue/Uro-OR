@@ -1,0 +1,115 @@
+/* A+ 交班小幫手：純文字處理（組問題、解析 A+ 回覆、和交班單比對只留新內容）。
+   外掛的 content script 與 node 測試（test/aplus-ext-test.js）共用這個檔，不碰 DOM、不連網。 */
+var HOX = (function () {
+  // 交班單 7 欄（黃部長交班單「目前住院中」表格）
+  const COLS = ['床號姓名病歷號', 'Past history', 'Present illness', 'Drain', 'Treatment', 'Exam, lab', 'Plan'];
+  // A+ 回覆的欄位標題 → 交班單第幾欄（第 0 欄床號姓名病歷號不由 A+ 改）
+  const HEAD = [
+    [1, /^past\s*history$/i],
+    [2, /^present\s*illness$/i],
+    [3, /^drains?$/i],
+    [4, /^treatments?$/i],
+    [5, /^exam\s*[,，、&/]?\s*(and\s*)?labs?$/i],
+    [6, /^plans?$/i]
+  ];
+
+  // 院內病歷號＝8 碼數字
+  const mrnOf = s => (String(s || '').match(/(?:^|\D)(\d{8})(?!\d)/) || [])[1] || '';
+  // 交班單第 0 欄：第 1 行床號、第 2 行姓名年齡性別
+  const labelOf = c0 => String(c0 || '').split('\n').map(s => s.trim()).filter(Boolean).filter(s => !/^\d{8}$/.test(s)).slice(0, 2).join(' ');
+  const md = d => (d.getMonth() + 1) + '/' + d.getDate();
+
+  // 預設 prompt：只抓「交班單還沒有的新資料」。外掛設定可改，改過的存在這台電腦的 chrome.storage。範例一律假資料。
+  const DEFAULT_PROMPT = [
+    '你是泌尿外科住院醫師，負責每天更新交班單。只寫新資料：交班單已經寫過、或沒有變化的，一律不寫。',
+    '各欄只寫這些：',
+    '- Drain：管路新放或拔除；今天的引流量，格式 管路(側別): 昨天->今天(大夜)。縮寫 Foley=F、PCN=P、CWV=c、Pigtail=p，雙側一定標 (R)/(L)，如 P(R): 550->200(50)。',
+    '- Treatment：新的手術或處置（M/D 術式，接續交班單的時間線，如 12/1 R\'t URS-SM）；新開、更換或停用的抗生素（藥名 D天數，如 Cefuroxime D3）；新 Hold 或恢復的抗凝血藥。',
+    '- Exam, lab：交班單最後一筆日期之後的新抽血，一天一行 M/D W Hb Cr K（只寫有做的項目；WBC/Leukocyte=W、Hgb/Hemoglobin=Hb、Creatinine/CREA=Cr、Potassium=K），其他檢驗只寫異常值；培養寫初步或最新結果（如 12/1 Urine cx: E. coli）；新的影像或病理報告只寫 impression 重點一行。',
+    '- Plan：醫囑或排程上看得到、還沒寫在交班單的未來安排（M/D HH:MM 項目，如 12/2 06:00 lab、12/2 15:00 Cystography、拔F、MBD），待決定的可寫 F ?、P(R) ?。',
+    '- Present illness：只有診斷或主要問題改變才寫（# 主診斷, 目前問題）；不寫本次住院做的術式。攝護腺相關問題若有新影像量到體積，加 TPV=XXcc。',
+    '- Past history：只有發現交班單漏掉的重要共病才寫；洗腎要寫週期 ESRD under HD (W135) 或 (W246)。',
+    '不要寫：常規照護（Pain control、Monitor I/O、Check V/S、Ambulation）、正常 GCS 與生命徵象、沒有臨床意義的影像附帶發現、自己的推測或治療建議。數字照原始資料抄，找不到就不寫，不要寫「未提供」。'
+  ].join('\n');
+
+  // 組「A+我要問」要送出的問題：prompt＋輸出格式＋這位病人目前的交班單（病人原始資料由 A+ 頁面自己放在問題前面）
+  function question(prompt, row, today) {
+    const p = String(prompt || DEFAULT_PROMPT)
+      .replace(/-?\s*以下是病患的原始文字資料[:：]?[\s\S]*$/, '')   // 舊版 prompt 的「請在此貼上 HIS 病歷」那段不需要：A+ 已經把資料放在前面
+      .trim();
+    const c = row || [];
+    const cur = COLS.slice(1).map((h, i) => '[' + h + ']\n' + (String(c[i + 1] || '').trim() || '(空白)')).join('\n');
+    return p + '\n\n' + [
+      '今天是 ' + md(today || new Date()) + '。上方是病患的原始資料；下方 <<< >>> 之間是交班單上這位病人目前的內容，用來判斷什麼是新的。',
+      '輸出規定（優先於上面任何輸出格式）：依下列 6 個欄位輸出，每個欄位先單獨一行標題，下一行起每項一行、行首寫 M/D；沒有新資料的欄位寫「無」。不要其他說明，不要代碼區塊。',
+      '【Past history】', '【Present illness】', '【Drain】', '【Treatment】', '【Exam, lab】', '【Plan】',
+      '目前交班單內容：', '<<<', cur, '>>>'
+    ].join('\n');
+  }
+
+  const EMPTY = /^[\s\-–—]*[(（]?\s*(無|none|n\/?a|nil|沒有|無新變化|無新內容|無變化|同上)\s*[)）]?[\s。.]*$/i;
+
+  // 解析 A+ 回覆 → {1:[行], …, 6:[行]}；認得【欄名】、[欄名]、**欄名**、欄名：
+  function parse(text) {
+    const out = {};
+    let cur = 0;
+    String(text || '').replace(/\r/g, '').split('\n').forEach(raw => {
+      let s = raw.replace(/^```\w*\s*$/, '').replace(/\s+$/, '');
+      if (!s.trim()) return;
+      const m = s.trim().replace(/^[#>\s]+/, '').match(/^(?:【\s*([^】]+?)\s*】|\[\s*([^\]]+?)\s*\]|\*\*\s*([^*]+?)\s*\*\*|([A-Za-z][A-Za-z ,，、&/]{2,20}?)\s*[:：])\s*[:：]?\s*(.*)$/);
+      if (m) {
+        const name = (m[1] || m[2] || m[3] || m[4] || '').replace(/[:：]\s*$/, '').trim();
+        const hit = HEAD.find(h => h[1].test(name));
+        if (hit) { cur = hit[0]; out[cur] = out[cur] || []; s = m[5] || ''; if (!s.trim()) return; }
+      }
+      if (!cur) return;
+      s = s.trim().replace(/^[-*•・]\s+/, '');
+      if (!s || EMPTY.test(s)) return;
+      out[cur].push(s);
+    });
+    return out;
+  }
+
+  // 比對用：去空白、全形轉半形、小寫
+  const norm = s => String(s || '').replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[\s　]+/g, '').toLowerCase();
+
+  // 舊格子＋新行 → 只留交班單還沒有的行；next＝寫回交班單的整格文字（舊內容不動，新行加在最後）
+  function merge(old, lines) {
+    old = String(old || '');
+    const have = norm(old), seen = {}, add = [];
+    (lines || []).forEach(l => {
+      l = String(l || '').trim();
+      const n = norm(l);
+      if (!n || seen[n] || have.includes(n)) return;
+      seen[n] = 1; add.push(l);
+    });
+    const base = old.replace(/\s+$/, '');
+    return { add, next: add.length ? (base ? base + '\n' : '') + add.join('\n') : old };
+  }
+
+  // 一位病人的建議：{cols:[{j, name, add:[行]}]}，沒有新內容的欄位不列
+  function suggest(row, text) {
+    const p = parse(text), cols = [];
+    for (let j = 1; j <= 6; j++) {
+      const m = merge((row || [])[j], p[j] || []);
+      if (m.add.length) cols.push({ j, name: COLS[j], add: m.add });
+    }
+    return { cols };
+  }
+
+  // 依使用者確認後的內容（{j: '多行文字'}）產生要寫回的 7 格
+  function apply(row, picked) {
+    const next = (row || []).slice(0, 7).map(x => String(x == null ? '' : x));
+    while (next.length < 7) next.push('');
+    Object.keys(picked || {}).forEach(k => {
+      const j = +k;
+      if (j < 1 || j > 6) return;
+      next[j] = merge(next[j], String(picked[k] || '').split('\n')).next;
+    });
+    return next;
+  }
+
+  return { COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm };
+})();
+if (typeof module !== 'undefined') module.exports = HOX;
