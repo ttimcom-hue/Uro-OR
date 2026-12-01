@@ -302,7 +302,7 @@ function getSortedCandidateFiles_() {
   while (it.hasNext()) {
     const f = it.next();
     const name = f.getName();
-    if (/^\[失敗\]|^轉檔暫存_/.test(name) || f.isTrashed()) continue;
+    if (/^\[失敗\]|^\[上傳中\]|^轉檔暫存_/.test(name) || f.isTrashed()) continue;
     const info = detectInputInfo_(f);
     if (!info) { Logger.log('略過不支援的格式：' + name); continue; }
     if (f.getSize() > CONFIG.MAX_FILE_MB * 1024 * 1024) { Logger.log(`略過（超過 ${CONFIG.MAX_FILE_MB} MB）：${name}`); continue; }
@@ -315,7 +315,7 @@ function getSortedCandidateFiles_() {
     while (bit.hasNext()) {
       const f = bit.next();
       const name = f.getName();
-      if (/^\[失敗\]/.test(name)) continue;
+      if (/^\[失敗\]|^\[上傳中\]/.test(name)) continue;
       if (!(name.toLowerCase().endsWith('.pdf') || f.getMimeType() === 'application/pdf')) { Logger.log('教科書資料夾只處理 PDF，略過：' + name); continue; }
       files.push({ file: f, name: name, info: bookInfo_(bookKindFromName_(name)), key: baseNameKey_(name) });
     }

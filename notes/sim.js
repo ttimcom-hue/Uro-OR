@@ -29,7 +29,8 @@ function mkFile(name, folder, size, content, mime) {
     getDateCreated: () => f.created, getUrl: () => 'https://drive.example/' + id, isTrashed: () => !!f.trashed,
     getBlob: () => { const b = { getDataAsString: () => f.content, mime: f.mime }; b.setName = () => b; return b; },
     getAs: mime => { const b = { _n: f.name, size: Math.round(f.size / 3), mime }; b.setName = n => { b._n = n; return b; }; b.getName = () => b._n; return b; }, setContent: c => { f.content = c; f.size = c.length; }, setTrashed: v => { f.trashed = v; },
-    moveTo: folderObj => { f.folder = folderObj.id; }
+    moveTo: folderObj => { f.folder = folderObj.id; },
+    getParents: () => { let d = false; return { hasNext: () => !d, next: () => { d = true; return { getId: () => f.folder }; } }; }
   };
   files[id] = f;
   return f;
@@ -63,6 +64,8 @@ if (opt.shelf) {
   mkFile('p3_img0.jpeg', 'if12', 3000, '', 'image/jpeg');
   mkFile('說明.txt', 'if12', 10, '', 'text/plain');
   mkFile('p1_img0.jpeg', 'if120', 3000, '', 'image/jpeg');
+} else if (opt.api) {
+  // 檔案都從 API 上傳
 } else if (opt.slides) {
   const PPTX = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
   mkFile('20261201 攝護腺癌新知.pptx', 'in', 25 * 1024 * 1024, '', PPTX);          // 只有投影片，25 MB → Notion 分段上傳
@@ -123,6 +126,10 @@ if (opt.shelf) {
 }
 const uploads = [];
 const completes = [];
+const cacheMap = {};
+let uuidN = 0;
+const driveUploads = {};
+const meCalls = [];
 const partsSent = [];
 const converted = [];
 let bid = 0;
@@ -308,6 +315,29 @@ function fetchMock(url, opt) {
     if (opt.headers['X-Goog-Upload-Command'].includes('finalize')) return resp(200, { file: { name: 'files/x' + calls.upload, uri: 'https://gem.example/x' + calls.upload } });
     return resp(200, {});
   }
+  if (url.includes('/macros/s/') && url.includes('action=me')) {                 // 主程式驗證登入
+    const sess = decodeURIComponent(url.match(/sess=([^&]*)/)[1]);
+    meCalls.push(sess);
+    const who = { staff: { email: 'r1@example.com', ok: true }, admin: { email: 'owner@example.com', ok: true, admin: true }, guest: { email: 'someone@gmail.com', ok: false } }[sess];
+    return resp(200, { ok: true, value: who || null });
+  }
+  if (url.startsWith('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable')) {
+    const meta = JSON.parse(opt.payload);
+    const sid = 's' + (Object.keys(driveUploads).length + 1);
+    driveUploads[sid] = { meta, size: +opt.headers['X-Upload-Content-Length'], got: 0 };
+    return resp(200, {}, { Location: 'https://drive-up.example/' + sid });
+  }
+  if (url.startsWith('https://drive-up.example/')) {
+    const u = driveUploads[url.split('/').pop()];
+    const [, a, b, total] = opt.headers['Content-Range'].match(/bytes (\d+)-(\d+)\/(\d+)/).map(Number);
+    assert.strictEqual(a, u.got, '分段要接著上一段');
+    assert.strictEqual(b - a + 1, opt.payload.length, 'Content-Range 和資料長度一致');
+    assert.strictEqual(opt.followRedirects, false, '308 不能當成轉址');
+    u.got = b + 1;
+    if (u.got < total) return resp(308, '');
+    const f = mkFile(u.meta.name, u.meta.parents[0], total, '', 'application/octet-stream');
+    return resp(200, { id: f.id });
+  }
   let cm;
   if ((cm = url.match(/drive\/v3\/files\/(\w+)\/copy/))) {        // 簡報轉成 Google 簡報
     const body = JSON.parse(opt.payload);
@@ -337,11 +367,14 @@ const ctx = vm.createContext({
     deleteProperty: k => { delete props[k]; }, getProperties: () => Object.assign({}, props)
   }) },
   LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
-  CacheService: { getScriptCache: () => ({ get: () => null, put: () => {}, remove: () => {} }) },
+  CacheService: { getScriptCache: () => ({ get: k => (opt.api && k in cacheMap ? cacheMap[k] : null), put: (k, v) => { cacheMap[k] = v; }, remove: k => { delete cacheMap[k]; } }) },
+  ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => { const o = { text: t, mime: 'text' }; o.setMimeType = m => { o.mime = m; return o; }; return o; } },
   DriveApp: { getFolderById: folder, getFileById: id => { if (!files[id]) throw new Error('no file'); return files[id]; } },
   DocumentApp: {},
   UrlFetchApp: { fetch: fetchMock },
-  Utilities: { sleep: () => {}, newBlob: (bytes, mime, name) => ({ bytes, mime, name, getName: () => name }), formatDate: (d) => new Date(d).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4}-\d{2}-\d{2}) 00:00$/, '$1') },
+  Utilities: { getUuid: () => 'uuid' + (++uuidN), computeDigest: (a, s) => Array.from(Buffer.from(String(s))), DigestAlgorithm: { SHA_256: 'sha' },
+    base64EncodeWebSafe: b => Buffer.from(b).toString('base64'), base64Decode: s => Array.from(Buffer.from(s, 'base64')),
+    sleep: () => {}, newBlob: (bytes, mime, name) => ({ bytes, mime, name, getName: () => name }), formatDate: (d) => new Date(d).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4}-\d{2}-\d{2}) 00:00$/, '$1') },
   Session: { getScriptTimeZone: () => 'Asia/Taipei', getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }), getActiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
   MailApp: { sendEmail: (to, subj, body) => sent.push({ to, subj, body }) },
   ScriptApp: { getOAuthToken: () => 'tok', getService: () => ({ getUrl: () => '' }) },
@@ -351,6 +384,59 @@ const ctx = vm.createContext({
   vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx, { filename: f }));
 // Utilities.formatDate 給 yyyy-MM-dd 用：日期
 ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' : new Date(d).toISOString();
+
+if (opt.api) {
+  // 科務入口「📝 筆記」：登入驗證、分段上傳、送出、狀態、控制台權限
+  const post = body => { const o = ctx.doPost({ postData: { contents: JSON.stringify(body) } }); assert.strictEqual(o.mime, 'json'); return JSON.parse(o.text); };
+  const fail = (body, re, label) => { const r = post(body); assert.ok(!r.ok && re.test(r.err), label + '：' + JSON.stringify(r)); };
+  assert.ok(typeof ctx.doGet({ parameter: {} }).text === 'string', 'doGet 只回純文字，不回 HtmlService 網頁');
+  fail({ op: 'status' }, /auth/, '沒登入');
+  fail({ op: 'status', sess: 'bad' }, /auth/, '登入憑證無效');
+  assert.deepStrictEqual(post({ op: 'whoami', sess: 'guest' }).value, { email: 'someone@gmail.com', staff: false, admin: false });
+  fail({ op: 'upInit', sess: 'guest', name: 'a.m4a', size: 10 }, /沒有權限/, '非核可帳號不能上傳');
+  fail({ op: 'upInit', sess: 'staff', name: 'virus.exe', size: 10 }, /不支援/, '只收錄音、投影片、PDF、逐字稿');
+  // 上傳：錄音 9 MB（3 段）＋同一堂課的投影片
+  const upload = (name, size) => {
+    const init = post({ op: 'upInit', sess: 'staff', name, size, mime: 'audio/mp4' }).value;
+    let off = 0, id = '';
+    while (off < size) {
+      const n = Math.min(init.chunk, size - off);
+      const r = post({ op: 'upChunk', token: init.token, offset: off, data: Buffer.alloc(n, 7).toString('base64') });
+      assert.ok(r.ok, JSON.stringify(r));
+      off += n;
+      if (r.value.fileId) id = r.value.fileId; else assert.strictEqual(r.value.next, off);
+    }
+    return id;
+  };
+  const a = upload('20261205 新進展.m4a', 9 * 1024 * 1024 + 5);
+  const s = upload('20261205 新進展.pptx', 1024 * 1024);
+  assert.ok(files[a].name.startsWith('[上傳中] ') && files[a].folder === 'in', '傳完還沒送出：檔名標 [上傳中]、在待整理資料夾');
+  assert.strictEqual(ctx.getSortedCandidateFiles_().length, 0, '[上傳中] 的檔案不會被處理');
+  const other = mkFile('別人的檔案.pdf', 'done', 10, '', 'application/pdf');
+  fail({ op: 'upCommit', sess: 'staff', files: { pdf: [other.id] } }, /不是剛剛上傳/, '不能拿別的檔案 ID 來改名');
+  const c = post({ op: 'upCommit', sess: 'staff', files: { audio: [a], slides: [s] }, meta: { title: '攝護腺癌新進展', speaker: '陳醫師', date: '2026-12-05', tags: ['腫瘤', '亂寫'] } });
+  assert.ok(c.ok && c.value.audio === 1 && c.value.slides === 1, JSON.stringify(c));
+  assert.strictEqual(files[a].name, '20261205 新進展.m4a');
+  const fm = JSON.parse(props['FM_' + a]);
+  assert.strictEqual(fm.email, 'r1@example.com', '上傳者＝登入帳號（完成後寄信）');
+  assert.deepStrictEqual(fm.tags, ['腫瘤']);
+  assert.deepStrictEqual(fm.slides, [s], '投影片掛在錄音底下');
+  const q = ctx.getSortedCandidateFiles_();
+  assert.ok(q.length === 1 && q[0].slidesIds[0] === s && q[0].classDate === '2026-12-05', '送出後排進處理，投影片配對錄音');
+  // 狀態、控制台
+  const st = post({ op: 'status', sess: 'staff' }).value;
+  assert.ok(st.queue.length === 1 && !('lastError' in st), '一般人看得到佇列，看不到錯誤細節');
+  fail({ op: 'action', sess: 'staff', action: 'reset_pause' }, /管理員/, '一般人不能按控制台');
+  props.NOTE_BREAKER_V3 = JSON.stringify({ paused: true, pausedAt: 'x', lastError: '測試錯誤' });
+  assert.strictEqual(post({ op: 'status', sess: 'admin' }).value.lastError, '測試錯誤');
+  assert.ok(post({ op: 'action', sess: 'admin', action: 'reset_pause' }).ok && !props.NOTE_BREAKER_V3, '管理員可以解除暫停');
+  fail({ op: 'action', sess: 'admin', action: 'reconcile_date', date: 'x' }, /日期/, '日期檢查');
+  const before = meCalls.length;
+  post({ op: 'status', sess: 'staff' });
+  assert.strictEqual(meCalls.length, before, '登入驗證有快取');
+  console.log(`✓ ${opt.name}：上傳 ${Object.keys(driveUploads).length} 個檔案，驗證登入 ${meCalls.length} 次`);
+  return;
+}
 
 if (opt.legacy) {
   const T = x => ({ rich_text: [{ type: 'text', text: { content: x }, plain_text: x }] });
@@ -566,4 +652,5 @@ runScenario({ name: '科內 workspace 中途失敗，主要照常完成', deptFa
 runScenario({ name: '教科書 PDF（資料夾與 [書] 檔名）', book: true });
 runScenario({ name: '教科書 PDF 寫進另外的教科書資料庫', book: true, bookDb: true });
 runScenario({ name: '投影片（PPT）轉筆記：只有投影片、表單上傳、錄音附同名簡報', slides: true });
+runScenario({ name: '科務入口「📝 筆記」API：登入、分段上傳、送出、狀態、控制台權限', api: true });
 runScenario({ name: '泌尿醫學知識庫：toggle 裡的章節分頁、論文分頁、圖片資料夾、已有筆記略過、科內只有頁面', shelf: true });
