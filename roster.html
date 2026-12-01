@@ -7,7 +7,7 @@
   之後若是「新的一次開啟」（sessionStorage 是空的，iOS 會直接開回上次的頁面）或離開超過 10 分鐘再回來，而目前不在那個網站，就轉回去。
   同一次使用中點來點去不受影響；行事曆（calendar.html）算科務入口的一部分。所有網站的 <head> 都有這一段，要一起改。 */
 (function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:')return;
-var site=function(p){return p.replace(/(index|calendar|roster)\.html$/,function(m,a){return a==="index"?"":"hub.html"})},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
+var site=function(p){return p.replace(/(index|roster)\.html$/,function(m,a){return a==="index"?"":"hub.html"})},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
 if(/[?&]source=pwa(&|$)/.test(location.search))L.setItem(K,here);
 else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('or:pwaSess','1');go(h);return}}
 S.setItem('or:pwaSess','1');
@@ -457,8 +457,8 @@ function popHtml(){if(!pop)return'';const{d,id}=pop,du=dutyOf(d,id),dy=DAYS()[d-
  ${du?'<p class="note" style="margin:4px 0 0">鎖定的班（左上小點）重新自動排班時不會被換掉；手動排的會自動鎖定。</p>':''}</div>`}
 
 /* ---------- 畫面 ---------- */
-function hubTabs(){return [['home','首頁'],['cal','📆 行事曆'],['roster','🧮 排班'],['notes','📝 筆記'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'hub.html#'+k}" ${k==='roster'?'aria-current="page"':''}>${v}</a>`).join('')
- +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
+function hubTabs(){return [['home','首頁'],['roster','🧮 排班'],['notes','📝 筆記'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'hub.html#'+k}" ${k==='roster'?'aria-current="page"':''}>${v}</a>`).join('')
+ +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="calendar.html">📆 行事曆</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
 function render0(){const e=$('#sync');if(e)e.textContent=busy||(saving?'儲存中…':dirty?'尚未儲存…':S.loading?'讀取中…':S.err==='conn'?'無法連上同步，顯示可能不是最新':S.err==='save'?'⚠️ 儲存失敗，稍後會再試':S.err==='nosync'?'未設定同步（只存在這台裝置）':'已同步')}
 const TABS=[['grid','📋 班表'],['stats','📊 統計'],['set','⚙️ 人員與規則'],['out','📤 匯出・公告']];
 function render(){render0();$('#sub').textContent='住院醫師排班';$('#tabs').innerHTML=hubTabs();
