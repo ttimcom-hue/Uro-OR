@@ -47,7 +47,7 @@ ol{padding-left:22px;margin:6px 0}li{margin:3px 0}
   <li>打開右上角「<b>開發人員模式</b>」→ 按「<b>載入未封裝項目</b>」→ 選 <code>aplus-ext</code> 資料夾。</li>
   <li>打開 A+巡房大聯盟，右下角出現 <b>🔄 交班</b> 就完成了。</li>
  </ol>
- <p class="mut">更新：重新下載、解壓縮覆蓋同一個資料夾 → <code>chrome://extensions</code> 按外掛的 ↻ → 重新整理 A+巡房大聯盟。Chrome 開啟時若跳出「停用開發人員模式擴充功能」，按「取消」即可。</p>
+ <p class="mut"><b>自動更新（建議）</b>：解壓縮後在 <code>aplus-ext</code> 資料夾裡點兩下 <code>install-auto-update.bat</code>（一次就好，不需要系統管理員），之後有新版會自動下載，外掛在你沒有待確認的建議時自己重新載入。醫院擋工作排程器的話，就重新下載、解壓縮覆蓋同一個資料夾 → <code>chrome://extensions</code> 按外掛的 ↻ → 重新整理 A+巡房大聯盟。Chrome 開啟時若跳出「停用開發人員模式擴充功能」，按「取消」即可。</p>
 </section>
 <section>
  <h2><span class="n">3</span>第一次設定：登入碼（只要一次）</h2>
@@ -58,7 +58,7 @@ ol{padding-left:22px;margin:6px 0}li{margin:3px 0}
 <section>
  <h2>每天怎麼用</h2>
  <ol>
-  <li>A+巡房大聯盟 → 右下角 🔄 交班 → 勾選病人（或全選）→ ▶ 逐一用 A+ 整理（一位約 30 秒到 1 分鐘，跑的時候不要操作 A+ 頁面）。</li>
+  <li>A+巡房大聯盟 → 右下角 🔄 交班 → 勾選病人（或全選）→ ▶ 逐一用 A+ 整理（一位約 30 秒到 1 分鐘，跑的時候不要操作 A+ 頁面）。也可以在面板「⏰ 定時」設定每天自動整理（例如 06:30），跑完跳通知，來了直接確認。</li>
   <li>每位病人的卡片：灰字是交班單原本內容，框內是建議新增（可改、可取消勾選）。</li>
   <li>按 ✅ 寫入交班單：新內容加在各欄最後，原本的字和格式不動；別人同時在改會自動重讀比對，不會蓋掉。</li>
  </ol>
@@ -95,7 +95,7 @@ const BASES=['aplus-ext/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/a
 async function grab(base,f){const r=await fetch(base+encodeURI(f),{cache:'no-store'});if(!r.ok)throw new Error(f+' '+r.status);return new Uint8Array(await r.arrayBuffer())}
 async function extFiles(){let last;
  for(const base of BASES){try{const mb=await grab(base,'manifest.json'),m=JSON.parse(new TextDecoder().decode(mb));
-   const list=[...new Set([m.background&&m.background.service_worker,...(m.content_scripts||[]).flatMap(c=>c.js||[]),...Object.values(m.icons||{}),'安裝說明.md'].filter(Boolean))];
+   const list=[...new Set([m.background&&m.background.service_worker,...(m.content_scripts||[]).flatMap(c=>c.js||[]),...Object.values(m.icons||{}),'安裝說明.md','update.ps1','install-auto-update.bat'].filter(Boolean))];
    const out=[{name:'aplus-ext/manifest.json',data:mb}];for(const f of list)out.push({name:'aplus-ext/'+f,data:await grab(base,f)});return{files:out,ver:m.version}}
   catch(e){last=e}}
  throw last}

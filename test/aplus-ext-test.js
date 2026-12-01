@@ -82,6 +82,22 @@ const man = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', '
 [man.background.service_worker, ...man.content_scripts.flatMap(c => c.js), ...Object.values(man.icons)].forEach(f =>
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'aplus-ext', f)), 'manifest 缺檔：' + f));
 
+// 定時：時間解析與下一次時間
+assert.deepStrictEqual(H.parseTimes('6:30, 13:00，0630 25:00 abc 7.05'), ['06:30', '07:05', '13:00']);
+assert.deepStrictEqual(H.parseTimes(''), []);
+assert.strictEqual(new Date(H.nextAt('06:30', new Date(2026, 11, 1, 7, 0))).getDate(), 2, '過了就是明天');
+assert.strictEqual(new Date(H.nextAt('06:30', new Date(2026, 11, 1, 5, 0))).getHours(), 6);
+
+// 自動更新：update.ps1 只能有 ASCII（Windows PowerShell 5.1）、.bat 要 CRLF；額外檔案都存在，下載頁 ZIP 也有包
+const EXT = path.join(__dirname, '..', 'aplus-ext');
+const ps1 = fs.readFileSync(path.join(EXT, 'update.ps1'), 'utf8');
+assert.ok(!/[^\x00-\x7F]/.test(ps1), 'update.ps1 只能有 ASCII');
+assert.ok(/\r\n/.test(fs.readFileSync(path.join(EXT, 'install-auto-update.bat'), 'latin1')), '.bat 要 CRLF');
+const extras = (ps1.match(/\$extras = @\(([^)]*)\)/) || [])[1].match(/'([^']+)'/g).map(x => decodeURIComponent(x.slice(1, -1)));
+assert.deepStrictEqual(extras, ['安裝說明.md', 'update.ps1', 'install-auto-update.bat']);
+const ahtml = fs.readFileSync(path.join(__dirname, '..', 'aplus.html'), 'utf8');
+extras.forEach(f => { assert.ok(fs.existsSync(path.join(EXT, f)), '缺檔：' + f); assert.ok(ahtml.includes("'" + f + "'"), '下載頁 ZIP 沒包：' + f); });
+
 // aplus.html 的 ZIP 產生器（一鍵下載外掛）：CRC32 標準值、ZIP 結構
 const ah = fs.readFileSync(path.join(__dirname, '..', 'aplus.html'), 'utf8');
 const zsrc = ah.slice(ah.indexOf('/* ==ZIP=='), ah.indexOf('/* ==/ZIP== */'));
