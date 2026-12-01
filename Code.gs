@@ -513,15 +513,18 @@ function sessClean_(P){const all=P.getProperties(),now=Date.now();Object.keys(al
 function sessNew_(email){const tok=Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),s={e:email,exp:Date.now()+SESSION_DAYS*864e5};
   const P=PropertiesService.getScriptProperties();sessClean_(P);P.setProperty('sess:'+sessHash_(tok),JSON.stringify(s));return{token:tok,exp:s.exp,me:meFor_(email)}}
 // 用 Google 登入回傳的 ID token 換一個 30 天的登入憑證
-function authLogin_(idToken){if(!authOn())throw new Error('off');
+function authVerify_(idToken,nonce){if(!authOn())throw new Error('off');
   const r=UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(String(idToken||'')),{muteHttpExceptions:true});
   if(r.getResponseCode()!==200)throw new Error('token');const t=JSON.parse(r.getContentText());
   if(t.aud!==GOOGLE_CLIENT_ID||String(t.email_verified)!=='true'||+t.exp*1000<Date.now()||!/accounts\.google\.com$/.test(String(t.iss)))throw new Error('token');
+  if(nonce&&t.nonce!==nonce)throw new Error('token');
   const email=String(t.email).toLowerCase(),u=userGet_(email);if(!u.name)u.name=t.name||'';u.gname=t.name||'';u.pic=t.picture||'';u.last=Date.now();userPut_(email,u);
-  return sessNew_(email)}
+  return email}
+function authLogin_(idToken){return sessNew_(authVerify_(idToken))}
 function authLogout_(sess){if(!sess)return;const h=sessHash_(sess);PropertiesService.getScriptProperties().deleteProperty('sess:'+h);CacheService.getScriptCache().remove('s:'+h)}
 // 登入碼：已登入的瀏覽器產生 8 碼（10 分鐘、一次有效），在主畫面 App 等無法跳出 Google 登入的地方輸入
-function authCode_(sess){const e=sessEmail_(sess);if(!e)throw new Error('auth');const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let c='';const b=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,Utilities.getUuid());for(let i=0;i<8;i++)c+=A[(b[i]+256)%A.length];
+function authCode_(sess){return authCodeE_(sessEmail_(sess))}
+function authCodeE_(e){if(!e)throw new Error('auth');const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let c='';const b=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,Utilities.getUuid());for(let i=0;i<8;i++)c+=A[(b[i]+256)%A.length];
   CacheService.getScriptCache().put('code:'+c,e,600);return c}
 function authClaim_(code){code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');const C=CacheService.getScriptCache(),e=code.length===8&&C.get('code:'+code);if(!e)throw new Error('code');C.remove('code:'+code);return sessNew_(e)}
 function authPrefs_(sess,b){const e=sessEmail_(sess);if(!e)throw new Error('auth');const u=userGet_(e);
@@ -597,7 +600,7 @@ window.__clean=clean;})();
 // ===== Google 網址版網頁（?page=board／hub／calendar／meeting／handoff／cancer）：醫院擋 github.io 時用，和 GitHub Pages 版同步 =====
 // 每次從 GitHub main 抓最新的 HTML（快取 10 分鐘、分段存），所以兩個版本永遠一樣；抓不到時調度板才用專案裡的 index 檔。
 // 網頁和 GitHub Pages 版一樣只走公開的 HTTP 資料管道（OR_HOST='gas' 時不用 google.script.run，不多開伺服器函式）。
-const GAS_PAGES={board:['index.html','泌尿科刀房調度板'],hub:['hub.html','泌尿科 科務入口'],calendar:['calendar.html','泌尿科 行事曆'],meeting:['meeting.html','泌尿科 晨會'],handoff:['handoff.html','黃部長交班'],cancer:['cancer.html','泌尿科 癌症討論會']};
+const GAS_PAGES={board:['index.html','泌尿科刀房調度板'],hub:['hub.html','泌尿科 科務入口'],calendar:['calendar.html','泌尿科 行事曆'],meeting:['meeting.html','泌尿科 晨會'],handoff:['handoff.html','黃部長交班'],cancer:['cancer.html','泌尿科 癌症討論會'],roster:['roster.html','泌尿科 住院醫師排班'],aplus:['aplus.html','A+ 交班小幫手']};
 const GH_CDN='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/';
 function ghFile_(path,sig){const C=CacheService.getScriptCache(),P='gh:'+path+':';
   try{const n=+C.get(P+'n')||0;if(n){const ks=[];for(let i=0;i<n;i++)ks.push(P+i);const g=C.getAll(ks);let s='';for(const k of ks){if(g[k]==null){s='';break}s+=g[k]}if(s)return s}}catch(e){}
@@ -615,7 +618,7 @@ function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().
   const head='<script>window.OR_HOST="gas";window.OR_PAGE='+JSON.stringify(name)+';window.OR_EXEC='+JSON.stringify(exec)+';'
    +'(function(){var q='+JSON.stringify(q)+',h='+JSON.stringify(String((p&&p.h)||''))+';try{if(q||h)history.replaceState(null,"",location.pathname+(q?"?"+q:"")+(h?"#"+h:""))}catch(e){}'
    // 站內連結（index.html、hub.html…、./）點下去改成對應的 Google 網址；相對路徑的圖片改從 jsDelivr 載入
-   +'var M={"":"board","index.html":"board","hub.html":"hub","calendar.html":"calendar","meeting.html":"meeting","handoff.html":"handoff","cancer.html":"cancer"};'
+   +'var M={"":"board","index.html":"board","hub.html":"hub","calendar.html":"calendar","meeting.html":"meeting","handoff.html":"handoff","cancer.html":"cancer","roster.html":"roster","aplus.html":"aplus"};'
    +'document.addEventListener("click",function(ev){var a=ev.target&&ev.target.closest&&ev.target.closest("a[href]");if(!a)return;var s=a.getAttribute("href")||"";if(/^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i.test(s))return;'
    +'var m=s.match(/^(?:\\.\\/)?([A-Za-z]*\\.html)?(\\?[^#]*)?(#.*)?$/);if(!m)return;var pg=M[(m[1]||"").toLowerCase()];if(!pg)return;'
    +'var u=window.OR_EXEC+"?page="+pg+(m[2]&&m[2].length>1?"&"+m[2].slice(1):"")+(m[3]&&m[3].length>1?"&h="+encodeURIComponent(m[3].slice(1)):"");a.setAttribute("href",u);a.setAttribute("target","_top")},true);'
@@ -627,11 +630,24 @@ function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().
   const b64=Utilities.base64Encode(html,Utilities.Charset.UTF_8);
   const shell='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><p id="ld" style="font:16px sans-serif;padding:16px">載入中…</p><script>(function(){var b="'+b64+'";try{var s=atob(b),u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);var h=new TextDecoder("utf-8").decode(u);document.open();document.write(h);document.close();var l=document.getElementById("ld");if(l&&l.parentNode)l.parentNode.removeChild(l)}catch(e){document.getElementById("ld").textContent="載入失敗："+e}})();</script></body></html>';
   return HtmlService.createHtmlOutput(shell).setTitle(def[1]).addMetaTag('viewport','width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
+// Apps Script 版網頁在 googleusercontent.com 的 iframe 裡，Google 的彈出式登入會 origin_mismatch。
+// 改成整頁跳到 Google 登入（auth.js 的 gasLoginUrl：response_mode=form_post、redirect_uri＝這個 /exec），Google 把 id_token POST 回來，
+// 這裡驗證後發一組一次性登入碼（10 分鐘），帶回原本的頁面 ?lc=…，auth.js 用它換成正式的 30 天登入。
+// 一次性設定：Google Cloud Console 這個 OAuth 用戶端的「已授權的重新導向 URI」加上 /exec 網址（見開發說明「登入與權限」）。
+function oauthReturn_(p){const exec=ScriptApp.getService().getUrl(),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  let st={};try{st=JSON.parse(String(p.state||'{}'))||{}}catch(e){}
+  const pg=GAS_PAGES[st.pg]?st.pg:'hub';let url=exec+'?page='+pg+(st.h?'&h='+encodeURIComponent(String(st.h).slice(0,200)):''),msg='',ok=false;
+  if(p.error)msg='沒有完成 Google 登入（'+p.error+'）';
+  else try{url+='&lc='+authCodeE_(authVerify_(p.id_token,String(st.n||'')||null));ok=true}catch(e){msg=/token/.test(e.message)?'Google 登入驗證失敗，請再試一次':/off/.test(e.message)?'登入功能尚未啟用':'登入失敗：'+e.message}
+  return HtmlService.createHtmlOutput('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font:17px/1.6 \'Microsoft JhengHei\',\'Noto Sans TC\',sans-serif;padding:24px;color:#0f262b">'
+    +'<p>'+(ok?'✅ 登入成功':'⚠ '+esc(msg))+'</p><a id="go" target="_top" href="'+esc(url)+'" style="display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 18px;text-decoration:none">回到'+esc(GAS_PAGES[pg][1])+'</a>'
+    +'<script>try{window.top.location.replace('+JSON.stringify(url)+')}catch(e){}</script></body></html>')
+    .setTitle('登入').addMetaTag('viewport','width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
 function menuPage_(){const u=ScriptApp.getService().getUrl(),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const b=(href,t,d)=>'<a target="_top" href="'+esc(href)+'"><b>'+t+'</b><span>'+d+'</span></a>';
   return HtmlService.createHtmlOutput('<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:16px/1.6 "Microsoft JhengHei","Noto Sans TC",sans-serif;background:#f3f6f6;color:#0f262b;margin:0}.w{max-width:560px;margin:0 auto;padding:22px 18px}h1{font-size:24px;margin:0 0 14px}a{display:block;background:#fff;border:1px solid #d5e3e5;border-radius:14px;padding:14px 16px;margin-bottom:10px;text-decoration:none;color:inherit}a b{display:block;font-size:19px;color:#0b5563}a span{color:#587076;font-size:14.5px}</style></head><body><div class="w"><h1>泌尿科刀房調度板</h1>'
     +b(u+'?page=board','🗓️ 刀房調度板（Google 版）','醫院電腦用這個。看刀表、匯入刀表、排刀、急診刀都在這裡，跟一般版一樣。')
-    +b(u+'?page=hub','🏠 科務入口','今日總覽、行事曆、人員名冊、常用連結。')+b(u+'?page=cancer','🎗️ 癌症討論會','')+b(u+'?page=handoff','📝 交班','')+b(u+'?page=meeting','🕣 晨會','')
+    +b(u+'?page=hub','🏠 科務入口','今日總覽、行事曆、人員名冊、常用連結。')+b(u+'?page=cancer','🎗️ 癌症討論會','')+b(u+'?page=handoff','📝 交班','')+b(u+'?page=meeting','🕣 晨會','')+b(u+'?page=calendar','📆 行事曆','')+b(u+'?page=roster','🧮 住院醫師排班','')+b(u+'?page=aplus','🧩 A+ 交班小幫手','下載 Chrome 外掛、產生登入碼')
     +b(u+'?page=upload','📥 只上傳刀表（舊方式）','HIS 刀表複製後貼上，自動上傳；調度板打開時套用。')
     +b(PAGES_URL,'🌐 刀房調度板（一般版）','手機、個人電腦用這個：'+PAGES_URL)
     +'</div></body></html>').setTitle('泌尿科刀房調度板').addMetaTag('viewport','width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
@@ -657,6 +673,7 @@ function doGet(e){const p=(e&&e.parameter)||{};
   // 不再提供 Apps Script 版網頁：HtmlService 網頁可讓任何人呼叫所有伺服器函式（包含讀交班單原文），一律改用 GitHub Pages
   return menuPage_()}
 function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==='function')return lineHook_(e);  // LINE 機器人 webhook（Line.gs）
+  if(e&&e.parameter&&e.parameter.state!=null&&(e.parameter.id_token!=null||e.parameter.error!=null))return oauthReturn_(e.parameter);  // Apps Script 版網頁的 Google 登入（跳轉）回來
   const b=JSON.parse(e.postData.contents);if(TOKEN&&b.token!==TOKEN)return out({ok:false,err:'token'});
   const run=f=>{try{return out({ok:true,value:f()})}catch(x){return out({ok:false,err:String(x&&x.message||x)})}};
   if(b.action==='login')return run(()=>authLogin_(b.id_token));
