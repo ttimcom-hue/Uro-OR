@@ -1,0 +1,17 @@
+{
+  "id": "./roster.html",
+  "name": "泌尿科 住院醫師排班",
+  "short_name": "排班",
+  "description": "住院醫師值班、門診、輪訓排班",
+  "lang": "zh-Hant-TW",
+  "start_url": "./roster.html?source=pwa",
+  "scope": "./roster.html",
+  "display": "standalone",
+  "background_color": "#f4f7f7",
+  "theme_color": "#1f6f4a",
+  "icons": [
+    {"src": "roster-icon-192.png?v=2", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "roster-icon-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "roster-icon-512.png?v=2", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

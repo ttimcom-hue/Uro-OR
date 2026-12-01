@@ -235,6 +235,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.29',d:'2026-12-01',t:'排班改成獨立網站',s:['排班','科務入口'],i:['住院醫師排班有自己的主畫面 App（綠色圖示），可以跟科務入口分開安裝','分頁列直接是班表／統計／人員與規則／匯出・公告；科務入口的排班改成分隔線後的連結']},
  {v:'2.28',d:'2026-12-01',t:'行事曆改回獨立網站',s:['行事曆','科務入口'],i:['行事曆有自己的主畫面 App（紫色圖示），可以跟科務入口分開安裝','分頁列直接是月曆／週／時程表／出席表；科務入口的行事曆改成分隔線後的連結']},
  {v:'2.27',d:'2026-12-01',t:'交班單「癌症討論會」分頁改成跟其他分頁一樣的格式',s:['交班','癌症討論會'],i:['改成 7 欄：病人（手術日、時段、姓名、病歷號、主治）、Past history、Present illness、討論會（日期、報告醫師、結論）、Treatment（預定手術、ADT）、Exam/lab（PSA、切片、MRI、體積、IIEF-5）、Plan','只列已討論、手術日在今天以後的病人；黑字、無底色','Plan 欄可以直接在交班單改，約一小時內同步回追蹤表']},
  {v:'2.26',d:'2026-12-01',t:'科務入口「📝 筆記」：直接上傳到雲端硬碟',s:['科務入口'],i:['分頁列新增「📝 筆記」：登入後直接選錄音、投影片或 PDF 上傳，不用再填 Google 表單；完成後一樣寄信通知','可以看正在處理哪個檔案、排隊中的檔案','管理員的筆記控制台（立即處理、統整某天、解除暫停）也搬到這一頁']},
@@ -274,8 +275,8 @@ const CHANGELOG=[
  {v:'1.2',d:'2026-11-23',t:'急診刀與自動更新',s:['刀房調度板'],i:['急診刀改填全院等待的插刀／緊急刀／一般急台數','Apps Script 會自動從 GitHub 更新程式']},
  {v:'1.1',d:'2026-11-23',t:'調度板簡潔化',s:['刀房調度板'],i:['分成「看刀表」與「✏️ 排刀模式」，設定收進 ⚙','時間軸依主治上色，可切回依術式','人力表只顯示分派結果']},
  {v:'1.0',d:'2026-11-22',t:'第一版上線',s:['刀房調度板','科務入口'],i:['匯入刀表、自動排序與人力分派、急診刀、術前準備','科務入口：今日總覽、人員名冊、常用連結','可加到手機主畫面']}];
-const FBC=['刀房調度板','科務入口','晨會','行事曆','癌症討論會','泌尿科交班','其他'];
-const FROM={or:'刀房調度板',meeting:'晨會',cal:'行事曆',cc:'癌症討論會',ho:'泌尿科交班',hub:'科務入口'};
+const FBC=['刀房調度板','科務入口','晨會','行事曆','排班','癌症討論會','泌尿科交班','其他'];
+const FROM={or:'刀房調度板',meeting:'晨會',cal:'行事曆',roster:'排班',cc:'癌症討論會',ho:'泌尿科交班',hub:'科務入口'};
 let fbShow='open',fbMsg='',fbDraft='';
 const fbItems=()=>((S.fb&&S.fb.items)||[]);
 async function fbSave(mut){if(S.fb&&S.fb.items)mut(S.fb.items);fbMsg='儲存中…';render();try{const fresh=(await get('feedback/list'))||{items:[]};fresh.items=fresh.items||[];mut(fresh.items);fresh.ts=Date.now();await set('feedback/list',fresh);S.fb=fresh;fbMsg='已儲存'}catch(e){fbMsg='儲存失敗，請稍後再試'}render()}
@@ -338,10 +339,9 @@ document.addEventListener('change',async e=>{const el=e.target;if(el.dataset.ch!
 function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p>入口網頁和刀房調度板共用同一個 Google 同步網址。若調度板已經設定好，請先在同一支手機／電腦打開一次<a href="./">刀房調度板</a>，再回來重新整理。</p>
  <div class="row"><input id="u" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:260px" value="${esc(gs.url)}"><input id="tk" placeholder="密碼（沒有就留空）" value="${esc(gs.token||'')}" style="width:150px"><button class="btn p" data-act="conn">連線</button></div></section>`}
 
-/* 科務入口分頁列：排班（roster.html）是入口的一頁，用同一個分頁列；行事曆、癌症討論會、交班、晨會、調度板是獨立網站。
-   roster.html 的 hubTabs() 要跟這裡一致。 */
-function hubTabs(pg){return [['home','首頁'],['roster','🧮 排班'],['notes','📝 筆記'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')
- +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="calendar.html">📆 行事曆</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
+/* 科務入口分頁列：入口自己的頁面；調度板、行事曆、排班、癌症討論會、交班、晨會是獨立網站（分隔線後的連結）。 */
+function hubTabs(pg){return [['home','首頁'],['notes','📝 筆記'],['people','人員名冊'],['links','常用連結'],['fb','💬 回饋・更新']].concat(window.AUTH&&AUTH.on()?[['me','👤 我的帳號']]:[]).map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')
+ +'<span class="sep"></span><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="calendar.html">📆 行事曆</a><a class="ext" href="roster.html">🧮 排班</a><a class="ext" href="cancer.html">🎗️ 癌症討論會</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="'+NOTION_URL+'" target="_blank" rel="noopener">📒 Notion ↗</a>'}
 /* ===== 📝 筆記：直接上傳到雲端硬碟（經課程筆記 Apps Script 分段轉存）、處理狀態、管理員控制台 ===== */
 const NT_CATS=['腫瘤','結石','男性學','排尿障礙與婦女泌尿','微創與達文西手術','感染','小兒泌尿','腎臟移植','其他'];
 let ntBusy=false;
