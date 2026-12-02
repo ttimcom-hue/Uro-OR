@@ -236,6 +236,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.32',d:'2026-12-02',t:'需要權限的頁面可以直接申請存取權',s:['交班','癌症討論會','科務入口'],i:['鎖住的頁面會說明怎麼做：先用 Google 登入，沒權限就按「📨 申請存取權」（可以留言），管理者會收到通知信','管理者在科務入口「👤 我的帳號」也看得到所有申請']},
  {v:'2.31',d:'2026-12-01',t:'A+ 交班小幫手：定時自動整理、外掛自動更新',s:['交班'],i:['外掛面板「⏰ 定時」：每天設定的時間自動把所有住院病人用 A+ 整理好，跑完跳通知，來了再確認寫入（不會自動寫入）','外掛資料夾裡點兩下 install-auto-update.bat，之後有新版會自動下載、自己重新載入，不用再手動更新']},
  {v:'2.30',d:'2026-12-01',t:'醫院電腦（Google 版網頁）也能用 Google 帳號登入；A+ 交班小幫手下載頁',s:['科務入口','交班','癌症討論會','刀房調度板'],i:['Google 版網頁（醫院電腦用的 Apps Script 網址）按登入會先跳到 Google 登入頁，登入後自動回到原本那一頁，交班單、癌症討論會等需要登入的功能都能用','Google 版也能打開住院醫師排班與 A+ 交班小幫手頁','「② 工具」新增「🧩 A+ 交班小幫手」：一鍵下載外掛 ZIP、安裝步驟、產生外掛登入碼']},
  {v:'2.29',d:'2026-12-01',t:'排班改成獨立網站',s:['排班','科務入口'],i:['住院醫師排班有自己的主畫面 App（綠色圖示），可以跟科務入口分開安裝','分頁列直接是班表／統計／人員與規則／匯出・公告；科務入口的排班改成分隔線後的連結']},
@@ -320,7 +321,7 @@ function mePage(){if(!window.AUTH)return '<section class="card"><p>登入元件�
   <div style="flex:1"><b style="font-size:18px">${esc(AUTH.name())}</b><div class="note">${esc(m.email)}</div>
   <div class="row" style="margin-top:4px;gap:6px">${m.ok?'<span class="chip g">✓ 可看交班單、癌症討論會</span>':'<span class="chip a">交班單、癌症討論會：未開放</span>'}</div></div>
   <button class="btn" data-alogout>換帳號</button><button class="btn" data-act="logout">登出</button></div>
-  ${m.ok?'':`<p class="note" style="margin-top:10px">交班單、癌症討論會的權限＝黃部長交班單（Google 文件）的共用對象。請總醫師把交班單共用給 <b>${esc(m.email)}</b>（檢視者即可），約 10 分鐘內生效，再按 <button class="btn s" data-arefresh>重新檢查</button>。</p>`}</section>
+  ${m.ok?'':`<p class="note" style="margin-top:10px">交班單、癌症討論會的權限＝黃部長交班單（Google 文件）的共用對象。${m.req&&Date.now()-m.req<12*36e5?'<b style="color:var(--ok)">✓ 已送出申請</b>，':'按 <button class="btn s p" data-areq="交班單、癌症討論會（我的帳號）">📨 申請存取權</button> 會通知管理者，'}管理者把交班單共用給 <b>${esc(m.email)}</b> 後約 10 分鐘生效，再按 <button class="btn s" data-arefresh>重新檢查</button>。</p>`}</section>
  <section class="card" style="margin-top:14px"><h2>個人設定 <small>存在你的帳號，換手機、換電腦登入後都一樣</small></h2>
   <dl class="dl" style="row-gap:10px;align-items:center">
    <dt>顯示名稱</dt><dd><input id="mename" value="${esc(m.name||'')}" placeholder="${esc((m.email||'').split('@')[0])}" style="width:180px"> <button class="btn s" data-act="mename">儲存</button></dd>
@@ -331,7 +332,18 @@ function mePage(){if(!window.AUTH)return '<section class="card"><p>登入元件�
   </dl><p class="note">${esc(meMsg)}</p></section>
  <section class="card" style="margin-top:14px"><h2>在主畫面 App 登入 <small>iPhone 主畫面 App 若跳不出 Google 登入</small></h2>
   <p class="note">按下面產生 8 碼登入碼（10 分鐘內有效、只能用一次），在 App 的登入視窗選「用登入碼」輸入即可。</p>
-  <div class="row"><button class="btn" data-act="mecode">產生登入碼</button>${meCode?`<b class="t" style="font-size:24px;letter-spacing:3px">${esc(meCode)}</b>`:''}</div></section>`}
+  <div class="row"><button class="btn" data-act="mecode">產生登入碼</button>${meCode?`<b class="t" style="font-size:24px;letter-spacing:3px">${esc(meCode)}</b>`:''}</div></section>${m.admin?reqPanel():''}`}
+/* 管理員：存取權申請（auth.js AUTH.requests；伺服器指令碼屬性 ACCESS_REQS）。同意＝把黃部長交班單共用給對方 */
+let RQ=null;
+function reqPanel(){if(!RQ){RQ={loading:1};AUTH.requests().then(v=>{RQ={list:v};render()},x=>{RQ={err:x.message};render()})}
+ const L=RQ.list||[],open=L.filter(x=>!x.ok),T=t=>{const d=new Date(t);return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
+ return `<section class="card" style="margin-top:14px"><h2>📨 存取權申請 <small>同意＝打開黃部長交班單 →「共用」加入對方 email（檢視者即可），約 10 分鐘生效</small><button class="btn s" data-act="rqre" style="margin-left:auto">重新整理</button></h2>
+  ${RQ.loading?'<p class="note">讀取中…</p>':RQ.err?`<p class="note">讀不到申請：${esc(RQ.err)}（Apps Script 可能還沒更新）</p>`:!L.length?'<p class="note">目前沒有申請。</p>':
+  `<ul class="fbl">${L.map(x=>`<li class="row" style="justify-content:space-between;align-items:flex-start"><span>${x.ok?'<span class="chip g">✓ 已有權限</span> ':'<span class="chip a">待處理</span> '}<b>${esc(x.n||'')}</b> ${esc(x.e)} <span class="note">${T(x.at)}・${esc(x.p||'')}</span>${x.note?`<span style="display:block;margin-top:2px">${esc(x.note)}</span>`:''}</span><button class="btn s" data-act="rqdel" data-e="${esc(x.e)}">移除</button></li>`).join('')}</ul>
+  <p class="note">待處理 ${open.length} 筆。通知信寄到 Apps Script 指令碼屬性 AUTH_NOTIFY 的信箱（沒設定就寄給執行 Apps Script 的帳號）。</p>`}</section>`}
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-act=rqre],[data-act=rqdel]');if(!b||!window.AUTH)return;e.stopPropagation();
+ if(b.dataset.act==='rqre'){RQ=null;render();return}
+ try{RQ={list:await AUTH.requests(b.dataset.e)}}catch(x){RQ={err:x.message}}render()},true);
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-act=logout],[data-act=mename],[data-act=mecode]');if(!b||!window.AUTH)return;const k=b.dataset.act;
  if(k==='logout'){await AUTH.logout();if(!AUTH.me())location.hash='#home'}
  if(k==='mename'){try{await AUTH.savePrefs({},$('#mename').value.trim());meMsg='✓ 已儲存'}catch(x){meMsg='儲存失敗：'+x.message}render()}
