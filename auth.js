@@ -82,11 +82,28 @@ const AUTH=window.AUTH={
   const pic=m.pic?`<img src="${esc(m.pic)}" alt="" width="22" height="22" referrerpolicy="no-referrer" style="border-radius:50%">`:'<span style="width:22px;text-align:center">👤</span>';
   return `<a href="${esc(hubHref||'hub.html#me')}" style="${st}" title="${esc(m.email)}">${pic}${esc(this.name())}</a>`},
  /* 鎖住的內容：給頁面放在需要核可的區塊 */
- lockCard(what){const m=this.me();return `<section style="background:var(--card,#fff);border:1px solid var(--line,#d8e2e3);border-radius:14px;padding:18px;max-width:560px;margin:10px auto;text-align:center">
-  <div style="font-size:36px">🔒</div><h2 style="margin:4px 0 8px;justify-content:center">${esc(what||'這裡有病人資料')}</h2>
-  ${m?`<p>你用 <b>${esc(m.email)}</b> 登入，但這個帳號<b>還沒有權限</b>。</p><p style="color:var(--mut,#587076);font-size:13.5px">權限名單＝黃部長交班單（Google 文件）有共用的帳號。請總醫師把交班單共用給這個帳號（檢視者即可），約 10 分鐘內生效；或改用已共用的帳號登入。</p><button data-alogout style="font:inherit;border:1px solid var(--line,#ccc);background:transparent;color:inherit;border-radius:10px;padding:8px 14px;margin-top:6px">換帳號</button> <button data-arefresh style="font:inherit;border:1px solid var(--line,#ccc);background:transparent;color:inherit;border-radius:10px;padding:8px 14px;margin-top:6px">重新檢查</button>`
-   :`<p>請用<b>黃部長交班單有共用的 Google 帳號</b>登入後查看。</p><button data-alogin style="font:inherit;border:0;background:#0b5563;color:#fff;border-radius:10px;padding:10px 18px;margin-top:6px">🔑 用 Google 帳號登入</button>`}</section>`}
+ /* 鎖住的內容：給頁面放在需要核可的區塊。沒登入：說明兩個步驟＋登入按鈕；登入但沒權限：「📨 申請存取權」（寄信通知管理者） */
+ lockCard(what){const m=this.me(),W=esc(what||'這裡有病人資料'),B='font:inherit;border:1px solid var(--line,#ccc);background:transparent;color:inherit;border-radius:10px;padding:8px 14px;margin-top:6px';
+  const step=(n,t,on)=>`<li style="margin:4px 0;${on?'font-weight:700':'color:var(--mut,#587076)'}">${t}</li>`;
+  const steps=`<ol style="text-align:left;display:inline-block;margin:6px 0 10px;padding-left:20px;font-size:14px">${step(1,'用 Google 帳號登入',!m)}${step(2,'沒有權限的話按「📨 申請存取權」，管理者會收到通知',!!m)}${step(3,'管理者把黃部長交班單共用給你後，約 10 分鐘就能看',false)}</ol>`;
+  let act;
+  if(!m)act=`<p>這一頁只開放<b>黃部長交班單有共用的 Google 帳號</b>。</p>${steps}<br><button data-alogin style="font:inherit;border:0;background:#0b5563;color:#fff;border-radius:10px;padding:10px 18px">🔑 用 Google 帳號登入</button>`;
+  else{const sent=m.req&&Date.now()-m.req<12*36e5,d=sent?new Date(m.req):null;
+   act=`<p>你用 <b>${esc(m.email)}</b> 登入，但這個帳號<b>還沒有權限</b>。</p>${steps}<br>`
+    +(sent?`<p style="color:#1f8a5b;font-weight:700">✓ 已在 ${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')} 送出申請，等管理者共用後按「重新檢查」</p>`
+     :`<textarea data-areqnote rows="2" maxlength="300" placeholder="留言給管理者（選填）：例如 R2 王小明，要看交班單" style="width:100%;max-width:420px;font:inherit;padding:6px 8px;border:1px solid var(--line,#ccc);border-radius:8px;background:var(--card,#fff);color:inherit"></textarea><br><button data-areq="${W}" style="font:inherit;border:0;background:#0b5563;color:#fff;border-radius:10px;padding:10px 18px;margin-top:6px">📨 申請存取權</button> `)
+    +`<button data-arefresh style="${B}">重新檢查</button> <button data-alogout style="${B}">換帳號</button>`}
+  return `<section style="background:var(--card,#fff);border:1px solid var(--line,#d8e2e3);border-radius:14px;padding:18px;max-width:560px;margin:10px auto;text-align:center">
+  <div style="font-size:36px">🔒</div><h2 style="margin:4px 0 8px;justify-content:center">${W}</h2>${act}</section>`},
+ /* 申請存取權：寄信通知管理者（伺服器 12 小時內同一人只寄一次） */
+ async request(page,note){if(!S)throw new Error('auth');const v=await api('request',{sess:S.token,page,note});if(v.at||v.dup){S.me.req=v.at;lsSet(LSK,S);emit()}if(v.already)this.refresh();return v},
+ /* 管理員：申請列表；clear＝移除一筆 */
+ async requests(clear){if(!S)throw new Error('auth');if(clear)return api('requests',{sess:S.token,clear});const r=await fetch(url+qs()+'action=requests&token='+encodeURIComponent(tok)+this.q());const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value}
 };
+document.addEventListener('click',async e=>{const q=e.target.closest&&e.target.closest('[data-areq]');if(!q)return;e.preventDefault();e.stopPropagation();if(q.disabled)return;
+ const box=q.closest('section'),n=box&&box.querySelector('[data-areqnote]');q.disabled=true;q.textContent='送出中…';
+ try{const v=await AUTH.request(q.getAttribute('data-areq'),n?n.value:'');if(v.already)alert('你的帳號已經有權限了，重新整理就能看。');else if(v.mailed===false)alert('已記錄你的申請，管理者打開科務入口就會看到（通知信暫時寄不出去）。')}
+ catch(x){q.disabled=false;q.textContent='📨 申請存取權';alert(/auth/.test(x.message)?'登入已過期，請重新登入後再申請':'送出失敗，請稍後再試：'+x.message)}},true);
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-alogin],[data-alogout],[data-arefresh]');if(!t)return;e.preventDefault();e.stopPropagation();
  if(t.hasAttribute('data-alogin'))AUTH.login();else if(t.hasAttribute('data-alogout')){const t0=S&&S.token;S=null;lsSet(LSK,null);if(t0)api('logout',{sess:t0}).catch(()=>{});emit();AUTH.login()}else AUTH.refresh()},true);
 applyTheme();

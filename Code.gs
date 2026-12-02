@@ -508,7 +508,32 @@ function authEditors_(sess,list){const e=sessEmail_(sess);if(!admin_(e))throw ne
 function canPHI_(sess){return !authOn()||approved_(sessEmail_(sess))}
 function userGet_(email){try{return JSON.parse(dataGet_('user/'+email)||'{}')||{}}catch(e){return{}}}
 function userPut_(email,u){dataSet_('user/'+email,JSON.stringify(u))}
-function meFor_(email){const u=userGet_(email);return{email,name:u.name||'',pic:u.pic||'',ok:approved_(email),edit:editor_(email),admin:admin_(email),prefs:u.prefs||{}}}
+function meFor_(email){const u=userGet_(email);return{email,name:u.name||'',pic:u.pic||'',ok:approved_(email),edit:editor_(email),admin:admin_(email),prefs:u.prefs||{},req:u.req||0}}
+// ===== 申請存取權：已登入但沒有權限的帳號，在鎖住的頁面按「📨 申請存取權」→ 寄信通知管理者 =====
+//   收件人＝指令碼屬性 AUTH_NOTIFY（逗號分隔 email）；沒設定就寄給執行這個 Apps Script 的帳號。不要把 email 寫在程式裡（repo 是公開的）。
+//   一定要先登入（email 由 Google 驗證，不能冒用）；同一個帳號 12 小時內只寄一次。
+//   申請紀錄存在指令碼屬性 ACCESS_REQS（最多 50 筆），入口「👤 我的帳號」管理員看得到；寄信失敗（還沒授權 script.send_mail）也不會漏掉。
+function notifyTo_(){const v=emails_(PropertiesService.getScriptProperties().getProperty('AUTH_NOTIFY'));if(v.length)return v;
+  try{const e=Session.getEffectiveUser().getEmail();if(e)return[e]}catch(x){}return[]}
+function reqsGet_(){try{return JSON.parse(PropertiesService.getScriptProperties().getProperty('ACCESS_REQS')||'[]')||[]}catch(e){return[]}}
+function reqsPut_(L){PropertiesService.getScriptProperties().setProperty('ACCESS_REQS',JSON.stringify(L.slice(-50)))}
+function authRequest_(sess,b){const e=sessEmail_(sess);if(!e)throw new Error('auth');if(approved_(e))return{already:1};
+  const u=userGet_(e),now=Date.now();if(u.req&&now-u.req<12*36e5)return{dup:1,at:u.req};
+  const page=String(b.page||'').slice(0,40),note=String(b.note||'').replace(/\s+/g,' ').slice(0,300),name=String(u.name||u.gname||'').slice(0,40);
+  const L=reqsGet_().filter(x=>x.e!==e);L.push({e,n:name,p:page,note,at:now});reqsPut_(L);u.req=now;userPut_(e,u);
+  let mailed=false;try{const to=notifyTo_();if(to.length){
+    const doc='https://docs.google.com/document/d/'+hoDocId()+'/edit';
+    MailApp.sendEmail({to:to.join(','),subject:'【泌尿科網站】'+(name||e)+' 申請存取權'+(page?'（'+page+'）':''),
+      body:'有人在泌尿科網站申請查看需要權限的頁面：\n\n'
+        +'申請人：'+(name?name+'　':'')+e+'\n頁面：'+(page||'—')+'\n留言：'+(note||'（沒有）')+'\n時間：'+Utilities.formatDate(new Date(now),'Asia/Taipei','yyyy/M/d HH:mm')+'\n\n'
+        +'同意的話：打開黃部長交班單 → 右上「共用」→ 加入 '+e+'（檢視者即可），約 10 分鐘內生效。\n'+doc+'\n\n'
+        +'不同意就不用處理。所有申請也列在科務入口「👤 我的帳號」（管理員才看得到）。\n'+PAGES_URL+'hub.html#me\n\n'
+        +'（這封信由泌尿科網站的 Apps Script 自動寄出；同一個人 12 小時內只會寄一次。）'});mailed=true}}catch(x){console.log('申請存取權寄信失敗',x)}
+  return{ok:1,mailed,at:now}}
+// 管理員：看申請列表（附目前是否已核可）、清除一筆
+function authRequests_(sess,clear){if(!admin_(sessEmail_(sess)))throw new Error('admin');
+  if(clear){reqsPut_(reqsGet_().filter(x=>x.e!==em_(clear)))}
+  return reqsGet_().slice().reverse().map(x=>Object.assign({},x,{ok:approved_(x.e)}))}
 function sessClean_(P){const all=P.getProperties(),now=Date.now();Object.keys(all).forEach(k=>{if(/^sess:/.test(k)){try{if(JSON.parse(all[k]).exp<now)P.deleteProperty(k)}catch(e){P.deleteProperty(k)}}})}
 function sessNew_(email){const tok=Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),s={e:email,exp:Date.now()+SESSION_DAYS*864e5};
   const P=PropertiesService.getScriptProperties();sessClean_(P);P.setProperty('sess:'+sessHash_(tok),JSON.stringify(s));return{token:tok,exp:s.exp,me:meFor_(email)}}
@@ -658,6 +683,7 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.action||p.key||p.keys){if(tk())return out({ok:false,err:'token'})}
   if(p.action==='authcfg')return out({ok:true,value:{on:authOn(),client:GOOGLE_CLIENT_ID}});
   if(p.action==='editors')return run(()=>authEditors_(p.sess));
+  if(p.action==='requests')return run(()=>authRequests_(p.sess));
   if(p.action==='me')return run(()=>{const em=sessEmail_(p.sess);return em?meFor_(em):null});
   if(p.action==='cancerScan'){if(!canPHI_(p.sess))return deny();return run(cancerDriveScan)}
   if(p.action==='meetingScan')return run(meetingScan);
@@ -681,6 +707,8 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='logout')return run(()=>{authLogout_(b.sess);return true});
   if(b.action==='code')return run(()=>authCode_(b.sess));
   if(b.action==='prefs')return run(()=>authPrefs_(b.sess,b));
+  if(b.action==='request')return run(()=>authRequest_(b.sess,b));
+  if(b.action==='requests')return run(()=>authRequests_(b.sess,b.clear));
   if(b.action==='editors')return run(()=>authEditors_(b.sess,b.list));
   if(b.action==='ho')return run(()=>hoApi_(b));
   if(b.action==='cancerImport'){return run(()=>cancerImport_(b.text))}

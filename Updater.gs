@@ -30,6 +30,8 @@ const GH_SCOPES = [
   'https://www.googleapis.com/auth/documents',
   'https://www.googleapis.com/auth/drive.readonly',
   'https://www.googleapis.com/auth/drive.file',   // 癌症討論會：PDF 暫時轉成文件讀文字，讀完刪除
+  'https://www.googleapis.com/auth/script.send_mail',  // 申請存取權：寄信通知管理者
+  'https://www.googleapis.com/auth/userinfo.email',    // 申請存取權：沒設 AUTH_NOTIFY 時寄給執行 Apps Script 的帳號
 ];
 
 function onOpen() {
