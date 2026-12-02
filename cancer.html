@@ -62,6 +62,9 @@ table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1p
 tr.off td{opacity:.5}
 .dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}.dl dt{color:var(--mut)}.dl dd{margin:0}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{border:0;background:var(--card);color:var(--ink);padding:6px 12px;font:inherit;cursor:pointer;min-height:36px}.seg button.on{background:var(--scrub);color:#fff}
+/* 手機版卡片 */
+.mcard{margin-bottom:10px}.mlab{display:block;font-size:13px;color:var(--mut);margin:4px 0}.mlab textarea{display:block;width:100%;margin-top:2px;font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
+.mcard select{font:inherit;font-size:15px;min-height:38px}.mgrp{margin-bottom:12px}.mgrp>summary{cursor:pointer;list-style:none;margin-bottom:8px}.mgrp>summary::-webkit-details-marker{display:none}
 @media (max-width:700px){
  .kpis{grid-template-columns:repeat(2,1fr);gap:8px}.kpi{padding:10px}.kpi b{font-size:22px}.kpi span{font-size:12px}.tool{min-height:0}
  table.stack thead{display:none}table.stack tr{display:grid;grid-template-columns:1fr 1fr;gap:6px;border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:8px}table.stack td{border:0;padding:0}table.stack td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--mut)}table.stack input,table.stack select{width:100%}
@@ -116,8 +119,8 @@ const today=iso(new Date());
 const isStand=()=>{try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}};
 const CANCER_ID='1OaCFv8mcIf8lKyyX__Tj_at4Y8KsX5q50r7F2F6riiI',CANCER_URL='https://docs.google.com/spreadsheets/d/'+CANCER_ID+'/edit';
 const CC_GID={next:772796418,todo:10,dv:1572085460,trk:0,stat:1426015442};
-const VIEWS=[['next','下次討論會'],['todo','注意事項'],['dv','達文西術前'],['stat','統計'],['trk','個案追蹤（編輯）']];
-const page=()=>{const h=location.hash.slice(1);return VIEWS.some(v=>v[0]===h)?h:'next'};
+const VIEWS=[['m','📱 手機版'],['next','下次討論會'],['todo','注意事項'],['dv','達文西術前'],['stat','統計'],['trk','個案追蹤（編輯）']];
+const page=()=>{const h=location.hash.slice(1);return VIEWS.some(v=>v[0]===h)?h:'m'};
 let C=LS.get('cccache'),err='',msg='',loading=false;
 async function load(){if(!on())return render();loading=true;render();
  try{const r=await fetch(q_('action=cancerStatus'));const j=await r.json();if(!j.ok||!j.value)throw 0;C=j.value;LS.set('cccache',C);err=''}catch(e){err='conn'}loading=false;render()}
@@ -125,6 +128,7 @@ const ccDate=c=>{const d=String((c&&c.mtg)||'').replace(/\//g,'-').slice(0,10);r
 const ccN=c=>{const n=(c&&c.cnt)||{};return{pend:n['待討論']||0,todo:(n['已討論-待手術']||0)+(n['暫緩/改期']||0)+(n['待確認']||0)}};
 function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p>癌症討論會和刀房調度板共用同一個 Google 同步網址。請先在同一支手機／電腦打開一次<a href="./">刀房調度板</a>，再回來重新整理。</p></section>`}
 function body(){if(!on())return setupCard();if(NEED())return AUTH.lockCard('癌症討論會');
+ if(page()==='m')return mobile();
  const pg=page(),c=C||{},g={...CC_GID,...(c.gid||{})},d=ccDate(c),k=ccN(c);
  const kp=(v,lab,big,sub,cls,nohl)=>`<a class="kpi" href="#${v}" style="text-decoration:none;color:inherit;${pg===v&&!nohl?'border-color:var(--scrub)':''}"><span>${lab}</span><b${cls?` style="color:var(--${cls})"`:''}>${big}</b><span>${sub}</span></a>`;
  const kpis=!C?`<p class="note">${err?'讀不到人數（Apps Script 可能需要更新或重新授權），下面的試算表仍可使用。':'讀取人數中…'}</p>`:
@@ -134,6 +138,47 @@ function body(){if(!on())return setupCard();if(NEED())return AUTH.lockCard('癌�
  <section class="card" style="padding:10px"><div class="row" style="margin-bottom:8px"><h2 style="margin:0;flex:1">${esc((VIEWS.find(v=>v[0]===pg)||VIEWS[0])[1])}</h2><a class="btn p" style="text-decoration:none" href="${CANCER_URL}#gid=${gid}" target="_blank" rel="noopener">開啟試算表 ↗</a></div>
  <iframe src="${src}" title="癌症討論會試算表" style="width:100%;height:calc(100vh - 300px);min-height:460px;border:1px solid var(--line);border-radius:10px;background:#fff"></iframe>
  <p class="note">資料只存在 Google 試算表；要先登入有權限的 Google 帳號才看得到。平常只要在「個案追蹤」填資料，其他頁都會自動更新。手機上建議按「開啟試算表」用 Google 試算表 App。</p></section>`}
+/* ===== 📱 手機版：一人一張卡片，開會時直接填討論結論、Plan、改狀態 =====
+   POST action=cc（Code.gs → cancer/CancerSheet.gs ccApi_，要登入核可帳號）。op:'load' 讀名單；op:'save' 寫回個案追蹤（K 討論結論、O Plan、A 狀態、F 討論會日期），
+   送 prev（打開時的值），別人先改過會回 conflict。存檔後伺服器會同步交班單。 */
+const M={list:null,busy:false,err:'',open:{},msg:{}};
+async function ccApi(op,extra){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(window.AUTH?AUTH.body({token:gs.token||'',action:'cc',op,...(extra||{})}):{token:gs.token||'',action:'cc',op,...(extra||{})})});
+ let j;try{j=await r.json()}catch(e){throw new Error('old')}if(!j.ok){if(j.err==='auth'&&window.AUTH&&AUTH.expired)AUTH.expired();throw new Error(j.err||'fail')}return j.value}
+async function mLoad(){if(!on()||NEED())return;M.busy=true;M.err='';render();try{const v=await ccApi('load');M.list=v.list;M.next=v.next;M.today=v.today;M.status=v.status}catch(e){M.err=e.message==='auth'?'沒有權限：請用交班單有共用的帳號登入':/bad op|old/.test(e.message)?'伺服器還沒更新到手機版（約一小時內自動更新），請先用其他分頁':'讀取失敗：'+e.message}M.busy=false;render()}
+const mmd=s=>s?md(s):'';
+function mCard(x){const id=x.mrn,ms=M.msg[id]||'',open=M.open[id];
+ const sel=`<select data-f="st" data-id="${id}">${(M.status||[]).map(s=>`<option ${s===x.st?'selected':''}>${esc(s)}</option>`).join('')}</select>`;
+ const quick=x.g==='mtg'?`<button class="btn s" data-act="mdone" data-id="${id}">✔ 討論完</button>`:x.g==='pend'&&M.next?`<button class="btn s" data-act="msched" data-id="${id}">排入 ${mmd(M.next)} 討論</button>`:'';
+ return `<article class="card mcard" data-id="${id}">
+  <div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:17px">${esc(x.name)}</b><span class="note t">${esc(x.mrn)}</span></div>
+  <div class="note" style="margin:2px 0 6px">${x.d?`🔪 ${mmd(x.d)} `:''}${esc(x.op||'手術未定')}${x.vs?`・${esc(x.vs)}`:''}${x.f?`・討論 ${mmd(x.f)}${x.rep?`（${esc(x.rep)}）`:''}`:''}</div>
+  ${x.dx?`<p style="margin:0 0 6px">${esc(x.dx)}</p>`:''}
+  ${x.ex.length?`<details ${open?'open':''} data-tg="${id}"><summary class="note">術前資料（${x.ex.length}）</summary><ul style="margin:4px 0 6px;padding-left:18px">${x.ex.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`:''}
+  <label class="mlab">討論結論<textarea data-f="k" data-id="${id}" rows="2" placeholder="開會時填">${esc(x.k)}</textarea></label>
+  <label class="mlab">Plan（會同步到交班單）<textarea data-f="o" data-id="${id}" rows="3" placeholder="${esc(x.plan||'')}">${esc(x.o)}</textarea></label>
+  ${!x.o&&x.plan?`<button class="btn s" data-act="mplan" data-id="${id}" style="margin:-2px 0 6px">帶入建議 Plan</button>`:''}
+  <div class="row" style="justify-content:space-between"><span class="row" style="gap:6px">狀態 ${sel}</span><span class="row" style="gap:6px">${quick}<button class="btn p" data-act="msave" data-id="${id}">儲存</button></span></div>
+  ${ms?`<p class="note" style="margin:6px 0 0">${esc(ms)}</p>`:''}</article>`}
+function mobile(){if(M.busy&&!M.list)return '<p class="note">讀取名單中…</p>';if(M.err)return `<section class="card"><p>${esc(M.err)}</p><button class="btn" data-act="mre">重新讀取</button></section>`;
+ if(!M.list)return '<p class="note">讀取名單中…</p>';
+ const G=[['mtg',`🗓 本週討論${M.next?` ${mmd(M.next)}`:''}`,1],['todo','✅ 討論後、待手術',1],['pend','⏳ 還沒討論（可挑）',0]];
+ return `<p class="note" style="margin:0 0 10px">直接在這裡填討論結論、Plan、改狀態，按「儲存」寫回追蹤表並同步交班單。<button class="btn s" data-act="mre" style="margin-left:6px">重新讀取</button></p>`+
+  G.map(([g,t,o])=>{const L=M.list.filter(x=>x.g===g);return `<details class="mgrp" ${o?'open':''}><summary><h2 style="display:inline">${t} <small>${L.length} 人</small></h2></summary>${L.length?L.map(mCard).join(''):'<p class="note">（沒有）</p>'}</details>`}).join('')}
+function mVals(id){const v={};document.querySelectorAll(`[data-id="${id}"][data-f]`).forEach(el=>v[el.dataset.f]=el.value.trim());return v}
+async function mSave(id,extra){const x=M.list.find(y=>y.mrn===id);if(!x)return;const v=Object.assign(mVals(id),extra||{}),set={},prev={};
+ [['st','st'],['k','k'],['o','o'],['f','f']].forEach(([k,p])=>{if(k in v&&String(v[k])!==String(x[p]||'')){set[k]=v[k];prev[k]=x[p]||''}});
+ if(!Object.keys(set).length){M.msg[id]='沒有變更';render();return}
+ M.msg[id]='儲存中…';render();
+ try{const r=await ccApi('save',{mrn:id,set,prev});if(r.conflict){M.msg[id]='⚠ 有人剛改過這位病人，已重新讀取，請確認後再存';await mLoad();M.msg[id]='⚠ 有人剛改過，請確認後再存';render();return}
+  M.list=r.list;M.msg[id]='已儲存'+(r.sync?'；'+String(r.sync).replace(/^.*?(已同步|交班單)/,'$1'):'');render()}
+ catch(e){M.msg[id]=e.message==='auth'?'沒有權限或登入過期，請重新登入':'儲存失敗：'+e.message;render()}}
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act,id=b.dataset.id;
+ if(k==='mre'){M.msg={};mLoad()}
+ if(k==='msave')mSave(id);
+ if(k==='mdone')mSave(id,{st:'已討論-待手術'});
+ if(k==='msched')mSave(id,{st:'已排入',f:M.next});
+ if(k==='mplan'){const x=M.list.find(y=>y.mrn===id),t=document.querySelector(`textarea[data-f="o"][data-id="${id}"]`);if(x&&t){t.value=x.plan;t.focus()}}});
+document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.tg)M.open[d.dataset.tg]=d.open},true);
 function render(){const pg=page();
  $('#sub').textContent=`黃部長・每週四 07:30　今天 ${md(today)}`;
  $('#sync').textContent=loading?'讀取中…':err==='conn'?'無法連上同步':C?'已同步':'';
@@ -143,9 +188,10 @@ function render(){const pg=page();
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act;
  if(k==='re'){msg='';load()}
  if(k==='scan'){msg='讀取 Drive 討論會資料夾中…（約半分鐘）';render();fetch(q_('action=cancerScan')).then(r=>r.json()).then(j=>{msg=j.ok?String(j.value):j.err==='auth'?'沒有權限：請用交班單有共用的帳號登入':'更新失敗：'+(j.err||'');load()},()=>{msg='更新失敗，請稍後再試';render()})}});
-addEventListener('hashchange',render);
+addEventListener('hashchange',()=>{render();if(page()==='m'&&!M.list&&!M.busy)mLoad()});
 if(window.AUTH){AUTH.init(gs.url,gs.token);addEventListener('auth:change',render)}
-render();load();setInterval(()=>{if(!document.hidden)load()},300000);
+render();load();if(page()==='m')mLoad();setInterval(()=>{if(!document.hidden)load()},300000);
+if(window.AUTH)addEventListener('auth:change',()=>{if(page()==='m'&&!NEED()&&!M.list&&!M.busy)mLoad()});
 /* ===== 加到主畫面 ===== */
 let bip=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();bip=e});
 try{if('serviceWorker' in navigator&&/^https:/.test(location.protocol)&&!/claude|googleusercontent/.test(location.host))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
