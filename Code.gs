@@ -711,6 +711,7 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='requests')return run(()=>authRequests_(b.sess,b.clear));
   if(b.action==='editors')return run(()=>authEditors_(b.sess,b.list));
   if(b.action==='ho')return run(()=>hoApi_(b));
+  if(b.action==='cc')return run(()=>ccApi_(b));  // 癌症討論會手機版（cancer/CancerSheet.gs，內部檢查 canPHI_）
   if(b.action==='cancerImport'){return run(()=>cancerImport_(b.text))}
   if(b.action==='meetingUpload')return run(()=>meetingUpload_(b));
   if(b.action==='calDel')return run(()=>calDel_(b));
