@@ -176,6 +176,13 @@ function planBook_(job) {
     kp: false,
     h1: ''
   }];
+  // BOOK_DETAIL_CHAPTERS 有列章號時：不在清單的教科書章節跳過 ③④（細節萃取、補漏檢查），只做 ⑥ 核心重點與 ⑦ 考點卡
+  const only = (CONFIG.BOOK_DETAIL_CHAPTERS || []).map(Number).filter(n => n > 0);
+  if (only.length && kind === 'textbook' && only.indexOf(chapterNo) < 0) {
+    job.sessions[0].next = tasks.length;
+    job.sessions[0].lite = true;
+    Logger.log(`Ch ${chapterNo || '?'} 不在 BOOK_DETAIL_CHAPTERS，跳過細節萃取，只做核心重點與考點卡。`);
+  }
   job.totalPages = pages;
   job.cur = 0;
   job.stage = 'dest';
@@ -348,6 +355,7 @@ function runBookDetail_(job, s, task) {
   }
   const d = dropRepeatedH1_(parseBlocks_(r.text), s.h1);
   let blocks = d.blocks;
+  if (CONFIG.BOOK_PAGE_TAGS !== false) blocks = addPageTags_(blocks, task.f, task.e);   // h2 後面加（p.起–迄）
   if (n === 1 && s.cite) blocks.unshift({ t: 'p', x: '**出處**：' + s.cite });
 
   if (CONFIG.BOOK_CHECK !== false && blocks.length) {
@@ -460,6 +468,41 @@ function bookKeyPointBlocks_(job, s) {
   let blocks = parseBlocks_(r.text);
   if (CONFIG.BOOK_HIGHLIGHT_KEYPOINTS !== false) blocks = highlightBlocks_(blocks);
   return blocks;
+}
+
+// ---------- ⑦ 考點卡 ----------
+
+function bookQuizOn_(s) {
+  return CONFIG.BOOK_QUIZ !== false && (CONFIG.BOOK_QUIZ_KINDS || ['textbook', 'guideline']).indexOf(s.kind) >= 0;
+}
+
+// 每章一次（附整份 PDF）：回傳 { blocks: 筆記區塊, cloze: 填空卡 }
+function bookQuiz_(job, s) {
+  const kr = kindRule_(s);
+  const r = callGemini_([bookPdfPart_(job), { text: fill_(PROMPTS.BOOK_QUIZ, {
+    KIND_NAME: kr.name,
+    CHAPTER: s.docTitle || s.title,
+    MCQ: CONFIG.BOOK_QUIZ_MCQ || 10,
+    CLOZE: CONFIG.BOOK_QUIZ_CLOZE || 20,
+    LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文'
+  }) }], { tier: 'bulk', schema: SCHEMAS.BOOK_QUIZ, temperature: 0.3, tag: '考點卡' });
+  const q = parseJsonLoose_(r.text) || {};
+  return { blocks: quizBlocks_(q), cloze: q.cloze || [], counts: [(q.facts || []).length, (q.mcq || []).length, (q.cloze || []).length] };
+}
+
+// 填空卡存成 Anki CSV：BOOK_FOLDER_ID（沒設就用已處理資料夾）底下的「Anki」資料夾，檔名用章號（例如 Ch 12.csv），同名就覆蓋
+function saveAnkiCsv_(s, cloze) {
+  const label = s.chapter ? `Ch ${s.chapter}` : String(s.title || 'PDF').slice(0, 40);
+  const csv = ankiCsv_(cloze, label);
+  if (!csv) return '';
+  const parent = DriveApp.getFolderById(secretOrEmpty_('BOOK_FOLDER_ID') || secret_('PROCESSED_FOLDER_ID'));
+  const fit = parent.getFoldersByName('Anki');
+  const folder = fit.hasNext() ? fit.next() : parent.createFolder('Anki');
+  const name = label.replace(/[\\/:*?"<>|]/g, '_') + '.csv';
+  const same = folder.getFilesByName(name);
+  if (same.hasNext()) same.next().setContent(csv);
+  else folder.createFile(name, csv, 'text/csv');
+  return name;
 }
 
 // ---------- 投影片原檔：上傳到 Notion 頁面最後 ----------

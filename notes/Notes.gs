@@ -665,6 +665,22 @@ function writeNotes_(job, ctxs, sp) {
       s.kp = true;
       saveJob_(sp, job);
     }
+    // ⑦ 考點卡（PDF：教科書、指引）：必背表、單選題、填空卡（答案收在 toggle），填空卡另存 Anki CSV
+    if (book && !s.quiz && bookQuizOn_(s)) {
+      if (elapsed_() > MAX_RUN_MS) return false;
+      Logger.log(`${label} 考點卡…`);
+      try {
+        const q = bookQuiz_(job, s);
+        if (q.blocks.length) appendAll_(s, ctxs, [nb_('divider', {})].concat(jsonBlocksToNotion_(q.blocks)));
+        const csv = saveAnkiCsv_(s, q.cloze);
+        Logger.log(`考點卡：必背 ${q.counts[0]} 項、單選 ${q.counts[1]} 題、填空 ${q.counts[2]} 張${csv ? `，Anki 匯出 Anki/${csv}` : ''}`);
+      } catch (e) {
+        if (e.kind === 'quota' || e.kind === 'system') throw e;
+        Logger.log('考點卡失敗，略過這一步：' + e);
+      }
+      s.quiz = true;
+      saveJob_(sp, job);
+    }
     if (book && s.kind === 'slides' && CONFIG.SLIDES_ATTACH_ORIGINAL !== false && !s.att) {
       if (elapsed_() > MAX_RUN_MS) return false;
       attachSlidesFile_(job, s, ctxs);

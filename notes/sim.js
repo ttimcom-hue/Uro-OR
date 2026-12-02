@@ -41,6 +41,9 @@ function folder(id) {
     id, getName: () => (subfolders[id] ? subfolders[id].name : id),
     getFiles: () => { const l = Object.values(files).filter(f => f.folder === id); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
     getFolders: () => { const l = Object.keys(subfolders).filter(k => subfolders[k].parent === id).map(folder); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
+    getFoldersByName: n => { const l = Object.keys(subfolders).filter(k => subfolders[k].parent === id && subfolders[k].name === n).map(folder); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
+    createFolder: n => { const k = 'sub' + (Object.keys(subfolders).length + 1); subfolders[k] = { name: n, parent: id }; return folder(k); },
+    getFilesByName: n => { const l = Object.values(files).filter(f => f.folder === id && f.name === n); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
     createFile: (name, content, mime) => (typeof name === 'object'
       ? mkFile(name.getName(), id, name.size || 1000, '', name.mime)          // createFile(blob)：簡報轉好的 PDF
       : mkFile(name, id, content.length, content, mime))
@@ -202,6 +205,7 @@ function notion(method, url, body, auth) {
 // ---------- Gemini ----------
 let transcribeCalls = 0;
 let outlineN = 0;
+let quizCalls = 0;
 const detailPrompts = [];
 let detailOk = 0;
 let kpCalls = 0;
@@ -247,6 +251,15 @@ function gemini(model, body) {
   }
   if (text.includes('教科書筆記的校對編輯')) {
     return ok(JSON.stringify({ corrections: [{ wrong: '劑量 2 mg', right: '劑量 0.2 mg' }], missing: [{ term: 'Pneumaturia', note: '尿中有氣體' }, { term: 'hematuria', note: '重複' }], tables: [] }));
+  }
+  if (text.includes('出題老師')) {
+    assert.ok(hasPdf, '考點卡要附 PDF');
+    quizCalls++;
+    return ok(JSON.stringify({
+      facts: [{ item: 'NMIBC 高風險', content: 'T1 high grade', pg: 2 }],
+      mcq: [{ q: '血尿下一步？', options: ['UA', 'CTU', 'MRI', 'PSA', 'KUB'], answer: 'B', explanation: '原文建議 CTU', pg: 3 }],
+      cloze: [{ q: 'BCG 誘導 ___ 週', a: '6', pg: 1 }, { q: 'A;B ___', a: 'x', pg: 2 }]
+    }));
   }
   if (text.includes('完整提取原文重點')) {
     assert.ok(hasPdf, '核心重點要附 PDF');
@@ -384,6 +397,7 @@ const ctx = vm.createContext({
   vm.runInContext(fs.readFileSync(path.join(__dirname, f), 'utf8'), ctx, { filename: f }));
 // Utilities.formatDate 給 yyyy-MM-dd 用：日期
 ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' : new Date(d).toISOString();
+if (opt.shelf) vm.runInContext('CONFIG.BOOK_DETAIL_CHAPTERS = [11, 12];', ctx);   // 只有第 11、12 章做細節萃取
 
 if (opt.api) {
   // 科務入口「📝 筆記」：登入驗證、分段上傳、送出、狀態、控制台權限
@@ -517,14 +531,19 @@ function checkBook(out) {
     const blocks = children[p.id];
     const flat = JSON.stringify(blocks);
     const h1 = blocks.filter(b => b.type === 'heading_1').map(b => b.heading_1.rich_text.map(r => r.text.content).join(''));
-    assert.deepStrictEqual(h1, ['Chapter 12 Evaluation', '核心重點 (Key Points)'], '同一個章節大標題只出現一次');
+    assert.deepStrictEqual(h1, ['Chapter 12 Evaluation', '核心重點 (Key Points)', '🧠 考點卡'], '同一個章節大標題只出現一次；最後是考點卡');
+    assert.ok(flat.includes('第 1 頁起（p.1–4）') && flat.includes('第 13 頁起（p.13–20）'), 'h2 後面加頁碼');
     assert.ok(blocks.some(b => b.type === 'callout' && b.callout.icon.emoji === '🖼️'), '圖像描述 Callout');
     assert.ok(flat.includes('yellow_background'), '原文粗體加螢光筆');
     assert.ok(flat.includes('劑量 0.2 mg') && !flat.includes('劑量 2 mg'), '補漏檢查修正數據');
     assert.ok(flat.includes('補充：原文粗體與表格') && flat.includes('Pneumaturia'), '補上漏抓的粗體字');
     assert.ok((flat.match(/尿中有氣體/g) || []).length === 4 && !flat.includes('重複'), '已經有的粗體字不重複補');
     const kpAt = blocks.findIndex(b => b.type === 'heading_1' && JSON.stringify(b).includes('核心重點'));
-    const kp = blocks.slice(kpAt + 1);
+    const kpEnd = blocks.findIndex((b, i) => i > kpAt && b.type === 'divider');
+    const kp = blocks.slice(kpAt + 1, kpEnd);
+    const quiz = blocks.slice(kpEnd);
+    assert.ok(quiz.filter(b => b.type === 'toggle').length === 3 && quiz.some(b => b.type === 'table'), '考點卡：必背表、單選題與填空卡的答案收在 toggle');
+    assert.ok(!JSON.stringify(quiz.filter(b => b.type !== 'toggle')).includes('原文建議 CTU'), '答案只在 toggle 裡');
     assert.ok(kp.length === 2 && kp.every(b => b.bulleted_list_item.rich_text.every(r => r.annotations && r.annotations.color === 'yellow_background')), '核心重點整段螢光筆');
     assert.ok(flat.includes('第 5 頁起') && flat.includes('第 9 頁起'), '被截斷的 Task 依頁碼拆半重做');
   });
@@ -562,10 +581,19 @@ function checkShelf(out) {
   assert.ok(JSON.stringify(children.dc12).includes('"image"') && children.dc12.length === c12.length - 1, '科內（只有頁面的目標）也寫進對應分頁、有圖（原本是空頁，不加分隔線）');
   assert.ok(Object.values(pages).some(p => p.parentPage === 'droot'), '科內沒有研究類型分頁：論文建在上層頁面底下');
   assert.ok(!Object.values(pages).some(p => p.db === 'db2' && !p.parentPage && !/^d/.test(p.id)), '科內沒有資料庫就不寫資料庫');
-  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer test-token').length, 3, '第 12 章 2 張＋第 120 章 1 張');
-  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer dept-token').length, 3, '每個 workspace 用自己的 token 上傳');
+  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer test-token').length, 2, '第 12 章 2 張（第 120 章沒做細節萃取，不貼圖）');
+  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer dept-token').length, 2, '每個 workspace 用自己的 token 上傳');
   assert.ok(Object.values(files).filter(f => f.name.startsWith('圖片索引_')).every(f => f.trashed), '圖片索引用完刪掉');
-  assert.ok(children.c120.some(b => b.type === 'image') && JSON.stringify(children.c120).includes('核心重點'), '表單上傳的第 120 章寫進對應分頁');
+  assert.ok(txt('c12').includes('🧠 考點卡'), '教科書有考點卡');
+  assert.ok(!txt(paper.id).includes('考點卡'), '論文不在 BOOK_QUIZ_KINDS：沒有考點卡');
+  const anki = Object.keys(subfolders).find(k => subfolders[k].name === 'Anki');
+  assert.ok(anki && subfolders[anki].parent === 'book', 'Anki 資料夾建在 BOOK_FOLDER_ID 底下');
+  const csv12 = Object.values(files).find(f => f.folder === anki && f.name === 'Ch 12.csv');
+  assert.strictEqual(csv12 && csv12.content, 'BCG 誘導 ___ 週;6;Ch 12 p.1\n"A;B ___";x;Ch 12 p.2\n', 'Anki CSV 檔名用章號、每行 q;a;Ch N p.X');
+  assert.ok(Object.values(files).some(f => f.folder === anki && f.name === 'Ch 120.csv'), '第 120 章也有 Anki CSV');
+  assert.ok(!txt('c120').includes('第 1 頁起') && txt('c120').includes('核心重點') && txt('c120').includes('🧠 考點卡'), 'BOOK_DETAIL_CHAPTERS 沒列的第 120 章只做核心重點與考點卡');
+  assert.ok(out.includes('不在 BOOK_DETAIL_CHAPTERS'), '記錄跳過細節萃取');
+  assert.ok(JSON.stringify(children.c120).includes('核心重點'), '表單上傳的第 120 章寫進對應分頁（只有核心重點與考點卡，不貼圖）');
   const mail = sent.find(m => m.to === 'resident@example.com');
   assert.ok(mail && mail.subj.includes('教科書筆記完成') && mail.body.includes('https://notion.example/c120'), '寄 Notion 連結給上傳者');
   assert.ok(!Object.keys(props).some(k => k.startsWith('FM_')), '表單資料用完刪掉');

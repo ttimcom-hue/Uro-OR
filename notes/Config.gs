@@ -76,6 +76,12 @@ const CONFIG = {
   BOOK_LANGUAGE: '繁體中文撰寫；英文專有名詞、疾病、藥名、術式、分類系統與研究名稱保留英文原文',
   BOOK_CHECK: true,                // 每個 Task 寫入前補漏檢查：數據比對、補上漏抓的原文粗體字、補做原文表格（多一次呼叫）
   BOOK_HIGHLIGHT_KEYPOINTS: true,  // 核心重點整段加螢光筆（原文粗體一律加螢光筆）
+  BOOK_QUIZ: true,                 // ⑦ 考點卡：核心重點之後加「🧠 考點卡」（必背表、單選題、填空卡；答案收在 toggle），填空卡另存 Anki CSV
+  BOOK_QUIZ_MCQ: 10,               // 每章單選題題數
+  BOOK_QUIZ_CLOZE: 20,             // 每章填空卡張數
+  BOOK_QUIZ_KINDS: ['textbook', 'guideline'],   // 哪些文件類型做考點卡（textbook／paper／guideline／slides）
+  BOOK_PAGE_TAGS: true,            // 每個 h2 標題後面由程式加上「（p.起頁–迄頁）」
+  BOOK_DETAIL_CHAPTERS: [],        // 空陣列＝全部章節照舊；有列章號（例如 [12, 130]）時，不在清單的章節跳過 ③④，只做 ⑥⑦
   BOOK_MAX_MB: 50,                 // Gemini 讀 PDF 的上限是 50 MB
   BOOK_MAX_PAGES: 120,             // 每個 Task 都要附整份 PDF：太多頁會很快用完額度，請先拆成單章
   BOOK_EXISTING_PAGE: 'skip',      // 對應的章節分頁已經有內容：'skip' 略過這份 PDF（保護已經做好的筆記）；'append' 接在後面寫
