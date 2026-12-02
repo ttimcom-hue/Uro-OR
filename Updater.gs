@@ -59,6 +59,8 @@ function updateNow() {
 function ghAutoUpdate() {
   try { updateFromGitHub(false); } catch (e) { console.log(e); }
   // 每小時順便做癌症討論會表的自動加入與交班單同步（編輯時沒觸發到的也會補上）
+  // 先同步交班單（快），再讀 Drive（慢），讀完再同步一次；避免整個排程超過 6 分鐘時交班單沒同步到
+  try { if (typeof cancerSync === 'function') cancerSync(); } catch (e) { console.log(e); }
   try { if (typeof cancerDriveScan === 'function') cancerDriveScan(); } catch (e) { console.log(e); }
   try { if (typeof cancerSync === 'function') cancerSync(); } catch (e) { console.log(e); }
   // 晨會：掃 Drive「W2 科部晨會」資料夾，更新 meeting/drive（入口「晨會」分頁）

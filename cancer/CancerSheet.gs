@@ -64,7 +64,7 @@ function csNextFormula_() {
 function csTodoFormula_() {
   const T = q_(CS.TRK);
   const cond = CS_OPEN.map(s => `(st="${s}")`).join('+');
-  return `=IFERROR(LET(t,${T}!A2:Q,st,INDEX(t,,1),od,INDEX(t,,4),f,SORT(FILTER(t,(${cond})*ISNUMBER(od)*(od>=TODAY())),4,TRUE),d,INDEX(f,,4),` +
+  return `=IFERROR(LET(t,${T}!A2:Q,st,INDEX(t,,1),od,INDEX(t,,4),mt,INDEX(t,,6),f,SORT(FILTER(t,(${cond})*ISNUMBER(od)*(od>=TODAY())+(st="已排入")*ISNUMBER(mt)*(mt>=TODAY())),4,TRUE),d,INDEX(f,,4),` +
     `HSTACK(INDEX(f,,1),d,ARRAYFORMULA(IF(d="","",d-TODAY())),INDEX(f,,2),INDEX(f,,3),INDEX(f,,5),INDEX(f,,11),INDEX(f,,15),` +
     `ARRAYFORMULA(TRIM(INDEX(f,,16)&IF(INDEX(f,,17)="",""," "&TEXT(INDEX(f,,17),"m/d")))))),"（目前沒有）")`;
 }
@@ -424,7 +424,7 @@ function csTracker_(sh) {
 function csTodo_(sh) {
   csReset_(sh);
   sh.getRange('A1').setValue('已討論、還沒開刀：注意事項').setFontWeight('bold').setFontSize(13);
-  sh.getRange('A2').setValue('自動產生：已討論、手術日在今天以後的病人（會同步到交班單）。注意事項可在「個案追蹤」O 欄或交班單裡修改，兩邊會互相同步；手術日過了就會消失。')
+  sh.getRange('A2').setValue('自動產生：本週要討論（已排入）＋已討論、手術日在今天以後的病人（會同步到交班單）。注意事項可在「個案追蹤」O 欄或交班單裡修改，兩邊會互相同步；手術日過了就會消失。')
     .setFontColor('#888888');
   const head = ['狀態', '手術日', '剩幾天', '姓名', '病歷號', '預定手術', '討論結論', '注意事項 / 會後待辦', '負責 / 期限'];
   sh.getRange(3, 1, 1, head.length).setValues([head]);
@@ -632,6 +632,7 @@ function cancerSync() {
     try { doc = csSyncDoc_(ss, st); } catch (e) { doc = '同步交班單失敗：' + (e && e.message || e); }
     const msg = (added ? '自動加入 ' + added + ' 位新個案；' : '') + (dv ? '達文西術前新增 ' + dv + ' 位；' : '') + doc;
     console.log(msg);
+    try { ss.getSheetByName(CS.HELP).getRange('C2').setValue('最後同步 ' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d HH:mm') + '：' + msg); } catch (e) { /* 說明頁不在就算了 */ }
     return msg;
   } finally { lock.releaseLock(); }
 }
@@ -707,7 +708,7 @@ function csAutoPlan_(r, dv) {
   const T = x => String(x == null ? '' : x).trim();
   const md = d => d instanceof Date ? Utilities.formatDate(d, 'Asia/Taipei', 'M/d') : '';
   const op = T(r[4]).replace(/\(全\)/, '').trim();
-  const out = [md(r[3]) + ' ' + op];
+  const out = [(md(r[3]) + ' ' + op).trim()].filter(Boolean);
   if (String(r[0]) === '已排入' && r[5] instanceof Date) out.push(md(r[5]) + ' 癌症討論會報告' + (T(r[12]) ? '（' + T(r[12]) + '）' : ''));
   if (/RARP|prostatectomy/i.test(op) && dv) {
     const miss = [[8, 'PSA'], [9, '切片 GS'], [12, 'MRI'], [13, '攝護腺體積'], [16, 'IIEF-5']].filter(([i]) => !T(dv[i])).map(x => x[1]);
@@ -745,9 +746,11 @@ function csSyncDoc_(ss, st) {
       if (nc < 2) continue;
       const mrn = (row.getCell(0).getText().match(/\d{8}/) || [])[0];
       const txt = row.getCell(Math.min(CS_DOC_PLAN, nc - 1)).getText().trim();
-      if (!mrn || !(mrn in wrote) || csHash_(txt) === wrote[mrn]) continue;
+      if (!mrn) continue;
       const i = idx.get(mrn);
       if (i === undefined) continue;
+      if (mrn in wrote) { if (csHash_(txt) === wrote[mrn]) continue; }
+      else if (!txt || txt === String(v[i][14]).trim() || txt === csAutoPlan_(v[i], dvBy.get(mrn))) continue;
       trk.getRange(i + 2, 15).setValue(txt); v[i][14] = txt; back++;
     }
   }
@@ -756,14 +759,17 @@ function csSyncDoc_(ss, st) {
   const today = csToday_();
   // 已討論待手術＋已排入（討論會前就先列出來），手術日 ≥ 今天（含今天開刀的；用日期字串比，避免時區誤差）
   const ymd = d => Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd'), t0 = ymd(today);
-  const list = v.filter(r => (CS_OPEN.includes(String(r[0])) || String(r[0]) === '已排入') && r[3] instanceof Date && ymd(r[3]) >= t0 && (String(r[1]).trim() || String(r[2]).trim()))
-    .sort((a, b) => a[3] - b[3]);
+  const sched = r => String(r[0]) === '已排入' && r[5] instanceof Date && ymd(r[5]) >= t0;   // 排入今天或之後的討論會
+  const open = r => CS_OPEN.includes(String(r[0])) && r[3] instanceof Date && ymd(r[3]) >= t0;
+  const tm = d => d instanceof Date ? d.getTime() : 9e15;
+  const list = v.filter(r => (sched(r) || open(r)) && (String(r[1]).trim() || String(r[2]).trim()))
+    .sort((a, b) => sched(b) - sched(a) || (sched(a) ? tm(a[5]) - tm(b[5]) : 0) || tm(a[3]) - tm(b[3]));
   const rows = list.map(r => csDocRow_(r, dvBy.get(String(r[2]).trim().replace(/^'/, ''))));
-  const sig = JSON.stringify([st.docUrl, st.docTab, rows, 'v4']);
+  const sig = JSON.stringify([st.docUrl, st.docTab, rows, 'v5']);
   if (!back && props.getProperty('csDocSig') === sig) return '交班單已是最新';
 
   body.clear();
-  body.appendParagraph('癌症討論會（待手術：已討論＋本週要討論）').editAsText().setForegroundColor('#000000');
+  body.appendParagraph('癌症討論會（本週要討論＋已討論待手術）').editAsText().setForegroundColor('#000000');
   body.appendParagraph('自動整理自癌症討論會追蹤表，' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d HH:mm') + ' 更新；Plan 沒寫的會自動帶入簡單 plan，可直接改，約一小時內同步回追蹤表；其他欄會被覆蓋')
     .editAsText().setFontSize(9).setForegroundColor('#000000');
   const w = {};
@@ -813,8 +819,10 @@ function cancerDriveScan() {
     const imgs = csImages_([st.driveId, st.photoId], since, seen);
     files.push(...imgs.list);
     const pts = [], rosters = [];
-    let bad = 0;
+    let bad = 0, later = 0;
+    const t0 = Date.now();
     files.forEach(f => {
+      if (Date.now() - t0 > 150 * 1000) { later++; return; }   // 最多讀 2.5 分鐘，剩下的下一輪再讀（每小時排程有 6 分鐘上限）
       try {
         const mt = f.getMimeType();
         let got;
@@ -827,7 +835,7 @@ function cancerDriveScan() {
         seen[f.getId()] = f.getLastUpdated().getTime();   // 讀成功才記住，失敗的下次重試
       } catch (e) { bad++; console.log('讀不到 ' + f.getName(), e); }
     });
-    let msg = '讀了 ' + (files.length - bad) + ' 個新檔案' + (bad ? `（${bad} 個讀不到，下次重試）` : '') + (imgs.left ? `（還有 ${imgs.left} 張圖片下次再讀）` : '');
+    let msg = '讀了 ' + (files.length - bad - later) + ' 個新檔案' + (bad ? `（${bad} 個讀不到，下次重試）` : '') + (later ? `（${later} 個下一輪再讀）` : '') + (imgs.left ? `（還有 ${imgs.left} 張圖片下次再讀）` : '');
     const back = csRosterRevert_(ss, rosters);
     if (back) msg += `；草稿名單移除 ${back} 位（已退回原狀態）`;
     if (pts.length) {
