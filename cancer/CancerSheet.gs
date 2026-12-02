@@ -603,6 +603,13 @@ function csHelp_(sh, st) {
 function csEnsureTrigger_() {
   const has = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'cancerOnEdit');
   if (!has) ScriptApp.newTrigger('cancerOnEdit').forSpreadsheet(CANCER_ID).onEdit().create();
+  // 每週四 06:00（Google 排程有 ±15 分鐘誤差）讀 Drive 名單並同步交班單，07:30 討論會前完成
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'cancerThuMorning'))
+    ScriptApp.newTrigger('cancerThuMorning').timeBased().onWeekDay(ScriptApp.WeekDay.THURSDAY).atHour(6).nearMinute(0).inTimezone('Asia/Taipei').create();
+}
+function cancerThuMorning() {
+  try { cancerDriveScan(); } catch (e) { console.log('週四 Drive 掃描失敗', e); }
+  cancerSync();
 }
 
 // 試算表被編輯時（installable trigger）：改了個案追蹤或貼了刀表才做事
@@ -688,12 +695,27 @@ function csDocRow_(r, dv) {
     lines([csDateStr_(r[3]) + (slot ? ' ' + slot.replace(/\s/g, '').toUpperCase() : ''), r[1], r[2], r[8] ? r[8] + ' VS' : '']),
     lines([dv[15], pmh && pmh !== T(dv[15]) ? pmh : '']),
     lines([r[9]]),
-    lines([md(r[5]) ? md(r[5]) + ' 討論' + (T(r[12]) ? '（' + T(r[12]) + '）' : '') : '', r[10]]),
+    lines([md(r[5]) ? md(r[5]) + (r[5] > csToday_() ? ' 將討論' : ' 討論') + (T(r[12]) ? '（' + T(r[12]) + '）' : '') : '', r[10]]),
     lines([md(r[3]) + ' ' + T(r[4]).replace(/\(全\)/, '').trim(), dv[14] ? 'ADT：' + T(dv[14]) : '', r[0] !== '已討論-待手術' ? '【' + r[0] + '】' : '']),
     lines([dv[8] ? 'PSA ' + T(dv[8]) : '', bx.length ? 'Bx ' + bx.reverse().join(' ') : '', dv[12] ? 'MRI ' + T(dv[12]) : '',
       dv[13] ? 'Prostate ' + T(dv[13]) + (/cc|ml/i.test(T(dv[13])) ? '' : ' cc') : '', dv[16] ? 'IIEF-5 ' + T(dv[16]) : '']),
-    T(r[14]),
+    T(r[14]) || csAutoPlan_(r, dv),
   ];
+}
+// Plan 沒寫時自動帶入：手術日＋術式、本週討論、RARP 術前缺哪些、切片到手術太近、ADT
+function csAutoPlan_(r, dv) {
+  const T = x => String(x == null ? '' : x).trim();
+  const md = d => d instanceof Date ? Utilities.formatDate(d, 'Asia/Taipei', 'M/d') : '';
+  const op = T(r[4]).replace(/\(全\)/, '').trim();
+  const out = [md(r[3]) + ' ' + op];
+  if (String(r[0]) === '已排入' && r[5] instanceof Date) out.push(md(r[5]) + ' 癌症討論會報告' + (T(r[12]) ? '（' + T(r[12]) + '）' : ''));
+  if (/RARP|prostatectomy/i.test(op) && dv) {
+    const miss = [[8, 'PSA'], [9, '切片 GS'], [12, 'MRI'], [13, '攝護腺體積'], [16, 'IIEF-5']].filter(([i]) => !T(dv[i])).map(x => x[1]);
+    if (miss.length) out.push('術前待補：' + miss.join('、'));
+    if (typeof dv[11] === 'number' && dv[11] < 6) out.push('切片→手術 ' + dv[11] + ' 週（<6 週）');
+  }
+  if (/ADT|LHRH|GnRH/i.test(T(dv && dv[14]))) out.push('ADT 中，術前確認用藥');
+  return out.join('\n');
 }
 
 function csSyncDoc_(ss, st) {
@@ -732,15 +754,17 @@ function csSyncDoc_(ss, st) {
 
   // 2) 追蹤表 → 交班單：只列已討論、手術日在今天以後的病人
   const today = csToday_();
-  const list = v.filter(r => CS_OPEN.includes(String(r[0])) && r[3] instanceof Date && r[3] >= today && (String(r[1]).trim() || String(r[2]).trim()))
+  // 已討論待手術＋已排入（討論會前就先列出來），手術日 ≥ 今天（含今天開刀的；用日期字串比，避免時區誤差）
+  const ymd = d => Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd'), t0 = ymd(today);
+  const list = v.filter(r => (CS_OPEN.includes(String(r[0])) || String(r[0]) === '已排入') && r[3] instanceof Date && ymd(r[3]) >= t0 && (String(r[1]).trim() || String(r[2]).trim()))
     .sort((a, b) => a[3] - b[3]);
   const rows = list.map(r => csDocRow_(r, dvBy.get(String(r[2]).trim().replace(/^'/, ''))));
-  const sig = JSON.stringify([st.docUrl, st.docTab, rows, 'v3']);
+  const sig = JSON.stringify([st.docUrl, st.docTab, rows, 'v4']);
   if (!back && props.getProperty('csDocSig') === sig) return '交班單已是最新';
 
   body.clear();
-  body.appendParagraph('癌症討論會（已討論、待手術）').editAsText().setForegroundColor('#000000');
-  body.appendParagraph('自動整理自癌症討論會追蹤表，' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d HH:mm') + ' 更新；Plan 欄可直接改，約一小時內同步回追蹤表，其他欄會被覆蓋')
+  body.appendParagraph('癌症討論會（待手術：已討論＋本週要討論）').editAsText().setForegroundColor('#000000');
+  body.appendParagraph('自動整理自癌症討論會追蹤表，' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d HH:mm') + ' 更新；Plan 沒寫的會自動帶入簡單 plan，可直接改，約一小時內同步回追蹤表；其他欄會被覆蓋')
     .editAsText().setFontSize(9).setForegroundColor('#000000');
   const w = {};
   if (rows.length) {
@@ -749,7 +773,7 @@ function csSyncDoc_(ss, st) {
     CS_DOC_W.forEach((x, c) => tb.setColumnWidth(c, x));
     list.forEach((r, k) => { w[String(r[2]).trim().replace(/^'/, '')] = csHash_(rows[k][CS_DOC_PLAN]); });
   } else {
-    body.appendParagraph('（目前沒有已討論、待手術的病人）');
+    body.appendParagraph('（目前沒有待手術的病人）');
   }
   try { const p0 = body.getChild(0); if (p0.getType() === DocumentApp.ElementType.PARAGRAPH && !p0.asParagraph().getText()) p0.removeFromParent(); } catch (e) { /* 只剩一段時不能刪 */ }
   props.setProperty('csDocSig', sig);
