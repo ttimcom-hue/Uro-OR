@@ -172,6 +172,13 @@ function jsonBlocksToNotion_(list) {
       return;
     }
 
+    if (t === 'toggle') {            // 可收合區塊（考點卡的答案）：kids 是收在裡面的區塊
+      lastList = null;
+      const rt = richText_(x || '答案').slice(0, NOTION_RT_ITEMS);
+      out.push(nb_('toggle', { rich_text: rt, children: jsonBlocksToNotion_(b.kids || []).slice(0, 100) }));
+      return;
+    }
+
     if (/^h[1-6]$/.test(t)) {
       lastList = null;
       x = x.replace(/^#+\s*/, '').replace(/^Task\s*\d+\s*[:：.、\-]?\s*/i, '').trim();
@@ -460,6 +467,66 @@ function dropRepeatedH1_(blocks, lastH1) {
 }
 
 // 核心重點整段加螢光筆（原本流程第 5 步：Key point 也要用螢光筆標註）
+// ---------- 頁碼標記與考點卡 ----------
+
+// 每個 h2 標題後面加「（p.FROM–TO）」（BOOK_PAGE_TAGS）；已經有頁碼標記的不重複加
+function addPageTags_(blocks, from, to) {
+  const tag = +from === +to || !to ? `（p.${from}）` : `（p.${from}–${to}）`;
+  return (Array.isArray(blocks) ? blocks : []).map(b => {
+    if (!b || b.t !== 'h2' || !String(b.x || '').trim() || /[（(]p\.\s*\d+/.test(b.x)) return b;
+    return Object.assign({}, b, { x: String(b.x).trim() + tag });
+  });
+}
+
+function pageRef_(pg) {
+  return +pg > 0 ? `（p.${+pg}）` : '';
+}
+
+// 考點卡 JSON（facts／mcq／cloze）→ 筆記區塊：h1「🧠 考點卡」、facts 用表格、mcq 與 cloze 的答案收在 toggle 裡
+function quizBlocks_(quiz) {
+  const q = quiz || {};
+  const facts = (Array.isArray(q.facts) ? q.facts : []).filter(f => f && String(f.item || '').trim() && String(f.content || '').trim());
+  const mcq = (Array.isArray(q.mcq) ? q.mcq : []).filter(m => m && String(m.q || '').trim() && Array.isArray(m.options) && m.options.length >= 2 && String(m.answer || '').trim());
+  const cloze = (Array.isArray(q.cloze) ? q.cloze : []).filter(c => c && String(c.q || '').trim() && String(c.a || '').trim());
+  if (!facts.length && !mcq.length && !cloze.length) return [];
+  const out = [{ t: 'h1', x: '🧠 考點卡' }];
+  if (facts.length) {
+    out.push({ t: 'h2', x: '必背數字與分類' });
+    out.push({ t: 'table', rows: [['項目', '內容', 'PDF 頁碼']].concat(facts.map(f => [String(f.item).trim(), String(f.content).trim(), +f.pg > 0 ? 'p.' + (+f.pg) : ''])) });
+  }
+  if (mcq.length) {
+    out.push({ t: 'h2', x: '單選題' });
+    mcq.forEach((m, i) => {
+      out.push({ t: 'p', x: `**Q${i + 1}.** ${String(m.q).trim()}${pageRef_(m.pg)}` });
+      m.options.forEach((o, k) => {
+        const label = String.fromCharCode(65 + k);
+        out.push({ t: 'ul', x: /^[A-Ea-e][.．、)）]\s*/.test(String(o)) ? String(o).trim() : `${label}. ${String(o).trim()}` });
+      });
+      const ans = String(m.answer).trim();
+      out.push({ t: 'toggle', x: '看答案', kids: [{ t: 'p', x: `**${ans}**${String(m.explanation || '').trim() ? '　' + String(m.explanation).trim() : ''}` }] });
+    });
+  }
+  if (cloze.length) {
+    out.push({ t: 'h2', x: '填空卡' });
+    cloze.forEach((c, i) => {
+      out.push({ t: 'toggle', x: `**C${i + 1}.** ${String(c.q).trim()}${pageRef_(c.pg)}`, kids: [{ t: 'p', x: String(c.a).trim() }] });
+    });
+  }
+  return out;
+}
+
+// 填空卡 → Anki 匯入用 CSV：每行「題目;答案;出處」（分號分隔；欄位裡有分號、引號、換行時用雙引號包起來）
+function ankiCsv_(cloze, label) {
+  const cell = v => {
+    const x = String(v == null ? '' : v).replace(/\r?\n/g, ' ').trim();
+    return /[;"]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x;
+  };
+  const lines = (Array.isArray(cloze) ? cloze : [])
+    .filter(c => c && String(c.q || '').trim() && String(c.a || '').trim())
+    .map(c => [cell(c.q), cell(c.a), cell(`${label}${+c.pg > 0 ? ' p.' + (+c.pg) : ''}`)].join(';'));
+  return lines.length ? lines.join('\n') + '\n' : '';
+}
+
 function highlightBlocks_(blocks) {
   return (Array.isArray(blocks) ? blocks : []).map(b => {
     if (!b || ['ul', 'ol', 'p'].indexOf(b.t) < 0 || !String(b.x || '').trim()) return b;

@@ -354,4 +354,44 @@ t('投影片：簡報檔判斷與 [投影片] 標記', () => {
   assert.strictEqual(L.normBookKind_('slides'), 'slides');
 });
 
+t('h2 加頁碼標記（BOOK_PAGE_TAGS）', () => {
+  const r = JSON.parse(JSON.stringify(L.addPageTags_([{ t: 'h1', x: 'Ch' }, { t: 'h2', x: 'History' }, { t: 'h2', x: 'CT（p.3）' }, { t: 'h3', x: 'x' }], 5, 9)));
+  assert.deepStrictEqual(r.map(b => b.x), ['Ch', 'History（p.5–9）', 'CT（p.3）', 'x']);
+  assert.strictEqual(L.addPageTags_([{ t: 'h2', x: 'A' }], 4, 4)[0].x, 'A（p.4）');
+});
+
+t('考點卡：必背表、單選題與填空卡的答案收在 toggle', () => {
+  const quiz = {
+    facts: [{ item: 'NMIBC 高風險', content: 'T1 high grade、CIS', pg: 7 }, { item: '', content: '空的不收' }],
+    mcq: [{ q: '65 歲男性血尿，下一步？', options: ['UA', 'CT urography', 'MRI', 'PSA', 'KUB'], answer: 'B', explanation: '原文建議 CTU', pg: 3 },
+      { q: '選項不夠', options: ['A'], answer: 'A' }],
+    cloze: [{ q: 'BCG 誘導治療每週一次共 ___ 週', a: '6', pg: 12 }]
+  };
+  const b = JSON.parse(JSON.stringify(L.quizBlocks_(quiz)));
+  assert.deepStrictEqual(b.map(x => x.t), ['h1', 'h2', 'table', 'h2', 'p', 'ul', 'ul', 'ul', 'ul', 'ul', 'toggle', 'h2', 'toggle']);
+  assert.strictEqual(b[0].x, '🧠 考點卡');
+  assert.deepStrictEqual(b[2].rows, [['項目', '內容', 'PDF 頁碼'], ['NMIBC 高風險', 'T1 high grade、CIS', 'p.7']]);
+  assert.ok(b[4].x.includes('（p.3）') && b[5].x === 'A. UA' && b[9].x === 'E. KUB');
+  assert.ok(!JSON.stringify(b.slice(0, 10)).includes('原文建議 CTU'), '答案不在題目外面');
+  assert.strictEqual(b[10].kids[0].x, '**B**　原文建議 CTU');
+  assert.ok(b[12].x.includes('___') && b[12].kids[0].x === '6');
+  const n = JSON.parse(JSON.stringify(L.jsonBlocksToNotion_(b)));
+  const tg = n.filter(x => x.type === 'toggle');
+  assert.strictEqual(tg.length, 2);
+  assert.strictEqual(tg[0].toggle.children[0].type, 'paragraph', '答案是 toggle 的子區塊');
+  assert.strictEqual(L.quizBlocks_({}).length, 0);
+});
+
+t('Anki CSV：題目;答案;出處，分號與引號要包起來', () => {
+  const csv = L.ankiCsv_([{ q: 'BCG 每週 ___ 次', a: '1', pg: 12 }, { q: 'A;B 是 "什麼"', a: 'x', pg: 0 }, { q: '', a: '空的' }], 'Ch 130');
+  assert.strictEqual(csv, 'BCG 每週 ___ 次;1;Ch 130 p.12\n"A;B 是 ""什麼""";x;Ch 130\n');
+  assert.strictEqual(L.ankiCsv_([], 'Ch 1'), '');
+});
+
+t('考點卡 Prompt 變數都有填到', () => {
+  const p = L.fill_(L.PROMPTS.BOOK_QUIZ, { KIND_NAME: '教科書', CHAPTER: 'c', MCQ: 10, CLOZE: 20, LANGUAGE: 'zh' });
+  assert.ok(!/\{\{\w+\}\}/.test(p) && p.includes('10 題單選題') && p.includes('20 張填空卡'));
+  assert.ok(L.SCHEMAS.BOOK_QUIZ.properties.mcq);
+});
+
 console.log(`\n全部通過（${n} 項）`);

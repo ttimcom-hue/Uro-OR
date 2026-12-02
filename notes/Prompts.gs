@@ -1,6 +1,6 @@
 // ================= 錄音筆記：Prompt 與 JSON 格式 =================
 // 流程：① 逐字稿（只有這一步聽錄音）→ ② 場次與 Task 拆解 → ③ 每個 Task 細節萃取 → ④ 數據查核 → ⑤ 核心重點 →（同日檔案都做完）⑥ 當日統整
-// 教科書／論文／指引 PDF（Book.gs）：① 結構導覽（Task Blocks）→ ② 每個 Task 細節萃取 → ③ 補漏檢查（數據、粗體、表格）→ ④ 核心重點 (Key Points)
+// 教科書／論文／指引 PDF（Book.gs）：⑦ 考點卡在核心重點之後（BOOK_QUIZ）；① 結構導覽（Task Blocks）→ ② 每個 Task 細節萃取 → ③ 補漏檢查（數據、粗體、表格）→ ④ 核心重點 (Key Points)
 // {{變數}} 由 Notes.gs／Book.gs 代入。
 
 const PRIVACY_RULE = '病人隱私：內容提到病人姓名、病歷號、床號、身分證號、電話、生日、住址時，一律改寫成【病人】【病歷號】等，不要寫出原本的資料；個案只保留臨床上有意義的資訊（年齡層、性別、診斷、處置、結果）。';
@@ -250,6 +250,17 @@ const PROMPTS = {
 4. ${BOOK_FAITHFUL_RULE}
 5. 語言：{{LANGUAGE}}
 6. 輸出格式與筆記相同（JSON blocks，t 只用 h3／ul／p／table）。`,
+
+  // ⑦ 考點卡：每章一次，附整份 PDF（BOOK_QUIZ 開啟、類型在 BOOK_QUIZ_KINDS 裡才做）
+  BOOK_QUIZ: `你是泌尿科專科醫師考試的出題老師。附上的 PDF 是{{KIND_NAME}}「{{CHAPTER}}」。請根據原文製作考點卡，輸出 JSON：
+1. facts：必背數字與分類表。只收分期、風險分組、劑量、百分比、時程、定義（例如 TNM 分期、風險分組條件、藥物劑量、追蹤間隔、診斷切點）。每筆 item（項目）、content（內容，數字與單位照原文）、pg（所在的 PDF 頁碼，第一頁＝1）。
+2. mcq：{{MCQ}} 題單選題，每題 5 個選項（options，不要自己加 A. B. 編號），偏重臨床決策與鑑別診斷（給情境、問下一步處置或最可能的診斷），不要只考記憶定義。每題附 answer（正確選項的字母，例如 "C"）、explanation（一句話說明為什麼，引用原文的依據）、pg（依據所在的 PDF 頁碼）。錯誤選項要合理、不要一眼就能排除。
+3. cloze：{{CLOZE}} 張填空卡，每張 q（題目，挖空處寫 ___）、a（答案，只寫挖掉的字詞或數字）、pg（PDF 頁碼）。挖空處選最值得記的關鍵詞、數字或分類，一張卡只挖一個空。
+規則：
+- 原文沒有的不要出題，題目、答案、數字都要能在原文找到依據；不夠題數就少出，不要硬湊。
+- ${BOOK_FAITHFUL_RULE}
+- 語言：{{LANGUAGE}}
+- 不要出和病人個資有關的題目。`,
 };
 
 const SCHEMAS = {
@@ -353,6 +364,35 @@ const SCHEMAS = {
       }
     },
     required: ['doc_type', 'doc_title', 'book_title', 'chapter_number', 'short_cite', 'tags', 'total_pages', 'tasks']
+  },
+
+  BOOK_QUIZ: {
+    type: 'OBJECT',
+    properties: {
+      facts: {
+        type: 'ARRAY',
+        items: { type: 'OBJECT', properties: { item: { type: 'STRING' }, content: { type: 'STRING' }, pg: { type: 'INTEGER' } }, required: ['item', 'content', 'pg'] }
+      },
+      mcq: {
+        type: 'ARRAY',
+        items: {
+          type: 'OBJECT',
+          properties: {
+            q: { type: 'STRING' },
+            options: { type: 'ARRAY', items: { type: 'STRING' } },
+            answer: { type: 'STRING' },
+            explanation: { type: 'STRING' },
+            pg: { type: 'INTEGER' }
+          },
+          required: ['q', 'options', 'answer', 'explanation', 'pg']
+        }
+      },
+      cloze: {
+        type: 'ARRAY',
+        items: { type: 'OBJECT', properties: { q: { type: 'STRING' }, a: { type: 'STRING' }, pg: { type: 'INTEGER' } }, required: ['q', 'a', 'pg'] }
+      }
+    },
+    required: ['facts', 'mcq', 'cloze']
   },
 
   BOOK_CHECK: {
