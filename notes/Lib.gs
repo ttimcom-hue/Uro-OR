@@ -597,18 +597,6 @@ function enhanceDigest_(flat, maxChars) {
   return { text: text, figs: figs, secs: secs };
 }
 
-// AI 回傳（編號）→ 用文字當 key（同一份分析可以套到兩個 workspace 的頁面）
-function enhanceAnalysis_(j, digest) {
-  const figMap = {};
-  const secMap = {};
-  (j.figs || []).forEach(f => { const k = digest.figs[(+f.i || 0) - 1]; if (k && +f.pg > 0) figMap[k] = +f.pg; });
-  (j.sections || []).forEach(x => { const k = digest.secs[(+x.i || 0) - 1]; if (k && +x.from > 0) secMap[k] = { from: +x.from, to: +x.to >= +x.from ? +x.to : +x.from }; });
-  return {
-    bold: (j.bold || []).map(String).map(x => x.trim()).filter(x => x.length >= 2).slice(0, 300),
-    figMap: figMap, secMap: secMap,
-    missing: j.missing || [], tables: j.tables || [], issues: j.issues || []
-  };
-}
 
 // 每個區塊要怎麼改（只加樣式與頁碼，不刪字）：{ updates: [{ id, type, rt }], figs: [{ id, parent, pg, hasImg }] }
 // opt：fixMd（修 **字**）、hlKP（核心重點整段螢光筆）、tags（h2 頁碼）
@@ -670,15 +658,107 @@ function assignFigImages_(figs, imgs) {
   return out;
 }
 
-// 頁面最後的補充：漏抓的原文粗體、漏做的表格、可能和原文不一致的地方（只列出來請人核對，不自動改字）
-function enhanceSupplementBlocks_(an, pageText) {
-  const text = normHeading_(pageText || '');
-  const miss = (an.missing || []).filter(m => m && String(m.term || '').trim() && String(m.note || '').trim() && text.indexOf(normHeading_(m.term)) < 0);
+// AI 回傳（編號）→ 用文字當 key（同一份分析可以套到兩個 workspace 的頁面）；原文粗體另外由 mergeBold_ 補進來
+function enhanceAnalysis_(j, digest) {
+  const figMap = {};
+  const secMap = {};
+  (j.figs || []).forEach(f => { const k = digest.figs[(+f.i || 0) - 1]; if (k && +f.pg > 0) figMap[k] = +f.pg; });
+  (j.sections || []).forEach(x => { const k = digest.secs[(+x.i || 0) - 1]; if (k && +x.from > 0) secMap[k] = { from: +x.from, to: +x.to >= +x.from ? +x.to : +x.from }; });
+  return {
+    bold: [], boldMissing: [], boldTotal: 0,
+    kpTotal: Math.max(0, Math.round(+j.kp_total || 0)),
+    kpMissing: (j.kp_missing || []).map(String).map(x => x.trim()).filter(Boolean),
+    figMap: figMap, secMap: secMap,
+    tables: j.tables || [], issues: j.issues || []
+  };
+}
+
+// 各頁碼範圍的原文粗體清單合併：同一個詞只算一次；note_text 在筆記裡找得到 → 加螢光筆，找不到 → 要補
+// 回傳 { bold: [筆記裡的字串], missing: [{ term, pg, note }], total }
+function mergeBold_(parts, pageText) {
+  const seen = {};
+  const bold = [];
+  const missing = [];
+  (parts || []).forEach(b => {
+    const term = String((b && b.term) || '').trim();
+    if (!term) return;
+    const key = normHeading_(term);
+    if (seen[key]) return;
+    seen[key] = 1;
+    const nt = String(b.note_text || '').trim();
+    if (nt.length >= 2 && String(pageText || '').indexOf(nt) >= 0) { bold.push(nt); return; }
+    missing.push({ term: term, pg: +b.pg || 0, note: String(b.note || '').trim() || (nt ? nt : '') });
+  });
+  return { bold: bold, missing: missing, total: Object.keys(seen).length };
+}
+
+function isKPText_(t) {
+  return /核心重點|key\s*points?/i.test(String(t || ''));
+}
+
+// 把漏掉的原文粗體插在「頁碼對應的小節」最後、漏掉的 Key Points 插在核心重點段落最後（都只看頁面最上層的區塊）
+// 回傳 { groups: [{ after: 區塊 id, blocks: 筆記區塊 }], leftover: [放不進小節的粗體], kpPlaced: 數量, hasKP }
+// 已經寫進頁面的（頁面文字裡找得到那個詞）不再插，所以重跑不會重複
+function planInsertions_(flat, pageId, an) {
+  const top = (flat || []).filter(b => b.parent === pageId);
+  const pageText = normHeading_((flat || []).map(b => rtPlain_(b.rt)).join('\n'));
+  const headLevel = b => (/^heading_([123])$/.exec(b.type) || [])[1];
+  const sectionEnd = i => {
+    const lv = +headLevel(top[i]);
+    let end = i;
+    for (let j = i + 1; j < top.length; j++) {
+      const l = +headLevel(top[j]);
+      if (l && l <= Math.max(lv, 2)) break;
+      end = j;
+    }
+    return top[end].id;
+  };
+  const groups = {};
+  const order = [];
+  const add = (after, block) => { if (!groups[after]) { groups[after] = []; order.push(after); } groups[after].push(block); };
+  // 小節（h2）頁碼
+  const secs = [];
+  top.forEach((b, i) => {
+    if (b.type !== 'heading_2') return;
+    const t = rtPlain_(b.rt);
+    if (isKPText_(t) || t.indexOf('考點卡') >= 0 || t.indexOf('自動補強') >= 0) return;
+    const r = (an.secMap || {})[headingKey_(t)];
+    if (r) secs.push({ i: i, from: r.from, to: r.to });
+  });
+  const leftover = [];
+  (an.boldMissing || []).forEach(m => {
+    if (!m.term || pageText.indexOf(normHeading_(m.term)) >= 0) return;
+    const x = `📌 ==**${String(m.term).replace(/[*=]/g, '').trim()}**==${m.note ? '：' + m.note : ''}${m.pg ? `（p.${m.pg}）` : ''}`;
+    let s = secs.find(z => m.pg && z.from <= m.pg && m.pg <= z.to);
+    if (!s && m.pg) s = secs.filter(z => z.from <= m.pg).pop();
+    if (s) add(sectionEnd(s.i), { t: 'ul', x: x });
+    else leftover.push(Object.assign({}, m, { x: x }));
+  });
+  // Key Points
+  const kpIdx = top.findIndex(b => headLevel(b) && isKPText_(rtPlain_(b.rt)));
+  let kpPlaced = 0;
+  if (kpIdx >= 0) {
+    const end = sectionEnd(kpIdx);
+    (an.kpMissing || []).forEach(k => {
+      const probe = normHeading_(k).slice(0, 24);
+      if (probe && pageText.indexOf(probe) >= 0) return;
+      add(end, { t: 'ul', x: `📌 ==${k.replace(/==/g, '')}==` });
+      kpPlaced++;
+    });
+  }
+  return { groups: order.map(a => ({ after: a, blocks: groups[a] })), leftover: leftover, kpPlaced: kpPlaced, hasKP: kpIdx >= 0 };
+}
+
+// 頁面最後：完整性檢查（原文粗體、Key Points 各補了多少）、放不進小節的粗體、漏做的表格、可能和原文不一致的地方（只列出來請人核對，不自動改字）
+function enhanceSupplementBlocks_(an, leftover, stat) {
   const tbls = (an.tables || []).filter(t => t && Array.isArray(t.rows) && t.rows.length >= 2);
   const iss = (an.issues || []).filter(x => x && String(x.quote || '').trim() && String(x.reason || '').trim());
-  if (!miss.length && !tbls.length && !iss.length) return [];
   const out = [{ t: 'divider' }, { t: 'h2', x: '補充：原文粗體與表格（自動補強）' }];
-  miss.forEach(m => out.push({ t: 'ul', x: `==**${String(m.term).replace(/[*=]/g, '').trim()}**==：${String(m.note).trim()}` }));
+  if (stat) {
+    out.push({ t: 'p', x: `📊 **完整性檢查**：原文粗體 ${stat.boldTotal} 個 → 筆記原有 ${stat.boldHad} 個（已加螢光筆）、補上 ${stat.boldAdded} 個（📌，放在對應小節最後）`
+      + (stat.kpTotal ? `；Key Points／Summary 框格 ${stat.kpTotal} 點 → 補上 ${stat.kpAdded} 點（📌，放在核心重點最後）` : '') });
+  }
+  (leftover || []).forEach(m => out.push({ t: 'ul', x: m.x }));
   tbls.forEach(t => {
     if (String(t.title || '').trim()) out.push({ t: 'p', x: '**' + String(t.title).replace(/\*\*/g, '').trim() + '**' });
     out.push({ t: 'table', rows: t.rows });
@@ -687,7 +767,7 @@ function enhanceSupplementBlocks_(an, pageText) {
     out.push({ t: 'h3', x: '⚠️ 可能和原文不一致（請核對，程式沒有改原本的字）' });
     iss.forEach(x => out.push({ t: 'ul', x: `「${String(x.quote).trim()}」：${String(x.reason).trim()}` }));
   }
-  return out;
+  return out.length > 2 ? out : [];
 }
 
 // ---------- 頁碼標記與考點卡 ----------
