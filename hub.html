@@ -129,7 +129,7 @@ const NOTION_URL='https://shengmin.notion.site/a40ece61b33441b8950284c54ab01f55'
 /* 錄音轉筆記：Google 表單網址（建好表單後填入；空白時列在「規劃中」） */
 const NOTE_FORM_URL='https://docs.google.com/forms/d/e/1FAIpQLSe6mVpIe7WckWCqwguFEkI41ogokJ5o6H55SBWhKY5jqiAj8g/viewform';
 /* 📝 筆記（hub.html#notes）：課程筆記 Apps Script（notes/）網頁應用程式的 /exec 網址；直接上傳錄音、投影片、PDF 到雲端硬碟，看處理狀態，管理員控制台。空白時用上面的 Google 表單 */
-const NOTES_API_URL='';
+const NOTES_API_URL='https://script.google.com/macros/s/AKfycbz8zc37c62euu6m1AztfIJfLk3UkbVv2r9ob-wZ0zQBw7AOYblBcZ4xTgDEHg5scUIM/exec';
 /* PDF 轉筆記：Google 表單網址（教科書章節、論文、指引 → Notion 泌尿醫學知識庫；空白時列在「規劃中」） */
 const PDF_FORM_URL='';
 const CANCER_URL='https://docs.google.com/spreadsheets/d/1OaCFv8mcIf8lKyyX__Tj_at4Y8KsX5q50r7F2F6riiI/edit';
@@ -237,6 +237,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.38',d:'2026-12-03',t:'「📝 筆記」上線',s:['科務入口'],i:['科務入口「📝 筆記」可以直接上傳課程錄音、投影片、PDF 了（用科內核可的 Google 帳號登入）','首頁工具卡片改成「錄音・投影片・PDF 轉筆記」，連到這一頁']},
  {v:'2.37',d:'2026-12-03',t:'新增病歷匯出工具（和 A+ 交班小幫手同一頁）',s:['科務入口','交班'],i:['工具區新增「📋 病歷匯出」：書籤版小工具，從病歷彙總逐筆點進每次門診／急診／住院，連入院病摘、醫囑、病程、護理等明細一起抓，整理成可貼進 Google 文件的文字','免安裝外掛、不需管理員權限，院內電腦也能用；可一次處理多位病人','和 A+ 交班小幫手放在同一個「🧰 院內小工具」頁（aplus.html）','擷取的病歷只進你自己的 Google 文件，不經任何第三方伺服器；請用院方帳號並遵守個資規範']},
  {v:'2.36',d:'2026-12-03',t:'PDF 轉筆記：考點卡與頁碼',s:['科務入口'],i:['教科書與指引的筆記最後多一段「🧠 考點卡」：必背數字與分類表（附頁碼）、10 題單選題、20 張填空卡，答案收在可展開的區塊裡','填空卡同時存成 Anki 可匯入的 CSV（PDF 資料夾底下的「Anki」資料夾，一章一個檔）','每個小標題後面標上原文頁碼（p.起–迄），方便回頭查書','可以設定只對重點章節做完整筆記，其他章節只做核心重點與考點卡']},
  {v:'2.35',d:'2026-12-03',t:'癌症討論會網站：📱 手機版',s:['癌症討論會','交班'],i:['新的預設分頁「📱 手機版」：本週討論、討論後待手術、還沒討論三組，一人一張卡片','開會時直接在手機填討論結論、Plan、改狀態；「✔ 討論完」一鍵改成已討論-待手術、「排入 12/3 討論」一鍵排入；Plan 可帶入建議','按儲存寫回追蹤表並同步交班單；別人剛改過會提醒、不會覆蓋','要用交班單有共用的 Google 帳號登入（跟交班網站一樣）']},
