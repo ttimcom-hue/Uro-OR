@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta charset="utf-8">
+<script>/* 安裝版（加到主畫面）重新打開時回到「這個 App 的網站」：例如在刀房調度板 App 裡點到科務入口，退出重進會回到調度板；退出時本來就在調度板就不動。
+  App 從主畫面圖示打開時網址帶 ?source=pwa（manifest 的 start_url）→ 記下這個 App 的網站（or:pwaHome）。
+  之後若是「新的一次開啟」（sessionStorage 是空的，iOS 會直接開回上次的頁面）或離開超過 10 分鐘再回來，而目前不在那個網站，就轉回去。
+  同一次使用中點來點去不受影響；行事曆（calendar.html）算科務入口的一部分。所有網站的 <head> 都有這一段，要一起改。 */
+(function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:')return;
+var site=function(p){return p.replace(/index\.html$/,'')},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
+if(/[?&]source=pwa(&|$)/.test(location.search))L.setItem(K,here);
+else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('or:pwaSess','1');go(h);return}}
+S.setItem('or:pwaSess','1');
+var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
+}catch(e){}})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="專科讀書"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="study.webmanifest"><link rel="apple-touch-icon" href="study-apple-touch-icon.png?v=1"><link rel="icon" type="image/png" href="study-favicon.png?v=1"><meta name="theme-color" content="#9b2f62"><meta property="og:title" content="泌尿專科讀書"><meta property="og:description" content="專科考試：每日選擇題、進度、模考、口試模擬"><meta property="og:image" content="og-study.png?v=1"><meta property="og:type" content="website">
+<title>泌尿專科讀書</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f7f4f6,#120d11);--card:light-dark(#fff,#1d161b);--ink:light-dark(#2a1622,#f0e6ec);--mut:light-dark(#76606c,#a8939f);--line:light-dark(#e6dbe1,#352a31);--acc:light-dark(#9b2f62,#c24a82);--soft:light-dark(#f8e7ef,#3a1f2c);--ok:#1f8a5b;--okbg:light-dark(#e2f4ea,#123224);--bad:#d64545;--badbg:light-dark(#fde8e8,#3b1717)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif}
+.t{font-family:Figtree,"Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--acc);color:#fff;padding:16px max(4vw,14px) 0}
+.hrow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;max-width:820px;margin:auto}
+h1{font:800 clamp(22px,5vw,30px)/1.15 Figtree,"Noto Sans TC",sans-serif;margin:0}
+.sub{opacity:.88;font-size:14px}
+.tabs{display:flex;gap:2px;max-width:820px;margin:12px auto 0;overflow-x:auto}
+.tabs a{color:#fff;text-decoration:none;border-radius:10px 10px 0 0;padding:10px 14px;opacity:.82;flex:none;min-height:44px}
+.tabs a[aria-current=page]{background:var(--bg);color:var(--ink);opacity:1;font-weight:700}
+.tabs .sep{flex:none;width:1px;background:rgba(255,255,255,.3);margin:10px 4px}
+.hbtn{color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:99px;padding:3px 12px;font:inherit;font-size:13px;text-decoration:none;white-space:nowrap;cursor:pointer}
+.hside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+main{max-width:820px;margin:auto;padding:14px max(3vw,10px) 70px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
+.stat b{display:block;font:800 24px/1.2 Figtree,"Noto Sans TC",sans-serif;color:var(--acc)}
+.stat span{font-size:12.5px;color:var(--mut)}
+.stat.anki{cursor:pointer;user-select:none}
+.stat.anki.on{background:var(--okbg);border-color:var(--ok)}
+.stat.anki.on b{color:var(--ok)}
+@media(max-width:480px){.stats{grid-template-columns:repeat(2,1fr)}}
+.qmeta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mut);margin-bottom:6px;flex-wrap:wrap}
+.tag{display:inline-block;background:var(--soft);color:var(--acc);border-radius:99px;padding:1px 10px;font-size:12.5px;font-weight:700}
+.qtext{font-size:17px;font-weight:500;margin:6px 0 12px;white-space:pre-wrap}
+.opt{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;margin:7px 0;cursor:pointer;min-height:48px}
+.opt .k{flex:none;width:26px;height:26px;border-radius:50%;background:var(--soft);color:var(--acc);display:inline-flex;align-items:center;justify-content:center;font:700 14px Figtree,sans-serif}
+.opt:hover:not([disabled]){border-color:var(--acc)}
+.opt[disabled]{cursor:default}
+.opt.right{border-color:var(--ok);background:var(--okbg)}.opt.right .k{background:var(--ok);color:#fff}
+.opt.wrong{border-color:var(--bad);background:var(--badbg)}.opt.wrong .k{background:var(--bad);color:#fff}
+.verdict{font-weight:800;font-size:18px;margin:10px 0 4px}.verdict.ok{color:var(--ok)}.verdict.no{color:var(--bad)}
+.exp{background:var(--bg);border-radius:10px;padding:10px 12px;margin:6px 0;white-space:pre-wrap}
+.src{font-size:13.5px;color:var(--mut)}.src a{color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.btn{font:inherit;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:12px;padding:10px 18px;cursor:pointer;min-height:44px}
+.btn.ghost{background:transparent;color:var(--acc)}
+.btn.small{padding:6px 12px;min-height:36px;font-size:14px}
+.btn[disabled]{opacity:.5;cursor:default}
+.bar{height:6px;background:var(--line);border-radius:99px;overflow:hidden;margin:2px 0 10px}.bar i{display:block;height:100%;background:var(--acc)}
+.muted{color:var(--mut);font-size:14px}
+.warn{color:var(--bad);font-size:14px}
+input,textarea,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 10px}
+.center{text-align:center}
+h2{font-size:18px;margin:0 0 8px}
+.big{font-size:42px}
+</style>
+</head>
+<body>
+<header><div class="hrow"><div><h1>📚 專科讀書</h1><div class="sub" id="hsub">泌尿專科考試準備</div></div><div class="hside" id="tools"></div></div>
+<nav class="tabs" id="tabs"></nav></header>
+<main id="main"><p class="muted">載入中…</p></main>
+<script src="auth.js?v=1"></script>
+<script>
+/* 泌尿專科讀書（study.html）：說明在 study/開發說明.md，後端在 Study.gs（POST action=study.*）。
+   只放考試題目與自己的作答紀錄，不放任何病人資料。填空卡在 Anki 刷，這裡只做選擇題、模考、口試與進度。 */
+const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const TABS=[['today','今日'],['mock','模考'],['oral','口試'],['prog','進度']];
+const SOON={mock:'📝 筆試模考',oral:'🎤 口試模擬',prog:'📈 進度'};
+const QK='study:queue';
+let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={};
+
+async function api(action,body){
+ const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action},body||{})))});
+ const j=await r.json();if(!j.ok){const e=new Error(j.err||'fail');if(j.err==='auth')AUTH.expired();throw e}return j.value}
+
+// 作答送不出去（離線、逾時）先存本機，下次打開再送
+const qGet=()=>{try{return JSON.parse(localStorage.getItem(QK))||[]}catch(e){return[]}};
+const qSet=L=>{try{localStorage.setItem(QK,JSON.stringify(L.slice(-200)))}catch(e){}};
+async function flush(){const L=qGet();if(!L.length)return;const left=[];for(const x of L){try{await api('study.answer',x)}catch(e){if(!/找不到/.test(e.message))left.push(x)}}qSet(left)}
+
+function tabsHtml(){return TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+'<span class="sep"></span><a href="hub.html">科務入口</a>'}
+function head(){$('#tabs').innerHTML=tabsHtml();$('#tools').innerHTML=window.AUTH?AUTH.badge('hub.html#me'):'';
+ $('#hsub').textContent=D&&D.exam?`距離專科考試 ${D.exam.days} 天（${D.exam.date.replace(/-/g,'/')}）`:'泌尿專科考試準備'}
+
+async function load(){if(busy)return;busy=true;err='';render();
+ try{await flush();D=await api('study.today');D.on=!!(D.done||D.anki);cur=0;ans={};flagged={}}catch(e){err=e.message;D=null}
+ busy=false;render()}
+
+function gate(){
+ if(!AUTH.known())return '<p class="muted">載入中…</p>';
+ if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
+ if(!AUTH.signedIn())return `<div class="card center"><div class="big">📚</div><h2>專科讀書要先登入</h2><p class="muted">用 Google 帳號登入後，每個人的作答紀錄、複習排程分開記。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button></div>`;
+ if(err==='study-denied')return AUTH.lockCard('專科讀書只開放科內帳號');
+ if(err)return `<div class="card"><p class="warn">讀不到題庫：${esc(err)}</p><p class="muted">${/STUDY_SHEET_ID/.test(err)?'管理者要先在 Apps Script 指令碼屬性設定 STUDY_SHEET_ID（題庫試算表 ID），見 study/開發說明.md。':'請稍後再試。'}</p><button class="btn ghost" data-act="reload">重新載入</button></div>`;
+ if(!D)return '<p class="muted">載入中…</p>';
+ return ''}
+
+function stats(){const left=D.items.filter(x=>!ans[x.id]).length;
+ return `<div class="stats">
+ <div class="stat"><b class="t">${D.exam.days}</b><span>天後考試</span></div>
+ <div class="stat"><b class="t">${left}</b><span>今日待做${D.done?`｜已做 ${D.done}`:''}</span></div>
+ <div class="stat"><b class="t">${D.streak}</b><span>連續天數</span></div>
+ <div class="stat anki ${D.anki?'on':''}" data-act="anki" role="button" tabindex="0" aria-pressed="${D.anki}"><b>${D.anki?'✓':'☐'}</b><span>Anki 已完成</span></div></div>`}
+
+function optHtml(it,k,o){const a=ans[it.id],L='ABCDE'[k];let c='';
+ if(a){if(L===it.ans)c='right';else if(L===a.choice)c='wrong'}
+ return `<button class="opt ${c}" data-opt="${L}" ${a?'disabled':''}><span class="k">${L}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></button>`}
+
+function srcHtml(it){const where=[it.ch?`Ch ${it.ch}`:'',it.pg?`p.${it.pg}`:''].filter(Boolean).join(' ');const name=[it.src,where].filter(Boolean).join('｜');
+ return `<div class="src">📖 出處：${it.link?`<a href="${esc(it.link)}" target="_blank" rel="noopener">${esc(name||'筆記')}</a>`:esc(name||'—')}${it.chName?`　${esc(it.chName)}`:''}</div>`}
+
+function question(){const N=D.items.length,it=D.items[cur],a=ans[it.id];
+ return `<div class="card" id="qcard"><div class="qmeta"><span>第 ${cur+1} / ${N} 題　${it.isNew?'<span class="tag">新題</span>':`<span class="tag">複習・盒 ${it.box}</span>`}</span><span>${esc(it.topic)}${it.ch?`・Ch ${it.ch}`:''}</span></div>
+ <div class="bar"><i style="width:${Math.round(Object.keys(ans).length/N*100)}%"></i></div>
+ <div class="qtext">${esc(it.q)}</div>${it.opts.map((o,k)=>optHtml(it,k,o)).join('')}
+ ${a?`<div class="verdict ${a.ok?'ok':'no'}">${a.ok?'✓ 答對了':'✗ 答錯了，正確答案 '+esc(it.ans)}</div>${it.exp?`<div class="exp">${esc(it.exp)}</div>`:''}${srcHtml(it)}
+ <div class="row"><button class="btn" data-act="next">${cur+1<N?'下一題 →':'看今天的結果'}</button>${flagged[it.id]?'<span class="muted">已標記待查，會人工核對</span>':'<button class="btn ghost small" data-act="flag">⚠️ 這題有問題</button>'}</div>`:'<p class="muted" style="margin:8px 0 0">按選項作答（鍵盤 1–5 或 A–E）</p>'}</div>`}
+
+function summary(){const L=Object.values(ans),ok=L.filter(x=>x.ok).length;
+ const none=!D.items.length;
+ return `<div class="card center"><div class="big">${none?(D.bank?'🎉':'📭'):'✅'}</div>
+ ${none?(D.bank?'<h2>今天的題目都做完了</h2><p class="muted">到期的複習題與今天的新題都做完了，明天再來。</p>':'<h2>題庫還沒有題目</h2><p class="muted">筆記流程 ⑦ 考點卡會自動把選擇題寫進題庫（notes 設定 STUDY_SHEET_ID），也可以在試算表「題目」分頁手動加考古題。</p>')
+ :`<h2>這一輪完成 ${L.length} 題</h2><p>答對 <b class="t">${ok}</b> 題，正確率 <b class="t">${L.length?Math.round(ok/L.length*100):0}%</b></p><p class="muted">答錯的題目明天會再出現；答對的依盒號隔幾天再複習。</p>`}
+ <div class="row" style="justify-content:center"><button class="btn ghost" data-act="reload">重新整理（看還有沒有到期題）</button></div></div>`}
+
+function logCard(){return `<div class="card"><h2>📝 今天的讀書紀錄</h2><div class="row" style="margin-top:4px"><label>讀書 <input id="mins" type="number" min="0" max="1440" inputmode="numeric" style="width:90px" value="${D.minutes||''}"> 分鐘</label>
+ <input id="note" maxlength="300" placeholder="備註（例：讀完 Ch 130）" style="flex:1;min-width:180px" value="${esc(D.note||'')}"><button class="btn small" data-act="savelog">儲存</button></div>
+ <p class="muted" style="margin:8px 0 0">填空卡在 Anki 刷（見 study/Anki使用說明.md），刷完點上面的「Anki 已完成」。</p></div>`}
+
+function todayView(){const g=gate();if(g)return g;
+ const allDone=cur>=D.items.length;
+ return stats()+(allDone?summary():question())+logCard()}
+
+function soonView(){const g=gate();if(g&&!D)return g;return `<div class="card center"><div class="big">🚧</div><h2>${SOON[tab]}</h2><p class="muted">即將推出。</p></div>`}
+
+function render(){head();$('#main').innerHTML=tab==='today'?todayView():soonView()}
+
+function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=L===it.ans,sec=Math.round((Date.now()-t0)/1000);
+ ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();render();
+ const body={id:it.id,choice:L,sec,mode:'每日'};
+ api('study.answer',body).catch(e=>{if(e.message==='auth')return;qSet(qGet().concat([body]))})}
+
+async function flag(){const it=D.items[cur];const why=prompt('這題哪裡有問題？（一句話，例如：答案和原文不同）');if(why==null)return;
+ try{await api('study.flag',{id:it.id,reason:why});flagged[it.id]=1;render()}catch(e){alert('送出失敗：'+e.message)}}
+
+// 今天第一次作答或勾 Anki：連續天數 +1（伺服器算的是到昨天為止）
+function markOn(){if(!D.on){D.on=true;D.streak=(D.streak||0)+1}}
+async function toggleAnki(){const v=!D.anki;D.anki=v;if(v)markOn();render();try{const r=await api('study.anki',{done:v});D.anki=r.anki}catch(e){D.anki=!v;render();alert('存不起來：'+e.message)}}
+async function saveLog(){const m=$('#mins').value,n=$('#note').value;try{const r=await api('study.anki',{done:D.anki,minutes:m,note:n});Object.assign(D,{minutes:r.minutes,note:r.note});alert('已儲存')}catch(e){alert('存不起來：'+e.message)}}
+
+document.addEventListener('click',e=>{const o=e.target.closest('[data-opt]');if(o){pick(o.dataset.opt);return}
+ const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
+ if(k==='next'){cur++;t0=Date.now();render();window.scrollTo({top:0,behavior:'smooth'})}
+ else if(k==='flag')flag();else if(k==='anki')toggleAnki();else if(k==='savelog')saveLog();else if(k==='reload')load()});
+document.addEventListener('keydown',e=>{if(tab!=='today'||!D||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const it=D.items[cur];if(!it)return;
+ const m='12345'.indexOf(e.key)>=0?'ABCDE'['12345'.indexOf(e.key)]:/^[a-eA-E]$/.test(e.key)?e.key.toUpperCase():'';
+ if(m&&!ans[it.id]&&'ABCDE'.indexOf(m)<it.opts.length){pick(m);return}
+ if(e.key==='Enter'&&ans[it.id]){cur++;t0=Date.now();render()}
+ if(e.key===' '&&e.target.closest&&e.target.closest('[data-act=anki]')){e.preventDefault();toggleAnki()}});
+function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render()}
+window.addEventListener('hashchange',route);
+window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!D&&!busy)load();else render()});
+route();
+AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn())load();else render()});
+t0=Date.now();
+try{if('serviceWorker' in navigator&&/^https:/.test(location.protocol)&&!/claude|googleusercontent/.test(location.host))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+</script>
+</body>
+</html>

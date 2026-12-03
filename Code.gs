@@ -625,7 +625,7 @@ window.__clean=clean;})();
 // ===== Google 網址版網頁（?page=board／hub／calendar／meeting／handoff／cancer）：醫院擋 github.io 時用，和 GitHub Pages 版同步 =====
 // 每次從 GitHub main 抓最新的 HTML（快取 10 分鐘、分段存），所以兩個版本永遠一樣；抓不到時調度板才用專案裡的 index 檔。
 // 網頁和 GitHub Pages 版一樣只走公開的 HTTP 資料管道（OR_HOST='gas' 時不用 google.script.run，不多開伺服器函式）。
-const GAS_PAGES={board:['index.html','泌尿科刀房調度板'],hub:['hub.html','泌尿科 科務入口'],calendar:['calendar.html','泌尿科 行事曆'],meeting:['meeting.html','泌尿科 晨會'],handoff:['handoff.html','黃部長交班'],cancer:['cancer.html','泌尿科 癌症討論會'],roster:['roster.html','泌尿科 住院醫師排班'],aplus:['aplus.html','A+ 交班小幫手']};
+const GAS_PAGES={board:['index.html','泌尿科刀房調度板'],hub:['hub.html','泌尿科 科務入口'],calendar:['calendar.html','泌尿科 行事曆'],meeting:['meeting.html','泌尿科 晨會'],handoff:['handoff.html','黃部長交班'],cancer:['cancer.html','泌尿科 癌症討論會'],roster:['roster.html','泌尿科 住院醫師排班'],aplus:['aplus.html','A+ 交班小幫手'],study:['study.html','泌尿專科讀書']};
 const GH_CDN='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/';
 function ghFile_(path,sig){const C=CacheService.getScriptCache(),P='gh:'+path+':';
   try{const n=+C.get(P+'n')||0;if(n){const ks=[];for(let i=0;i<n;i++)ks.push(P+i);const g=C.getAll(ks);let s='';for(const k of ks){if(g[k]==null){s='';break}s+=g[k]}if(s)return s}}catch(e){}
@@ -643,7 +643,7 @@ function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().
   const head='<script>window.OR_HOST="gas";window.OR_PAGE='+JSON.stringify(name)+';window.OR_EXEC='+JSON.stringify(exec)+';'
    +'(function(){var q='+JSON.stringify(q)+',h='+JSON.stringify(String((p&&p.h)||''))+';try{if(q||h)history.replaceState(null,"",location.pathname+(q?"?"+q:"")+(h?"#"+h:""))}catch(e){}'
    // 站內連結（index.html、hub.html…、./）點下去改成對應的 Google 網址；相對路徑的圖片改從 jsDelivr 載入
-   +'var M={"":"board","index.html":"board","hub.html":"hub","calendar.html":"calendar","meeting.html":"meeting","handoff.html":"handoff","cancer.html":"cancer","roster.html":"roster","aplus.html":"aplus"};'
+   +'var M={"":"board","index.html":"board","hub.html":"hub","calendar.html":"calendar","meeting.html":"meeting","handoff.html":"handoff","cancer.html":"cancer","roster.html":"roster","aplus.html":"aplus","study.html":"study"};'
    +'document.addEventListener("click",function(ev){var a=ev.target&&ev.target.closest&&ev.target.closest("a[href]");if(!a)return;var s=a.getAttribute("href")||"";if(/^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i.test(s))return;'
    +'var m=s.match(/^(?:\\.\\/)?([A-Za-z]*\\.html)?(\\?[^#]*)?(#.*)?$/);if(!m)return;var pg=M[(m[1]||"").toLowerCase()];if(!pg)return;'
    +'var u=window.OR_EXEC+"?page="+pg+(m[2]&&m[2].length>1?"&"+m[2].slice(1):"")+(m[3]&&m[3].length>1?"&h="+encodeURIComponent(m[3].slice(1)):"");a.setAttribute("href",u);a.setAttribute("target","_top")},true);'
@@ -711,6 +711,7 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='requests')return run(()=>authRequests_(b.sess,b.clear));
   if(b.action==='editors')return run(()=>authEditors_(b.sess,b.list));
   if(b.action==='ho')return run(()=>hoApi_(b));
+  if(/^study\./.test(String(b.action||'')))return run(()=>studyApi_(b));  // 專科讀書（Study.gs）
   if(b.action==='cc')return run(()=>ccApi_(b));  // 癌症討論會手機版（cancer/CancerSheet.gs，內部檢查 canPHI_）
   if(b.action==='cancerImport'){return run(()=>cancerImport_(b.text))}
   if(b.action==='meetingUpload')return run(()=>meetingUpload_(b));
