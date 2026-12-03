@@ -200,6 +200,48 @@ t('Anki 勾選與讀書分鐘', () => {
   assert.strictEqual(day[2], 1, '勾 Anki 不影響完成題數');
 });
 
+// ---------- 進度（PR 5） ----------
+t('讀書階段：依日期判斷，應完成量照經過天數', () => {
+  const chs = [{ pri: '高', read: true }, { pri: '高', read: false }, { pri: '中', read: false }, { pri: '低', read: true }];
+  let p = plain(S.studyPhase_('2027-04-16', { chs }));
+  assert.strictEqual(p.name, '第一輪主題閱讀'); assert.strictEqual(p.total, 3); assert.strictEqual(p.done, 1); assert.strictEqual(p.unit, '章');
+  assert.strictEqual(p.expect, 2, '274 天過了一半多');
+  p = plain(S.studyPhase_('2027-10-01', { chs }));
+  assert.strictEqual(p.name, '第二輪＋guideline'); assert.strictEqual(p.total, 4); assert.strictEqual(p.done, 2);
+  p = plain(S.studyPhase_('2028-03-01', { chs, bank: 100, seen: 40 }));
+  assert.strictEqual(p.unit, '題'); assert.strictEqual(p.done, 40); assert.strictEqual(p.total, 100);
+  p = plain(S.studyPhase_('2028-07-01', { chs, mocks: 2 }));
+  assert.strictEqual(p.name, '衝刺'); assert.strictEqual(p.unit, '次模考'); assert.strictEqual(p.total, 14); assert.strictEqual(p.done, 2);
+  assert.strictEqual(S.studyPhase_('2026-11-01', { chs }).idx, 0, '開始前算第一階段');
+  assert.strictEqual(S.studyWeekStart_('2026-12-06'), '2026-11-30', '週日歸到週一開始的那週');
+});
+
+t('進度：總覽、章節分組、每週趨勢、最弱主題、模考', () => {
+  E.sheets['模考'].data.push(['2026-12-04 21:00:00', 'r3@example.com', 50, 68, '{}', 3000], ['2026-12-04 21:00:00', 'r1@example.com', 50, 90, '{}', 3000]);
+  const r = E.api('me', 'progress');
+  assert.strictEqual(r.total, 3); assert.strictEqual(r.acc7, 67); assert.strictEqual(r.n30, 3);
+  assert.strictEqual(r.streak, 2); assert.strictEqual(r.ankiDays, 1); assert.strictEqual(r.exam.days, 606);
+  const bl = r.chapters.find(g => g.topic === '膀胱癌');
+  const c130 = bl.chs.find(c => c.ch === 130);
+  assert.deepStrictEqual([c130.read, c130.cards, c130.n30, c130.acc30], [true, 5, 3, 67], '暫停／待查不算考點卡');
+  assert.strictEqual(r.chapters[0].pri, '高', '高優先的主題排前面');
+  assert.strictEqual(r.weeks.length, 12); assert.strictEqual(r.weeks[11].wk, '2026-11-30'); assert.strictEqual(r.weeks[11].n, 3);
+  assert.strictEqual(r.weeks[0].acc, null);
+  assert.deepStrictEqual(r.weak.map(x => [x.topic, x.acc]), [['膀胱癌', 67]]);
+  assert.deepStrictEqual(r.mocks, [{ date: '2026-12-04', n: 50, score: 68 }], '只有自己的模考');
+  assert.strictEqual(r.phase.name, '第一輪主題閱讀'); assert.strictEqual(r.phase.done, 1);
+  // 章節分頁由程式填：考點卡題數、近 30 天正確率（所有人合計）
+  const row = E.sheets['章節'].data.find(x => x[0] === 130);
+  assert.deepStrictEqual([row[6], row[7]], [5, '67%']);
+});
+
+t('去練這個主題：不受每日題數限制、只出該主題', () => {
+  const r = E.api('me', 'today', { topic: '結石' });
+  assert.deepStrictEqual(r.items.map(x => x.id), ['ch97-q1']); assert.strictEqual(r.topic, '結石');
+  const b = E.api('me', 'today', { topic: '膀胱癌' });
+  assert.ok(b.items.length >= 3 && b.items.every(x => x.topic === '膀胱癌'));
+});
+
 t('沒設 STUDY_SHEET_ID 給清楚的錯誤', () => {
   const X = makeEnv({ props: { STUDY_SHEET_ID: '' } });
   assert.throws(() => X.api('me', 'today'), /STUDY_SHEET_ID/);

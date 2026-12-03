@@ -68,12 +68,36 @@ input,textarea,select{font:inherit;color:inherit;background:var(--card);border:1
 .center{text-align:center}
 h2{font-size:18px;margin:0 0 8px}
 .big{font-size:42px}
+.stats.six{grid-template-columns:repeat(3,1fr)}
+.topic{border-top:1px solid var(--line);padding:10px 0}
+.topic summary{cursor:pointer;display:flex;justify-content:space-between;gap:8px;font-weight:700;list-style:none;min-height:32px;align-items:center}
+.topic summary::-webkit-details-marker{display:none}
+.chl{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+.chl td,.chl th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.chl th{color:var(--mut);font-weight:500;font-size:12.5px}
+.chl td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.low{color:var(--bad);font-weight:700}
+.weak{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.phases{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:8px 0 12px;font-size:12.5px}
+.phases div{border-radius:8px;padding:6px;background:var(--bg);color:var(--mut);text-align:center}
+.phases .cur{background:var(--soft);color:var(--acc);font-weight:700}
+.meter{position:relative;height:14px;background:var(--line);border-radius:99px;overflow:visible;margin:6px 0 4px}
+.meter i{display:block;height:100%;background:var(--acc);border-radius:99px}
+.meter b{position:absolute;top:-4px;width:2px;height:22px;background:var(--ink)}
+.chart{width:100%;height:auto;display:block;overflow:visible}
+.chart text{fill:var(--mut);font-size:11px;font-family:Figtree,"Noto Sans TC",sans-serif}
+.chart .gl{stroke:var(--line);stroke-width:1}
+.chart .mk{fill:var(--acc)}.chart .ln{stroke:var(--acc);stroke-width:2;fill:none}
+.chart .hit{fill:transparent}.chart .hit:hover+.mk,.chart g:hover .mk{opacity:.75}
+.tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--card);border-radius:8px;padding:4px 8px;font-size:13px;z-index:9;display:none}
+.mini h3{font-size:14px;margin:12px 0 2px}
+@media(max-width:480px){.stats.six{grid-template-columns:repeat(2,1fr)}.phases{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
 <body>
 <header><div class="hrow"><div><h1>📚 專科讀書</h1><div class="sub" id="hsub">泌尿專科考試準備</div></div><div class="hside" id="tools"></div></div>
 <nav class="tabs" id="tabs"></nav></header>
-<main id="main"><p class="muted">載入中…</p></main>
+<main id="main"><p class="muted">載入中…</p></main><div class="tip" id="tip" role="tooltip"></div>
 <script src="auth.js?v=1"></script>
 <script>
 /* 泌尿專科讀書（study.html）：說明在 study/開發說明.md，後端在 Study.gs（POST action=study.*）。
@@ -82,9 +106,9 @@ const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8f
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const TABS=[['today','今日'],['mock','模考'],['oral','口試'],['prog','進度']];
-const SOON={mock:'📝 筆試模考',oral:'🎤 口試模擬',prog:'📈 進度'};
+const SOON={mock:'📝 筆試模考',oral:'🎤 口試模擬'};
 const QK='study:queue';
-let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={};
+let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={},P=null,pErr='',pBusy=false,topic='';
 
 async function api(action,body){
  const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action},body||{})))});
@@ -100,7 +124,7 @@ function head(){$('#tabs').innerHTML=tabsHtml();$('#tools').innerHTML=window.AUT
  $('#hsub').textContent=D&&D.exam?`距離專科考試 ${D.exam.days} 天（${D.exam.date.replace(/-/g,'/')}）`:'泌尿專科考試準備'}
 
 async function load(){if(busy)return;busy=true;err='';render();
- try{await flush();D=await api('study.today');D.on=!!(D.done||D.anki);cur=0;ans={};flagged={}}catch(e){err=e.message;D=null}
+ try{await flush();D=await api('study.today',topic?{topic}:{});D.on=!!(D.done||D.anki);cur=0;ans={};flagged={}}catch(e){err=e.message;D=null}
  busy=false;render()}
 
 function gate(){
@@ -146,11 +170,59 @@ function logCard(){return `<div class="card"><h2>📝 今天的讀書紀錄</h2>
 
 function todayView(){const g=gate();if(g)return g;
  const allDone=cur>=D.items.length;
- return stats()+(allDone?summary():question())+logCard()}
+ const tb=topic?`<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>🎯 主題練習：<b>${esc(topic)}</b>（${D.items.length} 題）</span><button class="btn ghost small" data-act="notopic">回到每日題目</button></div>`:'';
+ return stats()+tb+(allDone?summary():question())+logCard()}
+
+// ---------- 進度 ----------
+async function loadProg(){if(pBusy)return;pBusy=true;pErr='';render();
+ try{P=await api('study.progress')}catch(e){pErr=e.message;P=null}pBusy=false;render()}
+const pct=v=>v==null?'—':v+'%';
+const md=d=>d.slice(5).replace('-','/');
+// 單一數列的小圖（一張圖一個量，不用雙軸）；每個點有 data-tip 給滑過提示
+function miniChart(L,o){const W=320,H=110,l=30,r=6,tp=8,b=20,iw=W-l-r,ih=H-tp-b,n=L.length;
+ const max=o.max||Math.max(1,...L.map(x=>x.v||0)),y=v=>tp+ih-(v/max)*ih,x=i=>l+(n<2?iw/2:i*iw/(n-1));
+ const bw=Math.max(4,Math.min(18,iw/n-6)),xb=i=>l+(i+.5)*iw/n;
+ let g=[0,.5,1].map(f=>{const v=Math.round(max*f);return `<line class="gl" x1="${l}" x2="${W-r}" y1="${y(v)}" y2="${y(v)}"/><text x="${l-4}" y="${y(v)+4}" text-anchor="end">${v}${o.unit||''}</text>`}).join('');
+ const lab=(i,cx)=>(i===0||i===n-1||n<=6||i%3===0)?`<text x="${cx}" y="${H-5}" text-anchor="middle">${esc(L[i].l)}</text>`:'';
+ if(o.kind==='bar')g+=L.map((d,i)=>{const h=Math.max(0,(d.v||0)/max*ih);return `<g data-tip="${esc(d.tip)}"><rect class="hit" x="${xb(i)-iw/n/2}" y="${tp}" width="${iw/n}" height="${ih}"/>${h?`<path class="mk" d="M${xb(i)-bw/2},${tp+ih}V${tp+ih-h+Math.min(4,h)}q0,-${Math.min(4,h)} ${Math.min(4,bw/2)},-${Math.min(4,h)}H${xb(i)+bw/2-Math.min(4,bw/2)}q${Math.min(4,bw/2)},0 ${Math.min(4,bw/2)},${Math.min(4,h)}V${tp+ih}Z"/>`:''}</g>${lab(i,xb(i))}`}).join('');
+ else{const pts=L.map((d,i)=>d.v==null?null:[x(i),y(d.v)]);let path='',pen=false;pts.forEach(p=>{if(!p){pen=false;return}path+=(pen?'L':'M')+p[0]+','+p[1];pen=true});
+  if(o.kind==='line'&&path)g+=`<path class="ln" d="${path}"/>`;
+  g+=L.map((d,i)=>(d.v==null?'':`<g data-tip="${esc(d.tip)}"><circle class="hit" cx="${x(i)}" cy="${y(d.v)}" r="14"/><circle class="mk" cx="${x(i)}" cy="${y(d.v)}" r="4.5" stroke="var(--card)" stroke-width="2"/></g>`)+lab(i,x(i))).join('')}
+ return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(o.label)}">${g}</svg>`}
+
+function progView(){const g=gate();if(g&&!D)return g;
+ if(pErr)return `<div class="card"><p class="warn">讀不到進度：${esc(pErr)}</p><button class="btn ghost" data-act="prog">重新載入</button></div>`;
+ if(!P)return '<p class="muted">載入進度中…</p>';
+ const ph=P.phase,pe=ph.total?Math.round(ph.expect/ph.total*100):0,pd=ph.total?Math.round(ph.done/ph.total*100):0,behind=ph.done<ph.expect;
+ const W=P.weeks.map(w=>({l:md(w.wk),v:w.n,tip:`${md(w.wk)} 那週：${w.n} 題${w.acc==null?'':`，正確率 ${w.acc}%`}`}));
+ const A=P.weeks.map(w=>({l:md(w.wk),v:w.acc,tip:`${md(w.wk)} 那週：正確率 ${pct(w.acc)}（${w.n} 題）`}));
+ const M=P.mocks.slice(-12).map(m=>({l:md(m.date),v:m.score,tip:`${m.date.replace(/-/g,'/')} 模考 ${m.n} 題：${m.score} 分`}));
+ return `<div class="stats six">
+ <div class="stat"><b class="t">${P.exam.days}</b><span>天後考試</span></div>
+ <div class="stat"><b class="t">${P.total}</b><span>累計作答</span></div>
+ <div class="stat"><b class="t">${P.streak}</b><span>連續天數</span></div>
+ <div class="stat"><b class="t">${pct(P.n7?P.acc7:null)}</b><span>近 7 天正確率（${P.n7} 題）</span></div>
+ <div class="stat"><b class="t">${pct(P.n30?P.acc30:null)}</b><span>近 30 天正確率（${P.n30} 題）</span></div>
+ <div class="stat"><b class="t">${P.ankiDays}</b><span>Anki 完成天數</span></div></div>
+ <div class="card"><h2>🗓️ 讀書階段：${esc(ph.name)}</h2>
+ <div class="phases">${ph.phases.map((x,i)=>`<div class="${i===ph.idx?'cur':''}">${esc(x.name)}<br>${x.from.slice(0,7).replace('-','/')}–${x.to.slice(0,7).replace('-','/')}</div>`).join('')}</div>
+ <div>目標：${esc(ph.desc)}</div>
+ <div class="meter" role="img" aria-label="已完成 ${ph.done}，現在應完成 ${ph.expect}，共 ${ph.total}"><i style="width:${pd}%"></i><b style="left:calc(${pe}% - 1px)" title="現在應完成"></b></div>
+ <div class="${behind?'warn':'muted'}">已完成 <b class="t">${ph.done}</b> / ${ph.total} ${ph.unit}；照進度現在應完成 <b class="t">${ph.expect}</b> ${ph.unit}${behind?`（落後 ${ph.expect-ph.done}）`:'，進度 OK ✓'}</div></div>
+ <div class="card"><h2>🎯 最弱的主題（近 30 天）</h2>${P.weak.length?P.weak.map(w=>`<div class="weak"><span><b>${esc(w.topic)}</b>　<span class="${w.acc<60?'low':''}">${w.acc}%</span> <span class="muted">（${w.n} 題）</span></span><button class="btn small" data-act="practice" data-topic="${esc(w.topic)}">去練這個主題</button></div>`).join(''):'<p class="muted">每個主題做滿 3 題後才會列出。</p>'}</div>
+ <div class="card mini"><h2>📈 趨勢（最近 12 週）</h2>
+ <h3>每週作答題數</h3>${miniChart(W,{kind:'bar',label:'每週作答題數'})}
+ <h3>每週正確率</h3>${miniChart(A,{kind:'line',max:100,unit:'%',label:'每週正確率'})}
+ <h3>模考分數</h3>${M.length?miniChart(M,{kind:'line',max:100,label:'模考分數'}):'<p class="muted">還沒有模考紀錄。</p>'}
+ <details><summary class="muted" style="cursor:pointer">看表格</summary><table class="chl"><tr><th>週（週一）</th><th>題數</th><th>正確率</th></tr>${P.weeks.map(w=>`<tr><td>${md(w.wk)}</td><td class="n">${w.n}</td><td class="n">${pct(w.acc)}</td></tr>`).join('')}</table>
+ ${P.mocks.length?`<table class="chl"><tr><th>模考日期</th><th>題數</th><th>分數</th></tr>${P.mocks.map(m=>`<tr><td>${m.date.replace(/-/g,'/')}</td><td class="n">${m.n}</td><td class="n">${m.score}</td></tr>`).join('')}</table>`:''}</details></div>
+ <div class="card"><h2>📖 章節進度</h2><p class="muted" style="margin:0 0 4px">「已讀」「已匯入 Anki」在題庫試算表的章節分頁勾選；正確率低於 60% 標紅。</p>
+ ${P.chapters.map(gp=>`<details class="topic"><summary><span>${esc(gp.topic)} <span class="tag">${esc(gp.pri)}</span></span><span class="muted t">已讀 ${gp.read}/${gp.chs.length}</span></summary>
+ <table class="chl"><tr><th>章</th><th>已讀</th><th>Anki</th><th>考點卡</th><th>30 天</th></tr>${gp.chs.map(c=>`<tr><td>${c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch}</a>`:`Ch ${c.ch}`} ${esc(c.name)}</td><td>${c.read?'✓':''}</td><td>${c.anki?'✓':''}</td><td class="n">${c.cards||''}</td><td class="n ${c.acc30!=null&&c.acc30<60?'low':''}">${c.acc30==null?'':c.acc30+'%'}</td></tr>`).join('')}</table></details>`).join('')}</div>`}
 
 function soonView(){const g=gate();if(g&&!D)return g;return `<div class="card center"><div class="big">🚧</div><h2>${SOON[tab]}</h2><p class="muted">即將推出。</p></div>`}
 
-function render(){head();$('#main').innerHTML=tab==='today'?todayView():soonView()}
+function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():soonView()}
 
 function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=L===it.ans,sec=Math.round((Date.now()-t0)/1000);
  ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();render();
@@ -168,17 +240,22 @@ async function saveLog(){const m=$('#mins').value,n=$('#note').value;try{const r
 document.addEventListener('click',e=>{const o=e.target.closest('[data-opt]');if(o){pick(o.dataset.opt);return}
  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
  if(k==='next'){cur++;t0=Date.now();render();window.scrollTo({top:0,behavior:'smooth'})}
+ else if(k==='practice'){topic=a.dataset.topic;D=null;location.hash='today';load()}
+ else if(k==='notopic'){topic='';D=null;load()}
+ else if(k==='prog')loadProg();
  else if(k==='flag')flag();else if(k==='anki')toggleAnki();else if(k==='savelog')saveLog();else if(k==='reload')load()});
 document.addEventListener('keydown',e=>{if(tab!=='today'||!D||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const it=D.items[cur];if(!it)return;
  const m='12345'.indexOf(e.key)>=0?'ABCDE'['12345'.indexOf(e.key)]:/^[a-eA-E]$/.test(e.key)?e.key.toUpperCase():'';
  if(m&&!ans[it.id]&&'ABCDE'.indexOf(m)<it.opts.length){pick(m);return}
  if(e.key==='Enter'&&ans[it.id]){cur++;t0=Date.now();render()}
  if(e.key===' '&&e.target.closest&&e.target.closest('[data-act=anki]')){e.preventDefault();toggleAnki()}});
-function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render()}
+function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&!P&&AUTH.signedIn())loadProg()}
+// 圖表的滑過提示
+document.addEventListener('pointerover',e=>{const g=e.target.closest&&e.target.closest('[data-tip]'),t=$('#tip');if(!t)return;if(!g){t.style.display='none';return}t.textContent=g.dataset.tip;t.style.display='block';const r=g.getBoundingClientRect();t.style.left=Math.min(innerWidth-t.offsetWidth-6,Math.max(6,r.left+r.width/2-t.offsetWidth/2))+'px';t.style.top=Math.max(6,r.top-t.offsetHeight-6)+'px'});
 window.addEventListener('hashchange',route);
-window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!D&&!busy)load();else render()});
+window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='prog')loadProg()}else render()});
 route();
-AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn())load();else render()});
+AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){load();if(tab==='prog')loadProg()}else render()});
 t0=Date.now();
 try{if('serviceWorker' in navigator&&/^https:/.test(location.protocol)&&!/claude|googleusercontent/.test(location.host))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 </script>
