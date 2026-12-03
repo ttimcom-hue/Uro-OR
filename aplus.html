@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <link rel="icon" href="hub-favicon.png">
-<title>A+ 交班小幫手・泌尿科 科務入口</title>
+<title>院內小工具・泌尿科 科務入口</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f5f5f9,#0f0e16);--card:light-dark(#fff,#1a1824);--ink:light-dark(#1b1830,#e7e5f2);--mut:light-dark(#625d7a,#9c97b4);--line:light-dark(#dcdae6,#2e2b3d);--scrub:#0b5563}
 *{box-sizing:border-box}
@@ -30,9 +30,39 @@ ol{padding-left:22px;margin:6px 0}li{margin:3px 0}
 </style>
 </head>
 <body>
-<header><a href="hub.html" style="text-decoration:none;font-size:14px;opacity:.85">← 科務入口</a><h1>🧩 A+ 交班小幫手</h1>
-<div style="opacity:.85;font-size:14px">Chrome 外掛：在院內 A+巡房大聯盟逐一用 A+我要問整理病人，只列出黃部長交班單還沒有的新資料，確認後寫入</div></header>
+<header><a href="hub.html" style="text-decoration:none;font-size:14px;opacity:.85">← 科務入口</a><h1>🧰 院內小工具</h1>
+<div style="opacity:.85;font-size:14px">📋 病歷匯出（書籤）　🧩 A+ 交班小幫手（Chrome 外掛）</div></header>
 <main>
+
+<section id="epr">
+ <h2>📋 病歷匯出（書籤）</h2>
+ <p>從病歷彙總逐筆點進每一次門診／急診／住院，連「入院病摘完整版、住院醫囑、病程紀錄、護理紀錄」等明細一起抓，整理成可貼進 Google 文件的文字。免安裝外掛、不需管理員權限。可一次處理多位病人。</p>
+ <ol>
+  <li>Chrome 按 <code>Ctrl+Shift+B</code> 顯示書籤列。</li>
+  <li>用滑鼠把下面的按鈕<b>拖曳</b>到書籤列（不要用點的）：</li>
+ </ol>
+ <div class="row">
+  <a class="btn" id="eprLoader" href="hub.html" draggable="true" onclick="return eprDrag()">📋 匯出病歷</a>
+  <a class="btn o" id="eprFixed" href="hub.html" draggable="true" onclick="return eprDrag()" style="display:none">📋 匯出病歷（固定版）</a>
+  <span class="mut" id="eprMsg"></span>
+ </div>
+ <p class="mut">「匯出病歷」是<b>自動更新版</b>，之後工具更新你不用重拖。若點了跳出「安全設定不允許載入外部程式」，改拖旁邊的<b>固定版</b>（整支程式都在書籤裡，不連外部網址；缺點是日後更新要再拖一次）。</p>
+ <details>
+  <summary>怎麼用</summary>
+  <ol>
+   <li>登入 EPR、查詢病人、停在<b>病歷彙總</b>頁，把上方「年份範圍」選到最大。</li>
+   <li>點書籤列的「📋 匯出病歷」，右下角出現面板。</li>
+   <li>按「設定每次就診列」，在彙總裡點一筆就診當範例；確認面板顯示「共 N 筆」等於實際就診數。</li>
+   <li>按「開始抓取」（過程中請勿操作頁面）。完成後按「📋 複製並開啟 Google 文件」，在新文件按 <code>Ctrl+V</code> 貼上；或按「下載」存檔後上傳雲端硬碟轉檔。</li>
+  </ol>
+  <p class="mut">手動建立書籤：按 <button class="btn o" id="eprCopyL" style="padding:2px 10px">複製自動更新版網址</button> 或 <button class="btn o" id="eprCopyF" style="padding:2px 10px">複製固定版網址</button>，在書籤列右鍵「新增網頁」貼上。</p>
+ </details>
+ <div class="warn">⚠️ 病歷屬敏感個資。請用<b>院方的 Google 帳號</b>並遵守院內資安與個資規範。本工具只在你的瀏覽器內執行，擷取的病歷只進你自己的 Google 文件，不經任何第三方伺服器；工具程式碼本身不含病人資料。</div>
+</section>
+
+<h2 id="aplus" style="margin:26px 2px 10px">🧩 A+ 交班小幫手（Chrome 外掛）</h2>
+<p class="mut" style="margin:-4px 2px 10px">在院內 A+巡房大聯盟逐一用「A+我要問」整理病人，只列出黃部長交班單還沒有的新資料，確認後寫入。</p>
+
 <section>
  <h2><span class="n">1</span>下載外掛</h2>
  <p>在<b>要使用外掛的院內電腦</b>按下載，會存成 <code>aplus-ext.zip</code>（內容就是 repo 裡最新的 <code>aplus-ext</code> 資料夾）。</p>
@@ -89,6 +119,17 @@ const ZIP=(()=>{
   return new Blob([...parts,...cen,new Uint8Array(E.buffer)],{type:'application/zip'})}
  return{build,crc}})();
 /* ==/ZIP== */
+
+/* ==病歷匯出書籤== 自動更新版（載入器）直接組；固定版在載入時從 exporter.js 即時組出來（與打包 ZIP 同一手法，永遠同步最新版）*/
+const EPR_SRC=['https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/epr/exporter.js','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/epr/exporter.js','https://ttimcom-hue.github.io/Uro-OR/epr/exporter.js'];
+function eprDrag(){alert('請用滑鼠按住這個按鈕，拖到上方的書籤列放開。');return false}
+const eprLoaderSrc='(function(){if(window.__eprBookmarklet){window.__eprBookmarklet.show();return;}var S='+JSON.stringify(EPR_SRC)+",K='epr:exporterJs';function go(c){try{(0,eval)(c)}catch(e){alert('\\u9019\\u500b\\u7cfb\\u7d71\\u7684\\u5b89\\u5168\\u8a2d\\u5b9a\\u4e0d\\u5141\\u8a31\\u8f09\\u5165\\u5916\\u90e8\\u7a0b\\u5f0f\\uff08'+((e&&e.message)||e)+'\\uff09\\u3002\\u8acb\\u6539\\u7528\\u300c\\u56fa\\u5b9a\\u7248\\u300d\\u66f8\\u7c64\\u3002')}}function next(i){if(i>=S.length){var c=null;try{c=localStorage.getItem(K)}catch(e){}if(c){go(c);return}alert('\\u9023\\u4e0d\\u5230\\u75c5\\u6b77\\u532f\\u51fa\\u5de5\\u5177\\u7684\\u4e0b\\u8f09\\u4f86\\u6e90\\u3002\\u8acb\\u6539\\u7528\\u500b\\u4eba\\u88dd\\u7f6e\\uff0c\\u6216\\u8acb\\u8cc7\\u8a0a\\u5ba4\\u958b\\u653e raw.githubusercontent.com / cdn.jsdelivr.net\\u3002');return}var x=new XMLHttpRequest();x.open('GET',S[i]+'?t='+Date.now(),true);x.timeout=10000;x.onload=function(){if(x.status===200&&x.responseText.indexOf('__eprBookmarklet')>0){try{localStorage.setItem(K,x.responseText)}catch(e){}go(x.responseText)}else next(i+1)};x.onerror=x.ontimeout=function(){next(i+1)};x.send()}next(0)})();";
+let eprLoaderHref='javascript:'+encodeURIComponent(eprLoaderSrc),eprFixedHref='';
+(function(){const a=$('#eprLoader');if(a)a.setAttribute('href',eprLoaderHref);})();
+async function eprBuildFixed(){for(const b of EPR_SRC.concat(['epr/exporter.js'])){try{const r=await fetch(b+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)continue;const code=await r.text();if(code.indexOf('__eprBookmarklet')<0)continue;eprFixedHref='javascript:'+encodeURIComponent(code);const f=$('#eprFixed');if(f){f.setAttribute('href',eprFixedHref);f.style.display='';}return}catch(e){}}}
+eprBuildFixed();
+document.addEventListener('click',e=>{const t=e.target;if(t.id==='eprCopyL'||t.id==='eprCopyF'){e.preventDefault();const h=t.id==='eprCopyL'?eprLoaderHref:eprFixedHref;if(!h){$('#eprMsg').textContent='固定版還在準備中，請稍候再試';return}(navigator.clipboard?navigator.clipboard.writeText(h):Promise.reject()).then(()=>$('#eprMsg').textContent='✔ 已複製書籤網址',()=>prompt('請全選複製書籤網址：',h));}});
+/* ==/病歷匯出書籤== */
 
 // 外掛的檔案清單由 manifest.json 決定（背景、content scripts、圖示）＋安裝說明；先抓本站，抓不到改抓 jsDelivr
 const BASES=['aplus-ext/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/'];
