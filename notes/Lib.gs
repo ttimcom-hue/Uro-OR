@@ -467,6 +467,229 @@ function dropRepeatedH1_(blocks, lastH1) {
 }
 
 // 核心重點整段加螢光筆（原本流程第 5 步：Key point 也要用螢光筆標註）
+// ---------- 補強既有筆記（BOOK_EXISTING_PAGE: 'auto'：NotebookLM 草稿只加不刪） ----------
+
+const RT_BLOCK_TYPES = ['paragraph', 'heading_1', 'heading_2', 'heading_3', 'bulleted_list_item', 'numbered_list_item', 'quote', 'callout', 'toggle', 'to_do'];
+
+function rtPlain_(rt) {
+  return (rt || []).map(r => (r.plain_text != null ? r.plain_text : r.type === 'text' ? ((r.text && r.text.content) || '') : r.type === 'equation' ? ((r.equation && r.equation.expression) || '') : '')).join('');
+}
+
+// Notion 讀回來的 rich_text → 可以寫回去的格式（拿掉 plain_text、href）
+function rtClean_(it) {
+  const ann = Object.assign({}, it.annotations || {});
+  if (it.type === 'text' || !it.type) {
+    const t = it.text || {};
+    return { type: 'text', text: { content: t.content != null ? t.content : (it.plain_text || ''), link: t.link || null }, annotations: ann };
+  }
+  const o = { type: it.type, annotations: ann };
+  o[it.type] = it[it.type];
+  if (it.type === 'mention') o.plain_text = it.plain_text;   // 只用來算長度，寫回前會拿掉
+  return o;
+}
+
+function rtForWrite_(items) {
+  return items.map(it => { if (it.plain_text == null) return it; const o = Object.assign({}, it); delete o.plain_text; return o; });
+}
+
+function rtLen_(it) {
+  return it.type === 'text' ? it.text.content.length : it.type === 'equation' ? ((it.equation && it.equation.expression) || '').length : String(it.plain_text || '').length;
+}
+
+// 對 [start, end) 的文字套上 annotations（例如 { color: 'yellow_background' }）；已經全部是這個樣式就原樣回傳
+function rtApplyRange_(items, start, end, patch) {
+  const keys = Object.keys(patch);
+  let pos = 0;
+  let need = false;
+  items.forEach(it => {
+    const len = rtLen_(it);
+    if (pos < end && pos + len > start && keys.some(k => it.annotations[k] !== patch[k])) need = true;
+    pos += len;
+  });
+  if (!need) return items;
+  const out = [];
+  pos = 0;
+  items.forEach(it => {
+    const len = rtLen_(it);
+    const a = Math.max(start, pos) - pos;
+    const b = Math.min(end, pos + len) - pos;
+    if (b <= 0 || a >= len) { out.push(it); pos += len; return; }
+    if (it.type !== 'text') { out.push(Object.assign({}, it, { annotations: Object.assign({}, it.annotations, patch) })); pos += len; return; }
+    const c = it.text.content;
+    const piece = (s, ann) => ({ type: 'text', text: { content: s, link: it.text.link }, annotations: ann });
+    if (a > 0) out.push(piece(c.slice(0, a), Object.assign({}, it.annotations)));
+    out.push(piece(c.slice(a, b), Object.assign({}, it.annotations, patch)));
+    if (b < len) out.push(piece(c.slice(b), Object.assign({}, it.annotations)));
+    pos += len;
+  });
+  return out;
+}
+
+// NotebookLM 複製過來沒轉成粗體的 **字**：改成真的粗體；落單的 ** 拿掉
+function fixMarkdownRt_(items) {
+  const out = [];
+  items.forEach(it => {
+    if (it.type !== 'text' || it.text.content.indexOf('**') < 0) { out.push(it); return; }
+    it.text.content.split(/(\*\*[^*\n]+?\*\*)/g).forEach(part => {
+      if (!part) return;
+      const bold = part.length > 4 && part.startsWith('**') && part.endsWith('**');
+      const s = bold ? part.slice(2, -2) : part.replace(/\*\*/g, '');
+      if (!s) return;
+      out.push({ type: 'text', text: { content: s, link: it.text.link }, annotations: Object.assign({}, it.annotations, bold ? { bold: true } : {}) });
+    });
+  });
+  return out;
+}
+
+function isFigText_(t) {
+  return /\[\s*圖像描述/.test(String(t || ''));
+}
+
+function normKey_(t) {
+  return String(t || '').replace(/[\s*\\=_#\[\]（）()：:，,。.]/g, '').slice(0, 40);
+}
+
+function figKey_(t) {
+  const s = String(t || '');
+  return normKey_(s.slice(Math.max(0, s.indexOf('圖像描述'))));
+}
+
+function headingKey_(t) {
+  return normKey_(String(t || '').replace(/[（(]p\.\s*\d+(?:\s*[–\-]\s*\d+)?[）)]\s*$/, ''));
+}
+
+// 頁面狀態：圖片幾張、螢光筆（各種底色）幾段、有沒有核心重點與考點卡
+// 有圖片或螢光筆 ≥ minHighlights 段＝人工整理過（finished）
+function pageStats_(flat, minHighlights) {
+  let images = 0;
+  let highlights = 0;
+  let hasKP = false;
+  let hasQuiz = false;
+  (flat || []).forEach(b => {
+    if (b.type === 'image') images++;
+    (b.rt || []).forEach(r => { if (r.annotations && /_background$/.test(r.annotations.color || '')) highlights++; });
+    if (/^heading_/.test(b.type)) {
+      const t = rtPlain_(b.rt);
+      if (/核心重點|key\s*points?/i.test(t)) hasKP = true;
+      if (t.indexOf('考點卡') >= 0) hasQuiz = true;
+    }
+  });
+  const min = minHighlights == null ? 3 : minHighlights;
+  return { images: images, highlights: highlights, hasKP: hasKP, hasQuiz: hasQuiz, finished: images > 0 || highlights >= min };
+}
+
+// 給 AI 看的筆記全文：小標標〔S編號〕、圖像描述標〔F編號〕；回傳 { text, figs: [key], secs: [key] }
+function enhanceDigest_(flat, maxChars) {
+  const figs = [];
+  const secs = [];
+  const lines = [];
+  (flat || []).forEach(b => {
+    if (RT_BLOCK_TYPES.indexOf(b.type) < 0) return;
+    const t = rtPlain_(b.rt).trim();
+    if (!t) return;
+    let pre = { heading_1: '# ', heading_2: '## ', heading_3: '### ', bulleted_list_item: '- ', numbered_list_item: '1. ', quote: '> ' }[b.type] || '';
+    if (b.type === 'heading_2') { secs.push(headingKey_(t)); pre += `〔S${secs.length}〕`; }
+    if (isFigText_(t)) { figs.push(figKey_(t)); pre += `〔F${figs.length}〕`; }
+    lines.push(pre + t);
+  });
+  let text = lines.join('\n');
+  if (maxChars && text.length > maxChars) text = text.slice(0, maxChars) + '\n…（後面省略）';
+  return { text: text, figs: figs, secs: secs };
+}
+
+// AI 回傳（編號）→ 用文字當 key（同一份分析可以套到兩個 workspace 的頁面）
+function enhanceAnalysis_(j, digest) {
+  const figMap = {};
+  const secMap = {};
+  (j.figs || []).forEach(f => { const k = digest.figs[(+f.i || 0) - 1]; if (k && +f.pg > 0) figMap[k] = +f.pg; });
+  (j.sections || []).forEach(x => { const k = digest.secs[(+x.i || 0) - 1]; if (k && +x.from > 0) secMap[k] = { from: +x.from, to: +x.to >= +x.from ? +x.to : +x.from }; });
+  return {
+    bold: (j.bold || []).map(String).map(x => x.trim()).filter(x => x.length >= 2).slice(0, 300),
+    figMap: figMap, secMap: secMap,
+    missing: j.missing || [], tables: j.tables || [], issues: j.issues || []
+  };
+}
+
+// 每個區塊要怎麼改（只加樣式與頁碼，不刪字）：{ updates: [{ id, type, rt }], figs: [{ id, parent, pg, hasImg }] }
+// opt：fixMd（修 **字**）、hlKP（核心重點整段螢光筆）、tags（h2 頁碼）
+function planEnhance_(flat, an, opt) {
+  opt = opt || {};
+  const updates = [];
+  const figs = [];
+  const done = {};
+  let inKP = false;
+  (flat || []).forEach((b, i) => {
+    if (RT_BLOCK_TYPES.indexOf(b.type) < 0) return;
+    let items = (b.rt || []).map(rtClean_);
+    const orig = JSON.stringify(rtForWrite_(items));
+    const plain0 = rtPlain_(items);
+    if (/^heading_/.test(b.type)) {
+      const isKP = /核心重點|key\s*points?/i.test(plain0);
+      if (b.type === 'heading_1') inKP = isKP;
+      else if (isKP) inKP = true;
+    }
+    if (opt.fixMd) items = fixMarkdownRt_(items);
+    const plain = rtPlain_(items);
+    (an.bold || []).forEach(ph => {
+      if (done[ph]) return;
+      const k = plain.indexOf(ph);
+      if (k < 0) return;
+      done[ph] = 1;
+      items = rtApplyRange_(items, k, k + ph.length, { color: HIGHLIGHT_COLOR });
+    });
+    if (inKP && opt.hlKP && !/^heading_/.test(b.type) && plain.trim()) items = rtApplyRange_(items, 0, plain.length, { color: HIGHLIGHT_COLOR });
+    if (b.type === 'heading_2' && opt.tags && !/[（(]p\.\s*\d/.test(plain) && !/核心重點|key\s*points?|考點卡/i.test(plain)) {
+      const sec = (an.secMap || {})[headingKey_(plain)];
+      if (sec) items.push({ type: 'text', text: { content: sec.from === sec.to ? `（p.${sec.from}）` : `（p.${sec.from}–${sec.to}）`, link: null }, annotations: {} });
+    }
+    items = rtForWrite_(items);
+    if (JSON.stringify(items) !== orig && items.length <= 100) updates.push({ id: b.id, type: b.type, rt: items });
+    if (isFigText_(plain)) {
+      let next = null;
+      for (let j = i + 1; j < flat.length; j++) if (flat[j].parent === b.parent) { next = flat[j]; break; }
+      figs.push({ id: b.id, parent: b.parent, pg: (an.figMap || {})[figKey_(plain)] || 0, hasImg: !!(next && next.type === 'image') });
+    }
+  });
+  return { updates: updates, figs: figs };
+}
+
+// 圖片分給圖像描述：同一頁有幾個描述就依序各配一張，最後一個拿走那頁剩下的；沒有描述的頁不貼（不打亂既有筆記）
+function assignFigImages_(figs, imgs) {
+  const byPage = {};
+  (imgs || []).forEach(im => { (byPage[im.p] = byPage[im.p] || []).push(im); });
+  const cnt = {};
+  (figs || []).forEach(f => { if (f.pg && !f.hasImg) cnt[f.pg] = (cnt[f.pg] || 0) + 1; });
+  const seen = {};
+  const out = [];
+  (figs || []).forEach(f => {
+    if (!f.pg || f.hasImg || !byPage[f.pg] || !byPage[f.pg].length) return;
+    seen[f.pg] = (seen[f.pg] || 0) + 1;
+    const take = seen[f.pg] >= cnt[f.pg] ? byPage[f.pg].splice(0) : byPage[f.pg].splice(0, 1);
+    if (take.length) out.push({ fig: f, ks: take.map(x => x.k) });
+  });
+  return out;
+}
+
+// 頁面最後的補充：漏抓的原文粗體、漏做的表格、可能和原文不一致的地方（只列出來請人核對，不自動改字）
+function enhanceSupplementBlocks_(an, pageText) {
+  const text = normHeading_(pageText || '');
+  const miss = (an.missing || []).filter(m => m && String(m.term || '').trim() && String(m.note || '').trim() && text.indexOf(normHeading_(m.term)) < 0);
+  const tbls = (an.tables || []).filter(t => t && Array.isArray(t.rows) && t.rows.length >= 2);
+  const iss = (an.issues || []).filter(x => x && String(x.quote || '').trim() && String(x.reason || '').trim());
+  if (!miss.length && !tbls.length && !iss.length) return [];
+  const out = [{ t: 'divider' }, { t: 'h2', x: '補充：原文粗體與表格（自動補強）' }];
+  miss.forEach(m => out.push({ t: 'ul', x: `==**${String(m.term).replace(/[*=]/g, '').trim()}**==：${String(m.note).trim()}` }));
+  tbls.forEach(t => {
+    if (String(t.title || '').trim()) out.push({ t: 'p', x: '**' + String(t.title).replace(/\*\*/g, '').trim() + '**' });
+    out.push({ t: 'table', rows: t.rows });
+  });
+  if (iss.length) {
+    out.push({ t: 'h3', x: '⚠️ 可能和原文不一致（請核對，程式沒有改原本的字）' });
+    iss.forEach(x => out.push({ t: 'ul', x: `「${String(x.quote).trim()}」：${String(x.reason).trim()}` }));
+  }
+  return out;
+}
+
 // ---------- 頁碼標記與考點卡 ----------
 
 // 每個 h2 標題後面加「（p.FROM–TO）」（BOOK_PAGE_TAGS）；已經有頁碼標記的不重複加

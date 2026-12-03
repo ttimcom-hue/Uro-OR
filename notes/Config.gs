@@ -85,9 +85,14 @@ const CONFIG = {
   BOOK_DETAIL_CHAPTERS: [],        // 空陣列＝全部章節照舊；有列章號（例如 [12, 130]）時，不在清單的章節跳過 ③④，只做 ⑥⑦
   BOOK_MAX_MB: 50,                 // Gemini 讀 PDF 的上限是 50 MB
   BOOK_MAX_PAGES: 120,             // 每個 Task 都要附整份 PDF：太多頁會很快用完額度，請先拆成單章
-  BOOK_EXISTING_PAGE: 'skip',      // 對應的章節分頁已經有內容：'skip' 略過這份 PDF（保護已經做好的筆記）；'append' 接在後面寫；
-                                   // 'quiz' 只補考點卡（接在頁面最後；已經有「🧠 考點卡」就略過），做完改回 'skip'
-  BOOK_QUIZ_BATCH: 5,              // 'quiz' 模式每天最多補做幾份（避免 Gemini 額度用完；做滿了 PDF 留到明天）
+  BOOK_EXISTING_PAGE: 'auto',      // 對應的章節分頁已經有內容時：
+                                   // 'auto' 自動判斷：有圖片或螢光筆（≥ BOOK_FINISHED_MIN_HIGHLIGHTS 段）＝人工整理過 → 只補考點卡；
+                                   //        其他（NotebookLM 草稿）→ 補強：原文粗體加螢光筆、貼圖、h2 頁碼、補充漏抓的粗體與表格、列出可能不一致處，
+                                   //        沒有核心重點就補，最後考點卡。只加不刪，不改原本的字
+                                   // 'skip' 整份略過；'append' 新筆記接在後面；'quiz' 一律只補考點卡
+  BOOK_FINISHED_MIN_HIGHLIGHTS: 3, // 'auto'：螢光筆（任何底色）幾段以上算人工整理過
+  BOOK_ENHANCE_FIX_MARKDOWN: true, // 'auto' 補強時，把 NotebookLM 複製過來沒變粗體的 **字** 改成真的粗體
+  BOOK_QUIZ_BATCH: 5,              // 'quiz'／'auto' 模式每天最多補做幾份舊章節（避免 Gemini 額度用完；做滿了 PDF 留到明天）
   BOOK_CHAPTER_TITLE: 'Ch {{N}} : {{TITLE}}',   // 新建章節分頁的標題格式（和 Campbell Urology 現有分頁一致）
   BOOK_IMAGES: true,               // 自動貼圖：有 BOOK_IMAGE_FOLDER_ID 就用裡面事先拆好的圖（p8_img0.jpeg），否則從 PDF 拆內嵌的 JPEG
   BOOK_IMAGE_PAGE_BASE: 1,         // 事先拆好的圖檔名 p 後面的數字：1＝第一頁是 p1；0＝第一頁是 p0

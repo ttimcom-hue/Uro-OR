@@ -28,7 +28,8 @@ function cancerStatus(){const ss=SpreadsheetApp.openById(CANCER_ID);
   const gid={};[['next','下次討論會'],['todo','注意事項'],['dv','達文西術前'],['trk','個案追蹤'],['stat','統計']].forEach(([k,n])=>{const s=ss.getSheetByName(n);if(s)gid[k]=s.getSheetId()});
   return{newN,warn,late,cnt,mtg:d,listed,url:ss.getUrl(),gid}}
 function cancerImport_(text){const ss=SpreadsheetApp.openById(CANCER_ID);const sh=ss.getSheetByName('刀表匯入');const last=sh.getLastRow();if(last>1)sh.getRange(2,1,last-1,2).clearContent();
-  const lines=String(text||'').replace(/\r/g,'').split('\n').slice(0,5990);if(lines.length)sh.getRange(2,1,lines.length,1).setValues(lines.map(x=>[x]));sh.getRange('B1').setValue(new Date());SpreadsheetApp.flush();try{cancerSync()}catch(x){console.log(x)}return cancerStatus()}
+  const lines=String(typeof csNormOR_==='function'?csNormOR_(text):(text||'')).replace(/\r/g,'').split('\n').slice(0,11990);  // Tab 格式刀表先轉成一個欄位一行（cancer/CancerSheet.gs）
+  if(lines.length)sh.getRange(2,1,lines.length,1).setValues(lines.map(x=>[x]));sh.getRange('B1').setValue(new Date());SpreadsheetApp.flush();try{cancerSync()}catch(x){console.log(x)}return cancerStatus()}
 function apiCancer_(action,text){return JSON.stringify(action==='import'?cancerImport_(text):cancerStatus())}
 // ===== 晨會（Google Drive「W2 科部晨會」資料夾）=====
 // 每週一個子資料夾（名稱 MMDD），主簡報 YYYYMMDD.pptx 的 OUTLINE 頁＝當週議程。

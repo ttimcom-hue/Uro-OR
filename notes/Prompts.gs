@@ -252,6 +252,20 @@ const PROMPTS = {
 6. 輸出格式與筆記相同（JSON blocks，t 只用 h3／ul／p／table）。`,
 
   // ⑦ 考點卡：每章一次，附整份 PDF（BOOK_QUIZ 開啟、類型在 BOOK_QUIZ_KINDS 裡才做）
+  // 補強既有筆記（BOOK_EXISTING_PAGE: 'auto'，頁面是還沒人工整理的 NotebookLM 草稿）：附整份 PDF＋筆記全文，每章一次
+  BOOK_ENHANCE: `你是醫學教科書筆記的編輯。附上的 PDF 是{{KIND_NAME}}「{{CHAPTER}}」的原文；下面是根據它整理、還沒人工補強的筆記。筆記裡的小標標了〔S編號〕、圖像描述標了〔F編號〕。
+請對照原文，輸出 JSON（程式只會「加」螢光筆、圖片、頁碼與補充，不會刪改筆記原本的文字）：
+1. bold：原文以粗體印刷的詞句，在筆記裡對應的文字。每個值必須是筆記裡一字不差、連續出現的字串（例如「倦怠（Burnout）」或「Bloom 的分類學」），越短越好但要完整；筆記沒寫到的不要列。
+2. figs：每個〔F編號〕圖像描述對應的圖在 PDF 第幾頁（i＝編號數字，pg＝PDF 頁碼，第一頁＝1）。
+3. sections：每個〔S編號〕小標涵蓋的 PDF 頁碼範圍（i＝編號數字，from／to）。
+4. missing：原文以粗體印刷、但筆記裡完全沒有寫到的詞句：term（原文粗體字，英文保留原文）、note（依原文那一段寫 1～2 句簡短筆記，{{LANGUAGE}}）。
+5. tables：原文中重要、但筆記沒有做成表格的表格：title（表號與表名）、rows（簡易好讀的版本，第一列是欄位名稱，數據都要保留）。
+6. issues：筆記和原文「明確不一致」的地方（數字、劑量、分期分級、比較方向、名稱）：quote（筆記裡的原句片段）、reason（一句話說明原文怎麼寫、在第幾頁）。只是用字風格不同不要列。
+沒有就回傳空陣列。${BOOK_FAITHFUL_RULE}
+
+【筆記】
+{{NOTES}}`,
+
   BOOK_QUIZ: `你是泌尿科專科醫師考試的出題老師。附上的 PDF 是{{KIND_NAME}}「{{CHAPTER}}」。請根據原文製作考點卡，輸出 JSON：
 1. facts：必背數字與分類表。只收分期、風險分組、劑量、百分比、時程、定義（例如 TNM 分期、風險分組條件、藥物劑量、追蹤間隔、診斷切點）。每筆 item（項目）、content（內容，數字與單位照原文）、pg（所在的 PDF 頁碼，第一頁＝1）。
 2. mcq：{{MCQ}} 題單選題，每題 5 個選項（options，不要自己加 A. B. 編號），偏重臨床決策與鑑別診斷（給情境、問下一步處置或最可能的診斷），不要只考記憶定義。每題附 answer（正確選項的字母，例如 "C"）、explanation（一句話說明為什麼，引用原文的依據）、pg（依據所在的 PDF 頁碼）。錯誤選項要合理、不要一眼就能排除。
@@ -364,6 +378,22 @@ const SCHEMAS = {
       }
     },
     required: ['doc_type', 'doc_title', 'book_title', 'chapter_number', 'short_cite', 'tags', 'total_pages', 'tasks']
+  },
+
+  BOOK_ENHANCE: {
+    type: 'OBJECT',
+    properties: {
+      bold: { type: 'ARRAY', items: { type: 'STRING' } },
+      figs: { type: 'ARRAY', items: { type: 'OBJECT', properties: { i: { type: 'INTEGER' }, pg: { type: 'INTEGER' } }, required: ['i', 'pg'] } },
+      sections: { type: 'ARRAY', items: { type: 'OBJECT', properties: { i: { type: 'INTEGER' }, from: { type: 'INTEGER' }, to: { type: 'INTEGER' } }, required: ['i', 'from', 'to'] } },
+      missing: { type: 'ARRAY', items: { type: 'OBJECT', properties: { term: { type: 'STRING' }, note: { type: 'STRING' } }, required: ['term', 'note'] } },
+      tables: {
+        type: 'ARRAY',
+        items: { type: 'OBJECT', properties: { title: { type: 'STRING' }, rows: { type: 'ARRAY', items: { type: 'ARRAY', items: { type: 'STRING' } } } }, required: ['title', 'rows'] }
+      },
+      issues: { type: 'ARRAY', items: { type: 'OBJECT', properties: { quote: { type: 'STRING' }, reason: { type: 'STRING' } }, required: ['quote', 'reason'] } }
+    },
+    required: ['bold', 'figs', 'sections', 'missing', 'tables', 'issues']
   },
 
   BOOK_QUIZ: {
