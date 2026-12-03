@@ -220,13 +220,14 @@ function mtgImgAI_(blob,wd){
   return aiEvents_(content).filter(e=>e.d>=wd).slice(0,15)}
 /* 每月行程文件（PDF 或圖片）→ 會議清單＋班表＋休假代理 {items, duty:{year,month,ward,er,eswl}, leaves}
    班表（只存人名）：ward＝外科部病房值班表（GU/CS/CVS 一線 w1、二線 sec、4BI／3BI icu、總值 tot；調度板套進 config/main.duty）、
-   er＝泌尿外科急診值班（er1、er2、vs 主治、tot 總值）、eswl＝碎石人力（r 一線、vs 主治）；leaves＝人力表下方的休假、出國、訓練與代理。不存電話分機。 */
+   er＝泌尿外科急診值班（er1、er2、vs 主治、tot 總值）、eswl＝碎石人力（r 一線、vs 主治）；sat＝人力表「星期六住院醫師開刀房人力」（or 上刀房、opd 上午門診，調度板套進週六人力 cfg.sat）；leaves＝人力表下方的休假、出國、訓練與代理。不存電話分機。 */
 const S_=(d)=>({type:'string',description:d||''}),SA_=(p,req)=>({type:'array',items:{type:'object',additionalProperties:false,required:req||Object.keys(p),properties:p}});
-const AI_DOC_SCHEMA={type:'object',additionalProperties:false,required:['events','year','month','ward','er','eswl','leaves'],properties:{
+const AI_DOC_SCHEMA={type:'object',additionalProperties:false,required:['events','year','month','ward','er','eswl','sat','leaves'],properties:{
   events:AI_EV_SCHEMA.properties.events,year:{type:'integer',description:'表頭的西元年（民國年加 1911），沒有就 0'},month:{type:'integer',description:'表頭的月份，沒有就 0'},
   ward:SA_({d:{type:'integer'},w1:S_('GU/CS/CVS 欄（一線）人名'),sec:S_('GU/CS/CVS 右邊「二線」欄人名'),icu:{type:'array',items:{type:'string'},description:'4BI、3BI 前段、3BI 後段、3BI 全 等欄的人名'},tot:S_('總值')}),
   er:SA_({d:{type:'integer'},er1:S_('一線值班'),er2:S_('二線值班'),vs:S_('主治值班'),tot:S_('總值')}),
   eswl:SA_({d:{type:'integer'},r:S_('一線值班'),vs:S_('主治值班')}),
+  sat:SA_({d:{type:'integer',description:'星期六的日期（幾號）'},or:{type:'array',items:{type:'string'},description:'上開刀房的住院醫師'},opd:{type:'array',items:{type:'string'},description:'標 (OPD) 的住院醫師，斜線分開的是兩個人'}}),
   leaves:SA_({name:S_('請假的人'),from:S_('YYYY-MM-DD'),to:S_('YYYY-MM-DD'),reason:S_('事由原文，例如 年休、USANZ 住院醫師訓練'),subs:SA_({from:S_('YYYY-MM-DD'),to:S_('YYYY-MM-DD'),name:S_('代理人')})})}};
 const aiNm_=s=>String(s||'').replace(/\s+/g,'').replace(/(醫師|主任|部長|教授|院長)$/,'').slice(0,8);
 /* 班表沒有寫年月（例如外科部值班表的截圖）：先看檔名（2026.11、202611、11月），再看參考日期（上傳日，或檔名裡的完整日期＝截圖日）：
@@ -240,7 +241,7 @@ function dutyMonth_(name,now,maxDay){let n=String(name||''),t=now||new Date();
   const tz=Utilities.formatDate(t,'Asia/Taipei','yyyy-M-d').split('-').map(Number);let y=tz[0],mo=tz[1];
   const mm=n.match(/(?:^|[^\d])(\d{1,2})\s*月/);if(mm&&+mm[1]>=1&&+mm[1]<=12){const k=+mm[1];if(k<mo-6)y++;return fit({y,m:k,how:'檔名'})}
   if(tz[2]>=15){mo++;if(mo>12){mo=1;y++}}return fit({y,m:mo,how:fd?'截圖日期':'上傳日期'})}
-const dutyMax_=D=>Math.max(0,...['ward','er','eswl'].map(t=>Math.max(0,...((D&&D[t])||[]).map(x=>+x.d||0))));
+const dutyMax_=D=>Math.max(0,...['ward','er','eswl','sat'].map(t=>Math.max(0,...((D&&D[t])||[]).map(x=>+x.d||0))));
 /* 已存的班表：v2.14 以前把檔名裡的截圖日期當成月份，這裡用新規則重算（表頭寫的年月與手動指定的不動） */
 function dutyFix_(D,src,ts){if(!D||!D.year||!D.month||!D.how||D.how==='表頭'||D.how==='手動指定'||D.fixed)return D;  // 沒有 how＝舊版只收表頭有年月的
   const g=dutyMonth_(String(src||'').replace(/^(上傳|Drive)：/,''),new Date(ts||Date.now()),dutyMax_(D));return{...D,year:g.y,month:g.m,how:g.how,fixed:1}}
@@ -253,7 +254,7 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
   /* 分兩次問：①會議＋休假代理 ②三張班表。一次全部問，四頁的人力表 PDF 回覆太長會被截斷、整份失敗；分開後一次失敗也保留另一次 */
   const head='這是泌尿科的行程或班表文件（來源：'+(name||'')+'），可能有好幾頁、每頁是不同的表。year、month＝表頭的西元年月（民國年加 1911），沒有就填 0。\n';
   const tail=(ros.length?'本科人員名冊（表上的人名若跟其中一位只差一個字、字形相近，多半是讀錯字，請寫成名冊上的寫法；差兩個字以上就是別人，照原文；其他科的人照原文）：'+ros.join('、')+'\n':'')
-    +'沒有的表給空陣列。不要輸出電話分機、門診、刀房人力，也不要輸出任何病人資料。';
+    +'沒有的表給空陣列。不要輸出電話分機、平日的門診與刀房人力（只有「星期六住院醫師開刀房人力」要輸出，放在 sat），也不要輸出任何病人資料。';
   const pick=(ks)=>({type:'object',additionalProperties:false,required:ks,properties:Object.fromEntries(ks.map(k=>[k,AI_DOC_SCHEMA.properties[k]]))});
   const r={},errs=[];
   try{Object.assign(r,aiCall_([doc,{type:'text',text:head
@@ -264,8 +265,9 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
     +'leaves：每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'+tail}],{schema:pick(['events','year','month','leaves'])})||{})}
   catch(e){errs.push('會議／休假：'+String(e.message||e).slice(0,100))}
   try{const d=aiCall_([doc,{type:'text',text:head
-    +'請只讀值班表：ward＝「外科部病房值班表」（欄位有 GS/PDS、GU/CS/CVS、NS/PS、總值、4BI、3BI…）每天一筆；er＝「泌尿外科急診值班表」每天一筆；eswl＝「碎石人力表」每天一筆（整列空白的日子不要列）。人名照原文。\n'+tail}],{schema:pick(['year','month','ward','er','eswl'])})||{};
-    r.ward=d.ward;r.er=d.er;r.eswl=d.eswl;if(!r.year)r.year=d.year;if(!r.month)r.month=d.month}
+    +'請只讀值班表：ward＝「外科部病房值班表」（欄位有 GS/PDS、GU/CS/CVS、NS/PS、總值、4BI、3BI…）每天一筆；er＝「泌尿外科急診值班表」每天一筆；eswl＝「碎石人力表」每天一筆（整列空白的日子不要列）。'
+    +'sat＝人力表裡「星期六住院醫師開刀房人力」每個星期六一筆：d＝幾號；or＝上開刀房的人（用頓號、逗號隔開的那些）；opd＝後面標「(OPD)」的人（「宛妤/又瑄(OPD)」是兩個人都 OPD）。「星期六專師值班人員」不要讀。人名照原文（只寫名字沒寫姓也照寫）。\n'+tail}],{schema:pick(['year','month','ward','er','eswl','sat'])})||{};
+    r.ward=d.ward;r.er=d.er;r.eswl=d.eswl;r.sat=d.sat;if(!r.year)r.year=d.year;if(!r.month)r.month=d.month}
   catch(e){errs.push('班表：'+String(e.message||e).slice(0,100))}
   if(errs.length===2)throw new Error(errs.join('；'));
   let Y=+r.year||0;if(Y&&Y<1911)Y+=1911;let M=+r.month||0,how='表頭';
@@ -277,10 +279,11 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
   const duty={year:Y,month:M,how,
     ward:days(r.ward,x=>({d:+x.d,w1:aiNm_(x.w1),sec:aiNm_(x.sec),icu:(Array.isArray(x.icu)?x.icu:[]).map(aiNm_).filter(Boolean),tot:aiNm_(x.tot)})),
     er:days(r.er,x=>({d:+x.d,er1:aiNm_(x.er1),er2:aiNm_(x.er2),vs:aiNm_(x.vs),tot:aiNm_(x.tot)})),
-    eswl:days(r.eswl,x=>({d:+x.d,r:aiNm_(x.r),vs:aiNm_(x.vs)})).filter(x=>x.r||x.vs)};
+    eswl:days(r.eswl,x=>({d:+x.d,r:aiNm_(x.r),vs:aiNm_(x.vs)})).filter(x=>x.r||x.vs),
+    sat:days(r.sat,x=>{const L=a=>(Array.isArray(a)?a:[a]).flatMap(v=>String(v||'').split(/[、,，\/／\s]+/)).map(v=>aiNm_(v.replace(/[（(]\s*OPD\s*[)）]/i,''))).filter(Boolean);return{d:+x.d,or:L(x.or),opd:L(x.opd)}}).filter(x=>x.or.length||x.opd.length)};
   const leaves=(Array.isArray(r.leaves)?r.leaves:[]).map(l=>{const from=aiD_(l.from),to=aiD_(l.to)||from,n=aiNm_(l.name);if(!from||!n)return null;
     return{name:n,from,to:to<from?from:to,reason:String(l.reason||'').replace(/\s+/g,' ').trim().slice(0,40),subs:(Array.isArray(l.subs)?l.subs:[]).map(x=>({from:aiD_(x.from)||from,to:aiD_(x.to)||to,name:aiNm_(x.name)})).filter(x=>x.name)}}).filter(Boolean);
-  return{items,duty:Y&&M&&(duty.ward.length||duty.er.length||duty.eswl.length)?duty:null,leaves,err:errs.join('；')}}
+  return{items,duty:Y&&M&&(duty.ward.length||duty.er.length||duty.eswl.length||duty.sat.length)?duty:null,leaves,err:errs.join('；')}}
 /* 重要醫學會：內建清單（2026/11 查證，來源見 url）＋每週用 Claude 網路搜尋補上、更新 */
 const MTG_CONF=[
  {key:'tua_mid',title:'TUA 半年會（第12屆半年會暨學術演講會）',date:'2027-01-16',end:'',place:'台北新光醫院 友誼大樓',deadline:'2026-11-01',late:'',url:'https://www.tua.org.tw/tua/tw/mid-year-meeting'},
@@ -369,13 +372,13 @@ function calWrite_(k,obj,dropPrefix){const L=LockService.getScriptLock();L.waitL
   const rows=n?sh.getRange(1,1,n,3).getValues():[];for(let i=rows.length-1;i>=0;i--){const key=String(rows[i][0]);if(key===k||(dropPrefix&&key.indexOf(dropPrefix)===0))sh.deleteRow(i+1)}
   if(obj){const r=sh.getLastRow()+1,rg=sh.getRange(r,1,1,3);rg.setNumberFormat('@');rg.setValues([[k,JSON.stringify({ts:Date.now(),...obj}),new Date().toISOString()]])}}finally{L.releaseLock()}}
 /* meeting/cal：行事曆的補充活動 {ts, ai:有沒有金鑰, items:[{sk 來源鍵, src 來源說明, kind, title, d, end, t, tend, place, who, url}],
-   duty:{'YYYY-MM':{ts,src,ward:{DD:{w1,sec,icu,tot}},er:{DD:{er1,er2,vs,tot}},eswl:{DD:{r,vs}}}}, leaves:[{name,from,to,reason,subs:[{from,to,name}],src}]}
+   duty:{'YYYY-MM':{ts,src,ward:{DD:{w1,sec,icu,tot}},er:{DD:{er1,er2,vs,tot}},eswl:{DD:{r,vs}},sat:{DD:{or:[名],opd:[名]}}}}, leaves:[{name,from,to,reason,subs:[{from,to,name}],src}]}
    班表：同一個月較新的檔案蓋過較舊的（逐日）；休假：同一人同一天開始的只留較新的一筆 */
 function meetingCalRead(){const R=calRead_(),items=[],duty={},lv={};let ts=0;
   const acc={};Object.keys(R).filter(k=>/^acc:/.test(k)).forEach(k=>acc[k.slice(4)]={found:R[k].found||[],url:R[k].url||'',ts:R[k].ts||0});
   Object.keys(R).filter(k=>k!=='conf'&&!/^acc:/.test(k)).sort((a,b)=>(R[a].ts||0)-(R[b].ts||0)).forEach(k=>{const o=R[k];ts=Math.max(ts,o.ts||0);(o.items||[]).forEach(x=>items.push({...x,sk:k,src:o.src||k,...(o.file&&(o.file.id||o.file.url)?{file:{id:o.file.id||'',url:o.file.url||'',name:o.file.name||'',mime:o.file.mime||''}}:{})}));
-    const D=dutyFix_(o.duty,o.src,o.ts);if(D&&D.year&&D.month){const mo=D.year+'-'+String(D.month).padStart(2,'0'),T=duty[mo]=duty[mo]||{ts:0,src:[],ward:{},er:{},eswl:{}};
-      ['ward','er','eswl'].forEach(t=>(D[t]||[]).forEach(x=>{const{d,...v}=x;T[t][String(d).padStart(2,'0')]=v}));T.ts=Math.max(T.ts,o.ts||0);T.src.push(o.src||k)}
+    const D=dutyFix_(o.duty,o.src,o.ts);if(D&&D.year&&D.month){const mo=D.year+'-'+String(D.month).padStart(2,'0'),T=duty[mo]=duty[mo]||{ts:0,src:[],ward:{},er:{},eswl:{},sat:{}};
+      ['ward','er','eswl','sat'].forEach(t=>(D[t]||[]).forEach(x=>{const{d,...v}=x;T[t][String(d).padStart(2,'0')]=v}));T.ts=Math.max(T.ts,o.ts||0);T.src.push(o.src||k)}
     (o.leaves||[]).forEach(l=>lv[l.name+'|'+l.from]={...l,src:o.src||k})});
   confItems_(R.conf).forEach(x=>items.push({...x,sk:'conf'}));
   /* 上傳與 Drive 讀到的檔案清單（入口、行事曆列出來可刪除；只有班表、沒有會議的檔案也列） */
@@ -392,8 +395,8 @@ function meetingCal(){if(!aiKey_())return meetingCalRead();const t0=Date.now(),R
     if(depth<3){const fi=f.getFolders();while(fi.hasNext())walk(fi.next(),depth+1,all)}};
   try{walk(DriveApp.getFolderById(MTG_FOLDER),0,false)}catch(e){console.log(e)}
   try{walk(DriveApp.getFolderById(inboxFolder_()),0,true)}catch(e){console.log('收件匣',e)}
-  files.forEach(x=>{if(Date.now()-t0>240000)return;const k='f:'+x.getId()+'|'+x.getLastUpdated().getTime();if((R[k]&&R[k].v>=2)||x.getSize()>25*1024*1024)return;  // v2＝連班表、休假一起讀；舊版讀過的會重讀一次
-    try{calWrite_(k,{src:'Drive：'+x.getName(),v:2,file:{id:x.getId(),name:x.getName(),mime:x.getMimeType()},...calDocAI_(x.getBlob(),x.getName())},'f:'+x.getId()+'|')}catch(e){console.log('行程 PDF',x.getName(),e)}});
+  files.forEach(x=>{if(Date.now()-t0>240000)return;const k='f:'+x.getId()+'|'+x.getLastUpdated().getTime();if((R[k]&&(R[k].v>=3||(R[k].v>=2&&!/人力表/.test(x.getName()))))||x.getSize()>25*1024*1024)return;  // v2＝連班表、休假一起讀；v3＝加讀星期六開刀房人力（人力表重讀一次）
+    try{calWrite_(k,{src:'Drive：'+x.getName(),v:3,file:{id:x.getId(),name:x.getName(),mime:x.getMimeType()},...calDocAI_(x.getBlob(),x.getName())},'f:'+x.getId()+'|')}catch(e){console.log('行程 PDF',x.getName(),e)}});
   // 2) 學會日期：每 7 天用網路搜尋更新一次
   // 2) 醫學會、TUA 行事曆、錄取名單：每 CONF_DAYS 天（預設 3 天）上網更新一次
   if(Date.now()-t0<200000){try{confRefresh_(false)}catch(e){console.log('學會',e)}}
@@ -405,7 +408,7 @@ function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請
   const k='u:'+Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,bytes).map(x=>(x+256).toString(16).slice(-2)).join('');
   /* 有讀到會議、而且不是班表／人力表的檔案，存成行事曆附件（存失敗不影響辨識結果） */
   let file=null;if(items.length&&!got.duty&&!(got.leaves||[]).length){try{file=attSave_(bytes,String(b.mime||'application/octet-stream'),name)}catch(e){console.log('附件',e)}}
-  calWrite_(k,{src:'上傳：'+name,v:2,file,...got});
+  calWrite_(k,{src:'上傳：'+name,v:3,file,...got});
   const dutyN=got.duty?['ward','er','eswl'].reduce((m,t)=>Math.max(m,(got.duty[t]||[]).length),0):0;
   return{k,n:items.length,err:got.err||'',duty:dutyN,dutyMo:got.duty?got.duty.year+'/'+got.duty.month+(got.duty.how&&got.duty.how!=='表頭'?'（依'+got.duty.how+'判斷）':''):'',lv:(got.leaves||[]).length,cal:meetingCalRead()}}
 function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[ufwl]:/.test(k))throw new Error('只能刪除上傳、網址、LINE 或 Drive 的行程');
@@ -420,7 +423,7 @@ function meetingUrl_(b,internal){if(!internal&&authOn()&&!sessEmail_(b.sess))thr
   else{const txt=pageText_(r.getContentText());if(txt.length<40)throw new Error('這個網頁讀不到文字（可能要登入或用 JavaScript 顯示），請改用截圖上傳');doc={type:'text',text:'以下是網頁 '+url+' 的內容：\n'+txt}}
   const got=calDocRun_(doc,url,{month:b.month});got.items.forEach(x=>{if(!x.url)x.url=url});
   const k='w:'+Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,url).map(x=>(x+256).toString(16).slice(-2)).join('');
-  calWrite_(k,{src:'網址：'+url.slice(0,80),v:2,file:{url},...got});return{k,n:got.items.length,duty:0,lv:(got.leaves||[]).length,cal:meetingCalRead()}}
+  calWrite_(k,{src:'網址：'+url.slice(0,80),v:3,file:{url},...got});return{k,n:got.items.length,duty:0,lv:(got.leaves||[]).length,cal:meetingCalRead()}}
 /* HTML → 純文字（去掉 script／style、標籤），最多 30000 字 */
 function pageText_(h){const t=String(h||'').replace(/<(script|style|noscript)[\s\S]*?<\/\1>/gi,' ').replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi,'\n').replace(/<[^>]+>/g,' ')
   .replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#(\d+);/g,(m,n)=>String.fromCharCode(+n));

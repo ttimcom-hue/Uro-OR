@@ -972,21 +972,39 @@ async function dutyImgParse(f){const msg=t=>{const m=$('#dutyimgmsg');if(m)m.tex
   dutyMonth=`${Y}-${pad(M)}`;saveCfg();render();msg(`已匯入 ${Y}/${M} 共 ${days} 天、本科 ${n} 人次。請對照月曆，名字不對可點掉重加。`)}catch(e){msg(e&&e.code==='rate_limited'?'請稍後再試':'辨識失敗，請改用貼上文字。')}}
 /* 外科部病房值班表一列一天 {d,w1:GU 一線,sec:GU 二線,icu:[4BI、3BI…],tot:總值}（人名）→ cfg.duty；只留對得到本科住院醫師的名字 */
 /* only：只套這些角色（住院醫師排班已公告的月份只補一線、總值），其他角色保留原本的 */
-function applyDutyRows(Y,M,rows,only){const pad=x=>String(x).padStart(2,'0');
- /* 班表上的人名對到本科住院醫師；AI 讀錯一個字（「謝佳壓」→謝佳駤）也算，但要只對到一個人 */
- const near1=(a,b)=>a.length===b.length&&a.length>=3&&[...a].filter((c,i)=>c!==b[i]).length===1;
- const match=name=>{name=String(name||'').replace(/\s/g,'');if(!name)return null;const r=cfg.res.find(r=>resKeys(r).some(k=>k&&(name.includes(k)||k.includes(name)&&name.length>=2)));if(r)return r.id;
-  const L=cfg.res.filter(r=>resKeys(r).some(k=>k&&near1(name,k)));return L.length===1?L[0].id:null};
+/* 班表、人力表上的人名對到本科住院醫師；AI 讀錯一個字（「謝佳壓」→謝佳駤）也算，但要只對到一個人。
+   short：只寫名字（兩個字，例如人力表週六的「佳駤」）也容許錯一個字 */
+function resMatch(name,short){name=String(name||'').replace(/\s/g,'').replace(/(醫師|主任)$/,'');if(!name)return null;const r=cfg.res.find(r=>resKeys(r).some(k=>k&&(name.includes(k)||k.includes(name)&&name.length>=2)));if(r)return r.id;
+ const near1=(a,b)=>a.length===b.length&&a.length>=(short?2:3)&&[...a].filter((c,i)=>c!==b[i]).length===1;
+ const L=cfg.res.filter(r=>resKeys(r).some(k=>k&&(near1(name,k)||(short&&name.length===2&&k.length>2&&near1(name,k.slice(-2))))));return L.length===1?L[0].id:null}
+function applyDutyRows(Y,M,rows,only){const pad=x=>String(x).padStart(2,'0');const match=nm=>resMatch(nm);
  cfg.duty=cfg.duty||{};let n=0,days=0;
  for(const row of rows){const d=+row.d;if(!d||d>31)continue;const ds=`${Y}-${pad(M)}-${pad(d)}`;const L=only?(cfg.duty[ds]||[]).filter(x=>!only.includes(String(x).split(':')[1]||'')):[];const add=(nm,ro)=>{if(only&&!only.includes(ro))return;const id=match(nm);if(id&&!L.some(x=>x.startsWith(id+':')))L.push(id+':'+ro)};
   add(row.sec,'sec');add(row.w1,'w1');(Array.isArray(row.icu)?row.icu:[row.icu]).forEach(x=>add(x,'icu'));add(row.tot,'tot');days++;
   if(L.length){cfg.duty[ds]=L;n+=L.length}else delete cfg.duty[ds]}
  return{n,days}}
 /* Apps Script AI 辨識的外科部病房值班表（meeting/cal.duty，來源：科務收件匣或晨會資料夾的班表）：每個月的檔案有更新（ts 變大）才套用一次，之後手動修改不會被蓋掉 */
-async function inboxDuty(){if(!gsOn())return;try{const v=await gsGet('meeting/cal');if(!v||!v.duty)return;cfg.dutyAuto=cfg.dutyAuto||{};const msg=[];
- for(const[mo,o]of Object.entries(v.duty)){const rows=Object.entries(o.ward||{}).map(([d,r])=>({d:+d,...r}));if(!rows.length||(+cfg.dutyAuto[mo]||0)>=(+o.ts||0))continue;
+async function inboxDuty(){if(!gsOn())return;try{const v=await gsGet('meeting/cal');if(!v)return;cfg.dutyAuto=cfg.dutyAuto||{};const msg=[];
+ const lv=inboxLeaves(v.leaves),sat=inboxSat(v.duty);if(lv)msg.push(`休假 ${lv} 筆`);if(sat)msg.push(`週六人力 ${sat} 天`);
+ for(const[mo,o]of Object.entries(v.duty||{})){const rows=Object.entries(o.ward||{}).map(([d,r])=>({d:+d,...r}));if(!rows.length||(+cfg.dutyAuto[mo]||0)>=(+o.ts||0))continue;
   const[Y,M]=mo.split('-').map(Number);const r=applyDutyRows(Y,M,rows,(cfg.dutyRoster||{})[mo]?['w1','tot']:null);cfg.dutyAuto[mo]=+o.ts;msg.push(`${M} 月 ${r.days} 天`)}
- if(msg.length){saveCfg();render();toast('已從 Drive 班表套用值班：'+msg.join('、'))}}catch(e){}}
+ if(msg.length){saveCfg();render();toast('已從 Drive 人力表／班表套用：'+msg.join('、'))}}catch(e){}}
+/* 人力表下方的休假（meeting/cal.leaves，例如「陳正宇醫師 年休(11/30~12/13)」）→ 調度板休假登記 cfg.leaves（全天）。
+   每筆只加一次（記在 cfg.lvAuto）：之後在調度板改或刪都不會被加回來；同一人同一天開始已經登記的不重複 */
+function inboxLeaves(L){if(!Array.isArray(L))return 0;cfg.lvAuto=cfg.lvAuto||{};cfg.leaves=cfg.leaves||[];let n=0;
+ for(const l of L){if(!l||!l.name||!l.from)continue;const k=`${l.name}|${l.from}|${l.to||l.from}`;if(cfg.lvAuto[k])continue;const id=resMatch(l.name);if(!id)continue;cfg.lvAuto[k]=1;
+  if(cfg.leaves.some(x=>x.r===id&&x.from===l.from))continue;const type=LTYPES.find(t=>t!=='請假'&&String(l.reason||'').includes(t.replace(/請假$/,'')))||(/年休|特休/.test(l.reason||'')?'年休':'請假');
+  cfg.leaves.push({r:id,type,from:l.from,to:l.to&&l.to>=l.from?l.to:l.from,half:'all',src:'人力表'});n++}
+ return n}
+/* 人力表「星期六住院醫師開刀房人力」（meeting/cal.duty[月].sat：{日:{or:[名],opd:[名]}}）→ 週六人力 cfg.sat：上刀房＝報一天（當天值班＝值班），(OPD)＝上午 OPD。
+   每個月的檔案有更新（ts 變大）才套用一次（記在 cfg.satAuto），之後手動修改不會被蓋掉 */
+function inboxSat(D){if(!D)return 0;cfg.satAuto=cfg.satAuto||{};cfg.sat=cfg.sat||{};let n=0;
+ for(const[mo,o]of Object.entries(D)){const S=o&&o.sat;if(!S||!Object.keys(S).length||(+cfg.satAuto[mo]||0)>=(+o.ts||0))continue;cfg.satAuto[mo]=+o.ts;
+  for(const[d,x]of Object.entries(S)){const ds=`${mo}-${String(+d).padStart(2,'0')}`;if(dowOf(ds)!==6)continue;const ppl={};
+   for(const nm of x.opd||[]){const id=resMatch(nm,true);if(id)ppl[id]='opd'}
+   for(const nm of x.or||[]){const id=resMatch(nm,true);if(id&&!ppl[id])ppl[id]=onDuty(id,ds)?'duty':'full'}
+   if(Object.keys(ppl).length){cfg.sat[ds]={ppl,src:'人力表'};n++}}}
+ return n}
 /* 住院醫師排班（roster.html）已公告的月份：roster/YYYY-MM.out（{日:{or:[id],icu:{單位:id},er}}）→ cfg.duty 的二線（刀班）與 ICU。
    這個月本科住院醫師原本的二線／ICU／未分類值班換成排班的，一線、總值不動；排班有更新（ts 變大）才再套一次（記在 cfg.dutyRoster）。 */
 let rosterDutyAt=0;
