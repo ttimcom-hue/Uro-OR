@@ -74,7 +74,7 @@ h2{font-size:18px;margin:0 0 8px}
 .topic summary::-webkit-details-marker{display:none}
 .chl{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
 .chl td,.chl th{padding:5px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-.chl th{color:var(--mut);font-weight:500;font-size:12.5px}
+.chl th{color:var(--mut);font-weight:500;font-size:12.5px;white-space:nowrap}
 .chl td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .low{color:var(--bad);font-weight:700}
 .weak{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
@@ -104,6 +104,18 @@ h2{font-size:18px;margin:0 0 8px}
 .chip input{accent-color:var(--acc)}
 .rv{border-top:1px solid var(--line);padding:10px 0}
 .rv .qtext{font-size:15.5px;margin:4px 0 6px}
+.chat{display:flex;flex-direction:column;gap:8px;margin:8px 0}
+.bub{border-radius:14px;padding:9px 12px;max-width:92%;white-space:pre-wrap}
+.bub.q{background:var(--soft);align-self:flex-start}
+.bub.a{background:var(--bg);border:1px solid var(--line);align-self:flex-end}
+.bub.c{background:var(--okbg);align-self:flex-start;font-size:14.5px}
+.bub small{display:block;color:var(--mut);font-size:12px}
+.steps{display:flex;gap:4px;margin:6px 0 10px}
+.steps span{flex:1;text-align:center;font-size:12px;padding:4px 2px;border-radius:8px;background:var(--bg);color:var(--mut)}
+.steps .on{background:var(--acc);color:#fff;font-weight:700}.steps .ok{background:var(--soft);color:var(--acc)}
+textarea{width:100%;min-height:110px;resize:vertical}
+.mic.on{background:var(--bad);border-color:var(--bad);color:#fff}
+.gen{display:inline-block;font-size:12px;color:#8a5a00;background:light-dark(#fff3d6,#3a2c0c);border-radius:6px;padding:0 6px;margin-left:4px}
 @media(max-width:480px){.stats.six{grid-template-columns:repeat(2,1fr)}.phases{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -119,11 +131,11 @@ const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8f
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const TABS=[['today','今日'],['mock','模考'],['oral','口試'],['prog','進度']];
-const SOON={oral:'🎤 口試模擬'};
+const OK_='study:oral';
 const TOPICS=['攝護腺癌','BPH','膀胱癌','腎腫瘤','UTUC','結石','排尿障礙','小兒','男科','感染','外傷','睪丸／陰莖／腎上腺腫瘤','腎生理與梗阻','移植','基礎與診斷','手術基本原則','其他'];
 const MK='study:mock';
 const QK='study:queue';
-let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={},P=null,pErr='',pBusy=false,topic='',X=null,XR=null,xErr='',xBusy=false,xTimer=0,xOnlyWrong=false;
+let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={},P=null,pErr='',pBusy=false,topic='',X=null,XR=null,xErr='',xBusy=false,xTimer=0,xOnlyWrong=false,OR=null,OS=null,oErr='',oBusy=false,oWarn='',rec=null;
 
 async function api(action,body){
  const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action},body||{})))});
@@ -274,9 +286,56 @@ function mockView(){const g=gate();if(g&&!D)return g;if(XR)return mockResult();i
 function mPick(L){if(!X)return;const q=X.items[X.cur];if('ABCDE'.indexOf(L)>=q.opts.length)return;X.ans[q.id]=X.ans[q.id]===L?undefined:L;if(!X.ans[q.id])delete X.ans[q.id];mSave();render()}
 function mGo(i){X.cur=Math.max(0,Math.min(X.items.length-1,i));mSave();render()}
 
-function soonView(){const g=gate();if(g&&!D)return g;return `<div class="card center"><div class="big">🚧</div><h2>${SOON[tab]}</h2><p class="muted">即將推出。</p></div>`}
+// ---------- 口試模擬 ----------
+// 病例由 AI 只用題庫的必背與考題產生；不能輸入真實病例。回答送出前先檢查病歷號、身分證號、電話（和後端 studyPrivacy_ 同一套）
+function privacy(t){t=String(t||'');const w=[];const ph=/(?:^|\D)09\d{2}[-\s]?\d{3}[-\s]?\d{3}(?!\d)/g;
+ if(/[A-Za-z][12]\d{8}/.test(t))w.push('身分證號');
+ if(ph.test(t)||/(?:^|\D)0\d{1,2}[-\s)]\d{3,4}[-\s]?\d{4}(?!\d)/.test(t))w.push('電話');
+ if(/(?:^|\D)\d{7,}(?!\d)/.test(t.replace(/[A-Za-z][12]\d{8}/g,' ').replace(ph,' ')))w.push('病歷號（7 位以上數字）');return w}
+const oSave=()=>{try{OR?localStorage.setItem(OK_,JSON.stringify(OR)):localStorage.removeItem(OK_)}catch(e){}};
+try{OR=JSON.parse(localStorage.getItem(OK_)||'null')}catch(e){OR=null}
+async function startOral(){const tp=$('#otopic').value;oBusy=true;oErr='';OS=null;render();
+ try{const r=await api('study.oral',tp?{topic:tp}:{});OR=Object.assign(r,{chat:[{w:'q',s:0,t:r.q}]});oSave()}catch(e){oErr=e.message}oBusy=false;render();window.scrollTo(0,0)}
+async function sendOral(){const ta=$('#oans');const t=ta.value.trim();if(!t)return;
+ const bad=privacy(t);if(bad.length){oWarn=`回答裡好像有${bad.join('、')}。口試只用虛構病例，請不要輸入病人資料，拿掉後再送。`;render();$('#oans').value=t;return}
+ stopMic();oWarn='';oBusy=true;oErr='';OR.draft=t;render();
+ try{const r=await api('study.oralAnswer',{oid:OR.oid,text:t});const chat=OR.chat.concat([{w:'a',t}]);
+  if(r.comment)chat.push({w:'c',t:r.comment,sc:r.score,s:OR.stage});
+  if(r.summary){OS=Object.assign(r.summary,{topic:OR.topic,title:OR.title,cc:OR.cc,chat});OR=null}
+  else{OR=Object.assign(r,{chat:chat.concat([{w:'q',s:r.stage,t:r.q,f:r.follow}])});OR.draft=''}oSave()}
+ catch(e){oErr=e.message;if(/找不到這場口試|已經結束/.test(e.message)){OR=null;oSave()}}
+ oBusy=false;render();const el=$('#oans');if(el){el.focus();el.scrollIntoView({block:'center'})}}
+function stopMic(){if(rec){try{rec.stop()}catch(e){}rec=null}}
+function mic(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){alert('這個瀏覽器不支援語音輸入（可用 Chrome，或用手機鍵盤的麥克風）');return}
+ if(rec){stopMic();render();return}
+ rec=new SR();rec.lang='zh-TW';rec.continuous=true;rec.interimResults=false;
+ rec.onresult=e=>{const ta=$('#oans');if(!ta)return;for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)ta.value+=(ta.value&&!/\s$/.test(ta.value)?'，':'')+e.results[i][0].transcript;OR.draft=ta.value};
+ rec.onend=()=>{rec=null;const b=$('[data-act=mic]');if(b){b.classList.remove('on');b.textContent='🎤 語音'}};
+ try{rec.start()}catch(e){rec=null}render()}
+const NOTICE='<p class="warn" style="margin:6px 0 0">⚠️ 不要輸入任何病人資料（姓名、病歷號、身分證號、電話、真實病例）。口試病例都是 AI 用題庫的教科書與指引資料產生的虛構病例。</p>';
+function oralSetup(){return `<div class="card"><h2>🎤 口試模擬</h2><p class="muted" style="margin-top:0">AI 扮演口試委員：給一個只有主訴與基本資料的病例，依序問 鑑別診斷 → 檢查 → 判讀與分期 → 治療選擇與理由 → 併發症處理。回答不完整會追問一次，但不會告訴你答案；最後每階段 0–10 分，列出漏掉的重點和出處。</p>
+ <div class="row"><label>主題 <select id="otopic"><option value="">隨機（偏向較弱的主題）</option>${TOPICS.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label></div>${NOTICE}
+ ${oErr?`<p class="warn">${esc(oErr)}</p>`:''}<div class="row"><button class="btn" data-act="ostart" ${oBusy?'disabled':''}>${oBusy?'口試委員出題中…（約半分鐘）':'開始口試'}</button></div>
+ <p class="muted">AI 用的是科務入口設定的 Claude（或 Gemini）。只會用題庫裡該主題的必背與考題；超出資料的內容會標「一般臨床原則，請查證」。</p></div>`}
+function chatHtml(L){return L.map(m=>m.w==='q'?`<div class="bub q"><small>口試委員${m.f?'（追問）':`・${esc((OR||OS).stages?.[m.s]||['鑑別診斷','檢查','判讀與分期','治療選擇與理由','併發症處理'][m.s]||'')}`}</small>${esc(m.t)}</div>`:m.w==='a'?`<div class="bub a"><small>我</small>${esc(m.t)}</div>`:`<div class="bub c"><small>講評・${m.sc} / 10 分</small>${esc(m.t)}</div>`).join('')}
+function oralRun(){const st=OR.stages||[];return `<div class="card"><div class="qmeta"><span class="tag">${esc(OR.topic)}</span><button class="btn ghost small" data-act="oquit">放棄這場</button></div>
+ <h2>📋 ${esc(OR.title||'病例')}</h2><p style="margin:0"><b>主訴：</b>${esc(OR.cc)}</p><p class="muted" style="margin:4px 0 0">${esc(OR.basics)}</p>
+ <div class="steps">${st.map((x,i)=>`<span class="${i===OR.stage?'on':i<OR.stage?'ok':''}">${i+1}. ${esc(x)}</span>`).join('')}</div></div>
+ <div class="card"><div class="chat">${chatHtml(OR.chat||[])}</div>
+ <textarea id="oans" placeholder="打字或按 🎤 語音回答（不要輸入病人資料）" ${oBusy?'disabled':''}>${esc(OR.draft||'')}</textarea>
+ ${oWarn?`<p class="warn">${esc(oWarn)}</p>`:''}${oErr?`<p class="warn">${esc(oErr)}</p>`:''}
+ <div class="row"><button class="btn" data-act="osend" ${oBusy?'disabled':''}>${oBusy?'口試委員評分中…':'送出回答'}</button><button class="btn ghost small mic ${rec?'on':''}" data-act="mic" ${oBusy?'disabled':''}>${rec?'⏹ 停止語音':'🎤 語音'}</button></div>${NOTICE}</div>`}
+function oralResult(){const S=OS,st=['鑑別診斷','檢查','判讀與分期','治療選擇與理由','併發症處理'];
+ return `<div class="card center"><div class="big t">${S.total}<span style="font-size:20px"> / 50</span></div><p>${esc(S.topic)}｜${esc(S.title||'')}</p>
+ <table class="chl" style="max-width:420px;margin:auto"><tr><th>階段</th><th>分數</th><th>講評</th></tr>${S.scores.map((x,i)=>`<tr><td>${st[i]}</td><td class="n ${x<6?'low':''}">${x}</td><td>${esc(S.comments[i]||'')}</td></tr>`).join('')}</table>
+ <div class="row" style="justify-content:center"><button class="btn" data-act="onew">再來一場</button></div></div>
+ <div class="card"><h2>漏掉的重點</h2>${S.missed.length?S.missed.map(m=>`<div class="rv"><span class="tag">${esc(m.stage)}</span> ${esc(m.point)}<div class="src">📖 ${m.src.length?esc(m.src.join('；')):''}${m.general?`<span class="gen">${esc(S.general)}</span>`:''}</div></div>`).join(''):'<p class="muted">沒有漏掉的重點 🎉</p>'}</div>
+ ${S.chapters.length?`<div class="card"><h2>建議回去讀</h2>${S.chapters.map(c=>`<div class="rv">${c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch}</a>`:`Ch ${c.ch}`} ${esc(c.name)}</div>`).join('')}</div>`:''}
+ <details class="card"><summary style="cursor:pointer">問答紀錄</summary><div class="chat">${chatHtml(S.chat)}</div></details>`}
+function oralView(){const g=gate();if(g&&!D)return g;if(OS)return oralResult();if(OR)return oralRun();return oralSetup()}
 
-function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():soonView()}
+
+function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():oralView()}
 
 function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=L===it.ans,sec=Math.round((Date.now()-t0)/1000);
  ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();render();
@@ -304,6 +363,9 @@ document.addEventListener('click',e=>{const o=e.target.closest('[data-opt]');if(
  else if(k==='mmark'){const id=X.items[X.cur].id;if(X.mark[id])delete X.mark[id];else X.mark[id]=1;mSave();render()}
  else if(k==='mgomark'){const n=X.items.length;for(let j=1;j<=n;j++){const i=(X.cur+j)%n;if(X.mark[X.items[i].id]){mGo(i);break}}}
  else if(k==='mnew'){XR=null;render()}
+ else if(k==='ostart')startOral();else if(k==='osend')sendOral();else if(k==='mic')mic();
+ else if(k==='onew'){OS=null;render()}
+ else if(k==='oquit'){if(confirm('放棄這場口試？不會記錄分數。')){stopMic();OR=null;oSave();render()}}
  else if(k==='monlywrong'){xOnlyWrong=a.checked;render()}
  else if(k==='flag')flag();else if(k==='anki')toggleAnki();else if(k==='savelog')saveLog();else if(k==='reload')load()});
 document.addEventListener('keydown',e=>{if(tab==='mock'&&X&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)){
@@ -315,6 +377,7 @@ document.addEventListener('keydown',e=>{if(tab==='mock'&&X&&!/INPUT|TEXTAREA|SEL
  if(e.key==='Enter'&&ans[it.id]){cur++;t0=Date.now();render()}
  if(e.key===' '&&e.target.closest&&e.target.closest('[data-act=anki]')){e.preventDefault();toggleAnki()}});
 function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&!P&&AUTH.signedIn())loadProg()}
+document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
 // 圖表的滑過提示
 document.addEventListener('pointerover',e=>{const g=e.target.closest&&e.target.closest('[data-tip]'),t=$('#tip');if(!t)return;if(!g){t.style.display='none';return}t.textContent=g.dataset.tip;t.style.display='block';const r=g.getBoundingClientRect();t.style.left=Math.min(innerWidth-t.offsetWidth-6,Math.max(6,r.left+r.width/2-t.offsetWidth/2))+'px';t.style.top=Math.max(6,r.top-t.offsetHeight-6)+'px'});
 window.addEventListener('hashchange',route);

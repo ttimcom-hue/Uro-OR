@@ -283,9 +283,8 @@ t('模考 API：不給答案、交卷寫模考與作答、答錯歸 1 盒、不�
   const st = M.api('me', 'mock', { n: 50 });
   assert.strictEqual(st.n, 7, '近 7 天做過的 m2 不出、m3 超過 7 天可以出'); assert.strictEqual(st.want, 50); assert.strictEqual(st.sec, 60); assert.strictEqual(st.limit, 420);
   assert.ok(st.items.every(x => !('ans' in x) && !('exp' in x)), '題目不含答案與解析');
-  const answers = {};
-  st.items.forEach((x, i) => { if (i < 4) answers[x.id] = 'B'; else if (i < 6) answers[x.id] = 'A'; });
-  if (answers['ch97-m1'] !== 'A') { const k = Object.keys(answers).find(id => answers[id] === 'A'); answers[k] = 'B'; answers['ch97-m1'] = 'A'; }
+  const answers = { 'ch97-m1': 'A' };
+  st.items.map(x => x.id).filter(id => id !== 'ch97-m1').forEach((id, i) => { if (i < 4) answers[id] = 'B'; else if (i < 5) answers[id] = 'A'; });
   const r = M.api('me', 'mockSubmit', { mid: st.mid, answers, sec: 300 });
   assert.strictEqual(r.n, 7); assert.strictEqual(r.ok, 4); assert.strictEqual(r.score, 57); assert.strictEqual(r.used, 300);
   assert.strictEqual(r.topics[0].topic, '結石');
@@ -303,6 +302,81 @@ t('模考 API：不給答案、交卷寫模考與作答、答錯歸 1 盒、不�
   assert.strictEqual(st2.n, 8, '別人不受影響');
   assert.throws(() => M.api('me', 'mockSubmit', { mid: st2.mid, answers: {} }), /找不到這次模考/, '別人的模考不能交');
   assert.strictEqual(M.api('me', 'progress').mocks[0].score, 57, '進度分頁看得到');
+});
+
+// ---------- 口試（PR 7） ----------
+const fakeCase = (n) => ({ title: '血尿', chief_complaint: '60 多歲男性，無痛性肉眼血尿 2 週', basics: '抽菸 30 年，生命徵象穩定',
+  stages: Array.from({ length: n || 5 }, (_, i) => ({ stage: 'x', question: '第 ' + (i + 1) + ' 階段問題', key_points: [{ point: '重點 ' + (i + 1) + 'a', refs: ['S1'], general: false }, { point: '重點 ' + (i + 1) + 'b', refs: ['S99'], general: false }] })) });
+const mat2 = [{ id: 'S1', src: 'Ch 130 p.12 Campbell', ch: 130 }];
+
+t('口試 JSON：固定 5 階段、refs 只留存在的、沒根據標一般原則、字串也能解析', () => {
+  const c = plain(S.studyOralParse_(fakeCase(), mat2));
+  assert.strictEqual(c.stages.length, 5); assert.deepStrictEqual(c.stages.map(x => x.stage), ['鑑別診斷', '檢查', '判讀與分期', '治療選擇與理由', '併發症處理']);
+  assert.deepStrictEqual(c.stages[0].points, [{ point: '重點 1a', refs: ['S1'], general: false }, { point: '重點 1b', refs: [], general: true }]);
+  assert.strictEqual(c.cc, '60 多歲男性，無痛性肉眼血尿 2 週');
+  assert.strictEqual(S.studyOralParse_('好的：\n```json\n' + JSON.stringify(fakeCase()) + '\n```', mat2).stages.length, 5);
+  assert.throws(() => S.studyOralParse_(fakeCase(3), mat2), /格式不對/);
+  assert.throws(() => S.studyOralParse_(null, mat2), /格式不對/);
+  const e = plain(S.studyOralEvalParse_({ complete: false, followup: '還有呢？', score: 12.4, hit: [], missed: [{ point: 'p', refs: [] }], comment: 'ok' }, true));
+  assert.deepStrictEqual([e.follow, e.score, e.missed[0].general], ['還有呢？', 10, true]);
+  assert.strictEqual(S.studyOralEvalParse_({ complete: false, followup: '還有呢？', score: 3 }, false).follow, '', '追問過就不能再追問');
+  assert.strictEqual(S.studyOralEvalParse_({ score: -2 }, true).score, 0);
+});
+
+t('口試隱私檢查：病歷號、身分證號、電話擋下；一般數字可以', () => {
+  assert.deepStrictEqual(plain(S.studyPrivacy_('病人 1234567 來門診')), ['病歷號（7 位以上數字）']);
+  assert.deepStrictEqual(plain(S.studyPrivacy_('A123456789')), ['身分證號']);
+  assert.deepStrictEqual(plain(S.studyPrivacy_('電話 0912-345-678')), ['電話']);
+  assert.deepStrictEqual(plain(S.studyPrivacy_('打 02-2312-3456 找我')), ['電話']);
+  assert.deepStrictEqual(plain(S.studyPrivacy_('PSA 12.5，腫瘤 3.2 cm，Gleason 4+3，eGFR 45，T2N0M0，2026 年')), []);
+});
+
+t('口試總結：5 項分數、總分、漏掉的重點附出處、要回去讀的章', () => {
+  const O = { mat: [{ id: 'S1', src: 'Ch 130 p.12', ch: 130 }, { id: 'S2', src: 'Ch 97', ch: 97 }],
+    res: [{ score: 8, missed: [] }, { score: 6, missed: [{ point: '膀胱鏡', refs: ['S1'], general: false }] }, { score: 7, missed: [{ point: '一般', refs: [], general: true }] },
+      { score: 5, missed: [{ point: 'BCG', refs: ['S2', 'S1'], general: false }] }, { score: 9, missed: [] }] };
+  const r = plain(S.studyOralSummary_(O));
+  assert.deepStrictEqual(r.scores, [8, 6, 7, 5, 9]); assert.strictEqual(r.total, 35); assert.strictEqual(r.pct, 70);
+  assert.deepStrictEqual(r.missed.map(m => [m.stage, m.src.join('；'), m.general]), [['檢查', 'Ch 130 p.12', false], ['判讀與分期', '', true], ['治療選擇與理由', 'Ch 97；Ch 130 p.12', false]]);
+  assert.deepStrictEqual(r.chapters, [97, 130]);
+  assert.strictEqual(S.studyOralTopic_('', ['A', 'B'], [{ topic: 'B', acc: 0 }], () => 0.5), 'B', '弱的主題權重高（A=1、B=6）');
+  assert.strictEqual(S.studyOralTopic_('C', ['A', 'B']), '', '指定的主題沒資料');
+});
+
+t('口試 API：只送該主題資料、追問一次、5 階段後寫口試分頁、答案有病歷號擋下', () => {
+  const O = makeEnv();
+  O.studySetup();
+  O.sheets['必背'].data.push([130, 'BCG 療程', '誘導每週 1 次 × 6 週', 12, 'Campbell'], [97, '輸尿管結石', '< 5 mm 多可自行排出', 3, 'Campbell']);
+  O.sheets['題目'].data.push(['ch130-a', 'mcq', 130, '', '', 'NMIBC 高風險首選？', JSON.stringify(['MMC', 'BCG']), 'B', '依風險', 13, 'Campbell', '', '啟用', '']);
+  const calls = [];
+  let evals = [];
+  O.aiCall_ = (content, o) => { calls.push(content[0].text); return o.schema.required.indexOf('stages') >= 0 ? fakeCase() : evals.shift(); };
+  const r = O.api('me', 'oral', { topic: '膀胱癌' });
+  assert.ok(/BCG 療程/.test(calls[0]) && /NMIBC 高風險首選/.test(calls[0]) && !/輸尿管結石/.test(calls[0]), '只送膀胱癌的必背與考題');
+  assert.ok(/\[S1\]/.test(calls[0]) && /出處：Ch 130 p\.12 Campbell/.test(calls[0]));
+  assert.deepStrictEqual([r.stage, r.q, r.cc], [0, '第 1 階段問題', '60 多歲男性，無痛性肉眼血尿 2 週']);
+  assert.ok(!JSON.stringify(r).includes('重點 1a'), '期望重點不送到前端');
+  assert.throws(() => O.api('me', 'oralAnswer', { oid: r.oid, text: '病歷號 7654321 的病人也是這樣' }), /病歷號/);
+  assert.strictEqual(calls.length, 1, '擋下的不送 AI');
+  evals = [{ complete: false, followup: '還要排除什麼？', score: 4, hit: [], missed: [], comment: '' },
+    { complete: false, followup: '不應該再追問', score: 6, hit: ['重點 1a'], missed: [{ point: '重點 1b', refs: [], general: true }], comment: '還可以' }];
+  let a = O.api('me', 'oralAnswer', { oid: r.oid, text: '膀胱癌、上泌尿道腫瘤' });
+  assert.deepStrictEqual([a.stage, a.q, a.follow], [0, '還要排除什麼？', true]);
+  a = O.api('me', 'oralAnswer', { oid: r.oid, text: '結石、感染' });
+  assert.ok(/第一次回答：膀胱癌/.test(calls[2]) && /不能再追問/.test(calls[2]));
+  assert.deepStrictEqual([a.stage, a.score, a.q, a.follow], [1, 6, '第 2 階段問題', false]);
+  for (let i = 2; i <= 5; i++) { evals.push({ complete: true, followup: '', score: i + 3, hit: [], missed: i === 4 ? [{ point: '重點 4a', refs: ['S1'], general: false }] : [], comment: '評語' + i }); a = O.api('me', 'oralAnswer', { oid: r.oid, text: '回答 ' + i }); }
+  assert.ok(a.summary); assert.deepStrictEqual(a.summary.scores, [6, 5, 6, 7, 8]); assert.strictEqual(a.summary.total, 32);
+  assert.deepStrictEqual(a.summary.chapters.map(c => c.ch), [130]);
+  assert.ok(a.summary.chapters[0].name, '章名從章節分頁來');
+  assert.strictEqual(a.summary.missed.length, 2); assert.strictEqual(a.summary.missed[1].src[0], 'Ch 130 p.12 Campbell');
+  const row = O.sheets['口試'].data[1];
+  assert.deepStrictEqual([row[1], row[2], row[5]], ['r3@example.com', '膀胱癌', '6/5/6/7/8']);
+  assert.strictEqual(JSON.parse(row[4]).length, 6, '問答紀錄含追問');
+  assert.throws(() => O.api('me', 'oralAnswer', { oid: r.oid, text: '再答' }), /找不到這場口試/);
+  assert.throws(() => O.api('me', 'oral', { topic: '移植' }), /還沒有「移植」/);
+  O.aiCall_ = () => fakeCase();
+  assert.strictEqual(O.api('me', 'oral', {}).topic.length > 0, true, '隨機主題');
 });
 
 t('沒設 STUDY_SHEET_ID 給清楚的錯誤', () => {
