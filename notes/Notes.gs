@@ -261,7 +261,13 @@ function runJob_(job, ctxs, sp) {
 // ---------- 挑檔案 ----------
 
 function startNextJob_(sp) {
-  const picked = getSortedCandidateFiles_()[0];
+  const list = getSortedCandidateFiles_();
+  let picked = list[0];
+  if (picked && picked.info.kind === 'book' && bookQuizBatchFull_()) {
+    // 'quiz' 補做模式今天已做滿 BOOK_QUIZ_BATCH 份：PDF 留到明天，錄音照常
+    picked = list.find(c => c.info.kind !== 'book');
+    Logger.log(`今天已補做 ${CONFIG.BOOK_QUIZ_BATCH || 5} 份考點卡（BOOK_QUIZ_BATCH），其餘 PDF 明天再做。`);
+  }
   if (!picked) return null;
   const meta = picked.meta || {};
   const job = {
@@ -674,6 +680,12 @@ function writeNotes_(job, ctxs, sp) {
         if (q.blocks.length) appendAll_(s, ctxs, [nb_('divider', {})].concat(jsonBlocksToNotion_(q.blocks)));
         const csv = saveAnkiCsv_(s, q.cloze);
         Logger.log(`考點卡：必背 ${q.counts[0]} 項、單選 ${q.counts[1]} 題、填空 ${q.counts[2]} 張${csv ? `，Anki 匯出 Anki/${csv}` : ''}`);
+        try {
+          const st = saveStudyRows_(s, q.raw);
+          if (st) Logger.log(`題庫試算表：${st}`);
+        } catch (e) {
+          Logger.log('寫入題庫試算表失敗，略過：' + e.message);
+        }
       } catch (e) {
         if (e.kind === 'quota' || e.kind === 'system') throw e;
         Logger.log('考點卡失敗，略過這一步：' + e);

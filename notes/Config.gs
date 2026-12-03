@@ -7,6 +7,7 @@
 //   教科書／論文／指引 PDF（選填）：BOOK_FOLDER_ID（這個資料夾的 PDF 都走 PDF 筆記，AI 判斷類型）、BOOK_IMAGE_FOLDER_ID（事先拆好的圖，每章一個資料夾）
 //     寫到哪裡（前綴 NOTION／NOTION_DEPT，類型 TEXTBOOK／PAPER／GUIDELINE）：前綴_PDF_PAGE_ID 或 前綴_類型_PAGE_ID（上層頁面，自動找書／學會分頁與章節分頁）
 //     或 前綴_類型_DATABASE_ID（資料庫）；通用 前綴_BOOK_DATABASE_ID；都沒設就寫進課程筆記資料庫、不填日期
+//   專科讀書題庫（選填）：STUDY_SHEET_ID（Google 試算表 ID；⑦ 考點卡的選擇題、填空卡寫入「題目」分頁，必背表寫入「必背」分頁）
 
 const CONFIG = {
   // 1. 模型（依序嘗試；遇到每日額度用完、limit: 0 會自動記住並跳過，到重置時間再用）
@@ -84,7 +85,9 @@ const CONFIG = {
   BOOK_DETAIL_CHAPTERS: [],        // 空陣列＝全部章節照舊；有列章號（例如 [12, 130]）時，不在清單的章節跳過 ③④，只做 ⑥⑦
   BOOK_MAX_MB: 50,                 // Gemini 讀 PDF 的上限是 50 MB
   BOOK_MAX_PAGES: 120,             // 每個 Task 都要附整份 PDF：太多頁會很快用完額度，請先拆成單章
-  BOOK_EXISTING_PAGE: 'skip',      // 對應的章節分頁已經有內容：'skip' 略過這份 PDF（保護已經做好的筆記）；'append' 接在後面寫
+  BOOK_EXISTING_PAGE: 'skip',      // 對應的章節分頁已經有內容：'skip' 略過這份 PDF（保護已經做好的筆記）；'append' 接在後面寫；
+                                   // 'quiz' 只補考點卡（接在頁面最後；已經有「🧠 考點卡」就略過），做完改回 'skip'
+  BOOK_QUIZ_BATCH: 5,              // 'quiz' 模式每天最多補做幾份（避免 Gemini 額度用完；做滿了 PDF 留到明天）
   BOOK_CHAPTER_TITLE: 'Ch {{N}} : {{TITLE}}',   // 新建章節分頁的標題格式（和 Campbell Urology 現有分頁一致）
   BOOK_IMAGES: true,               // 自動貼圖：有 BOOK_IMAGE_FOLDER_ID 就用裡面事先拆好的圖（p8_img0.jpeg），否則從 PDF 拆內嵌的 JPEG
   BOOK_IMAGE_PAGE_BASE: 1,         // 事先拆好的圖檔名 p 後面的數字：1＝第一頁是 p1；0＝第一頁是 p0

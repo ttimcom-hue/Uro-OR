@@ -1296,3 +1296,76 @@ function planKeyPoints_(blocks) {
   }
   return { ok: ok, del: Array.from(del).sort((a, b) => a - b), insertBefore: insertBefore };
 }
+
+// ---------- 題庫試算表（STUDY_SHEET_ID）：考點卡寫入「題目」與「必背」分頁 ----------
+// 欄位要和主專案 Study.gs 的 STUDY_TABS 一致（test/study-test.js 會比對）
+
+const STUDY_QUIZ_HEADERS = {
+  '題目': ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態'],
+  '必背': ['章號', '項目', '內容', '頁碼', '來源']
+};
+
+// 短雜湊（FNV-1a 32 位元，8 碼十六進位）：同一題重跑得到同一個 id
+function studyHash_(s) {
+  let h = 0x811c9dc5;
+  const x = String(s == null ? '' : s);
+  for (let i = 0; i < x.length; i++) {
+    h ^= x.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return ('0000000' + h.toString(16)).slice(-8);
+}
+
+// 題目 id＝章號（沒有章號用來源的雜湊）＋題目文字的雜湊
+function studyQuestionId_(chapter, source, text) {
+  const norm = String(text || '').replace(/\s+/g, ' ').trim();
+  return (+chapter > 0 ? 'ch' + (+chapter) : 's' + studyHash_(source).slice(0, 6)) + '-' + studyHash_(norm);
+}
+
+// 考點卡 JSON → 試算表列。meta：{ chapter, chapterTitle, tags, source, date }
+function studyQuizRows_(quiz, meta) {
+  const q = quiz || {};
+  const m = meta || {};
+  const ch = +m.chapter > 0 ? +m.chapter : '';
+  const topic = (m.tags || []).join('、');
+  const src = String(m.source || '').trim();
+  const pg = v => (+v > 0 ? +v : '');
+  const strip = o => String(o).replace(/^\s*[A-Ea-e][.．、)）]\s*/, '').trim();
+  const questions = [];
+  (Array.isArray(q.mcq) ? q.mcq : []).forEach(x => {
+    if (!x || !String(x.q || '').trim() || !Array.isArray(x.options) || x.options.length < 2 || !String(x.answer || '').trim()) return;
+    const text = String(x.q).trim();
+    const ans = String(x.answer).trim().replace(/^([A-Ea-e]).*$/, '$1').toUpperCase();
+    questions.push([studyQuestionId_(ch, src, text), 'mcq', ch, m.chapterTitle || '', topic, text, JSON.stringify(x.options.map(strip)), ans,
+      String(x.explanation || '').trim(), pg(x.pg), src, m.date || '', '啟用']);
+  });
+  (Array.isArray(q.cloze) ? q.cloze : []).forEach(x => {
+    if (!x || !String(x.q || '').trim() || !String(x.a || '').trim()) return;
+    const text = String(x.q).trim();
+    questions.push([studyQuestionId_(ch, src, text), 'cloze', ch, m.chapterTitle || '', topic, text, '', String(x.a).trim(), '', pg(x.pg), src, m.date || '', '啟用']);
+  });
+  const facts = (Array.isArray(q.facts) ? q.facts : [])
+    .filter(f => f && String(f.item || '').trim() && String(f.content || '').trim())
+    .map(f => [ch, String(f.item).trim(), String(f.content).trim(), pg(f.pg), src]);
+  return { questions: questions, facts: facts };
+}
+
+// 把新列併進既有資料（不含標題列）：key 相同就覆蓋，keep 列出的欄位保留舊值（例如建立日期、狀態），其他接在最後
+function studyMergeRows_(existing, rows, keyOf, keep) {
+  const out = (existing || []).map(r => r.slice());
+  const at = {};
+  out.forEach((r, i) => { const k = keyOf(r); if (k) at[k] = i; });
+  (rows || []).forEach(r => {
+    const k = keyOf(r);
+    if (k in at) {
+      const old = out[at[k]];
+      const nr = r.slice();
+      (keep || []).forEach(c => { if (old[c] !== '' && old[c] != null) nr[c] = old[c]; });
+      out[at[k]] = nr;
+    } else {
+      at[k] = out.length;
+      out.push(r.slice());
+    }
+  });
+  return out;
+}

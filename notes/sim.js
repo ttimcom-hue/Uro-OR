@@ -58,6 +58,11 @@ if (opt.shelf) {
   props.NOTION_DEPT_PDF_PAGE_ID = 'droot';
   delete props.NOTION_DEPT_DATABASE_ID;            // 科內只設頁面、沒有資料庫：只寫 PDF 筆記
   mkFile('Chapter (11).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');
+  if (opt.quizMode) {
+    props.STUDY_SHEET_ID = 'sheet1';
+    if (opt.quizFull) props.BOOK_QUIZ_DAY = JSON.stringify({ d: '2026-11-28', n: 5 });
+    mkFile('Chapter (1).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');
+  }
   mkFile('Chapter (12).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');
   mkFile('[paper] NEJM 2026.pdf', 'book', 1024, '', 'application/pdf');
   subfolders.if11 = { name: 'Chapter (11)', parent: 'imgs' };
@@ -117,7 +122,7 @@ if (opt.shelf) {
     h1('文獻研讀'), cp('rct', 'Phase III Randomized Controlled Trials (RCTs)'), cp('meta', 'Meta-analysis / Systematic Reviews')]);
   mk('cu', 'Campbell Urology', [cp('cupdf', 'Campbell Urology PDF 檔'), tg('tgA', [cp('c1', 'Ch 1 : Personal and Professional Development of the Urologist'), cp('c11', 'Ch 11 : Perioperative Care in Urologic Surgery')]),
     tg('tgB', [cp('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety'), cp('c120', 'Ch 120 : Aging and Geriatric Urology')])]);
-  mk('c1', 'Ch 1 : …', []);
+  mk('c1', 'Ch 1 : …', opt.quizMode ? [{ type: 'paragraph', paragraph: { rich_text: [{ plain_text: '舊筆記' }] } }, h1('🧠 考點卡')] : []);
   mk('c11', 'Ch 11 : Perioperative Care in Urologic Surgery', [{ type: 'heading_1', heading_1: { rich_text: [{ plain_text: '舊筆記' }] } }]);
   mk('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety', [{ type: 'paragraph', paragraph: { rich_text: [] } }]);
   mk('c120', 'Ch 120 : Aging and Geriatric Urology', []);
@@ -127,6 +132,7 @@ if (opt.shelf) {
   mk('dcu', 'Campbell Urology', [cp('dc12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety')], 'db2');
   mk('dc12', 'Ch 12', [], 'db2');
 }
+const sheets = { '工作表1': [] };
 const uploads = [];
 const completes = [];
 const cacheMap = {};
@@ -384,6 +390,17 @@ const ctx = vm.createContext({
   ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => { const o = { text: t, mime: 'text' }; o.setMimeType = m => { o.mime = m; return o; }; return o; } },
   DriveApp: { getFolderById: folder, getFileById: id => { if (!files[id]) throw new Error('no file'); return files[id]; } },
   DocumentApp: {},
+  SpreadsheetApp: { openById: id => {
+    assert.strictEqual(id, 'sheet1');
+    const sheet = t => ({
+      getLastRow: () => sheets[t].length,
+      getRange: (r, c, nr, nc) => ({
+        getValues: () => sheets[t].slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + nc)),
+        setValues: v => { assert.strictEqual(v.length, nr); v.forEach((row, i) => { assert.strictEqual(row.length, nc); sheets[t][r - 1 + i] = row.slice(); }); }
+      })
+    });
+    return { getSheetByName: t => (t in sheets ? sheet(t) : null), insertSheet: t => { sheets[t] = []; return sheet(t); } };
+  } },
   UrlFetchApp: { fetch: fetchMock },
   Utilities: { getUuid: () => 'uuid' + (++uuidN), computeDigest: (a, s) => Array.from(Buffer.from(String(s))), DigestAlgorithm: { SHA_256: 'sha' },
     base64EncodeWebSafe: b => Buffer.from(b).toString('base64'), base64Decode: s => Array.from(Buffer.from(s, 'base64')),
@@ -398,6 +415,7 @@ const ctx = vm.createContext({
 // Utilities.formatDate 給 yyyy-MM-dd 用：日期
 ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' : new Date(d).toISOString();
 if (opt.shelf) vm.runInContext('CONFIG.BOOK_DETAIL_CHAPTERS = [11, 12];', ctx);   // 只有第 11、12 章做細節萃取
+if (opt.quizMode) vm.runInContext("CONFIG.BOOK_EXISTING_PAGE = 'quiz';", ctx);   // 已有筆記的章節只補考點卡
 
 if (opt.api) {
   // 科務入口「📝 筆記」：登入驗證、分段上傳、送出、狀態、控制台權限
@@ -601,8 +619,36 @@ function checkShelf(out) {
   console.log(`✓ ${opt.name}：Gemini 呼叫 ${calls.gen.length} 次，圖片上傳 ${uploads.length} 張，第 12 章 ${c12.length} 個區塊`);
 }
 
+function checkQuizMode(out) {
+  assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
+  const txt = id => JSON.stringify(children[id]);
+  assert.strictEqual(children.c1.length, 2, '已經有考點卡的第 1 章不動');
+  assert.ok(out.includes('已經有考點卡，略過'), '記錄略過原因');
+  assert.ok(txt('c11').includes('舊筆記') && txt('c11').includes('🧠 考點卡'), '第 11 章舊筆記後面補上考點卡');
+  assert.ok(!txt('c11').includes('第 1 頁起') && !txt('c11').includes('核心重點'), '只補考點卡：不重做細節萃取與核心重點');
+  assert.strictEqual(children.c11.filter(b => b.type === 'divider').length, 1, '只加一條分隔線');
+  assert.ok(txt('c12').includes('第 1 頁起') && txt('c12').includes('🧠 考點卡'), '空白的第 12 章照常做完整筆記');
+  assert.ok(out.includes('只補考點卡'), '記錄補做模式');
+  assert.strictEqual(JSON.parse(props.BOOK_QUIZ_DAY).n, 1, '補做計數 1 份');
+  const q = sheets['題目'];
+  assert.deepStrictEqual(Array.from(q[0]), ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態']);
+  const ids = q.slice(1).map(r => r[0]);
+  assert.strictEqual(new Set(ids).size, ids.length, 'id 不重複');
+  assert.ok(ids.some(x => x.startsWith('ch11-')) && ids.some(x => x.startsWith('ch12-')), '第 11、12 章的題目都寫入題庫');
+  const m11 = q.find(r => r[0].startsWith('ch11-') && r[1] === 'mcq');
+  assert.ok(m11 && m11[7] === 'B' && JSON.parse(m11[6]).length === 5 && m11[10] === 'Campbell-Walsh-Wein Urology', '選擇題：答案、5 個選項、來源');
+  assert.ok(sheets['必背'].length >= 3 && sheets['必背'][0][0] === '章號', '必背表寫入「必背」分頁');
+  console.log(`✓ ${opt.name}：題庫 ${q.length - 1} 題、必背 ${sheets['必背'].length - 1} 項`);
+}
+
 const out = logs.join('\n');
 if (process.argv.includes('-v')) console.log(out);
+if (opt.quizFull) {
+  assert.ok(Object.values(files).filter(f => /^Chapter/.test(f.name)).every(f => f.folder !== 'done'), '今天已補滿 5 份：PDF 留到明天');
+  assert.ok(out.includes('BOOK_QUIZ_BATCH') && !calls.gen.length, '不呼叫 Gemini');
+  return console.log(`✓ ${opt.name}`);
+}
+if (opt.quizMode) return checkQuizMode(out);
 if (opt.shelf) return checkShelf(out);
 if (opt.slides) return checkSlides(out);
 if (opt.book) return checkBook(out);
@@ -682,3 +728,5 @@ runScenario({ name: '教科書 PDF 寫進另外的教科書資料庫', book: tru
 runScenario({ name: '投影片（PPT）轉筆記：只有投影片、表單上傳、錄音附同名簡報', slides: true });
 runScenario({ name: '科務入口「📝 筆記」API：登入、分段上傳、送出、狀態、控制台權限', api: true });
 runScenario({ name: '泌尿醫學知識庫：toggle 裡的章節分頁、論文分頁、圖片資料夾、已有筆記略過、科內只有頁面', shelf: true });
+runScenario({ name: '已有筆記的章節只補考點卡（BOOK_EXISTING_PAGE: quiz）＋寫入題庫試算表', shelf: true, quizMode: true });
+runScenario({ name: '補做考點卡每天上限 BOOK_QUIZ_BATCH', shelf: true, quizMode: true, quizFull: true });
