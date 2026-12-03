@@ -93,6 +93,7 @@ function setupCancerSheet() {
   const ss = SpreadsheetApp.openById(CANCER_ID);
   ss.setSpreadsheetLocale('zh_TW');
   ss.setSpreadsheetTimeZone('Asia/Taipei');
+  ss.setRecalculationInterval(SpreadsheetApp.RecalculationInterval.HOUR);   // NOW() 每小時更新（下次討論會週四 10:00 換週）
   Object.entries(CS_RENAMED).forEach(([o, n]) => {
     const sh = ss.getSheetByName(o);
     if (sh && !ss.getSheetByName(n)) sh.setName(n);
@@ -332,7 +333,7 @@ function csNext_(sh, nextDate) {
   csReset_(sh);
   sh.getRange('A1').setValue('下次討論會').setFontWeight('bold').setFontSize(13);
   const b1 = sh.getRange('B1');
-  if (nextDate) b1.setValue(nextDate); else b1.setFormula('=TODAY()+MOD(5-WEEKDAY(TODAY()),7)');
+  if (nextDate) b1.setValue(nextDate); else b1.setFormula('=LET(n,NOW(),d,INT(n),w,WEEKDAY(d),IF(AND(w=5,n-d>=10/24),d+7,d+MOD(5-w,7)))');   // 週四 10:00 後換成下週四
   b1.setNumberFormat('yyyy/mm/dd（ddd）').setFontWeight('bold').setFontSize(13).setBackground('#FFF2CC');
   sh.getRange('C1').setValue('自動＝下一個週四；要看別週，直接在黃色格打日期（刪掉就恢復自動）').setFontColor('#888888');
   // 刀表狀態：候選個案靠刀表，刀表沒匯入或太舊就抓不到新個案
@@ -606,7 +607,11 @@ function csEnsureTrigger_() {
   // 每週四 06:00（Google 排程有 ±15 分鐘誤差）讀 Drive 名單並同步交班單，07:30 討論會前完成
   if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'cancerThuMorning'))
     ScriptApp.newTrigger('cancerThuMorning').timeBased().onWeekDay(ScriptApp.WeekDay.THURSDAY).atHour(6).nearMinute(0).inTimezone('Asia/Taipei').create();
+  // 週四 10:00 討論會結束後再整理一次：下次討論會換成下週四，馬上可以挑下週的個案
+  if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'cancerThuAfter'))
+    ScriptApp.newTrigger('cancerThuAfter').timeBased().onWeekDay(ScriptApp.WeekDay.THURSDAY).atHour(10).nearMinute(15).inTimezone('Asia/Taipei').create();
 }
+function cancerThuAfter() { SpreadsheetApp.flush(); cancerThuMorning(); }
 function cancerThuMorning() {
   try { cancerDriveScan(); } catch (e) { console.log('週四 Drive 掃描失敗', e); }
   cancerSync();
@@ -704,18 +709,35 @@ function csDocRow_(r, dv) {
   ];
 }
 // Plan 沒寫時自動帶入：手術日＋術式、本週討論、RARP 術前缺哪些、切片到手術太近、ADT
+// Plan 沒寫時自動帶入「入院要注意的事」（不寫手術、討論會）：從診斷(J)、討論結論(K)、備註(N)、達文西術前（ADT、手術史、備註 PMH）找關鍵字
+const CS_PLAN_RULES = [
+  [/aspirin|plavix|clopidogrel|bokey|ticagrelor|brilinta|rivaroxaban|xarelto|apixaban|eliquis|edoxaban|lixiana|dabigatran|pradaxa|warfarin|coumadin|DOAC|NOAC|抗凝|抗血小板/i, m => '抗凝／抗血小板（' + m + '）：入院前確認停藥日期'],
+  [/IVC filter|\bDVT\b|thrombosis/i, () => 'DVT 病史：確認 IVC filter／抗凝橋接安排'],
+  [/\bCAD\b|stent|\bPCI\b|CABG|heart failure|\bHF\b|cardiomegaly|pericardial/i, () => '心臟病史：術前心臟評估，必要時會診心臟科'],
+  [/pacemaker|\bPPM\b|\bICD\b/i, () => '心律調節器：術前會診調整設定'],
+  [/ESRD|\bH\/D\b|hemodialysis|dialysis|洗腎/i, () => '洗腎：安排術前一天與術後透析'],
+  [/\bDM\b|diabetes|T2DM/i, () => 'DM：入院血糖監測'],
+  [/pembro|keytruda|nivo|opdivo|\bIO\b|immunotherapy|chemo|FOLFOX|gemcitabine|cisplatin|docetaxel/i, m => '全身治療（' + m + '）：確認最後一劑日期'],
+  [/ADT|LHRH|GnRH|eligard|leupro|lupron|zoladex|firmagon|degarelix|bicalutamide/i, () => 'ADT：確認最後一次用藥日期'],
+  [/colon prep|rect(um|al) invasion|colon/i, () => '術前 bowel prep'],
+  [/hernia|mesh|laparotomy|colectomy|gastrectomy|abdominal surgery/i, m => '腹部手術史（' + m + '）：注意沾黏'],
+];
 function csAutoPlan_(r, dv) {
   const T = x => String(x == null ? '' : x).trim();
-  const md = d => d instanceof Date ? Utilities.formatDate(d, 'Asia/Taipei', 'M/d') : '';
-  const op = T(r[4]).replace(/\(全\)/, '').trim();
-  const out = [(md(r[3]) + ' ' + op).trim()].filter(Boolean);
-  if (String(r[0]) === '已排入' && r[5] instanceof Date) out.push(md(r[5]) + ' 癌症討論會報告' + (T(r[12]) ? '（' + T(r[12]) + '）' : ''));
-  if (/RARP|prostatectomy/i.test(op) && dv) {
+  dv = dv || [];
+  const txt = [r[9], r[10], r[13], dv[14], dv[15], dv[17]].map(T).join(' ');
+  const out = [];
+  CS_PLAN_RULES.forEach(([re, f]) => {
+    const all = [...new Set((txt.match(new RegExp(re.source, 'gi')) || []).map(x => x.trim()))];
+    if (all.length) { const line = f(all.join('、')); if (out.indexOf(line) < 0) out.push(line); }
+  });
+  const op = T(r[4]);
+  if (/RARP|prostatectomy/i.test(op)) {
+    if (/TURP|TUEP|TUIP|HoLEP|HIFU/i.test(txt)) out.push('曾經尿道手術（TURP 等）：注意 bladder neck');
     const miss = [[8, 'PSA'], [9, '切片 GS'], [12, 'MRI'], [13, '攝護腺體積'], [16, 'IIEF-5']].filter(([i]) => !T(dv[i])).map(x => x[1]);
-    if (miss.length) out.push('術前待補：' + miss.join('、'));
+    if (miss.length) out.push('入院前補：' + miss.join('、'));
     if (typeof dv[11] === 'number' && dv[11] < 6) out.push('切片→手術 ' + dv[11] + ' 週（<6 週）');
   }
-  if (/ADT|LHRH|GnRH/i.test(T(dv && dv[14]))) out.push('ADT 中，術前確認用藥');
   return out.join('\n');
 }
 
@@ -1267,7 +1289,13 @@ function ccLoad_() {
   });
   const key = x => (x.g === 'mtg' ? x.f : '') + (x.d || '9999');
   out.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
-  return { at: Date.now(), today: t0, next: ymd(new Date(csToday_().getTime() + ((4 - csToday_().getDay() + 7) % 7) * 864e5)), list: out, status: CS_STATUS };
+  return { at: Date.now(), today: t0, next: ymd(csNextMtg_()), list: out, status: CS_STATUS };
+}
+// 下次討論會日期：下一個週四；週四 10:00 以後就是下週四
+function csNextMtg_() {
+  const t = csToday_(), wd = t.getDay(), h = +Utilities.formatDate(new Date(), 'Asia/Taipei', 'H');
+  const add = wd === 4 ? (h >= 10 ? 7 : 0) : (4 - wd + 7) % 7;
+  return new Date(t.getTime() + add * 864e5);
 }
 function ccSave_(b, who) {
   const mrn = String(b.mrn || '').replace(/\D/g, '');
