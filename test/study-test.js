@@ -242,6 +242,69 @@ t('去練這個主題：不受每日題數限制、只出該主題', () => {
   assert.ok(b.items.length >= 3 && b.items.every(x => x.topic === '膀胱癌'));
 });
 
+// ---------- 模考（PR 6） ----------
+t('模考配題：照權重（最大餘數）、題目不夠分給別的主題、沒權重照題庫比例', () => {
+  assert.deepStrictEqual(plain(S.studyMockQuota_({ A: 100, B: 100, C: 100 }, 50, { A: 3, B: 1, C: 1 })), { A: 30, B: 10, C: 10 });
+  assert.deepStrictEqual(plain(S.studyMockQuota_({ A: 5, B: 100 }, 50, { A: 9, B: 1 })), { A: 5, B: 45 }, 'A 不夠，剩下給 B');
+  assert.deepStrictEqual(plain(S.studyMockQuota_({ A: 60, B: 20, C: 20 }, 50, {})), { A: 30, B: 10, C: 10 });
+  assert.deepStrictEqual(plain(S.studyMockQuota_({ A: 3, B: 2 }, 50, {})), { A: 3, B: 2 }, '題庫比要求少就全出');
+  assert.deepStrictEqual(plain(S.studyMockQuota_({ A: 10, B: 10 }, 4, { Z: 5 })), { A: 2, B: 2 }, '權重的主題沒題目 → 照比例');
+  const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+  assert.strictEqual(sum(S.studyMockQuota_({ A: 7, B: 7, C: 7 }, 10, { A: 1, B: 1, C: 1 })), 10);
+});
+
+t('模考抽題：近 7 天做過的不出、可限主題、不重複', () => {
+  const mk = (id, ch) => S.studyQ_([id, 'mcq', ch, '', '', 'Q', JSON.stringify(['a', 'b']), 'A', '', '', '', '', '啟用']);
+  const qs = [];
+  for (let i = 0; i < 20; i++) qs.push(mk('a' + i, 1), mk('b' + i, 2));
+  const ch = { 1: { topic: '結石' }, 2: { topic: 'BPH' } };
+  let r = S.studyMockPick_({ qs, ch, recent: ['a0', 'a1'], n: 30, weights: {} });
+  assert.strictEqual(r.length, 30); assert.strictEqual(new Set(r.map(q => q.id)).size, 30);
+  assert.ok(!r.some(q => q.id === 'a0' || q.id === 'a1'));
+  r = S.studyMockPick_({ qs, ch, recent: [], n: 50, topic: 'BPH', weights: { 結石: 9 } });
+  assert.strictEqual(r.length, 20); assert.ok(r.every(q => q.ch === 2));
+});
+
+t('模考計分：總分、各主題、未作答算錯', () => {
+  const q = (id, ch, ans) => ({ id, ch, ans, topic: '' });
+  const R = plain(S.studyMockScore_([q('x1', 1, 'A'), q('x2', 1, 'B'), q('x3', 2, 'C'), q('x4', 2, 'D')], { x1: 'a', x2: 'C', x3: 'C' }, { 1: { topic: '結石' }, 2: { topic: 'BPH' } }));
+  assert.strictEqual(R.score, 50); assert.strictEqual(R.ok, 2);
+  assert.deepStrictEqual(R.topics.map(t => [t.topic, t.score]), [['結石', 50], ['BPH', 50]]);
+  assert.deepStrictEqual(R.rows.map(r => r.correct), [true, false, true, false]);
+  assert.strictEqual(R.rows[3].choice, '');
+});
+
+t('模考 API：不給答案、交卷寫模考與作答、答錯歸 1 盒、不能交兩次', () => {
+  const M = makeEnv();
+  M.studySetup();
+  for (let i = 1; i <= 8; i++) M.sheets['題目'].data.push([`ch97-m${i}`, 'mcq', 97, 'Ureteral', '', `第 ${i} 題`, JSON.stringify(['a', 'b', 'c']), 'B', '解析' + i, i, 'Campbell', '2026-12-01', '啟用', '']);
+  M.sheets['狀態'].data.push(['r3@example.com', 'ch97-m1', 5, '2027-01-01', 4, 4]);
+  M.sheets['作答'].data.push(['2026-11-30 08:00:00', 'r3@example.com', 'ch97-m2', '每日', 'B', '對', 5], ['2026-11-20 08:00:00', 'r3@example.com', 'ch97-m3', '每日', 'B', '對', 5]);
+  const st = M.api('me', 'mock', { n: 50 });
+  assert.strictEqual(st.n, 7, '近 7 天做過的 m2 不出、m3 超過 7 天可以出'); assert.strictEqual(st.want, 50); assert.strictEqual(st.sec, 60); assert.strictEqual(st.limit, 420);
+  assert.ok(st.items.every(x => !('ans' in x) && !('exp' in x)), '題目不含答案與解析');
+  const answers = {};
+  st.items.forEach((x, i) => { if (i < 4) answers[x.id] = 'B'; else if (i < 6) answers[x.id] = 'A'; });
+  if (answers['ch97-m1'] !== 'A') { const k = Object.keys(answers).find(id => answers[id] === 'A'); answers[k] = 'B'; answers['ch97-m1'] = 'A'; }
+  const r = M.api('me', 'mockSubmit', { mid: st.mid, answers, sec: 300 });
+  assert.strictEqual(r.n, 7); assert.strictEqual(r.ok, 4); assert.strictEqual(r.score, 57); assert.strictEqual(r.used, 300);
+  assert.strictEqual(r.topics[0].topic, '結石');
+  assert.ok(r.review.every(x => x.ans === 'B' && x.exp && 'correct' in x));
+  const mk = M.sheets['模考'].data[1];
+  assert.deepStrictEqual([mk[1], mk[2], mk[3], mk[5]], ['r3@example.com', 7, 57, 300]); assert.deepStrictEqual(JSON.parse(mk[4]), { 結石: 57 });
+  const log = M.sheets['作答'].data.filter(x => x[3] === '模考');
+  assert.strictEqual(log.length, 7); assert.strictEqual(log.filter(x => x[5] === '錯').length, 3);
+  const s1 = M.sheets['狀態'].data.find(x => x[1] === 'ch97-m1');
+  assert.deepStrictEqual([s1[2], s1[3], s1[4]], [1, '2026-12-04', 5], '答錯：盒 5 → 1');
+  assert.strictEqual(M.sheets['狀態'].data.length, 8, '7 題都有狀態（標題列＋7）');
+  assert.throws(() => M.api('me', 'mockSubmit', { mid: st.mid, answers }), /找不到這次模考/);
+  assert.throws(() => M.api('me', 'mock', {}), /沒有可出的題目/, '剛考過的 7 天內不再出');
+  const st2 = M.api('other', 'mock', {});
+  assert.strictEqual(st2.n, 8, '別人不受影響');
+  assert.throws(() => M.api('me', 'mockSubmit', { mid: st2.mid, answers: {} }), /找不到這次模考/, '別人的模考不能交');
+  assert.strictEqual(M.api('me', 'progress').mocks[0].score, 57, '進度分頁看得到');
+});
+
 t('沒設 STUDY_SHEET_ID 給清楚的錯誤', () => {
   const X = makeEnv({ props: { STUDY_SHEET_ID: '' } });
   assert.throws(() => X.api('me', 'today'), /STUDY_SHEET_ID/);

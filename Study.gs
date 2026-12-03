@@ -8,6 +8,7 @@
 //   study.answer 寫入「作答」，更新「狀態」（Leitner 盒號）與「每日」
 //   study.flag   題目標「待查」（附一句原因）
 //   study.anki   當日勾「Anki 已完成」（可附讀書分鐘、備註）
+//   study.mock   開始模考（抽題，不含答案）；study.mockSubmit 交卷：計分、寫模考與作答、答錯歸 1 盒
 //   study.progress 進度分頁：總覽、章節進度、最弱主題、每週趨勢、模考分數、讀書階段
 
 // 各分頁的欄位（第一次執行時自動建立）。「題目」「必背」的前面幾欄要和 notes/Lib.gs 的 STUDY_QUIZ_HEADERS 一致
@@ -385,6 +386,8 @@ function studyApi_(b) {
   if (op === 'flag') return studyFlag_(email, b);
   if (op === 'anki') return studyAnki_(email, b);
   if (op === 'progress') return studyProgressApi_(email);
+  if (op === 'mock') return studyMockStart_(email, b);
+  if (op === 'mockSubmit') return studyMockSubmit_(email, b);
   throw new Error('未知的動作：' + op);
 }
 
@@ -762,4 +765,129 @@ function studyFillChapters_(ss, qs, answers, today) {
   const out = t.rows.map(r => { const ch = +r[0] || 0; const x = acc[ch]; return [cards[ch] || '', x ? Math.round(x[1] / x[0] * 100) + '%' : '']; });
   t.sh.getRange(2, 7, out.length, 2).setValues(out);
   C.put(key, '1', 3600);
+}
+
+// ---------- 筆試模考 ----------
+
+// 依主題權重分配題數（最大餘數法）；權重沒設就照題庫各主題的題數比例。某主題題目不夠，剩下的分給其他主題
+function studyMockQuota_(avail, n, weights) {
+  const topics = Object.keys(avail).filter(t => avail[t] > 0);
+  const w = {};
+  const hasW = weights && Object.keys(weights).some(t => +weights[t] > 0 && avail[t] > 0);
+  topics.forEach(t => { w[t] = hasW ? Math.max(0, +weights[t] || 0) : avail[t]; });
+  const q = {};
+  topics.forEach(t => { q[t] = 0; });
+  let left = Math.min(n, topics.reduce((a, t) => a + avail[t], 0));
+  let open = topics.filter(t => w[t] > 0);
+  if (!open.length) open = topics.slice();   // 有設權重的主題都沒題目：改照題數比例
+  while (left > 0 && open.length) {
+    const W = open.reduce((a, t) => a + (w[t] || avail[t]), 0);
+    const share = open.map(t => ({ t: t, x: left * (w[t] || avail[t]) / W }));
+    let given = 0;
+    share.forEach(o => { const k = Math.min(Math.floor(o.x), avail[o.t] - q[o.t]); q[o.t] += k; given += k; o.r = o.x - Math.floor(o.x); });
+    share.sort((a, b) => b.r - a.r || (w[b.t] || 0) - (w[a.t] || 0));
+    for (let i = 0; i < share.length && given < left; i++) { if (q[share[i].t] < avail[share[i].t]) { q[share[i].t]++; given++; } }
+    left -= given;
+    open = open.filter(t => q[t] < avail[t]);
+    if (!given) break;
+  }
+  return q;
+}
+
+// 抽題：o = { qs, ch: chMap, recent: 近 7 天做過的 id, n, topic, weights, rand }
+function studyMockPick_(o) {
+  const recent = {};
+  (o.recent || []).forEach(id => { recent[id] = 1; });
+  const by = {};
+  (o.qs || []).filter(studyUsable_).filter(q => !recent[q.id]).forEach(q => {
+    const tp = studyTopic_(q, o.ch);
+    if (o.topic && tp !== o.topic) return;
+    (by[tp] = by[tp] || []).push(q);
+  });
+  const avail = {};
+  Object.keys(by).forEach(t => { avail[t] = by[t].length; });
+  const quota = studyMockQuota_(avail, o.n, o.topic ? {} : o.weights);
+  let out = [];
+  Object.keys(quota).forEach(t => { out = out.concat(studyShuffle_(by[t], o.rand).slice(0, quota[t])); });
+  return studyShuffle_(out, o.rand);
+}
+
+// 交卷計分（純函式）：items 依出題順序，answers {id: 'A'}；未作答算錯
+function studyMockScore_(items, answers, chMap) {
+  const T = {};
+  let ok = 0;
+  const rows = items.map(q => {
+    const c = String((answers || {})[q.id] || '').trim().toUpperCase().slice(0, 1);
+    const right = !!c && c === q.ans;
+    if (right) ok++;
+    const tp = studyTopic_(q, chMap);
+    const x = T[tp] = T[tp] || { topic: tp, n: 0, ok: 0 };
+    x.n++; if (right) x.ok++;
+    return { id: q.id, choice: c, correct: right };
+  });
+  const topics = Object.keys(T).map(k => Object.assign(T[k], { score: Math.round(T[k].ok / T[k].n * 100) })).sort((a, b) => a.score - b.score);
+  return { n: items.length, ok: ok, score: items.length ? Math.round(ok / items.length * 100) : 0, topics: topics, rows: rows };
+}
+
+function studyMockStart_(email, b) {
+  const ss = studySS_();
+  const today = studyToday_();
+  const D = studyLoad_(ss, email, today);
+  const n = [50, 100].indexOf(+b.n) >= 0 ? +b.n : (+b.n > 0 ? Math.min(200, Math.round(+b.n)) : D.set.mockN);
+  const since = studyAddDays_(today, -6);
+  const recent = studyTail_(ss, '作答', 5000).filter(r => em_(r[1]) === email && studyD_(r[0]) >= since).map(r => String(r[2]));
+  const topic = b.topic ? String(b.topic) : '';
+  const items = studyMockPick_({ qs: D.qs, ch: D.ch, recent: recent, n: n, topic: topic, weights: D.set.weights });
+  if (!items.length) throw new Error('題庫沒有可出的題目（近 7 天做過的不再出）');
+  const mid = 'm' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+  CacheService.getScriptCache().put('study:mock:' + mid, JSON.stringify({ e: email, ids: items.map(q => q.id), t: Date.now(), topic: topic }), 6 * 3600);
+  return { mid: mid, n: items.length, want: n, sec: D.set.mockSec, limit: items.length * D.set.mockSec, topic: topic,
+    items: items.map(q => { const it = studyItem_(q, D.ch); return { id: it.id, ch: it.ch, topic: it.topic, q: it.q, opts: it.opts }; }) };
+}
+
+function studyMockSubmit_(email, b) {
+  const C = CacheService.getScriptCache();
+  const raw = C.get('study:mock:' + String(b.mid || ''));
+  if (!raw) throw new Error('找不到這次模考（超過 6 小時或已交卷）');
+  const M = JSON.parse(raw);
+  if (M.e !== email) throw new Error('找不到這次模考（超過 6 小時或已交卷）');
+  const answers = b.answers && typeof b.answers === 'object' ? b.answers : {};
+  const used = Math.max(0, Math.min(6 * 3600, Math.round(+b.sec || (Date.now() - M.t) / 1000)));
+  return studyLock_(() => {
+    const ss = studySS_();
+    const today = studyToday_();
+    const qMap = {}, chMap = {};
+    studyTab_(ss, '題目').rows.map(studyQ_).forEach(q => { qMap[q.id] = q; });
+    studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
+    const items = M.ids.map(id => qMap[id]).filter(Boolean);
+    const R = studyMockScore_(items, answers, chMap);
+    const now = studyNow_();
+    const per = Math.round(used / Math.max(1, items.length));
+    const logRows = R.rows.map(r => [now, email, r.id, '模考', r.choice, r.correct ? '對' : '錯', per]);
+    const A = ss.getSheetByName('作答');
+    A.getRange(A.getLastRow() + 1, 1, logRows.length, logRows[0].length).setValues(logRows);
+    const topicStr = JSON.stringify(R.topics.reduce((o, t) => { o[t.topic] = t.score; return o; }, {}));
+    ss.getSheetByName('模考').appendRow([now, email, R.n, R.score, topicStr, used]);
+    studySaveStates_(ss, email, R.rows, today);
+    C.remove('study:mock:' + b.mid);
+    return { score: R.score, n: R.n, ok: R.ok, used: used, topics: R.topics,
+      review: items.map((q, i) => Object.assign(studyItem_(q, chMap), { choice: R.rows[i].choice, correct: R.rows[i].correct })) };
+  });
+}
+
+// 一次更新多題的狀態（模考交卷）：讀一次、改過的列寫回、新的列一次加在後面
+function studySaveStates_(ss, email, rows, today) {
+  const T = studyTab_(ss, '狀態');
+  const idx = {};
+  T.rows.forEach((r, i) => { if (em_(r[0]) === email) idx[String(r[1])] = i; });
+  const add = [];
+  rows.forEach(x => {
+    const i = idx[x.id];
+    const old = i != null ? { box: +T.rows[i][2] || 0, n: +T.rows[i][4] || 0, ok: +T.rows[i][5] || 0 } : null;
+    const s = studyNext_(old, x.correct, today);
+    const row = [email, x.id, s.box, s.next, s.n, s.ok];
+    if (i != null) { T.rows[i] = row; T.sh.getRange(i + 2, 1, 1, row.length).setValues([row]); }
+    else { idx[x.id] = -1; add.push(row); }
+  });
+  if (add.length) T.sh.getRange(T.sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
 }
