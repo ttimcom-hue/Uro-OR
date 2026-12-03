@@ -659,6 +659,14 @@ function writeNotes_(job, ctxs, sp) {
       s.next++;
       saveJob_(sp, job);
     }
+    // 補強既有草稿（BOOK_EXISTING_PAGE: 'auto'）：螢光筆、圖片、h2 頁碼、補充；之後缺核心重點就補，再做考點卡
+    if (book && s.enhance && !s.enhDone) {
+      if (elapsed_() > MAX_RUN_MS) return false;
+      Logger.log(`${label} 補強既有筆記…`);
+      if (!enhanceStep_(job, s, ctxs, sp)) { Logger.log(`${label} 時間到，補強下次接續。`); return false; }
+      s.enhDone = true;
+      saveJob_(sp, job);
+    }
     if (!s.kp) {
       if (book) {
         // 教科書：每章最後寫核心重點（不參加當日統整）
@@ -815,7 +823,7 @@ function appendAll_(s, ctxs, blocks) {
 
 function finishJob_(job, sp, ctxs) {
   deleteGeminiFiles_(job);
-  if (job.imgFile) { try { DriveApp.getFileById(job.imgFile).setTrashed(true); } catch (e) {} }
+  [job.imgFile, job.enhFile].forEach(id => { if (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {} } });
   const processed = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
   [job.fileId].concat(job.slidesIds || []).forEach(id => {
     try { DriveApp.getFileById(id).moveTo(processed); } catch (e) { Logger.log('歸檔失敗：' + e); }

@@ -64,9 +64,15 @@ if (opt.shelf) {
     mkFile('Chapter (1).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');
   }
   mkFile('Chapter (12).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');
+  if (!opt.quizMode) {
+    mkFile('Chapter (13).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');   // Notion 上是 NotebookLM 草稿 → 補強
+    mkFile('Chapter (14).pdf', 'book', PDF.latin1.length, PDF.latin1, 'application/pdf');   // Notion 上已人工整理 → 只補考點卡
+  }
   mkFile('[paper] NEJM 2026.pdf', 'book', 1024, '', 'application/pdf');
   subfolders.if11 = { name: 'Chapter (11)', parent: 'imgs' };
   subfolders.if12 = { name: 'Chapter (12)', parent: 'imgs' };
+  subfolders.if13 = { name: 'Chapter (13)', parent: 'imgs' };
+  mkFile('p1_img0.jpeg', 'if13', 3000, '', 'image/jpeg');
   subfolders.if120 = { name: 'Chapter (120)', parent: 'imgs' };
   mkFile('p1_img0.png', 'if12', 2000, '', 'image/png');
   mkFile('p3_img0.jpeg', 'if12', 3000, '', 'image/jpeg');
@@ -121,9 +127,29 @@ if (opt.shelf) {
   mk('root', '泌尿醫學知識庫', [h1('教科書'), cp('cu', 'Campbell Urology'), cp('sm', 'Smith’s general urology'), h1('Guidelines'), cp('eau', 'EAU guideline'),
     h1('文獻研讀'), cp('rct', 'Phase III Randomized Controlled Trials (RCTs)'), cp('meta', 'Meta-analysis / Systematic Reviews')]);
   mk('cu', 'Campbell Urology', [cp('cupdf', 'Campbell Urology PDF 檔'), tg('tgA', [cp('c1', 'Ch 1 : Personal and Professional Development of the Urologist'), cp('c11', 'Ch 11 : Perioperative Care in Urologic Surgery')]),
-    tg('tgB', [cp('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety'), cp('c120', 'Ch 120 : Aging and Geriatric Urology')])]);
+    tg('tgB', [cp('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety'), cp('c120', 'Ch 120 : Aging and Geriatric Urology'),
+      cp('c13', 'Ch 13 : Incisions, Exposure, and Drains'), cp('c14', 'Ch 14 : Sutures and Suturing')])]);
   mk('c1', 'Ch 1 : …', opt.quizMode ? [{ type: 'paragraph', paragraph: { rich_text: [{ plain_text: '舊筆記' }] } }, h1('🧠 考點卡')] : []);
-  mk('c11', 'Ch 11 : Perioperative Care in Urologic Surgery', [{ type: 'heading_1', heading_1: { rich_text: [{ plain_text: '舊筆記' }] } }]);
+  // Notion 讀回來的 rich_text 格式
+  const rt = (t, ann) => ({ type: 'text', plain_text: t, href: null, text: { content: t, link: null },
+    annotations: Object.assign({ bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' }, ann || {}) });
+  const bk = (id, type, parts) => ({ id, type, [type]: { rich_text: parts.map(x => (typeof x === 'string' ? rt(x) : x)) } });
+  // 第 11 章：人工整理過（有圖、有螢光筆）也已經有考點卡 → 整份略過
+  if (opt.quizMode) mk('c11', 'Ch 11 : Perioperative Care in Urologic Surgery', [{ type: 'heading_1', heading_1: { rich_text: [{ plain_text: '舊筆記' }] } }]);
+  else mk('c11', 'Ch 11 : Perioperative Care in Urologic Surgery', [bk('c11_1', 'heading_1', ['舊筆記']), { id: 'c11_2', type: 'image', image: {} },
+    bk('c11_3', 'paragraph', [rt('重點一', { color: 'yellow_background' }), rt('重點二', { color: 'yellow_background' }), rt('重點三', { color: 'yellow_background' })]), bk('c11_4', 'heading_1', ['🧠 考點卡'])]);
+  // 第 13 章：NotebookLM 草稿（純文字、**字** 沒變粗體、有圖像描述、已有核心重點）
+  mk('c13', 'Ch 13 : Incisions, Exposure, and Drains', [
+    bk('c13_1', 'heading_1', ['切口、暴露與引流']),
+    bk('c13_2', 'heading_2', ['個人發展']),
+    bk('c13_3', 'paragraph', ['**習慣（Habits）**的養成很重要；之後再提到習慣（Habits）']),
+    bk('c13_4', 'bulleted_list_item', ['Bloom 的分類學 [圖像描述：金字塔圖，從記憶到創造]']),
+    bk('c13_5', 'paragraph', ['倦怠率 40%']),
+    bk('c13_6', 'heading_2', ['核心重點 (Key Points)']),
+    bk('c13_7', 'bulleted_list_item', ['KP 一'])]);
+  // 第 14 章：人工整理過（3 段螢光筆），還沒有考點卡 → 只補考點卡
+  mk('c14', 'Ch 14 : Sutures and Suturing', [bk('c14_1', 'heading_1', ['縫線']),
+    bk('c14_2', 'paragraph', [rt('a', { color: 'yellow_background' }), rt('b', { color: 'blue_background' }), rt('c', { color: 'yellow_background' })])]);
   mk('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety', [{ type: 'paragraph', paragraph: { rich_text: [] } }]);
   mk('c120', 'Ch 120 : Aging and Geriatric Urology', []);
   ['sm', 'eau', 'rct', 'meta', 'cupdf'].forEach(id => mk(id, id, []));
@@ -134,6 +160,7 @@ if (opt.shelf) {
 }
 const sheets = { '工作表1': [] };
 const uploads = [];
+const patched = [];
 const completes = [];
 const cacheMap = {};
 let uuidN = 0;
@@ -188,6 +215,15 @@ function notion(method, url, body, auth) {
     pages[m[1]].last_edited_time = String(++bid);
     return { results: add };
   }
+  if ((m = p.match(/^\/blocks\/(\w+)$/)) && method === 'patch') {     // 更新區塊的 rich_text（補強）
+    const hit = Object.keys(children).map(k => (children[k] || []).find(b => b.id === m[1])).find(Boolean);
+    assert.ok(hit, '更新的區塊不存在：' + m[1]);
+    assert.ok(body[hit.type] && Array.isArray(body[hit.type].rich_text), '更新要帶同類型的 rich_text');
+    body[hit.type].rich_text.forEach(r => { assert.ok(!('plain_text' in r) && !('href' in r), '寫回去不能帶 plain_text／href'); r.plain_text = r.text ? r.text.content : ''; });
+    hit[hit.type].rich_text = body[hit.type].rich_text;
+    patched.push(m[1]);
+    return hit;
+  }
   if ((m = p.match(/^\/blocks\/(\w+)\/children/)) && method === 'get' && opt.shelf) {
     return { results: (children[m[1]] || []).map((b, i) => Object.assign({ id: m[1] + '_' + i, has_children: false }, b)), has_more: false };
   }
@@ -212,6 +248,7 @@ function notion(method, url, body, auth) {
 let transcribeCalls = 0;
 let outlineN = 0;
 let quizCalls = 0;
+let enhanceCalls = 0;
 const detailPrompts = [];
 let detailOk = 0;
 let kpCalls = 0;
@@ -257,6 +294,13 @@ function gemini(model, body) {
   }
   if (text.includes('教科書筆記的校對編輯')) {
     return ok(JSON.stringify({ corrections: [{ wrong: '劑量 2 mg', right: '劑量 0.2 mg' }], missing: [{ term: 'Pneumaturia', note: '尿中有氣體' }, { term: 'hematuria', note: '重複' }], tables: [] }));
+  }
+  if (text.includes('還沒人工補強的筆記')) {
+    assert.ok(hasPdf, '補強分析要附 PDF');
+    assert.ok(text.includes('〔F1〕') && text.includes('〔S1〕') && text.includes('倦怠率 40%'), '筆記全文帶編號');
+    enhanceCalls++;
+    return ok(JSON.stringify({ bold: ['習慣（Habits）', '筆記裡沒有的字'], figs: [{ i: 1, pg: 1 }], sections: [{ i: 1, from: 1, to: 2 }, { i: 2, from: 3, to: 3 }],
+      missing: [{ term: 'Pneumaturia', note: '尿中有氣體' }], tables: [], issues: [{ quote: '倦怠率 40%', reason: '原文 p.2 是 50%' }] }));
   }
   if (text.includes('出題老師')) {
     assert.ok(hasPdf, '考點卡要附 PDF');
@@ -578,8 +622,30 @@ function checkShelf(out) {
   assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
   assert.ok(!props.NOTE_BREAKER_V3 || !JSON.parse(props.NOTE_BREAKER_V3).paused, '不應該暫停');
   const txt = id => JSON.stringify(children[id]);
-  assert.strictEqual(children.c11.length, 1, '已有筆記的第 11 章不動');
-  assert.ok(out.includes('已經有筆記，略過'), '記錄略過原因');
+  assert.strictEqual(children.c11.length, 4, '人工整理過、也有考點卡的第 11 章不動');
+  assert.ok(out.includes('已經人工整理過也有考點卡，略過'), '記錄略過原因');
+  // 第 14 章：人工整理過 → 只在最後補考點卡，原本的區塊不動
+  assert.strictEqual(children.c14[1].paragraph.rich_text.length, 3, '人工整理過的內容不動');
+  assert.ok(txt('c14').includes('🧠 考點卡') && !txt('c14').includes('核心重點') && !txt('c14').includes('自動補強'), '第 14 章只補考點卡');
+  assert.ok(!patched.some(id => /^c14/.test(id)), '第 14 章沒有任何區塊被改');
+  // 第 13 章：NotebookLM 草稿 → 補強（只加不刪）
+  const c13 = children.c13;
+  const p3 = c13.find(b => b.id === 'c13_3').paragraph.rich_text;
+  const habit = p3.find(r => r.text.content === '習慣（Habits）');
+  assert.ok(habit && habit.annotations.bold && habit.annotations.color === 'yellow_background', '**字** 變真粗體，原文粗體加螢光筆');
+  assert.strictEqual(p3.map(r => r.text.content).join(''), '習慣（Habits）的養成很重要；之後再提到習慣（Habits）', '文字沒變（只去掉 **）');
+  assert.strictEqual(p3.filter(r => r.annotations.color === 'yellow_background').length, 1, '同一個詞只標第一次');
+  assert.strictEqual(c13.find(b => b.id === 'c13_2').heading_2.rich_text.map(r => r.text.content).join(''), '個人發展（p.1–2）', 'h2 加頁碼');
+  const figAt = c13.findIndex(b => b.id === 'c13_4');
+  assert.strictEqual(c13[figAt + 1].type, 'image', '圖片插在圖像描述後面');
+  assert.ok(c13.find(b => b.id === 'c13_7').bulleted_list_item.rich_text.every(r => r.annotations.color === 'yellow_background'), '舊的核心重點加螢光筆');
+  assert.strictEqual(c13.find(b => b.id === 'c13_6').heading_2.rich_text.map(r => r.text.content).join(''), '核心重點 (Key Points)', '核心重點標題不加頁碼');
+  assert.ok(txt('c13').includes('倦怠率 40%') && txt('c13').includes('⚠️ 可能和原文不一致') && txt('c13').includes('原文 p.2 是 50%'), '可能錯的只列出來，原句不改');
+  assert.ok(txt('c13').includes('補充：原文粗體與表格（自動補強）') && txt('c13').includes('Pneumaturia'), '補上漏抓的粗體字');
+  assert.strictEqual(c13.filter(b => /^heading_/.test(b.type) && /核心重點/.test(JSON.stringify(b))).length, 1, '已有核心重點就不再補');
+  assert.ok(txt('c13').includes('🧠 考點卡'), '草稿最後補考點卡');
+  assert.strictEqual(enhanceCalls, 1, '補強分析每章一次');
+  assert.ok(!Object.values(pages).some(p => p.parentPage === 'dcu' && /Ch 1[34]/.test(p.properties.title.title[0].plain_text)), '科內沒有這兩章的舊筆記：不新建');
   const c12 = children.c12;
   assert.ok(c12.length > 5 && txt('c12').includes('第 1 頁起') && txt('c12').includes('核心重點 (Key Points)'), '第 12 章寫進 toggle 裡既有的空白分頁');
   assert.ok(!Object.values(pages).some(p => p.parentPage === 'cu' || p.parentPage === 'root'), '找到分頁就不新建');
@@ -599,7 +665,7 @@ function checkShelf(out) {
   assert.ok(JSON.stringify(children.dc12).includes('"image"') && children.dc12.length === c12.length - 1, '科內（只有頁面的目標）也寫進對應分頁、有圖（原本是空頁，不加分隔線）');
   assert.ok(Object.values(pages).some(p => p.parentPage === 'droot'), '科內沒有研究類型分頁：論文建在上層頁面底下');
   assert.ok(!Object.values(pages).some(p => p.db === 'db2' && !p.parentPage && !/^d/.test(p.id)), '科內沒有資料庫就不寫資料庫');
-  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer test-token').length, 2, '第 12 章 2 張（第 120 章沒做細節萃取，不貼圖）');
+  assert.strictEqual(uploads.filter(u => u.auth === 'Bearer test-token').length, 3, '第 12 章 2 張＋第 13 章補強 1 張（第 120 章沒做細節萃取，不貼圖）');
   assert.strictEqual(uploads.filter(u => u.auth === 'Bearer dept-token').length, 2, '每個 workspace 用自己的 token 上傳');
   assert.ok(Object.values(files).filter(f => f.name.startsWith('圖片索引_')).every(f => f.trashed), '圖片索引用完刪掉');
   assert.ok(txt('c12').includes('🧠 考點卡'), '教科書有考點卡');

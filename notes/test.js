@@ -426,4 +426,69 @@ t('題庫試算表：同 id 覆蓋並保留建立日期與狀態', () => {
   assert.deepStrictEqual(out.map(r => Array.from(r)), [['a', 'mcq', '新題', '2026-01-01', '暫停'], ['b', 'mcq', 'B', '2026-01-01', '啟用'], ['c', 'mcq', 'C', '2026-12-03', '啟用']]);
 });
 
+t('補強：螢光筆跨段套用、保留連結與原有樣式、已經是同樣式就不動', () => {
+  const R = (t, ann, link) => ({ type: 'text', plain_text: t, href: link || null, text: { content: t, link: link ? { url: link } : null }, annotations: Object.assign({ bold: false, color: 'default' }, ann || {}) });
+  const items = [R('前文 習'), R('慣（Habits）', { bold: true }, 'https://x'), R(' 後文')].map(L.rtClean_);
+  const out = JSON.parse(JSON.stringify(L.rtApplyRange_(items, 3, 13, { color: 'yellow_background' })));
+  assert.strictEqual(out.map(x => x.text.content).join(''), '前文 習慣（Habits） 後文', '文字一字不變');
+  assert.deepStrictEqual(out.filter(x => x.annotations.color === 'yellow_background').map(x => x.text.content), ['習', '慣（Habits）']);
+  assert.ok(out[2].text.link && out[2].annotations.bold, '連結與粗體保留');
+  assert.strictEqual(L.rtApplyRange_(out, 3, 13, { color: 'yellow_background' }), out, '已經是同樣式：原樣回傳');
+});
+
+t('補強：**字** 變真粗體、落單的 ** 拿掉', () => {
+  const r = JSON.parse(JSON.stringify(L.fixMarkdownRt_([L.rtClean_({ type: 'text', plain_text: '', text: { content: '**習慣**的養成 *Bloom**' }, annotations: {} })])));
+  assert.deepStrictEqual(r.map(x => [x.text.content, !!x.annotations.bold]), [['習慣', true], ['的養成 *Bloom', false]]);
+});
+
+t('補強：頁面狀態判斷（人工整理過 vs 草稿）', () => {
+  const rt = (t, c) => ({ plain_text: t, annotations: { color: c || 'default' } });
+  assert.ok(L.pageStats_([{ type: 'image', rt: [] }]).finished, '有圖片＝整理過');
+  assert.ok(L.pageStats_([{ type: 'paragraph', rt: [rt('a', 'yellow_background'), rt('b', 'red_background'), rt('c', 'yellow_background')] }]).finished, '3 段螢光筆＝整理過');
+  const d = L.pageStats_([{ type: 'paragraph', rt: [rt('a', 'yellow_background'), rt('文字')] }, { type: 'heading_2', rt: [rt('核心重點 (Key Points)')] }]);
+  assert.ok(!d.finished && d.hasKP && !d.hasQuiz, '1 段螢光筆＝草稿；有核心重點');
+  assert.ok(!L.pageStats_([{ type: 'paragraph', rt: [rt('x', 'red')] }]).finished, '文字顏色（不是底色）不算螢光筆');
+});
+
+t('補強計畫：只加不刪，再跑一次不會重複改（可以中斷後接續）', () => {
+  const R = t => ({ type: 'text', plain_text: t, href: null, text: { content: t, link: null }, annotations: { bold: false, color: 'default' } });
+  const flat = [
+    { id: 'h', type: 'heading_2', parent: 'P', rt: [R('個人發展')] },
+    { id: 'p', type: 'paragraph', parent: 'P', rt: [R('**倦怠（Burnout）**很常見，倦怠（Burnout）')] },
+    { id: 'f', type: 'bulleted_list_item', parent: 'P', rt: [R('Bloom [圖像描述：金字塔]')] },
+    { id: 'k', type: 'heading_2', parent: 'P', rt: [R('核心重點 (Key Points)')] },
+    { id: 'kp', type: 'bulleted_list_item', parent: 'P', rt: [R('KP 一')] }
+  ];
+  const dg = L.enhanceDigest_(flat, 0);
+  assert.ok(dg.text.includes('## 〔S1〕個人發展') && dg.text.includes('〔F1〕Bloom'), '全文帶編號');
+  const an = L.enhanceAnalysis_({ bold: ['倦怠（Burnout）'], figs: [{ i: 1, pg: 4 }], sections: [{ i: 1, from: 2, to: 3 }, { i: 2, from: 9, to: 9 }] }, dg);
+  const opt = { fixMd: true, hlKP: true, tags: true };
+  const plan = JSON.parse(JSON.stringify(L.planEnhance_(flat, an, opt)));
+  assert.deepStrictEqual(plan.updates.map(u => u.id), ['h', 'p', 'kp']);
+  assert.strictEqual(plan.updates[0].rt.map(x => x.text.content).join(''), '個人發展（p.2–3）');
+  assert.ok(!plan.updates.some(u => u.id === 'k'), '核心重點標題不加頁碼');
+  assert.deepStrictEqual(plan.figs, [{ id: 'f', parent: 'P', pg: 4, hasImg: false }]);
+  plan.updates.forEach(u => u.rt.forEach(r => assert.ok(!('plain_text' in r) && !('href' in r))));
+  // 套用之後再規劃一次：沒有要改的
+  const applied = flat.map(b => { const u = plan.updates.find(x => x.id === b.id); return u ? Object.assign({}, b, { rt: u.rt.map(r => Object.assign({ plain_text: r.text.content }, r)) }) : b; });
+  applied.splice(3, 0, { id: 'img', type: 'image', parent: 'P', rt: [] });
+  const again = L.planEnhance_(applied, an, opt);
+  assert.strictEqual(again.updates.length, 0, '第二次不重複改');
+  assert.strictEqual(again.figs[0].hasImg, true, '圖已經貼過就不再貼');
+  assert.strictEqual(L.assignFigImages_(again.figs, [{ k: 0, p: 4 }]).length, 0);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(L.assignFigImages_(plan.figs, [{ k: 0, p: 4 }, { k: 1, p: 4 }, { k: 2, p: 5 }]).map(a => a.ks))), [[0, 1]], '沒有描述的頁不貼');
+});
+
+t('補強：頁面最後的補充（已經寫過的粗體不重複、可能錯的只列出來）', () => {
+  const b = JSON.parse(JSON.stringify(L.enhanceSupplementBlocks_({ missing: [{ term: 'Burnout', note: '已經有' }, { term: 'Pneumaturia', note: '尿中有氣體' }], tables: [], issues: [{ quote: '倦怠率 40%', reason: '原文 50%' }] }, '倦怠（Burnout）')));
+  assert.deepStrictEqual(b.map(x => x.t), ['divider', 'h2', 'ul', 'h3', 'ul']);
+  assert.ok(b[1].x.includes('自動補強') && b[2].x.includes('Pneumaturia') && b[4].x === '「倦怠率 40%」：原文 50%');
+  assert.strictEqual(L.enhanceSupplementBlocks_({}, '').length, 0);
+});
+
+t('補強 Prompt 變數都有填到', () => {
+  const p = L.fill_(L.PROMPTS.BOOK_ENHANCE, { KIND_NAME: '教科書', CHAPTER: 'c', LANGUAGE: 'zh', NOTES: 'n' });
+  assert.ok(!/\{\{\w+\}\}/.test(p) && L.SCHEMAS.BOOK_ENHANCE.properties.issues);
+});
+
 console.log(`\n全部通過（${n} 項）`);

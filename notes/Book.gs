@@ -208,7 +208,28 @@ function planBookDest_(job, ctxs) {
       return;
     }
     const mode = CONFIG.BOOK_EXISTING_PAGE || 'skip';
-    if (d.type === 'page' && d.hasContent && mode === 'quiz' && bookQuizOn_(s)) {
+    if (d.type === 'page' && d.hasContent && mode === 'auto') {
+      // 自動判斷：有圖片或螢光筆＝人工整理過 → 只補考點卡；NotebookLM 草稿 → 補強（只加不刪）
+      const st = pageStats_(listAllBlocks_(d.id), CONFIG.BOOK_FINISHED_MIN_HIGHLIGHTS);
+      if (st.finished) {
+        if (!bookQuizOn_(s) || st.hasQuiz) {
+          Logger.log(`「${c.t.label}」的「${d.title}」已經人工整理過${st.hasQuiz ? '也有考點卡' : ''}，略過。`);
+          if (i === 0) { job.skipped = `「${d.title}」已經人工整理過`; return; }
+          s.off[k] = 1;
+          return;
+        }
+        d.quizOnly = true;
+        Logger.log(`「${d.title}」已經人工整理過（圖片 ${st.images}、螢光筆 ${st.highlights} 段）：只補考點卡。`);
+      } else {
+        d.enhance = true;
+        d.hasKP = st.hasKP;
+        d.hasQuiz = st.hasQuiz;
+        Logger.log(`「${d.title}」是還沒人工整理的草稿：補強（螢光筆、圖片、頁碼、補充${st.hasKP ? '' : '、核心重點'}${st.hasQuiz ? '' : '、考點卡'}），不刪改原本的文字。`);
+      }
+    }
+    if (d.type === 'page' && d.hasContent && (d.quizOnly || d.enhance)) {
+      // 上面 'auto' 已經決定
+    } else if (d.type === 'page' && d.hasContent && mode === 'quiz' && bookQuizOn_(s)) {
       // 補做模式：已有筆記的章節只補考點卡（接在頁面最後）；已經有「🧠 考點卡」就略過
       if (pageHasQuiz_(d.id)) {
         Logger.log(`「${c.t.label}」的「${d.title}」已經有考點卡，略過。`);
@@ -223,11 +244,23 @@ function planBookDest_(job, ctxs) {
       s.off[k] = 1;
       return;
     }
+    if (i > 0 && (!!s.enhance !== !!d.enhance || (!s.quizOnly && d.quizOnly))) {
+      Logger.log(`「${c.t.label}」這章的狀態和主要目標不同（草稿／已整理／新頁），這次不寫。`);
+      s.off[k] = 1;
+      return;
+    }
     if (i > 0 && s.quizOnly && !d.quizOnly) {
       // 主要目標只補考點卡：其他目標沒有同一份舊筆記，不寫（避免那邊只有考點卡）
       Logger.log(`「${c.t.label}」沒有這章的舊筆記，只補考點卡時不寫。`);
       s.off[k] = 1;
       return;
+    }
+    if (i === 0 && d.enhance) {
+      s.enhance = true;
+      s.next = s.tasks.length;   // 不重寫細節筆記
+      s.kp = !!d.hasKP;          // 已經有核心重點就不補
+      s.quiz = !!d.hasQuiz;
+      bookQuizCount_(1);
     }
     if (i === 0 && d.quizOnly) {
       s.quizOnly = true;
@@ -239,7 +272,7 @@ function planBookDest_(job, ctxs) {
     Logger.log(`「${c.t.label}」寫到：${d.type === 'page' ? `既有分頁「${d.title}」` : d.type === 'child' ? `新分頁（建在「${d.under}」底下）` : '資料庫'}`);
   });
   useTarget_(ctxs[0].t);
-  if (s.quizOnly) Logger.log(`「${s.title}」已有筆記：只補考點卡（BOOK_EXISTING_PAGE: 'quiz'）。`);
+  if (s.quizOnly) Logger.log(`「${s.title}」已有筆記：只補考點卡（BOOK_EXISTING_PAGE: '${CONFIG.BOOK_EXISTING_PAGE}'）。`);
   job.stage = job.skipped ? 'finish' : 'notes';
 }
 
@@ -269,7 +302,7 @@ function bookQuizCount_(add) {
 }
 
 function bookQuizBatchFull_() {
-  return CONFIG.BOOK_EXISTING_PAGE === 'quiz' && bookQuizCount_(0) >= (CONFIG.BOOK_QUIZ_BATCH || 5);
+  return ['quiz', 'auto'].indexOf(CONFIG.BOOK_EXISTING_PAGE) >= 0 && bookQuizCount_(0) >= (CONFIG.BOOK_QUIZ_BATCH || 5);
 }
 
 function resolveBookDest_(s, c) {
@@ -358,7 +391,7 @@ function ensureBookPage_(job, s, c) {
   if (d.type === 'page') {
     const page = fetchNotionPage_(d.id);
     if (!page) throw new Error(`找不到分頁「${d.title}」（可能被刪除或沒有分享給這個 connection）`);
-    if (d.hasContent && !d.quizOnly) appendBlocks_(page.id, [nb_('divider', {})]);
+    if (d.hasContent && !d.quizOnly && !d.enhance) appendBlocks_(page.id, [nb_('divider', {})]);
     Logger.log(`寫進「${c.t.label}」既有分頁：${d.title}`);
     return { id: page.id, url: page.url || '' };
   }
@@ -520,6 +553,107 @@ function bookKeyPointBlocks_(job, s) {
   let blocks = parseBlocks_(r.text);
   if (CONFIG.BOOK_HIGHLIGHT_KEYPOINTS !== false) blocks = highlightBlocks_(blocks);
   return blocks;
+}
+
+// ---------- 補強既有筆記（BOOK_EXISTING_PAGE: 'auto'） ----------
+// 人工整理過的頁面（有圖片或螢光筆）只補考點卡；NotebookLM 草稿：加螢光筆、圖片、h2 頁碼、補充，缺核心重點就補，最後考點卡
+// 只加不刪：不刪任何文字、不改字（和原文不一致的地方列在最後請人核對）
+
+// 頁面所有區塊（依頁面順序，含 toggle、清單裡的子區塊；不進子頁面與表格）：[{ id, type, parent, rt }]
+function listAllBlocks_(pageId) {
+  const out = [];
+  let calls = 0;
+  const walk = (id, depth) => {
+    let cursor = '';
+    for (let n = 0; n < 20 && calls < 150; n++) {
+      calls++;
+      const j = notion_('get', `/blocks/${id}/children?page_size=100${cursor ? '&start_cursor=' + cursor : ''}`);
+      (j.results || []).forEach(b => {
+        out.push({ id: b.id, type: b.type, parent: id, rt: (b[b.type] && b[b.type].rich_text) || [] });
+        if (b.has_children && depth < 4 && ['child_page', 'child_database', 'table', 'synced_block'].indexOf(b.type) < 0) walk(b.id, depth + 1);
+      });
+      if (!j.has_more || !j.next_cursor) break;
+      cursor = j.next_cursor;
+    }
+  };
+  walk(pageId, 0);
+  return out;
+}
+
+// 每章一次：AI 對照原文找出原文粗體、圖在哪一頁、小標頁碼、漏掉的與可能錯的；結果存成「已處理」資料夾的 JSON（兩個 workspace 共用）
+function enhanceAnalysis_File_(job, s, ctxs) {
+  if (job.enhFile) {
+    try { return JSON.parse(DriveApp.getFileById(job.enhFile).getBlob().getDataAsString('UTF-8')); } catch (e) {}
+  }
+  const c = ctxs[0];
+  useTarget_(c.t);
+  const flat = listAllBlocks_(s.pages[c.t.key].id);
+  const dg = enhanceDigest_(flat, 200000);
+  const kr = kindRule_(s);
+  const r = callGemini_([bookPdfPart_(job), { text: fill_(PROMPTS.BOOK_ENHANCE, {
+    KIND_NAME: kr.name, CHAPTER: s.docTitle || s.title, LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文', NOTES: dg.text
+  }) }], { tier: 'quality', schema: SCHEMAS.BOOK_ENHANCE, temperature: 0.1, tag: '補強分析' });
+  const an = enhanceAnalysis_(parseJsonLoose_(r.text) || {}, dg);
+  const folder = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
+  job.enhFile = folder.createFile(`補強分析_${job.fileName.replace(/\.[^/.]+$/, '')}.json`, JSON.stringify(an), 'application/json').getId();
+  Logger.log(`補強分析：原文粗體 ${an.bold.length} 處、圖 ${Object.keys(an.figMap).length} 個、小標頁碼 ${Object.keys(an.secMap).length} 個、漏抓 ${an.missing.length}、表格 ${an.tables.length}、待核對 ${an.issues.length}`);
+  return an;
+}
+
+// 套用到每個目標的頁面；時間到就回傳 false（下次重新讀頁面接著做：已經改過的不會重複改）
+function enhanceStep_(job, s, ctxs, sp) {
+  const an = enhanceAnalysis_File_(job, s, ctxs);
+  saveJob_(sp, job);
+  const idx = readImageIndex_(job);
+  s.enh = s.enh || {};
+  for (let i = 0; i < ctxs.length; i++) {
+    const c = ctxs[i];
+    const k = c.t.key;
+    const pg = s.pages[k];
+    if (!pg || s.off[k] || s.enh[k]) continue;
+    useTarget_(c.t);
+    try {
+      const flat = listAllBlocks_(pg.id);
+      const plan = planEnhance_(flat, an, { fixMd: CONFIG.BOOK_ENHANCE_FIX_MARKDOWN !== false, hlKP: CONFIG.BOOK_HIGHLIGHT_KEYPOINTS !== false, tags: CONFIG.BOOK_PAGE_TAGS !== false });
+      for (const u of plan.updates) {
+        if (elapsed_() > MAX_RUN_MS) { useTarget_(ctxs[0].t); return false; }
+        notion_('patch', `/blocks/${u.id}`, { [u.type]: { rich_text: u.rt } });
+      }
+      if (idx && idx.images.length) {
+        const imgs = idx.images.map((im, n) => ({ k: n, p: im.p }));
+        for (const a of assignFigImages_(plan.figs, imgs)) {
+          if (elapsed_() > MAX_RUN_MS) { useTarget_(ctxs[0].t); return false; }
+          const blocks = [];
+          a.ks.forEach(n => {
+            const im = idx.images[n];
+            try {
+              const name = `p${im.p}_${n + 1}.${im.mime === 'image/png' ? 'png' : 'jpg'}`;
+              const blob = im.id ? DriveApp.getFileById(im.id).getBlob() : Utilities.newBlob(driveBytes_(pdfIdOf_(job), im.o, im.l), 'image/jpeg', name);
+              blocks.push(nb_('image', { type: 'file_upload', file_upload: { id: notionUploadImage_(blob, im.mime || 'image/jpeg', name) }, caption: richText_(`p.${im.p}`) }));
+            } catch (e) {
+              if (e.kind === 'system') throw e;
+              Logger.log(`圖片 p.${im.p} 上傳失敗，略過：${e.message}`);
+            }
+          });
+          if (blocks.length) notion_('patch', `/blocks/${a.fig.parent}/children`, { children: blocks, after: a.fig.id });
+        }
+      }
+      const pageText = flat.map(b => rtPlain_(b.rt)).join('\n');
+      if (pageText.indexOf('自動補強') < 0) {
+        const sup = enhanceSupplementBlocks_(an, pageText);
+        if (sup.length) appendBlocks_(pg.id, jsonBlocksToNotion_(sup));
+      }
+      s.enh[k] = 1;
+      Logger.log(`「${c.t.label}」補強完成：改了 ${plan.updates.length} 個區塊、圖像描述 ${plan.figs.length} 個`);
+      saveJob_(sp, job);
+    } catch (e) {
+      if (i === 0) throw e;
+      s.off[k] = 1;
+      targetAlert_(c.t, e);
+    }
+  }
+  useTarget_(ctxs[0].t);
+  return true;
 }
 
 // ---------- ⑦ 考點卡 ----------
