@@ -11,6 +11,7 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, 'Prompts.gs'), 'utf8'), ctx
 const L = ctx;
 L.PROMPTS = vm.runInContext('PROMPTS', ctx);
 L.SCHEMAS = vm.runInContext('SCHEMAS', ctx);
+L.STUDY_QUIZ_HEADERS = vm.runInContext('STUDY_QUIZ_HEADERS', ctx);
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('✓ ' + name); };
 
@@ -392,6 +393,37 @@ t('考點卡 Prompt 變數都有填到', () => {
   const p = L.fill_(L.PROMPTS.BOOK_QUIZ, { KIND_NAME: '教科書', CHAPTER: 'c', MCQ: 10, CLOZE: 20, LANGUAGE: 'zh' });
   assert.ok(!/\{\{\w+\}\}/.test(p) && p.includes('10 題單選題') && p.includes('20 張填空卡'));
   assert.ok(L.SCHEMAS.BOOK_QUIZ.properties.mcq);
+});
+
+t('題庫試算表：考點卡轉成題目與必背列，同一題 id 相同', () => {
+  const meta = { chapter: 130, chapterTitle: 'Bladder Cancer', tags: ['腫瘤'], source: 'Campbell-Walsh-Wein Urology', date: '2026-12-03' };
+  const quiz = {
+    facts: [{ item: 'BCG 誘導', content: '每週 1 次 × 6 週', pg: 5 }, { item: '', content: '空的' }],
+    mcq: [{ q: '血尿下一步？', options: ['A. UA', 'CTU', 'MRI', 'PSA', 'KUB'], answer: 'b', explanation: '原文建議 CTU', pg: 3 }, { q: '缺選項', options: [], answer: 'A' }],
+    cloze: [{ q: 'BCG 誘導 ___ 週', a: '6', pg: 1 }]
+  };
+  const r = L.studyQuizRows_(quiz, meta);
+  const H = L.STUDY_QUIZ_HEADERS;
+  assert.strictEqual(r.questions.length, 2);
+  r.questions.forEach(row => assert.strictEqual(row.length, H['題目'].length));
+  const m = r.questions[0];
+  assert.strictEqual(m[1], 'mcq');
+  assert.deepStrictEqual(JSON.parse(m[6]), ['UA', 'CTU', 'MRI', 'PSA', 'KUB'], '選項去掉 A. 編號');
+  assert.strictEqual(m[7], 'B', '答案統一成大寫字母');
+  assert.strictEqual(m[12], '啟用');
+  assert.ok(/^ch130-[0-9a-f]{8}$/.test(m[0]));
+  assert.strictEqual(L.studyQuizRows_(quiz, meta).questions[0][0], m[0], '重跑 id 一樣');
+  assert.strictEqual(L.studyQuestionId_(130, 'x', '血尿下一步？ '), m[0], '空白不影響 id');
+  assert.strictEqual(r.questions[1][1], 'cloze');
+  assert.strictEqual(r.facts.length, 1);
+  assert.deepStrictEqual(Array.from(r.facts[0]), [130, 'BCG 誘導', '每週 1 次 × 6 週', 5, 'Campbell-Walsh-Wein Urology']);
+  assert.ok(/^s[0-9a-f]{6}-/.test(L.studyQuestionId_(0, 'EAU guideline', 'q')), '沒有章號用來源');
+});
+
+t('題庫試算表：同 id 覆蓋並保留建立日期與狀態', () => {
+  const old = [['a', 'mcq', '舊題', '2026-01-01', '暫停'], ['b', 'mcq', 'B', '2026-01-01', '啟用']];
+  const out = L.studyMergeRows_(old, [['a', 'mcq', '新題', '2026-12-03', '啟用'], ['c', 'mcq', 'C', '2026-12-03', '啟用']], r => r[0], [3, 4]);
+  assert.deepStrictEqual(out.map(r => Array.from(r)), [['a', 'mcq', '新題', '2026-01-01', '暫停'], ['b', 'mcq', 'B', '2026-01-01', '啟用'], ['c', 'mcq', 'C', '2026-12-03', '啟用']]);
 });
 
 console.log(`\n全部通過（${n} 項）`);

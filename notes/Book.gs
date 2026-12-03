@@ -207,17 +207,69 @@ function planBookDest_(job, ctxs) {
       targetAlert_(c.t, e);
       return;
     }
-    if (d.type === 'page' && d.hasContent && (CONFIG.BOOK_EXISTING_PAGE || 'skip') === 'skip') {
-      Logger.log(`「${c.t.label}」的「${d.title}」已經有筆記，略過（要接在後面寫就把 CONFIG.BOOK_EXISTING_PAGE 改成 'append'）。`);
+    const mode = CONFIG.BOOK_EXISTING_PAGE || 'skip';
+    if (d.type === 'page' && d.hasContent && mode === 'quiz' && bookQuizOn_(s)) {
+      // 補做模式：已有筆記的章節只補考點卡（接在頁面最後）；已經有「🧠 考點卡」就略過
+      if (pageHasQuiz_(d.id)) {
+        Logger.log(`「${c.t.label}」的「${d.title}」已經有考點卡，略過。`);
+        if (i === 0) { job.skipped = `「${d.title}」已經有考點卡`; return; }
+        s.off[k] = 1;
+        return;
+      }
+      d.quizOnly = true;
+    } else if (d.type === 'page' && d.hasContent && mode !== 'append') {
+      Logger.log(`「${c.t.label}」的「${d.title}」已經有筆記，略過（要接在後面寫就把 CONFIG.BOOK_EXISTING_PAGE 改成 'append'；只補考點卡用 'quiz'）。`);
       if (i === 0) { job.skipped = `「${d.title}」已經有筆記`; return; }
       s.off[k] = 1;
       return;
+    }
+    if (i > 0 && s.quizOnly && !d.quizOnly) {
+      // 主要目標只補考點卡：其他目標沒有同一份舊筆記，不寫（避免那邊只有考點卡）
+      Logger.log(`「${c.t.label}」沒有這章的舊筆記，只補考點卡時不寫。`);
+      s.off[k] = 1;
+      return;
+    }
+    if (i === 0 && d.quizOnly) {
+      s.quizOnly = true;
+      s.next = s.tasks.length;   // 不做 ③④⑤ 細節萃取、補漏、貼圖
+      s.kp = true;               // 舊筆記已有核心重點
+      bookQuizCount_(1);
     }
     s.dest[k] = d;
     Logger.log(`「${c.t.label}」寫到：${d.type === 'page' ? `既有分頁「${d.title}」` : d.type === 'child' ? `新分頁（建在「${d.under}」底下）` : '資料庫'}`);
   });
   useTarget_(ctxs[0].t);
+  if (s.quizOnly) Logger.log(`「${s.title}」已有筆記：只補考點卡（BOOK_EXISTING_PAGE: 'quiz'）。`);
   job.stage = job.skipped ? 'finish' : 'notes';
+}
+
+// 頁面裡有沒有「🧠 考點卡」標題（只看最上層區塊）
+function pageHasQuiz_(pageId) {
+  let cursor = '';
+  for (let n = 0; n < 30; n++) {
+    const j = notion_('get', `/blocks/${pageId}/children?page_size=100${cursor ? '&start_cursor=' + cursor : ''}`);
+    const hit = (j.results || []).some(b => /^heading_[123]$/.test(b.type)
+      && ((b[b.type] && b[b.type].rich_text) || []).map(r => r.plain_text || (r.text && r.text.content) || '').join('').indexOf('考點卡') >= 0);
+    if (hit) return true;
+    if (!j.has_more || !j.next_cursor) return false;
+    cursor = j.next_cursor;
+  }
+  return false;
+}
+
+// 'quiz' 模式每天最多補做 BOOK_QUIZ_BATCH 份（避免 Gemini 額度用完）。add＝1 記一份；回傳今天已經補了幾份
+function bookQuizCount_(add) {
+  const sp = PropertiesService.getScriptProperties();
+  const today = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
+  let st = {};
+  try { st = JSON.parse(sp.getProperty('BOOK_QUIZ_DAY') || '{}'); } catch (e) {}
+  if (st.d !== today) st = { d: today, n: 0 };
+  if (add) { st.n += add; sp.setProperty('BOOK_QUIZ_DAY', JSON.stringify(st)); }
+  return st.n;
+}
+
+function bookQuizBatchFull_() {
+  return CONFIG.BOOK_EXISTING_PAGE === 'quiz' && bookQuizCount_(0) >= (CONFIG.BOOK_QUIZ_BATCH || 5);
 }
 
 function resolveBookDest_(s, c) {
@@ -306,7 +358,7 @@ function ensureBookPage_(job, s, c) {
   if (d.type === 'page') {
     const page = fetchNotionPage_(d.id);
     if (!page) throw new Error(`找不到分頁「${d.title}」（可能被刪除或沒有分享給這個 connection）`);
-    if (d.hasContent) appendBlocks_(page.id, [nb_('divider', {})]);
+    if (d.hasContent && !d.quizOnly) appendBlocks_(page.id, [nb_('divider', {})]);
     Logger.log(`寫進「${c.t.label}」既有分頁：${d.title}`);
     return { id: page.id, url: page.url || '' };
   }
@@ -487,7 +539,53 @@ function bookQuiz_(job, s) {
     LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文'
   }) }], { tier: 'bulk', schema: SCHEMAS.BOOK_QUIZ, temperature: 0.3, tag: '考點卡' });
   const q = parseJsonLoose_(r.text) || {};
-  return { blocks: quizBlocks_(q), cloze: q.cloze || [], counts: [(q.facts || []).length, (q.mcq || []).length, (q.cloze || []).length] };
+  return { raw: q, blocks: quizBlocks_(q), cloze: q.cloze || [], counts: [(q.facts || []).length, (q.mcq || []).length, (q.cloze || []).length] };
+}
+
+// ---------- 考點卡寫入題庫試算表（指令碼屬性 STUDY_SHEET_ID；沒設就跳過） ----------
+// 用 Sheets API（現有的 Drive 權限就能讀寫，不用重新授權）。題目：id 相同就覆蓋（保留建立日期與狀態）；必背：章號＋項目相同就覆蓋
+function saveStudyRows_(s, quiz) {
+  const id = secretOrEmpty_('STUDY_SHEET_ID');
+  if (!id) return '';
+  const rows = studyQuizRows_(quiz, {
+    chapter: s.chapter, chapterTitle: s.docTitle || s.title, tags: s.tags,
+    source: s.book || s.docTitle || s.title,
+    date: Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd')
+  });
+  if (!rows.questions.length && !rows.facts.length) return '';
+  sheetsEnsureTabs_(id, Object.keys(STUDY_QUIZ_HEADERS));
+  const H = STUDY_QUIZ_HEADERS['題目'];
+  sheetsMerge_(id, '題目', H, rows.questions, r => String(r[0] || ''), [H.indexOf('建立日期'), H.indexOf('狀態')]);
+  sheetsMerge_(id, '必背', STUDY_QUIZ_HEADERS['必背'], rows.facts, r => r[1] ? `${r[0]}|${r[4]}|${r[1]}` : '', []);
+  return `題目 ${rows.questions.length} 筆、必背 ${rows.facts.length} 筆`;
+}
+
+function sheetsApi_(method, path, body) {
+  const r = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + path, {
+    method: method,
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+    payload: body ? JSON.stringify(body) : undefined,
+    muteHttpExceptions: true
+  });
+  if (r.getResponseCode() !== 200) throw new Error(`題庫試算表 ${r.getResponseCode()}：${r.getContentText().slice(0, 200)}（檢查 STUDY_SHEET_ID 與共用權限）`);
+  return JSON.parse(r.getContentText() || '{}');
+}
+
+function sheetsEnsureTabs_(id, names) {
+  const j = sheetsApi_('get', `${id}?fields=sheets.properties.title`);
+  const have = (j.sheets || []).map(x => x.properties.title);
+  const add = names.filter(n => have.indexOf(n) < 0);
+  if (add.length) sheetsApi_('post', `${id}:batchUpdate`, { requests: add.map(n => ({ addSheet: { properties: { title: n } } })) });
+}
+
+function sheetsMerge_(id, tab, header, rows, keyOf, keep) {
+  if (!rows.length) return;
+  const range = encodeURIComponent(`'${tab}'!A1:${String.fromCharCode(64 + header.length)}`);
+  const cur = (sheetsApi_('get', `${id}/values/${range}`).values || []);
+  const body = cur.slice(1).map(r => header.map((_, c) => (r[c] == null ? '' : r[c])));
+  const merged = studyMergeRows_(body, rows, keyOf, keep);
+  sheetsApi_('put', `${id}/values/${range}?valueInputOption=RAW`, { values: [header].concat(merged) });
 }
 
 // 填空卡存成 Anki CSV：BOOK_FOLDER_ID（沒設就用已處理資料夾）底下的「Anki」資料夾，檔名用章號（例如 Ch 12.csv），同名就覆蓋
