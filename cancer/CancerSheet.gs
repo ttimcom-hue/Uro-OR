@@ -29,7 +29,7 @@ const CS_TRK_HEAD = ['狀態', '姓名', '病歷號', '手術日期', '預定手
 const CS_KEYWORDS_OLD = '(?i)davinci|prostatectomy|nephr\\w*ectomy|nephrouret|\\bRNU\\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal';
 const CS_KEYWORDS = '(?i)davinci|prostatectomy|nephr\\w*ectomy|nephrouret|\\bRNU\\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal|fusion';
 const CS_PARSE_ROWS = 400;   // 一次刀表最多解析幾筆手術
-const CS_RAW_ROWS = 6000;    // 刀表匯入最多幾行
+const CS_RAW_ROWS = 12000;   // 刀表匯入最多幾行（Tab 格式轉成一個欄位一行，約 20 行一筆手術）
 const HDR_BG = '#EFEFEF', RED = '#C00000';
 const CS_TAB_COLOR = {
   [CS.NEXT]: '#3D85C6', [CS.TODO]: '#E06666', [CS.TRK]: '#6AA84F', [CS.DV]: '#F6B26B', [CS.STAT]: '#8E7CC3', [CS.HELP]: '#CCCCCC', [CS.DONE]: '#CCCCCC',
@@ -630,6 +630,7 @@ function cancerSync() {
   try {
     const ss = SpreadsheetApp.openById(CANCER_ID);
     const st = csSettings_(ss);
+    try { csFixRaw_(ss); } catch (e) { console.log('刀表格式轉換失敗', e); }
     const added = st.autoAdd ? csAutoAdd_(ss) : 0;
     let dv = 0;
     try { dv = csSyncDv_(ss); } catch (e) { console.log('達文西術前同步失敗', e); }
@@ -648,19 +649,39 @@ function csAutoAdd_(ss) {
   const n = cand.getLastRow();
   if (n < 8) return 0;
   const have = new Set(trk.getRange('C2:C').getValues().map(r => String(r[0]).trim().replace(/^'/, '')).filter(String));
-  const add = new Map();   // 病歷號 → 一列；同一人多筆手術合併
+  const add = new Map(), known = new Map();   // 病歷號 → 一列；同一人多筆手術合併（手術日用主手術那天，不用切片那天）
+  const major = p => /davinci|da vinci|prostatectomy|nephr|cystectomy|RNU|RARC|adrenal|thrombect/i.test(p);
+  const md = d => d instanceof Date ? Utilities.formatDate(d, 'Asia/Taipei', 'M/d') : '';
+  const merge = (r, date, proc) => {
+    proc = String(proc || '');
+    if (proc && !r._L.some(x => x[1] === proc)) r._L.push([date, proc]);
+    const days = new Set(r._L.map(x => md(x[0])));
+    r[4] = r._L.map(([d, p]) => p + (days.size > 1 && md(d) ? '（' + md(d) + '）' : '')).join(' + ');
+    if (major(proc) && !major(r._p || '') && date instanceof Date) { r[3] = date; r._p = proc; }
+  };
   cand.getRange(8, 1, n - 7, 5).getValues().forEach(([flag, name, mrn, date, proc]) => {
     mrn = String(mrn).trim();
-    if (flag !== '新個案' || !mrn || have.has(mrn)) return;
-    if (add.has(mrn)) { const r = add.get(mrn); if (proc && r[4].indexOf(proc) < 0) r[4] += ' + ' + proc; return; }
-    add.set(mrn, ['待討論', name, "'" + mrn, date, String(proc || '')]);
+    if (!mrn || !/^\d{8}$/.test(mrn)) return;
+    if (have.has(mrn) || flag !== '新個案') { if (known.has(mrn)) merge(known.get(mrn), date, proc); else known.set(mrn, Object.assign(['', name, mrn, date, String(proc || '')], { _p: String(proc || ''), _L: [[date, String(proc || '')]] })); return; }
+    if (add.has(mrn)) { merge(add.get(mrn), date, proc); return; }
+    add.set(mrn, Object.assign(['待討論', name, "'" + mrn, date, String(proc || '')], { _p: String(proc || ''), _L: [[date, String(proc || '')]] }));
   });
+  // 已在追蹤表、還沒開刀、手術日或術式空白的：用刀表補上
+  if (known.size) {
+    const tv = trk.getRange(2, 1, trk.getLastRow() - 1, 5).getValues();
+    tv.forEach((r, i) => {
+      const k = known.get(String(r[2]).trim().replace(/^'/, '')), st = String(r[0]);
+      if (!k || ['已開刀', '不需手術'].includes(st)) return;
+      if (!(r[3] instanceof Date) && k[3] instanceof Date) trk.getRange(i + 2, 4).setValue(k[3]);
+      if (!String(r[4]).trim() && k[4]) trk.getRange(i + 2, 5).setValue(k[4]);
+    });
+  }
   if (!add.size) return 0;
   // 找個案追蹤最後一個有姓名或病歷號的列（G、H 欄預先填了公式，不能用 getLastRow）
   const bc = trk.getRange('B2:C').getValues();
   let last = 1;
   bc.forEach((r, i) => { if (String(r[0]).trim() || String(r[1]).trim()) last = i + 2; });
-  const rows = [...add.values()], r0 = last + 1;
+  const rows = [...add.values()].map(r => r.slice(0, 5)), r0 = last + 1;
   trk.getRange(r0, 1, rows.length, 5).setValues(rows);
   const note = '刀表自動加入 ' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d');
   trk.getRange(r0, 14, rows.length, 1).setValues(rows.map(() => [note]));
@@ -1327,4 +1348,32 @@ function ccSave_(b, who) {
   let sync = '';
   if (changed) { try { sync = cancerSync(); } catch (e) { sync = '交班單稍後同步'; } }
   return { ok: true, changed, sync, list: ccLoad_().list };
+}
+
+// HIS 刀表「一筆手術一行、Tab 分隔」（從表格直接複製）→ 轉成「一個欄位一行」（有值一行、空欄位兩行空白），刀表解析才看得懂
+// 規則同 cancer/parse.js 的 normOR；用 node cancer/parse.js cancer/sample-or-tsv.txt 測試
+function csNormOR_(text) {
+  const L = String(text || '').replace(/\r/g, '').split('\n');
+  if (!L.some(l => /^\s*\d{8}\t/.test(l))) return L.join('\n');
+  const out = [];
+  L.forEach(l => {
+    if (!/^\s*\d{8}\t/.test(l)) { out.push(l.replace(/\t+/g, ' ').trim()); return; }
+    if (/\t已刪\s*$/.test(l)) return;   // 刀別「已刪」的不算
+    l.split('\t').map(x => x.trim()).forEach(v => v ? out.push(v) : out.push('', ''));
+  });
+  return out.join('\n');
+}
+
+// 「刀表匯入」裡如果是 Tab 格式（舊版 cancerImport_ 或直接貼上），原地轉成一個欄位一行；cancerSync 每次先檢查
+function csFixRaw_(ss) {
+  const sh = ss.getSheetByName(CS.RAW), n = sh.getLastRow();
+  if (n < 2) return 0;
+  const v = sh.getRange(2, 1, n - 1, 1).getValues().map(r => String(r[0]));
+  if (!v.some(l => /^\s*\d{8}\t/.test(l))) return 0;
+  const lines = csNormOR_(v.join('\n')).split('\n').slice(0, CS_RAW_ROWS - 10);
+  if (sh.getMaxRows() < lines.length + 2) sh.insertRowsAfter(sh.getMaxRows(), lines.length + 2 - sh.getMaxRows());
+  sh.getRange(2, 1, n - 1, 1).clearContent();
+  sh.getRange(2, 1, lines.length, 1).setNumberFormat('@').setValues(lines.map(x => [x]));
+  SpreadsheetApp.flush();
+  return lines.length;
 }

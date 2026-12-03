@@ -2,7 +2,7 @@
 // 用法：node cancer/parse.js cancer/sample-or.txt [主刀] [已在追蹤表的病歷號,逗號分隔]
 const fs = require('fs');
 
-const KEYWORDS = /davinci|prostatectomy|nephr\w*ectomy|nephrouret|\bRNU\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal/i;
+const KEYWORDS = /davinci|prostatectomy|nephr\w*ectomy|nephrouret|\bRNU\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal|fusion/i;
 
 function rocToDate(n) {
   n = Number(n);
@@ -10,9 +10,25 @@ function rocToDate(n) {
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+// HIS 刀表有兩種複製格式：
+//   一個欄位一行（轉檔後整頁複製）：空欄位變兩行空白 → 刀表解析直接用
+//   一筆手術一行、欄位用 Tab 分開（從表格直接複製）→ 先轉成一個欄位一行（有值一行、空欄位兩行空白）
+// 試算表端同一規則在 cancer/CancerSheet.gs 的 csNormOR_（cancerImport_ 寫入前先轉）
+function normOR(text) {
+  const L = String(text).replace(/\r/g, '').split('\n');
+  if (!L.some(l => /^\s*\d{8}\t/.test(l))) return L.join('\n');
+  const out = [];
+  L.forEach(l => {
+    if (!/^\s*\d{8}\t/.test(l)) { out.push(l.replace(/\t+/g, ' ').trim()); return; }
+    if (/\t已刪\s*$/.test(l)) return;   // 刀別「已刪」的不算
+    l.split('\t').map(x => x.trim()).forEach(v => v ? out.push(v) : out.push('', ''));
+  });
+  return out.join('\n');
+}
+
 // 對應 刀表解析 A–K 欄
 function parseOR(text) {
-  const L = String(text).replace(/\r/g, '').split('\n').map(s => s.trim());
+  const L = normOR(text).replace(/\r/g, '').split('\n').map(s => s.trim());
   const at = i => (i < L.length ? L[i] : '');
   const out = [];
   L.forEach((line, s) => {
@@ -38,7 +54,7 @@ function candidates(rows, surgeon = '黃冠華', tracked = new Set()) {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-module.exports = { parseOR, candidates, rocToDate };
+module.exports = { parseOR, candidates, rocToDate, normOR };
 
 if (require.main === module) {
   const [file, surgeon, tracked] = process.argv.slice(2);
