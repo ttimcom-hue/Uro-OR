@@ -17,13 +17,15 @@ const ctx = {
     sent.push({ url, body: JSON.parse(o.payload) }); return { getResponseCode: () => 200, getContentText: () => '{}' }; } },
 };
 vm.createContext(ctx);
-const src = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8') + '\n' + fs.readFileSync(path.join(__dirname, '..', 'Line.gs'), 'utf8');
+const src = ['Code.gs', 'Line.gs', 'Study.gs'].map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
 vm.runInContext(src + `
 dataGet_=k=>this.store[k]?JSON.stringify(this.store[k]):'';
 dataSet_=(k,v)=>{this.store[k]=JSON.parse(v)};
 meetingCalRead=()=>this.mc; meetingRead=()=>({weeks:[]});
 calDocRun_=(doc,name)=>this.ai; attSave_=()=>({id:'f1',own:1}); calWrite_=(k,o)=>{this.cal[k]=o};
-this.T={lineHook_};`, Object.assign(ctx, { store, cal: {} }));
+studySS_=()=>this.studySS; studyUserKeys_=()=>Object.keys(this.store).filter(k=>k.indexOf('user/')===0);
+approved_=e=>String(e).slice(-12)==='@example.com'; admin_=()=>false;
+this.T={lineHook_,studyLineDaily,studyLineWeekly,studyDailyText_,studyWeekText_};`, Object.assign(ctx, { store, cal: {} }));
 store['common/people'] = { people: [{ id: 'r1', n: '小明', full: '王小明', role: 'R', on: true }, { id: 'r2', n: '大華', full: '李大華', role: 'R', on: true }] };
 store['calendar/events'] = { events: [{ id: 'x1', title: '某主任蒞臨演講', cat: 'sem', date: addD(3), time: '18:30', place: '554', aud: 'all' }, { id: 'x2', title: '科部晨會', cat: 'mtg', date: addD(2) }], att: {} };
 store['config/main'] = { cfg: { res: [{ id: 'r1', n: '小明' }], duty: { [today]: ['r1:sec'] }, leaves: [], vsLeaves: [] } };
@@ -79,4 +81,52 @@ assert.ok(/二線 王小明/.test(reply(hook([text('值班')]))));
 ctx.ai = { items: [], duty: null, leaves: [] };
 hook([{ type: 'message', replyToken: 'rt', source: { type: 'user', userId: 'U1' }, message: { type: 'image', id: 'm2' } }]);
 assert.ok(!ctx.cal['l:m2']);
+
+// ---------- 專科讀書：讀書、讀書提醒 開／關、每日 07:00 提醒、週日週報 ----------
+const { fakeSheet } = require('./study-env');
+const tabs = {};
+ctx.studySS = { getId: () => 'sheet1', getName: () => '題庫', getSheetByName: x => tabs[x] || null, insertSheet: x => (tabs[x] = fakeSheet(x)) };
+vm.runInContext('studyEnsure_(studySS_())', ctx);
+const put = (t, rows) => rows.forEach(r => tabs[t].appendRow(r));
+put('題目', [1, 2, 3, 4].map(i => ['q' + i, 'mcq', '', '', '攝護腺癌', 'Q' + i, 'A. a|B. b|C. c|D. d', 'A', '', '', '', today, '啟用', '']));
+put('作答', [[addD(-1) + ' 08:00:00', 'r1@example.com', 'q1', '每日', 'A', '對', 5], [addD(-1) + ' 08:01:00', 'r1@example.com', 'q2', '每日', 'B', '錯', 5],
+  [addD(-1) + ' 08:02:00', 'r1@example.com', 'q3', '每日', 'B', '錯', 5], [addD(-1) + ' 08:03:00', 'r1@example.com', 'q4', '每日', 'A', '對', 5]]);
+put('每日', [[addD(-1), 'r1@example.com', 4, 50, true, '', '']]);
+put('模考', [[addD(-2) + ' 20:00:00', 'r1@example.com', 50, 72, '', 3000]]);
+const dm = { type: 'user', userId: 'U1' };
+// 還沒在科務入口選「我是誰」→ 說明怎麼對上帳號
+assert.ok(/我的帳號/.test(reply(hook([text('讀書', dm)]))));
+// 選了「我是 王小明」的 Google 帳號 → 對上 r1@example.com
+store['user/r1@example.com'] = { prefs: { me: 'r1' } };
+r = reply(hook([text('讀書', dm)]));
+assert.ok(/專科倒數 \d+ 天/.test(r) && /昨天：4 題，正確率 50%/.test(r) && /study\.html/.test(r), r);
+assert.ok(!/Q1/.test(r), 'LINE 不出題');
+// 群組裡打「讀書」也回（但提醒只私訊）
+assert.ok(/專科倒數/.test(reply(hook([text('讀書')]))));
+// 推播沒開 → 不送
+assert.ok(/已開啟讀書提醒/.test(reply(hook([text('讀書提醒 開', dm)]))));
+assert.deepStrictEqual(JSON.parse(props.STUDY_LINE).U1, { e: 'r1@example.com', on: true });
+sent.length = 0;
+assert.strictEqual(ctx.T.studyLineDaily(), 0);
+assert.strictEqual(sent.length, 0);
+// LINE_PUSH=1 → 私訊 U1 一則；同一天再跑不重送
+props.LINE_PUSH = '1';
+assert.strictEqual(ctx.T.studyLineDaily(), 1);
+assert.strictEqual(sent[0].body.to, 'U1');
+assert.ok(/到期 \d+ 題＋新題 \d+ 題/.test(sent[0].body.messages[0].text));
+assert.strictEqual(ctx.T.studyLineDaily(), 0);
+// 週報：題數、正確率、最弱主題、上次模考
+sent.length = 0;
+assert.strictEqual(ctx.T.studyLineWeekly(), 1);
+const w = sent[0].body.messages[0].text;
+assert.ok(/作答 4 題，正確率 50%/.test(w) && /最弱主題：攝護腺癌 50%/.test(w) && /上次模考：72 分/.test(w) && /高優先未讀/.test(w), w);
+// 關掉 → 不再送
+assert.ok(/已關閉/.test(reply(hook([text('讀書提醒 關', dm)]))));
+props.STUDY_LINE_SENT_daily = '{}';
+sent.length = 0;
+assert.strictEqual(ctx.T.studyLineDaily(), 0);
+// 沒開放的帳號
+store['user/r1@example.com'] = {}; store['user/x@gmail.com'] = { prefs: { me: 'r2' } };
+props.LINE_USERS = JSON.stringify(Object.assign(JSON.parse(props.LINE_USERS), { U2: 'r2' }));
+assert.ok(/還沒開放/.test(reply(hook([text('讀書', { type: 'user', userId: 'U2' })]))));
 console.log('✓ 通過');

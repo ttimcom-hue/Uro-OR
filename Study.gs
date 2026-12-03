@@ -350,8 +350,7 @@ function studyNow_() { return Utilities.formatDate(new Date(), STUDY_TZ, 'yyyy-M
 function studyUser_(sess) {
   const e = sessEmail_(sess);
   if (!e) throw new Error('auth');
-  const extra = emails_(PropertiesService.getScriptProperties().getProperty('STUDY_USERS'));
-  if (!(approved_(e) || admin_(e) || extra.indexOf(em_(e)) >= 0)) throw new Error('study-denied');
+  studyUser_ok_(e);
   return em_(e);
 }
 
@@ -491,4 +490,159 @@ function studySetup() {
   CacheService.getScriptCache().remove('study:ok:' + PropertiesService.getScriptProperties().getProperty('STUDY_SHEET_ID'));
   const ss = studySS_();
   Logger.log('題庫試算表已就緒：' + ss.getName() + '（' + Object.keys(STUDY_TABS).join('、') + '）');
+}
+
+// ---------- 統計（LINE 週報、進度分頁共用） ----------
+
+// 作答列 → 各主題正確率（since 之後，含當天）；回傳依正確率由低到高
+function studyTopicStats_(answers, qMap, chMap, since) {
+  const T = {};
+  (answers || []).forEach(r => {
+    if (since && studyD_(r[0]) < since) return;
+    const q = qMap[String(r[2])];
+    const tp = q ? studyTopic_(q, chMap) : '其他';
+    const x = T[tp] = T[tp] || { topic: tp, n: 0, ok: 0 };
+    x.n++;
+    if (String(r[5]) === '對') x.ok++;
+  });
+  return Object.keys(T).map(k => Object.assign(T[k], { acc: Math.round(T[k].ok / T[k].n * 100) }))
+    .sort((a, b) => a.acc - b.acc || b.n - a.n);
+}
+
+function studyAcc_(rows) {
+  const ok = rows.filter(r => String(r[5]) === '對').length;
+  return rows.length ? Math.round(ok / rows.length * 100) : 0;
+}
+
+// ---------- LINE：每日提醒與週報（Line.gs 的指令轉來；推播要 LINE_PUSH=1） ----------
+const STUDY_URL = 'https://ttimcom-hue.github.io/Uro-OR/study.html';
+
+function studyDailyText_(s) {
+  return [`📚 專科倒數 ${s.days} 天`,
+    `今日：到期 ${s.due} 題＋新題 ${s.fresh} 題｜Anki ${s.anki ? '已完成 ✓' : '記得刷'}`,
+    s.yN ? `昨天：${s.yN} 題，正確率 ${s.yAcc}%｜連續 ${s.streak} 天` : `昨天沒有作答｜連續 ${s.streak} 天`,
+    `👉 ${STUDY_URL}`].join('\n');
+}
+
+function studyWeekText_(w) {
+  const L = [`📊 本週讀書週報（${w.from.slice(5).replace('-', '/')}–${w.to.slice(5).replace('-', '/')}）`,
+    `作答 ${w.n} 題，正確率 ${w.n ? w.acc + '%' : '—'}｜作答 ${w.days} 天｜Anki ${w.anki} 天`];
+  if (w.weak.length) L.push('最弱主題：' + w.weak.map(x => `${x.topic} ${x.acc}%`).join('、'));
+  if (w.unread.length) L.push(`高優先未讀 ${w.unreadN} 章：` + w.unread.map(c => 'Ch ' + c).join('、') + (w.unreadN > w.unread.length ? '…' : ''));
+  L.push(w.mock ? `上次模考：${w.mock.score} 分（${w.mock.date.slice(5).replace('-', '/')}，${w.mock.n} 題）` : '還沒有模考紀錄');
+  L.push(`👉 ${STUDY_URL}#prog`);
+  return L.join('\n');
+}
+
+function studySummary_(email) {
+  const ss = studySS_();
+  const today = studyToday_();
+  const D = studyLoad_(ss, email, today);
+  const plan = studyPlan_({ qs: D.qs, st: D.st, ch: D.ch, set: D.set, today: today, log: D.log });
+  const y = D.days[studyAddDays_(today, -1)] || {};
+  return { days: studyDiff_(today, D.set.examDate), due: plan.due.length, fresh: plan.fresh.length, anki: !!(D.days[today] || {}).anki,
+    yN: y.n || 0, yAcc: y.acc || 0, streak: studyStreak_(D.days, today) };
+}
+
+function studyWeek_(email) {
+  const ss = studySS_();
+  const today = studyToday_();
+  const from = studyAddDays_(today, -6);
+  const qMap = {};
+  studyTab_(ss, '題目').rows.map(studyQ_).forEach(q => { qMap[q.id] = q; });
+  const chMap = {};
+  const chs = studyTab_(ss, '章節').rows.map(studyCh_);
+  chs.forEach(c => { if (c.ch) chMap[c.ch] = c; });
+  const mine = studyTail_(ss, '作答', 20000).filter(r => em_(r[1]) === email);
+  const week = mine.filter(r => studyD_(r[0]) >= from);
+  const days = studyTab_(ss, '每日').rows.filter(r => em_(r[1]) === email && studyD_(r[0]) >= from);
+  const weak = studyTopicStats_(mine, qMap, chMap, studyAddDays_(today, -29)).filter(x => x.n >= 3).slice(0, 5);
+  const unread = chs.filter(c => c.pri === '高' && !c.read).map(c => c.ch);
+  const mocks = studyTab_(ss, '模考').rows.filter(r => em_(r[1]) === email);
+  const last = mocks[mocks.length - 1];
+  return { from: from, to: today, n: week.length, acc: studyAcc_(week), days: new Set(week.map(r => studyD_(r[0]))).size,
+    anki: days.filter(r => studyYes_(r[4])).length, weak: weak, unread: unread.slice(0, 8), unreadN: unread.length,
+    mock: last ? { date: studyD_(last[0]), n: +last[2] || 0, score: +last[3] || 0 } : null };
+}
+
+// LINE 使用者 → 讀書系統的 email：指令碼屬性 STUDY_LINE（{LINE id: email}）
+function studyLineMap_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('STUDY_LINE') || '{}') || {}; } catch (e) { return {}; } }
+function studyLineSave_(m) { PropertiesService.getScriptProperties().setProperty('STUDY_LINE', JSON.stringify(m)); }
+
+// 名冊 id → email：科務入口「👤 我的帳號」選了「我是誰」的帳號（user/<email> 的 prefs.me）
+function studyEmailOfPerson_(rid) {
+  if (!rid) return '';
+  const keys = studyUserKeys_();
+  for (let i = 0; i < keys.length; i++) {
+    try { const u = JSON.parse(dataGet_(keys[i]) || '{}'); if (u && u.prefs && u.prefs.me === rid) return keys[i].slice(5); } catch (e) {}
+  }
+  return '';
+}
+function studyUserKeys_() {
+  const s = sh(), n = s.getLastRow();
+  return n ? s.getRange(1, 1, n, 1).getValues().map(r => String(r[0] || '')).filter(k => /^user\/.+@/.test(k)) : [];
+}
+
+// LINE 指令：讀書提醒 開／關、讀書（回今日摘要）
+function studyLineCmd_(uid, cmd, person) {
+  const map = studyLineMap_();
+  let email = map[uid] && map[uid].e;
+  if (!email) {
+    if (!person) return '請先綁定自己：打「我是 王小明」。';
+    email = studyEmailOfPerson_(person.id);
+    if (!email) return `找不到「${person.full || person.n}」的讀書帳號：請先用 Google 帳號登入科務入口，在「👤 我的帳號」選「我是 ${person.full || person.n}」，並打開過專科讀書（${STUDY_URL}）。`;
+  }
+  try { studyUser_ok_(email); } catch (e) { return '這個帳號還沒開放專科讀書（請管理者加進 STUDY_USERS）。'; }
+  if (cmd === '開' || cmd === '關') {
+    map[uid] = { e: email, on: cmd === '開' };
+    studyLineSave_(map);
+    return cmd === '開' ? '✅ 已開啟讀書提醒：每天 07:00 私訊今日待做，週日 21:00 送週報。\n（要管理者開啟推播 LINE_PUSH 才會收到）' : '已關閉讀書提醒。';
+  }
+  if (!map[uid]) { map[uid] = { e: email, on: false }; studyLineSave_(map); }
+  return studyDailyText_(studySummary_(email));
+}
+function studyUser_ok_(email) {
+  const extra = emails_(PropertiesService.getScriptProperties().getProperty('STUDY_USERS'));
+  if (!(approved_(email) || admin_(email) || extra.indexOf(em_(email)) >= 0)) throw new Error('study-denied');
+}
+
+function studyLinePush_(uid, text) {
+  const tk = PropertiesService.getScriptProperties().getProperty('LINE_TOKEN');
+  if (!tk) return false;
+  const r = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + tk },
+    muteHttpExceptions: true, payload: JSON.stringify({ to: uid, messages: [{ type: 'text', text: String(text).slice(0, 4900) }] }) });
+  return r.getResponseCode() < 300;
+}
+
+// 每天 07:00：開啟提醒的人各送一則（一天只送一次）。只送數字與連結，不在 LINE 裡出題
+function studyLineDaily() { return studyLineRun_('daily', studyDailyText_, studySummary_); }
+// 每週日 21:00：週報
+function studyLineWeekly() { return studyLineRun_('weekly', studyWeekText_, studyWeek_); }
+function studyLineRun_(kind, fmt, get) {
+  const P = PropertiesService.getScriptProperties();
+  if (P.getProperty('LINE_PUSH') !== '1') return 0;
+  const today = studyToday_();
+  const key = 'STUDY_LINE_SENT_' + kind;
+  let sent = {};
+  try { sent = JSON.parse(P.getProperty(key) || '{}'); } catch (e) {}
+  if (sent.d !== today) sent = { d: today, u: [] };
+  const map = studyLineMap_();
+  let n = 0;
+  Object.keys(map).forEach(uid => {
+    const m = map[uid];
+    if (!m || !m.on || sent.u.indexOf(uid) >= 0) return;
+    try {
+      if (studyLinePush_(uid, fmt(get(m.e)))) { sent.u.push(uid); n++; }
+    } catch (e) { console.log('讀書提醒失敗', e); }
+  });
+  P.setProperty(key, JSON.stringify(sent));
+  return n;
+}
+
+// 在編輯器執行一次：每天 07:00 提醒、每週日 21:00 週報（要 LINE_PUSH=1 才會送出）
+function studyLineSetup() {
+  ScriptApp.getProjectTriggers().filter(t => ['studyLineDaily', 'studyLineWeekly'].indexOf(t.getHandlerFunction()) >= 0).forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('studyLineDaily').timeBased().everyDays(1).atHour(7).inTimezone(STUDY_TZ).create();
+  ScriptApp.newTrigger('studyLineWeekly').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(21).inTimezone(STUDY_TZ).create();
+  return '已設定讀書提醒：每天 07:00、週日 21:00（要指令碼屬性 LINE_PUSH=1 才會送出）';
 }
