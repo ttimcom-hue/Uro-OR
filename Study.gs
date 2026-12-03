@@ -8,6 +8,7 @@
 //   study.answer 寫入「作答」，更新「狀態」（Leitner 盒號）與「每日」
 //   study.flag   題目標「待查」（附一句原因）
 //   study.anki   當日勾「Anki 已完成」（可附讀書分鐘、備註）
+//   study.progress 進度分頁：總覽、章節進度、最弱主題、每週趨勢、模考分數、讀書階段
 
 // 各分頁的欄位（第一次執行時自動建立）。「題目」「必背」的前面幾欄要和 notes/Lib.gs 的 STUDY_QUIZ_HEADERS 一致
 const STUDY_TABS = {
@@ -383,6 +384,7 @@ function studyApi_(b) {
   if (op === 'answer') return studyAnswer_(email, b);
   if (op === 'flag') return studyFlag_(email, b);
   if (op === 'anki') return studyAnki_(email, b);
+  if (op === 'progress') return studyProgressApi_(email);
   throw new Error('未知的動作：' + op);
 }
 
@@ -390,7 +392,13 @@ function studyTodayApi_(email, b) {
   const ss = studySS_();
   const today = studyToday_();
   const D = studyLoad_(ss, email, today);
-  const plan = studyPlan_({ qs: D.qs, st: D.st, ch: D.ch, set: D.set, today: today, log: D.log, topic: b.topic ? String(b.topic) : '' });
+  const topic = b.topic ? String(b.topic) : '';
+  let set = D.set;
+  if (topic) {   // 「去練這個主題」：不受每日題數限制，再多出 20 題舊題＋10 題新題
+    const p0 = studyPlan_({ qs: [], st: D.st, set: D.set, today: today, log: D.log });
+    set = Object.assign({}, D.set, { daily: p0.oldDone + 20, newMax: p0.newDone + 10 });
+  }
+  const plan = studyPlan_({ qs: D.qs, st: D.st, ch: D.ch, set: set, today: today, log: D.log, topic: topic });
   const day = D.days[today] || {};
   const items = plan.due.map(q => Object.assign(studyItem_(q, D.ch), { box: D.st[q.id].box }))
     .concat(plan.fresh.map(q => Object.assign(studyItem_(q, D.ch), { box: 0, isNew: 1 })));
@@ -401,7 +409,7 @@ function studyTodayApi_(email, b) {
     anki: !!day.anki, minutes: day.min || 0, note: day.note || '',
     done: day.n || 0, acc: day.acc || 0,
     dueTotal: plan.dueTotal, freshTotal: plan.freshTotal, items: items,
-    bank: D.qs.filter(studyUsable_).length
+    bank: D.qs.filter(studyUsable_).length, topic: topic
   };
 }
 
@@ -645,4 +653,113 @@ function studyLineSetup() {
   ScriptApp.newTrigger('studyLineDaily').timeBased().everyDays(1).atHour(7).inTimezone(STUDY_TZ).create();
   ScriptApp.newTrigger('studyLineWeekly').timeBased().onWeekDay(ScriptApp.WeekDay.SUNDAY).atHour(21).inTimezone(STUDY_TZ).create();
   return '已設定讀書提醒：每天 07:00、週日 21:00（要指令碼屬性 LINE_PUSH=1 才會送出）';
+}
+
+// ---------- 進度分頁 ----------
+
+// 讀書階段（規格 study/規格.md）：每階段的目標＝到階段結束要完成的量，按經過天數算「現在應完成」
+const STUDY_PHASES = [
+  { name: '第一輪主題閱讀', from: '2026-12-01', to: '2027-08-31', goal: 'read1', desc: '高、中優先的章節讀完一輪' },
+  { name: '第二輪＋guideline', from: '2027-09-01', to: '2028-01-31', goal: 'read', desc: '全部章節讀完（含低優先），搭配 guideline' },
+  { name: '大量寫題', from: '2028-02-01', to: '2028-05-31', goal: 'bank', desc: '題庫每一題至少做過一次' },
+  { name: '衝刺', from: '2028-06-01', to: '2028-08-31', goal: 'mock', desc: '每週一次模考，補最弱主題' }
+];
+
+// 現在的階段與「應完成 vs 實際完成」；chs：章節陣列，seen：做過的題目 id 數，bank：題庫可用題數，mocks：階段內模考次數
+function studyPhase_(today, o) {
+  const P = STUDY_PHASES;
+  let i = P.findIndex(p => today >= p.from && today <= p.to);
+  if (i < 0) i = today < P[0].from ? 0 : P.length - 1;
+  const p = P[i];
+  const span = studyDiff_(p.from, p.to) + 1;
+  const frac = Math.max(0, Math.min(1, (studyDiff_(p.from, today) + 1) / span));
+  const chs = o.chs || [];
+  let total, done, unit;
+  if (p.goal === 'read1') { const L = chs.filter(c => c.pri === '高' || c.pri === '中'); total = L.length; done = L.filter(c => c.read).length; unit = '章'; }
+  else if (p.goal === 'read') { total = chs.length; done = chs.filter(c => c.read).length; unit = '章'; }
+  else if (p.goal === 'bank') { total = o.bank || 0; done = Math.min(total, o.seen || 0); unit = '題'; }
+  else { total = Math.max(1, Math.ceil(span / 7)); done = o.mocks || 0; unit = '次模考'; }
+  return { idx: i, name: p.name, from: p.from, to: p.to, desc: p.desc, unit: unit, total: total, done: done, expect: Math.round(total * frac),
+    phases: P.map(x => ({ name: x.name, from: x.from, to: x.to })) };
+}
+
+// 週一開始的那週
+function studyWeekStart_(d) {
+  const t = new Date(d + 'T00:00:00Z');
+  return studyAddDays_(d, -((t.getUTCDay() + 6) % 7));
+}
+
+// 進度資料（純函式，測試用）：o = { qs, ch: 章節陣列, answers: 我的作答列, days: {日期: 每日}, mocks: 我的模考列, set, today }
+function studyProgress_(o) {
+  const today = o.today;
+  const qMap = {}, chMap = {}, cards = {};
+  (o.qs || []).forEach(q => { qMap[q.id] = q; if (studyUsable_(q) && q.ch) cards[q.ch] = (cards[q.ch] || 0) + 1; });
+  (o.ch || []).forEach(c => { if (c.ch) chMap[c.ch] = c; });
+  const A = o.answers || [];
+  const since = n => A.filter(r => studyD_(r[0]) >= studyAddDays_(today, -(n - 1)));
+  const a7 = since(7), a30 = since(30);
+  // 每章近 30 天
+  const chAcc = {};
+  a30.forEach(r => { const q = qMap[String(r[2])]; if (!q || !q.ch) return; const x = chAcc[q.ch] = chAcc[q.ch] || { n: 0, ok: 0 }; x.n++; if (String(r[5]) === '對') x.ok++; });
+  const groups = {}, order = [];
+  (o.ch || []).forEach(c => {
+    if (!c.ch) return;
+    const tp = c.topic || '其他';
+    if (!groups[tp]) { groups[tp] = { topic: tp, pri: c.pri, chs: [] }; order.push(tp); }
+    const x = chAcc[c.ch];
+    groups[tp].chs.push({ ch: c.ch, name: c.name, pri: c.pri, read: c.read, anki: c.anki, cards: cards[c.ch] || 0, n30: x ? x.n : 0, acc30: x ? Math.round(x.ok / x.n * 100) : null, link: c.link });
+  });
+  const priRank = { '高': 0, '中': 1, '低': 2 };
+  const chapters = order.map(k => groups[k]).map(g => Object.assign(g, { read: g.chs.filter(c => c.read).length }))
+    .sort((a, b) => (a.pri in priRank ? priRank[a.pri] : 2) - (b.pri in priRank ? priRank[b.pri] : 2));
+  // 每週趨勢（最近 12 週）
+  const weeks = [];
+  let w = studyWeekStart_(today);
+  for (let i = 0; i < 12; i++) { weeks.unshift({ wk: w, n: 0, ok: 0 }); w = studyAddDays_(w, -7); }
+  const wIdx = {};
+  weeks.forEach((x, i) => { wIdx[x.wk] = i; });
+  A.forEach(r => { const i = wIdx[studyWeekStart_(studyD_(r[0]))]; if (i == null) return; weeks[i].n++; if (String(r[5]) === '對') weeks[i].ok++; });
+  const mocks = (o.mocks || []).map(r => ({ date: studyD_(r[0]), n: +r[2] || 0, score: +r[3] || 0 }));
+  const dayKeys = Object.keys(o.days || {});
+  const seen = new Set(A.map(r => String(r[2])).filter(id => qMap[id] && studyUsable_(qMap[id]))).size;
+  const pStart = STUDY_PHASES.find(p => today >= p.from && today <= p.to);
+  return {
+    today: today,
+    exam: { date: o.set.examDate, days: studyDiff_(today, o.set.examDate) },
+    total: A.length, acc7: studyAcc_(a7), n7: a7.length, acc30: studyAcc_(a30), n30: a30.length,
+    streak: studyStreak_(o.days || {}, today), ankiDays: dayKeys.filter(d => o.days[d].anki).length,
+    chapters: chapters,
+    weak: studyTopicStats_(A, qMap, chMap, studyAddDays_(today, -29)).filter(x => x.n >= 3).slice(0, 5),
+    weeks: weeks.map(x => ({ wk: x.wk, n: x.n, acc: x.n ? Math.round(x.ok / x.n * 100) : null })),
+    mocks: mocks,
+    phase: studyPhase_(today, { chs: o.ch || [], bank: (o.qs || []).filter(studyUsable_).length, seen: seen,
+      mocks: pStart ? mocks.filter(m => m.date >= pStart.from).length : 0 })
+  };
+}
+
+function studyProgressApi_(email) {
+  const ss = studySS_();
+  const today = studyToday_();
+  const D = studyLoad_(ss, email, today);
+  const chs = studyTab_(ss, '章節').rows.map(studyCh_);
+  const all = studyTail_(ss, '作答', 20000);
+  const mine = all.filter(r => em_(r[1]) === email);
+  const mocks = studyTab_(ss, '模考').rows.filter(r => em_(r[1]) === email);
+  try { studyFillChapters_(ss, D.qs, all, today); } catch (e) { console.log('章節統計失敗', e); }
+  return studyProgress_({ qs: D.qs, ch: chs, answers: mine, days: D.days, mocks: mocks, set: D.set, today: today });
+}
+
+// 章節分頁的「考點卡題數」「近 30 天正確率」由程式填（所有使用者合計；一小時最多一次）
+function studyFillChapters_(ss, qs, answers, today) {
+  const C = CacheService.getScriptCache(), key = 'study:chfill:' + ss.getId();
+  if (C.get(key)) return;
+  const qCh = {}, cards = {}, acc = {};
+  qs.forEach(q => { qCh[q.id] = q.ch; if (studyUsable_(q) && q.ch) cards[q.ch] = (cards[q.ch] || 0) + 1; });
+  const since = studyAddDays_(today, -29);
+  answers.forEach(r => { if (studyD_(r[0]) < since) return; const ch = qCh[String(r[2])]; if (!ch) return; const x = acc[ch] = acc[ch] || [0, 0]; x[0]++; if (String(r[5]) === '對') x[1]++; });
+  const t = studyTab_(ss, '章節');
+  if (!t.rows.length) return;
+  const out = t.rows.map(r => { const ch = +r[0] || 0; const x = acc[ch]; return [cards[ch] || '', x ? Math.round(x[1] / x[0] * 100) + '%' : '']; });
+  t.sh.getRange(2, 7, out.length, 2).setValues(out);
+  C.put(key, '1', 3600);
 }
