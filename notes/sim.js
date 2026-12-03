@@ -324,17 +324,6 @@ function fetchMock(url, opt) {
     if (opt.payload.part_number) partsSent.push(opt.payload.part_number);
     return resp(200, { status: 'uploaded' });
   }
-  if (url.startsWith('https://sheets.googleapis.com/v4/spreadsheets/sheet1')) {
-    assert.strictEqual(opt.headers.Authorization, 'Bearer tok', '題庫試算表用 Apps Script 的 OAuth token');
-    const rest = url.replace('https://sheets.googleapis.com/v4/spreadsheets/sheet1', '');
-    if (method === 'get' && rest.startsWith('?fields=')) return resp(200, { sheets: Object.keys(sheets).map(t => ({ properties: { title: t } })) });
-    if (method === 'post' && rest === ':batchUpdate') { JSON.parse(opt.payload).requests.forEach(r => { sheets[r.addSheet.properties.title] = []; }); return resp(200, {}); }
-    const sm = rest.match(/^\/values\/([^?]+)/);
-    const tab = decodeURIComponent(sm[1]).match(/^'(.+)'!/)[1];
-    assert.ok(tab in sheets, '分頁要先建立：' + tab);
-    if (method === 'get') return resp(200, sheets[tab].length ? { values: sheets[tab] } : {});
-    if (method === 'put') { sheets[tab] = JSON.parse(opt.payload).values; return resp(200, {}); }
-  }
   if (url.startsWith('https://api.notion.com')) {
     try { return resp(200, notion(method, url, opt.payload ? JSON.parse(opt.payload) : undefined, opt.headers.Authorization)); }
     catch (e) { if (e.code) return resp(e.code, { message: e.message }); throw e; }
@@ -401,6 +390,17 @@ const ctx = vm.createContext({
   ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => { const o = { text: t, mime: 'text' }; o.setMimeType = m => { o.mime = m; return o; }; return o; } },
   DriveApp: { getFolderById: folder, getFileById: id => { if (!files[id]) throw new Error('no file'); return files[id]; } },
   DocumentApp: {},
+  SpreadsheetApp: { openById: id => {
+    assert.strictEqual(id, 'sheet1');
+    const sheet = t => ({
+      getLastRow: () => sheets[t].length,
+      getRange: (r, c, nr, nc) => ({
+        getValues: () => sheets[t].slice(r - 1, r - 1 + nr).map(x => x.slice(c - 1, c - 1 + nc)),
+        setValues: v => { assert.strictEqual(v.length, nr); v.forEach((row, i) => { assert.strictEqual(row.length, nc); sheets[t][r - 1 + i] = row.slice(); }); }
+      })
+    });
+    return { getSheetByName: t => (t in sheets ? sheet(t) : null), insertSheet: t => { sheets[t] = []; return sheet(t); } };
+  } },
   UrlFetchApp: { fetch: fetchMock },
   Utilities: { getUuid: () => 'uuid' + (++uuidN), computeDigest: (a, s) => Array.from(Buffer.from(String(s))), DigestAlgorithm: { SHA_256: 'sha' },
     base64EncodeWebSafe: b => Buffer.from(b).toString('base64'), base64Decode: s => Array.from(Buffer.from(s, 'base64')),
@@ -631,7 +631,7 @@ function checkQuizMode(out) {
   assert.ok(out.includes('只補考點卡'), '記錄補做模式');
   assert.strictEqual(JSON.parse(props.BOOK_QUIZ_DAY).n, 1, '補做計數 1 份');
   const q = sheets['題目'];
-  assert.deepStrictEqual(q[0], ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態']);
+  assert.deepStrictEqual(Array.from(q[0]), ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態']);
   const ids = q.slice(1).map(r => r[0]);
   assert.strictEqual(new Set(ids).size, ids.length, 'id 不重複');
   assert.ok(ids.some(x => x.startsWith('ch11-')) && ids.some(x => x.startsWith('ch12-')), '第 11、12 章的題目都寫入題庫');

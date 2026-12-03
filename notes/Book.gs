@@ -542,52 +542,6 @@ function bookQuiz_(job, s) {
   return { raw: q, blocks: quizBlocks_(q), cloze: q.cloze || [], counts: [(q.facts || []).length, (q.mcq || []).length, (q.cloze || []).length] };
 }
 
-// ---------- 考點卡寫入題庫試算表（指令碼屬性 STUDY_SHEET_ID；沒設就跳過） ----------
-// 用 Sheets API（現有的 Drive 權限就能讀寫，不用重新授權）。題目：id 相同就覆蓋（保留建立日期與狀態）；必背：章號＋項目相同就覆蓋
-function saveStudyRows_(s, quiz) {
-  const id = secretOrEmpty_('STUDY_SHEET_ID');
-  if (!id) return '';
-  const rows = studyQuizRows_(quiz, {
-    chapter: s.chapter, chapterTitle: s.docTitle || s.title, tags: s.tags,
-    source: s.book || s.docTitle || s.title,
-    date: Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd')
-  });
-  if (!rows.questions.length && !rows.facts.length) return '';
-  sheetsEnsureTabs_(id, Object.keys(STUDY_QUIZ_HEADERS));
-  const H = STUDY_QUIZ_HEADERS['題目'];
-  sheetsMerge_(id, '題目', H, rows.questions, r => String(r[0] || ''), [H.indexOf('建立日期'), H.indexOf('狀態')]);
-  sheetsMerge_(id, '必背', STUDY_QUIZ_HEADERS['必背'], rows.facts, r => r[1] ? `${r[0]}|${r[4]}|${r[1]}` : '', []);
-  return `題目 ${rows.questions.length} 筆、必背 ${rows.facts.length} 筆`;
-}
-
-function sheetsApi_(method, path, body) {
-  const r = UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/' + path, {
-    method: method,
-    contentType: 'application/json',
-    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
-    payload: body ? JSON.stringify(body) : undefined,
-    muteHttpExceptions: true
-  });
-  if (r.getResponseCode() !== 200) throw new Error(`題庫試算表 ${r.getResponseCode()}：${r.getContentText().slice(0, 200)}（檢查 STUDY_SHEET_ID 與共用權限）`);
-  return JSON.parse(r.getContentText() || '{}');
-}
-
-function sheetsEnsureTabs_(id, names) {
-  const j = sheetsApi_('get', `${id}?fields=sheets.properties.title`);
-  const have = (j.sheets || []).map(x => x.properties.title);
-  const add = names.filter(n => have.indexOf(n) < 0);
-  if (add.length) sheetsApi_('post', `${id}:batchUpdate`, { requests: add.map(n => ({ addSheet: { properties: { title: n } } })) });
-}
-
-function sheetsMerge_(id, tab, header, rows, keyOf, keep) {
-  if (!rows.length) return;
-  const range = encodeURIComponent(`'${tab}'!A1:${String.fromCharCode(64 + header.length)}`);
-  const cur = (sheetsApi_('get', `${id}/values/${range}`).values || []);
-  const body = cur.slice(1).map(r => header.map((_, c) => (r[c] == null ? '' : r[c])));
-  const merged = studyMergeRows_(body, rows, keyOf, keep);
-  sheetsApi_('put', `${id}/values/${range}?valueInputOption=RAW`, { values: [header].concat(merged) });
-}
-
 // 填空卡存成 Anki CSV：BOOK_FOLDER_ID（沒設就用已處理資料夾）底下的「Anki」資料夾，檔名用章號（例如 Ch 12.csv），同名就覆蓋
 function saveAnkiCsv_(s, cloze) {
   const label = s.chapter ? `Ch ${s.chapter}` : String(s.title || 'PDF').slice(0, 40);
@@ -601,6 +555,36 @@ function saveAnkiCsv_(s, cloze) {
   if (same.hasNext()) same.next().setContent(csv);
   else folder.createFile(name, csv, 'text/csv');
   return name;
+}
+
+// ---------- 考點卡寫入題庫試算表（指令碼屬性 STUDY_SHEET_ID；沒設就跳過） ----------
+// 用 SpreadsheetApp（appsscript.json 的 spreadsheets 權限；第一次要執行 notesUpdateNow 重新授權）。
+// 題目：id 相同就覆蓋（保留建立日期與狀態）；必背：章號＋來源＋項目相同就覆蓋
+function saveStudyRows_(s, quiz) {
+  const id = secretOrEmpty_('STUDY_SHEET_ID');
+  if (!id) return '';
+  const rows = studyQuizRows_(quiz, {
+    chapter: s.chapter, chapterTitle: s.docTitle || s.title, tags: s.tags,
+    source: s.book || s.docTitle || s.title,
+    date: Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd')
+  });
+  if (!rows.questions.length && !rows.facts.length) return '';
+  const ss = SpreadsheetApp.openById(id);
+  const H = STUDY_QUIZ_HEADERS['題目'];
+  studySheetMerge_(ss, '題目', H, rows.questions, r => String(r[0] || ''), [H.indexOf('建立日期'), H.indexOf('狀態')]);
+  studySheetMerge_(ss, '必背', STUDY_QUIZ_HEADERS['必背'], rows.facts, r => (r[1] ? `${r[0]}|${r[4]}|${r[1]}` : ''), []);
+  return `題目 ${rows.questions.length} 筆、必背 ${rows.facts.length} 筆`;
+}
+
+// 分頁不存在就建立並寫標題列；讀出舊資料 → 合併 → 整張寫回（只動前 header.length 欄）
+function studySheetMerge_(ss, tab, header, rows, keyOf, keep) {
+  if (!rows.length) return;
+  const sh = ss.getSheetByName(tab) || ss.insertSheet(tab);
+  const n = sh.getLastRow();
+  const cur = n > 1 ? sh.getRange(2, 1, n - 1, header.length).getValues() : [];
+  const merged = studyMergeRows_(cur, rows, keyOf, keep);
+  const all = [header].concat(merged);
+  sh.getRange(1, 1, all.length, header.length).setValues(all);
 }
 
 // ---------- 投影片原檔：上傳到 Notion 頁面最後 ----------
