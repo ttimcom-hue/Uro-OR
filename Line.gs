@@ -2,7 +2,7 @@
 // 設定（Apps Script › 專案設定 › 指令碼屬性；**不要寫進 repo**）：
 //   LINE_TOKEN  LINE Developers › Messaging API › Channel access token（長期）
 //   LINE_HOOK   自己取的一串秘密英數字（例如 20 碼亂數）。Webhook URL 設成：Apps Script 網址/exec?line=這串字
-//   LINE_PUSH   選填，填 1 才允許「主動推播」（回覆逾時時補送結果、lineDaily 每日提醒）。推播會用掉官方帳號每月免費則數，預設不推
+//   LINE_PUSH   選填，填 1 才允許「主動推播」（回覆逾時時補送結果、lineDaily 每日提醒、Study.gs 的讀書提醒與週報）。推播會用掉官方帳號每月免費則數，預設不推
 // 為什麼要 LINE_HOOK：Apps Script 讀不到 LINE 的簽章標頭，沒辦法驗證訊息真的來自 LINE，只能靠這串秘密參數擋掉亂打的人。
 // 隱私：群組裡只處理「#公告」「#會議」與指令；其他對話不讀、不存。圖片只在標了 #會議（或私訊機器人）時才交給 AI，
 //       沒讀到會議或班表就什麼都不留。綁定只存「LINE 使用者 ID → 人員名冊 id」（指令碼屬性 LINE_USERS）。
@@ -17,6 +17,7 @@ const LINE_HELP = [
   '・我的值班：我這個月與下個月的值班日',
   '・行程：接下來兩週的活動與醫學會',
   '・晨會：下次晨會議程',
+  '・讀書：專科讀書今日待做；讀書提醒 開／關：每天 7 點私訊提醒、週日週報',
   '・#公告 內容：同步到科務入口與晨會網站',
   '・傳會議圖片後打 #會議（私訊我可以直接傳圖或貼網址）：AI 放進行事曆',
   '・網站：https://ttimcom-hue.github.io/Uro-OR/hub.html',
@@ -81,6 +82,9 @@ function lineCommand_(t, uid, dm) {
   if (/^我的值班$/.test(c)) return nt(lineMyDuty_(uid));
   if (/^(行程|行事曆|近期活動)$/.test(c)) return nt(lineAgenda_());
   if (/^晨會$/.test(c)) return nt(lineMorning_());
+  m = c.match(/^讀書提醒\s*(開|關|on|off)$/i);
+  if (m) return nt(studyLineCmd_(uid, /^(開|on)$/i.test(m[1]) ? '開' : '關', lineWho_(uid)));
+  if (/^讀書$/.test(c)) return nt(studyLineCmd_(uid, '', lineWho_(uid)));
   return dm ? nt('看不懂這個指令。\n\n' + LINE_HELP) : null;
 }
 
