@@ -462,6 +462,7 @@ t('補強計畫：只加不刪，再跑一次不會重複改（可以中斷後�
   const dg = L.enhanceDigest_(flat, 0);
   assert.ok(dg.text.includes('## 〔S1〕個人發展') && dg.text.includes('〔F1〕Bloom'), '全文帶編號');
   const an = L.enhanceAnalysis_({ bold: ['倦怠（Burnout）'], figs: [{ i: 1, pg: 4 }], sections: [{ i: 1, from: 2, to: 3 }, { i: 2, from: 9, to: 9 }] }, dg);
+  an.bold = ['倦怠（Burnout）'];
   const opt = { fixMd: true, hlKP: true, tags: true };
   const plan = JSON.parse(JSON.stringify(L.planEnhance_(flat, an, opt)));
   assert.deepStrictEqual(plan.updates.map(u => u.id), ['h', 'p', 'kp']);
@@ -479,12 +480,51 @@ t('補強計畫：只加不刪，再跑一次不會重複改（可以中斷後�
   assert.deepStrictEqual(JSON.parse(JSON.stringify(L.assignFigImages_(plan.figs, [{ k: 0, p: 4 }, { k: 1, p: 4 }, { k: 2, p: 5 }]).map(a => a.ks))), [[0, 1]], '沒有描述的頁不貼');
 });
 
-t('補強：頁面最後的補充（已經寫過的粗體不重複、可能錯的只列出來）', () => {
-  const b = JSON.parse(JSON.stringify(L.enhanceSupplementBlocks_({ missing: [{ term: 'Burnout', note: '已經有' }, { term: 'Pneumaturia', note: '尿中有氣體' }], tables: [], issues: [{ quote: '倦怠率 40%', reason: '原文 50%' }] }, '倦怠（Burnout）')));
-  assert.deepStrictEqual(b.map(x => x.t), ['divider', 'h2', 'ul', 'h3', 'ul']);
-  assert.ok(b[1].x.includes('自動補強') && b[2].x.includes('Pneumaturia') && b[4].x === '「倦怠率 40%」：原文 50%');
-  assert.strictEqual(L.enhanceSupplementBlocks_({}, '').length, 0);
+t('補強：原文粗體合併（重複只算一次、筆記找得到才算原有、找不到就要補）', () => {
+  const m = JSON.parse(JSON.stringify(L.mergeBold_([
+    { term: 'Burnout', pg: 2, note_text: '倦怠（Burnout）', note: '' },
+    { term: 'burnout', pg: 5, note_text: '倦怠（Burnout）', note: '' },
+    { term: 'Moral injury', pg: 3, note_text: '道德損傷', note: '' },          // 筆記裡沒有這個字串 → AI 說錯了，也要補
+    { term: 'TeamSTEPPS', pg: 4, note_text: '', note: '團隊合作訓練架構' }
+  ], '近年倦怠（Burnout）上升')));
+  assert.strictEqual(m.total, 3);
+  assert.deepStrictEqual(m.bold, ['倦怠（Burnout）']);
+  assert.deepStrictEqual(m.missing.map(x => [x.term, x.pg]), [['Moral injury', 3], ['TeamSTEPPS', 4]]);
+  assert.strictEqual(m.missing[0].note, '道德損傷', '沒有 note 時至少留下 AI 給的對應文字');
 });
+
+t('補強：漏掉的粗體插在對應小節最後、漏掉的 Key Points 插在核心重點最後、已插過不重複', () => {
+  const R = t => ({ type: 'text', plain_text: t, text: { content: t }, annotations: {} });
+  const B = (id, type, t, parent) => ({ id, type, parent: parent || 'P', rt: t == null ? [] : [R(t)] });
+  const flat = [
+    B('h1', 'heading_1', '章'), B('s1', 'heading_2', '個人發展'), B('a', 'paragraph', '內容 A'), B('a1', 'bulleted_list_item', '子項', 'a'),
+    B('s2', 'heading_2', '溝通'), B('b', 'paragraph', '內容 B'), B('h3', 'heading_3', '細項'), B('b2', 'paragraph', '內容 B2'),
+    B('k', 'heading_2', '核心重點 (Key Points)'), B('k1', 'bulleted_list_item', '舊的一點'), B('q', 'heading_1', '🧠 考點卡')
+  ];
+  const dg = L.enhanceDigest_(flat, 0);
+  const an = L.enhanceAnalysis_({ kp_total: 5, kp_missing: ['**倦怠**與自殺意念相關', '舊的一點'], sections: [{ i: 1, from: 1, to: 3 }, { i: 2, from: 4, to: 6 }] }, dg);
+  an.boldMissing = [{ term: 'Habit', pg: 2, note: '三週養成' }, { term: 'SBAR', pg: 5, note: '溝通格式' }, { term: 'X', pg: 0, note: '沒有頁碼' }, { term: '內容 A', pg: 1, note: '已經有' }];
+  const r = JSON.parse(JSON.stringify(L.planInsertions_(flat, 'P', an)));
+  assert.deepStrictEqual(r.groups.map(g => [g.after, g.blocks.length]), [['a', 1], ['b2', 1], ['k1', 1]], '小節最後（h3 不算小節結束）；子區塊不算');
+  assert.ok(r.groups[0].blocks[0].x.startsWith('📌 ==**Habit**==：三週養成（p.2）'));
+  assert.strictEqual(r.groups[2].blocks[0].x, '📌 ==**倦怠**與自殺意念相關==', '核心重點整段螢光筆');
+  assert.strictEqual(r.kpPlaced, 1, '已經寫在頁面上的 Key Point 不重複補');
+  assert.deepStrictEqual(r.leftover.map(x => x.term), ['X'], '沒有頁碼的放頁尾');
+  // 插進去之後再規劃一次：什麼都不插
+  const after = flat.concat([B('n1', 'bulleted_list_item', '📌 Habit：三週養成'), B('n2', 'bulleted_list_item', '📌 SBAR：溝通格式'), B('n3', 'bulleted_list_item', '📌 X'), B('n4', 'bulleted_list_item', '倦怠與自殺意念相關')]);
+  const again = L.planInsertions_(after, 'P', an);
+  assert.strictEqual(again.groups.length + again.leftover.length + again.kpPlaced, 0);
+});
+
+t('補強：頁面最後的完整性檢查與補充', () => {
+  const b = JSON.parse(JSON.stringify(L.enhanceSupplementBlocks_({ tables: [], issues: [{ quote: '倦怠率 40%', reason: '原文 50%' }] },
+    [{ x: '📌 ==**X**==' }], { boldTotal: 30, boldHad: 22, boldAdded: 8, kpTotal: 6, kpAdded: 2 })));
+  assert.deepStrictEqual(b.map(x => x.t), ['divider', 'h2', 'p', 'ul', 'h3', 'ul']);
+  assert.ok(b[2].x.includes('原文粗體 30 個 → 筆記原有 22 個') && b[2].x.includes('補上 8 個') && b[2].x.includes('框格 6 點 → 補上 2 點'));
+  assert.strictEqual(b[5].x, '「倦怠率 40%」：原文 50%');
+  assert.strictEqual(L.enhanceSupplementBlocks_({}, [], null).length, 0);
+});
+
 
 t('補強 Prompt 變數都有填到', () => {
   const p = L.fill_(L.PROMPTS.BOOK_ENHANCE, { KIND_NAME: '教科書', CHAPTER: 'c', LANGUAGE: 'zh', NOTES: 'n' });

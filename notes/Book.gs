@@ -580,32 +580,73 @@ function listAllBlocks_(pageId) {
   return out;
 }
 
-// 每章一次：AI 對照原文找出原文粗體、圖在哪一頁、小標頁碼、漏掉的與可能錯的；結果存成「已處理」資料夾的 JSON（兩個 workspace 共用）
+// 補強分析（每章一次，可以分好幾次排程做完）：結果存成「已處理」資料夾的 JSON（兩個 workspace 共用）
+//   1. BOOK_ENHANCE：圖在哪一頁、小標頁碼、Key Points 框格漏了哪幾點、漏做的表格、可能錯的地方
+//   2. BOOK_BOLD：每個 Task 的頁碼範圍各一次，列出所有原文粗體（範圍小才不會漏；輸出被截斷就把範圍對半再做）
+// 還沒做完回傳 null（時間到，下次接續）
 function enhanceAnalysis_File_(job, s, ctxs) {
+  let an = null;
   if (job.enhFile) {
-    try { return JSON.parse(DriveApp.getFileById(job.enhFile).getBlob().getDataAsString('UTF-8')); } catch (e) {}
+    try { an = JSON.parse(DriveApp.getFileById(job.enhFile).getBlob().getDataAsString('UTF-8')); } catch (e) {}
+    if (an && an.complete) return an;
   }
+  const save = () => {
+    if (job.enhFile) DriveApp.getFileById(job.enhFile).setContent(JSON.stringify(an));
+    else job.enhFile = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID')).createFile(`補強分析_${job.fileName.replace(/\.[^/.]+$/, '')}.json`, JSON.stringify(an), 'application/json').getId();
+  };
   const c = ctxs[0];
   useTarget_(c.t);
   const flat = listAllBlocks_(s.pages[c.t.key].id);
   const dg = enhanceDigest_(flat, 200000);
   const kr = kindRule_(s);
-  const r = callGemini_([bookPdfPart_(job), { text: fill_(PROMPTS.BOOK_ENHANCE, {
-    KIND_NAME: kr.name, CHAPTER: s.docTitle || s.title, LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文', NOTES: dg.text
-  }) }], { tier: 'quality', schema: SCHEMAS.BOOK_ENHANCE, temperature: 0.1, tag: '補強分析' });
-  const an = enhanceAnalysis_(parseJsonLoose_(r.text) || {}, dg);
-  const folder = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
-  job.enhFile = folder.createFile(`補強分析_${job.fileName.replace(/\.[^/.]+$/, '')}.json`, JSON.stringify(an), 'application/json').getId();
-  Logger.log(`補強分析：原文粗體 ${an.bold.length} 處、圖 ${Object.keys(an.figMap).length} 個、小標頁碼 ${Object.keys(an.secMap).length} 個、漏抓 ${an.missing.length}、表格 ${an.tables.length}、待核對 ${an.issues.length}`);
+  const lang = CONFIG.BOOK_LANGUAGE || '繁體中文';
+  if (!an) {
+    const r = callGemini_([bookPdfPart_(job), { text: fill_(PROMPTS.BOOK_ENHANCE, {
+      KIND_NAME: kr.name, CHAPTER: s.docTitle || s.title, LANGUAGE: lang, NOTES: dg.text
+    }) }], { tier: 'quality', schema: SCHEMAS.BOOK_ENHANCE, temperature: 0.1, tag: '補強分析' });
+    an = enhanceAnalysis_(parseJsonLoose_(r.text) || {}, dg);
+    an.queue = s.tasks.map(t => ({ t: t.t, sec: t.sec, f: t.f, e: t.e }));
+    an.boldParts = [];
+    save();
+  }
+  while (an.queue.length) {
+    if (elapsed_() > MAX_RUN_MS) { save(); return null; }
+    const t = an.queue[0];
+    const r = callGemini_([bookPdfPart_(job), { text: fill_(PROMPTS.BOOK_BOLD, {
+      KIND_NAME: kr.name, CHAPTER: s.docTitle || s.title, FROM: t.f, TO: t.e, SECTIONS: t.sec || t.t, LANGUAGE: lang, NOTES: dg.text
+    }) }], { tier: 'bulk', schema: SCHEMAS.BOOK_BOLD, temperature: 0, tag: `原文粗體 p.${t.f}–${t.e}` });
+    if (r.finishReason === 'MAX_TOKENS') {
+      const sp2 = splitBookTask_(t);
+      if (sp2) { an.queue.splice(0, 1, sp2[0], sp2[1]); Logger.log(`原文粗體 p.${t.f}–${t.e} 太多，範圍對半再做。`); save(); continue; }
+      Logger.log(`⚠️ 原文粗體 p.${t.f}–${t.e} 輸出被截斷，以目前內容繼續。`);
+    }
+    let j = {};
+    try { j = parseJsonLoose_(r.text) || {}; } catch (e) { Logger.log(`原文粗體 p.${t.f}–${t.e} JSON 解析失敗：${e}`); }
+    an.boldParts = an.boldParts.concat(j.bold || []);
+    an.queue.shift();
+    save();
+  }
+  const m = mergeBold_(an.boldParts, flat.map(b => rtPlain_(b.rt)).join('\n'));
+  an.bold = m.bold;
+  an.boldMissing = m.missing;
+  an.boldTotal = m.total;
+  an.complete = true;
+  delete an.boldParts;
+  save();
+  Logger.log(`補強分析：原文粗體 ${m.total} 個（筆記原有 ${m.bold.length}、要補 ${m.missing.length}）、Key Points 框格 ${an.kpTotal} 點（要補 ${an.kpMissing.length}）、`
+    + `圖 ${Object.keys(an.figMap).length} 個、小標頁碼 ${Object.keys(an.secMap).length} 個、表格 ${an.tables.length}、待核對 ${an.issues.length}`);
   return an;
 }
 
-// 套用到每個目標的頁面；時間到就回傳 false（下次重新讀頁面接著做：已經改過的不會重複改）
+// 套用到每個目標的頁面；時間到就回傳 false（下次重新讀頁面接著做：已經改過、插過的不會重複）
 function enhanceStep_(job, s, ctxs, sp) {
   const an = enhanceAnalysis_File_(job, s, ctxs);
   saveJob_(sp, job);
+  if (!an) return false;
   const idx = readImageIndex_(job);
   s.enh = s.enh || {};
+  s.enhStat = s.enhStat || {};
+  const late = () => { if (elapsed_() > MAX_RUN_MS) { useTarget_(ctxs[0].t); saveJob_(sp, job); return true; } return false; };
   for (let i = 0; i < ctxs.length; i++) {
     const c = ctxs[i];
     const k = c.t.key;
@@ -613,16 +654,18 @@ function enhanceStep_(job, s, ctxs, sp) {
     if (!pg || s.off[k] || s.enh[k]) continue;
     useTarget_(c.t);
     try {
-      const flat = listAllBlocks_(pg.id);
+      // 1. 螢光筆、**字** 修正、h2 頁碼（改既有區塊的樣式，不改字）
+      let flat = listAllBlocks_(pg.id);
       const plan = planEnhance_(flat, an, { fixMd: CONFIG.BOOK_ENHANCE_FIX_MARKDOWN !== false, hlKP: CONFIG.BOOK_HIGHLIGHT_KEYPOINTS !== false, tags: CONFIG.BOOK_PAGE_TAGS !== false });
       for (const u of plan.updates) {
-        if (elapsed_() > MAX_RUN_MS) { useTarget_(ctxs[0].t); return false; }
+        if (late()) return false;
         notion_('patch', `/blocks/${u.id}`, { [u.type]: { rich_text: u.rt } });
       }
+      // 2. 圖片插在圖像描述後面
       if (idx && idx.images.length) {
         const imgs = idx.images.map((im, n) => ({ k: n, p: im.p }));
         for (const a of assignFigImages_(plan.figs, imgs)) {
-          if (elapsed_() > MAX_RUN_MS) { useTarget_(ctxs[0].t); return false; }
+          if (late()) return false;
           const blocks = [];
           a.ks.forEach(n => {
             const im = idx.images[n];
@@ -638,13 +681,26 @@ function enhanceStep_(job, s, ctxs, sp) {
           if (blocks.length) notion_('patch', `/blocks/${a.fig.parent}/children`, { children: blocks, after: a.fig.id });
         }
       }
+      // 3. 漏掉的原文粗體插在對應小節最後、漏掉的 Key Points 插在核心重點最後
+      flat = listAllBlocks_(pg.id);
+      const ins = planInsertions_(flat, pg.id, an);
+      if (!s.enhStat[k]) {
+        s.enhStat[k] = { boldTotal: an.boldTotal, boldHad: an.bold.length, boldAdded: (an.boldMissing || []).length, kpTotal: an.kpTotal, kpAdded: ins.kpPlaced };
+        saveJob_(sp, job);
+      }
+      for (const g of ins.groups) {
+        if (late()) return false;
+        notion_('patch', `/blocks/${pg.id}/children`, { children: jsonBlocksToNotion_(g.blocks), after: g.after });
+      }
+      // 4. 頁面最後：完整性檢查、放不進小節的粗體、表格、可能不一致處
       const pageText = flat.map(b => rtPlain_(b.rt)).join('\n');
       if (pageText.indexOf('自動補強') < 0) {
-        const sup = enhanceSupplementBlocks_(an, pageText);
+        const sup = enhanceSupplementBlocks_(an, ins.leftover, s.enhStat[k]);
         if (sup.length) appendBlocks_(pg.id, jsonBlocksToNotion_(sup));
       }
       s.enh[k] = 1;
-      Logger.log(`「${c.t.label}」補強完成：改了 ${plan.updates.length} 個區塊、圖像描述 ${plan.figs.length} 個`);
+      const st = s.enhStat[k];
+      Logger.log(`「${c.t.label}」補強完成：改了 ${plan.updates.length} 個區塊；原文粗體 ${st.boldTotal} 個（原有 ${st.boldHad}、補 ${st.boldAdded}）；Key Points 補 ${st.kpAdded} 點`);
       saveJob_(sp, job);
     } catch (e) {
       if (i === 0) throw e;
