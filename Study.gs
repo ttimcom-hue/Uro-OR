@@ -1,0 +1,494 @@
+// ================= 泌尿專科讀書系統（study.html 的後端） =================
+// 說明：study/開發說明.md；規格：study/規格.md。測試：node test/study-test.js
+// 題庫是一份 Google 試算表，ID 放指令碼屬性 STUDY_SHEET_ID（repo 是公開的，不寫進程式）。
+// 只放考試用的題目與作答紀錄，不放任何病人資料。使用者以登入的 email 區分。
+// 誰能用：核可帳號（黃部長交班單共用對象）、管理員，以及指令碼屬性 STUDY_USERS 列出的 email（逗號分隔）。
+// 動作（POST action=study.*，Code.gs 的 doPost 轉過來）：
+//   study.today  今日題目、到期數、連續天數、考試倒數
+//   study.answer 寫入「作答」，更新「狀態」（Leitner 盒號）與「每日」
+//   study.flag   題目標「待查」（附一句原因）
+//   study.anki   當日勾「Anki 已完成」（可附讀書分鐘、備註）
+
+// 各分頁的欄位（第一次執行時自動建立）。「題目」「必背」的前面幾欄要和 notes/Lib.gs 的 STUDY_QUIZ_HEADERS 一致
+const STUDY_TABS = {
+  '題目': ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態', '待查原因'],
+  '必背': ['章號', '項目', '內容', '頁碼', '來源'],
+  '章節': ['章號', '章名', '主題', '優先級', '已讀', '已匯入 Anki', '考點卡題數', '近 30 天正確率', '筆記連結'],
+  '狀態': ['使用者', '題目 id', '盒號', '下次日期', '作答次數', '答對次數'],
+  '作答': ['時間', '使用者', '題目 id', '模式', '作答', '對錯', '用時秒'],
+  '每日': ['日期', '使用者', '完成題數', '正確率', 'Anki 已完成', '讀書分鐘', '備註'],
+  '模考': ['時間', '使用者', '題數', '分數', '各主題分數', '用時'],
+  '口試': ['時間', '使用者', '主題', '病例摘要', '問答紀錄', '5 項分數', '總評'],
+  '設定': ['考試日期', '每日題數', '每日新題上限', '模考題數', '每題秒數', '主題權重']
+};
+const STUDY_DEFAULTS = { examDate: '2028-08-01', daily: 10, newMax: 5, mockN: 50, mockSec: 60, weights: '' };
+const STUDY_BOX_DAYS = [0, 1, 3, 7, 14, 30, 60];          // 盒號 0～6 對應的間隔天數
+const STUDY_PRIORITY = { '攝護腺癌': '高', 'BPH': '高', '膀胱癌': '高', '腎腫瘤': '高', 'UTUC': '高', '結石': '高', '排尿障礙': '高',
+  '小兒': '中', '男科': '中', '感染': '中', '外傷': '中' };   // 其他主題：低
+const STUDY_TZ = 'Asia/Taipei';
+
+// Campbell-Walsh-Wein Urology 目錄（章號｜章名｜主題）：「章節」分頁是空的時候建好
+const STUDY_CAMPBELL=[
+  '1|Personal and Professional Development of the Urologist|基礎與診斷',
+  '2|Evaluation of the Urologic Patient: History and Physical Examination|基礎與診斷',
+  '3|Indications and Interpretation of Laboratory Testing|基礎與診斷',
+  '4|Urinary Tract Imaging: Basic Principles of Urologic Ultrasonography|基礎與診斷',
+  '5|Principles of CT and Radiographic Imaging|基礎與診斷',
+  '6|Magnetic Resonance Imaging|基礎與診斷',
+  '7|Genitourinary Tract Imaging: Basic Principles of Nuclear Medicine|基礎與診斷',
+  '8|Evaluation and Management of Hematuria|基礎與診斷',
+  '9|Occupational Health in Urology|手術基本原則',
+  '10|Ethics and Informed Consent|手術基本原則',
+  '11|Perioperative Care in Urologic Surgery|手術基本原則',
+  '12|Fundamentals of Intraoperative Patient Safety|手術基本原則',
+  '13|Incisions, Exposure, and Drains|手術基本原則',
+  '14|Sutures and Suturing|手術基本原則',
+  '15|Lower Urinary Tract Catheterization|手術基本原則',
+  '16|Fundamentals of Upper Urinary Tract Drainage|手術基本原則',
+  '17|Principles of Urologic Endoscopy|手術基本原則',
+  '18|Fundamentals of Laparoscopic and Robotic Urologic Surgery|手術基本原則',
+  '19|Energy Modalities in Urology|手術基本原則',
+  '20|Complications of Urologic Surgery|手術基本原則',
+  '21|Urologic Considerations in Pregnancy|其他',
+  '22|Intraoperative Consultations|手術基本原則',
+  '23|Assessment of Urologic and Surgical Outcomes|手術基本原則',
+  '24|Basic Principles of Immunology and Immunotherapy in Urologic Oncology|基礎與診斷',
+  '25|Molecular Genetics and Cancer Biology|基礎與診斷',
+  '26|Infections of the Urinary Tract|感染',
+  '27|Inflammatory and Pain Conditions of the Lower Genitourinary Tract: Prostatitis and Related Pain Conditions, Orchitis, and Epididymitis|感染',
+  '28|Interstitial Cystitis/Bladder Pain Syndrome and Related Disorders|感染',
+  '29|Sexually Transmitted Diseases|感染',
+  '30|Cutaneous Diseases of the External Genitalia|感染',
+  '31|Tuberculosis and Parasitic Infections of the Genitourinary Tract|感染',
+  '32|Embryology of the Human Genitourinary Tract|小兒',
+  '33|Urologic Aspects of Pediatric Nephrology|小兒',
+  '34|Perinatal Urology|小兒',
+  '35|Urologic Evaluation of the Child|小兒',
+  '36|Pediatric Urogenital Imaging|小兒',
+  '37|Infection and Inflammation of the Pediatric Genitourinary Tract|小兒',
+  '38|Core Principles of Perioperative Management in Children|小兒',
+  '39|Principles of Laparoscopic and Robotic Surgery in Children|小兒',
+  '40|Clinical and Urodynamic Evaluation of Lower Urinary Tract Dysfunction in Children|小兒',
+  '41|Management Strategies for Vesicoureteral Reflux|小兒',
+  '42|Bladder Anomalies in Children|小兒',
+  '43|Exstrophy-Epispadias Complex|小兒',
+  '44|Prune-Belly Syndrome|小兒',
+  '45|Posterior Urethral Valves|小兒',
+  '46|Neuromuscular Dysfunction of the Lower Urinary Tract in Children|小兒',
+  '47|Functional Disorders of the Bladder and Bowel in Children|小兒',
+  '48|Lower Urinary Tract Reconstruction in Children|小兒',
+  '49|Anomalies of the Kidney and Collecting System|小兒',
+  '50|Renal Dysgenesis and Cystic Disease of the Kidney|小兒',
+  '51|Pathophysiology of Urinary Tract Obstruction|小兒',
+  '52|Ectopic Ureter, Ureterocele, and Ureteral Anomalies|小兒',
+  '53|Surgery of the Ureter in Children: Ureteropelvic Junction, Megaureter, and Vesicoureteral Reflux|小兒',
+  '54|Management of Pediatric Kidney Stone Disease|小兒',
+  '55|Management of Abnormalities of the External Genitalia in Males|小兒',
+  '56|Hypospadias|小兒',
+  '57|Etiology, Diagnosis, and Management of the Undescended Testis|小兒',
+  '58|Management of Abnormalities of the Genitalia in Girls|小兒',
+  '59|Differences of Sexual Development: Etiology, Evaluation, and Medical Management|小兒',
+  '60|Surgical Management of Differences of Sexual Differentiation and Cloacal and Anorectal Malformations|小兒',
+  '61|Urologic Considerations in Pediatric Renal Transplantation|小兒',
+  '62|Pediatric Genitourinary Trauma|小兒',
+  '63|Pediatric Urologic Oncology: Renal and Adrenal|小兒',
+  '64|Pediatric Urologic Oncology: Pelvis, Bladder, Testis, and Genitalia|小兒',
+  '65|Adolescent and Transitional Urology|小兒',
+  '66|Surgical, Radiographic, and Endoscopic Anatomy of the Male Reproductive System|男科',
+  '67|Male Reproductive Physiology|男科',
+  '68|Integrated Men\'s Health: Androgen Deficiency, Cardiovascular Risk, and Metabolic Syndrome|男科',
+  '69|Male Infertility|男科',
+  '70|Surgical Management of Male Infertility|男科',
+  '71|Physiology of Penile Erection and Pathophysiology of Erectile Dysfunction|男科',
+  '72|Evaluation and Management of Erectile Dysfunction|男科',
+  '73|Priapism|男科',
+  '74|Disorders of Male Orgasm and Ejaculation|男科',
+  '75|Surgery for Erectile Dysfunction|男科',
+  '76|Diagnosis and Management of Peyronie Disease|男科',
+  '77|Sexual Function and Dysfunction in the Female|男科',
+  '78|Surgical, Radiographic, and Endoscopic Anatomy of the Retroperitoneum|睪丸／陰莖／腎上腺腫瘤',
+  '79|Neoplasms of the Testis|睪丸／陰莖／腎上腺腫瘤',
+  '80|Surgery of Testicular Tumors|睪丸／陰莖／腎上腺腫瘤',
+  '81|Minimally Invasive Retroperitoneal Lymph Node Dissection|睪丸／陰莖／腎上腺腫瘤',
+  '82|Tumors of the Penis|睪丸／陰莖／腎上腺腫瘤',
+  '83|Tumors of the Urethra|睪丸／陰莖／腎上腺腫瘤',
+  '84|Inguinal Node Dissection|睪丸／陰莖／腎上腺腫瘤',
+  '85|Benign Disorders of the Penis and Urethra|男科',
+  '86|Urethral Stricture Disease|男科',
+  '87|Surgery of the Scrotum and Seminal Vesicles|男科',
+  '88|Surgical, Radiologic, and Endoscopic Anatomy of the Kidney and Ureter|腎生理與梗阻',
+  '89|Physiology and Pharmacology of the Renal Pelvis and Ureter|腎生理與梗阻',
+  '90|Fundamentals of Nephrology|腎生理與梗阻',
+  '91|Renal Transplantation|移植',
+  '92|Urologic Complications of Renal Transplantation|移植',
+  '93|Management of Upper Urinary Tract Obstruction|腎生理與梗阻',
+  '94|Upper Urinary Tract Trauma|外傷',
+  '95|Urinary Lithiasis: Etiology, Epidemiology, and Pathogenesis|結石',
+  '96|Acute Care of Urinary Lithiasis|結石',
+  '97|Surgical Management of Ureteral Calculi|結石',
+  '98|Surgical Management of Upper Urinary Tract Calculi|結石',
+  '99|Prevention of Urinary Stone Disease|結石',
+  '100|Lower Urinary Tract Calculi|結石',
+  '101|Surgical, Radiographic, and Endoscopic Anatomy of the Female Pelvis|排尿障礙',
+  '102|Surgical, Radiographic, and Endoscopic Anatomy of the Male Pelvis|排尿障礙',
+  '103|Physiology and Pharmacology of the Bladder and Urethra|排尿障礙',
+  '104|Pathophysiology and Classification of Lower Urinary Tract Dysfunction|排尿障礙',
+  '105|Evaluation and Management of Women With Urinary Incontinence and Pelvic Organ Prolapse|排尿障礙',
+  '106|Evaluation and Management of Males With Urinary Incontinence|排尿障礙',
+  '107|Urodynamic and Videourodynamic Evaluation of the Lower Urinary Tract|排尿障礙',
+  '108|Urinary Incontinence and Pelvic Prolapse: Epidemiology and Pathophysiology|排尿障礙',
+  '109|Neuromuscular Dysfunction of the Lower Urinary Tract|排尿障礙',
+  '110|Overactive Bladder|排尿障礙',
+  '111|Underactive Detrusor|排尿障礙',
+  '112|Nocturia|排尿障礙',
+  '113|Pharmacologic Management of Lower Urinary Tract Storage and Emptying Failure|排尿障礙',
+  '114|Conservative Management of Urinary Incontinence|排尿障礙',
+  '115|Electrical Stimulation and Neuromodulation in Storage and Emptying Failure|排尿障礙',
+  '116|Retropubic Suspension Surgery for Incontinence in Females|排尿障礙',
+  '117|Vaginal and Abdominal Reconstructive Surgery for Pelvic Organ Prolapse|排尿障礙',
+  '118|Slings: Autologous, Biologic, Synthetic, and Mid-Urethral|排尿障礙',
+  '119|Genitourinary Complications of Mesh and Their Repair|排尿障礙',
+  '120|Aging and Geriatric Urology|排尿障礙',
+  '121|Urinary Tract Fistulae|排尿障礙',
+  '122|Bladder and Female Urethral Diverticula|排尿障礙',
+  '123|Surgical Procedures for Sphincteric Incontinence in the Male|排尿障礙',
+  '124|Bladder Surgery for Benign Disease|其他',
+  '125|Genital and Lower Urinary Tract Trauma|外傷',
+  '126|Management and Considerations in Transgender and Nonbinary Individuals|其他',
+  '127|Male-to-Female Gender-Affirming Surgery: Vaginoplasty|其他',
+  '128|Special Urologic Considerations in Transmasculine Individuals|其他',
+  '129|Tumors of the Urinary Bladder|膀胱癌',
+  '130|Management Strategies for Non-Muscle-Invasive Bladder Cancer|膀胱癌',
+  '131|Management of Muscle-Invasive and Metastatic Bladder Cancer|膀胱癌',
+  '132|Surgical Management of Bladder Cancer|膀胱癌',
+  '133|Use of Intestinal Segments in Urinary Diversion|膀胱癌',
+  '134|Continent Urinary Diversion|膀胱癌',
+  '135|Minimally Invasive Urinary Diversion|膀胱癌',
+  '136|Benign Renal Tumors|腎腫瘤',
+  '137|Malignant Renal Tumors|腎腫瘤',
+  '138|Urothelial Tumors of the Upper Urinary Tract and Ureter|UTUC',
+  '139|Surgical Management of Upper Urinary Tract Urothelial Tumors|UTUC',
+  '140|Retroperitoneal Tumors|腎腫瘤',
+  '141|Contemporary Open Surgery of the Kidney|腎腫瘤',
+  '142|Laparoscopic and Robotic Surgery of the Kidney|腎腫瘤',
+  '143|Focal Therapy for Renal Tumors|腎腫瘤',
+  '144|Treatment of Advanced Renal Cell Carcinoma|腎腫瘤',
+  '145|Surgical and Radiographic Anatomy of the Adrenals|睪丸／陰莖／腎上腺腫瘤',
+  '146|Pathophysiology, Evaluation, and Medical Management of Adrenal Disorders|睪丸／陰莖／腎上腺腫瘤',
+  '147|Surgery of the Adrenal Glands|睪丸／陰莖／腎上腺腫瘤',
+  '148|Anatomy and Development of the Prostate|BPH',
+  '149|Benign Prostatic Hyperplasia: Etiology, Pathophysiology, Epidemiology, and Natural History|BPH',
+  '150|Evaluation and Nonsurgical Management of Benign Prostatic Hyperplasia|BPH',
+  '151|Minimally Invasive and Endoscopic Management of Benign Prostatic Hyperplasia|BPH',
+  '152|Simple Prostatectomy: Open, Laparoscopic, and Robotic Approaches|BPH',
+  '153|Epidemiology, Etiology, and Prevention of Prostate Cancer|攝護腺癌',
+  '154|Prostate Cancer Biomarkers|攝護腺癌',
+  '155|Prostate Biopsy: Techniques and Imaging|攝護腺癌',
+  '156|Pathology of Prostatic Neoplasia|攝護腺癌',
+  '157|Diagnosis and Staging of Prostate Cancer|攝護腺癌',
+  '158|Active Management Strategies for Localized Prostate Cancer|攝護腺癌',
+  '159|Active Surveillance of Prostate Cancer|攝護腺癌',
+  '160|Open Radical Prostatectomy|攝護腺癌',
+  '161|Laparoscopic and Robotic-Assisted Laparoscopic Radical Prostatectomy|攝護腺癌',
+  '162|Radiation Therapy for Prostate Cancer|攝護腺癌',
+  '163|Focal Therapy of Prostate Cancer|攝護腺癌',
+  '164|Treatment of Locally Advanced Prostate Cancer|攝護腺癌',
+  '165|Management of Recurrent and Newly Metastatic Prostate Cancer|攝護腺癌',
+  '166|Management of Castration-Resistant Prostate Cancer|攝護腺癌'
+];
+// ---------- 純函式（node test/study-test.js 直接測） ----------
+
+// 日期統一成 yyyy-MM-dd（試算表讀出來可能是 Date）
+function studyD_(v) {
+  if (v instanceof Date || (v && typeof v.getTime === 'function' && !isNaN(v.getTime()))) return new Date(v.getTime() + 8 * 36e5).toISOString().slice(0, 10);
+  const s = String(v == null ? '' : v).trim();
+  const m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
+}
+function studyAddDays_(d, n) {
+  const t = Date.parse(studyD_(d) + 'T00:00:00Z') + n * 864e5;
+  return new Date(t).toISOString().slice(0, 10);
+}
+function studyDiff_(a, b) {   // b − a（天）
+  return Math.round((Date.parse(studyD_(b) + 'T00:00:00Z') - Date.parse(studyD_(a) + 'T00:00:00Z')) / 864e5);
+}
+function studyYes_(v) { return v === true || /^(true|是|v|✓|✔|y|yes|1)$/i.test(String(v == null ? '' : v).trim()); }
+
+// Leitner：答對盒號 +1（最多 6），下次＝今天＋間隔；答錯歸 1，明天再出
+function studyNext_(st, correct, today) {
+  const s = st || { box: 0, n: 0, ok: 0 };
+  const box = correct ? Math.min(6, (+s.box || 0) + 1) : 1;
+  return { box: box, next: studyAddDays_(today, correct ? STUDY_BOX_DAYS[box] : 1), n: (+s.n || 0) + 1, ok: (+s.ok || 0) + (correct ? 1 : 0) };
+}
+
+function studySettings_(row) {
+  const r = row || [];
+  const num = (v, d) => (+v > 0 ? Math.round(+v) : d);
+  let w = {};
+  try { w = r[5] ? JSON.parse(r[5]) : {}; } catch (e) { w = {}; }
+  return { examDate: studyD_(r[0]) || STUDY_DEFAULTS.examDate, daily: num(r[1], STUDY_DEFAULTS.daily), newMax: num(r[2], STUDY_DEFAULTS.newMax),
+    mockN: num(r[3], STUDY_DEFAULTS.mockN), mockSec: num(r[4], STUDY_DEFAULTS.mockSec), weights: w && typeof w === 'object' ? w : {} };
+}
+
+// 試算表列 → 物件
+function studyQ_(r) {
+  let opts = [];
+  try { opts = JSON.parse(r[6] || '[]'); } catch (e) { opts = []; }
+  return { id: String(r[0] || ''), type: String(r[1] || '').trim(), ch: +r[2] || 0, chName: String(r[3] || ''), topic: String(r[4] || ''), q: String(r[5] || ''),
+    opts: Array.isArray(opts) ? opts.map(String) : [], ans: String(r[7] || '').trim().toUpperCase(), exp: String(r[8] || ''), pg: +r[9] || 0,
+    src: String(r[10] || ''), status: String(r[12] || '啟用').trim() || '啟用' };
+}
+function studyCh_(r) {
+  return { ch: +r[0] || 0, name: String(r[1] || ''), topic: String(r[2] || ''), pri: String(r[3] || '低').trim() || '低', read: studyYes_(r[4]), anki: studyYes_(r[5]), link: String(r[8] || '') };
+}
+// 題目的主題：章節分頁的主題優先（攝護腺癌、結石…），沒有才用題目自己的
+function studyTopic_(q, chMap) {
+  const c = chMap && chMap[q.ch];
+  return (c && c.topic) || q.topic.split(/[、,，]/)[0] || '其他';
+}
+function studyUsable_(q) { return q.type === 'mcq' && q.opts.length >= 2 && /^[A-E]$/.test(q.ans) && ['暫停', '待查'].indexOf(q.status) < 0; }
+
+// 洗牌（rand 可換成固定的，測試用）
+function studyShuffle_(a, rand) {
+  const r = rand || Math.random;
+  const x = a.slice();
+  for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = x[i]; x[i] = x[j]; x[j] = t; }
+  return x;
+}
+
+// 今日題目：到期的舊題（最多 每日題數）＋新題（最多 每日新題上限）；今天已經做過的扣掉
+// o：{ qs, st: {id: 狀態}, ch: {章號: 章節}, set, today, log: 今天「每日」模式作答的題目 id（可重複）, rand, topic }
+function studyPlan_(o) {
+  const set = o.set || studySettings_([]);
+  const st = o.st || {};
+  const cnt = {};
+  (o.log || []).forEach(id => { cnt[id] = (cnt[id] || 0) + 1; });
+  const doneIds = Object.keys(cnt);
+  const newDone = doneIds.filter(id => st[id] && (+st[id].n || 0) <= cnt[id]).length;   // 第一次作答就在今天＝今天的新題
+  const oldDone = doneIds.length - newDone;
+  const pool = (o.qs || []).filter(studyUsable_).filter(q => !cnt[q.id] && (!o.topic || studyTopic_(q, o.ch) === o.topic));
+  const due = pool.filter(q => st[q.id] && studyD_(st[q.id].next) <= o.today)
+    .sort((a, b) => (studyD_(st[a.id].next) < studyD_(st[b.id].next) ? -1 : studyD_(st[a.id].next) > studyD_(st[b.id].next) ? 1 : (+st[a.id].box || 0) - (+st[b.id].box || 0)));
+  const tier = q => { const c = (o.ch || {})[q.ch]; if (!c || !c.read) return 2; return c.pri === '高' ? 0 : c.pri === '中' ? 1 : 2; };
+  const fresh = [[], [], []];
+  pool.filter(q => !st[q.id]).forEach(q => fresh[tier(q)].push(q));
+  const freshAll = [].concat(...fresh.map(t => studyShuffle_(t, o.rand)));
+  const oldLeft = Math.max(0, set.daily - oldDone);
+  const newLeft = Math.max(0, set.newMax - newDone);
+  return { due: due.slice(0, oldLeft), fresh: freshAll.slice(0, newLeft), dueTotal: due.length, freshTotal: freshAll.length, doneToday: doneIds.length, newDone: newDone, oldDone: oldDone };
+}
+
+// 連續天數：每日分頁有作答或勾了 Anki 的日子；今天還沒做就從昨天算起
+function studyStreak_(days, today) {
+  const on = d => { const x = days[d]; return !!x && ((+x.n || 0) > 0 || !!x.anki); };
+  let d = on(today) ? today : studyAddDays_(today, -1);
+  let n = 0;
+  while (on(d) && n < 3000) { n++; d = studyAddDays_(d, -1); }
+  return n;
+}
+
+// Campbell 目錄 → 章節分頁的列
+function studyCampbellRows_() {
+  return STUDY_CAMPBELL.map(l => {
+    const p = l.split('|');
+    return [+p[0], p[1], p[2], STUDY_PRIORITY[p[2]] || '低', false, false, '', '', ''];
+  });
+}
+
+// ---------- 試算表 ----------
+
+function studySS_() {
+  const id = PropertiesService.getScriptProperties().getProperty('STUDY_SHEET_ID');
+  if (!id) throw new Error('還沒設定題庫試算表（指令碼屬性 STUDY_SHEET_ID）');
+  const ss = SpreadsheetApp.openById(id);
+  studyEnsure_(ss);
+  return ss;
+}
+
+// 缺少的分頁與標題列補上；章節分頁是空的就依 Campbell 目錄建好；設定分頁放預設值（6 小時檢查一次）
+function studyEnsure_(ss) {
+  const C = CacheService.getScriptCache();
+  if (C.get('study:ok:' + ss.getId())) return;
+  Object.keys(STUDY_TABS).forEach(t => {
+    const H = STUDY_TABS[t];
+    const sh = ss.getSheetByName(t) || ss.insertSheet(t);
+    const cur = sh.getLastRow() ? sh.getRange(1, 1, 1, H.length).getValues()[0] : [];
+    if (H.some((h, i) => String(cur[i] || '') !== h)) {
+      sh.getRange(1, 1, 1, H.length).setValues([H]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+    }
+    if (t === '章節' && sh.getLastRow() < 2) {
+      const rows = studyCampbellRows_();
+      sh.getRange(2, 1, rows.length, H.length).setValues(rows);
+      sh.getRange(2, 5, rows.length, 2).insertCheckboxes();
+    }
+    if (t === '設定' && sh.getLastRow() < 2) {
+      const D = STUDY_DEFAULTS;
+      sh.getRange(2, 1, 1, H.length).setValues([[D.examDate, D.daily, D.newMax, D.mockN, D.mockSec, D.weights]]);
+    }
+  });
+  C.put('study:ok:' + ss.getId(), '1', 21600);
+}
+
+function studyTab_(ss, t) {
+  const sh = ss.getSheetByName(t);
+  const n = sh.getLastRow();
+  const w = STUDY_TABS[t].length;
+  return { sh: sh, rows: n > 1 ? sh.getRange(2, 1, n - 1, w).getValues() : [] };
+}
+// 只讀最後 max 列（作答紀錄會越來越多）
+function studyTail_(ss, t, max) {
+  const sh = ss.getSheetByName(t);
+  const n = sh.getLastRow();
+  const from = Math.max(2, n - max + 1);
+  return n >= from ? sh.getRange(from, 1, n - from + 1, STUDY_TABS[t].length).getValues() : [];
+}
+
+function studyToday_() { return Utilities.formatDate(new Date(), STUDY_TZ, 'yyyy-MM-dd'); }
+function studyNow_() { return Utilities.formatDate(new Date(), STUDY_TZ, 'yyyy-MM-dd HH:mm:ss'); }
+
+function studyUser_(sess) {
+  const e = sessEmail_(sess);
+  if (!e) throw new Error('auth');
+  const extra = emails_(PropertiesService.getScriptProperties().getProperty('STUDY_USERS'));
+  if (!(approved_(e) || admin_(e) || extra.indexOf(em_(e)) >= 0)) throw new Error('study-denied');
+  return em_(e);
+}
+
+// 讀出這個使用者算今日題目需要的資料
+function studyLoad_(ss, email, today) {
+  const qs = studyTab_(ss, '題目').rows.map(studyQ_).filter(q => q.id);
+  const chMap = {};
+  studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
+  const st = {};
+  studyTab_(ss, '狀態').rows.forEach(r => { if (em_(r[0]) === email) st[String(r[1])] = { box: +r[2] || 0, next: studyD_(r[3]), n: +r[4] || 0, ok: +r[5] || 0 }; });
+  const setRows = studyTab_(ss, '設定').rows;
+  const set = studySettings_(setRows[0]);
+  const days = {};
+  studyTab_(ss, '每日').rows.forEach(r => { if (em_(r[1]) === email) days[studyD_(r[0])] = { n: +r[2] || 0, acc: +r[3] || 0, anki: studyYes_(r[4]), min: +r[5] || 0, note: String(r[6] || '') }; });
+  const log = studyTail_(ss, '作答', 2000).filter(r => em_(r[1]) === email && studyD_(r[0]) === today && String(r[3]) === '每日').map(r => String(r[2]));
+  return { qs: qs, ch: chMap, st: st, set: set, days: days, log: log, today: today };
+}
+
+function studyItem_(q, chMap) {
+  const c = chMap[q.ch];
+  return { id: q.id, ch: q.ch, chName: q.chName || (c && c.name) || '', topic: studyTopic_(q, chMap), q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, pg: q.pg, src: q.src, link: (c && c.link) || '' };
+}
+
+// ---------- API ----------
+
+function studyApi_(b) {
+  const op = String(b.action || '').replace(/^study\./, '');
+  const email = studyUser_(b.sess);
+  if (op === 'today') return studyTodayApi_(email, b);
+  if (op === 'answer') return studyAnswer_(email, b);
+  if (op === 'flag') return studyFlag_(email, b);
+  if (op === 'anki') return studyAnki_(email, b);
+  throw new Error('未知的動作：' + op);
+}
+
+function studyTodayApi_(email, b) {
+  const ss = studySS_();
+  const today = studyToday_();
+  const D = studyLoad_(ss, email, today);
+  const plan = studyPlan_({ qs: D.qs, st: D.st, ch: D.ch, set: D.set, today: today, log: D.log, topic: b.topic ? String(b.topic) : '' });
+  const day = D.days[today] || {};
+  const items = plan.due.map(q => Object.assign(studyItem_(q, D.ch), { box: D.st[q.id].box }))
+    .concat(plan.fresh.map(q => Object.assign(studyItem_(q, D.ch), { box: 0, isNew: 1 })));
+  return {
+    today: today, email: email,
+    exam: { date: D.set.examDate, days: studyDiff_(today, D.set.examDate) },
+    streak: studyStreak_(D.days, today),
+    anki: !!day.anki, minutes: day.min || 0, note: day.note || '',
+    done: day.n || 0, acc: day.acc || 0,
+    dueTotal: plan.dueTotal, freshTotal: plan.freshTotal, items: items,
+    bank: D.qs.filter(studyUsable_).length
+  };
+}
+
+function studyLock_(f) {
+  const L = LockService.getScriptLock();
+  L.waitLock(20000);
+  try { return f(); } finally { L.releaseLock(); }
+}
+
+// 作答：寫「作答」、更新「狀態」與「每日」
+function studyAnswer_(email, b) {
+  const id = String(b.id || '');
+  const choice = String(b.choice || '').trim().toUpperCase().slice(0, 1);
+  const mode = b.mode === '模考' ? '模考' : '每日';
+  const sec = Math.max(0, Math.min(3600, Math.round(+b.sec || 0)));
+  if (!id) throw new Error('沒有題目 id');
+  return studyLock_(() => {
+    const ss = studySS_();
+    const today = studyToday_();
+    const q = studyTab_(ss, '題目').rows.map(studyQ_).find(x => x.id === id);
+    if (!q) throw new Error('找不到這題（可能已被刪除）');
+    const correct = !!choice && choice === q.ans;
+    ss.getSheetByName('作答').appendRow([studyNow_(), email, id, mode, choice, correct ? '對' : '錯', sec]);
+    const st = studySaveState_(ss, email, id, correct, today);
+    if (mode === '每日') studyDayRecount_(ss, email, today);
+    return { correct: correct, ans: q.ans, box: st.box, next: st.next };
+  });
+}
+
+function studySaveState_(ss, email, id, correct, today) {
+  const T = studyTab_(ss, '狀態');
+  const i = T.rows.findIndex(r => em_(r[0]) === email && String(r[1]) === id);
+  const old = i >= 0 ? { box: +T.rows[i][2] || 0, n: +T.rows[i][4] || 0, ok: +T.rows[i][5] || 0 } : null;
+  const s = studyNext_(old, correct, today);
+  const row = [email, id, s.box, s.next, s.n, s.ok];
+  if (i >= 0) T.sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+  else T.sh.appendRow(row);
+  return s;
+}
+
+// 「每日」分頁：(日期, 使用者) 一列。patch 只改有給的欄位
+function studyDayUpsert_(ss, email, today, patch) {
+  const T = studyTab_(ss, '每日');
+  const i = T.rows.findIndex(r => em_(r[1]) === email && studyD_(r[0]) === today);
+  const row = i >= 0 ? T.rows[i].slice() : [today, email, 0, '', false, '', ''];
+  row[0] = today;
+  Object.keys(patch).forEach(k => { row[+k] = patch[k]; });
+  if (i >= 0) T.sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+  else T.sh.appendRow(row);
+  return row;
+}
+
+function studyDayRecount_(ss, email, today) {
+  const L = studyTail_(ss, '作答', 2000).filter(r => em_(r[1]) === email && studyD_(r[0]) === today && String(r[3]) === '每日');
+  const ok = L.filter(r => String(r[5]) === '對').length;
+  studyDayUpsert_(ss, email, today, { 2: L.length, 3: L.length ? Math.round(ok / L.length * 100) : '' });
+}
+
+function studyFlag_(email, b) {
+  const id = String(b.id || '');
+  const why = String(b.reason || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  return studyLock_(() => {
+    const ss = studySS_();
+    const T = studyTab_(ss, '題目');
+    const i = T.rows.findIndex(r => String(r[0]) === id);
+    if (i < 0) throw new Error('找不到這題');
+    T.sh.getRange(i + 2, 13, 1, 2).setValues([['待查', `${studyToday_()} ${email.split('@')[0]}：${why || '（沒寫原因）'}`]]);
+    return true;
+  });
+}
+
+function studyAnki_(email, b) {
+  return studyLock_(() => {
+    const ss = studySS_();
+    const today = studyToday_();
+    const patch = { 4: !!b.done };
+    if (b.minutes != null && b.minutes !== '') patch[5] = Math.max(0, Math.min(1440, Math.round(+b.minutes || 0)));
+    if (b.note != null) patch[6] = String(b.note).slice(0, 300);
+    const row = studyDayUpsert_(ss, email, today, patch);
+    return { anki: studyYes_(row[4]), minutes: +row[5] || 0, note: String(row[6] || '') };
+  });
+}
+
+// 在編輯器手動執行：建立分頁、標題列、章節目錄（第一次設定用）
+function studySetup() {
+  CacheService.getScriptCache().remove('study:ok:' + PropertiesService.getScriptProperties().getProperty('STUDY_SHEET_ID'));
+  const ss = studySS_();
+  Logger.log('題庫試算表已就緒：' + ss.getName() + '（' + Object.keys(STUDY_TABS).join('、') + '）');
+}

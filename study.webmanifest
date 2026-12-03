@@ -1,0 +1,17 @@
+{
+  "id": "./study.html",
+  "name": "泌尿專科讀書",
+  "short_name": "專科讀書",
+  "description": "泌尿專科考試：每日選擇題、進度、模考、口試模擬",
+  "lang": "zh-Hant-TW",
+  "start_url": "./study.html?source=pwa",
+  "scope": "./study.html",
+  "display": "standalone",
+  "background_color": "#f7f4f6",
+  "theme_color": "#9b2f62",
+  "icons": [
+    {"src": "study-icon-192.png?v=1", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "study-icon-512.png?v=1", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "study-icon-512.png?v=1", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
