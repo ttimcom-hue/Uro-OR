@@ -91,6 +91,19 @@ h2{font-size:18px;margin:0 0 8px}
 .chart .hit{fill:transparent}.chart .hit:hover+.mk,.chart g:hover .mk{opacity:.75}
 .tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--card);border-radius:8px;padding:4px 8px;font-size:13px;z-index:9;display:none}
 .mini h3{font-size:14px;margin:12px 0 2px}
+.timer{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 12px;margin-bottom:10px}
+.timer b{font:800 22px Figtree,sans-serif;font-variant-numeric:tabular-nums}
+.timer.low b{color:var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin:8px 0}
+.grid button{font:600 12.5px Figtree,sans-serif;min-height:32px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;padding:0}
+.grid .done{background:var(--soft);border-color:var(--acc);color:var(--acc)}
+.grid .mark{box-shadow:inset 0 -3px 0 #d98a00}
+.grid .now{outline:2px solid var(--acc);outline-offset:1px}
+.opt.sel{border-color:var(--acc);background:var(--soft)}.opt.sel .k{background:var(--acc);color:#fff}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:6px 14px;cursor:pointer;min-height:40px}
+.chip input{accent-color:var(--acc)}
+.rv{border-top:1px solid var(--line);padding:10px 0}
+.rv .qtext{font-size:15.5px;margin:4px 0 6px}
 @media(max-width:480px){.stats.six{grid-template-columns:repeat(2,1fr)}.phases{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -106,9 +119,11 @@ const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8f
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const TABS=[['today','今日'],['mock','模考'],['oral','口試'],['prog','進度']];
-const SOON={mock:'📝 筆試模考',oral:'🎤 口試模擬'};
+const SOON={oral:'🎤 口試模擬'};
+const TOPICS=['攝護腺癌','BPH','膀胱癌','腎腫瘤','UTUC','結石','排尿障礙','小兒','男科','感染','外傷','睪丸／陰莖／腎上腺腫瘤','腎生理與梗阻','移植','基礎與診斷','手術基本原則','其他'];
+const MK='study:mock';
 const QK='study:queue';
-let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={},P=null,pErr='',pBusy=false,topic='';
+let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={},P=null,pErr='',pBusy=false,topic='',X=null,XR=null,xErr='',xBusy=false,xTimer=0,xOnlyWrong=false;
 
 async function api(action,body){
  const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action},body||{})))});
@@ -220,9 +235,48 @@ function progView(){const g=gate();if(g&&!D)return g;
  ${P.chapters.map(gp=>`<details class="topic"><summary><span>${esc(gp.topic)} <span class="tag">${esc(gp.pri)}</span></span><span class="muted t">已讀 ${gp.read}/${gp.chs.length}</span></summary>
  <table class="chl"><tr><th>章</th><th>已讀</th><th>Anki</th><th>考點卡</th><th>30 天</th></tr>${gp.chs.map(c=>`<tr><td>${c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch}</a>`:`Ch ${c.ch}`} ${esc(c.name)}</td><td>${c.read?'✓':''}</td><td>${c.anki?'✓':''}</td><td class="n">${c.cards||''}</td><td class="n ${c.acc30!=null&&c.acc30<60?'low':''}">${c.acc30==null?'':c.acc30+'%'}</td></tr>`).join('')}</table></details>`).join('')}</div>`}
 
+// ---------- 筆試模考 ----------
+// 進行中的模考存在本機（重新整理不會不見）；交卷前不顯示對錯，時間到自動交卷
+const mSave=()=>{try{X?localStorage.setItem(MK,JSON.stringify(X)):localStorage.removeItem(MK)}catch(e){}};
+try{X=JSON.parse(localStorage.getItem(MK)||'null')}catch(e){X=null}
+const left=()=>X?Math.max(0,Math.round((X.start+X.limit*1000-Date.now())/1000)):0;
+const clock=s=>`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+function tick(){clearInterval(xTimer);if(!X)return;xTimer=setInterval(()=>{const s=left();const el=$('#tleft');if(el){el.textContent=clock(s);el.parentElement.parentElement.classList.toggle('low',s<300)}if(s<=0){clearInterval(xTimer);submitMock(true)}},1000)}
+async function startMock(){const n=+(document.querySelector('input[name=mn]:checked')||{}).value||50,tp=$('#mtopic').value;xBusy=true;xErr='';render();
+ try{const r=await api('study.mock',{n,topic:tp});X=Object.assign(r,{start:Date.now(),ans:{},mark:{},cur:0});XR=null;mSave();tick()}catch(e){xErr=e.message}xBusy=false;render();window.scrollTo(0,0)}
+async function submitMock(auto){if(!X||xBusy)return;
+ if(!auto){const un=X.items.filter(q=>!X.ans[q.id]).length,mk=Object.keys(X.mark).length;if(!confirm(`確定交卷？${un?`\n還有 ${un} 題沒作答（算錯）`:''}${mk?`\n${mk} 題標了待回頭`:''}`))return}
+ xBusy=true;render();const used=Math.round((Date.now()-X.start)/1000);
+ try{XR=await api('study.mockSubmit',{mid:X.mid,answers:X.ans,sec:Math.min(used,X.limit)});clearInterval(xTimer);X=null;mSave();P=null}
+ catch(e){if(/找不到這次模考/.test(e.message)){X=null;mSave()}alert('交卷失敗：'+e.message+(X?'\n答案還在，可以再按一次交卷。':''))}
+ xBusy=false;render();window.scrollTo(0,0)}
+function mockSetup(){return `<div class="card"><h2>📝 筆試模考</h2><p class="muted" style="margin-top:0">照題庫各主題比例（或設定分頁的主題權重）抽題，近 7 天做過的不出。考試中不顯示對錯，時間到自動交卷；交卷後答錯的題目會回到第 1 盒，明天開始複習。</p>
+ <div class="row"><label class="chip"><input type="radio" name="mn" value="50" checked> 50 題</label><label class="chip"><input type="radio" name="mn" value="100"> 100 題</label></div>
+ <div class="row"><label>主題 <select id="mtopic"><option value="">全部（依權重）</option>${TOPICS.map(t=>`<option>${esc(t)}</option>`).join('')}</select></label></div>
+ <p class="muted">時間：每題秒數照試算表「設定」分頁（預設 60 秒）。</p>
+ ${xErr?`<p class="warn">${esc(xErr)}</p>`:''}<div class="row"><button class="btn" data-act="mstart" ${xBusy?'disabled':''}>${xBusy?'抽題中…':'開始模考'}</button></div></div>`}
+function mockRun(){const q=X.items[X.cur],a=X.ans[q.id],N=X.items.length,s=left(),done=Object.keys(X.ans).length;
+ return `<div class="timer ${s<300?'low':''}"><span>剩 <b id="tleft">${clock(s)}</b></span><span class="muted">已答 ${done}/${N}</span><button class="btn small" data-act="msubmit" ${xBusy?'disabled':''}>${xBusy?'交卷中…':'交卷'}</button></div>
+ <div class="card"><div class="qmeta"><span>第 ${X.cur+1} / ${N} 題　<span class="tag">${esc(q.topic)}</span></span>${X.topic?`<span>主題：${esc(X.topic)}</span>`:''}</div>
+ <div class="qtext">${esc(q.q)}</div>${q.opts.map((o,k)=>{const L='ABCDE'[k];return `<button class="opt ${a===L?'sel':''}" data-mopt="${L}"><span class="k">${L}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></button>`}).join('')}
+ <div class="row"><button class="btn ghost small" data-act="mprev" ${X.cur?'':'disabled'}>← 上一題</button><button class="btn ghost small" data-act="mmark">${X.mark[q.id]?'🔖 取消待回頭':'🔖 待回頭'}</button><button class="btn small" data-act="mnext" ${X.cur+1<N?'':'disabled'}>下一題 →</button></div></div>
+ <div class="card"><h2 style="font-size:15px">題號（🔖 底線＝待回頭）</h2><div class="grid">${X.items.map((x,i)=>`<button data-mgo="${i}" class="${X.ans[x.id]?'done':''} ${X.mark[x.id]?'mark':''} ${i===X.cur?'now':''}" aria-label="第 ${i+1} 題">${i+1}</button>`).join('')}</div>
+ ${Object.keys(X.mark).length?`<button class="btn ghost small" data-act="mgomark">跳到下一個待回頭</button>`:''}</div>`}
+function mockResult(){const R=XR,mm=Math.floor(R.used/60),ss=R.used%60;const L=R.review.filter(x=>!xOnlyWrong||!x.correct);
+ return `<div class="card center"><div class="big t">${R.score}<span style="font-size:20px"> 分</span></div><p>答對 <b class="t">${R.ok}</b> / ${R.n} 題｜用時 <b class="t">${mm} 分 ${ss} 秒</b></p><p class="muted">答錯與未作答的題目已回到第 1 盒，明天開始複習。分數記在「進度」分頁。</p>
+ <div class="row" style="justify-content:center"><button class="btn" data-act="mnew">再考一次</button><a class="btn ghost" href="#prog">看進度</a></div></div>
+ <div class="card"><h2>各主題得分</h2><table class="chl"><tr><th>主題</th><th>答對</th><th>得分</th></tr>${R.topics.map(t=>`<tr><td>${esc(t.topic)}</td><td class="n">${t.ok}/${t.n}</td><td class="n ${t.score<60?'low':''}">${t.score}</td></tr>`).join('')}</table></div>
+ <div class="card"><h2>逐題檢討</h2><label class="chip"><input type="checkbox" data-act="monlywrong" ${xOnlyWrong?'checked':''}> 只看答錯（${R.n-R.ok} 題）</label>
+ ${L.map(x=>{const i=R.review.indexOf(x);return `<div class="rv"><div class="qmeta"><span>第 ${i+1} 題　<span class="tag">${esc(x.topic)}</span></span><span class="${x.correct?'':'low'}">${x.correct?'✓ 答對':x.choice?`✗ 你選 ${esc(x.choice)}`:'✗ 未作答'}</span></div>
+ <div class="qtext">${esc(x.q)}</div>${x.opts.map((o,k)=>{const Lt='ABCDE'[k];return `<div class="opt ${Lt===x.ans?'right':Lt===x.choice?'wrong':''}" style="cursor:default"><span class="k">${Lt}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></div>`}).join('')}
+ ${x.exp?`<div class="exp">${esc(x.exp)}</div>`:''}${srcHtml(x)}</div>`}).join('')||'<p class="muted">全部答對 🎉</p>'}</div>`}
+function mockView(){const g=gate();if(g&&!D)return g;if(XR)return mockResult();if(X)return mockRun();return mockSetup()}
+function mPick(L){if(!X)return;const q=X.items[X.cur];if('ABCDE'.indexOf(L)>=q.opts.length)return;X.ans[q.id]=X.ans[q.id]===L?undefined:L;if(!X.ans[q.id])delete X.ans[q.id];mSave();render()}
+function mGo(i){X.cur=Math.max(0,Math.min(X.items.length-1,i));mSave();render()}
+
 function soonView(){const g=gate();if(g&&!D)return g;return `<div class="card center"><div class="big">🚧</div><h2>${SOON[tab]}</h2><p class="muted">即將推出。</p></div>`}
 
-function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():soonView()}
+function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():soonView()}
 
 function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=L===it.ans,sec=Math.round((Date.now()-t0)/1000);
  ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();render();
@@ -238,13 +292,24 @@ async function toggleAnki(){const v=!D.anki;D.anki=v;if(v)markOn();render();try{
 async function saveLog(){const m=$('#mins').value,n=$('#note').value;try{const r=await api('study.anki',{done:D.anki,minutes:m,note:n});Object.assign(D,{minutes:r.minutes,note:r.note});alert('已儲存')}catch(e){alert('存不起來：'+e.message)}}
 
 document.addEventListener('click',e=>{const o=e.target.closest('[data-opt]');if(o){pick(o.dataset.opt);return}
+ const mo=e.target.closest('[data-mopt]');if(mo){mPick(mo.dataset.mopt);return}
+ const mg=e.target.closest('[data-mgo]');if(mg){mGo(+mg.dataset.mgo);return}
  const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
  if(k==='next'){cur++;t0=Date.now();render();window.scrollTo({top:0,behavior:'smooth'})}
  else if(k==='practice'){topic=a.dataset.topic;D=null;location.hash='today';load()}
  else if(k==='notopic'){topic='';D=null;load()}
  else if(k==='prog')loadProg();
+ else if(k==='mstart')startMock();else if(k==='msubmit')submitMock(false);
+ else if(k==='mprev')mGo(X.cur-1);else if(k==='mnext')mGo(X.cur+1);
+ else if(k==='mmark'){const id=X.items[X.cur].id;if(X.mark[id])delete X.mark[id];else X.mark[id]=1;mSave();render()}
+ else if(k==='mgomark'){const n=X.items.length;for(let j=1;j<=n;j++){const i=(X.cur+j)%n;if(X.mark[X.items[i].id]){mGo(i);break}}}
+ else if(k==='mnew'){XR=null;render()}
+ else if(k==='monlywrong'){xOnlyWrong=a.checked;render()}
  else if(k==='flag')flag();else if(k==='anki')toggleAnki();else if(k==='savelog')saveLog();else if(k==='reload')load()});
-document.addEventListener('keydown',e=>{if(tab!=='today'||!D||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const it=D.items[cur];if(!it)return;
+document.addEventListener('keydown',e=>{if(tab==='mock'&&X&&!/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)){
+  const m='12345'.indexOf(e.key)>=0?'ABCDE'['12345'.indexOf(e.key)]:/^[a-eA-E]$/.test(e.key)?e.key.toUpperCase():'';
+  if(m)mPick(m);else if(e.key==='ArrowRight')mGo(X.cur+1);else if(e.key==='ArrowLeft')mGo(X.cur-1);return}
+ if(tab!=='today'||!D||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;const it=D.items[cur];if(!it)return;
  const m='12345'.indexOf(e.key)>=0?'ABCDE'['12345'.indexOf(e.key)]:/^[a-eA-E]$/.test(e.key)?e.key.toUpperCase():'';
  if(m&&!ans[it.id]&&'ABCDE'.indexOf(m)<it.opts.length){pick(m);return}
  if(e.key==='Enter'&&ans[it.id]){cur++;t0=Date.now();render()}
@@ -255,7 +320,7 @@ document.addEventListener('pointerover',e=>{const g=e.target.closest&&e.target.c
 window.addEventListener('hashchange',route);
 window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='prog')loadProg()}else render()});
 route();
-AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){load();if(tab==='prog')loadProg()}else render()});
+AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){load();if(tab==='prog')loadProg();if(X)tick()}else render()});
 t0=Date.now();
 try{if('serviceWorker' in navigator&&/^https:/.test(location.protocol)&&!/claude|googleusercontent/.test(location.host))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 </script>
