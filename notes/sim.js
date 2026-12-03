@@ -249,6 +249,7 @@ let transcribeCalls = 0;
 let outlineN = 0;
 let quizCalls = 0;
 let enhanceCalls = 0;
+const boldRanges = [];
 const detailPrompts = [];
 let detailOk = 0;
 let kpCalls = 0;
@@ -299,8 +300,16 @@ function gemini(model, body) {
     assert.ok(hasPdf, '補強分析要附 PDF');
     assert.ok(text.includes('〔F1〕') && text.includes('〔S1〕') && text.includes('倦怠率 40%'), '筆記全文帶編號');
     enhanceCalls++;
-    return ok(JSON.stringify({ bold: ['習慣（Habits）', '筆記裡沒有的字'], figs: [{ i: 1, pg: 1 }], sections: [{ i: 1, from: 1, to: 2 }, { i: 2, from: 3, to: 3 }],
-      missing: [{ term: 'Pneumaturia', note: '尿中有氣體' }], tables: [], issues: [{ quote: '倦怠率 40%', reason: '原文 p.2 是 50%' }] }));
+    return ok(JSON.stringify({ kp_total: 3, kp_missing: ['**倦怠**與自殺意念相關（12–14%）', 'KP 一'], figs: [{ i: 1, pg: 1 }], sections: [{ i: 1, from: 1, to: 2 }, { i: 2, from: 3, to: 3 }],
+      tables: [], issues: [{ quote: '倦怠率 40%', reason: '原文 p.2 是 50%' }] }));
+  }
+  if (text.includes('把這個範圍內「所有」以粗體印刷的詞句列出來')) {
+    assert.ok(hasPdf, '原文粗體清單要附 PDF');
+    const m = text.match(/PDF 第 (\d+)–(\d+) 頁/);
+    boldRanges.push(m[1] + '-' + m[2]);
+    return ok(JSON.stringify({ bold: m[1] === '1'
+      ? [{ term: 'Habits', pg: 1, note_text: '習慣（Habits）', note: '' }, { term: 'Pneumaturia', pg: 1, note_text: '', note: '尿中有氣體' }]
+      : [{ term: 'habits', pg: 3, note_text: '習慣（Habits）', note: '' }, { term: 'Moral injury', pg: 3, note_text: '筆記裡沒有的字', note: '' }] }));
   }
   if (text.includes('出題老師')) {
     assert.ok(hasPdf, '考點卡要附 PDF');
@@ -641,7 +650,16 @@ function checkShelf(out) {
   assert.ok(c13.find(b => b.id === 'c13_7').bulleted_list_item.rich_text.every(r => r.annotations.color === 'yellow_background'), '舊的核心重點加螢光筆');
   assert.strictEqual(c13.find(b => b.id === 'c13_6').heading_2.rich_text.map(r => r.text.content).join(''), '核心重點 (Key Points)', '核心重點標題不加頁碼');
   assert.ok(txt('c13').includes('倦怠率 40%') && txt('c13').includes('⚠️ 可能和原文不一致') && txt('c13').includes('原文 p.2 是 50%'), '可能錯的只列出來，原句不改');
-  assert.ok(txt('c13').includes('補充：原文粗體與表格（自動補強）') && txt('c13').includes('Pneumaturia'), '補上漏抓的粗體字');
+  assert.ok(boldRanges.includes('1-2') && boldRanges.includes('3-3'), '原文粗體每個 Task 範圍各查一次');
+  const ids13 = c13.map(b => b.id);
+  const pneu = c13.findIndex(b => JSON.stringify(b).includes('Pneumaturia'));
+  assert.ok(pneu > ids13.indexOf('c13_5') && pneu < ids13.indexOf('c13_6'), '漏掉的粗體插在對應小節（p.1–2）最後、核心重點之前');
+  assert.ok(JSON.stringify(c13[pneu]).includes('yellow_background') && JSON.stringify(c13[pneu]).includes('📌'), '補上的粗體加螢光筆、標 📌');
+  const kpAdd = c13.findIndex(b => JSON.stringify(b).includes('自殺意念相關'));
+  assert.ok(kpAdd === ids13.indexOf('c13_7') + 1, '漏掉的 Key Point 插在核心重點最後');
+  assert.strictEqual(c13.filter(b => JSON.stringify(b).includes('KP 一')).length, 1, '已經有的 Key Point 不重複');
+  assert.ok(txt('c13').includes('完整性檢查') && txt('c13').includes('原文粗體 3 個 → 筆記原有 1 個') && txt('c13').includes('補上 2 個') && txt('c13').includes('框格 3 點 → 補上 1 點'), '頁尾完整性檢查');
+  assert.ok(txt('c13').includes('Moral injury'), 'AI 給的對應文字在筆記裡找不到時也補上');
   assert.strictEqual(c13.filter(b => /^heading_/.test(b.type) && /核心重點/.test(JSON.stringify(b))).length, 1, '已有核心重點就不再補');
   assert.ok(txt('c13').includes('🧠 考點卡'), '草稿最後補考點卡');
   assert.strictEqual(enhanceCalls, 1, '補強分析每章一次');
