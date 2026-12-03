@@ -106,10 +106,17 @@ function lineBind_(uid, name) {
 function lineWho_(uid) { const id = lineUsers_()[uid]; return id ? linePeople_().find(p => p.id === id) || null : null; }
 
 // ---------- 出席 ----------
-/* 近 45 天內、要調查出席的單次活動（行事曆分類 學會／研討會、Seminar；對象不是「不調查」） */
+/* 近 45 天內、要調查出席的單次活動（行事曆分類 學會／研討會、Seminar；晚上或週末；對象不是「不調查」） */
+/* 與 calendar.html offHours 相同：晚上 17:00 後開始、或任一天是週六日、或勾了「平日白天也統計」才調查 */
+function lineOffHours_(e) {
+  if (e.attOn || (e.time && e.time >= '17:00')) return true;
+  const t0 = new Date(e.date + 'T00:00:00'), t1 = new Date((e.end && e.end > e.date ? e.end : e.date) + 'T00:00:00');
+  for (let t = new Date(t0), i = 0; t <= t1 && i < 31; t.setDate(t.getDate() + 1), i++) { const w = t.getDay(); if (w === 0 || w === 6) return true; }
+  return false;
+}
 function lineRsvpEvents_() {
   const C = lineJson_('calendar/events') || {}, a = lineToday_(), b = lineToday_(45);
-  return (C.events || []).filter(e => e && !e.del && e.date && e.date >= a && e.date <= b && ['conf', 'sem'].indexOf(e.cat) >= 0 && e.aud !== 'none')
+  return (C.events || []).filter(e => e && !e.del && e.date && e.date >= a && e.date <= b && ['conf', 'sem'].indexOf(e.cat) >= 0 && e.aud !== 'none' && lineOffHours_(e))
     .sort((x, y) => (x.date + (x.time || '') < y.date + (y.time || '') ? -1 : 1)).slice(0, 10)
     .map(e => ({ key: 'e:' + e.id + '@' + e.date, e, att: ((C.att || {})['e:' + e.id + '@' + e.date]) || {} }));
 }
