@@ -1217,7 +1217,14 @@ const lvDefAb=lv=>{const m={R1:[2,1,1,1,1,1,0,1,1,1,0],R2:[2,2,2,1,1,1,1,2,2,2,0
 const fullOf=r=>(String(r.alias||'').split(/[,，]/)[0]||'').trim();
 const resToP=(r,old)=>({id:r.id,n:r.n,full:fullOf(r)||(old&&old.full)||'',role:r.lv==='Fellow'?'F':'R',lv:r.lv,on:!!r.on});
 function rosterFromCfg(){const now=Date.now();return{ts:now,people:[...cfg.res.map(r=>({...resToP(r),ts:now})),...cfg.sur.map(x=>({id:'vs_'+x.n,n:x.n,full:x.n,role:'VS',lv:x.t||'主治醫師',on:true,ts:now}))]}}
-function applyRoster(R){let ch=false;for(const p of R.people||[]){if(p.role==='NP')continue;  // 專科護理師只在名冊與行事曆，不進刀房人力
+/* 名冊（科務入口）→ 調度板。名冊上改了身分時：
+   住院醫師／Fellow 改成主治或專科護理師 → 調度板的住院醫師那一筆改成不在職（保留 id，舊的排班紀錄才對得起來），rosterPush 也不會再把身分改回去；
+   從科務入口名冊帶入的主治（id 以 vs_ 開頭）改成住院醫師／Fellow／專科護理師 → 從主治名單拿掉（沒有其他同名主治時）。 */
+function applyRoster(R){let ch=false;const PP=R.people||[];
+ for(const p of PP){if(p.role==='VS'||!/^vs_/.test(String(p.id))||!p.n)continue;const i=cfg.sur.findIndex(x=>x.n===p.n);
+  if(i>=0&&!PP.some(q=>q!==p&&q.role==='VS'&&q.n===p.n)){cfg.sur.splice(i,1);ch=true}}
+ for(const p of PP){if(p.role==='VS'||p.role==='NP'){const r=cfg.res.find(x=>x.id===p.id);if(r&&r.on){r.on=false;ch=true}}
+  if(p.role==='NP')continue;  // 專科護理師只在名冊與行事曆，不進刀房人力
   if(p.role==='VS'){if(p.on!==false&&p.n&&!cfg.sur.some(x=>x.n===p.n)){cfg.sur.push({n:p.n,p:5,sp:1});ch=true}continue}
   let r=cfg.res.find(x=>x.id===p.id);if(!r){if(p.on===false||cfg.res.some(x=>x.n===p.n))continue;r={id:p.id,n:p.n,lv:p.role==='F'?'Fellow':(p.lv||'R1'),on:true,ab:lvDefAb(p.role==='F'?'Fellow':p.lv)};if(p.full&&p.full!==p.n)r.alias=p.full;cfg.res.push(r);ch=true;continue}
   const lv=p.role==='F'?'Fellow':(p.lv||r.lv),on=p.on!==false;let al=r.alias||'';if(p.full&&p.full!==p.n&&fullOf(r)!==p.full)al=[p.full,...String(al).split(/[,，]/).map(x=>x.trim()).filter(x=>x&&x!==p.full)].join(',');
@@ -1225,7 +1232,8 @@ function applyRoster(R){let ch=false;for(const p of R.people||[]){if(p.role==='N
 let rosterT=null,rosterDel=new Set();
 function rosterPushSoon(delId){if(delId)rosterDel.add(delId);clearTimeout(rosterT);rosterT=setTimeout(rosterPush,1500)}
 async function rosterPush(){if(!gsOn())return;try{const R=(await gsGet('common/people'))||{people:[]};R.people=R.people||[];const now=Date.now();let ch=false;
-  for(const r of cfg.res){const p=R.people.find(x=>x.id===r.id);const v=resToP(r,p);if(!p){R.people.push({...v,ts:now});ch=true}else if(p.n!==v.n||p.lv!==v.lv||!!(p.on!==false)!==v.on||p.role!==v.role||(v.full&&p.full!==v.full)){Object.assign(p,v,{ts:now});ch=true}}
+  for(const r of cfg.res){const p=R.people.find(x=>x.id===r.id);if(p&&(p.role==='VS'||p.role==='NP'))continue;  // 名冊上已改成主治／專科護理師，不要改回住院醫師
+   const v=resToP(r,p);if(!p){R.people.push({...v,ts:now});ch=true}else if(p.n!==v.n||p.lv!==v.lv||!!(p.on!==false)!==v.on||p.role!==v.role||(v.full&&p.full!==v.full)){Object.assign(p,v,{ts:now});ch=true}}
   for(const id of rosterDel){const p=R.people.find(x=>x.id===id);if(p&&!cfg.res.some(x=>x.id===id)){p.on=false;p.ts=now;ch=true}}rosterDel.clear();
   if(ch){R.ts=now;await gsSet('common/people',R)}}catch(e){}}
 async function rosterSync(){if(!gsOn())return;try{const R=await gsGet('common/people');if(!R||!Array.isArray(R.people)){await gsSet('common/people',rosterFromCfg());return}
