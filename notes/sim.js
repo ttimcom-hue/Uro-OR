@@ -36,6 +36,7 @@ function mkFile(name, folder, size, content, mime) {
   return f;
 }
 const subfolders = {};
+const drv = {};
 function folder(id) {
   return {
     id, getName: () => (subfolders[id] ? subfolders[id].name : id),
@@ -87,6 +88,29 @@ if (opt.shelf) {
   props['FM_' + form.id] = JSON.stringify({ email: 'resident@example.com', title: '院際研討會：BPH 新藥', speaker: '王醫師', date: '2026-12-02', tags: ['排尿障礙與婦女泌尿'], bookKind: 'slides', slides: [] });
   mkFile('20261203 結石治療.m4a', 'in', 5 * 1024 * 1024, '', 'audio/mp4');         // 錄音＋同名簡報：簡報當作錄音的投影片
   mkFile('20261203 結石治療.pptx', 'in', 1024 * 1024, '', PPTX);
+} else if (opt.drive) {
+  // 雲端硬碟裡別人的檔案：用捷徑、資料夾捷徑放進 PDF 資料夾；也可以直接放子資料夾
+  props.BOOK_FOLDER_ID = 'book';
+  const mkShortcut = (name, folder, tid, tmime) => {
+    const f = mkFile(name, folder, 0, '', 'application/vnd.google-apps.shortcut');
+    f.getTargetId = () => tid;
+    f.getTargetMimeType = () => tmime;
+    return f;
+  };
+  subfolders.volA = { name: 'Volume I', parent: 'otherDrive' };
+  subfolders.volB = { name: 'Volume II', parent: 'otherDrive' };
+  subfolders.subX = { name: '我拖進來的資料夾', parent: 'book' };
+  subfolders.ankiX = { name: 'Anki', parent: 'book' };
+  drv.ch21 = mkFile('Chapter (21).pdf', 'volA', 1024, '', 'application/pdf');
+  drv.ch22 = mkFile('Chapter (22).pdf', 'volA', 1024, '', 'application/pdf');      // 沒有捷徑：不處理
+  drv.ch31 = mkFile('Chapter (31).pdf', 'volB', 1024, '', 'application/pdf');
+  drv.ch32 = mkFile('Chapter (32).pdf', 'volB', 1024, '', 'application/pdf');
+  mkFile('說明.docx', 'volB', 10, '', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  drv.ch41 = mkFile('Chapter (41).pdf', 'subX', 1024, '', 'application/pdf');
+  mkFile('Ch 1.csv', 'ankiX', 10, 'q;a', 'text/csv');
+  drv.sc21 = mkShortcut('Chapter (21).pdf', 'book', drv.ch21.id, 'application/pdf');
+  drv.scB = mkShortcut('Volume II', 'book', 'volB', 'application/vnd.google-apps.folder');
+  mkShortcut('壞掉的捷徑.pdf', 'book', 'nope', 'application/pdf');
 } else if (opt.book) {
   mkFile('[腫瘤] Campbell ch12.pdf', 'book', 2 * 1024 * 1024, '', 'application/pdf');
   mkFile('[書] Smith ch3.pdf', 'in', 1024 * 1024, '', 'application/pdf');
@@ -548,7 +572,7 @@ if (opt.shelf) {
   props['FM_f1'] = JSON.stringify({ email: 'resident@example.com', title: '', speaker: '', date: '', tags: [], slides: [] });
 }
 
-for (let i = 0; i < 30 && (i === 0 || props.NOTE_JOB_V3 || ((opt.book || opt.shelf || opt.slides) && i < 8)); i++) ctx.processFilesToNotes();
+for (let i = 0; i < 30 && (i === 0 || props.NOTE_JOB_V3 || ((opt.book || opt.shelf || opt.slides) && i < 8) || (opt.drive && i < 14)); i++) ctx.processFilesToNotes();
 
 function checkSlides(out) {
   assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
@@ -732,6 +756,23 @@ if (opt.quizFull) {
   assert.ok(out.includes('BOOK_QUIZ_BATCH') && !calls.gen.length, '不呼叫 Gemini');
   return console.log(`✓ ${opt.name}`);
 }
+if (opt.drive) {
+  assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
+  const titles = Object.values(pages).filter(x => x.db === 'db1').map(x => x.properties.Name.title[0].plain_text).sort();
+  assert.deepStrictEqual(titles.map(t => t.split(' :')[0]), ['Ch 21', 'Ch 31', 'Ch 32', 'Ch 41'], '捷徑、資料夾捷徑、子資料夾裡的 PDF 都處理，各一次（沒有捷徑的第 22 章不處理）');
+  assert.strictEqual(drv.ch21.folder, 'volA', '捷徑的原檔不動');
+  assert.strictEqual(drv.sc21.folder, 'done', '捷徑移到已處理');
+  assert.ok(drv.ch31.folder === 'volB' && drv.ch32.folder === 'volB' && drv.scB.folder === 'book', '資料夾捷徑裡的原檔不動，資料夾捷徑留著');
+  const doneList = JSON.parse(props.NOTE_DONE_IDS_V1);
+  assert.ok(doneList.includes(drv.ch31.id) && doneList.includes(drv.ch32.id) && !doneList.includes(drv.ch21.id), '資料夾捷徑裡做過的記在已處理清單');
+  assert.strictEqual(drv.ch41.folder, 'done', '子資料夾裡的檔案做完移到已處理');
+  assert.strictEqual(drv.ch22.folder, 'volA');
+  assert.ok(out.includes('指向的檔案打不開') && out.includes('PDF 資料夾只處理 PDF，略過：說明.docx'), '壞掉的捷徑與非 PDF 只記錄、不中斷');
+  assert.ok(!out.includes('Ch 1.csv'), 'Anki 資料夾不看');
+  ctx.clearDoneList();
+  assert.ok(!props.NOTE_DONE_IDS_V1, 'clearDoneList 清掉已處理清單');
+  return console.log(`✓ ${opt.name}：處理 ${titles.length} 份`);
+}
 if (opt.quizMode) return checkQuizMode(out);
 if (opt.shelf) return checkShelf(out);
 if (opt.slides) return checkSlides(out);
@@ -814,3 +855,4 @@ runScenario({ name: '科務入口「📝 筆記」API：登入、分段上傳、
 runScenario({ name: '泌尿醫學知識庫：toggle 裡的章節分頁、論文分頁、圖片資料夾、已有筆記略過、科內只有頁面', shelf: true });
 runScenario({ name: '已有筆記的章節只補考點卡（BOOK_EXISTING_PAGE: quiz）＋寫入題庫試算表', shelf: true, quizMode: true });
 runScenario({ name: '補做考點卡每天上限 BOOK_QUIZ_BATCH', shelf: true, quizMode: true, quizFull: true });
+runScenario({ name: '雲端硬碟的檔案直接放進 PDF 資料夾：捷徑、資料夾捷徑、子資料夾', drive: true });
