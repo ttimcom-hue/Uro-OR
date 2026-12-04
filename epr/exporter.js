@@ -159,7 +159,7 @@ function installHook(window) {
   const state = {
     captures: [], capKeys: new Set(), capBytes: 0,
     pending: new Map(), lastActivity: Date.now(),
-    running: false, stop: false, guard: false,
+    running: false, stop: false, guard: false, drilling: false,
     observed: new WeakSet(), events: [], seenBlocks: new Map(), curTitle: ''
   };
 
@@ -574,7 +574,7 @@ function installHook(window) {
       if (tag === 'SELECT') { if (el.selectedOptions && el.selectedOptions[0]) line += ' ' + el.selectedOptions[0].text + ' '; return; }
       if (tag === 'TEXTAREA') { flush(); el.value.split(/\r?\n/).forEach(l => { line = l; flush(); }); return; }
       if (tag === 'BR') { flush(); return; }
-      if (tag === 'TABLE') { flush(); out.push(...tableText(el, skip, s)); return; }
+      if (tag === 'TABLE') { flush(); if (state.drilling && looksLikeVisitList(el)) return; out.push(...tableText(el, skip, s)); return; }
 
       const dup = dedupeBlock(el, s);
       if (dup) { flush(); out.push(dup); return; }
@@ -666,6 +666,7 @@ function installHook(window) {
     if (tag === 'SELECT') return el.selectedOptions && el.selectedOptions[0] ? ` ${esc(el.selectedOptions[0].text)} ` : '';
     if (tag === 'BR') return '<br>';
     if (tag === 'TABLE') {
+      if (state.drilling && looksLikeVisitList(el)) return '';
       const m = tableMatrix(el, skip, s, c => [...c.childNodes].map(n => ser(n, skip, s)).join('').trim().replace(/^<div>([\s\S]*)<\/div>$/, '$1'));
       if (!m.length) return '';
       return '<table border="1" cellpadding="2" cellspacing="0" style="border-collapse:collapse;font-size:9pt">' +
@@ -944,6 +945,15 @@ function installHook(window) {
   // baseRaw：清單本身的畫面；baseSeen：清單的去重基準（每一筆都以它為起點，才不會把不同筆互相去重）
   // 自動找出「每一次就診」的列：內容區裡、第一格是日期（YYYY-MM-DD / YYYY/MM/DD）的表格列
   const DATE_RE = /(19|20)\d{2}[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])/;
+  // 是不是「就診清單」表格：至少 4 列的第一格是日期（明細頁常把清單整份再印一次，逐筆擷取時要略過）
+  function looksLikeVisitList(table) {
+    let n = 0;
+    for (const tr of table.rows || []) {
+      const c = [...tr.children].map(x => textOf(x)).find(x => x);
+      if (c && DATE_RE.test(c)) { if (++n >= 4) return true; }
+    }
+    return false;
+  }
   function autoRows(s) {
     const out = [], seen = new Set();
     for (const d of allDocs()) {
@@ -957,7 +967,7 @@ function installHook(window) {
         const first = cells.map(c => textOf(c)).find(x => x);
         if (!first || !DATE_RE.test(first)) continue;
         seen.add(tr);
-        out.push({ el: tr, label: textOf(tr).replace(/\s+/g, ' ').slice(0, 40) });
+        out.push({ el: tr, label: textOf(tr).replace(/\s+/g, ' ').slice(0, 80) });
       }
     }
     const counts = {};
@@ -967,8 +977,11 @@ function installHook(window) {
   const rowGetter = s => (s.subSelector ? () => findItems(s.subSelector, s) : () => autoRows(s));
 
   async function drillRows(parentTitle, s, baseSkipEls, baseRaw, baseSeen, sections, counters, progress, rebuild, getRows) {
-    const rows0 = getRows();
-    const total = rows0.length;
+    // 開頭先把每一筆就診的識別（整列文字：日期＋類別＋科別＋醫師＋診斷）記下來；
+    // 之後以「內容」為準，每一筆只抓一次。明細頁常把清單整份再印一次，若用畫面上的索引會重覆抓到同一筆。
+    const keys = [];
+    { const seen = new Set(); for (const r of getRows()) { const k = r.label; if (k && !seen.has(k)) { seen.add(k); keys.push(k); } } }
+    const total = keys.length;
     if (!total) return {};
 
     // 精簡重複：跨就診記住看過的文字行，每一筆只留「新出現」的內容（門診常是整段複製貼上）
@@ -979,75 +992,56 @@ function installHook(window) {
       for (const l of body) {
         const t = l.replace(/\s+/g, ' ').trim();
         if (!t) continue;
-        if (/^[■|]/.test(l)) { kept.push(l); continue; }   // 區塊標題、表格列保留（表格另算）
+        if (/^[■|]/.test(l)) { kept.push(l); continue; }   // 區塊標題、表格列保留
         if (seenLines.has(t)) continue;                     // 與先前就診完全相同 → 省略
         seenLines.add(t); kept.push(l);
       }
       return kept.some(l => !/^■/.test(l)) ? kept : null;   // 只剩標題 → 視為與先前相同
     };
-    const pushSec = (title, body) => {
-      const t = trim(body);
-      sections.push({ title, body: t || ['（內容與先前就診相同，略）'] });
-    };
-    // 逐筆擷取時，把「就診清單」本身（整個區塊）排除，所以彙總清單只在開頭出現一次，
-    // 之後每一節只留當次就診的明細
-    const curSkip = () => {
-      const els = new Set();
-      for (const r of getRows()) { const t = r.el.closest('.panel') || r.el.closest('table'); if (t) els.add(t); }
-      return [...baseSkipEls, ...els];
-    };
+    const pushSec = (title, body) => { const t = trim(body); sections.push({ title, body: t || ['（內容與先前就診相同，略）'] }); };
 
-    // 回到清單並點開第 j 筆（modal 類：關彈窗即可；換頁類：先回清單再點該列）
-    const openRow = async (j) => {
-      let list = getRows();
-      if (list.length <= j) {
-        closeOverlayModals(); await sleep(250);
-        list = getRows();
-        if (list.length <= j && rebuild) { await rebuild(); list = getRows(); }
-      }
-      if (list.length <= j) return null;
-      return await visit(list[j].el, s, curSkip(), () => state.curTitle);
+    // 找到 label=key 的那一列並點開（換頁型先回清單）；回傳元素，找不到回 null
+    const findRowEl = key => { const r = getRows().find(x => x.label === key); return r ? r.el : null; };
+    const gotoKey = async key => {
+      let el = findRowEl(key);
+      if (!el) { closeOverlayModals(); await sleep(250); el = findRowEl(key); }
+      if (!el && rebuild) { await rebuild(); el = findRowEl(key); }
+      return el;
     };
-
     for (let j = 0; j < total && !state.stop; j++) {
-      const rowsNow = getRows();
-      const rowLabel = ((rowsNow[j] && rowsNow[j].label) || `第 ${j + 1} 筆`).slice(0, 40);
-      const secTitle = `${parentTitle}${j + 1}：${rowLabel}`;
+      const key = keys[j];
+      const secTitle = `${parentTitle}${j + 1}：${key}`;
       state.curTitle = secTitle;
-      progress(j, total, rowLabel);
+      progress(j, total, key);
       await pace(s);
       if (state.stop) break;
 
-      // 每一筆都以清單為去重基準（不同筆之間不互相去重，所以看起來相同的多筆都會各自保留）
+      const el = await gotoKey(key);
+      if (!el) { sections.push({ title: secTitle, body: ['（找不到此就診列，略過）'] }); continue; }
       state.seenBlocks = new Map(baseSeen);
-      const r = await openRow(j);
-      if (!r) break;
+      state.drilling = true;
+      let r; try { r = await visit(el, s, baseSkipEls, () => state.curTitle); } finally { state.drilling = false; }
       if (r.fatal) return { fatal: true };
       counters.consecutive = r.errors ? counters.consecutive + 1 : 0;
       if (counters.consecutive >= s.maxErrors) return { stopReason: `連續 ${counters.consecutive} 筆發生系統錯誤，已自動停止` };
-
-      if (!r.blocked && r.snap.raw && r.snap.raw !== baseRaw) {
-        pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), r.snap.body);
-      }
-      const rowSeen = new Map(state.seenBlocks); // 這一筆已看過的區塊（含剛抓的明細），按鈕只抓「新增」的部分
+      if (!r.blocked && r.snap.raw && r.snap.raw !== baseRaw) pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), r.snap.body);
+      const rowSeen = new Map(state.seenBlocks);
 
       // 點入這一筆裡面的明細按鈕（完整病摘、醫囑、病程、護理…），各自擷取
       const btns = detailButtons(s);
       for (let bi = 0; bi < btns.length && !state.stop; bi++) {
-        // 重新取得按鈕（前一個按鈕可能改變了畫面）
-        if (getRows().length <= j) { await openRow(j); }   // 換頁型：先回到這一筆
-        const bb = detailButtons(s)[bi];
+        let bb = detailButtons(s)[bi];
+        if (!bb) { const back = await gotoKey(key); if (back) { clickEl(back); await waitIdle(s); await expandAll(s); } bb = detailButtons(s)[bi]; }
         if (!bb) continue;
         state.curTitle = `${secTitle} › ${bb.label}`;
-        progress(j, total, `${rowLabel} › ${bb.label}`);
+        progress(j, total, `${key} › ${bb.label}`);
         await pace(s, 0.6);
         if (state.stop) break;
         state.seenBlocks = new Map(rowSeen);
-        const rb = await visit(bb.el, s, curSkip(), () => state.curTitle);
+        state.drilling = true;
+        let rb; try { rb = await visit(bb.el, s, baseSkipEls, () => state.curTitle); } finally { state.drilling = false; }
         if (rb.fatal) return { fatal: true };
-        if (!rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw) {
-          pushSec(`${secTitle} › ${bb.label}` + (rb.ok ? '' : '（載入逾時）'), rb.snap.body);
-        }
+        if (!rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw) pushSec(`${secTitle} › ${bb.label}` + (rb.ok ? '' : '（載入逾時）'), rb.snap.body);
         closeOverlayModals();
       }
       closeOverlayModals();
