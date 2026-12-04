@@ -756,6 +756,39 @@ function installHook(window) {
     const q = new URLSearchParams((location.hash.split('?')[1] || '') + '&' + location.search.slice(1));
     return { patient: q.get('ipatient') || q.get('chartno') || q.get('patient') || '', user: q.get('iuser') || '' };
   }
+  // 以目前網址為樣板，只替換 ipatient（批量切換病人、回彙總都用這個，避免動到查詢欄引發錯誤視窗）
+  function buildPatientUrl(no) {
+    const t = location.href, e = encodeURIComponent(no);
+    if (/[?&]ipatient=/.test(t)) return t.replace(/([?&]ipatient=)[^&]*/, '$1' + e);
+    const q = t.includes('#') ? t.split('#').pop() : (t.split('?')[1] || '');
+    return t + (/[?&]/.test(q) ? '&' : (t.includes('#') ? '&' : '?')) + 'ipatient=' + e;
+  }
+  const sameBase = (a, b) => a.split('#')[0] === b.split('#')[0];
+  // 目前清單的簡短指紋，用來判斷換病人後畫面有沒有更新
+  function listSig(s) { try { return (s.subSelector ? findItems(s.subSelector, s) : autoRows(s)).slice(0, 4).map(r => r.label).join('|'); } catch (e) { return ''; } }
+  // 改網址（只改 hash → Angular 換頁，不整頁重載，書籤程式還活著）導到某病人的彙總頁
+  async function navTo(url, s, before) {
+    if (!sameBase(url, location.href)) return false;        // 不同路徑會整頁重載、卸載書籤，不做
+    if (url !== location.href) {
+      location.href = url;
+      try { window.dispatchEvent(new HashChangeEvent('hashchange')); } catch (e) {}
+      state.lastActivity = Date.now();
+    }
+    await waitIdle(s);
+    // 若有給基準指紋，最多再等幾秒讓清單換成新病人（換頁可能稍慢）
+    if (before !== undefined) { const t0 = Date.now(); while (Date.now() - t0 < 4000 && listSig(s) === before && !state.stop) await sleep(200); }
+    return true;
+  }
+  // 回到目前病人的彙總頁（逐筆點入後要回清單、或換病人後確定在彙總才抓到正確欄位）
+  async function gotoSummary(s) {
+    const no = patientInfo().patient;
+    if (!no) return false;
+    const url = buildPatientUrl(no);
+    if (url === location.href) return false;                // 已經在彙總（同一個網址）
+    const ok = await navTo(url, s);
+    if (ok) await expandAll(s);
+    return ok;
+  }
 
   const linesToHtml = lines => lines.map(l => /^■ /.test(l) ? `<p style="margin:4px 0 0"><b>${esc(l)}</b></p>` : `<p style="margin:0">${esc(l)}</p>`).join('');
   const htmlToText = html => html.replace(/<br>/g, '\n').replace(/<\/(p|div|tr|li|h\d)>/g, '\n').replace(/<\/t[dh]>/g, ' | ').replace(/<[^>]+>/g, '')
@@ -1231,8 +1264,9 @@ function installHook(window) {
       return { sections, skipped, fatal: false };
     }
     const counters = { consecutive: 0 };
-    // 點入後若整頁換成明細（清單不見了），依序嘗試：關彈窗 → 按「返回」鈕 → 瀏覽器上一頁
+    // 點入後若整頁換成明細（清單不見了），依序嘗試：直接改網址回彙總 → 關彈窗 → 按「返回」鈕 → 瀏覽器上一頁
     const rebuild = async () => {
+      if (await gotoSummary(s)) { if (getRows().length) return; }
       closeOverlayModals(); await sleep(200);
       if (getRows().length) return;
       for (const d of allDocs()) {
@@ -1265,10 +1299,19 @@ function installHook(window) {
     await exportDocs(out.sections, out.skipped, s);
   }
 
-  // 切換到指定病歷號：填入查詢欄 → 按查詢 → 等載入
+  // 切換到指定病歷號。優先「直接改網址」（只改 hash 的 ipatient），不動查詢欄，避免觸發系統錯誤視窗；
+  // 只有網址裡沒有 ipatient 時才回退用查詢欄。
   async function switchPatient(no, s) {
+    if (/[?&]ipatient=/.test(location.href)) {
+      const target = buildPatientUrl(no);
+      if (target === location.href) { await waitIdle(s); await expandAll(s); return; } // 已經是這位病人
+      const ok = await navTo(target, s, listSig(s));
+      await expandAll(s);
+      if (ok) return;
+    }
+    // 回退：填查詢欄 → 按查詢
     const input = document.querySelector(s.patientInput);
-    if (!input) throw new Error(`找不到病歷號輸入欄（${s.patientInput}），請在進階設定確認`);
+    if (!input) throw new Error(`網址沒有 ipatient、也找不到病歷號輸入欄（${s.patientInput}）`);
     try { input.focus(); } catch (e) {}
     try {
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
