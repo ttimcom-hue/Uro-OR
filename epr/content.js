@@ -24,6 +24,7 @@
     excludeSelector: 'nav.navbar, #topMenu, footer', // 擷取時排除（頁首查詢列、選單列、頁尾）
     summaryOnly: true,                               // 預設只抓彙總並逐筆點入
     detailBtns: true,                                // 每一筆就診裡，自動點入明細按鈕
+    trimRepeat: true,                                // 逐筆就診只保留與先前不同的文字（門診常是複製貼上）
     detailButtons: '完整版,病摘,醫囑,病程紀錄,病程,護理紀錄,護理,報告,明細,內容',
     expandSelector: '.accordionTitle',               // 擷取前自動展開被收合的區塊
     blockSelector: '.panel',                         // 以區塊為單位去除重複內容
@@ -857,6 +858,25 @@
     const rows0 = getRows();
     const total = rows0.length;
     if (!total) return {};
+
+    // 精簡重複：跨就診記住看過的文字行，每一筆只留「新出現」的內容（門診常是整段複製貼上）
+    const seenLines = s.trimRepeat ? new Set() : null;
+    const trim = body => {
+      if (!seenLines || !Array.isArray(body)) return body;
+      const kept = [];
+      for (const l of body) {
+        const t = l.replace(/\s+/g, ' ').trim();
+        if (!t) continue;
+        if (/^[■|]/.test(l)) { kept.push(l); continue; }   // 區塊標題、表格列保留（表格另算）
+        if (seenLines.has(t)) continue;                     // 與先前就診完全相同 → 省略
+        seenLines.add(t); kept.push(l);
+      }
+      return kept.some(l => !/^■/.test(l)) ? kept : null;   // 只剩標題 → 視為與先前相同
+    };
+    const pushSec = (title, body) => {
+      const t = trim(body);
+      sections.push({ title, body: t || ['（內容與先前就診相同，略）'] });
+    };
     // 逐筆擷取時，把「就診清單」本身（整個區塊）排除，所以彙總清單只在開頭出現一次，
     // 之後每一節只留當次就診的明細
     const curSkip = () => {
@@ -895,7 +915,7 @@
       if (counters.consecutive >= s.maxErrors) return { stopReason: `連續 ${counters.consecutive} 筆發生系統錯誤，已自動停止` };
 
       if (!r.blocked && r.snap.raw && r.snap.raw !== baseRaw) {
-        sections.push({ title: secTitle + (r.ok ? '' : '（載入逾時）'), body: r.snap.body });
+        pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), r.snap.body);
       }
       const rowSeen = new Map(state.seenBlocks); // 這一筆已看過的區塊（含剛抓的明細），按鈕只抓「新增」的部分
 
@@ -914,7 +934,7 @@
         const rb = await visit(bb.el, s, curSkip(), () => state.curTitle);
         if (rb.fatal) return { fatal: true };
         if (!rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw) {
-          sections.push({ title: `${secTitle} › ${bb.label}` + (rb.ok ? '' : '（載入逾時）'), body: rb.snap.body });
+          pushSec(`${secTitle} › ${bb.label}` + (rb.ok ? '' : '（載入逾時）'), rb.snap.body);
         }
         closeOverlayModals();
       }
@@ -1229,6 +1249,7 @@
       格式 ${sel('fmt', [['text', '精簡文字（頁數少、好閱讀）'], ['table', '保留表格']], s.format)}<br>
       速度 ${sel('spd', [[5, '慢（每項 5 秒，最安全）'], [3, '一般（每項 3 秒）'], [1.5, '快（每項 1.5 秒）']], s.delay)}<br>
       <label class="sumNote2" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="dbtn" ${s.detailBtns !== false ? 'checked' : ''}> 每筆就診裡自動點入明細（完整病摘、醫囑、病程、護理…）</label><br>
+      <label class="sumNote3" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="trim" ${s.trimRepeat !== false ? 'checked' : ''}> 精簡重複：門診等每次只留跟先前不同的文字</label><br>
       <label><input type="checkbox" class="api" ${s.appendApi ? 'checked' : ''}> 附上系統 API 原始資料（頁數會變多）</label>
       <details style="margin-top:6px"><summary style="cursor:pointer">🧑‍🤝‍🧑 批量：多位病人</summary>
         <div style="font-size:12px;color:#cbd5e1;margin:4px 0">貼上病歷號，一行一個。會逐一切換病人、各自存一份。批量只能「下載」或「直接上傳」，無法用複製。</div>
@@ -1251,13 +1272,14 @@
       o.querySelector('.menuWrap').style.display = curMode() === 'summary' ? 'none' : '';
       o.querySelector('.sumNote').style.display = curMode() === 'summary' ? '' : 'none';
       o.querySelector('.sumNote2').style.display = curMode() === 'summary' ? '' : 'none';
+      o.querySelector('.sumNote3').style.display = curMode() === 'summary' ? '' : 'none';
     });
     const chosenKeys = () => [...o.querySelectorAll('.lst input:checked')].map(c => ({ label: items[+c.dataset.i].label, n: items[+c.dataset.i].n }));
     o.querySelectorAll('[data-b]').forEach(b => {
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'pickMenu') startPick('menuSelector');
