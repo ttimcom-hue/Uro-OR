@@ -30,6 +30,7 @@ function mkFile(name, folder, size, content, mime) {
     getBlob: () => { const b = { getDataAsString: () => f.content, mime: f.mime }; b.setName = () => b; return b; },
     getAs: mime => { const b = { _n: f.name, size: Math.round(f.size / 3), mime }; b.setName = n => { b._n = n; return b; }; b.getName = () => b._n; return b; }, setContent: c => { f.content = c; f.size = c.length; }, setTrashed: v => { f.trashed = v; },
     moveTo: folderObj => { f.folder = folderObj.id; },
+    makeCopy: (name, folderObj) => mkFile(name, folderObj.id, f.size, f.content, f.mime),
     getParents: () => { let d = false; return { hasNext: () => !d, next: () => { d = true; return { getId: () => f.folder }; } }; }
   };
   files[id] = f;
@@ -501,7 +502,7 @@ if (opt.api) {
   assert.ok(typeof ctx.doGet({ parameter: {} }).text === 'string', 'doGet 只回純文字，不回 HtmlService 網頁');
   fail({ op: 'status' }, /auth/, '沒登入');
   fail({ op: 'status', sess: 'bad' }, /auth/, '登入憑證無效');
-  assert.deepStrictEqual(post({ op: 'whoami', sess: 'guest' }).value, { email: 'someone@gmail.com', staff: false, admin: false });
+  assert.deepStrictEqual(post({ op: 'whoami', sess: 'guest' }).value, { email: 'someone@gmail.com', staff: false, admin: false, owner: 'owner@example.com' });
   fail({ op: 'upInit', sess: 'guest', name: 'a.m4a', size: 10 }, /沒有權限/, '非核可帳號不能上傳');
   fail({ op: 'upInit', sess: 'staff', name: 'virus.exe', size: 10 }, /不支援/, '只收錄音、投影片、PDF、逐字稿');
   // 上傳：錄音 9 MB（3 段）＋同一堂課的投影片
@@ -540,6 +541,29 @@ if (opt.api) {
   assert.strictEqual(post({ op: 'status', sess: 'admin' }).value.lastError, '測試錯誤');
   assert.ok(post({ op: 'action', sess: 'admin', action: 'reset_pause' }).ok && !props.NOTE_BREAKER_V3, '管理員可以解除暫停');
   fail({ op: 'action', sess: 'admin', action: 'reconcile_date', date: 'x' }, /日期/, '日期檢查');
+  // 從雲端硬碟複製：檔案連結、資料夾連結、讀不到的連結
+  const mine = mkFile('Grand Round 錄音.m4a', 'mydrive', 300 * 1024 * 1024, '', 'audio/mp4');
+  subfolders.mf = { name: '本週課程', parent: 'mydrive' };
+  mkFile('BPH 新藥.pptx', 'mf', 2048, '', 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+  mkFile('筆記.docx', 'mf', 100, '', 'application/msword');
+  const realFolder = ctx.DriveApp.getFolderById;
+  ctx.DriveApp.getFolderById = id => { if (['in', 'done', 'mf'].indexOf(id) < 0) throw new Error('no folder'); return realFolder(id); };
+  assert.strictEqual(post({ op: 'whoami', sess: 'staff' }).value.owner, 'owner@example.com', '告訴使用者要共用給哪個帳號');
+  fail({ op: 'driveCopy', sess: 'guest', links: ['https://drive.google.com/file/d/' + mine.id + 'xxxxxxxxxxxxxxxxxxxx/view'] }, /沒有權限/, '非核可帳號不能複製');
+  fail({ op: 'driveCopy', sess: 'staff', links: ['https://drive.google.com/file/d/abcdefghijklmnopqrstuvwx/view'] }, /共用給 owner@example\.com/, '讀不到的檔案要說明怎麼共用');
+  fail({ op: 'driveCopy', sess: 'staff', links: ['亂打的字'] }, /看不懂/, '不是連結');
+  // mock 的檔案 ID 很短，補成 Drive 長度：直接用 ID 本身（20 碼以上）
+  const longId = id => { files['x'.repeat(20) + id] = files[id]; return 'x'.repeat(20) + id; };
+  const dc = post({ op: 'driveCopy', sess: 'staff', links: ['https://drive.google.com/file/d/' + longId(mine.id) + '/view?usp=sharing'] });
+  assert.ok(dc.ok && dc.value.files.length === 1, JSON.stringify(dc));
+  const copy = files[dc.value.files[0].id];
+  assert.ok(copy.folder === 'in' && copy.name === '[上傳中] Grand Round 錄音.m4a' && copy.size === mine.size && mine.folder === 'mydrive', '在 Drive 裡複製到待整理（原檔不動、不受上傳大小拖累）');
+  ctx.DriveApp.getFolderById = id => { if (id === 'y'.repeat(20) + 'mf') return realFolder('mf'); if (['in', 'done'].indexOf(id) < 0) throw new Error('no folder'); return realFolder(id); };
+  const df = post({ op: 'driveCopy', sess: 'staff', links: ['https://drive.google.com/drive/folders/' + 'y'.repeat(20) + 'mf?usp=sharing'] });
+  assert.ok(df.ok && df.value.files.length === 1 && df.value.files[0].name === 'BPH 新藥.pptx', '資料夾：只複製支援的檔案 ' + JSON.stringify(df));
+  const c2 = post({ op: 'upCommit', sess: 'staff', files: { audio: [copy.id], slides: [df.value.files[0].id] }, meta: { title: 'Grand Round', date: '2026-12-06' } });
+  assert.ok(c2.ok && copy.name === 'Grand Round 錄音.m4a', '複製的檔案一樣用送出排進處理');
+  ctx.DriveApp.getFolderById = realFolder;
   const before = meCalls.length;
   post({ op: 'status', sess: 'staff' });
   assert.strictEqual(meCalls.length, before, '登入驗證有快取');
