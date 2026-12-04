@@ -37,8 +37,13 @@ function installHook(window) {
     try { return !url || new URL(url, location.href).origin === location.origin; } catch (e) { return false; }
   }
   window.open = function (url) {
-    // 抓取期間只擋「連到其他系統（跨網域）」的新視窗；同網域（例如本系統的明細）照常開啟
-    if (guard && !sameOrigin(url)) { post('blocked', { what: '開新視窗', url: String(url || '') }); return fakeWin; }
+    if (guard) {
+      // 抓取期間不真的開新視窗：跨網域（其他系統）直接擋；同網域（本系統的明細）回報網址，
+      // 由擷取程式在畫面外的隱藏框架載入並讀取內容（不會跑出新分頁、也不會被瀏覽器擋彈窗）
+      if (!sameOrigin(url)) { post('blocked', { what: '開新視窗', url: String(url || '') }); return fakeWin; }
+      let abs = ''; try { abs = new URL(url || '', location.href).href; } catch (e) {}
+      if (abs) { post('popup', { url: abs }); return fakeWin; }
+    }
     return orig.open.apply(this, arguments);
   };
   window.alert = function (m) {
@@ -162,7 +167,7 @@ function installHook(window) {
     pending: new Map(), lastActivity: Date.now(),
     running: false, stop: false, guard: false, drilling: false,
     observed: new WeakSet(), events: [], seenBlocks: new Map(), curTitle: '',
-    meds: [], medSig: new Set()
+    meds: [], medSig: new Set(), popups: []
   };
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -196,6 +201,8 @@ function installHook(window) {
       state.capKeys.add(key);
       state.capBytes += d.text.length;
       state.captures.push({ url: d.url, method: d.method, status: d.status, text: d.text, time: d.time });
+    } else if (d.type === 'popup') {
+      if (state.guard && d.url && !state.popups.includes(d.url)) state.popups.push(d.url);   // 同網域新視窗：之後改在隱藏框架擷取
     } else if (d.type === 'blocked') {
       logEvent('blocked', `已阻擋${d.what}：${shortUrl(d.url)}`);
     } else if (d.type === 'dialog') {
@@ -224,9 +231,17 @@ function installHook(window) {
     const a = e.target.closest('a[href], area[href]');
     if (!a || a.closest('#' + OVERLAY_ID)) return;
     const href = a.getAttribute('href') || '';
-    let external = !!(a.target && !/^_(self|top|parent)$/i.test(a.target));
+    const newTab = !!(a.target && !/^_(self|top|parent)$/i.test(a.target));
+    let external = false;
     if (/^https?:/i.test(a.href)) { try { if (new URL(a.href).origin !== location.origin) external = true; } catch (err) {} }
     if (/^(mailto|tel|file|ms-|vbscript):/i.test(href)) external = true;
+    if (newTab && !external && /^https?:/i.test(a.href)) {   // 同網域的新分頁連結（例如急診明細）：不開分頁，改在隱藏框架擷取
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!state.popups.includes(a.href)) state.popups.push(a.href);
+      return;
+    }
+    if (newTab) external = true;
     if (external) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -919,20 +934,58 @@ function installHook(window) {
 
   // ---------- 主流程 ----------
   // 點一個項目並擷取；回傳 { snap, ok, blocked, errors, fatal }
+  // 在畫面外的隱藏 iframe 載入同網域網址（原本會開新分頁的明細），等內容載入穩定後擷取文字
+  async function capturePopup(url, s) {
+    const fr = document.createElement('iframe');
+    fr.setAttribute('data-epr-capture', '1');
+    fr.style.cssText = 'position:fixed;left:-99999px;top:0;width:1200px;height:900px;border:0;visibility:visible';
+    fr.src = url;
+    document.documentElement.appendChild(fr);
+    try {
+      const t0 = Date.now(); let last = -1, stableSince = Date.now(), doc = null;
+      while (Date.now() - t0 < s.timeout * 1000 && !state.stop) {
+        await sleep(300);
+        try { doc = fr.contentDocument; } catch (e) { return { ok: false, err: '無法讀取（跨網域或禁止嵌入）' }; }
+        if (!doc || !doc.body || doc.readyState === 'loading') continue;
+        const n = (doc.body.innerText || '').length;
+        if (n !== last) { last = n; stableSince = Date.now(); }
+        else if (n > 0 && Date.now() - stableSince > Math.max(s.quiet, 1.2) * 1000) break;
+        else if (n === 0 && Date.now() - stableSince > (s.timeout * 1000) / 2) break;
+      }
+      if (!doc || !doc.body) return { ok: false, err: '沒有載入內容' };
+      // 展開收合區塊（bootstrap collapse）
+      doc.querySelectorAll('.panel-collapse.collapse:not(.in)').forEach(e => e.classList.add('in'));
+      await sleep(300);
+      const skip = new Set();
+      const root = doc.body;
+      const raw = serText(root, skip, { ...s, blockSelector: '' }).join('\n');
+      const body = s.format === 'table' ? ser(root, skip, s) : serText(root, skip, s);
+      return { ok: true, snap: { raw, body }, last };
+    } finally { fr.remove(); }
+  }
+
   async function visit(el, s, skipEls, titleFn) {
     const evStart = state.events.length;
+    state.popups = [];
     clickEl(el);
     const ok = await waitIdle(s);
     await expandAll(s);
     if (titleFn) state.curTitle = titleFn();
     const snap = snapshot(s, skipEls);
+    // 若點擊原本會開新視窗/分頁（同網域），改在隱藏框架擷取內容
+    const popupSnaps = [];
+    for (const u of state.popups.splice(0)) {
+      const r = await capturePopup(u, s);
+      if (r.ok && r.snap.raw) popupSnaps.push({ url: u, snap: r.snap });
+      else logEvent('http', `新視窗內容擷取失敗：${shortUrl(u)}（${r.err || '空白'}）`);
+    }
     const dialogs = closeDialogs();
     dialogs.forEach(t => logEvent('dialog', '已關閉頁面視窗：' + t.slice(0, 120)));
     const ev = state.events.slice(evStart);
     const errTexts = [...ev.filter(e => e.kind === 'dialog').map(e => e.msg), ...dialogs].filter(t => ERR_RE.test(t));
     const httpErr = ev.filter(e => e.kind === 'http');
     const fatal = errTexts.some(t => FATAL_RE.test(t)) || httpErr.some(e => e.status === 401 || e.status === 403);
-    return { snap, ok, blocked: ev.some(e => e.kind === 'blocked'), errors: errTexts.length + httpErr.filter(e => e.status >= 500).length, fatal };
+    return { snap, popupSnaps, ok, blocked: ev.some(e => e.kind === 'blocked'), errors: errTexts.length + httpErr.filter(e => e.status >= 500).length, fatal };
   }
 
   function isConstruction(raw, s) {
@@ -1136,6 +1189,7 @@ function installHook(window) {
       if (!el && rebuild) { await rebuild(); el = findRowEl(key); }
       return el;
     };
+    let lastRaw = baseRaw;   // 上一筆擷取到的內容；點入後畫面若還是上一筆的殘留內容，視為這筆沒有新明細
     for (let j = 0; j < total && !state.stop; j++) {
       const key = keys[j];
       const secTitle = `${parentTitle}${j + 1}：${key}`;
@@ -1152,7 +1206,16 @@ function installHook(window) {
       if (r.fatal) return { fatal: true };
       counters.consecutive = r.errors ? counters.consecutive + 1 : 0;
       if (counters.consecutive >= s.maxErrors) return { stopReason: `連續 ${counters.consecutive} 筆發生系統錯誤，已自動停止` };
-      if (!r.blocked && r.snap.raw && r.snap.raw !== baseRaw) pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), r.snap.body);
+      // 每一筆就診一定留一節（急診等點入後沒有新內容時也要留紀錄並註明原因，不再靜默跳號）
+      let got = false;
+      for (const ps of (r.popupSnaps || [])) {                 // 原本會開新分頁的明細（例如急診）
+        if (ps.snap.raw && ps.snap.raw !== baseRaw && ps.snap.raw !== lastRaw) { pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), ps.snap.body); got = true; lastRaw = ps.snap.raw; if (s.medSummary) collectMeds(dateOf(key)); }
+      }
+      if (!got && r.snap.raw && r.snap.raw !== baseRaw && r.snap.raw !== lastRaw) { pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), r.snap.body); got = true; lastRaw = r.snap.raw; }
+      if (!got) {
+        const why = r.blocked ? '點入後開啟了其他系統的視窗，已阻擋（見擷取紀錄）' : '點入後畫面沒有出現新的明細內容（此次就診可能沒有可展開的病歷）';
+        sections.push({ title: secTitle, body: ['（' + why + '）'] });
+      }
       if (s.medSummary) collectMeds(dateOf(key));
       const rowSeen = new Map(state.seenBlocks);
 
@@ -1170,7 +1233,8 @@ function installHook(window) {
         state.drilling = true;
         let rb; try { rb = await visit(bb.el, s, baseSkipEls, () => state.curTitle); } finally { state.drilling = false; }
         if (rb.fatal) return { fatal: true };
-        if (!rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw) pushSec(`${secTitle} › ${bb.label}` + (rb.ok ? '' : '（載入逾時）'), rb.snap.body);
+        for (const ps of (rb.popupSnaps || [])) { if (ps.snap.raw && ps.snap.raw !== baseRaw) pushSec(`${secTitle} › ${bb.label}`, ps.snap.body); }
+        if (!(rb.popupSnaps || []).length && !rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw) pushSec(`${secTitle} › ${bb.label}` + (rb.ok ? '' : '（載入逾時）'), rb.snap.body);
         if (s.medSummary) collectMeds(dateOf(key));
         closeOverlayModals();
       }
