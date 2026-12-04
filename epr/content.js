@@ -25,6 +25,7 @@
     summaryOnly: true,                               // 預設只抓彙總並逐筆點入
     detailBtns: true,                                // 每一筆就診裡，自動點入明細按鈕
     trimRepeat: true,                                // 逐筆就診只保留與先前不同的文字（門診常是複製貼上）
+    medSummary: true,                                // 跨就診合併用藥，做成「用藥彙整」表
     detailButtons: '完整版,病摘,醫囑,病程紀錄,病程,護理紀錄,護理,報告,明細,內容',
     expandSelector: '.accordionTitle',               // 擷取前自動展開被收合的區塊
     blockSelector: '.panel',                         // 以區塊為單位去除重複內容
@@ -48,7 +49,8 @@
     captures: [], capKeys: new Set(), capBytes: 0,
     pending: new Map(), lastActivity: Date.now(),
     running: false, stop: false, guard: false, drilling: false,
-    observed: new WeakSet(), events: [], seenBlocks: new Map(), curTitle: ''
+    observed: new WeakSet(), events: [], seenBlocks: new Map(), curTitle: '',
+    meds: [], medSig: new Set()
   };
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -833,6 +835,62 @@
   // baseRaw：清單本身的畫面；baseSeen：清單的去重基準（每一筆都以它為起點，才不會把不同筆互相去重）
   // 自動找出「每一次就診」的列：內容區裡、第一格是日期（YYYY-MM-DD / YYYY/MM/DD）的表格列
   const DATE_RE = /(19|20)\d{2}[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])/;
+  // 從目前畫面的「藥品資料」表格擷取用藥，記到 state.meds（附上這次就診日期），供最後做「用藥彙整」
+  function collectMeds(dateStr) {
+    if (!dateStr) return;
+    for (const d of allDocs()) {
+      let tables;
+      try { tables = d.querySelectorAll('table'); } catch (e) { continue; }
+      for (const table of tables) {
+        if (table.closest('#' + OVERLAY_ID)) continue;
+        const rows = [...(table.rows || [])];
+        if (rows.length < 2) continue;
+        const head = [...rows[0].cells].map(c => textOf(c));
+        const findCol = re => head.findIndex(x => re.test(x));
+        const iName = findCol(/藥品/);
+        const iFreq = findCol(/頻次|用法/);
+        if (iName < 0 || iFreq < 0) continue;              // 不是藥品表
+        const iDose = findCol(/每次量|劑量/);
+        const iUnit = head.findIndex((x, k) => k > iDose && /單位/.test(x)); // 每次量後面第一個「單位」
+        const iRoute = findCol(/途徑/);
+        const iDays = findCol(/天數/);
+        for (const tr of rows.slice(1)) {
+          const c = [...tr.cells].map(x => textOf(x));
+          const name = (c[iName] || '').trim();
+          if (!name || /藥品|^-+$/.test(name)) continue;
+          const dose = ((iDose >= 0 ? c[iDose] || '' : '') + ' ' + (iUnit >= 0 ? c[iUnit] || '' : '')).replace(/\s+/g, ' ').trim();
+          const freq = (c[iFreq] || '').trim();
+          const route = iRoute >= 0 ? (c[iRoute] || '').trim() : '';
+          const days = iDays >= 0 ? (c[iDays] || '').trim() : '';
+          const sig = dateStr + '|' + name + '|' + dose + '|' + freq + '|' + route;
+          if (state.medSig.has(sig)) continue;
+          state.medSig.add(sig);
+          state.meds.push({ date: dateStr, name, dose, freq, route, days });
+        }
+      }
+    }
+  }
+  // 把 state.meds 跨就診合併：同一個（藥名＋劑量＋頻次＋途徑）合成一列，顯示期間與次數
+  function medSummaryLines() {
+    if (!state.meds.length) return null;
+    const groups = new Map();
+    for (const m of state.meds) {
+      const k = m.name + '|' + m.dose + '|' + m.freq + '|' + m.route;
+      let g = groups.get(k);
+      if (!g) { g = { name: m.name, dose: m.dose, freq: m.freq, route: m.route, dates: [] }; groups.set(k, g); }
+      g.dates.push(m.date);
+    }
+    const rows = [...groups.values()].map(g => {
+      const ds = [...new Set(g.dates)].sort();
+      return { name: g.name, dose: g.dose, freq: g.freq, route: g.route, period: ds[0] === ds[ds.length - 1] ? ds[0] : ds[0] + ' ~ ' + ds[ds.length - 1], n: ds.length };
+    }).sort((a, b) => a.name.localeCompare(b.name) || a.period.localeCompare(b.period));
+    const esc2 = x => String(x || '').replace(/\|/g, '／');
+    return ['共 ' + rows.length + ' 種處方（同藥不同劑量/頻次分列）',
+      '| 藥品 | 劑量 | 頻次 | 途徑 | 期間 | 次數 |', '| --- | --- | --- | --- | --- | --- |',
+      ...rows.map(r => `| ${esc2(r.name)} | ${esc2(r.dose)} | ${esc2(r.freq)} | ${esc2(r.route)} | ${r.period} | ${r.n} |`)];
+  }
+  const dateOf = s => { const m = String(s || '').match(DATE_RE); return m ? m[0] : ''; };
+
   // 是不是「就診清單」表格：至少 4 列的第一格是日期（明細頁常把清單整份再印一次，逐筆擷取時要略過）
   function looksLikeVisitList(table) {
     let n = 0;
@@ -913,6 +971,7 @@
       counters.consecutive = r.errors ? counters.consecutive + 1 : 0;
       if (counters.consecutive >= s.maxErrors) return { stopReason: `連續 ${counters.consecutive} 筆發生系統錯誤，已自動停止` };
       if (!r.blocked && r.snap.raw && r.snap.raw !== baseRaw) pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), r.snap.body);
+      if (s.medSummary) collectMeds(dateOf(key));
       const rowSeen = new Map(state.seenBlocks);
 
       // 點入這一筆裡面的明細按鈕（完整病摘、醫囑、病程、護理…），各自擷取
@@ -930,6 +989,7 @@
         let rb; try { rb = await visit(bb.el, s, baseSkipEls, () => state.curTitle); } finally { state.drilling = false; }
         if (rb.fatal) return { fatal: true };
         if (!rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw) pushSec(`${secTitle} › ${bb.label}` + (rb.ok ? '' : '（載入逾時）'), rb.snap.body);
+        if (s.medSummary) collectMeds(dateOf(key));
         closeOverlayModals();
       }
       closeOverlayModals();
@@ -1035,13 +1095,14 @@
     if (dr.fatal) skipped.push({ title: '（未完成）', reason: '系統要求重新登入，已自動停止' });
     else if (dr.stopReason) skipped.push({ title: '（未完成）', reason: dr.stopReason });
     else if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
+    if (s.medSummary) { const ml = medSummaryLines(); if (ml) sections.splice(1, 0, { title: '用藥彙整', body: ml }); }
     return { sections, skipped, fatal: !!dr.fatal };
   }
 
   // 單一病人
   async function crawl(keys, mode = 'menus') {
     const s = await getSettings();
-    state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map();
+    state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set();
     const autoSkip = new Set(s.autoSkip || []);
     let out = { sections: [], skipped: [] };
     setGuard(true);
@@ -1085,7 +1146,7 @@
       for (let p = 0; p < patients.length && !state.stop; p++) {
         const no = patients[p];
         state.captures = []; state.capKeys.clear(); state.capBytes = 0;
-        state.events = []; state.seenBlocks = new Map();
+        state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set();
         overlay(`病人 ${p + 1}/${patients.length}：病歷號 <b>${esc(no)}</b> — 切換中…`);
         try { await switchPatient(no, bs); }
         catch (e) { results.push({ no, error: '切換病人失敗：' + (e.message || e) }); break; }
@@ -1244,6 +1305,7 @@
       速度 ${sel('spd', [[5, '慢（每項 5 秒，最安全）'], [3, '一般（每項 3 秒）'], [1.5, '快（每項 1.5 秒）']], s.delay)}<br>
       <label class="sumNote2" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="dbtn" ${s.detailBtns !== false ? 'checked' : ''}> 每筆就診裡自動點入明細（完整病摘、醫囑、病程、護理…）</label><br>
       <label class="sumNote3" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="trim" ${s.trimRepeat !== false ? 'checked' : ''}> 精簡重複：門診等每次只留跟先前不同的文字</label><br>
+      <label class="sumNote4" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="med" ${s.medSummary !== false ? 'checked' : ''}> 用藥彙整：跨就診把同一個藥合併成一列（劑量、頻次、期間、次數）</label><br>
       <label><input type="checkbox" class="api" ${s.appendApi ? 'checked' : ''}> 附上系統 API 原始資料（頁數會變多）</label>
       <details style="margin-top:6px"><summary style="cursor:pointer">🧑‍🤝‍🧑 批量：多位病人</summary>
         <div style="font-size:12px;color:#cbd5e1;margin:4px 0">貼上病歷號，一行一個。會逐一切換病人、各自存一份。批量只能「下載」或「直接上傳」，無法用複製。</div>
@@ -1267,13 +1329,14 @@
       o.querySelector('.sumNote').style.display = curMode() === 'summary' ? '' : 'none';
       o.querySelector('.sumNote2').style.display = curMode() === 'summary' ? '' : 'none';
       o.querySelector('.sumNote3').style.display = curMode() === 'summary' ? '' : 'none';
+      o.querySelector('.sumNote4').style.display = curMode() === 'summary' ? '' : 'none';
     });
     const chosenKeys = () => [...o.querySelectorAll('.lst input:checked')].map(c => ({ label: items[+c.dataset.i].label, n: items[+c.dataset.i].n }));
     o.querySelectorAll('[data-b]').forEach(b => {
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'pickMenu') startPick('menuSelector');
