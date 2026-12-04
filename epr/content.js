@@ -834,7 +834,7 @@
   // 逐筆點入清單（門診／急診／住院…每一筆），擷取每一筆的完整明細（含裡面的明細按鈕）
   // baseRaw：清單本身的畫面；baseSeen：清單的去重基準（每一筆都以它為起點，才不會把不同筆互相去重）
   // 自動找出「每一次就診」的列：內容區裡、第一格是日期（YYYY-MM-DD / YYYY/MM/DD）的表格列
-  const DATE_RE = /(19|20)\d{2}[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])/;
+  const DATE_RE = /(19|20)\d{2}[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])/;
   // 從目前畫面的「藥品資料」表格擷取用藥，記到 state.meds（附上這次就診日期），供最後做「用藥彙整」
   function collectMeds(dateStr) {
     if (!dateStr) return;
@@ -858,10 +858,13 @@
           const c = [...tr.cells].map(x => textOf(x));
           const name = (c[iName] || '').trim();
           if (!name || /藥品|^-+$/.test(name)) continue;
+          // 跳過「理由：…健保給付理由」「使用理由：…」這種附註列（不是藥，常是跨欄的一長串文字）
+          if (/^(理由|使用理由|給付理由)[:：]/.test(name)) continue;
           const dose = ((iDose >= 0 ? c[iDose] || '' : '') + ' ' + (iUnit >= 0 ? c[iUnit] || '' : '')).replace(/\s+/g, ' ').trim();
           const freq = (c[iFreq] || '').trim();
           const route = iRoute >= 0 ? (c[iRoute] || '').trim() : '';
           const days = iDays >= 0 ? (c[iDays] || '').trim() : '';
+          if (!dose && !freq && !route) continue;           // 沒有劑量/頻次/途徑 → 不是真正的藥列
           const sig = dateStr + '|' + name + '|' + dose + '|' + freq + '|' + route;
           if (state.medSig.has(sig)) continue;
           state.medSig.add(sig);
