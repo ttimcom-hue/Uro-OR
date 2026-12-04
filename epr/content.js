@@ -922,6 +922,40 @@
   // 逐筆就診的取得方式：有設定範例就用它，否則自動偵測
   const rowGetter = s => (s.subSelector ? () => findItems(s.subSelector, s) : () => autoRows(s));
 
+  // 清單常是「捲動才載入」：找出放就診列的可捲容器，捲到底直到列數不再增加，確保全部載入
+  function scrollTargets(s) {
+    const set = new Set();
+    const rows = s.subSelector ? findItems(s.subSelector, s) : autoRows(s);
+    for (const r of rows) {
+      let el = r.el;
+      while (el && el.parentElement && el !== el.ownerDocument.body) {
+        try {
+          const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+          if (/(auto|scroll)/.test(cs.overflowY + cs.overflow) && el.scrollHeight > el.clientHeight + 8) set.add(el);
+        } catch (e) {}
+        el = el.parentElement;
+      }
+    }
+    for (const d of allDocs()) { const se = d.scrollingElement || d.documentElement; if (se) set.add(se); }
+    return [...set];
+  }
+  async function scrollLoadAll(s, getRows) {
+    const count = () => getRows().length;
+    let prev = -1, stable = 0;
+    for (let i = 0; i < 60 && stable < 3 && !state.stop; i++) {
+      for (const el of scrollTargets(s)) { try { el.scrollTop = el.scrollHeight; } catch (e) {} }
+      try { window.scrollTo(0, document.body.scrollHeight); } catch (e) {}
+      await sleep(350);
+      const n = count();
+      if (n <= prev) stable++; else { stable = 0; prev = n; }
+    }
+    // 捲回頂端，點選/擷取才從第一筆開始
+    for (const el of scrollTargets(s)) { try { el.scrollTop = 0; } catch (e) {} }
+    try { window.scrollTo(0, 0); } catch (e) {}
+    await sleep(200);
+    return prev;
+  }
+
   async function drillRows(parentTitle, s, baseSkipEls, baseRaw, baseSeen, sections, counters, progress, rebuild, getRows) {
     // 開頭先把每一筆就診的識別（整列文字：日期＋類別＋科別＋醫師＋診斷）記下來；
     // 之後以「內容」為準，每一筆只抓一次。明細頁常把清單整份再印一次，若用畫面上的索引會重覆抓到同一筆。
@@ -1070,10 +1104,13 @@
     const skipEls = [...menuEls];
     await waitIdle(s);
     await expandAll(s);
+    // 清單常是捲動才載入：先捲到底把每一筆都載入，再擷取彙總與逐筆
+    const getRows = rowGetter(s);
+    overlay(`${px}載入完整就診清單…`);
+    await scrollLoadAll(s, getRows);
     const snap = snapshot(s, skipEls);
     sections.push({ title: '彙總', body: snap.body });
     // 有設定就診列範例就用它；否則自動偵測（內容區裡第一格是日期的表格列）
-    const getRows = rowGetter(s);
     if (!getRows().length) {
       skipped.push({ title: '逐筆明細', reason: '找不到就診列：自動偵測不到日期開頭的列。請在面板按「設定每次就診列」點一筆範例' });
       return { sections, skipped, fatal: false };
@@ -1290,6 +1327,7 @@
     const { patient } = patientInfo();
     const sel = (cls, opts, val) => `<select class="${cls}" style="color:#000">${opts.map(([v, t]) => `<option value="${v}" ${String(v) === String(val) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
     const summaryOnly = s.summaryOnly !== false;
+    if (summaryOnly && !s.subSelector) { overlay('載入完整就診清單…'); await scrollLoadAll(s, () => autoRows(s)); }
     const autoN = s.subSelector ? 0 : autoRows(s).length;
     if (!s.subSelector && autoN) flash(autoRows(s).map(x => x.el), '#4caf50', 2500);
     overlay(`病歷號：${esc(patient || '未偵測到')}
