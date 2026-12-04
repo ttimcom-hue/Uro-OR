@@ -276,6 +276,8 @@ function startNextJob_(sp) {
     createdAt: Date.now(),
     stage: 'prepare',
     fileId: picked.file.getId(),
+    handleId: picked.handle && picked.handle.getId() !== picked.file.getId() ? picked.handle.getId() : '',   // 捷徑：做完移走捷徑，原檔不動
+    keep: !!picked.keep,                                                                                    // 資料夾捷徑裡的檔案：不移動
     fileName: picked.name,
     fileUrl: picked.file.getUrl(),
     info: picked.info,
@@ -304,28 +306,25 @@ function getSortedCandidateFiles_() {
   });
 
   const files = [];
+  const done = {};
+  doneIds_().forEach(id => { done[id] = 1; });
   const it = DriveApp.getFolderById(secret_('INPUT_FOLDER_ID')).getFiles();
   while (it.hasNext()) {
     const f = it.next();
     const name = f.getName();
     if (/^\[失敗\]|^\[上傳中\]|^轉檔暫存_/.test(name) || f.isTrashed()) continue;
-    const info = detectInputInfo_(f);
+    const r = resolveShortcut_(f);           // 捷徑：讀原檔，做完只把捷徑移走
+    if (!r) continue;
+    if (r.folder) { Logger.log('待整理資料夾裡的資料夾捷徑不處理（PDF 請放 PDF 資料夾）：' + name); continue; }
+    if (done[r.file.getId()]) continue;
+    const info = detectInputInfo_(r.file, name);
     if (!info) { Logger.log('略過不支援的格式：' + name); continue; }
-    if (f.getSize() > CONFIG.MAX_FILE_MB * 1024 * 1024) { Logger.log(`略過（超過 ${CONFIG.MAX_FILE_MB} MB）：${name}`); continue; }
-    files.push({ file: f, name: name, info: info, key: baseNameKey_(name) });
+    if (r.file.getSize() > CONFIG.MAX_FILE_MB * 1024 * 1024) { Logger.log(`略過（超過 ${CONFIG.MAX_FILE_MB} MB）：${name}`); continue; }
+    files.push({ file: r.file, handle: r.handle, name: name, info: info, key: baseNameKey_(name) });
   }
-  // 教科書資料夾：裡面的 PDF 都走教科書模式
+  // PDF 資料夾：裡面的 PDF（含子資料夾、捷徑、資料夾捷徑）都走 PDF 筆記
   const bookFolderId = secretOrEmpty_('BOOK_FOLDER_ID');
-  if (bookFolderId) {
-    const bit = DriveApp.getFolderById(bookFolderId).getFiles();
-    while (bit.hasNext()) {
-      const f = bit.next();
-      const name = f.getName();
-      if (/^\[失敗\]|^\[上傳中\]/.test(name)) continue;
-      if (!(name.toLowerCase().endsWith('.pdf') || f.getMimeType() === 'application/pdf')) { Logger.log('教科書資料夾只處理 PDF，略過：' + name); continue; }
-      files.push({ file: f, name: name, info: bookInfo_(bookKindFromName_(name)), key: baseNameKey_(name) });
-    }
-  }
+  if (bookFolderId) collectBookFolder_(DriveApp.getFolderById(bookFolderId), 0, false, files, done, {});
   // 自動更新時 Book.gs 可能比 Notes.gs 晚一小時裝好：先略過教科書，不要算成失敗
   if (typeof planBook_ !== 'function') {
     for (let i = files.length - 1; i >= 0; i--) {
@@ -365,13 +364,79 @@ function getSortedCandidateFiles_() {
   return list;
 }
 
-function detectInputInfo_(file) {
-  const name = file.getName().toLowerCase();
+// ---------- 雲端硬碟裡的檔案直接放進資料夾：捷徑、子資料夾、資料夾捷徑 ----------
+// 別人擁有的檔案（例如 Campbell 各卷）不能移動時，用「新增捷徑」（Shift＋Z）放進資料夾：程式讀原檔，做完只把捷徑移到已處理，原檔不動
+// 資料夾捷徑（例如整個 Volume I）：裡面的 PDF 依序處理，原檔不移動，做完記在「已處理清單」（DONE_IDS_KEY）不再重做
+
+const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
+const FOLDER_MIME = 'application/vnd.google-apps.folder';
+const DONE_IDS_KEY = 'NOTE_DONE_IDS_V1';
+
+// 一般檔案 → { file, handle: 自己 }；檔案捷徑 → { file: 原檔, handle: 捷徑 }；資料夾捷徑 → { folder }；打不開 → null
+function resolveShortcut_(f) {
+  if (f.getMimeType() !== SHORTCUT_MIME) return { file: f, handle: f };
+  try {
+    const tid = f.getTargetId();
+    if (f.getTargetMimeType() === FOLDER_MIME) return { folder: DriveApp.getFolderById(tid), handle: f };
+    return { file: DriveApp.getFileById(tid), handle: f };
+  } catch (e) {
+    Logger.log(`捷徑「${f.getName()}」指向的檔案打不開（執行這個 Apps Script 的帳號要能檢視原檔）：${e.message}`);
+    return null;
+  }
+}
+
+// PDF 資料夾（含子資料夾、資料夾捷徑，最多 3 層；「Anki」資料夾不看）
+// keep＝經由資料夾捷徑找到的檔案：原檔不是我們的，做完不移動，記在已處理清單
+function collectBookFolder_(folder, depth, keep, out, done, seen) {
+  const it = folder.getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    const name = f.getName();
+    if (/^\[失敗\]|^\[上傳中\]/.test(name)) continue;
+    const r = resolveShortcut_(f);
+    if (!r) continue;
+    if (r.folder) { if (depth < 3) collectBookFolder_(r.folder, depth + 1, true, out, done, seen); continue; }
+    const id = r.file.getId();
+    if (done[id] || seen[id]) continue;
+    seen[id] = 1;
+    if (!(name.toLowerCase().endsWith('.pdf') || r.file.getMimeType() === 'application/pdf')) { Logger.log('PDF 資料夾只處理 PDF，略過：' + name); continue; }
+    out.push({ file: r.file, handle: r.handle, keep: keep, name: name, info: bookInfo_(bookKindFromName_(name)), key: baseNameKey_(name) });
+  }
+  if (depth >= 3) return;
+  const dit = folder.getFolders();
+  while (dit.hasNext()) {
+    const d = dit.next();
+    if (d.getName() === 'Anki') continue;
+    collectBookFolder_(d, depth + 1, keep, out, done, seen);
+  }
+}
+
+function doneIds_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(DONE_IDS_KEY) || '[]'); } catch (e) { return []; }
+}
+
+// 做完但沒辦法移走的檔案記下來，下次不再處理（指令碼屬性上限約 9 KB：太多就丟掉最舊的）
+function markDone_(id) {
+  const l = doneIds_().filter(x => x !== id);
+  l.push(id);
+  while (JSON.stringify(l).length > 8000) l.shift();
+  PropertiesService.getScriptProperties().setProperty(DONE_IDS_KEY, JSON.stringify(l));
+}
+
+/** 已處理清單（資料夾捷徑裡做過的 PDF）全部清掉：想重做時執行 */
+function clearDoneList() {
+  PropertiesService.getScriptProperties().deleteProperty(DONE_IDS_KEY);
+  Logger.log('已清除已處理清單。');
+}
+
+function detectInputInfo_(file, displayName) {
+  const shown = displayName || file.getName();
+  const name = shown.toLowerCase();
   const mime = file.getMimeType();
   if (mime === MimeType.GOOGLE_DOCS) return { kind: 'text', isGoogleDoc: true, label: '逐字稿（Google 文件）' };
   if (/\.(txt|md|srt|vtt)$/.test(name) || mime === 'text/plain') return { kind: 'text', isGoogleDoc: false, label: '逐字稿' };
   if (isPresentationFile_(name, mime)) return Object.assign(bookInfo_('slides'), { convert: true, label: '投影片（簡報檔）' });
-  if ((name.endsWith('.pdf') || mime === 'application/pdf') && isBookFileName_(file.getName())) return bookInfo_(bookKindFromName_(file.getName()));
+  if ((name.endsWith('.pdf') || mime === 'application/pdf') && isBookFileName_(shown)) return bookInfo_(bookKindFromName_(shown));
   if (name.endsWith('.pdf') || mime === 'application/pdf') return { kind: 'pdf', mimeType: 'application/pdf', label: '逐字稿（PDF）' };
   const AUDIO = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm' };
   const ext = (name.match(/\.([a-z0-9]+)$/) || [])[1];
@@ -825,7 +890,13 @@ function finishJob_(job, sp, ctxs) {
   deleteGeminiFiles_(job);
   [job.imgFile, job.enhFile].forEach(id => { if (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {} } });
   const processed = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
-  [job.fileId].concat(job.slidesIds || []).forEach(id => {
+  // 主檔：一般檔案移到已處理；捷徑只移捷徑；資料夾捷徑裡的原檔不動、記在已處理清單；移不動（沒有權限）也記下來，避免一直重做
+  if (job.keep) markDone_(job.fileId);
+  else {
+    try { DriveApp.getFileById(job.handleId || job.fileId).moveTo(processed); } catch (e) { Logger.log('歸檔失敗，記在已處理清單：' + e); markDone_(job.fileId); }
+  }
+  sp.deleteProperty(FORM_META_PREFIX + job.fileId);
+  (job.slidesIds || []).forEach(id => {
     try { DriveApp.getFileById(id).moveTo(processed); } catch (e) { Logger.log('歸檔失敗：' + e); }
     sp.deleteProperty(FORM_META_PREFIX + id);
   });
@@ -961,11 +1032,14 @@ function handleFailure_(sp, label, err) {
 function quarantine_(sp, job, msg) {
   deleteGeminiFiles_(job);
   try {
-    const f = DriveApp.getFileById(job.fileId);
+    if (job.keep) throw new Error('資料夾捷徑裡的原檔不改名');
+    const f = DriveApp.getFileById(job.handleId || job.fileId);   // 捷徑：改捷徑的名字，原檔不動
     f.setName('[失敗] ' + f.getName());
     const failedId = secretOrEmpty_('FAILED_FOLDER_ID');
     if (failedId) f.moveTo(DriveApp.getFolderById(failedId));
-  } catch (e) {}
+  } catch (e) {
+    markDone_(job.fileId);   // 改不了名字（不是自己的檔案）：記在已處理清單，不再重試
+  }
   sp.deleteProperty(JOB_KEY);
   const body = [`「${job.fileName}」處理失敗，已標成 [失敗] 並略過，後面的檔案會繼續處理。`, '', '錯誤訊息：', msg.slice(0, 1000), '',
     '修正後把檔名前面的「[失敗] 」刪掉、放回待整理資料夾，就會重新處理。'].join('\n');
