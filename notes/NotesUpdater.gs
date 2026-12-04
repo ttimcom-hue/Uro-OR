@@ -122,6 +122,12 @@ function nuApi_(method, path, body) {
   return t ? JSON.parse(t) : {};
 }
 
+// 診斷用：失敗不丟錯（避免在 403 的錯誤處理裡又遞迴）
+function nuApiRaw_(method, path) {
+  const r = UrlFetchApp.fetch(NU_API + path, { method: method, muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
+  return r.getResponseCode() < 300 ? JSON.parse(r.getContentText() || '{}') : {};
+}
+
 function nuNow_() {
   return Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy/MM/dd HH:mm');
 }
@@ -156,7 +162,13 @@ function nuAuthHint_() {
     const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + ScriptApp.getOAuthToken(), { muteHttpExceptions: true });
     have = String((JSON.parse(r.getContentText() || '{}').scope) || '').split(/\s+/);
   } catch (e) {}
-  const missing = NU_NEED_SCOPES.filter(x => have.indexOf(x) < 0);
+  // appsscript.json 列的全部權限（讀得到專案內容時）＋自動更新一定要的權限
+  let want = NU_NEED_SCOPES.slice();
+  try {
+    const man = (nuApiRaw_('get', ScriptApp.getScriptId() + '/content').files || []).find(f => f.type === 'JSON' && f.name === 'appsscript');
+    if (man) want = Array.from(new Set(want.concat(JSON.parse(man.source).oauthScopes || [])));
+  } catch (e) {}
+  const missing = want.filter(x => have.indexOf(x) < 0);
   if (!missing.length) {
     lines.push('權限看起來都有了。請再執行一次 notesUpdateNow；還是 403 的話，到 https://myaccount.google.com/connections 移除這個專案的存取權，再執行 notesUpdateNow 重新授權（全部勾選）。');
     return lines.join('\n');
