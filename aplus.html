@@ -35,6 +35,20 @@ ol{padding-left:22px;margin:6px 0}li{margin:3px 0}
 <main>
 
 <section id="epr">
+ <h2>🔎 快速開啟病歷</h2>
+ <p>輸入病歷號，直接開啟該病人的病歷彙總（在已登入 EPR 的瀏覽器用）。</p>
+ <div class="row">
+  <input id="eprNo" inputmode="numeric" placeholder="病歷號" style="font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;width:160px;background:var(--card);color:var(--ink)">
+  <button class="btn" id="eprOpen">開啟病歷彙總 ↗</button>
+  <span class="mut" id="eprTplState"></span>
+ </div>
+ <details style="margin-top:8px">
+  <summary>第一次使用／開不了時：設定病歷網址</summary>
+  <p class="mut">在 EPR 查到<b>任一位病人</b>後，把瀏覽器<b>網址列整段網址</b>複製貼到這裡按儲存。之後輸入病歷號就會用同樣的網址開啟（只替換病歷號）。網址只存在這台電腦的瀏覽器，不會上傳；換人登入或登入過期後若開不了，再貼一次最新網址即可。</p>
+  <textarea id="eprTpl" rows="2" placeholder="https://ykmrs2.chimei.org.tw/EPR/#/index?iuser=...&ipatient=..." style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
+  <div class="row"><button class="btn o" id="eprTplSave">儲存網址</button><button class="btn o" id="eprTplClear">清除</button></div>
+ </details>
+ <hr style="border:none;border-top:1px solid var(--line);margin:18px 0">
  <h2>📋 病歷匯出（書籤）</h2>
  <p>從病歷彙總逐筆點進每一次門診／急診／住院，連「入院病摘完整版、住院醫囑、病程紀錄、護理紀錄」等明細一起抓，整理成可貼進 Google 文件的文字。免安裝外掛、不需管理員權限。可一次處理多位病人。</p>
  <ol>
@@ -129,6 +143,28 @@ let eprLoaderHref='javascript:'+encodeURIComponent(eprLoaderSrc),eprFixedHref=''
 async function eprBuildFixed(){for(const b of EPR_SRC.concat(['epr/exporter.js'])){try{const r=await fetch(b+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)continue;const code=await r.text();if(code.indexOf('__eprBookmarklet')<0)continue;eprFixedHref='javascript:'+encodeURIComponent(code);const f=$('#eprFixed');if(f){f.setAttribute('href',eprFixedHref);f.style.display='';}return}catch(e){}}}
 eprBuildFixed();
 document.addEventListener('click',e=>{const t=e.target;if(t.id==='eprCopyL'||t.id==='eprCopyF'){e.preventDefault();const h=t.id==='eprCopyL'?eprLoaderHref:eprFixedHref;if(!h){$('#eprMsg').textContent='固定版還在準備中，請稍候再試';return}(navigator.clipboard?navigator.clipboard.writeText(h):Promise.reject()).then(()=>$('#eprMsg').textContent='✔ 已複製書籤網址',()=>prompt('請全選複製書籤網址：',h));}});
+/* ==快速開啟病歷== 輸入病歷號，用使用者自己存的網址樣板（只替換 ipatient）開啟病歷彙總 */
+const EPR_TPL_KEY='epr:urlTemplate';
+const EPR_TPL_DEFAULT='https://ykmrs2.chimei.org.tw/EPR/#/index?ihosp=10&from=3000&ipatient=0';
+function eprGetTpl(){try{return localStorage.getItem(EPR_TPL_KEY)||''}catch(e){return''}}
+function eprBuildUrl(no){let t=eprGetTpl()||EPR_TPL_DEFAULT;no=encodeURIComponent(no);
+ if(/[?&]ipatient=/.test(t))return t.replace(/([?&]ipatient=)[^&]*/,'$1'+no);
+ return t+(/[?&]/.test(t.split('#').pop())?'&':'?')+'ipatient='+no;}
+function eprTplState(){const el=$('#eprTplState');if(!el)return;const t=eprGetTpl();el.textContent=t?'（已設定你的網址 ✓）':'（尚未設定網址，先在下方設定）';el.style.color=t?'var(--ok,#1f8a5b)':'var(--mut)';}
+(function(){
+ const open=()=>{const no=($('#eprNo').value||'').trim();if(!no){$('#eprNo').focus();return}
+  if(!eprGetTpl()){$('#eprTplState').textContent='請先在下方「設定病歷網址」貼上你目前的 EPR 網址';return}
+  window.open(eprBuildUrl(no),'_blank','noopener')};
+ const o=$('#eprOpen');if(o)o.onclick=open;
+ const inp=$('#eprNo');if(inp)inp.addEventListener('keydown',e=>{if(e.key==='Enter')open()});
+ const sv=$('#eprTplSave');if(sv)sv.onclick=()=>{const v=($('#eprTpl').value||'').trim();
+  if(!/ipatient=/.test(v)){$('#eprTplState').textContent='網址裡要有 ipatient=（請用有查到病人的那一頁網址）';$('#eprTplState').style.color='var(--mut)';return}
+  try{localStorage.setItem(EPR_TPL_KEY,v)}catch(e){}eprTplState()};
+ const cl=$('#eprTplClear');if(cl)cl.onclick=()=>{try{localStorage.removeItem(EPR_TPL_KEY)}catch(e){}$('#eprTpl').value='';eprTplState()};
+ const tpl=$('#eprTpl');if(tpl)tpl.value=eprGetTpl();
+ eprTplState();
+})();
+/* ==/快速開啟病歷== */
 /* ==/病歷匯出書籤== */
 
 // 外掛的檔案清單由 manifest.json 決定（背景、content scripts、圖示）＋安裝說明；先抓本站，抓不到改抓 jsDelivr
