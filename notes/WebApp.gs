@@ -35,10 +35,11 @@ function hubApi_(b) {
   const me = hubUser_(b.sess);
   if (!me) throw new Error('auth');
   const staff = !!(me.ok || me.admin || me.edit);
-  if (b.op === 'whoami') return { email: me.email, staff: staff, admin: !!me.admin };
+  if (b.op === 'whoami') return { email: me.email, staff: staff, admin: !!me.admin, owner: Session.getEffectiveUser().getEmail() };
   if (!staff) throw new Error('這個帳號沒有權限，請用科內核可的帳號登入（交班單的共用對象）');
   if (b.op === 'upInit') return upInit_(b, me);
   if (b.op === 'upCommit') return upCommit_(b, me);
+  if (b.op === 'driveCopy') return driveCopy_(b, me);
   if (b.op === 'status') return statusObj_(!!me.admin);
   if (b.op === 'action') {
     if (!me.admin) throw new Error('只有管理員可以操作控制台');
@@ -110,6 +111,61 @@ function upChunk_(b) {
     return { fileId: JSON.parse(res.getContentText()).id };
   }
   throw new Error(`上傳失敗（${code}）：${res.getContentText().slice(0, 200)}`);
+}
+
+// ---------- 從雲端硬碟複製：貼檔案或資料夾連結，直接在 Drive 裡複製到待整理資料夾（不用下載再上傳） ----------
+// 檔案要讓這個程式的帳號讀得到：共用給它（檢視者即可），或設成「知道連結的人都能查看」。資料夾＝裡面支援的檔案（最多 30 個）
+
+function driveIdFromLink_(s) {
+  const t = String(s || '').trim();
+  const m = t.match(/\/(?:file\/d|d|folders|presentation\/d|document\/d)\/([\w-]{20,})/) || t.match(/[?&]id=([\w-]{20,})/) || t.match(/^([\w-]{20,})$/);
+  return m ? m[1] : '';
+}
+
+function driveCopyable_(f) {
+  const m = f.getMimeType();
+  return UPLOAD_EXT_RE.test(f.getName()) || /^audio\//.test(m) || m === 'application/pdf'
+    || m === 'application/vnd.google-apps.presentation' || m === 'application/vnd.google-apps.document';
+}
+
+function driveCopy_(b, me) {
+  const links = [].concat(b.links || []).map(x => String(x).trim()).filter(Boolean).slice(0, 20);
+  if (!links.length) throw new Error('沒有連結');
+  const input = DriveApp.getFolderById(secret_('INPUT_FOLDER_ID'));
+  const owner = Session.getEffectiveUser().getEmail();
+  const out = [];
+  links.forEach(link => {
+    const id = driveIdFromLink_(link);
+    if (!id) throw new Error('看不懂這個連結：' + link.slice(0, 80));
+    let list = null;
+    try {
+      const f = DriveApp.getFileById(id);
+      if (f.getMimeType() !== 'application/vnd.google-apps.folder') list = [f];
+    } catch (e) {}
+    if (!list) {
+      try {
+        const it = DriveApp.getFolderById(id).getFiles();
+        list = [];
+        while (it.hasNext() && list.length < 30) {
+          const f = it.next();
+          if (driveCopyable_(f) && !f.isTrashed()) list.push(f);
+        }
+      } catch (e) {
+        throw new Error(`讀不到這個檔案或資料夾：請把它共用給 ${owner}（檢視者即可），或設成「知道連結的人都能查看」`);
+      }
+      if (!list.length) throw new Error('資料夾裡沒有可以整理的檔案（錄音、投影片、PDF）');
+    }
+    list.forEach(f => {
+      if (!driveCopyable_(f)) throw new Error('不支援的檔案格式：' + f.getName());
+      if (f.getSize() > CONFIG.MAX_FILE_MB * 1024 * 1024) throw new Error(`檔案超過 ${CONFIG.MAX_FILE_MB} MB：${f.getName()}`);
+      let c;
+      try { c = f.makeCopy(UPLOADING_PREFIX + f.getName(), input); }
+      catch (e) { throw new Error(`無法複製「${f.getName()}」：檔案擁有者可能關閉了「檢視者可以下載、複製」。${e.message || ''}`); }
+      out.push({ id: c.getId(), name: f.getName() });
+    });
+  });
+  Logger.log(`從雲端硬碟複製（${me.email}）：${out.map(x => x.name).join('、')}`);
+  return { files: out };
 }
 
 // 全部檔案傳完：拿掉「[上傳中]」、記下課程名稱／講者／日期／分類／上傳者，排進處理

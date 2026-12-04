@@ -237,6 +237,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    更新紀錄：每次合併到 main 時在 CHANGELOG 最前面加一筆（v 版本、d 日期、t 標題、s 影響的網站、i 摘要）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2.57',d:'2026-12-04',t:'📝 筆記：可以直接從雲端硬碟貼連結',s:['科務入口'],i:['錄音、投影片、PDF 欄位下面可以貼 Google 雲端硬碟的檔案或資料夾連結，在雲端硬碟裡直接複製過去，不用下載再上傳','不是自己的檔案時，頁面會顯示要共用給哪個帳號']},
  {v:'2.56',d:'2026-12-04',t:'病歷匯出：每科別每筆只抓一次、住院不再重複、明細不重印清單',s:['科務入口'],i:['逐筆就診改以「日期＋類別＋科別＋醫師＋診斷」為識別，每一筆只抓一次：各科門診、急診、住院都會抓到，且頁面上「目前住院」等重覆列造成的同一次住院重複抓取已修正','點進明細後若系統又把整份彙總清單重印一次，現在會自動略過，不再每節重複一大張清單','書籤自動更新版，重新整理病歷頁即生效']},
  {v:'2.55',d:'2026-12-04',t:'病歷匯出：門診等重複內容精簡，只留更新的文字',s:['科務入口'],i:['逐筆就診時，整段和先前一模一樣的門診會收成「（內容與先前就診相同，略）」，只保留有更新的文字；大幅減少門診很多的病人的篇幅','可在面板關閉「精簡重複」恢復完整內容','書籤自動更新版，重新整理病歷頁即生效']},
  {v:'2.54',d:'2026-12-04',t:'病歷匯出：自動抓每一次就診、彙總清單只出現一次',s:['科務入口'],i:['病歷匯出改成自動偵測彙總裡每一次門診／急診／住院（日期開頭的列），不用再手動點一筆範例；偵測不準時才需要手動指定','彙總清單只在開頭出現一次，後面每一節只留當次就診的明細，不再整份重複','書籤是自動更新版，重新整理病歷頁面就會用到新版']},
@@ -406,9 +407,10 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
    <dt data-ntx="rec slides">講者</dt><dd data-ntx="rec slides"><input id="nt-sp" placeholder="例：黃冠華醫師（選填）" style="width:100%;max-width:300px"></dd>
    <dt data-ntx="rec slides">上課日期</dt><dd data-ntx="rec slides"><input id="nt-date" type="date" value="${today}"></dd>
    <dt>分類</dt><dd class="row" style="gap:4px 12px">${NT_CATS.map(c=>`<label style="font-size:14px"><input type="checkbox" class="nt-cat" value="${c}"> ${c}</label>`).join('')}<span class="note">（不勾就由 AI 判斷）</span></dd>
-   <dt data-ntx="rec">錄音檔</dt><dd data-ntx="rec"><input id="nt-audio" type="file" multiple accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm"><div class="note">分成好幾段的錄音一起選，會合併成同一堂課</div></dd>
-   <dt data-ntx="rec slides">投影片</dt><dd data-ntx="rec slides"><input id="nt-slides" type="file" multiple accept=".ppt,.pptx,.pdf,.odp"><div class="note" data-ntx="rec">選填：附上投影片，專有名詞和數據會更準</div><div class="note" data-ntx="slides">原始簡報檔會附在 Notion 頁面最後</div></dd>
-   <dt data-ntx="pdf">PDF</dt><dd data-ntx="pdf"><input id="nt-pdf" type="file" multiple accept=".pdf"> <select id="nt-kind"><option value="">自動判斷類型</option><option value="textbook">教科書章節</option><option value="paper">論文</option><option value="guideline">指引</option></select></dd>
+   <dt data-ntx="rec">錄音檔</dt><dd data-ntx="rec"><input id="nt-audio" type="file" multiple accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm"><textarea id="nt-audio-link" rows="2" placeholder="或貼上 Google 雲端硬碟的檔案／資料夾連結（一行一個）" style="display:block;width:100%;max-width:520px;margin-top:6px;font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px"></textarea><div class="note">分成好幾段的錄音一起選，會合併成同一堂課</div></dd>
+   <dt data-ntx="rec slides">投影片</dt><dd data-ntx="rec slides"><input id="nt-slides" type="file" multiple accept=".ppt,.pptx,.pdf,.odp"><textarea id="nt-slides-link" rows="2" placeholder="或貼上 Google 雲端硬碟的檔案／資料夾連結（一行一個）" style="display:block;width:100%;max-width:520px;margin-top:6px;font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px"></textarea><div class="note" data-ntx="rec">選填：附上投影片，專有名詞和數據會更準</div><div class="note" data-ntx="slides">原始簡報檔會附在 Notion 頁面最後</div></dd>
+   <dt data-ntx="pdf">PDF</dt><dd data-ntx="pdf"><input id="nt-pdf" type="file" multiple accept=".pdf"> <select id="nt-kind"><option value="">自動判斷類型</option><option value="textbook">教科書章節</option><option value="paper">論文</option><option value="guideline">指引</option></select><textarea id="nt-pdf-link" rows="2" placeholder="或貼上 Google 雲端硬碟的檔案／資料夾連結（一行一個）" style="display:block;width:100%;max-width:520px;margin-top:6px;font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px"></textarea></dd>
+   <dt></dt><dd class="note" id="nt-owner">📁 從雲端硬碟貼連結：檔案在 Google 雲端硬碟裡直接複製過去，不用下載再上傳（大檔案也很快）。</dd>
   </dl>
   <p class="note" style="margin:10px 0">⚠️ 請勿上傳含病人姓名、病歷號的錄音或投影片。${formAlt}</p>
   <button class="btn p" data-nt="up">📤 上傳</button> <span id="nt-msg"></span><div id="nt-prog" style="margin-top:8px"></div></section>
@@ -428,16 +430,20 @@ async function ntStatus(){const el=$('#nt-st');if(!el)return;try{const s=await n
 async function ntSubmit(){if(ntBusy)return;const t=document.querySelector('[name=nt-type]:checked').value,msg=$('#nt-msg'),prog=$('#nt-prog');
  const pick=id=>[...(($(id)||{}).files||[])];
  const groups={audio:t==='rec'?pick('#nt-audio'):[],slides:t!=='pdf'?pick('#nt-slides'):[],pdf:t==='pdf'?pick('#nt-pdf'):[]};
- const need=t==='rec'?groups.audio.length:t==='slides'?groups.slides.length:groups.pdf.length;
- if(!need){msg.innerHTML=`<span class="chip a">請先選${t==='rec'?'錄音檔':t==='slides'?'投影片':'PDF'}</span>`;return}
+ const lines=id=>(($(id)||{}).value||'').split(/[\s,]+/).map(x=>x.trim()).filter(Boolean);
+ const links={audio:t==='rec'?lines('#nt-audio-link'):[],slides:t!=='pdf'?lines('#nt-slides-link'):[],pdf:t==='pdf'?lines('#nt-pdf-link'):[]};
+ const main=t==='rec'?'audio':t==='slides'?'slides':'pdf';
+ if(!groups[main].length&&!links[main].length){msg.innerHTML=`<span class="chip a">請先選${t==='rec'?'錄音檔':t==='slides'?'投影片':'PDF'}，或貼上雲端硬碟連結</span>`;return}
  const all=[].concat(...Object.entries(groups).map(([k,l])=>l.map(f=>({k,f}))));
  ntBusy=true;msg.textContent='上傳中，請不要關閉這一頁…';onbeforeunload=()=>'上傳中';
  prog.innerHTML=all.map((x,i)=>`<div class="note">${esc(x.f.name)}　<b id="nt-p${i}">0%</b></div>`).join('');
  const ids={audio:[],slides:[],pdf:[]};
- try{for(let i=0;i<all.length;i++){const id=await ntUpload(all[i].f,p=>{$('#nt-p'+i).textContent=Math.floor(p*100)+'%'});ids[all[i].k].push(id)}
+ try{for(const k of Object.keys(links)){if(!links[k].length)continue;const line=document.createElement('div');line.className='note';line.textContent='📁 從雲端硬碟複製 '+links[k].length+' 個連結…';prog.appendChild(line);
+   const r=await ntApi('driveCopy',{links:links[k]});r.files.forEach(f=>ids[k].push(f.id));line.textContent='📁 已從雲端硬碟複製：'+r.files.map(f=>f.name).join('、')}
+  for(let i=0;i<all.length;i++){const id=await ntUpload(all[i].f,p=>{$('#nt-p'+i).textContent=Math.floor(p*100)+'%'});ids[all[i].k].push(id)}
   await ntApi('upCommit',{files:ids,pdfKind:($('#nt-kind')||{}).value||'',meta:{title:$('#nt-title').value,speaker:($('#nt-sp')||{}).value||'',date:t==='pdf'?'':$('#nt-date').value,tags:[...document.querySelectorAll('.nt-cat:checked')].map(c=>c.value)}});
   msg.innerHTML='<span class="chip g">✓ 上傳完成，已排進處理；完成後會寄信通知</span>';
-  ['#nt-audio','#nt-slides','#nt-pdf','#nt-title','#nt-sp'].forEach(s=>{const e=$(s);if(e)e.value=''});document.querySelectorAll('.nt-cat').forEach(c=>c.checked=false);
+  ['#nt-audio','#nt-slides','#nt-pdf','#nt-audio-link','#nt-slides-link','#nt-pdf-link','#nt-title','#nt-sp'].forEach(s=>{const e=$(s);if(e)e.value=''});document.querySelectorAll('.nt-cat').forEach(c=>c.checked=false);
   ntStatus()}
  catch(e){msg.innerHTML=`<span class="chip r">上傳失敗：${esc(e.message)}</span>`}
  finally{ntBusy=false;onbeforeunload=null}}
@@ -454,7 +460,7 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  $('#tabs').innerHTML=hubTabs(pg);
  $('#inst').innerHTML=(window.AUTH?AUTH.badge('#me')+' ':'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a> '+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
- if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();ntToggle();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn())ntStatus();return}
+ if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();ntToggle();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntStatus();ntApi('whoami').then(w=>{const e=$('#nt-owner');if(e&&w.owner)e.insertAdjacentHTML('beforeend',` 不是你自己的檔案時，請先共用給 <b>${esc(w.owner)}</b>（檢視者即可），或設成「知道連結的人都能查看」。`)}).catch(()=>{})}return}
  $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='me'?mePage():home()}
 
 async function savePeople(mut){saving++;render();try{const fresh=(await get('common/people'))||S.people||{people:[]};fresh.people=fresh.people||[];
