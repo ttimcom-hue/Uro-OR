@@ -22,6 +22,7 @@ reply = {
   ward: [{ d: 1, w1: '王小明', sec: '李大華醫師', icu: ['陳一一'], tot: '張三三' }, { d: 0, w1: 'x', sec: '', icu: [], tot: '' }],
   er: [{ d: 1, er1: '王小明', er2: '李大華', vs: '趙主治', tot: '錢部長' }],
   eswl: [{ d: 1, r: '', vs: '' }, { d: 2, r: '王小明', vs: '趙主治' }],
+  sat: [{ d: 5, or: ['小明、大華'], opd: ['一一/二二(OPD)'] }, { d: 12, or: [], opd: [] }],
   leaves: [{ name: '陳一一醫師', from: '2026-11-30', to: '2026-12-13', reason: '年休', subs: [{ from: '2026-11-30', to: '2026-11-30', name: '李大華醫師' }, { from: '2026-12-01', to: '2026-12-13', name: '林二二' }] }, { name: '', from: 'x', to: '', reason: '', subs: [] }],
 };
 const blob = { getContentType: () => 'application/pdf', getBytes: () => [1, 2, 3] };
@@ -37,6 +38,9 @@ assert.strictEqual(r.duty.ward.length, 1);
 assert.strictEqual(r.duty.ward[0].sec, '李大華');
 assert.strictEqual(r.duty.eswl.length, 1);
 assert.strictEqual(r.leaves.length, 1);
+// 星期六住院醫師開刀房人力：頓號、斜線拆成個人，(OPD) 去掉；空的週六不留
+assert.deepStrictEqual(JSON.parse(JSON.stringify(r.duty.sat)), [{ d: 5, or: ['小明', '大華'], opd: ['一一', '二二'] }]);
+assert.ok(/星期六住院醫師開刀房人力/.test(JSON.stringify(sent.map(x => x.body)))); 
 assert.strictEqual(r.leaves[0].name, '陳一一');
 assert.strictEqual(r.leaves[0].subs[0].name, '李大華');
 // meeting/cal 合併：同月較新的檔案逐日蓋過
