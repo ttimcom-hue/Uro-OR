@@ -115,8 +115,9 @@ function nuApi_(method, path, body) {
   const r = UrlFetchApp.fetch(NU_API + path, opt);
   const t = r.getContentText();
   if (r.getResponseCode() >= 300) {
-    const hint = /has not been used|disabled|usersettings/i.test(t) ? '請到 script.google.com/home/usersettings 開啟「Google Apps Script API」' : '';
-    throw new Error('Apps Script API 錯誤 ' + r.getResponseCode() + ' ' + hint + '\n' + t.slice(0, 500));
+    let hint = /has not been used|disabled|usersettings/i.test(t) ? '請到 script.google.com/home/usersettings 開啟「Google Apps Script API」' : '';
+    if (/ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficient authentication scopes/i.test(t)) hint = nuAuthHint_();
+    throw new Error('Apps Script API 錯誤 ' + r.getResponseCode() + '\n' + hint + '\n' + t.slice(0, 300));
   }
   return t ? JSON.parse(t) : {};
 }
@@ -128,4 +129,43 @@ function nuNow_() {
 function nuLog_(m) {
   console.log(m);
   PropertiesService.getScriptProperties().setProperty('notesLastUpdate', nuNow_() + ' ' + m);
+}
+
+// ---------- 授權診斷（Apps Script API 回 403「insufficient authentication scopes」時） ----------
+const NU_NEED_SCOPES = ['https://www.googleapis.com/auth/script.projects', 'https://www.googleapis.com/auth/script.deployments'];
+
+/** 自動更新一直 403 時執行：檢查是「還沒授權」還是「appsscript.json 少了權限」，並印出怎麼修 */
+function notesDiagnoseAuth() {
+  const msg = nuAuthHint_();
+  console.log(msg);
+  return msg;
+}
+
+function nuAuthHint_() {
+  const lines = ['【授權診斷】'];
+  try {
+    const info = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
+    if (info.getAuthorizationStatus() === ScriptApp.AuthorizationStatus.REQUIRED) {
+      lines.push('有權限還沒授權。打開下面的網址，選帳號 →「進階」→「前往（不安全）」→ 清單「全部勾選」→ 允許，再執行一次 notesUpdateNow：');
+      lines.push(info.getAuthorizationUrl());
+      return lines.join('\n');
+    }
+  } catch (e) {}
+  let have = [];
+  try {
+    const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?access_token=' + ScriptApp.getOAuthToken(), { muteHttpExceptions: true });
+    have = String((JSON.parse(r.getContentText() || '{}').scope) || '').split(/\s+/);
+  } catch (e) {}
+  const missing = NU_NEED_SCOPES.filter(x => have.indexOf(x) < 0);
+  if (!missing.length) {
+    lines.push('權限看起來都有了。請再執行一次 notesUpdateNow；還是 403 的話，到 https://myaccount.google.com/connections 移除這個專案的存取權，再執行 notesUpdateNow 重新授權（全部勾選）。');
+    return lines.join('\n');
+  }
+  lines.push('目前的授權少了：' + missing.join('、'));
+  lines.push('原因是這個專案的 appsscript.json 沒有列這些權限（或授權時被取消勾選）。修法：');
+  lines.push('1. 專案設定（齒輪）→ 勾「在編輯器中顯示 appsscript.json」。');
+  lines.push('2. 打開 appsscript.json，整個換成 GitHub 上 notes/appsscript.json 的內容（https://github.com/ttimcom-hue/Uro-OR/blob/main/notes/appsscript.json ），存檔。');
+  lines.push('3. 執行 notesDiagnoseAuth：會印出授權網址，打開後「全部勾選」允許。');
+  lines.push('4. 再執行 notesUpdateNow。');
+  return lines.join('\n');
 }
