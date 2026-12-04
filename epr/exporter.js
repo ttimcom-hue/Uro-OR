@@ -941,26 +941,56 @@ function installHook(window) {
 
   // 逐筆點入清單（門診／急診／住院…每一筆），擷取每一筆的完整明細（含裡面的明細按鈕）
   // baseRaw：清單本身的畫面；baseSeen：清單的去重基準（每一筆都以它為起點，才不會把不同筆互相去重）
-  async function drillRows(parentTitle, s, skipEls, baseRaw, baseSeen, sections, counters, progress, rebuild) {
-    const total = findItems(s.subSelector, s).length;
+  // 自動找出「每一次就診」的列：內容區裡、第一格是日期（YYYY-MM-DD / YYYY/MM/DD）的表格列
+  const DATE_RE = /(19|20)\d{2}[-/.](0?[1-9]|1[0-2])[-/.](0?[1-9]|[12]\d|3[01])/;
+  function autoRows(s) {
+    const out = [], seen = new Set();
+    for (const d of allDocs()) {
+      let trs;
+      try { trs = d.querySelectorAll('tr'); } catch (e) { continue; }
+      for (const tr of trs) {
+        if (tr.closest('#' + OVERLAY_ID) || !visible(tr) || seen.has(tr)) continue;
+        if (s.excludeSelector) { try { if (tr.closest(s.excludeSelector)) continue; } catch (e) {} }
+        const cells = [...tr.children].filter(c => /^T[DH]$/.test(c.tagName));
+        if (!cells.length || cells.every(c => c.tagName === 'TH')) continue;
+        const first = cells.map(c => textOf(c)).find(x => x);
+        if (!first || !DATE_RE.test(first)) continue;
+        seen.add(tr);
+        out.push({ el: tr, label: textOf(tr).replace(/\s+/g, ' ').slice(0, 40) });
+      }
+    }
+    const counts = {};
+    return out.map(x => { counts[x.label] = (counts[x.label] || 0) + 1; return { ...x, n: counts[x.label] }; });
+  }
+  // 逐筆就診的取得方式：有設定範例就用它，否則自動偵測
+  const rowGetter = s => (s.subSelector ? () => findItems(s.subSelector, s) : () => autoRows(s));
+
+  async function drillRows(parentTitle, s, baseSkipEls, baseRaw, baseSeen, sections, counters, progress, rebuild, getRows) {
+    const rows0 = getRows();
+    const total = rows0.length;
     if (!total) return {};
+    // 逐筆擷取時，把「就診清單」本身（整個區塊）排除，所以彙總清單只在開頭出現一次，
+    // 之後每一節只留當次就診的明細
+    const curSkip = () => {
+      const els = new Set();
+      for (const r of getRows()) { const t = r.el.closest('.panel') || r.el.closest('table'); if (t) els.add(t); }
+      return [...baseSkipEls, ...els];
+    };
 
     // 回到清單並點開第 j 筆（modal 類：關彈窗即可；換頁類：先回清單再點該列）
     const openRow = async (j) => {
-      let list = findItems(s.subSelector, s);
+      let list = getRows();
       if (list.length <= j) {
         closeOverlayModals(); await sleep(250);
-        list = findItems(s.subSelector, s);
-        if (list.length <= j && rebuild) { await rebuild(); list = findItems(s.subSelector, s); }
+        list = getRows();
+        if (list.length <= j && rebuild) { await rebuild(); list = getRows(); }
       }
       if (list.length <= j) return null;
-      const cur = list[j];
-      const r = await visit(cur.el, s, skipEls, () => state.curTitle);
-      return r;
+      return await visit(list[j].el, s, curSkip(), () => state.curTitle);
     };
 
     for (let j = 0; j < total && !state.stop; j++) {
-      const rowsNow = findItems(s.subSelector, s);
+      const rowsNow = getRows();
       const rowLabel = ((rowsNow[j] && rowsNow[j].label) || `第 ${j + 1} 筆`).slice(0, 40);
       const secTitle = `${parentTitle}${j + 1}：${rowLabel}`;
       state.curTitle = secTitle;
@@ -985,8 +1015,7 @@ function installHook(window) {
       const btns = detailButtons(s);
       for (let bi = 0; bi < btns.length && !state.stop; bi++) {
         // 重新取得按鈕（前一個按鈕可能改變了畫面）
-        let list = findItems(s.subSelector, s);
-        if (list.length <= j) { await openRow(j); }   // 換頁型：先回到這一筆
+        if (getRows().length <= j) { await openRow(j); }   // 換頁型：先回到這一筆
         const bb = detailButtons(s)[bi];
         if (!bb) continue;
         state.curTitle = `${secTitle} › ${bb.label}`;
@@ -994,7 +1023,7 @@ function installHook(window) {
         await pace(s, 0.6);
         if (state.stop) break;
         state.seenBlocks = new Map(rowSeen);
-        const rb = await visit(bb.el, s, skipEls, () => state.curTitle);
+        const rb = await visit(bb.el, s, curSkip(), () => state.curTitle);
         if (rb.fatal) return { fatal: true };
         if (!rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw) {
           sections.push({ title: `${secTitle} › ${bb.label}` + (rb.ok ? '' : '（載入逾時）'), body: rb.snap.body });
@@ -1059,7 +1088,7 @@ function installHook(window) {
           const rebuild = async () => { const re = menuItems(s).find(x => x.label === k.label && x.n === k.n); if (re) { clickEl(re.el); await waitIdle(s); await expandAll(s); } };
           const progress = (j, total, rowLabel) => overlay(`${px}(${i + 1}/${keys.length}) ${esc(title)} › 第 ${j + 1}/${total} 筆：${esc(rowLabel)}`);
           const baseSeen = new Map(state.seenBlocks);
-          const dr = await drillRows(title, s, skipEls, r.snap.raw, baseSeen, sections, counters, progress, rebuild);
+          const dr = await drillRows(title, s, skipEls, r.snap.raw, baseSeen, sections, counters, progress, rebuild, () => findItems(s.subSelector, s));
           consecutive = counters.consecutive;
           if (dr.fatal) { stopReason = '系統要求重新登入或權限不足，已自動停止'; fatal = true; break; }
           if (dr.stopReason) { stopReason = dr.stopReason; break; }
@@ -1081,24 +1110,26 @@ function installHook(window) {
     await expandAll(s);
     const snap = snapshot(s, skipEls);
     sections.push({ title: '彙總', body: snap.body });
-    if (!s.subSelector) {
-      skipped.push({ title: '逐筆明細', reason: '尚未設定「每次就診」列，只抓到彙總清單。請在面板按「設定每次就診列」點一筆範例' });
+    // 有設定就診列範例就用它；否則自動偵測（內容區裡第一格是日期的表格列）
+    const getRows = rowGetter(s);
+    if (!getRows().length) {
+      skipped.push({ title: '逐筆明細', reason: '找不到就診列：自動偵測不到日期開頭的列。請在面板按「設定每次就診列」點一筆範例' });
       return { sections, skipped, fatal: false };
     }
     const counters = { consecutive: 0 };
     // 點入後若整頁換成明細（清單不見了），依序嘗試：關彈窗 → 按「返回」鈕 → 瀏覽器上一頁
     const rebuild = async () => {
       closeOverlayModals(); await sleep(200);
-      if (findItems(s.subSelector, s).length) return;
+      if (getRows().length) return;
       for (const d of allDocs()) {
         const back = [...d.querySelectorAll('button, a, [role=button], .back, .btn')].find(x => visible(x) && /返回|回上頁|上一頁|回彙總|回清單|回總覽|back/i.test(textOf(x) + ' ' + (x.getAttribute('aria-label') || '')));
-        if (back) { clickEl(back); await waitIdle(s); await expandAll(s); if (findItems(s.subSelector, s).length) return; }
+        if (back) { clickEl(back); await waitIdle(s); await expandAll(s); if (getRows().length) return; }
       }
       history.back(); await waitIdle(s); await expandAll(s);
     };
     const progress = (j, total, rowLabel) => overlay(`${px}逐筆明細：第 ${j + 1}/${total} 筆 ${esc(rowLabel)}<br><span style="color:#cbd5e1;font-size:12px">每筆間隔約 ${s.delay} 秒，請勿操作頁面</span>`);
     const baseSeen = new Map(state.seenBlocks);
-    const dr = await drillRows('就診', s, skipEls, snap.raw, baseSeen, sections, counters, progress, rebuild);
+    const dr = await drillRows('就診', s, skipEls, snap.raw, baseSeen, sections, counters, progress, rebuild, getRows);
     if (dr.fatal) skipped.push({ title: '（未完成）', reason: '系統要求重新登入，已自動停止' });
     else if (dr.stopReason) skipped.push({ title: '（未完成）', reason: dr.stopReason });
     else if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
@@ -1296,6 +1327,8 @@ function installHook(window) {
     const { patient } = patientInfo();
     const sel = (cls, opts, val) => `<select class="${cls}" style="color:#000">${opts.map(([v, t]) => `<option value="${v}" ${String(v) === String(val) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
     const summaryOnly = s.summaryOnly !== false;
+    const autoN = s.subSelector ? 0 : autoRows(s).length;
+    if (!s.subSelector && autoN) flash(autoRows(s).map(x => x.el), '#4caf50', 2500);
     overlay(`病歷號：${esc(patient || '未偵測到')}
       <div style="margin:6px 0">抓取範圍：<label><input type="radio" name="eprmode" class="m" value="summary" ${summaryOnly ? 'checked' : ''}> 只抓彙總（逐筆點入就診）</label>
         <label><input type="radio" name="eprmode" class="m" value="menus" ${summaryOnly ? '' : 'checked'}> 自選選單</label></div>
@@ -1303,8 +1336,8 @@ function installHook(window) {
         <div class="lst" style="max-height:150px;overflow:auto;background:#0f172a;padding:4px;margin:6px 0;border-radius:4px">
           ${items.map((x, i) => `<label style="display:block"><input type="checkbox" data-i="${i}" ${x.note ? '' : 'checked'}> ${esc(x.label)}${x.note ? ` <span style="color:#fbbf24">（${x.note}）</span>` : ''}</label>`).join('')}
         </div></div>
-      <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${s.subSelector ? '#86efac' : '#fbbf24'};margin:4px 0">
-        逐筆就診列：${s.subSelector ? '已設定 ✓' : '尚未設定 — 請按下方「設定每次就診列」，在彙總裡點一筆就診'}</div>
+      <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${(s.subSelector || autoN) ? '#86efac' : '#fbbf24'};margin:4px 0">
+        逐筆就診列：${s.subSelector ? `已設定範例 ✓（${findItems(s.subSelector, s).length} 筆）` : autoN ? `自動偵測到 ${autoN} 筆，直接按「開始抓取」即可` : '自動偵測不到；請按下方「設定每次就診列」點一筆範例'}</div>
       格式 ${sel('fmt', [['text', '精簡文字（頁數少、好閱讀）'], ['table', '保留表格']], s.format)}<br>
       速度 ${sel('spd', [[5, '慢（每項 5 秒，最安全）'], [3, '一般（每項 3 秒）'], [1.5, '快（每項 1.5 秒）']], s.delay)}<br>
       <label class="sumNote2" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="dbtn" ${s.detailBtns !== false ? 'checked' : ''}> 每筆就診裡自動點入明細（完整病摘、醫囑、病程、護理…）</label><br>
