@@ -984,6 +984,10 @@ function quotaError_(until) {
 }
 
 function handleFailure_(sp, label, err) {
+  // 授權不完整（授權時有權限沒勾）：當成系統問題，訊息直接寫怎麼修
+  if (err && /沒有呼叫|do not have permission to call|You do not have permission/i.test(String(err.message || err)) && /googleapis\.com\/auth/.test(String(err.message || err))) {
+    err = systemError_('授權不完整：到 Apps Script 選 NotesUpdater → 執行 notesDiagnoseAuth，打開它印出的網址並「全部勾選」允許，再執行 resetErrorPause。原始錯誤：' + String(err.message || err).slice(0, 300));
+  }
   const msg = String((err && err.stack) || err).slice(0, 1500);
   Logger.log(`處理失敗（${label}）：${msg}`);
   const br = loadJson_(sp, BREAKER_KEY, {});
