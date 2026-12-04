@@ -33,8 +33,13 @@
     try { return !url || new URL(url, location.href).origin === location.origin; } catch (e) { return false; }
   }
   window.open = function (url) {
-    // 抓取期間只擋「連到其他系統（跨網域）」的新視窗；同網域（例如本系統的明細）照常開啟
-    if (guard && !sameOrigin(url)) { post('blocked', { what: '開新視窗', url: String(url || '') }); return fakeWin; }
+    if (guard) {
+      // 抓取期間不真的開新視窗：跨網域（其他系統）直接擋；同網域（本系統的明細）回報網址，
+      // 由擷取程式在畫面外的隱藏框架載入並讀取內容（不會跑出新分頁、也不會被瀏覽器擋彈窗）
+      if (!sameOrigin(url)) { post('blocked', { what: '開新視窗', url: String(url || '') }); return fakeWin; }
+      let abs = ''; try { abs = new URL(url || '', location.href).href; } catch (e) {}
+      if (abs) { post('popup', { url: abs }); return fakeWin; }
+    }
     return orig.open.apply(this, arguments);
   };
   window.alert = function (m) {
