@@ -43,7 +43,7 @@ ol{padding-left:22px;margin:6px 0}li{margin:3px 0}
   <span class="mut" id="eprTplState"></span>
  </div>
  <details style="margin-top:8px">
-  <summary>第一次使用／開不了時：設定病歷網址</summary>
+  <summary>第一次使用／開不了時：設定病歷網址（或改用書籤面板的「🔎 開啟病歷」，自動記住免貼）</summary>
   <p class="mut">在 EPR 查到<b>任一位病人</b>後，把瀏覽器<b>網址列整段網址</b>複製貼到這裡按儲存。之後輸入病歷號就會用同樣的網址開啟（只替換病歷號）。網址只存在這台電腦的瀏覽器，不會上傳；換人登入或登入過期後若開不了，再貼一次最新網址即可。</p>
   <textarea id="eprTpl" rows="2" placeholder="https://ykmrs2.chimei.org.tw/EPR/#/index?iuser=...&ipatient=..." style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
   <div class="row"><button class="btn o" id="eprTplSave">儲存網址</button><button class="btn o" id="eprTplClear">清除</button></div>
@@ -159,7 +159,9 @@ function eprTplState(){const el=$('#eprTplState');if(!el)return;const t=eprGetTp
  const inp=$('#eprNo');if(inp)inp.addEventListener('keydown',e=>{if(e.key==='Enter')open()});
  const sv=$('#eprTplSave');if(sv)sv.onclick=()=>{const v=($('#eprTpl').value||'').trim();
   if(!/ipatient=/.test(v)){$('#eprTplState').textContent='網址裡要有 ipatient=（請用有查到病人的那一頁網址）';$('#eprTplState').style.color='var(--mut)';return}
-  try{localStorage.setItem(EPR_TPL_KEY,v)}catch(e){}eprTplState()};
+  let kept=false;try{localStorage.setItem(EPR_TPL_KEY,v);kept=localStorage.getItem(EPR_TPL_KEY)===v}catch(e){}
+  eprTplState();
+  if(!kept){const el=$('#eprTplState');el.textContent='⚠ 這個網頁無法儲存網址（常見於 Google 版網頁）。請改用病歷頁上書籤面板的「🔎 開啟病歷」——它會自動記住，不用再貼。';el.style.color='#c77d00'}};
  const cl=$('#eprTplClear');if(cl)cl.onclick=()=>{try{localStorage.removeItem(EPR_TPL_KEY)}catch(e){}$('#eprTpl').value='';eprTplState()};
  const tpl=$('#eprTpl');if(tpl)tpl.value=eprGetTpl();
  eprTplState();
