@@ -772,11 +772,27 @@ function installHook(window) {
     return { patient: q.get('ipatient') || q.get('chartno') || q.get('patient') || '', user: q.get('iuser') || '' };
   }
   // 以目前網址為樣板，只替換 ipatient（批量切換病人、回彙總都用這個，避免動到查詢欄引發錯誤視窗）
-  function buildPatientUrl(no) {
-    const t = location.href, e = encodeURIComponent(no);
+  function urlWithPatient(t, no) {
+    const e = encodeURIComponent(no);
     if (/[?&]ipatient=/.test(t)) return t.replace(/([?&]ipatient=)[^&]*/, '$1' + e);
     const q = t.includes('#') ? t.split('#').pop() : (t.split('?')[1] || '');
     return t + (/[?&]/.test(q) ? '&' : (t.includes('#') ? '&' : '?')) + 'ipatient=' + e;
+  }
+  function buildPatientUrl(no) { return urlWithPatient(location.href, no); }
+
+  // 記住使用者的病歷網址：每次在病歷頁開面板／開始抓取，就自動把目前網址（含最新的連線碼）存起來，
+  // 之後只要輸入病歷號就能開，不用再複製貼上。存在病歷系統自己的網站（localStorage），不會上傳。
+  const URL_KEY = 'epr:urlTemplate';
+  function rememberUrl() {
+    try { if (/[?&]ipatient=/.test(location.href)) { localStorage.setItem(URL_KEY, location.href); return true; } } catch (e) {}
+    return false;
+  }
+  function savedUrl() { try { return localStorage.getItem(URL_KEY) || ''; } catch (e) { return ''; } }
+  function openChart(no) {
+    const tpl = savedUrl() || (/[?&]ipatient=/.test(location.href) ? location.href : '');
+    if (!tpl) return '還沒記住網址：請先在病歷頁（有查到病人）打開這個面板一次';
+    window.open(urlWithPatient(tpl, no), '_blank');
+    return '';
   }
   const sameBase = (a, b) => a.split('#')[0] === b.split('#')[0];
   // 目前清單的簡短指紋，用來判斷換病人後畫面有沒有更新
@@ -1543,6 +1559,7 @@ function installHook(window) {
   async function showPanel() {
     if (state.running) return;
     const s = await getSettings();
+    rememberUrl();
     allDocs(); // 掛上網路攔截
     const items = menuItems(s);
     flash(items.map(x => x.el));
@@ -1552,7 +1569,12 @@ function installHook(window) {
     if (summaryOnly && !s.subSelector) { overlay('載入完整就診清單…'); await scrollLoadAll(s, () => autoRows(s)); }
     const autoN = s.subSelector ? 0 : autoRows(s).length;
     if (!s.subSelector && autoN) flash(autoRows(s).map(x => x.el), '#4caf50', 2500);
+    const remembered = !!savedUrl();
     overlay(`病歷號：${esc(patient || '未偵測到')}
+      <div style="margin:6px 0;padding:6px;background:#0f172a;border-radius:6px">🔎 開啟病歷：
+        <input class="ocno" inputmode="numeric" placeholder="輸入病歷號，Enter" style="width:130px;color:#000;padding:3px 6px;border-radius:4px;border:0">
+        <button data-b="open">開啟 ↗</button>
+        <div class="omsg" style="font-size:12px;color:${remembered ? '#86efac' : '#fbbf24'}">${remembered ? '✓ 已自動記住你的病歷網址（每次開面板會更新，不用再貼）' : '尚未記住網址：在有查到病人的頁面開面板就會自動記住'}</div></div>
       <div style="margin:6px 0">抓取範圍：<label><input type="radio" name="eprmode" class="m" value="summary" ${summaryOnly ? 'checked' : ''}> 只抓彙總（逐筆點入就診）</label>
         <label><input type="radio" name="eprmode" class="m" value="menus" ${summaryOnly ? '' : 'checked'}> 自選選單</label></div>
       <div class="menuWrap" style="${summaryOnly ? 'display:none' : ''}">找到 <b>${items.length}</b> 個選單（橘框）
@@ -1591,6 +1613,8 @@ function installHook(window) {
       o.querySelector('.sumNote3').style.display = curMode() === 'summary' ? '' : 'none';
       o.querySelector('.sumNote4').style.display = curMode() === 'summary' ? '' : 'none';
     });
+    const oc = o.querySelector('.ocno');
+    if (oc) oc.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); o.querySelector('[data-b=open]').click(); } });
     const chosenKeys = () => [...o.querySelectorAll('.lst input:checked')].map(c => ({ label: items[+c.dataset.i].label, n: items[+c.dataset.i].n }));
     o.querySelectorAll('[data-b]').forEach(b => {
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
@@ -1605,6 +1629,12 @@ function installHook(window) {
           else startPick('subSelector');
         } else if (a === 'resetSkip') { await handle({ type: 'resetSkip' }); showPanel(); }
         else if (a === 'current') handle({ type: 'exportCurrent' });
+        else if (a === 'open') {
+          const no = (o.querySelector('.ocno').value || '').trim();
+          if (!no) { o.querySelector('.ocno').focus(); return; }
+          const err = openChart(no);
+          o.querySelector('.omsg').textContent = err || ('已開啟 ' + no);
+        }
         else if (a === 'start') {
           if (mode === 'menus' && !chosenKeys().length) { alert('請勾選要抓的選單'); return; }
           crawl(chosenKeys(), mode);
