@@ -397,11 +397,24 @@
     while (Date.now() < end && !state.stop) await sleep(150);
   }
 
-  function clickEl(el) {
+  function clickEl(el, alt) {
     state.lastActivity = Date.now();
     state.lastClickAt = Date.now();
     try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
     const opts = { bubbles: true, cancelable: true, view: el.ownerDocument.defaultView };
+    if (alt) {   // 備用：完整的指標事件序列（有座標），並點最近的可點祖先
+      const r = el.getBoundingClientRect(), o2 = { ...opts, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, pointerId: 1, isPrimary: true };
+      const tgt = el.closest('button,a,[ng-click],[onclick],[role=button]') || el;
+      for (const n of [el, tgt]) {
+        try { n.dispatchEvent(new PointerEvent('pointerdown', o2)); } catch (e) {}
+        n.dispatchEvent(new MouseEvent('mousedown', o2));
+        try { n.dispatchEvent(new PointerEvent('pointerup', o2)); } catch (e) {}
+        n.dispatchEvent(new MouseEvent('mouseup', o2));
+        n.dispatchEvent(new MouseEvent('click', o2));
+        if (tgt === el) break;
+      }
+      return;
+    }
     el.dispatchEvent(new MouseEvent('mousedown', opts));
     el.dispatchEvent(new MouseEvent('mouseup', opts));
     el.click();
@@ -668,10 +681,14 @@
   function cleanLines(lines, s) {
     if (s.cleanNoise === false || !Array.isArray(lines)) return lines;
     const secDrop = splitList(s.dropSections);
-    const out = []; let skipping = false;
+    const out = []; let skipping = false, skipForm = false;
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i].replace(/NaN-aN-aN/g, '住院中'), t = l.trim();
       if (!t) continue;
+      // 「■ 注意」（查無資料）後面接的「調閱理由」勾選表單與法規提醒：整段是雜訊，吃到下一個標題為止
+      if (/^■ 注意/.test(t)) { skipForm = true; continue; }
+      if (skipForm) { if (/^(■|【)/.test(t)) skipForm = false; else continue; }
+      if (/^・(醫療法第72條|病歷資訊管理室定期稽核)/.test(t) || /^(病 歷 號|院區選擇|調閱理由)$/.test(t)) continue;
       if (/^■ /.test(t)) { skipping = secDrop.some(k => t.includes(k)); if (skipping) continue; }
       else if (/^【/.test(t)) skipping = false;
       // 被略過的區塊只吃掉它自己的內容（表格列、「無…」說明行）；遇到其他文字就結束，避免把後面沒有標題的內容一起吞掉
@@ -992,7 +1009,7 @@
     const evStart = state.events.length, capStart = state.captures.length, mutStart = state.mutN;
     state.popups = [];
     const rawBefore = opts.waitChange ? rawOf(s, skipEls) : '';
-    clickEl(el);
+    clickEl(el, opts.altClick);
     const ok = await waitIdle(s);
     await expandAll(s);
     // 按鈕類：點完畫面可能慢一點才變（waitIdle 看不到的非同步載入），最多再等幾秒讓內容出現
@@ -1041,6 +1058,13 @@
     try { document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Escape', keyCode: 27, which: 27 })); } catch (e) {}
   }
 
+  // 按鈕的標籤／屬性摘要（診斷用：看它是 a 還是 button、有沒有 ng-click／href／disabled）
+  function btnSig(el) {
+    try {
+      const at = [...el.attributes].filter(a => /^(class|href|target|ng-click|onclick|disabled|role|data-[\w-]+)$/.test(a.name)).map(a => `${a.name}=${String(a.value).slice(0, 40)}`);
+      return `<${el.tagName.toLowerCase()} ${at.join(' ')}>${el.disabled ? '(停用)' : ''}`;
+    } catch (e) { return '?'; }
+  }
   // 找出每一筆就診點開後，裡面可再點的「明細按鈕」（入院病摘完整版、住院醫囑、病程紀錄、護理紀錄…）
   function detailButtons(s) {
     if (!s.detailBtns || !s.detailButtons) return [];
@@ -1212,17 +1236,31 @@
     const seenLines = s.trimRepeat ? ctx.seenLines : null;
     let lastDropped = 0;
     const trimMin = Number(s.trimMin) || 40;
+    ctx.seenIcd = ctx.seenIcd || new Set();
+    const VITAL_RE = /^[・\s]*(\d{4}[\/-]\d{1,2}[\/-]\d{1,2}[:：]\s*血壓|\d{8}\s+\d+\/\d+\/\d+)/;
+    const ICD_RE = /^[A-Z]\d{2}[0-9A-Z.]{0,5}：/;
     const trim = body => {
       lastDropped = 0;
       if (!seenLines || !Array.isArray(body)) return body;
-      const kept = [];
+      // 藥品資料整段與上一筆就診完全相同 → 只寫「同上次」（用藥彙整另有完整整理）
+      const di = body.findIndex(l => /^■ 藥品資料/.test(l));
+      if (di >= 0) {
+        let de = body.findIndex((l, i) => i > di && /^■ /.test(l)); if (de < 0) de = body.length;
+        const sig = body.slice(di + 1, de).map(l => l.replace(/\s+/g, ' ').trim()).join('\n');
+        if (sig && sig === ctx.lastDrugSig) body = [...body.slice(0, di), '■ 藥品資料', `（同上次就診，共 ${body.slice(di + 1, de).filter(l => !/^\| (理由|藥品名)/.test(l) && !/^\| ---/.test(l)).length} 項）`, ...body.slice(de)];
+        else if (sig) ctx.lastDrugSig = sig;
+      }
+      const kept = [], sameIcd = [];
       for (const l of body) {
         const t = l.replace(/\s+/g, ' ').trim();
         if (!t) continue;
+        if (VITAL_RE.test(t)) { if (seenLines.has(t)) { lastDropped++; continue; } seenLines.add(t); kept.push(l); continue; }   // 歷次生命徵象清單：每筆都重貼，只留新的
+        if (ICD_RE.test(t)) { if (ctx.seenIcd.has(t)) { sameIcd.push(t.split('：')[0]); continue; } ctx.seenIcd.add(t); kept.push(l); continue; }   // 診斷清單：已列過的只寫代碼
         if (/^[■|]/.test(l) || t.length < trimMin) { kept.push(l); continue; }   // 標題、表格列、短句每次都保留（只省略長段複製貼上）
         if (seenLines.has(t)) { lastDropped++; continue; }                        // 與先前就診完全相同的長行 → 省略
         seenLines.add(t); kept.push(l);
       }
+      if (sameIcd.length) kept.push(`（診斷同前次已列：${sameIcd.join('、')}）`);
       return kept.some(l => !/^■/.test(l)) ? kept : null;   // 只剩標題 → 視為與先前相同
     };
     const withNote = (t, extra) => { if (Array.isArray(t) && lastDropped + extra > 0) t.push(`（另有 ${lastDropped + extra} 處與先前就診相同的重複內容已省略）`); return t; };
@@ -1285,6 +1323,12 @@
         state.drilling = true;
         let rb; try { rb = await visit(bb.el, s, baseSkipEls, () => state.curTitle, { waitChange: true }); } finally { state.drilling = false; }
         if (rb.fatal) return { fatal: true };
+        if (!rb.mut && !rb.newCaps.length && !(rb.popupSnaps || []).length && !rb.blocked && !state.stop) {   // 完全沒反應：換一種點法再試一次
+          await pace(s, 0.6);
+          const bb2 = detailButtons(s).find(x => x.label === bb.label) || bb;
+          state.drilling = true;
+          try { const r2 = await visit(bb2.el, s, baseSkipEls, () => state.curTitle, { waitChange: true, altClick: true }); if (r2.fatal) return { fatal: true }; rb = r2; rb.retried = true; } finally { state.drilling = false; }
+        }
         let okB = false;
         for (const ps of (rb.popupSnaps || [])) { if (ps.snap.raw && ps.snap.raw !== baseRaw && ps.snap.raw !== lastRaw) okB = addSec(btnTitle, ps.snap.body, rb.dupDropped) || okB; }
         if (!okB && !rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw && rb.snap.raw !== lastRaw) { okB = addSec(btnTitle + (rb.ok ? '' : '（載入逾時）'), rb.snap.body, rb.dupDropped); if (okB) lastRaw = rb.snap.raw; }
@@ -1292,7 +1336,7 @@
           const api = capsToLines(rb.newCaps);
           if (api.length) { sections.push({ title: btnTitle + '（畫面沒有變化，改用系統回傳的資料）', body: api }); okB = true; }
         }
-        if (!okB) sections.push({ title: btnTitle, body: [`（點「${bb.label}」後沒有抓到新內容。診斷：畫面異動 ${rb.mut} 次、系統回傳 ${rb.newCaps.length} 筆${rb.blocked ? '、有被阻擋的視窗' : ''}${rb.evMsgs.length ? '、事件：' + rb.evMsgs.join('；') : ''}）`] });
+        if (!okB) sections.push({ title: btnTitle, body: [`（點「${bb.label}」後沒有抓到新內容。診斷：畫面異動 ${rb.mut} 次、系統回傳 ${rb.newCaps.length} 筆${rb.retried ? '、已換備用點法重試' : ''}${rb.blocked ? '、有被阻擋的視窗' : ''}${rb.evMsgs.length ? '、事件：' + rb.evMsgs.join('；') : ''}；按鈕標籤：${btnSig(bb.el)}）`] });
         if (s.medSummary) collectMeds(dateOf(key));
         closeOverlayModals();
       }
