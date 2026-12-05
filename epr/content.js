@@ -32,6 +32,7 @@
     detailCats: '住院,急診',                          // 只對這些類別的就診點入明細按鈕（門診的護理紀錄等不重要）
     trimMin: 40,                                     // 精簡重複：只省略 ≥ 這麼多字的重複行（短句每次都保留）
     yearSelect: '#selYearRange',                     // 年份範圍下拉選單
+    yearStopEmpty: true,                             // 已經找到資料後，遇到沒有紀錄的範圍就停止，不再往更久以前抓
     detailButtons: '完整版,病摘,醫囑,病程紀錄,病程,護理紀錄,護理,報告,明細,內容',
     expandSelector: '.accordionTitle',               // 擷取前自動展開被收合的區塊
     blockSelector: '.panel',                         // 以區塊為單位去除重複內容
@@ -1333,6 +1334,28 @@
     await expandAll(s);
     return true;
   }
+  // 點上方選單的「彙總」分頁（就診清單在那裡；病人首頁只有基本資料、癌症期別、疫苗等）
+  async function openSummaryTab(s) {
+    const items = menuItems(s);
+    const it = items.find(x => /彙總/.test(x.label + ' ' + tipOf(x.el)))
+      || items.find(x => x.label === '[briefcase]')
+      || items[0];
+    if (!it) return false;
+    clickEl(it.el);
+    await waitIdle(s);
+    await expandAll(s);
+    return true;
+  }
+  // 確保目前顯示的是就診清單：看不到清單列就點「彙總」分頁（切換年份後也可能被帶回首頁），最多試兩次
+  async function ensureList(s, getRows) {
+    for (let i = 0; i < 2; i++) {
+      if (getRows().length) return true;
+      if (!(await openSummaryTab(s))) return false;
+      await sleep(300);
+    }
+    return getRows().length > 0;
+  }
+
   // 把就診清單的列轉成「彙總清單」文字／表格（年份範圍第二段以後用，避免重複基本資料）
   function rowsAsBody(rows, label, s) {
     const cellsOf = r => [...r.el.children].map(c => textOf(c)).filter((x, i, a) => x || i < a.length);
@@ -1363,41 +1386,46 @@
     const origIdx = ysel0 ? ysel0.selectedIndex : 0;
     let ranges = [{ idx: origIdx, label: ysel0 ? (ysel0.options[origIdx] || {}).text || '' : '' }];
     if (ysel0 && ysel0.options.length > 1) {
-      const all = [...ysel0.options].map((o, i) => ({ idx: i, label: (o.text || '').trim() })).filter(r => r.idx !== origIdx);
+      // 只切真正的年份範圍（1-7年、8-14年…），跳過「選擇區間」之類不是範圍的選項
+      const all = [...ysel0.options].map((o, i) => ({ idx: i, label: (o.text || '').trim() })).filter(r => r.idx !== origIdx && /\d+\s*[-~～–]\s*\d+/.test(r.label));
       ranges = ranges.concat(all);
     }
     ranges[0].label = (ranges[0].label || '').trim();
 
-    let fatal = false, stopped = '';
+    // 病人首頁（基本資料、癌症期別、疫苗…）沒有就診清單：先把首頁內容記下來，之後再點「彙總」分頁找清單
+    let landing = null;
+    if (!getRows().length) landing = snapshot(s, skipEls);
+    const seedLines = body => { if (Array.isArray(body)) { const tm = Number(s.trimMin) || 40; for (const l of body) { const t = l.replace(/\s+/g, ' ').trim(); if (!/^[■|]/.test(l) && t.length >= tm) ctx.seenLines.add(t); } } };
+    if (landing) { sections.push({ title: '基本資料', body: landing.body }); seedLines(landing.body); }
+
+    let fatal = false, stopped = '', foundAny = false, listShown = false;
     for (let ri = 0; ri < ranges.length && !state.stop && !fatal && !stopped; ri++) {
       const rg = ranges[ri];
       if (ri > 0) { overlay(`${px}切換年份範圍：${esc(rg.label)}…`); await pace(s); await setYearRange(s, rg.idx); }
       overlay(`${px}載入完整就診清單${rg.label ? '（' + esc(rg.label) + '）' : ''}…`);
+      await ensureList(s, getRows);                         // 看不到清單就點「彙總」分頁
       await scrollLoadAll(s, getRows);
       const rowsNow = getRows();
+      if (!rowsNow.length) {
+        skipped.push({ title: '年份範圍：' + rg.label, reason: '這個範圍沒有就診紀錄' });
+        if (foundAny && s.yearStopEmpty !== false) break;   // 已經找到資料，遇到空範圍就不再往更久以前抓
+        continue;
+      }
       let baseRaw = '';
-      if (ri === 0) {
-        const snap = snapshot(s, skipEls);                 // 第一段：基本資料＋清單
+      if (!foundAny) {
+        const snap = snapshot(s, skipEls);                 // 第一段有資料的範圍：彙總清單
         baseRaw = snap.raw;
         sections.push({ title: '彙總' + (rg.label && ranges.length > 1 ? '（' + rg.label + '）' : ''), body: snap.body });
-        // 彙總裡已經出現的文字行，逐筆明細就不要再重複一次（例如基本資料）
-        if (Array.isArray(snap.body)) { const tm = Number(s.trimMin) || 40; for (const l of snap.body) { const t = l.replace(/\s+/g, ' ').trim(); if (!/^[■|]/.test(l) && t.length >= tm) ctx.seenLines.add(t); } }
-      } else if (rowsNow.length) {
+        seedLines(snap.body);                              // 彙總裡已經出現的文字行，逐筆明細就不要再重複一次
+      } else {
         sections.push({ title: '彙總（年份範圍：' + rg.label + '）', body: rowsAsBody(rowsNow, rg.label, s) });
         baseRaw = snapshot(s, skipEls).raw;
-      } else {
-        skipped.push({ title: '年份範圍：' + rg.label, reason: '這個範圍沒有就診紀錄' });
-        continue;
       }
-      if (!rowsNow.length) {
-        if (ri === 0 && ranges.length === 1) skipped.push({ title: '逐筆明細', reason: '找不到就診列：自動偵測不到日期開頭的列。請在面板按「設定每次就診列」點一筆範例' });
-        else if (ri === 0) skipped.push({ title: '年份範圍：' + rg.label, reason: '這個範圍沒有就診紀錄' });
-        continue;
-      }
+      foundAny = true;
       // 點入後若整頁換成明細（清單不見了），依序嘗試：直接改網址回彙總 → 關彈窗 → 按「返回」鈕 → 瀏覽器上一頁；
       // 回來後年份範圍可能被重設，要重新選回這個範圍
       const rebuild = async () => {
-        const ensure = async () => { if (ysel0) await setYearRange(s, rg.idx); };
+        const ensure = async () => { if (ysel0) await setYearRange(s, rg.idx); await ensureList(s, getRows); };
         if (await gotoSummary(s)) { await ensure(); if (getRows().length) return; }
         closeOverlayModals(); await sleep(200);
         if (getRows().length) return;
@@ -1412,6 +1440,7 @@
       if (dr.fatal) { fatal = true; skipped.push({ title: '（未完成）', reason: '系統要求重新登入，已自動停止' }); }
       else if (dr.stopReason) { stopped = dr.stopReason; skipped.push({ title: '（未完成）', reason: dr.stopReason }); }
     }
+    if (!foundAny && !state.stop) skipped.push({ title: '逐筆明細', reason: '所有年份範圍都找不到就診列：已嘗試點「彙總」分頁。若畫面上其實有清單，請在面板按「設定每次就診列」點一筆範例' });
     if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
     // 還原使用者原本選的年份範圍
     if (ysel0 && ranges.length > 1) { try { await setYearRange(s, origIdx); } catch (e) {} }
@@ -1650,7 +1679,7 @@
           ${items.map((x, i) => `<label style="display:block"><input type="checkbox" data-i="${i}" ${x.note ? '' : 'checked'}> ${esc(x.label)}${x.note ? ` <span style="color:#fbbf24">（${x.note}）</span>` : ''}</label>`).join('')}
         </div></div>
       <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${(s.subSelector || autoN) ? '#86efac' : '#fbbf24'};margin:4px 0">
-        逐筆就診列：${s.subSelector ? `已設定範例 ✓（${findItems(s.subSelector, s).length} 筆）` : autoN ? `自動偵測到 ${autoN} 筆，直接按「開始抓取」即可` : '自動偵測不到；請按下方「設定每次就診列」點一筆範例'}</div>
+        逐筆就診列：${s.subSelector ? `已設定範例 ✓（${findItems(s.subSelector, s).length} 筆）` : autoN ? `自動偵測到 ${autoN} 筆，直接按「開始抓取」即可` : '目前畫面沒有就診清單（可能在病人首頁）：開始抓取時會自動點上方選單的「彙總」找清單；若找不到再按下方「設定每次就診列」點一筆範例'}</div>
       格式 ${sel('fmt', [['text', '精簡文字（頁數少、好閱讀）'], ['table', '保留表格']], s.format)}<br>
       速度 ${sel('spd', [[5, '慢（每項 5 秒，最安全）'], [3, '一般（每項 3 秒）'], [1.5, '快（每項 1.5 秒）']], s.delay)}<br>
       <label class="sumNote2" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="dbtn" ${s.detailBtns !== false ? 'checked' : ''}> 每筆就診裡自動點入明細（完整病摘、醫囑、病程、護理…）</label><br>
