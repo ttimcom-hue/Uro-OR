@@ -26,6 +26,8 @@
     detailBtns: true,                                // 每一筆就診裡，自動點入明細按鈕
     trimRepeat: true,                                // 逐筆就診只保留與先前不同的文字（門診常是複製貼上）
     medSummary: true,                                // 跨就診合併用藥，做成「用藥彙整」表
+    allYears: true,                                  // 自動切換所有年份範圍（1~7年、8~14年…），各範圍都抓
+    yearSelect: '#selYearRange',                     // 年份範圍下拉選單
     detailButtons: '完整版,病摘,醫囑,病程紀錄,病程,護理紀錄,護理,報告,明細,內容',
     expandSelector: '.accordionTitle',               // 擷取前自動展開被收合的區塊
     blockSelector: '.panel',                         // 以區塊為單位去除重複內容
@@ -1056,16 +1058,18 @@
     return prev;
   }
 
-  async function drillRows(parentTitle, s, baseSkipEls, baseRaw, baseSeen, sections, counters, progress, rebuild, getRows) {
+  async function drillRows(parentTitle, s, baseSkipEls, baseRaw, baseSeen, sections, counters, progress, rebuild, getRows, ctx) {
+    // ctx（跨年份範圍共用）：seen＝已抓過的就診識別、n＝已編號數、seenLines＝精簡重複的記憶
+    ctx = ctx || { seen: new Set(), n: 0, seenLines: new Set() };
     // 開頭先把每一筆就診的識別（整列文字：日期＋類別＋科別＋醫師＋診斷）記下來；
     // 之後以「內容」為準，每一筆只抓一次。明細頁常把清單整份再印一次，若用畫面上的索引會重覆抓到同一筆。
     const keys = [];
-    { const seen = new Set(); for (const r of getRows()) { const k = r.label; if (k && !seen.has(k)) { seen.add(k); keys.push(k); } } }
+    for (const r of getRows()) { const k = r.label; if (k && !ctx.seen.has(k)) { ctx.seen.add(k); keys.push(k); } }
     const total = keys.length;
     if (!total) return {};
 
     // 精簡重複：跨就診記住看過的文字行，每一筆只留「新出現」的內容（門診常是整段複製貼上）
-    const seenLines = s.trimRepeat ? new Set() : null;
+    const seenLines = s.trimRepeat ? ctx.seenLines : null;
     const trim = body => {
       if (!seenLines || !Array.isArray(body)) return body;
       const kept = [];
@@ -1091,7 +1095,7 @@
     let lastRaw = baseRaw;   // 上一筆擷取到的內容；點入後畫面若還是上一筆的殘留內容，視為這筆沒有新明細
     for (let j = 0; j < total && !state.stop; j++) {
       const key = keys[j];
-      const secTitle = `${parentTitle}${j + 1}：${key}`;
+      const secTitle = `${parentTitle}${++ctx.n}：${key}`;
       state.curTitle = secTitle;
       progress(j, total, key);
       await pace(s);
@@ -1206,6 +1210,33 @@
   }
 
   // 只抓彙總：把目前畫面當作清單，逐筆點入每一筆就診
+  // 年份範圍下拉（#selYearRange）：每次重新查詢元素（換頁後節點可能重建）
+  function findYearSelect(s) {
+    for (const d of allDocs()) { try { const el = d.querySelector(s.yearSelect); if (el && el.tagName === 'SELECT' && !el.closest('#' + OVERLAY_ID)) return el; } catch (e) {} }
+    return null;
+  }
+  async function setYearRange(s, idx) {
+    const el = findYearSelect(s);
+    if (!el || el.selectedIndex === idx) return !!el;
+    el.selectedIndex = idx;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    state.lastActivity = Date.now();
+    await waitIdle(s);
+    await expandAll(s);
+    return true;
+  }
+  // 把就診清單的列轉成「彙總清單」文字／表格（年份範圍第二段以後用，避免重複基本資料）
+  function rowsAsBody(rows, label, s) {
+    const cellsOf = r => [...r.el.children].map(c => textOf(c)).filter((x, i, a) => x || i < a.length);
+    if (s.format === 'table') {
+      return `<p><b>■ 彙總清單（${esc(label)}）</b></p><table border="1" cellpadding="2" cellspacing="0" style="border-collapse:collapse;font-size:9pt">` +
+        rows.map(r => '<tr>' + cellsOf(r).map(c => `<td>${esc(c)}</td>`).join('') + '</tr>').join('') + '</table>';
+    }
+    return ['■ 彙總清單（' + label + '）', ...rows.map(r => '| ' + cellsOf(r).map(c => c.replace(/\|/g, '／')).join(' | ') + ' |')];
+  }
+
+  // 只抓彙總：把目前畫面當作清單，逐筆點入每一筆就診；有年份範圍下拉時，每個範圍都跑一遍（舊資料才找得到）
   async function collectSummary(s, prefix = '') {
     const sections = [], skipped = [];
     const px = prefix ? prefix + ' ' : '';
@@ -1215,37 +1246,70 @@
     const skipEls = [...menuEls];
     await waitIdle(s);
     await expandAll(s);
-    // 清單常是捲動才載入：先捲到底把每一筆都載入，再擷取彙總與逐筆
     const getRows = rowGetter(s);
-    overlay(`${px}載入完整就診清單…`);
-    await scrollLoadAll(s, getRows);
-    const snap = snapshot(s, skipEls);
-    sections.push({ title: '彙總', body: snap.body });
-    // 有設定就診列範例就用它；否則自動偵測（內容區裡第一格是日期的表格列）
-    if (!getRows().length) {
-      skipped.push({ title: '逐筆明細', reason: '找不到就診列：自動偵測不到日期開頭的列。請在面板按「設定每次就診列」點一筆範例' });
-      return { sections, skipped, fatal: false };
-    }
     const counters = { consecutive: 0 };
-    // 點入後若整頁換成明細（清單不見了），依序嘗試：直接改網址回彙總 → 關彈窗 → 按「返回」鈕 → 瀏覽器上一頁
-    const rebuild = async () => {
-      if (await gotoSummary(s)) { if (getRows().length) return; }
-      closeOverlayModals(); await sleep(200);
-      if (getRows().length) return;
-      for (const d of allDocs()) {
-        const back = [...d.querySelectorAll('button, a, [role=button], .back, .btn')].find(x => visible(x) && /返回|回上頁|上一頁|回彙總|回清單|回總覽|back/i.test(textOf(x) + ' ' + (x.getAttribute('aria-label') || '')));
-        if (back) { clickEl(back); await waitIdle(s); await expandAll(s); if (getRows().length) return; }
-      }
-      history.back(); await waitIdle(s); await expandAll(s);
-    };
+    const ctx = { seen: new Set(), n: 0, seenLines: new Set() };
     const progress = (j, total, rowLabel) => overlay(`${px}逐筆明細：第 ${j + 1}/${total} 筆 ${esc(rowLabel)}<br><span style="color:#cbd5e1;font-size:12px">每筆間隔約 ${s.delay} 秒，請勿操作頁面</span>`);
-    const baseSeen = new Map(state.seenBlocks);
-    const dr = await drillRows('就診', s, skipEls, snap.raw, baseSeen, sections, counters, progress, rebuild, getRows);
-    if (dr.fatal) skipped.push({ title: '（未完成）', reason: '系統要求重新登入，已自動停止' });
-    else if (dr.stopReason) skipped.push({ title: '（未完成）', reason: dr.stopReason });
-    else if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
+
+    // 要跑哪些年份範圍：預設就是目前這一個；有下拉且允許時，全部都跑（目前選的先跑）
+    const ysel0 = s.allYears !== false ? findYearSelect(s) : null;
+    const origIdx = ysel0 ? ysel0.selectedIndex : 0;
+    let ranges = [{ idx: origIdx, label: ysel0 ? (ysel0.options[origIdx] || {}).text || '' : '' }];
+    if (ysel0 && ysel0.options.length > 1) {
+      const all = [...ysel0.options].map((o, i) => ({ idx: i, label: (o.text || '').trim() })).filter(r => r.idx !== origIdx);
+      ranges = ranges.concat(all);
+    }
+    ranges[0].label = (ranges[0].label || '').trim();
+
+    let fatal = false, stopped = '';
+    for (let ri = 0; ri < ranges.length && !state.stop && !fatal && !stopped; ri++) {
+      const rg = ranges[ri];
+      if (ri > 0) { overlay(`${px}切換年份範圍：${esc(rg.label)}…`); await pace(s); await setYearRange(s, rg.idx); }
+      overlay(`${px}載入完整就診清單${rg.label ? '（' + esc(rg.label) + '）' : ''}…`);
+      await scrollLoadAll(s, getRows);
+      const rowsNow = getRows();
+      let baseRaw = '';
+      if (ri === 0) {
+        const snap = snapshot(s, skipEls);                 // 第一段：基本資料＋清單
+        baseRaw = snap.raw;
+        sections.push({ title: '彙總' + (rg.label && ranges.length > 1 ? '（' + rg.label + '）' : ''), body: snap.body });
+        // 彙總裡已經出現的文字行，逐筆明細就不要再重複一次（例如基本資料）
+        if (Array.isArray(snap.body)) for (const l of snap.body) { if (!/^[■|]/.test(l)) ctx.seenLines.add(l.replace(/\s+/g, ' ').trim()); }
+      } else if (rowsNow.length) {
+        sections.push({ title: '彙總（年份範圍：' + rg.label + '）', body: rowsAsBody(rowsNow, rg.label, s) });
+        baseRaw = snapshot(s, skipEls).raw;
+      } else {
+        skipped.push({ title: '年份範圍：' + rg.label, reason: '這個範圍沒有就診紀錄' });
+        continue;
+      }
+      if (!rowsNow.length) {
+        if (ri === 0 && ranges.length === 1) skipped.push({ title: '逐筆明細', reason: '找不到就診列：自動偵測不到日期開頭的列。請在面板按「設定每次就診列」點一筆範例' });
+        else if (ri === 0) skipped.push({ title: '年份範圍：' + rg.label, reason: '這個範圍沒有就診紀錄' });
+        continue;
+      }
+      // 點入後若整頁換成明細（清單不見了），依序嘗試：直接改網址回彙總 → 關彈窗 → 按「返回」鈕 → 瀏覽器上一頁；
+      // 回來後年份範圍可能被重設，要重新選回這個範圍
+      const rebuild = async () => {
+        const ensure = async () => { if (ysel0) await setYearRange(s, rg.idx); };
+        if (await gotoSummary(s)) { await ensure(); if (getRows().length) return; }
+        closeOverlayModals(); await sleep(200);
+        if (getRows().length) return;
+        for (const d of allDocs()) {
+          const back = [...d.querySelectorAll('button, a, [role=button], .back, .btn')].find(x => visible(x) && /返回|回上頁|上一頁|回彙總|回清單|回總覽|back/i.test(textOf(x) + ' ' + (x.getAttribute('aria-label') || '')));
+          if (back) { clickEl(back); await waitIdle(s); await expandAll(s); await ensure(); if (getRows().length) return; }
+        }
+        history.back(); await waitIdle(s); await expandAll(s); await ensure();
+      };
+      const baseSeen = new Map(state.seenBlocks);
+      const dr = await drillRows('就診', s, skipEls, baseRaw, baseSeen, sections, counters, progress, rebuild, getRows, ctx);
+      if (dr.fatal) { fatal = true; skipped.push({ title: '（未完成）', reason: '系統要求重新登入，已自動停止' }); }
+      else if (dr.stopReason) { stopped = dr.stopReason; skipped.push({ title: '（未完成）', reason: dr.stopReason }); }
+    }
+    if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
+    // 還原使用者原本選的年份範圍
+    if (ysel0 && ranges.length > 1) { try { await setYearRange(s, origIdx); } catch (e) {} }
     if (s.medSummary) { const ml = medSummaryLines(); if (ml) sections.splice(1, 0, { title: '用藥彙整', body: ml }); }
-    return { sections, skipped, fatal: !!dr.fatal };
+    return { sections, skipped, fatal };
   }
 
   // 單一病人
@@ -1470,6 +1534,7 @@
       速度 ${sel('spd', [[5, '慢（每項 5 秒，最安全）'], [3, '一般（每項 3 秒）'], [1.5, '快（每項 1.5 秒）']], s.delay)}<br>
       <label class="sumNote2" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="dbtn" ${s.detailBtns !== false ? 'checked' : ''}> 每筆就診裡自動點入明細（完整病摘、醫囑、病程、護理…）</label><br>
       <label class="sumNote3" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="trim" ${s.trimRepeat !== false ? 'checked' : ''}> 精簡重複：門診等每次只留跟先前不同的文字</label><br>
+      <label class="sumNote5" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="yrs" ${s.allYears !== false ? 'checked' : ''}> 自動切換所有年份範圍（1~7年、8~14年…，舊資料才找得到）</label><br>
       <label class="sumNote4" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="med" ${s.medSummary !== false ? 'checked' : ''}> 用藥彙整：跨就診把同一個藥合併成一列（劑量、頻次、期間、次數）</label><br>
       <label><input type="checkbox" class="api" ${s.appendApi ? 'checked' : ''}> 附上系統 API 原始資料（頁數會變多）</label>
       <details style="margin-top:6px"><summary style="cursor:pointer">🧑‍🤝‍🧑 批量：多位病人</summary>
@@ -1495,6 +1560,7 @@
       o.querySelector('.sumNote2').style.display = curMode() === 'summary' ? '' : 'none';
       o.querySelector('.sumNote3').style.display = curMode() === 'summary' ? '' : 'none';
       o.querySelector('.sumNote4').style.display = curMode() === 'summary' ? '' : 'none';
+      o.querySelector('.sumNote5').style.display = curMode() === 'summary' ? '' : 'none';
     });
     const oc = o.querySelector('.ocno');
     if (oc) oc.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); o.querySelector('[data-b=open]').click(); } });
@@ -1503,7 +1569,7 @@
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'pickMenu') startPick('menuSelector');
