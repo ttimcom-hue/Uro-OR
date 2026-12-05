@@ -43,7 +43,7 @@
     maxLabel: 30,
     format: 'text',  // text（精簡文字，頁數最少、AI 好讀）| table（保留表格）
     delay: 3,        // 秒：每次點選之間的間隔（另加隨機 0~50%），避免對系統造成負擔
-    quiet: 1.5,      // 秒：無網路請求且畫面無變動多久視為載入完成
+    quiet: 1.0,      // 秒：無網路請求且畫面無變動多久視為載入完成
     timeout: 25,     // 秒：單一項目最長等待
     maxErrors: 3,    // 連續錯誤幾次就自動停止
     target: 'copy',  // copy（複製貼到 Google 文件）| gdoc（直接上傳，需設定 OAuth）| html（下載）
@@ -56,7 +56,7 @@
     pending: new Map(), lastActivity: Date.now(),
     running: false, stop: false, guard: false, drilling: false,
     observed: new WeakSet(), events: [], seenBlocks: new Map(), curTitle: '',
-    meds: [], medSig: new Set(), popups: [], mutN: 0, dupDropped: 0
+    meds: [], medSig: new Set(), popups: [], mutN: 0, dupDropped: 0, lastClickAt: 0, delayMul: 1, cleanStreak: 0
   };
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -352,14 +352,17 @@
   }
 
   // 每次點選之間留間隔（另加隨機），避免操作過快造成系統錯誤
+  // 兩次點擊「開始」之間至少間隔 delay 秒（含系統自己載入的時間）：載入花了 2 秒就只再等 1 秒，
+  // 對系統的請求頻率不變、但總時間比「載入完再多等 delay 秒」短很多。遇到錯誤會自動放慢（delayMul）。
   async function pace(s, factor = 1) {
-    const ms = s.delay * 1000 * factor * (1 + Math.random() * 0.5);
-    const end = Date.now() + ms;
-    while (Date.now() < end && !state.stop) await sleep(200);
+    const gap = s.delay * 1000 * factor * (state.delayMul || 1) * (1 + Math.random() * 0.5);
+    const end = (state.lastClickAt || 0) + gap;
+    while (Date.now() < end && !state.stop) await sleep(150);
   }
 
   function clickEl(el) {
     state.lastActivity = Date.now();
+    state.lastClickAt = Date.now();
     try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
     const opts = { bubbles: true, cancelable: true, view: el.ownerDocument.defaultView };
     el.dispatchEvent(new MouseEvent('mousedown', opts));
@@ -688,6 +691,38 @@
     });
   }
 
+  // ---------- 簡易 ZIP（不壓縮，檔名 UTF-8）：批量一次下載成一個檔，不用每位病人各按一次儲存 ----------
+  const ZIPLIB = (() => {
+    const T = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }
+    const crc = d => { let c = 0xFFFFFFFF; for (let i = 0; i < d.length; i++) c = T[(c ^ d[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+    return function build(files) {
+      const d = new Date(), tm = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), dt = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+      const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+      const hdr = (sig, len) => { const b = new DataView(new ArrayBuffer(len)); b.setUint32(0, sig, true); return b; };
+      for (const f of files) {
+        const nm = enc.encode(f.name), data = enc.encode(f.text), c = crc(data), sz = data.length;
+        const L = hdr(0x04034b50, 30); L.setUint16(4, 20, true); L.setUint16(6, 0x0800, true); L.setUint16(8, 0, true); L.setUint16(10, tm, true); L.setUint16(12, dt, true);
+        L.setUint32(14, c, true); L.setUint32(18, sz, true); L.setUint32(22, sz, true); L.setUint16(26, nm.length, true); L.setUint16(28, 0, true);
+        parts.push(new Uint8Array(L.buffer), nm, data);
+        const C = hdr(0x02014b50, 46); C.setUint16(4, 20, true); C.setUint16(6, 20, true); C.setUint16(8, 0x0800, true); C.setUint16(10, 0, true); C.setUint16(12, tm, true); C.setUint16(14, dt, true);
+        C.setUint32(16, c, true); C.setUint32(20, sz, true); C.setUint32(24, sz, true); C.setUint16(28, nm.length, true); C.setUint32(42, off, true);
+        cen.push(new Uint8Array(C.buffer), nm); off += 30 + nm.length + sz;
+      }
+      const csz = cen.reduce((a, b) => a + b.length, 0), E = hdr(0x06054b50, 22);
+      E.setUint16(8, files.length, true); E.setUint16(10, files.length, true); E.setUint32(12, csz, true); E.setUint32(16, off, true);
+      return new Blob([...parts, ...cen, new Uint8Array(E.buffer)], { type: 'application/zip' });
+    };
+  })();
+  function downloadZip(files, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(ZIPLIB(files));
+    a.download = name;
+    document.documentElement.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000);
+  }
+
   // ---------- 組成文件 ----------
   function patientInfo() {
     const q = new URLSearchParams((location.hash.split('?')[1] || '') + '&' + location.search.slice(1));
@@ -942,6 +977,9 @@
     const errTexts = [...ev.filter(e => e.kind === 'dialog').map(e => e.msg), ...dialogs].filter(t => ERR_RE.test(t));
     const httpErr = ev.filter(e => e.kind === 'http');
     const fatal = errTexts.some(t => FATAL_RE.test(t)) || httpErr.some(e => e.status === 401 || e.status === 403);
+    const nErr = errTexts.length + httpErr.filter(e => e.status >= 500).length;
+    if (nErr) { state.delayMul = Math.min(4, (state.delayMul || 1) * 2); state.cleanStreak = 0; }
+    else if (++state.cleanStreak >= 8 && state.delayMul > 1) { state.delayMul = Math.max(1, state.delayMul * 0.75); state.cleanStreak = 0; }
     return { snap, popupSnaps, dupDropped, newCaps: state.captures.slice(capStart), mut: state.mutN - mutStart, evMsgs: ev.map(e => (e.msg || '').slice(0, 70)).slice(0, 3), ok, blocked: ev.some(e => e.kind === 'blocked'), errors: errTexts.length + httpErr.filter(e => e.status >= 500).length, fatal };
   }
 
@@ -1384,7 +1422,7 @@
   // 單一病人
   async function crawl(keys, mode = 'menus') {
     const s = await getSettings();
-    state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set();
+    state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set(); state.delayMul = 1; state.cleanStreak = 0;
     const autoSkip = new Set(s.autoSkip || []);
     let out = { sections: [], skipped: [] };
     setGuard(true);
@@ -1432,6 +1470,8 @@
     // 批量無法用「複製」（剪貼簿一次一份），自動改為下載
     const bs = { ...s, target: s.target === 'copy' ? 'html' : s.target };
     const results = [];
+    const zipFiles = [];      // 批量：全部病人收進同一個 ZIP，最後只下載一次
+    const asText = bs.format !== 'table';
     setGuard(true);
     try {
       for (let p = 0; p < patients.length && !state.stop; p++) {
@@ -1447,9 +1487,9 @@
         if (bs.target === 'gdoc' && HAS_EXT) {
           const res = await chrome.runtime.sendMessage({ type: 'upload', docs: docs.map(d => ({ name: d.name, html: d.html })), folderId: bs.folderId, openTab: false });
           if (res && res.ok) results.push({ no, files: res.files });
-          else { docs.forEach(d => download(d, bs.format !== 'table')); results.push({ no, downloaded: docs.length, error: '上傳失敗已改下載：' + (res ? res.error : '') }); }
+          else { docs.forEach((d, i) => zipFiles.push({ name: `EPR_${no}${docs.length > 1 ? '_' + (i + 1) : ''}${asText ? '.txt' : '.html'}`, text: asText ? d.text : d.html })); results.push({ no, downloaded: docs.length, error: '上傳失敗已放進 ZIP：' + (res ? res.error : '') }); }
         } else {
-          docs.forEach(d => download(d, bs.format !== 'table'));
+          docs.forEach((d, i) => zipFiles.push({ name: `EPR_${no}${docs.length > 1 ? '_' + (i + 1) : ''}${asText ? '.txt' : '.html'}`, text: asText ? d.text : d.html }));
           results.push({ no, downloaded: docs.length });
         }
         if (out.fatal) { results.push({ no: '—', error: '系統要求重新登入，已停止批量' }); break; }
@@ -1462,20 +1502,32 @@
     } finally {
       setGuard(false); state.running = false; state.curTitle = '';
     }
-    batchSummary(results, bs);
+    let zipName = '';
+    if (zipFiles.length) {
+      const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+      zipName = `EPR_batch_${stamp}.zip`;
+      const index = ['病歷匯出批量索引', '匯出時間：' + new Date().toLocaleString('zh-TW', { hour12: false }), ''].concat(
+        results.map(r => `${r.no}：${r.error && !r.downloaded ? '失敗 — ' + r.error : '已匯出 ' + (r.downloaded || (r.files || []).length) + ' 檔' + (r.error ? '（' + r.error + '）' : '')}`)).join('\n');
+      const all = [{ name: '00_索引.txt', text: index }, ...zipFiles];
+      try { downloadZip(all, zipName); } catch (e) { zipName = ''; }
+      state.lastZip = { all, zipName };
+    }
+    batchSummary(results, bs, zipName);
   }
 
-  function batchSummary(results, s) {
+  function batchSummary(results, s, zipName) {
     const ok = results.filter(r => !r.error || r.downloaded).length;
     const rows = results.map(r => {
       if (r.files) return `<div>✅ ${esc(r.no)}：` + r.files.map(f => `<a href="${esc(f.webViewLink)}" target="_blank" style="color:#93c5fd">Google 文件</a>`).join(' ') + '</div>';
-      if (r.downloaded) return `<div>✅ ${esc(r.no)}：已下載 ${r.downloaded} 檔${r.error ? '（' + esc(r.error) + '）' : ''}</div>`;
+      if (r.downloaded) return `<div>✅ ${esc(r.no)}：已匯出 ${r.downloaded} 檔${r.error ? '（' + esc(r.error) + '）' : ''}</div>`;
       return `<div>❌ ${esc(r.no)}：${esc(r.error)}</div>`;
     }).join('');
-    const tip = s.target === 'gdoc'
-      ? ''
-      : '<div style="color:#cbd5e1;font-size:12px;margin-top:4px">檔案已分別下載，請一次上傳到 Google 雲端硬碟，再用右鍵「開啟方式 → Google 文件」轉檔。</div>';
+    const tip = !zipName ? '' :
+      `<div style="margin-top:6px">📦 全部病人已打包成<b>一個檔案</b>：<code>${esc(zipName)}</code>（只需按一次儲存）<br><button data-zip>⬇ 再下載一次</button></div>
+       <div style="color:#cbd5e1;font-size:12px;margin-top:4px">解壓縮後每位病人一個檔（EPR_病歷號.txt）；要放進 Google 文件：上傳到雲端硬碟，右鍵「開啟方式 → Google 文件」。</div>`;
     overlay(`批量結束（成功 ${ok}/${results.length}）<br>${rows}${tip}`, { done: true });
+    const zb = document.querySelector('#' + OVERLAY_ID + ' [data-zip]');
+    if (zb) { zb.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; zb.onclick = () => { if (state.lastZip) downloadZip(state.lastZip.all, state.lastZip.zipName); }; }
   }
 
   // ---------- 點選範例模式 ----------
