@@ -113,8 +113,41 @@
   }
 
   // ---------- 抓取期間的保護：不開新視窗、不跳警示 ----------
+  // 背景執行保護：分頁被切到背景或被視窗蓋住時，瀏覽器會把計時器降到每分鐘一次。
+  // 抓取期間放一段無聲音訊＋持有 Web Lock＋螢幕喚醒鎖，瀏覽器就不會降速；並在誤關分頁時提示。
+  const keep = { ac: null, lockRelease: null, wake: null };
+  function onBeforeUnload(e) { e.preventDefault(); e.returnValue = ''; return ''; }
+  function keepAlive(on) {
+    try {
+      if (on) {
+        window.addEventListener('beforeunload', onBeforeUnload);
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC && !keep.ac) {
+            keep.ac = new AC(); const o = keep.ac.createOscillator(), g = keep.ac.createGain();
+            g.gain.value = 0.00001; o.connect(g); g.connect(keep.ac.destination); o.start();
+            if (keep.ac.state === 'suspended') keep.ac.resume().catch(() => {});
+          }
+        } catch (e) {}
+        try {
+          if (navigator.locks && !keep.lockRelease) {
+            navigator.locks.request('epr-exporter-keepalive', () => new Promise(r => { keep.lockRelease = r; })).catch(() => {});
+          }
+        } catch (e) {}
+        try {
+          if (navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { if (state.guard) keep.wake = w; else w.release(); }).catch(() => {});
+        } catch (e) {}
+      } else {
+        window.removeEventListener('beforeunload', onBeforeUnload);
+        try { if (keep.ac) keep.ac.close(); } catch (e) {} keep.ac = null;
+        try { if (keep.lockRelease) keep.lockRelease(); } catch (e) {} keep.lockRelease = null;
+        try { if (keep.wake) keep.wake.release(); } catch (e) {} keep.wake = null;
+      }
+    } catch (e) {}
+  }
   function setGuard(on) {
     state.guard = on;
+    keepAlive(on);
     for (const d of allDocs()) {
       try { d.defaultView.postMessage({ [TAG]: true, type: 'ctl', guard: on }, '*'); } catch (e) {}
     }
