@@ -32,6 +32,9 @@
     detailCats: '住院,急診',                          // 只對這些類別的就診點入明細按鈕（門診的護理紀錄等不重要）
     trimMin: 40,                                     // 精簡重複：只省略 ≥ 這麼多字的重複行（短句每次都保留）
     yearSelect: '#selYearRange',                     // 年份範圍下拉選單
+    skipVisits: '糖尿病,高血壓,疫苗,營養,飲食諮詢,長照,居家喘息,約檢,健康檢查', // 門診的診斷／科別含這些字 → 不點進明細（清單仍保留一行）
+    keepVisits: '泌尿',                              // 例外：含這些字的就診一律完整抓（例如泌尿科）
+    skipOnlyOutpatient: true,                        // 只略過門診；住院、急診一律完整抓
     yearStopEmpty: true,                             // 已經找到資料後，遇到沒有紀錄的範圍就停止，不再往更久以前抓
     detailButtons: '完整版,病摘,醫囑,病程紀錄,病程,護理紀錄,護理,報告,明細,內容',
     expandSelector: '.accordionTitle',               // 擷取前自動展開被收合的區塊
@@ -1153,6 +1156,15 @@
     return prev;
   }
 
+  // 這一筆就診要不要略過（比較不重要的長期追蹤等）：回傳符合的關鍵字，空字串＝要抓
+  function skipReason(label, s) {
+    const sv = splitList(s.skipVisits);
+    if (!sv.length) return '';
+    if (s.skipOnlyOutpatient !== false && !/門診/.test(label)) return '';   // 住院、急診一律完整抓
+    if (splitList(s.keepVisits).some(k => label.includes(k))) return '';    // 例外名單（例如泌尿科）
+    return sv.find(k => label.includes(k)) || '';
+  }
+
   async function drillRows(parentTitle, s, baseSkipEls, baseRaw, baseSeen, sections, counters, progress, rebuild, getRows, ctx) {
     // ctx（跨年份範圍共用）：seen＝已抓過的就診識別、n＝已編號數、seenLines＝精簡重複的記憶
     ctx = ctx || { seen: new Set(), n: 0, seenLines: new Set() };
@@ -1195,6 +1207,8 @@
     let lastRaw = baseRaw;   // 上一筆擷取到的內容；點入後畫面若還是上一筆的殘留內容，視為這筆沒有新明細
     for (let j = 0; j < total && !state.stop; j++) {
       const key = keys[j];
+      const why = skipReason(key, s);
+      if (why) { (ctx.skipped = ctx.skipped || []).push({ key, why }); continue; }   // 不重要的就診：清單保留一行，不點進明細
       const secTitle = `${parentTitle}${++ctx.n}：${key}`;
       state.curTitle = secTitle;
       progress(j, total, key);
@@ -1440,6 +1454,11 @@
       if (dr.fatal) { fatal = true; skipped.push({ title: '（未完成）', reason: '系統要求重新登入，已自動停止' }); }
       else if (dr.stopReason) { stopped = dr.stopReason; skipped.push({ title: '（未完成）', reason: dr.stopReason }); }
     }
+    if (ctx.skipped && ctx.skipped.length) {
+      const byWhy = {}; for (const x of ctx.skipped) (byWhy[x.why] = byWhy[x.why] || []).push(x.key);
+      const lines = Object.entries(byWhy).map(([w, ks]) => `「${w}」${ks.length} 筆：` + ks.slice(0, 12).map(k => k.split(' ').slice(0, 3).join(' ')).join('、') + (ks.length > 12 ? `…（另 ${ks.length - 12} 筆）` : ''));
+      skipped.push({ title: `略過不重要的就診 ${ctx.skipped.length} 筆（仍列在彙總清單，只是沒點進明細）`, reason: lines.join('；') });
+    }
     if (!foundAny && !state.stop) skipped.push({ title: '逐筆明細', reason: '所有年份範圍都找不到就診列：已嘗試點「彙總」分頁。若畫面上其實有清單，請在面板按「設定每次就診列」點一筆範例' });
     if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
     // 還原使用者原本選的年份範圍
@@ -1665,6 +1684,9 @@
     const summaryOnly = s.summaryOnly !== false;
     if (summaryOnly && !s.subSelector) { overlay('載入完整就診清單…'); await scrollLoadAll(s, () => autoRows(s)); }
     const autoN = s.subSelector ? 0 : autoRows(s).length;
+    const rowLabels = (s.subSelector ? findItems(s.subSelector, s) : autoRows(s)).map(r => r.label);
+    const skipCount = (sv, kv, only) => rowLabels.filter(l => skipReason(l, { ...s, skipVisits: sv, keepVisits: kv, skipOnlyOutpatient: only })).length;
+    const preSkip = skipCount(s.skipVisits, s.keepVisits, s.skipOnlyOutpatient);
     if (!s.subSelector && autoN) flash(autoRows(s).map(x => x.el), '#4caf50', 2500);
     const remembered = !!savedUrl();
     overlay(`病歷號：${esc(patient || '未偵測到')}
@@ -1680,6 +1702,13 @@
         </div></div>
       <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${(s.subSelector || autoN) ? '#86efac' : '#fbbf24'};margin:4px 0">
         逐筆就診列：${s.subSelector ? `已設定範例 ✓（${findItems(s.subSelector, s).length} 筆）` : autoN ? `自動偵測到 ${autoN} 筆，直接按「開始抓取」即可` : '目前畫面沒有就診清單（可能在病人首頁）：開始抓取時會自動點上方選單的「彙總」找清單；若找不到再按下方「設定每次就診列」點一筆範例'}</div>
+      <details class="sumNote6" style="${summaryOnly ? '' : 'display:none'};margin:4px 0"><summary style="cursor:pointer">⏭ 略過不重要的就診（預計略過 <b class="skn">${preSkip}</b> / ${rowLabels.length} 筆）</summary>
+        <div style="font-size:12px;color:#cbd5e1;margin:3px 0">門診的診斷／科別含這些字 → 不點進明細（仍列在彙總清單）。逗號分隔，清空＝全部都抓。</div>
+        <input class="skipv" value="${esc(s.skipVisits || '')}" style="width:100%;box-sizing:border-box;color:#000;padding:3px 6px;border-radius:4px;border:0">
+        <div style="font-size:12px;color:#cbd5e1;margin:3px 0">例外（含這些字一律完整抓，例如泌尿科）：</div>
+        <input class="keepv" value="${esc(s.keepVisits || '')}" style="width:100%;box-sizing:border-box;color:#000;padding:3px 6px;border-radius:4px;border:0">
+        <label style="display:block;margin-top:3px"><input type="checkbox" class="onlyop" ${s.skipOnlyOutpatient !== false ? 'checked' : ''}> 只略過門診（住院、急診一律完整抓）</label>
+      </details>
       格式 ${sel('fmt', [['text', '精簡文字（頁數少、好閱讀）'], ['table', '保留表格']], s.format)}<br>
       速度 ${sel('spd', [[5, '慢（每項 5 秒，最安全）'], [3, '一般（每項 3 秒）'], [1.5, '快（每項 1.5 秒）']], s.delay)}<br>
       <label class="sumNote2" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="dbtn" ${s.detailBtns !== false ? 'checked' : ''}> 每筆就診裡自動點入明細（完整病摘、醫囑、病程、護理…）</label><br>
@@ -1711,7 +1740,11 @@
       o.querySelector('.sumNote3').style.display = curMode() === 'summary' ? '' : 'none';
       o.querySelector('.sumNote4').style.display = curMode() === 'summary' ? '' : 'none';
       o.querySelector('.sumNote5').style.display = curMode() === 'summary' ? '' : 'none';
+      o.querySelector('.sumNote6').style.display = curMode() === 'summary' ? '' : 'none';
     });
+    const refreshSkip = () => { const e = o.querySelector('.skn'); if (e) e.textContent = skipCount(o.querySelector('.skipv').value, o.querySelector('.keepv').value, o.querySelector('.onlyop').checked); };
+    ['.skipv', '.keepv'].forEach(q => { const e = o.querySelector(q); if (e) e.addEventListener('input', refreshSkip); });
+    const oo = o.querySelector('.onlyop'); if (oo) oo.addEventListener('change', refreshSkip);
     const oc = o.querySelector('.ocno');
     if (oc) oc.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); o.querySelector('[data-b=open]').click(); } });
     const chosenKeys = () => [...o.querySelectorAll('.lst input:checked')].map(c => ({ label: items[+c.dataset.i].label, n: items[+c.dataset.i].n }));
@@ -1719,7 +1752,7 @@
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'pickMenu') startPick('menuSelector');
