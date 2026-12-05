@@ -1544,7 +1544,38 @@
   }
 
   // 批量：多位病人，每位各產生一份
-  async function crawlBatch(patients, keys, mode = 'menus') {
+  // 批量進度存檔（IndexedDB）：每完成一位就存，中斷後可「繼續上次批量」。存不了就靜默略過。
+  const batchStore = {
+    open() {
+      return new Promise((res, rej) => {
+        try {
+          const r = indexedDB.open('eprExporter', 1);
+          r.onupgradeneeded = () => r.result.createObjectStore('batch');
+          r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+        } catch (e) { rej(e); }
+      });
+    },
+    async get() {
+      try {
+        const db = await this.open();
+        return await new Promise(res => { const q = db.transaction('batch').objectStore('batch').get('last'); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); });
+      } catch (e) { return null; }
+    },
+    async put(v) {
+      try {
+        const db = await this.open();
+        await new Promise(res => { const tx = db.transaction('batch', 'readwrite'); tx.objectStore('batch').put(v, 'last'); tx.oncomplete = tx.onerror = tx.onabort = () => res(); });
+      } catch (e) {}
+    },
+    async clear() {
+      try {
+        const db = await this.open();
+        await new Promise(res => { const tx = db.transaction('batch', 'readwrite'); tx.objectStore('batch').delete('last'); tx.oncomplete = tx.onerror = tx.onabort = () => res(); });
+      } catch (e) {}
+    }
+  };
+
+  async function crawlBatch(patients, keys, mode = 'menus', resume = null) {
     const s = await getSettings();
     state.running = true; state.stop = false;
     const autoSkip = new Set(s.autoSkip || []);
@@ -1553,10 +1584,19 @@
     const results = [];
     const zipFiles = [];      // 批量：全部病人收進同一個 ZIP，最後只下載一次
     const asText = bs.format !== 'table';
+    const save = { patients, done: [], finished: false, updated: Date.now() };
+    if (resume) {
+      for (const d of resume.done || []) { save.done.push(d); (d.results || []).forEach(r => results.push(r)); (d.files || []).forEach(f => zipFiles.push(f)); }
+    }
+    await batchStore.put(save);
+    const doneSet = new Set(save.done.map(d => d.no));
+    let completed = false;
     setGuard(true);
     try {
       for (let p = 0; p < patients.length && !state.stop; p++) {
         const no = patients[p];
+        if (doneSet.has(no)) continue; // 繼續上次：已完成的不重抓
+        const r0 = results.length, z0 = zipFiles.length;
         state.captures = []; state.capKeys.clear(); state.capBytes = 0;
         state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set();
         overlay(`病人 ${p + 1}/${patients.length}：病歷號 <b>${esc(no)}</b> — 切換中…`);
@@ -1574,15 +1614,19 @@
           results.push({ no, downloaded: docs.length });
         }
         if (out.fatal) { results.push({ no: '—', error: '系統要求重新登入，已停止批量' }); break; }
+        save.done.push({ no, results: results.slice(r0), files: zipFiles.slice(z0) }); save.updated = Date.now();
+        await batchStore.put(save);
+        if (p === patients.length - 1) completed = true;
         if (p < patients.length - 1 && !state.stop) await pace(bs, 2); // 病人之間間隔長一點
       }
-      if (state.stop) results.push({ no: '—', error: '使用者手動停止，後面的病人未處理' });
+      if (state.stop) results.push({ no: '—', error: '使用者手動停止，後面的病人未處理（可按面板的「繼續上次批量」接著抓）' });
       if (autoSkip.size !== (s.autoSkip || []).length) await saveSettings({ autoSkip: [...autoSkip] });
     } catch (e) {
       results.push({ no: '—', error: '程式錯誤：' + (e.message || e) });
     } finally {
       setGuard(false); state.running = false; state.curTitle = '';
     }
+    if (completed || save.done.length >= patients.length) { save.finished = true; await batchStore.put(save); }
     let zipName = '';
     if (zipFiles.length) {
       const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
@@ -1753,6 +1797,7 @@
         <div style="font-size:12px;color:#cbd5e1;margin:4px 0">貼上病歷號，一行一個。會逐一切換病人、各自存一份。批量只能「下載」或「直接上傳」，無法用複製。</div>
         <textarea class="nos" rows="4" style="width:100%;box-sizing:border-box;color:#000" placeholder="12341234&#10;23456789"></textarea>
         <button data-b="batch" style="background:#3b82f6;color:#fff;margin-top:4px">▶ 批量抓取</button>
+        <div class="resume" style="margin-top:4px"></div>
       </details>
       <div style="margin-top:8px;display:flex;gap:4px;flex-wrap:wrap">
         <button data-b="start" style="background:#3b82f6;color:#fff">▶ 開始抓取（這位病人）</button>
@@ -1781,6 +1826,20 @@
     const oc = o.querySelector('.ocno');
     if (oc) oc.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); o.querySelector('[data-b=open]').click(); } });
     const chosenKeys = () => [...o.querySelectorAll('.lst input:checked')].map(c => ({ label: items[+c.dataset.i].label, n: items[+c.dataset.i].n }));
+    batchStore.get().then(sv => {
+      const box = o.querySelector('.resume');
+      if (!box || !sv || sv.finished || !sv.patients || sv.done.length >= sv.patients.length) return;
+      const left = sv.patients.filter(n => !sv.done.some(d => d.no === n));
+      const btn = document.createElement('button');
+      btn.textContent = `⏯ 繼續上次批量（已完成 ${sv.done.length}/${sv.patients.length}，剩 ${left.length} 位）`;
+      btn.style.cssText = 'background:#f59e0b;color:#000;border:0;border-radius:4px;padding:4px 8px;cursor:pointer';
+      btn.onclick = async () => {
+        if (curMode() === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
+        if (!confirm(`接著抓剩下的 ${left.length} 位（前面 ${sv.done.length} 位已存好，最後會一起打包）。確定？`)) return;
+        crawlBatch(sv.patients, chosenKeys(), curMode(), sv);
+      };
+      box.appendChild(btn);
+    });
     o.querySelectorAll('[data-b]').forEach(b => {
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
       b.onclick = async () => {
