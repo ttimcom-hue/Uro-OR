@@ -27,6 +27,10 @@
     trimRepeat: true,                                // 逐筆就診只保留與先前不同的文字（門診常是複製貼上）
     medSummary: true,                                // 跨就診合併用藥，做成「用藥彙整」表
     allYears: true,                                  // 自動切換所有年份範圍（1~7年、8~14年…），各範圍都抓
+    cleanNoise: true,                                // 去除對病歷分析不重要的雜訊（空欄位、（無）區塊、身份證號、衛材…）
+    dropSections: '衛材資料,醫療圖片,門診繪圖',          // 整段略過的區塊（■ 標題含這些字）
+    detailCats: '住院,急診',                          // 只對這些類別的就診點入明細按鈕（門診的護理紀錄等不重要）
+    trimMin: 40,                                     // 精簡重複：只省略 ≥ 這麼多字的重複行（短句每次都保留）
     yearSelect: '#selYearRange',                     // 年份範圍下拉選單
     detailButtons: '完整版,病摘,醫囑,病程紀錄,病程,護理紀錄,護理,報告,明細,內容',
     expandSelector: '.accordionTitle',               // 擷取前自動展開被收合的區塊
@@ -52,7 +56,7 @@
     pending: new Map(), lastActivity: Date.now(),
     running: false, stop: false, guard: false, drilling: false,
     observed: new WeakSet(), events: [], seenBlocks: new Map(), curTitle: '',
-    meds: [], medSig: new Set(), popups: []
+    meds: [], medSig: new Set(), popups: [], mutN: 0, dupDropped: 0
   };
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -140,7 +144,7 @@
     state.observed.add(doc);
     try {
       new MutationObserver(muts => {
-        if (muts.some(m => !(m.target.closest && m.target.closest('#' + OVERLAY_ID)))) state.lastActivity = Date.now();
+        if (muts.some(m => !(m.target.closest && m.target.closest('#' + OVERLAY_ID)))) { state.lastActivity = Date.now(); state.mutN += muts.length; }
       }).observe(doc, { childList: true, subtree: true, characterData: true });
       doc.addEventListener('click', blockLinks, true);
     } catch (e) {}
@@ -437,7 +441,7 @@
     if (t.length < 60) return null;
     const head = el.querySelector(HEAD_SEL);
     const name = head ? textOf(head).slice(0, 30) : t.slice(0, 20);
-    if (state.seenBlocks.has(t)) return `（「${name}」內容同「${state.seenBlocks.get(t)}」，略）`;
+    if (state.seenBlocks.has(t)) { if (state.drilling) { state.dupDropped++; return ''; } return `（「${name}」內容同「${state.seenBlocks.get(t)}」，略）`; }
     state.seenBlocks.set(t, state.curTitle);
     return null;
   }
@@ -479,7 +483,7 @@
       if (tag === 'TABLE') { flush(); if (state.drilling && looksLikeVisitList(el)) return; out.push(...tableText(el, skip, s)); return; }
 
       const dup = dedupeBlock(el, s);
-      if (dup) { flush(); out.push(dup); return; }
+      if (dup !== null) { flush(); if (dup) out.push(dup); return; }
 
       if (el.matches(HEAD_SEL) || /^H[1-6]$/.test(tag)) {
         const t = textOf(el);
@@ -536,7 +540,6 @@
     const lines = [];
     m.forEach((r, i) => {
       lines.push('| ' + r.cells.join(' | ') + ' |');
-      if (r.head && !(m[i + 1] && m[i + 1].head)) lines.push('|' + ' --- |'.repeat(r.cells.length));
     });
     return lines;
   }
@@ -575,7 +578,7 @@
         m.map(r => '<tr>' + r.cells.map(c => r.head ? `<th>${c}</th>` : `<td>${c}</td>`).join('') + '</tr>').join('') + '</table>';
     }
     const dup = dedupeBlock(el, s);
-    if (dup) return `<p>${esc(dup)}</p>`;
+    if (dup !== null) return dup ? `<p>${esc(dup)}</p>` : '';
     if (el.matches(HEAD_SEL) || /^H[1-6]$/.test(tag)) { const t = textOf(el); return t ? `<p><b>■ ${esc(t)}</b></p>` : ''; }
     if (el.matches(LABEL_SEL)) { const t = textOf(el); return t ? `<b>${esc(t)}：</b>` : ''; }
 
@@ -617,14 +620,48 @@
     return [document.body];
   }
 
+  // 去除對病歷分析不重要的雜訊（文字格式）：空白欄位、（無）區塊、衛材/醫療圖片/繪圖整段、
+  // 身份證號/國籍/人體試驗等欄位、申報代碼、「本欄位自…啟用」的空備註、NaN-aN-aN（住院中）
+  const DROP_RES = [/^申報(疾病|處置)代碼$/, /^(身份證號|國籍|人體試驗)：/, /^讀卡日期/, /^聯結醫療圖片或影音$/,
+    /^無[^，。：|\s]{2,16}(資料|紀錄|病摘|圖片|繪圖)(（簡易版）)?$/, /^■ .*（無）$/, /： ?無 \[本欄位自\(.*\)啟用!!\]$/];
+  const DROP_ROW = /鑑定費|診斷証明書|診斷證明書|婦女子宮頸抹片採樣/;
+  function cleanLines(lines, s) {
+    if (s.cleanNoise === false || !Array.isArray(lines)) return lines;
+    const secDrop = splitList(s.dropSections);
+    const out = []; let skipping = false;
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i].replace(/NaN-aN-aN/g, '住院中'), t = l.trim();
+      if (!t) continue;
+      if (/^■ /.test(t)) { skipping = secDrop.some(k => t.includes(k)); if (skipping) continue; }
+      else if (/^【/.test(t)) skipping = false;
+      // 被略過的區塊只吃掉它自己的內容（表格列、「無…」說明行）；遇到其他文字就結束，避免把後面沒有標題的內容一起吞掉
+      else if (skipping && !(t[0] === '|' || /^無/.test(t) || /^聯結醫療圖片/.test(t))) skipping = false;
+      if (skipping) continue;
+      if (DROP_RES.some(re => re.test(t))) continue;
+      if (t[0] === '|' && DROP_ROW.test(t)) continue;
+      if (/^[^：|]{1,25}：$/.test(t)) {                      // 空白欄位：下一行也是欄位標題／區塊標題才算空
+        const nx = (lines[i + 1] || '').trim();
+        if (!nx || /^(■|【)/.test(nx) || /^[^\s：|]{1,25}：/.test(nx)) continue;
+      }
+      out.push(l);
+    }
+    return out;
+  }
+
+  // 只算「原始文字」（比對有沒有變化用；blockSelector 關掉，沒有任何副作用，可重複呼叫）
+  function rawOf(s, skipEls = []) {
+    const skip = new Set(skipEls);
+    const roots = contentRoots(s, skip);
+    return cleanLines(roots.flatMap(r => serText(r, skip, { ...s, blockSelector: '' })), s).join('\n');
+  }
   // 回傳 { raw: 原始文字（比對用）, body: 文字行陣列或 HTML }
   function snapshot(s, skipEls = []) {
     const skip = new Set(skipEls);
     const roots = contentRoots(s, skip);
-    const raw = roots.map(r => serText(r, skip, { ...s, blockSelector: '' }).join('\n')).join('\n');
+    const raw = cleanLines(roots.flatMap(r => serText(r, skip, { ...s, blockSelector: '' })), s).join('\n');
     const body = s.format === 'table'
       ? roots.map(r => ser(r, skip, s)).join('<hr>')
-      : roots.flatMap(r => serText(r, skip, s));
+      : cleanLines(roots.flatMap(r => serText(r, skip, s)), s);
     return { raw, body };
   }
 
@@ -640,7 +677,7 @@
       if (v.every(x => x && typeof x === 'object' && !Array.isArray(x))) {
         let keys = [...new Set(v.flatMap(Object.keys))];
         keys = keys.filter(k => v.some(x => flat(x[k]) !== ''));
-        return ['| ' + keys.join(' | ') + ' |', '|' + ' --- |'.repeat(keys.length), ...v.map(x => '| ' + keys.map(k => flat(x[k])).join(' | ') + ' |')];
+        return ['| ' + keys.join(' | ') + ' |', ...v.map(x => '| ' + keys.map(k => flat(x[k])).join(' | ') + ' |')];
       }
       return v.flatMap(x => jsonLines(x, depth + 1).map(l => '・' + l));
     }
@@ -835,6 +872,20 @@
 
   // ---------- 主流程 ----------
   // 點一個項目並擷取；回傳 { snap, ok, blocked, errors, fatal }
+  // 系統回傳（JSON）轉成文字行：按鈕點了畫面沒變時的後援（醫囑、病程等資料多半是 API 回傳）
+  function capsToLines(caps) {
+    const out = [];
+    for (const c of caps || []) {
+      const p = tryParse(c.text);
+      const body = p !== undefined ? jsonLines(p) : [];
+      if (body.length < 2) continue;
+      out.push('■ 系統回傳：' + shortUrl(c.url).split('/').slice(-2).join('/'));
+      out.push(...body.slice(0, 400));
+      if (body.length > 400) out.push(`（還有 ${body.length - 400} 行未列出）`);
+    }
+    return out;
+  }
+
   // 在畫面外的隱藏 iframe 載入同網域網址（原本會開新分頁的明細），等內容載入穩定後擷取文字
   async function capturePopup(url, s) {
     const fr = document.createElement('iframe');
@@ -859,20 +910,25 @@
       await sleep(300);
       const skip = new Set();
       const root = doc.body;
-      const raw = serText(root, skip, { ...s, blockSelector: '' }).join('\n');
-      const body = s.format === 'table' ? ser(root, skip, s) : serText(root, skip, s);
+      const raw = cleanLines(serText(root, skip, { ...s, blockSelector: '' }), s).join('\n');
+      const body = s.format === 'table' ? ser(root, skip, s) : cleanLines(serText(root, skip, s), s);
       return { ok: true, snap: { raw, body }, last };
     } finally { fr.remove(); }
   }
 
-  async function visit(el, s, skipEls, titleFn) {
-    const evStart = state.events.length;
+  async function visit(el, s, skipEls, titleFn, opts = {}) {
+    const evStart = state.events.length, capStart = state.captures.length, mutStart = state.mutN;
     state.popups = [];
+    const rawBefore = opts.waitChange ? rawOf(s, skipEls) : '';
     clickEl(el);
     const ok = await waitIdle(s);
     await expandAll(s);
+    // 按鈕類：點完畫面可能慢一點才變（waitIdle 看不到的非同步載入），最多再等幾秒讓內容出現
+    if (opts.waitChange) { for (let i = 0; i < 8 && !state.stop; i++) { if (rawOf(s, skipEls) !== rawBefore) break; await sleep(500); } await expandAll(s); }
     if (titleFn) state.curTitle = titleFn();
+    state.dupDropped = 0;
     const snap = snapshot(s, skipEls);
+    const dupDropped = state.dupDropped;
     // 若點擊原本會開新視窗/分頁（同網域），改在隱藏框架擷取內容
     const popupSnaps = [];
     for (const u of state.popups.splice(0)) {
@@ -886,7 +942,7 @@
     const errTexts = [...ev.filter(e => e.kind === 'dialog').map(e => e.msg), ...dialogs].filter(t => ERR_RE.test(t));
     const httpErr = ev.filter(e => e.kind === 'http');
     const fatal = errTexts.some(t => FATAL_RE.test(t)) || httpErr.some(e => e.status === 401 || e.status === 403);
-    return { snap, popupSnaps, ok, blocked: ev.some(e => e.kind === 'blocked'), errors: errTexts.length + httpErr.filter(e => e.status >= 500).length, fatal };
+    return { snap, popupSnaps, dupDropped, newCaps: state.captures.slice(capStart), mut: state.mutN - mutStart, evMsgs: ev.map(e => (e.msg || '').slice(0, 70)).slice(0, 3), ok, blocked: ev.some(e => e.kind === 'blocked'), errors: errTexts.length + httpErr.filter(e => e.status >= 500).length, fatal };
   }
 
   function isConstruction(raw, s) {
@@ -1070,19 +1126,24 @@
 
     // 精簡重複：跨就診記住看過的文字行，每一筆只留「新出現」的內容（門診常是整段複製貼上）
     const seenLines = s.trimRepeat ? ctx.seenLines : null;
+    let lastDropped = 0;
+    const trimMin = Number(s.trimMin) || 40;
     const trim = body => {
+      lastDropped = 0;
       if (!seenLines || !Array.isArray(body)) return body;
       const kept = [];
       for (const l of body) {
         const t = l.replace(/\s+/g, ' ').trim();
         if (!t) continue;
-        if (/^[■|]/.test(l)) { kept.push(l); continue; }   // 區塊標題、表格列保留
-        if (seenLines.has(t)) continue;                     // 與先前就診完全相同 → 省略
+        if (/^[■|]/.test(l) || t.length < trimMin) { kept.push(l); continue; }   // 標題、表格列、短句每次都保留（只省略長段複製貼上）
+        if (seenLines.has(t)) { lastDropped++; continue; }                        // 與先前就診完全相同的長行 → 省略
         seenLines.add(t); kept.push(l);
       }
       return kept.some(l => !/^■/.test(l)) ? kept : null;   // 只剩標題 → 視為與先前相同
     };
-    const pushSec = (title, body) => { const t = trim(body); sections.push({ title, body: t || ['（內容與先前就診相同，略）'] }); };
+    const withNote = (t, extra) => { if (Array.isArray(t) && lastDropped + extra > 0) t.push(`（另有 ${lastDropped + extra} 處與先前就診相同的重複內容已省略）`); return t; };
+    const pushSec = (title, body, extra = 0) => { const t = trim(body); sections.push({ title, body: t ? withNote(t, extra) : ['（內容與先前就診相同，略）'] }); };
+    const addSec = (title, body, extra = 0) => { const t = trim(body); if (!t) return false; sections.push({ title, body: withNote(t, extra) }); return true; };
 
     // 找到 label=key 的那一列並點開（換頁型先回清單）；回傳元素，找不到回 null
     const findRowEl = key => { const r = getRows().find(x => x.label === key); return r ? r.el : null; };
@@ -1112,9 +1173,9 @@
       // 每一筆就診一定留一節（急診等點入後沒有新內容時也要留紀錄並註明原因，不再靜默跳號）
       let got = false;
       for (const ps of (r.popupSnaps || [])) {                 // 原本會開新分頁的明細（例如急診）
-        if (ps.snap.raw && ps.snap.raw !== baseRaw && ps.snap.raw !== lastRaw) { pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), ps.snap.body); got = true; lastRaw = ps.snap.raw; if (s.medSummary) collectMeds(dateOf(key)); }
+        if (ps.snap.raw && ps.snap.raw !== baseRaw && ps.snap.raw !== lastRaw) { pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), ps.snap.body, r.dupDropped); got = true; lastRaw = ps.snap.raw; if (s.medSummary) collectMeds(dateOf(key)); }
       }
-      if (!got && r.snap.raw && r.snap.raw !== baseRaw && r.snap.raw !== lastRaw) { pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), r.snap.body); got = true; lastRaw = r.snap.raw; }
+      if (!got && r.snap.raw && r.snap.raw !== baseRaw && r.snap.raw !== lastRaw) { pushSec(secTitle + (r.ok ? '' : '（載入逾時）'), r.snap.body, r.dupDropped); got = true; lastRaw = r.snap.raw; }
       if (!got) {
         const why = r.blocked ? '點入後開啟了其他系統的視窗，已阻擋（見擷取紀錄）' : '點入後畫面沒有出現新的明細內容（此次就診可能沒有可展開的病歷）';
         sections.push({ title: secTitle, body: ['（' + why + '）'] });
@@ -1122,22 +1183,30 @@
       if (s.medSummary) collectMeds(dateOf(key));
       const rowSeen = new Map(state.seenBlocks);
 
-      // 點入這一筆裡面的明細按鈕（完整病摘、醫囑、病程、護理…），各自擷取
-      const btns = detailButtons(s);
+      // 點入這一筆裡面的明細按鈕（完整病摘、醫囑、病程、護理…），各自擷取；只對 detailCats 指定的類別（預設住院、急診）
+      const cats = splitList(s.detailCats);
+      const btns = (!cats.length || cats.some(c => key.includes(c))) ? detailButtons(s) : [];
       for (let bi = 0; bi < btns.length && !state.stop; bi++) {
         let bb = detailButtons(s)[bi];
         if (!bb) { const back = await gotoKey(key); if (back) { clickEl(back); await waitIdle(s); await expandAll(s); } bb = detailButtons(s)[bi]; }
         if (!bb) continue;
-        state.curTitle = `${secTitle} › ${bb.label}`;
+        const btnTitle = `${secTitle} › ${bb.label}`;
+        state.curTitle = btnTitle;
         progress(j, total, `${key} › ${bb.label}`);
         await pace(s, 0.6);
         if (state.stop) break;
         state.seenBlocks = new Map(rowSeen);
         state.drilling = true;
-        let rb; try { rb = await visit(bb.el, s, baseSkipEls, () => state.curTitle); } finally { state.drilling = false; }
+        let rb; try { rb = await visit(bb.el, s, baseSkipEls, () => state.curTitle, { waitChange: true }); } finally { state.drilling = false; }
         if (rb.fatal) return { fatal: true };
-        for (const ps of (rb.popupSnaps || [])) { if (ps.snap.raw && ps.snap.raw !== baseRaw) pushSec(`${secTitle} › ${bb.label}`, ps.snap.body); }
-        if (!(rb.popupSnaps || []).length && !rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw) pushSec(`${secTitle} › ${bb.label}` + (rb.ok ? '' : '（載入逾時）'), rb.snap.body);
+        let okB = false;
+        for (const ps of (rb.popupSnaps || [])) { if (ps.snap.raw && ps.snap.raw !== baseRaw && ps.snap.raw !== lastRaw) okB = addSec(btnTitle, ps.snap.body, rb.dupDropped) || okB; }
+        if (!okB && !rb.blocked && rb.snap.raw && rb.snap.raw !== baseRaw && rb.snap.raw !== lastRaw) { okB = addSec(btnTitle + (rb.ok ? '' : '（載入逾時）'), rb.snap.body, rb.dupDropped); if (okB) lastRaw = rb.snap.raw; }
+        if (!okB) {   // 畫面沒有新內容：改用點擊時系統回傳的資料（醫囑、病程等多半是 API 回傳）
+          const api = capsToLines(rb.newCaps);
+          if (api.length) { sections.push({ title: btnTitle + '（畫面沒有變化，改用系統回傳的資料）', body: api }); okB = true; }
+        }
+        if (!okB) sections.push({ title: btnTitle, body: [`（點「${bb.label}」後沒有抓到新內容。診斷：畫面異動 ${rb.mut} 次、系統回傳 ${rb.newCaps.length} 筆${rb.blocked ? '、有被阻擋的視窗' : ''}${rb.evMsgs.length ? '、事件：' + rb.evMsgs.join('；') : ''}）`] });
         if (s.medSummary) collectMeds(dateOf(key));
         closeOverlayModals();
       }
@@ -1274,7 +1343,7 @@
         baseRaw = snap.raw;
         sections.push({ title: '彙總' + (rg.label && ranges.length > 1 ? '（' + rg.label + '）' : ''), body: snap.body });
         // 彙總裡已經出現的文字行，逐筆明細就不要再重複一次（例如基本資料）
-        if (Array.isArray(snap.body)) for (const l of snap.body) { if (!/^[■|]/.test(l)) ctx.seenLines.add(l.replace(/\s+/g, ' ').trim()); }
+        if (Array.isArray(snap.body)) { const tm = Number(s.trimMin) || 40; for (const l of snap.body) { const t = l.replace(/\s+/g, ' ').trim(); if (!/^[■|]/.test(l) && t.length >= tm) ctx.seenLines.add(t); } }
       } else if (rowsNow.length) {
         sections.push({ title: '彙總（年份範圍：' + rg.label + '）', body: rowsAsBody(rowsNow, rg.label, s) });
         baseRaw = snapshot(s, skipEls).raw;
