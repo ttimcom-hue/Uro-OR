@@ -379,6 +379,51 @@ t('口試 API：只送該主題資料、追問一次、5 階段後寫口試分�
   assert.strictEqual(O.api('me', 'oral', {}).topic.length > 0, true, '隨機主題');
 });
 
+// ---------- 計畫（站內） ----------
+t('計畫：依優先級排進本週與之後幾週，已讀的不排，目標可自訂', () => {
+  const mk = (ch, pri, read, doneOn) => ({ ch, name: 'C' + ch, topic: 't', pri, read, doneOn: doneOn || '', link: '' });
+  const chs = [mk(1, '低', false), mk(2, '高', false), mk(3, '高', true, '2026-11-02'), mk(4, '中', false), mk(5, '高', false), mk(6, '高', false), mk(7, '中', true, '2026-12-01')];
+  // 2026-12-03（週四）；階段 1（到 2027-08-31）約 39 週，高中未讀 4 章 → 每週 1 章
+  let p = plain(S.studyPlanBuild_({ chs, today: '2026-12-03', goalCh: 0, goalQ: 0, set: { daily: 10 }, qDone: 12 }));
+  assert.strictEqual(p.weekStart, '2026-11-30'); assert.strictEqual(p.phase.name, '第一輪主題閱讀'); assert.strictEqual(p.phase.reading, true);
+  assert.deepStrictEqual([p.ch.goal, p.ch.done, p.ch.unread, p.ch.total], [1, 1, 4, 6]);
+  assert.deepStrictEqual(p.ch.list.map(c => c.ch), [7], '本週已讀 1 章，目標 1 章 → 不再加');
+  assert.deepStrictEqual(p.upcoming.map(u => u.chs.map(c => c.ch)), [[2], [5], [6], [4]], '高優先先，同優先照章號，中最後');
+  assert.deepStrictEqual([p.q.goal, p.q.done], [70, 12]);
+  p = plain(S.studyPlanBuild_({ chs, today: '2026-12-03', goalCh: 3, goalQ: 40, set: { daily: 10 }, qDone: 0 }));
+  assert.deepStrictEqual([p.ch.goal, p.ch.custom, p.q.goal, p.q.custom], [3, true, 40, true]);
+  assert.deepStrictEqual(p.ch.list.map(c => c.ch), [7, 2, 5], '已讀的在前，再補到目標');
+  assert.strictEqual(p.ch.finish, '2026-12-13', '一週 3 章：這週＋下週讀完');
+  // 階段 3：沒有章節，只有題數目標
+  p = plain(S.studyPlanBuild_({ chs, today: '2028-03-01', goalCh: 0, goalQ: 0, set: { daily: 10 }, qDone: 0 }));
+  assert.strictEqual(p.phase.reading, false); assert.strictEqual(p.ch.goal, 0); assert.deepStrictEqual(p.ch.list, []);
+  // 落後：太多章、時間太少
+  p = plain(S.studyPlanBuild_({ chs: Array.from({ length: 100 }, (_, i) => mk(i + 1, '高', false)), today: '2027-08-20', goalCh: 1, goalQ: 0, set: { daily: 10 }, qDone: 0 }));
+  assert.strictEqual(p.ch.late, true, '照每週 1 章，階段結束前讀不完');
+});
+
+t('計畫 API：標讀完寫已讀與日期、取消、調整目標、今日分頁有本週摘要', () => {
+  const Pl = makeEnv();
+  Pl.studySetup();
+  const row = ch => Pl.sheets['章節'].data.find(x => x[0] === ch);
+  let r = Pl.api('me', 'plan');
+  assert.ok(r.ch.goal >= 1 && r.ch.list.length === r.ch.goal, '自動排：本週有章節');
+  const first = r.ch.list[0].ch;
+  r = Pl.api('me', 'read', { ch: first, done: true });
+  assert.deepStrictEqual([row(first)[4], row(first)[9]], [true, '2026-12-03']);
+  assert.strictEqual(r.ch.done, 1); assert.ok(r.ch.list.some(c => c.ch === first && c.read));
+  assert.strictEqual(Pl.api('me', 'today').week.chDone, 1);
+  r = Pl.api('me', 'read', { ch: first, done: false });
+  assert.deepStrictEqual([row(first)[4], row(first)[9]], [false, '']); assert.strictEqual(r.ch.done, 0);
+  r = Pl.api('me', 'planSet', { chapters: 4, questions: 30 });
+  assert.deepStrictEqual([r.ch.goal, r.q.goal, r.ch.list.length], [4, 30, 4]);
+  assert.deepStrictEqual(plain(Pl.sheets['計畫'].data[1]), ['r3@example.com', 4, 30]);
+  assert.strictEqual(Pl.api('other', 'plan').ch.goal, r.ch.auto, '別人不受影響');
+  r = Pl.api('me', 'planSet', { chapters: 0, questions: 0 });
+  assert.strictEqual(r.ch.custom, false);
+  assert.throws(() => Pl.api('me', 'read', { ch: 9999 }), /找不到/);
+});
+
 t('沒設 STUDY_SHEET_ID 給清楚的錯誤', () => {
   const X = makeEnv({ props: { STUDY_SHEET_ID: '' } });
   assert.throws(() => X.api('me', 'today'), /STUDY_SHEET_ID/);
