@@ -10,6 +10,7 @@
 //   study.anki   當日勾「Anki 已完成」（可附讀書分鐘、備註）
 //   study.mock   開始模考（抽題，不含答案）；study.mockSubmit 交卷：計分、寫模考與作答、答錯歸 1 盒
 //   study.progress 進度分頁：總覽、章節進度、最弱主題、每週趨勢、模考分數、讀書階段
+//   study.plan   讀書計畫：本週該讀的章與目標、進度、預計讀完日；study.read 標章節讀完／取消；study.planSet 調整每週目標
 //   study.oral   口試模擬：開始（AI 產生病例）、每階段作答（AI 評分、最多追問一次）、結束寫「口試」分頁
 
 // ---------- 口試模擬的 prompt（要調整口試委員的問法、評分方式改這裡；改了請同步 study/開發說明.md） ----------
@@ -56,11 +57,12 @@ const STUDY_ORAL_EVAL_SCHEMA = { type: 'object', additionalProperties: false, re
 const STUDY_TABS = {
   '題目': ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態', '待查原因'],
   '必背': ['章號', '項目', '內容', '頁碼', '來源'],
-  '章節': ['章號', '章名', '主題', '優先級', '已讀', '已匯入 Anki', '考點卡題數', '近 30 天正確率', '筆記連結'],
+  '章節': ['章號', '章名', '主題', '優先級', '已讀', '已匯入 Anki', '考點卡題數', '近 30 天正確率', '筆記連結', '讀完日期'],
   '狀態': ['使用者', '題目 id', '盒號', '下次日期', '作答次數', '答對次數'],
   '作答': ['時間', '使用者', '題目 id', '模式', '作答', '對錯', '用時秒'],
   '每日': ['日期', '使用者', '完成題數', '正確率', 'Anki 已完成', '讀書分鐘', '備註'],
   '模考': ['時間', '使用者', '題數', '分數', '各主題分數', '用時'],
+  '計畫': ['使用者', '每週章數', '每週題數'],
   '口試': ['時間', '使用者', '主題', '病例摘要', '問答紀錄', '5 項分數', '總評'],
   '設定': ['考試日期', '每日題數', '每日新題上限', '模考題數', '每題秒數', '主題權重']
 };
@@ -282,7 +284,7 @@ function studyQ_(r) {
     src: String(r[10] || ''), status: String(r[12] || '啟用').trim() || '啟用' };
 }
 function studyCh_(r) {
-  return { ch: +r[0] || 0, name: String(r[1] || ''), topic: String(r[2] || ''), pri: String(r[3] || '低').trim() || '低', read: studyYes_(r[4]), anki: studyYes_(r[5]), link: String(r[8] || '') };
+  return { ch: +r[0] || 0, name: String(r[1] || ''), topic: String(r[2] || ''), pri: String(r[3] || '低').trim() || '低', read: studyYes_(r[4]), anki: studyYes_(r[5]), link: String(r[8] || ''), doneOn: studyD_(r[9]) };
 }
 // 題目的主題：章節分頁的主題優先（攝護腺癌、結石…），沒有才用題目自己的
 function studyTopic_(q, chMap) {
@@ -334,7 +336,7 @@ function studyStreak_(days, today) {
 function studyCampbellRows_() {
   return STUDY_CAMPBELL.map(l => {
     const p = l.split('|');
-    return [+p[0], p[1], p[2], STUDY_PRIORITY[p[2]] || '低', false, false, '', '', ''];
+    return [+p[0], p[1], p[2], STUDY_PRIORITY[p[2]] || '低', false, false, '', '', '', ''];
   });
 }
 
@@ -429,6 +431,9 @@ function studyApi_(b) {
   if (op === 'progress') return studyProgressApi_(email);
   if (op === 'mock') return studyMockStart_(email, b);
   if (op === 'mockSubmit') return studyMockSubmit_(email, b);
+  if (op === 'plan') return studyPlanApi_(email);
+  if (op === 'read') return studyReadApi_(email, b);
+  if (op === 'planSet') return studyPlanSet_(email, b);
   if (op === 'oral') return studyOralStart_(email, b);
   if (op === 'oralAnswer') return studyOralAnswer_(email, b);
   throw new Error('未知的動作：' + op);
@@ -455,7 +460,8 @@ function studyTodayApi_(email, b) {
     anki: !!day.anki, minutes: day.min || 0, note: day.note || '',
     done: day.n || 0, acc: day.acc || 0,
     dueTotal: plan.dueTotal, freshTotal: plan.freshTotal, items: items,
-    bank: D.qs.filter(studyUsable_).length, topic: topic
+    bank: D.qs.filter(studyUsable_).length, topic: topic,
+    week: studyWeekBrief_(studyPlanLoad_(ss, email, today, D))
   };
 }
 
@@ -1093,4 +1099,95 @@ function studyOralAnswer_(email, b) {
       comments: O.res.map(r => (r ? r.comment : '')), general: STUDY_ORAL_GENERAL });
   } else studyOralPut_(oid, O);
   return out;
+}
+
+// ---------- 讀書計畫（站內，不用推播） ----------
+
+// 本週的計畫（純函式）。o = { chs, today, goalCh, goalQ（0＝自動）, set, qDone（本週作答題數） }
+// 讀書階段 1、2 排章節（高、中、低優先依序）；階段 3、4 沒有章節要讀，只有題數目標
+function studyPlanBuild_(o) {
+  const today = o.today;
+  const wk = studyWeekStart_(today);
+  const P = STUDY_PHASES;
+  let pi = P.findIndex(p => today >= p.from && today <= p.to);
+  if (pi < 0) pi = today < P[0].from ? 0 : P.length - 1;
+  const ph = P[pi];
+  const reading = ph.goal === 'read1' || ph.goal === 'read';
+  const rank = { '高': 0, '中': 1, '低': 2 };
+  const pool = (o.chs || []).filter(c => c.ch && (ph.goal === 'read' || c.pri === '高' || c.pri === '中'));
+  const queue = pool.filter(c => !c.read).sort((a, b) => (rank[a.pri] != null ? rank[a.pri] : 2) - (rank[b.pri] != null ? rank[b.pri] : 2) || a.ch - b.ch);
+  const doneWk = pool.filter(c => c.read && c.doneOn && c.doneOn >= wk).sort((a, b) => a.ch - b.ch);
+  const weeksLeft = Math.max(1, Math.ceil((studyDiff_(wk, ph.to) + 1) / 7));
+  const auto = Math.ceil((queue.length + doneWk.length) / weeksLeft);
+  const goal = reading ? (o.goalCh > 0 ? o.goalCh : auto) : 0;
+  const todo = queue.slice(0, Math.max(0, goal - doneWk.length));
+  const rest = queue.slice(todo.length);
+  const upcoming = [];
+  for (let i = 0; goal > 0 && i < 4 && rest.length > i * goal; i++) upcoming.push({ wk: studyAddDays_(wk, 7 * (i + 1)), chs: rest.slice(i * goal, (i + 1) * goal).map(x => ({ ch: x.ch, name: x.name, pri: x.pri })) });
+  const moreWeeks = goal > 0 ? Math.ceil(rest.length / goal) : 0;
+  const finish = reading && queue.length ? (goal > 0 ? studyAddDays_(wk, 7 * (moreWeeks + (todo.length ? 1 : 0)) - 1) : '') : '';
+  const qAuto = (o.set && o.set.daily ? o.set.daily : 10) * 7;
+  const qGoal = o.goalQ > 0 ? o.goalQ : qAuto;
+  const day = studyDiff_(wk, today) + 1;   // 本週第幾天（1～7）
+  const row = c => ({ ch: c.ch, name: c.name, topic: c.topic, pri: c.pri, read: !!c.read, link: c.link || '' });
+  return {
+    weekStart: wk, weekEnd: studyAddDays_(wk, 6), day: day,
+    phase: { name: ph.name, desc: ph.desc, from: ph.from, to: ph.to, reading: reading, left: studyDiff_(today, ph.to) },
+    ch: { goal: goal, done: doneWk.length, auto: auto, custom: o.goalCh > 0, unread: queue.length, total: pool.length, weeksLeft: weeksLeft,
+      expect: Math.round(goal * day / 7), list: doneWk.map(row).concat(todo.map(row)), finish: finish, late: !!finish && finish > ph.to },
+    q: { goal: qGoal, done: o.qDone || 0, auto: qAuto, custom: o.goalQ > 0, expect: Math.round(qGoal * day / 7) },
+    upcoming: upcoming
+  };
+}
+
+function studyWeekBrief_(P) {
+  return { chGoal: P.ch.goal, chDone: P.ch.done, qGoal: P.q.goal, qDone: P.q.done, reading: P.phase.reading,
+    behind: (P.ch.goal > 0 && P.ch.done < P.ch.expect) || P.q.done < P.q.expect };
+}
+
+function studyPlanLoad_(ss, email, today, D) {
+  const wk = studyWeekStart_(today);
+  const chs = studyTab_(ss, '章節').rows.map(studyCh_);
+  const qDone = studyTail_(ss, '作答', 5000).filter(r => em_(r[1]) === email && studyD_(r[0]) >= wk).length;
+  const g = studyTab_(ss, '計畫').rows.find(r => em_(r[0]) === email) || [];
+  return studyPlanBuild_({ chs: chs, today: today, goalCh: +g[1] || 0, goalQ: +g[2] || 0, set: D ? D.set : studySettings_([]), qDone: qDone });
+}
+
+function studyPlanApi_(email) {
+  const ss = studySS_();
+  const today = studyToday_();
+  const set = studySettings_(studyTab_(ss, '設定').rows[0]);
+  return studyPlanLoad_(ss, email, today, { set: set });
+}
+
+// 標章節讀完／取消（寫章節分頁的「已讀」與「讀完日期」；章節分頁是全科共用，不分使用者）
+function studyReadApi_(email, b) {
+  const ch = +b.ch || 0;
+  if (!ch) throw new Error('沒有章號');
+  return studyLock_(() => {
+    const ss = studySS_();
+    const T = studyTab_(ss, '章節');
+    const i = T.rows.findIndex(r => +r[0] === ch);
+    if (i < 0) throw new Error('找不到第 ' + ch + ' 章');
+    const done = b.done !== false && b.done !== 'false' && b.done !== 0;
+    T.sh.getRange(i + 2, 5, 1, 1).setValues([[done]]);
+    T.sh.getRange(i + 2, 10, 1, 1).setValues([[done ? studyToday_() : '']]);
+    const today = studyToday_();
+    const set = studySettings_(studyTab_(ss, '設定').rows[0]);
+    return studyPlanLoad_(ss, email, today, { set: set });
+  });
+}
+
+// 調整每週目標（0＝自動）
+function studyPlanSet_(email, b) {
+  const num = v => Math.max(0, Math.min(500, Math.round(+v || 0)));
+  const row = [email, num(b.chapters), num(b.questions)];
+  return studyLock_(() => {
+    const ss = studySS_();
+    const T = studyTab_(ss, '計畫');
+    const i = T.rows.findIndex(r => em_(r[0]) === email);
+    if (i >= 0) T.sh.getRange(i + 2, 1, 1, 3).setValues([row]); else T.sh.appendRow(row);
+    const set = studySettings_(studyTab_(ss, '設定').rows[0]);
+    return studyPlanLoad_(ss, email, studyToday_(), { set: set });
+  });
 }
