@@ -1306,23 +1306,26 @@ function ccLoad_() {
   const dvs = ss.getSheetByName(CS.DV);
   const dvBy = new Map((dvs && dvs.getLastRow() > 1 ? dvs.getRange(2, 1, dvs.getLastRow() - 1, CS_DV_N).getValues() : []).map(r => [String(r[3]).trim().replace(/^'/, ''), r]));
   const ymd = d => d instanceof Date ? Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd') : '';
-  const T = x => String(x == null ? '' : x).trim().replace(/^'/, '');
   const t0 = ymd(csToday_()), out = [];
-  v.forEach(r => {
-    const st = T(r[0]), mrn = T(r[2]);
-    if (!mrn && !T(r[1])) return;
-    const d = ymd(r[3]), f = ymd(r[5]);
-    const g = st === '已排入' && f >= t0 ? 'mtg' : CS_OPEN.includes(st) && (!d || d >= t0) ? 'todo' : st === '待討論' ? 'pend' : '';
-    if (!g) return;
-    const dv = dvBy.get(mrn) || [];
-    const bx = [T(dv[9]), dv[10] instanceof Date ? Utilities.formatDate(dv[10], 'Asia/Taipei', 'M/d') : T(dv[10])].filter(Boolean).join(' ');
-    out.push({ g, st, name: T(r[1]), mrn, d, op: T(r[4]), f, vs: T(r[8]), dx: T(r[9]), k: T(r[10]), rep: T(r[12]), note: T(r[13]), o: T(r[14]),
-      ex: [dv[8] && 'PSA ' + T(dv[8]), bx && 'Bx ' + bx, dv[12] && 'MRI ' + T(dv[12]), dv[13] && 'Prostate ' + T(dv[13]), dv[14] && 'ADT ' + T(dv[14]), dv[15] && 'Hx ' + T(dv[15]), dv[16] && 'IIEF-5 ' + T(dv[16])].filter(Boolean),
-      plan: T(r[14]) ? '' : csAutoPlan_(r, dvBy.get(mrn)) });
-  });
+  v.forEach(r => { const x = ccItem_(r, dvBy, t0); if (x) out.push(x); });
   const key = x => (x.g === 'mtg' ? x.f : '') + (x.d || '9999');
   out.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
   return { at: Date.now(), today: t0, next: ymd(csNextMtg_()), list: out, status: CS_STATUS };
+}
+// 個案追蹤一列 → 手機版卡片資料；不屬於三組（本週討論／討論後待手術／待討論）的回傳 null
+function ccItem_(r, dvBy, t0) {
+  const ymd = d => d instanceof Date ? Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd') : '';
+  const T = x => String(x == null ? '' : x).trim().replace(/^'/, '');
+  const st = T(r[0]), mrn = T(r[2]);
+  if (!mrn && !T(r[1])) return null;
+  const d = ymd(r[3]), f = ymd(r[5]);
+  const g = st === '已排入' && f >= t0 ? 'mtg' : CS_OPEN.includes(st) && (!d || d >= t0) ? 'todo' : st === '待討論' ? 'pend' : '';
+  if (!g) return null;
+  const dv = dvBy.get(mrn) || [];
+  const bx = [T(dv[9]), dv[10] instanceof Date ? Utilities.formatDate(dv[10], 'Asia/Taipei', 'M/d') : T(dv[10])].filter(Boolean).join(' ');
+  return { g, st, name: T(r[1]), mrn, d, op: T(r[4]), f, vs: T(r[8]), dx: T(r[9]), k: T(r[10]), rep: T(r[12]), note: T(r[13]), o: T(r[14]),
+    ex: [dv[8] && 'PSA ' + T(dv[8]), bx && 'Bx ' + bx, dv[12] && 'MRI ' + T(dv[12]), dv[13] && 'Prostate ' + T(dv[13]), dv[14] && 'ADT ' + T(dv[14]), dv[15] && 'Hx ' + T(dv[15]), dv[16] && 'IIEF-5 ' + T(dv[16])].filter(Boolean),
+    plan: T(r[14]) ? '' : csAutoPlan_(r, dvBy.get(mrn)) };
 }
 // 下次討論會日期：下一個週四；週四 10:00 以後就是下週四
 function csNextMtg_() {
@@ -1331,35 +1334,45 @@ function csNextMtg_() {
   return new Date(t.getTime() + add * 864e5);
 }
 function ccSave_(b, who) {
+  // 要快：不等排程鎖（每小時的 Drive 掃描可能拿著鎖好幾分鐘），衝突靠 prev 檢查；交班單改成約 1 分鐘後在背景同步
   const mrn = String(b.mrn || '').replace(/\D/g, '');
   if (!/^\d{8}$/.test(mrn)) throw new Error('mrn');
   const set = b.set || {}, prev = b.prev || {};
   const col = { st: 1, f: 6, k: 11, o: 15 };
-  const L = LockService.getScriptLock(); L.waitLock(20000);
+  const ss = SpreadsheetApp.openById(CANCER_ID), trk = ss.getSheetByName(CS.TRK), n = trk.getLastRow();
+  const v = n > 1 ? trk.getRange(2, 1, n - 1, 17).getValues() : [];
+  const i = v.findIndex(r => String(r[2]).trim().replace(/^'/, '') === mrn);
+  if (i < 0) throw new Error('notfound');
+  const cur = k => { const x = v[i][col[k] - 1]; return x instanceof Date ? Utilities.formatDate(x, 'Asia/Taipei', 'yyyy-MM-dd') : String(x == null ? '' : x).trim(); };
+  // 打開後被別人改過 → 不覆蓋，回傳目前的值
+  const clash = Object.keys(set).filter(k => col[k] && k in prev && cur(k) !== String(prev[k] == null ? '' : prev[k]).trim());
+  if (clash.length) { const now = {}; Object.keys(col).forEach(k => now[k] = cur(k)); return { conflict: clash, now }; }
   let changed = 0;
-  try {
-    const ss = SpreadsheetApp.openById(CANCER_ID), trk = ss.getSheetByName(CS.TRK), n = trk.getLastRow();
-    const v = n > 1 ? trk.getRange(2, 1, n - 1, 17).getValues() : [];
-    const i = v.findIndex(r => String(r[2]).trim().replace(/^'/, '') === mrn);
-    if (i < 0) throw new Error('notfound');
-    const cur = k => { const x = v[i][col[k] - 1]; return x instanceof Date ? Utilities.formatDate(x, 'Asia/Taipei', 'yyyy-MM-dd') : String(x == null ? '' : x).trim(); };
-    // 打開後被別人改過 → 不覆蓋，回傳目前的值
-    const clash = Object.keys(set).filter(k => col[k] && k in prev && cur(k) !== String(prev[k] == null ? '' : prev[k]).trim());
-    if (clash.length) { const now = {}; Object.keys(col).forEach(k => now[k] = cur(k)); return { conflict: clash, now }; }
-    Object.keys(set).forEach(k => {
-      if (!col[k]) return;
-      let val = String(set[k] == null ? '' : set[k]).trim();
-      if (k === 'st' && !CS_STATUS.includes(val)) return;
-      if (k === 'f') val = /^\d{4}-\d\d-\d\d$/.test(val) ? csYmd_(...val.split('-')) : '';
-      if ((val instanceof Date ? Utilities.formatDate(val, 'Asia/Taipei', 'yyyy-MM-dd') : val) === cur(k)) return;
-      trk.getRange(i + 2, col[k]).setValue(val); changed++;
-    });
-    if (changed && who) { const nt = String(v[i][13] || ''), tag = '手機 ' + who + ' ' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d'); if (nt.indexOf(tag) < 0) trk.getRange(i + 2, 14).setValue((nt ? nt + '；' : '') + tag); }
-    SpreadsheetApp.flush();
-  } finally { L.releaseLock(); }
-  let sync = '';
-  if (changed) { try { sync = cancerSync(); } catch (e) { sync = '交班單稍後同步'; } }
-  return { ok: true, changed, sync, list: ccLoad_().list };
+  Object.keys(set).forEach(k => {
+    if (!col[k]) return;
+    let val = String(set[k] == null ? '' : set[k]).trim();
+    if (k === 'st' && !CS_STATUS.includes(val)) return;
+    if (k === 'f') val = /^\d{4}-\d\d-\d\d$/.test(val) ? csYmd_(...val.split('-')) : '';
+    if ((val instanceof Date ? Utilities.formatDate(val, 'Asia/Taipei', 'yyyy-MM-dd') : val) === cur(k)) return;
+    trk.getRange(i + 2, col[k]).setValue(val); v[i][col[k] - 1] = val; changed++;
+  });
+  if (changed && who) { const nt = String(v[i][13] || ''), tag = '手機 ' + who + ' ' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d'); if (nt.indexOf(tag) < 0) { v[i][13] = (nt ? nt + '；' : '') + tag; trk.getRange(i + 2, 14).setValue(v[i][13]); } }
+  if (changed) csSyncSoon_();
+  const dvs = ss.getSheetByName(CS.DV), mrnOf = r => String(r[3]).trim().replace(/^'/, '');
+  const dvRow = dvs && dvs.getLastRow() > 1 ? dvs.getRange(2, 1, dvs.getLastRow() - 1, CS_DV_N).getValues().find(r => mrnOf(r) === mrn) : null;
+  const item = ccItem_(v[i], new Map(dvRow ? [[mrn, dvRow]] : []), Utilities.formatDate(csToday_(), 'Asia/Taipei', 'yyyy-MM-dd'));
+  return { ok: true, changed, item: item || { mrn, gone: true }, sync: changed ? '交班單約 1 分鐘後同步' : '' };
+}
+// 約 1 分鐘後在背景同步交班單（同一段時間只排一次）
+function csSyncSoon_() {
+  const C = CacheService.getScriptCache();
+  if (C.get('ccSyncSoon')) return;
+  C.put('ccSyncSoon', '1', 90);
+  try { ScriptApp.newTrigger('cancerSyncSoon').timeBased().after(60 * 1000).create(); } catch (e) { console.log('排背景同步失敗', e); }
+}
+function cancerSyncSoon() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'cancerSyncSoon').forEach(t => ScriptApp.deleteTrigger(t));
+  cancerSync();
 }
 
 // HIS 刀表「一筆手術一行、Tab 分隔」（從表格直接複製）→ 轉成「一個欄位一行」（有值一行、空欄位兩行空白），刀表解析才看得懂
