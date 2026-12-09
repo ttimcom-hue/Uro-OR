@@ -169,10 +169,18 @@ function mVals(id){const v={};document.querySelectorAll(`[data-id="${id}"][data-
 async function mSave(id,extra){const x=M.list.find(y=>y.mrn===id);if(!x)return;const v=Object.assign(mVals(id),extra||{}),set={},prev={};
  [['st','st'],['o','o'],['f','f']].forEach(([k,p])=>{if(k in v&&String(v[k])!==String(x[p]||'')){set[k]=v[k];prev[k]=x[p]||''}});
  if(!Object.keys(set).length){M.msg[id]='沒有變更';render();return}
- M.msg[id]='儲存中…';render();
- try{const r=await ccApi('save',{mrn:id,set,prev});if(r.conflict){M.msg[id]='⚠ 有人剛改過這位病人，已重新讀取，請確認後再存';await mLoad();M.msg[id]='⚠ 有人剛改過，請確認後再存';render();return}
-  ['st','o','f'].forEach(f=>delete M.draft[id+f]);M.list=r.list;M.msg[id]='已儲存'+(r.sync?'；'+String(r.sync).replace(/^.*?(已同步|交班單)/,'$1'):'');render()}
- catch(e){M.msg[id]=e.message==='auth'?'沒有權限或登入過期，請重新登入':'儲存失敗：'+e.message;render()}}
+ if(M.saving&&M.saving[id])return;M.saving=M.saving||{};M.saving[id]=1;M.msg[id]='儲存中…';render();
+ const put=it=>{['st','o','f'].forEach(f=>delete M.draft[id+f]);const k=M.list.findIndex(y=>y.mrn===id);if(k>=0){if(it&&!it.gone)M.list[k]=it;else M.list.splice(k,1)}};
+ const same=it=>it&&Object.keys(set).every(k=>String(it[k]||'').trim()===String(set[k]||'').trim());
+ try{const r=await ccApi('save',{mrn:id,set,prev});
+  if(r.conflict){M.msg[id]='⚠ 有人剛改過這位病人，已重新讀取，請確認後再存';await mLoad();M.msg[id]='⚠ 有人剛改過，請確認後再存'}
+  else{if(r.item)put(r.item);else if(r.list)M.list=r.list;M.msg[id]='已儲存'+(r.sync?'；'+r.sync:'')}}
+ catch(e){
+  if(e.message==='auth'){M.msg[id]='沒有權限或登入過期，請重新登入'}
+  else{/* 網路斷掉或等太久：伺服器可能其實已經存好，重新讀一次確認 */M.msg[id]='連線不穩，確認是否已儲存…';render();
+   try{const v2=await ccApi('load');const it=(v2.list||[]).find(y=>y.mrn===id);if(same(it)||(!it&&'st' in set)){M.list=v2.list;['st','o','f'].forEach(f=>delete M.draft[id+f]);M.msg[id]='已儲存（網路較慢）'}else M.msg[id]='⚠ 沒有存到（'+e.message+'），內容還在，請再按一次儲存'}
+   catch(e2){M.msg[id]='⚠ 網路不穩，沒有存到，內容還在，請稍後再按一次儲存'}}}
+ delete M.saving[id];render()}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act,id=b.dataset.id;
  if(k==='mre'){M.msg={};mLoad()}
  if(k==='msave')mSave(id);
