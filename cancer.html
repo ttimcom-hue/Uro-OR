@@ -141,49 +141,54 @@ function body(){if(!on())return setupCard();if(NEED())return AUTH.lockCard('癌�
 /* ===== 📱 手機版：一人一張卡片，開會時直接填討論結論、Plan、改狀態 =====
    POST action=cc（Code.gs → cancer/CancerSheet.gs ccApi_，要登入核可帳號）。op:'load' 讀名單；op:'save' 寫回個案追蹤（K 討論結論、O Plan、A 狀態、F 討論會日期），
    送 prev（打開時的值），別人先改過會回 conflict。存檔後伺服器會同步交班單。 */
-const M={list:null,busy:false,err:'',open:{},msg:{}};
+const M={list:null,busy:false,err:'',open:{},msg:{},draft:{}};   // draft：打到一半的內容（畫面重畫時保留）
 async function ccApi(op,extra){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(window.AUTH?AUTH.body({token:gs.token||'',action:'cc',op,...(extra||{})}):{token:gs.token||'',action:'cc',op,...(extra||{})})});
  let j;try{j=await r.json()}catch(e){throw new Error('old')}if(!j.ok){if(j.err==='auth'&&window.AUTH&&AUTH.expired)AUTH.expired();throw new Error(j.err||'fail')}return j.value}
 async function mLoad(){if(!on()||NEED())return;M.busy=true;M.err='';render();try{const v=await ccApi('load');M.list=v.list;M.next=v.next;M.today=v.today;M.status=v.status}catch(e){M.err=e.message==='auth'?'沒有權限：請用交班單有共用的帳號登入':/bad op|old/.test(e.message)?'伺服器還沒更新到手機版（約一小時內自動更新），請先用其他分頁':'讀取失敗：'+e.message}M.busy=false;render()}
 const mmd=s=>s?md(s):'';
-function mCard(x){const id=x.mrn,ms=M.msg[id]||'',open=M.open[id];
- const sel=`<select data-f="st" data-id="${id}">${(M.status||[]).map(s=>`<option ${s===x.st?'selected':''}>${esc(s)}</option>`).join('')}</select>`;
+const dv=(id,f,v)=>id+f in M.draft?M.draft[id+f]:v;
+function mCard(x){const id=x.mrn,ms=M.msg[id]||'',open=M.open[id],stv=dv(id,'st',x.st);
+ const sel=`<select data-f="st" data-id="${id}">${(M.status||[]).map(s=>`<option ${s===stv?'selected':''}>${esc(s)}</option>`).join('')}</select>`;
  const quick=x.g==='mtg'?`<button class="btn s" data-act="mdone" data-id="${id}">✔ 討論完</button>`:x.g==='pend'&&M.next?`<button class="btn s" data-act="msched" data-id="${id}">排入 ${mmd(M.next)} 討論</button>`:'';
  return `<article class="card mcard" data-id="${id}">
   <div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:17px">${esc(x.name)}</b><span class="note t">${esc(x.mrn)}</span></div>
   <div class="note" style="margin:2px 0 6px">${x.d?`🔪 ${mmd(x.d)} `:''}${esc(x.op||'手術未定')}${x.vs?`・${esc(x.vs)}`:''}${x.f?`・討論 ${mmd(x.f)}${x.rep?`（${esc(x.rep)}）`:''}`:''}</div>
   ${x.dx?`<p style="margin:0 0 6px">${esc(x.dx)}</p>`:''}
   ${x.ex.length?`<details ${open?'open':''} data-tg="${id}"><summary class="note">術前資料（${x.ex.length}）</summary><ul style="margin:4px 0 6px;padding-left:18px">${x.ex.map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`:''}
-  <label class="mlab">討論結論<textarea data-f="k" data-id="${id}" rows="2" placeholder="開會時填">${esc(x.k)}</textarea></label>
-  <label class="mlab">Plan（會同步到交班單）<textarea data-f="o" data-id="${id}" rows="3" placeholder="${esc(x.plan||'')}">${esc(x.o)}</textarea></label>
-  ${!x.o&&x.plan?`<button class="btn s" data-act="mplan" data-id="${id}" style="margin:-2px 0 6px">帶入建議 Plan</button>`:''}
+  ${x.k&&x.k!==x.o?`<p class="note" style="margin:0 0 4px">討論會紀錄：${esc(x.k)}</p>`:''}
+  <label class="mlab">討論結論／Plan（會同步到交班單）<textarea data-f="o" data-id="${id}" rows="4" placeholder="${esc(x.plan||'開會時填討論結論與入院注意事項')}">${esc(dv(id,'o',x.o))}</textarea></label>
+  ${!x.o&&x.plan&&!(id+'o' in M.draft)?`<button class="btn s" data-act="mplan" data-id="${id}" style="margin:-2px 0 6px">帶入建議（入院注意事項）</button>`:''}
   <div class="row" style="justify-content:space-between"><span class="row" style="gap:6px">狀態 ${sel}</span><span class="row" style="gap:6px">${quick}<button class="btn p" data-act="msave" data-id="${id}">儲存</button></span></div>
   ${ms?`<p class="note" style="margin:6px 0 0">${esc(ms)}</p>`:''}</article>`}
 function mobile(){if(M.busy&&!M.list)return '<p class="note">讀取名單中…</p>';if(M.err)return `<section class="card"><p>${esc(M.err)}</p><button class="btn" data-act="mre">重新讀取</button></section>`;
  if(!M.list)return '<p class="note">讀取名單中…</p>';
  const G=[['mtg',`🗓 本週討論${M.next?` ${mmd(M.next)}`:''}`,1],['todo','✅ 討論後、待手術',1],['pend','⏳ 還沒討論（可挑）',0]];
- return `<p class="note" style="margin:0 0 10px">直接在這裡填討論結論、Plan、改狀態，按「儲存」寫回追蹤表並同步交班單。<button class="btn s" data-act="mre" style="margin-left:6px">重新讀取</button></p>`+
+ return `<p class="note" style="margin:0 0 10px">直接在這裡填「討論結論／Plan」、改狀態，按「儲存」寫回追蹤表並同步交班單。<button class="btn s" data-act="mre" style="margin-left:6px">重新讀取</button></p>`+
   G.map(([g,t,o])=>{const L=M.list.filter(x=>x.g===g);return `<details class="mgrp" ${o?'open':''}><summary><h2 style="display:inline">${t} <small>${L.length} 人</small></h2></summary>${L.length?L.map(mCard).join(''):'<p class="note">（沒有）</p>'}</details>`}).join('')}
 function mVals(id){const v={};document.querySelectorAll(`[data-id="${id}"][data-f]`).forEach(el=>v[el.dataset.f]=el.value.trim());return v}
 async function mSave(id,extra){const x=M.list.find(y=>y.mrn===id);if(!x)return;const v=Object.assign(mVals(id),extra||{}),set={},prev={};
- [['st','st'],['k','k'],['o','o'],['f','f']].forEach(([k,p])=>{if(k in v&&String(v[k])!==String(x[p]||'')){set[k]=v[k];prev[k]=x[p]||''}});
+ [['st','st'],['o','o'],['f','f']].forEach(([k,p])=>{if(k in v&&String(v[k])!==String(x[p]||'')){set[k]=v[k];prev[k]=x[p]||''}});
  if(!Object.keys(set).length){M.msg[id]='沒有變更';render();return}
  M.msg[id]='儲存中…';render();
  try{const r=await ccApi('save',{mrn:id,set,prev});if(r.conflict){M.msg[id]='⚠ 有人剛改過這位病人，已重新讀取，請確認後再存';await mLoad();M.msg[id]='⚠ 有人剛改過，請確認後再存';render();return}
-  M.list=r.list;M.msg[id]='已儲存'+(r.sync?'；'+String(r.sync).replace(/^.*?(已同步|交班單)/,'$1'):'');render()}
+  ['st','o','f'].forEach(f=>delete M.draft[id+f]);M.list=r.list;M.msg[id]='已儲存'+(r.sync?'；'+String(r.sync).replace(/^.*?(已同步|交班單)/,'$1'):'');render()}
  catch(e){M.msg[id]=e.message==='auth'?'沒有權限或登入過期，請重新登入':'儲存失敗：'+e.message;render()}}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act,id=b.dataset.id;
  if(k==='mre'){M.msg={};mLoad()}
  if(k==='msave')mSave(id);
  if(k==='mdone')mSave(id,{st:'已討論-待手術'});
  if(k==='msched')mSave(id,{st:'已排入',f:M.next});
- if(k==='mplan'){const x=M.list.find(y=>y.mrn===id),t=document.querySelector(`textarea[data-f="o"][data-id="${id}"]`);if(x&&t){t.value=x.plan;t.focus()}}});
+ if(k==='mplan'){const x=M.list.find(y=>y.mrn===id),t=document.querySelector(`textarea[data-f="o"][data-id="${id}"]`);if(x&&t){t.value=x.plan;M.draft[id+'o']=t.value;t.focus()}}});
+/* 打字、改狀態時先存到 draft，畫面重畫（讀人數、登入狀態更新）也不會把打到一半的字清掉 */
+const mKeep=e=>{const el=e.target;if(el&&el.dataset&&el.dataset.f&&el.dataset.id)M.draft[el.dataset.id+el.dataset.f]=el.value};
+document.addEventListener('input',mKeep,true);document.addEventListener('change',mKeep,true);
 document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.tg)M.open[d.dataset.tg]=d.open},true);
 function render(){const pg=page();
  $('#sub').textContent=`黃部長・每週四 07:30　今天 ${md(today)}`;
  $('#sync').textContent=loading?'讀取中…':err==='conn'?'無法連上同步':C?'已同步':'';
  $('#tabs').innerHTML=VIEWS.map(([k,v])=>`<a href="#${k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')+'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a><a class="ext" href="handoff.html">📝 交班</a><a class="ext" href="hub.html?from=cc#fb">💬 意見回饋</a>';
  $('#tools').innerHTML=`${window.AUTH?AUTH.badge():''}${NEED()?'':'<button class="hbtn" data-act="scan" title="讀 Drive 討論會資料夾的新名單與紀錄單">🔄 從 Drive 更新</button><button class="hbtn" data-act="re">重新整理</button>'}<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
+ {const a=document.activeElement;if(pg==='m'&&a&&a.closest&&a.closest('#app')&&/^(TEXTAREA|SELECT|INPUT)$/.test(a.tagName))return}   // 手機版正在輸入：不重畫，避免打到一半被清掉
  $('#app').innerHTML=body()}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act;
  if(k==='re'){msg='';load()}
