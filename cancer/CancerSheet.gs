@@ -848,14 +848,24 @@ function cancerDriveScan() {
     const props = PropertiesService.getScriptProperties();
     const seen = JSON.parse(props.getProperty('ccDriveSeen2') || '{}');
     const since = Utilities.formatDate(new Date(Date.now() - CS_DRIVE_DAYS * 864e5), 'UTC', "yyyy-MM-dd'T'HH:mm:ss");
-    const files = [];
+    const files = [], fdate = {};
+    if (st.driveId) csDateFolders_(st.driveId).forEach(({ folder, date }) => {
+      const it = folder.getFiles();
+      while (it.hasNext()) {
+        const f = it.next(), mt = f.getMimeType();
+        if (mt !== CS_DOCX && mt !== 'application/pdf') continue;
+        if (/副本|copy of|複本/i.test(f.getName())) continue;
+        fdate[f.getId()] = date;
+        if (seen[f.getId()] !== f.getLastUpdated().getTime()) files.push(f);
+      }
+    });
     if (st.driveId) [`mimeType = '${CS_DOCX}' and (title contains '放射科' or title contains '癌症討論會' or title contains '紀錄')`,
       `mimeType = 'application/pdf' and (title contains '討論會' or title contains 'GU' or title contains '紀錄')`].forEach(q => {
       const it = DriveApp.searchFiles(`modifiedDate > '${since}' and ` + q);
       while (it.hasNext()) {
         const f = it.next(), m = f.getLastUpdated().getTime();
         if (/副本|copy of|複本/i.test(f.getName())) continue;   // 草稿副本不讀（例如「1126 給放射科.docx 的副本」）
-        if (seen[f.getId()] === m || !csInFolder_(f, st.driveId)) continue;
+        if (f.getId() in fdate || seen[f.getId()] === m || !csInFolder_(f, st.driveId)) continue;
         files.push(f);
       }
     });
@@ -872,9 +882,9 @@ function cancerDriveScan() {
         if (mt === 'application/pdf') got = csParseRecordText_(csPdfText_(f), f);
         else if (/^image\//.test(mt)) { const t = csOcrText_(f); got = /病歷號碼|Medical Record Number/i.test(t) ? csParseRecordText_(t, f) : csParseAgendaText_(t, f); }
         else got = csParseMeeting_(csDocx_(f.getBlob()), f);
-        got.forEach(p => { p.fid = f.getId(); p.list = /放射科/.test(f.getName()); });
+        got.forEach(p => { p.fid = f.getId(); p.list = /放射科/.test(f.getName()); if (fdate[f.getId()]) p.date = fdate[f.getId()]; });   // 討論會日期以資料夾名稱為準
         pts.push(...got);
-        if (/放射科/.test(f.getName())) rosters.push({ fid: f.getId(), date: got[0] ? got[0].date : csMeetDate_('', f), mrns: got.map(p => p.mrn) });
+        if (/放射科/.test(f.getName())) rosters.push({ fid: f.getId(), date: fdate[f.getId()] || (got[0] ? got[0].date : csMeetDate_('', f)), mrns: got.map(p => p.mrn) });
         seen[f.getId()] = f.getLastUpdated().getTime();   // 讀成功才記住，失敗的下次重試
       } catch (e) { bad++; console.log('讀不到 ' + f.getName(), e); }
     });
@@ -954,7 +964,7 @@ function csParseMeeting_(items, f) {
   const date = csMeetDate_(text, f), src = f.getName().replace(/\.docx$/i, '');
   const out = [];
   if (/討論紀錄單/.test(text)) {
-    text.split(/泌尿生殖癌團隊會議個案討論紀錄單/).slice(1).forEach(b => {
+    text.split(/個案討論紀錄單/).slice(1).forEach(b => {   // 泌尿生殖癌／泌尿放射科團隊會議…都算
       const mrn = csFirst_(b, /病歷號碼[:：]\s*(\d{8})/);
       if (!mrn) return;
       const bd = b.match(/開會日期[:：]\s*(\d{4})\/(\d{1,2})\/(\d{1,2})/);
@@ -978,8 +988,10 @@ function csParseMeeting_(items, f) {
         else if (/trus|echo/.test(k) && !p.dv.vol) { const vol = csFirst_(res, /([\d.]+)\s*cc/i); if (vol) p.dv.vol = vol + '（TRUS）'; }
         else if (/bone scan/.test(k)) bone = /no |negative|low probability/i.test(res) ? 'bone scan(-)' : 'bone scan 見報告';
         else if (/risk group/.test(k)) risk = c[1] || '';
-        else if (/@\s*surgery/.test(k)) { const m = dt.match(/(20\d\d)[-\/](\d{1,2})[-\/](\d{1,2})/); p.opDate = m ? csYmd_(m[1], m[2], m[3]) : ''; p.op = res; }
-        else if (/^treatment/.test(k)) tx = c[1] || '';
+        else if (/@\s*surgery|^@?\s*plan\b|^treatment/.test(k)) {   // 有日期＝預定手術（例：Plan｜2026/12/24 08:30｜RA adrenalectomy）；沒日期＝計畫文字（例：Surgery or not?）
+          const m = dt.match(/(20\d\d)[-\/.](\d{1,2})[-\/.](\d{1,2})/), tm = (dt.match(/(\d{1,2}:\d\d)\s*$/) || [])[1] || '';
+          if (m && res) { p.opDate = csYmd_(m[1], m[2], m[3]); p.op = (res + (tm ? ' ' + tm : '')).trim(); } else tx = [c[1], res].filter(Boolean).join(' ');
+        }
       });
       if (mri) p.dv.mri = mri;
       if (/TURP|TUEP|HIFU|hernia|TURBT/i.test(pmh)) p.dv.hx = pmh;
@@ -1126,7 +1138,7 @@ function csParseRecordText_(text, f) {
   const dt = (b, re) => { const m = b.match(re); return m ? csYmd_(m[1], m[2], m[3]) : ''; };
   const ds = d => d ? Utilities.formatDate(d, 'Asia/Taipei', 'yyyy/MM/dd') : '';
   const out = [];
-  text.split(/泌尿生殖癌團隊會議個案討論紀錄單|Case Discussion Record/i).forEach(b => {
+  text.split(/個案討論紀錄單|Case Discussion Record/i).forEach(b => {
     const mrn = csFirst_(b, /(?:病歷號碼|Medical Record Number)[:：]\s*(\d{8})/i);
     if (!mrn) return;
     const one = b.replace(/\s+/g, ' ');
@@ -1376,4 +1388,32 @@ function csFixRaw_(ss) {
   sh.getRange(2, 1, lines.length, 1).setNumberFormat('@').setValues(lines.map(x => [x]));
   SpreadsheetApp.flush();
   return lines.length;
+}
+
+// 討論會資料夾：每次一個「MMDD」資料夾（可能放在民國年資料夾裡，例如 115/1210）。回傳近 CS_DRIVE_DAYS 天到未來 35 天的 [{folder, date}]
+function csDateFolders_(rootId) {
+  const now = new Date(), lo = now.getTime() - CS_DRIVE_DAYS * 864e5, hi = now.getTime() + 35 * 864e5, roc = now.getFullYear() - 1911, out = [];
+  const pick = (mm, dd, y) => {
+    if (y) return new Date(y, mm - 1, dd);
+    let best = null;   // 沒有年份資料夾：取離今天最近的那一年
+    [now.getFullYear() - 1, now.getFullYear(), now.getFullYear() + 1].forEach(yy => { const d = new Date(yy, mm - 1, dd); if (!best || Math.abs(d - now) < Math.abs(best - now)) best = d; });
+    return best;
+  };
+  const walk = (folder, depth, y) => {
+    const it = folder.getFolders();
+    while (it.hasNext()) {
+      const f = it.next(), n = f.getName().trim();
+      const md = n.match(/^(\d{2})(\d{2})$/);
+      if (md && +md[1] >= 1 && +md[1] <= 12 && +md[2] >= 1 && +md[2] <= 31) {
+        const d = pick(+md[1], +md[2], y);
+        if (d.getTime() >= lo && d.getTime() <= hi) out.push({ folder: f, date: d });
+        continue;
+      }
+      const yr = n.match(/^(1\d\d)$/);   // 民國年資料夾：只進今年與去年
+      if (depth < 2 && yr && +yr[1] >= roc - 1) walk(f, depth + 1, +yr[1] + 1911);
+      else if (depth < 1 && !yr && f.getLastUpdated().getTime() >= lo) walk(f, depth + 1, y);   // 其他最近有更新的資料夾看一層
+    }
+  };
+  walk(DriveApp.getFolderById(rootId), 0, 0);
+  return out;
 }
