@@ -5,7 +5,7 @@ function row(s,k){const n=s.getLastRow();if(!n)return 0;const v=s.getRange(1,1,n
 // data 工作表：A＝鍵、B＝值、C＝時間。一格最多 5 萬字，所以超過 45000 字的值切段：B 放第一段，D、E…放後面（每段前面加 ~，避免被當成公式或數字），讀的時候接回去
 const CHUNK_=45000;
 function joinRow_(r){let v=String(r[0]==null?'':r[0]);for(let i=2;i<r.length;i++){const x=String(r[i]==null?'':r[i]);if(!x)break;v+=x.charAt(0)==='~'?x.slice(1):x}return v}
-function dataGet_(k){if(k==='meeting/drive')return JSON.stringify(meetingRead());if(k==='meeting/cal')return JSON.stringify(meetingCalRead());const s=sh(),r=row(s,k);if(!r)return'';const w=Math.max(2,s.getLastColumn()-1);return joinRow_(s.getRange(r,2,1,w).getValues()[0])}
+function dataGet_(k){if(k==='meeting/drive')return JSON.stringify(meetingRead());if(k==='meeting/rules')return JSON.stringify(meetingRules());if(k==='meeting/cal')return JSON.stringify(meetingCalRead());const s=sh(),r=row(s,k);if(!r)return'';const w=Math.max(2,s.getLastColumn()-1);return joinRow_(s.getRange(r,2,1,w).getValues()[0])}
 function dataSet_(k,v){return dataSetMany_([[k,v]])}
 // 一次寫多個鍵（同一把鎖、只讀一次鍵欄），匯入很多天的刀表時用
 function dataSetMany_(pairs){const L=LockService.getScriptLock();L.waitLock(28000);try{const s=sh();const n=s.getLastRow(),idx={};if(n)s.getRange(1,1,n,1).getValues().forEach((x,i)=>{if(x[0])idx[x[0]]=i+1});
@@ -15,7 +15,7 @@ function dataSetMany_(pairs){const L=LockService.getScriptLock();L.waitLock(2800
    const vals=[parts[0],now].concat(parts.slice(1).map(x=>'~'+x));const w=Math.max(vals.length,lc-1);while(vals.length<w)vals.push('');
    const rg=s.getRange(r,2,1,w);if(parts.length>1)rg.setNumberFormat('@');rg.setValues([vals])}}finally{L.releaseLock()}return true}
 function dataGetMany_(keys){const s=sh(),n=s.getLastRow(),m={};if(n)s.getRange(1,1,n,Math.max(3,s.getLastColumn())).getValues().forEach(r=>{if(r[0])m[r[0]]=joinRow_(r.slice(1))});
-  const v={};keys.forEach(k=>{try{const x=k==='meeting/drive'?JSON.stringify(meetingRead()):k==='meeting/cal'?JSON.stringify(meetingCalRead()):m[k];v[k]=x?JSON.parse(String(x)):null}catch(e){v[k]=null}});return v}
+  const v={};keys.forEach(k=>{try{const x=k==='meeting/drive'?JSON.stringify(meetingRead()):k==='meeting/rules'?JSON.stringify(meetingRules()):k==='meeting/cal'?JSON.stringify(meetingCalRead()):m[k];v[k]=x?JSON.parse(String(x)):null}catch(e){v[k]=null}});return v}
 function out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON)}
 // ===== 癌症討論會追蹤表連動 =====
 const CANCER_ID='1OaCFv8mcIf8lKyyX__Tj_at4Y8KsX5q50r7F2F6riiI';
@@ -39,6 +39,21 @@ const MTG_FOLDER='1NsEvZfchGMt49LbPkJztHz2t1Ewhg6mL';
 const MTG_SKIP=/履歷|甄審|申請|成績|病歷/;  // 這些檔名不列出
 // 結果存在「meeting」工作表，一週一列（整包放一格會超過試算表 5 萬字上限）
 function mtgSheet_(){const ss=SpreadsheetApp.getActiveSpreadsheet();return ss.getSheetByName('meeting')||ss.insertSheet('meeting')}
+/* meeting/rules：晨會公告的共用清單（調度板、科務入口、行事曆讀這個）＝晨會網站釘選的規定＋最近 3 週公告，附投影片細項。
+   tags：or＝刀房／手術（調度板顯示）、duty＝值班／人力／休假、cal＝會議異動。只讀。 */
+const RULE_RE=/注意事項|須知|決議|規定|公告|排刀|人力|抽籤|值班|流程|政策|提醒|連假|業務|調整|改善|機制|評核|CCC|計價|衛材|單雙週|暫停|異動/;
+function meetingRules(){let P={};try{P=JSON.parse(dataGet_('meeting/plan')||'{}')||{}}catch(e){}
+  const pins=P.pins||{},ov=P.ov||{},today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd'),cut=Utilities.formatDate(new Date(Date.now()-21*864e5),'Asia/Taipei','yyyy-MM-dd');
+  const nr=t=>String(t||'').toLowerCase().replace(/[\s\-–—+＋、,，.:：()（）]/g,''),pin=k=>{const p=pins[k];return p&&p.on&&(!p.until||p.until>=today)?p:null};
+  const tag=t=>{const o=[];if(/刀|手術|達文西|雷射|房|單雙週|衛材|計價|器械|廠商|Lumenis|Xi\b|SP\b|麻醉|NPO/i.test(t))o.push('or');if(/值班|人力|連假|休假|代理|抽籤/.test(t))o.push('duty');if(/會議|暫停|月會|討論會|課程|chart\s*run|book\s*reading/i.test(t))o.push('cal');return o};
+  const out=[];
+  meetingRead().weeks.forEach(w=>(w.outline||[]).forEach(t=>{const k=w.d+'|'+t,o=ov[k]||{};if(o.hide)return;const p=pin(k);
+    const isRule=o.t?o.t==='notice':RULE_RE.test(t)&&!/自我介紹|新進|預報|MM|心得|分享/.test(t);if(!isRule&&!p)return;if(!p&&(w.d<cut||w.d>Utilities.formatDate(new Date(Date.now()+8*864e5),'Asia/Taipei','yyyy-MM-dd')))return;
+    const n=(w.notes||[]).find(x=>nr(x.title)===nr(t))||(w.notes||[]).find(x=>{const a=nr(x.title),b=nr(t);return a&&b&&(a.includes(b)||b.includes(a))});
+    const lines=n?n.lines:[];out.push({k,d:w.d,title:t,lines,tags:tag(t+' '+lines.join(' ')),pin:!!p,until:p?p.until||'':''})}));
+  (P.items||[]).filter(x=>x&&!x.del&&x.t==='notice'&&x.title).forEach(x=>{const k='p:'+x.id,p=pin(k);if(!p&&!(x.d>=cut))return;const lines=String(x.note||'').split(/\n+/).map(s=>s.trim()).filter(Boolean);
+    out.push({k,d:x.d||today,title:x.title,lines,tags:tag(x.title+' '+lines.join(' ')),pin:!!p,until:p?p.until||'':''})});
+  out.sort((a,b)=>(b.pin-a.pin)||(a.d<b.d?1:-1));return{ts:Date.now(),items:out.slice(0,40)}}
 function meetingRead(){const sh=mtgSheet_(),n=sh.getLastRow();let ts=0,left=0;const weeks=[];
   if(n)sh.getRange(1,1,n,2).getDisplayValues().forEach(r=>{if(r[0]==='ts')ts=+r[1]||0;else if(r[0]==='left')left=+r[1]||0;else if(r[1]){try{weeks.push(JSON.parse(r[1]))}catch(e){}}});
   weeks.sort((a,b)=>a.d<b.d?1:-1);return{ts,left,weeks}}

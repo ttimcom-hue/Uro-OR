@@ -333,7 +333,7 @@ function evCard(o,opt){opt=opt||{};const p=meP(),inv=p&&invited(o).includes(p);
 const catBar=()=>`<div class="cats">${CATS.map(([k,n,c])=>`<button class="cat ${hideCats.includes(k)?'off':''}" style="--c:${c}" data-act="cat" data-c="${k}" aria-pressed="${!hideCats.includes(k)}">${n}</button>`).join('')}</div>`;
 function navBar(pg){let ttl='';
  if(pg==='month')ttl=`${cur.slice(0,4)} 年 ${+cur.slice(5,7)} 月`;
- else if(pg==='week'){const a=addD(cur,-dow(cur)),b=addD(a,6);ttl=`${+a.slice(5,7)}/${+a.slice(8)} – ${+b.slice(5,7)}/${+b.slice(8)}`}
+ else if(pg==='week'){const a=addD(cur,-dow(cur)),b=addD(a,6);ttl=`${+a.slice(5,7)}/${+a.slice(8)} – ${+b.slice(5,7)}/${+b.slice(8)}<small class="note"> ${wkTxt(addD(a,1))}</small>`}
  else if(pg==='list'||pg==='att'){const b=addD(cur,pg==='att'?55:41);ttl=`${+cur.slice(5,7)}/${+cur.slice(8)} 起 ${pg==='att'?8:6} 週`}
  return `<div class="bar"><div class="seg"><button data-act="nav" data-n="-1" aria-label="上一頁">‹</button><button data-act="nav" data-n="0">今天</button><button data-act="nav" data-n="1" aria-label="下一頁">›</button></div><span class="ttl">${ttl}</span>
   <span style="flex:1"></span>${pg==='list'?`<label class="note row" style="gap:4px"><input type="checkbox" data-ch="noRoutine" ${noRoutine?'checked':''} style="min-height:0">隱藏每週例行</label>`:''}
@@ -359,10 +359,14 @@ function weekPage(){const a=addD(cur,-dow(cur)),O=occs(a,addD(a,6));
   return `<div class="wcol ${d===today?'td':''}"><h4><span>${DOW[i]} <span class="t">${+d.slice(5,7)}/${+d.slice(8)}</span></span>${edit?`<button class="btn s" data-act="new" data-d="${d}" aria-label="這天新增" style="min-height:24px;padding:0 8px">＋</button>`:''}</h4>${L.map(o=>evCard(o,{noTime:true})).join('')||'<span class="note">—</span>'}${leaveTxt(d)}</div>`}).join('')}</div>`}
 
 /* ---------- 時程表 ---------- */
+/* 單雙週（刀房排班用，ISO 週；照晨會公告 2026 第 53 週與 2027 第 1 週都是單週，週一到週六一致） */
+const wkNo=ds=>{const d=new Date(ds+'T00:00:00Z');const dn=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-dn+3);const f=new Date(Date.UTC(d.getUTCFullYear(),0,4));return 1+Math.round(((d-f)/864e5-3+(f.getUTCDay()+6)%7)/7)};
+const wkTxt=ds=>{const n=wkNo(ds);return `第 ${n} 週・${n%2?'單週':'雙週'}`};
 function listPage(){const[a,b]=rangeOf('list');let O=occs(a,b);if(noRoutine)O=O.filter(o=>o.src!=='r');
  const ds=[...new Set(O.map(o=>o.date))];let mo='';
  return navBar('list')+catBar()+(ds.length?ds.map(d=>{const m=d.slice(0,7),h=m!==mo?`<h3>${+m.slice(0,4)} 年 ${+m.slice(5)} 月</h3>`:'';mo=m;
-  return h+`<div class="dayh ${d===today?'td':''}">${md(d)} <span class="note">${until(d)}</span></div>${O.filter(o=>o.date===d).map(o=>evCard(o)).join('')}${leaveTxt(d)}`}).join(''):'<p class="note">這段期間沒有活動。</p>')}
+  const wh=(d===ds[0]||dow(d)===1||dow(d)<dow(ds[ds.indexOf(d)-1]||d))?` <span class="note">・${wkTxt(dow(d)===0?addD(d,1):d)}</span>`:'';
+  return h+`<div class="dayh ${d===today?'td':''}">${md(d)} <span class="note">${until(d)}</span>${wh}</div>${O.filter(o=>o.date===d).map(o=>evCard(o)).join('')}${leaveTxt(d)}`}).join(''):'<p class="note">這段期間沒有活動。</p>')}
 
 /* ---------- 出席表 ---------- */
 function attPage(){const[a,b]=rangeOf('att');let O=occs(a,b).filter(needsAtt);const L=PPL();
