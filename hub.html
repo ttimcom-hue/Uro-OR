@@ -153,7 +153,15 @@ const isStand=()=>{try{return matchMedia('(display-mode: standalone)').matches||
 const page=()=>(location.hash||'#'+(APREF().start||'home')).slice(1);
 
 /* 載入：先用上次存在本機的資料立刻畫出來（hubcache），背景再一次向 Apps Script 取最新資料 */
-const KEYS=()=>['common/people','common/links','config/main','days/'+today,'days/'+tmr,'er/list','common/handoff','meeting/drive','meeting/plan','feedback/list','calendar/events','meeting/cal','line/notices',...new Set(['roster/'+today.slice(0,7),'roster/'+tmr.slice(0,7)])];
+const KEYS=()=>['common/people','common/links','config/main','days/'+today,'days/'+tmr,'er/list','common/handoff','meeting/drive','meeting/plan','feedback/list','calendar/events','meeting/cal','line/notices','meeting/rules',...new Set(['roster/'+today.slice(0,7),'roster/'+tmr.slice(0,7)])];
+/* 首頁「晨會公告」：meeting/rules（晨會網站釘選的規定＋最近 3 週公告）；本週單雙週 */
+const wkNo=ds=>{const d=new Date(ds+'T00:00:00Z');const dn=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-dn+3);const f=new Date(Date.UTC(d.getUTCFullYear(),0,4));return 1+Math.round(((d-f)/864e5-3+(f.getUTCDay()+6)%7)/7)};
+function rulesHub(){const L=(S.mr&&S.mr.items)||[],w=wkNo(today);
+ const head=`<div class="note" style="margin:10px 2px 4px">本週：第 ${w} 週・<b>${w%2?'單週':'雙週'}</b>（照晨會公告：2026 第 53 週與 2027 第 1 週都是單週）</div>`;
+ if(!L.length)return head;
+ return head+`<details class="card" style="margin-top:4px"><summary style="cursor:pointer"><b>📢 晨會公告與規定</b> <span class="note">${L.slice(0,3).map(x=>esc(x.title)).join('・')}${L.length>3?` 等 ${L.length} 則`:''}</span></summary>
+ <ul style="margin:6px 0 0;padding-left:20px">${L.map(x=>`<li style="margin:4px 0"><b>${esc(x.title)}</b> <span class="note">${x.pin?'📌 ':''}${+x.d.slice(5,7)}/${+x.d.slice(8)} 晨會</span>${(x.lines||[]).length?`<ul class="note" style="margin:2px 0;padding-left:18px">${x.lines.slice(0,5).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}</li>`).join('')}</ul>
+ <p class="note" style="margin:6px 0 0"><a href="meeting.html#notice">到晨會網站看全部 →</a></p></details>`}
 /* 首頁「接下來兩週」：行事曆的單次活動＋晨會網站的重要會議（例行的晨會、癌症討論會不列），點進行事曆 */
 function upcoming(){const end=addD(today,14),L=[],seen=new Set();
  const add=(e,src)=>{if(!e||e.del||!e.date||e.date>end||(e.end&&e.end>e.date?e.end:e.date)<today||['mtg','cc'].includes(e.cat))return;const k=e.date+'|'+e.title;if(seen.has(k))return;seen.add(k);L.push({...e,src})};
@@ -163,7 +171,7 @@ function upcoming(){const end=addD(today,14),L=[],seen=new Set();
  return `<div class="card" style="margin-top:10px"><div class="row" style="justify-content:space-between"><b>📆 接下來兩週</b><a class="note" href="calendar.html#list">看行事曆 →</a></div>
   ${L.length?`<ul style="margin:6px 0 0;padding-left:20px">${L.slice(0,8).map(e=>{const s=me&&(att[e.src+':'+e.id+'@'+e.date]||{})[me];return `<li><a href="calendar.html#list" style="color:inherit">${md(e.date)} ${esc(e.time||'')} <b>${esc(e.title)}</b></a>${e.place?` <span class="note">${esc(e.place)}</span>`:''}${s?` <span class="chip">${ST[s]}</span>`:''}</li>`}).join('')}</ul>`:'<p class="note" style="margin:6px 0 0">沒有登記的活動。</p>'}</div>`}
 function apply(m){const v=k=>m[k]===undefined?null:m[k];
- S.people=v('common/people');S.links=v('common/links');S.cfg=v('config/main')&&v('config/main').cfg;S.dT=v('days/'+today);S.dM=v('days/'+tmr);S.er=v('er/list');S.ho=v('common/handoff');S.md=v('meeting/drive');S.mp=v('meeting/plan');S.fb=v('feedback/list');S.cal=v('calendar/events');S.mc=v('meeting/cal');S.ln=v('line/notices');S.ro={};Object.keys(m).filter(k=>k.startsWith('roster/')).forEach(k=>S.ro[k.slice(7)]=m[k]);
+ S.people=v('common/people');S.links=v('common/links');S.cfg=v('config/main')&&v('config/main').cfg;S.dT=v('days/'+today);S.dM=v('days/'+tmr);S.er=v('er/list');S.ho=v('common/handoff');S.md=v('meeting/drive');S.mr=v('meeting/rules');S.mp=v('meeting/plan');S.fb=v('feedback/list');S.cal=v('calendar/events');S.mc=v('meeting/cal');S.ln=v('line/notices');S.ro={};Object.keys(m).filter(k=>k.startsWith('roster/')).forEach(k=>S.ro[k.slice(7)]=m[k]);
  if(!S.people&&S.cfg)S.people=seed(S.cfg)}
 {const c=LS.get('hubcache');if(c&&c.m){apply(c.m);if(c.cc)S.cc=c.cc;S.loading=false;S.stale=true}}
 async function load(){if(!S.stale)S.loading=true;render();if(!on()){S.loading=false;S.err='nosync';render();return}ccLoad();
@@ -205,7 +213,7 @@ function home(){if(S.err==='nosync')return setupCard();
    <dt>今晚值班${rd?' <a class="note" href="roster.html">班表</a>':''}</dt><dd>${duty||wardTxt||'<span class="note">值班表未匯入（放進 Drive 科務收件匣，或在調度板「人力與能力」匯入）</span>'}</dd>
    ${erDuty?`<dt>泌尿科急診</dt><dd>${erDuty}</dd>`:''}${ibLv.length?`<dt>休假代理</dt><dd>${esc(ibLv.join('；'))}</dd>`:''}
    <dt>住院醫師休假</dt><dd>${lv.length?esc(lv.join('、')):'<span class="note">無</span>'}</dd>
-   <dt>主治休假</dt><dd>${vl.length?vl.join('、'):'<span class="note">無</span>'}</dd></dl></div>${lnCard()}${upCard()}${upcoming()}</section>
+   <dt>主治休假</dt><dd>${vl.length?vl.join('、'):'<span class="note">無</span>'}</dd></dl></div>${lnCard()}${rulesHub()}${upCard()}${upcoming()}</section>
  <section><h2>② 工具</h2><div class="grid">${TOOLS.map(tool).join('')}</div><p class="note" style="margin:8px 2px 0">規劃中：${SOON.join('・')}</p></section>
  <section><h2>③ 常用連結 <small><a href="#links">編輯</a></small></h2>${lk.length?`<div class="grid">${lk.map(l=>`<a class="tool" href="${esc(l.u)}" target="_blank" rel="noopener"><b>${esc(l.n)}</b><p>${esc(l.d||l.u)}</p></a>`).join('')}</div>`:'<p class="note">還沒有其他連結。可以在「常用連結」分頁加入醫院系統入口等。</p>'}</section>
  <p class="note" style="margin-top:-6px">目前版本 <b>v${CHANGELOG[0].v}</b>・${esc(CHANGELOG[0].t)}　<a href="#fb">💬 意見回饋・更新紀錄 →</a></p>`}
