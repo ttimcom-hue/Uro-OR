@@ -59,6 +59,8 @@ function updateNow() {
 
 function ghAutoUpdate() {
   try { updateFromGitHub(false); } catch (e) { console.log(e); }
+  // 每日備份（很快，放最前面，避免後面的 Drive 掃描超過 6 分鐘時沒做到；每天第一次執行時把 data 工作表複製到「泌尿科網站備份」試算表，保留 30 天）
+  try { if (typeof dailyBackup === 'function') dailyBackup(); } catch (e) { console.log(e); }
   // 每小時順便做癌症討論會表的自動加入與交班單同步（編輯時沒觸發到的也會補上）
   // 先同步交班單（快），再讀 Drive（慢），讀完再同步一次；避免整個排程超過 6 分鐘時交班單沒同步到
   try { if (typeof cancerSync === 'function') cancerSync(); } catch (e) { console.log(e); }

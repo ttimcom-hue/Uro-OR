@@ -392,7 +392,13 @@ function mePage(){if(!window.AUTH)return '<section class="card"><p>登入元件�
   </dl><p class="note">${esc(meMsg)}</p></section>
  <section class="card" style="margin-top:14px"><h2>在主畫面 App 登入 <small>iPhone 主畫面 App 若跳不出 Google 登入</small></h2>
   <p class="note">按下面產生 8 碼登入碼（10 分鐘內有效、只能用一次），在 App 的登入視窗選「用登入碼」輸入即可。</p>
-  <div class="row"><button class="btn" data-act="mecode">產生登入碼</button>${meCode?`<b class="t" style="font-size:24px;letter-spacing:3px">${esc(meCode)}</b>`:''}</div></section>${m.admin?reqPanel():''}`}
+  <div class="row"><button class="btn" data-act="mecode">產生登入碼</button>${meCode?`<b class="t" style="font-size:24px;letter-spacing:3px">${esc(meCode)}</b>`:''}</div></section>${m.admin?reqPanel()+bkPanel():''}`}
+/* 管理員：每日備份狀態（Code.gs dailyBackup／backupInfo_；備份試算表只有擁有者打得開） */
+let BK=null;
+function bkPanel(){if(!BK){BK={loading:1};fetch(gs.url+(gs.url.includes('?')?'&':'?')+'action=backup&token='+encodeURIComponent(gs.token||'')+AQ()).then(r=>r.json()).then(j=>{BK=j.ok?j.value:{err:j.err};render()},()=>{BK={err:'conn'};render()})}
+ const t=BK.last?new Date(BK.last):null;
+ return `<section class="card" style="margin-top:14px"><h2>🗄 每日備份 <small>網站資料每天自動備份一次，保留 ${BK.days||30} 天</small></h2>
+  ${BK.loading?'<p class="note">讀取中…</p>':BK.err?'<p class="note">讀不到備份狀態（Apps Script 可能還沒更新）</p>':t?`<p>最後備份：<b>${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}</b>　${BK.url?`<a href="${esc(BK.url)}" target="_blank" rel="noopener">打開備份試算表 ↗</a>`:''}</p><p class="note">救回資料：備份試算表裡找那一天的分頁，複製要救回的那一列（A 欄是資料鍵，例如 days/2026-12-10），貼回網站試算表「data」工作表同一個鍵的那一列。</p>`:'<p class="note">還沒有備份（Apps Script 更新後的下一次每小時排程會開始）。</p>'}</section>`}
 /* 管理員：存取權申請（auth.js AUTH.requests；伺服器指令碼屬性 ACCESS_REQS）。同意＝把黃部長交班單共用給對方 */
 let RQ=null;
 function reqPanel(){if(!RQ){RQ={loading:1};AUTH.requests().then(v=>{RQ={list:v};render()},x=>{RQ={err:x.message};render()})}

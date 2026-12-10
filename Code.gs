@@ -551,6 +551,23 @@ function authRequest_(sess,b){const e=sessEmail_(sess);if(!e)throw new Error('au
         +'不同意就不用處理。所有申請也列在科務入口「👤 我的帳號」（管理員才看得到）。\n'+PAGES_URL+'hub.html#me\n\n'
         +'（這封信由泌尿科網站的 Apps Script 自動寄出；同一個人 12 小時內只會寄一次。）'});mailed=true}}catch(x){console.log('申請存取權寄信失敗',x)}
   return{ok:1,mailed,at:now}}
+// ===== 每日備份（2026-12）：網站所有同步資料都在綁定試算表的「data」工作表（任何人都能改，怕被誤改或清空）。
+//   每天第一次每小時排程（Updater.gs 的 ghAutoUpdate）時，把 data 整張複製到另一份試算表「泌尿科網站備份」，分頁名＝日期，保留 30 天。
+//   只用 spreadsheets 權限（不用新增 Drive 權限）；備份試算表 ID 記在指令碼屬性 BACKUP_SS。不備份「交班資料」（有病人資料，來源是交班單）。
+//   還原：打開備份試算表 → 找那天的分頁 → 複製要救回的那一列（A 欄是資料鍵，例如 days/2026-12-10）貼回 data 工作表同一個鍵的那一列。
+const BACKUP_DAYS=30;
+function backupSS_(){const P=PropertiesService.getScriptProperties(),id=P.getProperty('BACKUP_SS');
+  if(id){try{return SpreadsheetApp.openById(id)}catch(e){console.log('備份試算表打不開，重建',e)}}
+  const b=SpreadsheetApp.create('泌尿科網站備份（每日自動，保留 '+BACKUP_DAYS+' 天）');P.setProperty('BACKUP_SS',b.getId());return b}
+function dailyBackup(){const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
+  const b=backupSS_();if(b.getSheetByName(today))return '今天已備份';
+  const c=sh().copyTo(b);c.setName(today);b.setActiveSheet(c);b.moveActiveSheet(1);
+  const cut=Utilities.formatDate(new Date(Date.now()-BACKUP_DAYS*864e5),'Asia/Taipei','yyyy-MM-dd');
+  b.getSheets().forEach(s=>{const n=s.getName();if(b.getSheets().length>1&&(!/^\d{4}-\d\d-\d\d$/.test(n)||n<cut))b.deleteSheet(s)});
+  PropertiesService.getScriptProperties().setProperty('BACKUP_LAST',String(Date.now()));return '已備份 '+today}
+// 管理員：入口「👤 我的帳號」顯示最後備份時間與備份試算表連結（只有擁有者打得開）
+function backupInfo_(sess){if(!admin_(sessEmail_(sess)))throw new Error('admin');const P=PropertiesService.getScriptProperties(),id=P.getProperty('BACKUP_SS');
+  return{last:+P.getProperty('BACKUP_LAST')||0,url:id?'https://docs.google.com/spreadsheets/d/'+id+'/edit':'',days:BACKUP_DAYS}}
 // 管理員：看申請列表（附目前是否已核可）、清除一筆
 function authRequests_(sess,clear){if(!admin_(sessEmail_(sess)))throw new Error('admin');
   if(clear){reqsPut_(reqsGet_().filter(x=>x.e!==em_(clear)))}
@@ -645,6 +662,7 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.action==='authcfg')return out({ok:true,value:{on:authOn(),client:GOOGLE_CLIENT_ID}});
   if(p.action==='editors')return run(()=>authEditors_(p.sess));
   if(p.action==='requests')return run(()=>authRequests_(p.sess));
+  if(p.action==='backup')return run(()=>backupInfo_(p.sess));
   if(p.action==='me')return run(()=>{const em=sessEmail_(p.sess);return em?meFor_(em):null});
   if(p.action==='cancerScan'){if(!canPHI_(p.sess))return deny();return run(cancerDriveScan)}
   if(p.action==='meetingScan')return run(meetingScan);
