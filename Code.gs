@@ -401,9 +401,15 @@ function meetingCalRead(){const R=calRead_(),items=[],duty={},lv={};let ts=0;
   confItems_(R.conf).forEach(x=>items.push({...x,sk:'conf'}));
   /* 上傳與 Drive 讀到的檔案清單（入口、行事曆列出來可刪除；只有班表、沒有會議的檔案也列） */
   const files=Object.keys(R).filter(k=>/^[ufwl]:/.test(k)).map(k=>{const o=R[k],D=dutyFix_(o.duty,o.src,o.ts);
-    return{k,src:o.src||k,ts:o.ts||0,n:(o.items||[]).length,duty:D&&D.year?D.year+'-'+String(D.month).padStart(2,'0'):'',how:D?D.how||'':'',dn:D?dutyMax_(D):0,lv:(o.leaves||[]).length}}).sort((a,b)=>b.ts-a.ts);
+    return{k,src:o.src||k,ts:o.ts||0,n:(o.items||[]).length,err:o.err||'',retry:o.v===0&&(o.tries||0)<3,duty:D&&D.year?D.year+'-'+String(D.month).padStart(2,'0'):'',how:D?D.how||'':'',dn:D?dutyMax_(D):0,lv:(o.leaves||[]).length}}).sort((a,b)=>b.ts-a.ts);
   return{ts,ai:!!aiKey_(),files,confTs:(R.conf&&R.conf.ts)||0,tuaTs:(R.tua&&R.tua.ts)||0,acc,items,duty,leaves:Object.values(lv).sort((a,b)=>a.from<b.from?-1:1)}}
 const MTG_PDF_RE=/開會行程|會議行程|行程表|人力表|行事曆|值班|班表/;
+/* Drive 檔案要不要再讀：
+   v5＝兩次 AI 都成功；有一次失敗（err）存 v0，下次排程重讀，最多 3 次。
+   舊版（v4 以前）存的人力表／開會行程／行事曆檔，如果沒讀到會議（會議那次失敗也被當成讀完），重讀一次。 */
+function calDone_(o,name){if(!o)return false;if((o.v||0)>=5)return true;if((o.tries||0)>=3)return true;if(o.v===0)return false;
+  if(/人力表|開會行程|會議行程|行程表|行事曆/.test(name)&&!(o.items||[]).length)return false;
+  return o.v>=4||(o.v>=2&&!/人力表/.test(name))}
 /* 科務收件匣：這個資料夾裡的 PDF／圖片不看檔名全部讀（班表、開會行程、研討會邀請函）；可用指令碼屬性 INBOX_FOLDER 換 */
 const INBOX_FOLDER_ID='1K8R7LY2w3sdRp4KUPjOdfbA7FoAks1ac';  // chimeigucr@gmail.com 的「泌尿科 科務收件匣」
 function inboxFolder_(){const v=aiProp_('INBOX_FOLDER').trim();return(v.match(/folders\/([\w-]{20,})/)||v.match(/^([\w-]{20,})$/)||[])[1]||INBOX_FOLDER_ID}
@@ -413,8 +419,10 @@ function meetingCal(){if(!aiKey_())return meetingCalRead();const t0=Date.now(),R
     if(depth<3){const fi=f.getFolders();while(fi.hasNext())walk(fi.next(),depth+1,all)}};
   try{walk(DriveApp.getFolderById(MTG_FOLDER),0,false)}catch(e){console.log(e)}
   try{walk(DriveApp.getFolderById(inboxFolder_()),0,true)}catch(e){console.log('收件匣',e)}
-  files.forEach(x=>{if(Date.now()-t0>240000)return;const k='f:'+x.getId()+'|'+x.getLastUpdated().getTime();if((R[k]&&(R[k].v>=4||(R[k].v>=2&&!/人力表/.test(x.getName()))))||x.getSize()>25*1024*1024)return;  // v2＝連班表、休假一起讀；v3＝加讀星期六開刀房人力；v4＝加讀本月在科人員（人力表重讀一次）
-    try{calWrite_(k,{src:'Drive：'+x.getName(),v:4,file:{id:x.getId(),name:x.getName(),mime:x.getMimeType()},...calDocAI_(x.getBlob(),x.getName())},'f:'+x.getId()+'|')}catch(e){console.log('行程 PDF',x.getName(),e)}});
+  files.forEach(x=>{if(Date.now()-t0>240000)return;const k='f:'+x.getId()+'|'+x.getLastUpdated().getTime();if(calDone_(R[k],x.getName())||x.getSize()>25*1024*1024)return;  // v2＝連班表、休假一起讀；v3＝加讀星期六開刀房人力；v4＝加讀本月在科人員（人力表重讀一次）
+    const tries=((R[k]&&R[k].tries)||0)+1;
+    try{const got=calDocAI_(x.getBlob(),x.getName());calWrite_(k,{src:'Drive：'+x.getName(),v:got.err?0:5,tries,file:{id:x.getId(),name:x.getName(),mime:x.getMimeType()},...got},'f:'+x.getId()+'|')}
+    catch(e){console.log('行程 PDF',x.getName(),e);calWrite_(k,{src:'Drive：'+x.getName(),v:0,tries,err:String(e.message||e).slice(0,200),items:[],file:{id:x.getId(),name:x.getName(),mime:x.getMimeType()}})}});  // 整份失敗：不刪同一檔案舊版本讀到的資料
   // 2) 學會日期：每 7 天用網路搜尋更新一次
   // 2) 醫學會、TUA 行事曆、錄取名單：每 CONF_DAYS 天（預設 3 天）上網更新一次
   if(Date.now()-t0<200000){try{confRefresh_(false)}catch(e){console.log('學會',e)}}
