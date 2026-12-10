@@ -17,15 +17,15 @@ var hid=0;document.addEventListener('visibilitychange',function(){if(document.hi
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="交班"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="manifest" href="handoff.webmanifest"><link rel="apple-touch-icon" href="hub-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="hub-favicon.png?v=2"><meta name="theme-color" content="#0b5563"><meta property="og:title" content="泌尿科交班"><meta property="og:description" content="黃部長住院・其他主治交班・出院・特殊個案"><meta property="og:image" content="og-hub.png?v=2"><meta property="og:type" content="website">
 <title>泌尿科交班</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f4f7f7,#0b1315);--card:light-dark(#fff,#121e21);--ink:light-dark(#0f262b,#e2edee);--mut:light-dark(#587076,#8ea6aa);--line:light-dark(#d8e2e3,#24363a);--scrub:light-dark(#0b5563,#0e6474);--soft:light-dark(#e4f0f1,#15313a);--red:#e5484d;--redbg:light-dark(#fdecec,#3a1a1c);--amb:#c77d00;--ambbg:light-dark(#fff4dc,#3a2c10);--ok:#1f8a5b}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans TC",system-ui,sans-serif}
-.t{font-family:Figtree,"Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+.t{font-family:Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 header{background:var(--scrub);color:#fff;padding:18px max(4vw,14px) 0}
 .hrow{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:flex-end;justify-content:space-between;max-width:1100px;margin:auto}
-h1{font:800 clamp(24px,3.4vw,34px)/1.1 Figtree,"Noto Sans TC",sans-serif;margin:0}
+h1{font:800 clamp(24px,3.4vw,34px)/1.1 Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;margin:0}
 .sub{opacity:.85;font-size:14px}
 .tabs{display:flex;gap:4px;max-width:1100px;margin:14px auto 0;overflow-x:auto}
 .tabs a{color:#fff;text-decoration:none;border-radius:10px 10px 0 0;padding:11px 18px;opacity:.8;flex:none;min-height:44px}
@@ -39,7 +39,7 @@ a.kpi{color:inherit;text-decoration:none}a.kpi:hover{border-color:var(--scrub)}
 .tool .ic{font-size:20px;margin-right:6px}
 main{max-width:1100px;margin:auto;padding:18px max(4vw,14px) 60px}
 section{margin-bottom:22px}
-h2{font:700 19px/1.3 "Noto Sans TC",sans-serif;margin:0 0 10px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+h2{font:700 19px/1.3 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;margin:0 0 10px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 h2 small{font-weight:400;color:var(--mut);font-size:13px}h2 small a{color:var(--scrub)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}
@@ -71,7 +71,7 @@ tr.off td{opacity:.5}
 h3{font-size:15px;margin:14px 0 6px;color:var(--mut);font-weight:700}
 h3.mon{color:var(--ink);font-size:17px;margin:18px 2px 8px}
 .card+.card,section.card{margin-bottom:14px}
-.hero{border-left:6px solid var(--scrub)}.big{font:800 26px/1.2 Figtree,"Noto Sans TC",sans-serif;margin:2px 0 6px}
+.hero{border-left:6px solid var(--scrub)}.big{font:800 26px/1.2 Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;margin:2px 0 6px}
 .tl{margin:6px 0;padding-left:20px}.tl li{margin:5px 0}.tl li .btn{margin-left:6px}
 .tl li.todo{list-style:none;margin-left:-20px;border:1.5px dashed var(--line);border-radius:10px;padding:5px 10px}
 .nl{margin:4px 0;padding-left:20px}.nl li{margin:6px 0}
@@ -91,7 +91,7 @@ h3.mon{color:var(--ink);font-size:17px;margin:18px 2px 8px}
 .pc{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--scrub);border-radius:14px;padding:12px 14px;margin-bottom:10px}
 .pc.warn{border-left-color:var(--red);color:inherit}.pc.ed{border-left-color:var(--amb)}
 .ph{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
-.bed{font:800 18px/1.2 Figtree,"Noto Sans TC",sans-serif}
+.bed{font:800 18px/1.2 Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
 .sec{margin-top:8px}.sec h4{margin:0 0 2px;font-size:12.5px;color:var(--mut);font-weight:700}
 .sec.plan{background:var(--soft);border-radius:10px;padding:6px 10px}
 .txt{white-space:pre-wrap;word-break:break-word;font-size:14.5px}

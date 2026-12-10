@@ -18,15 +18,15 @@ var hid=0;document.addEventListener('visibilitychange',function(){if(document.hi
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="專科讀書"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="study.webmanifest"><link rel="apple-touch-icon" href="study-apple-touch-icon.png?v=1"><link rel="icon" type="image/png" href="study-favicon.png?v=1"><meta name="theme-color" content="#9b2f62"><meta property="og:title" content="泌尿專科讀書"><meta property="og:description" content="專科考試：每日選擇題、進度、模考、口試模擬"><meta property="og:image" content="og-study.png?v=1"><meta property="og:type" content="website">
 <title>泌尿專科讀書</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f7f4f6,#120d11);--card:light-dark(#fff,#1d161b);--ink:light-dark(#2a1622,#f0e6ec);--mut:light-dark(#76606c,#a8939f);--line:light-dark(#e6dbe1,#352a31);--acc:light-dark(#9b2f62,#c24a82);--soft:light-dark(#f8e7ef,#3a1f2c);--ok:#1f8a5b;--okbg:light-dark(#e2f4ea,#123224);--bad:#d64545;--badbg:light-dark(#fde8e8,#3b1717)}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif}
-.t{font-family:Figtree,"Noto Sans TC",sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+.t{font-family:Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums}
 header{background:var(--acc);color:#fff;padding:16px max(4vw,14px) 0}
 .hrow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;max-width:820px;margin:auto}
-h1{font:800 clamp(22px,5vw,30px)/1.15 Figtree,"Noto Sans TC",sans-serif;margin:0}
+h1{font:800 clamp(22px,5vw,30px)/1.15 Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;margin:0}
 .sub{opacity:.88;font-size:14px}
 .tabs{display:flex;gap:2px;max-width:820px;margin:12px auto 0;overflow-x:auto}
 .tabs a{color:#fff;text-decoration:none;border-radius:10px 10px 0 0;padding:10px 14px;opacity:.82;flex:none;min-height:44px}
@@ -38,7 +38,7 @@ main{max-width:820px;margin:auto;padding:14px max(3vw,10px) 70px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
-.stat b{display:block;font:800 24px/1.2 Figtree,"Noto Sans TC",sans-serif;color:var(--acc)}
+.stat b{display:block;font:800 24px/1.2 Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;color:var(--acc)}
 .stat span{font-size:12.5px;color:var(--mut)}
 .stat.anki{cursor:pointer;user-select:none}
 .stat.anki.on{background:var(--okbg);border-color:var(--ok)}
@@ -85,7 +85,7 @@ h2{font-size:18px;margin:0 0 8px}
 .meter i{display:block;height:100%;background:var(--acc);border-radius:99px}
 .meter b{position:absolute;top:-4px;width:2px;height:22px;background:var(--ink)}
 .chart{width:100%;height:auto;display:block;overflow:visible}
-.chart text{fill:var(--mut);font-size:11px;font-family:Figtree,"Noto Sans TC",sans-serif}
+.chart text{fill:var(--mut);font-size:11px;font-family:Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
 .chart .gl{stroke:var(--line);stroke-width:1}
 .chart .mk{fill:var(--acc)}.chart .ln{stroke:var(--acc);stroke-width:2;fill:none}
 .chart .hit{fill:transparent}.chart .hit:hover+.mk,.chart g:hover .mk{opacity:.75}
