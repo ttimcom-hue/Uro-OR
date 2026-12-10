@@ -193,6 +193,8 @@ const DEF_RULES=[{id:'r_mtg',title:'科部晨會',cat:'mtg',freq:'w',dow:2,from:
 
 /* ---------- 狀態 ---------- */
 let S={people:null,cfg:null,mp:null,md:null,cal:null,cc:LS.get('cccache'),err:'',loading:true},saving=0;
+/* 打開先畫上次的資料（本機 or:calcache），背景讀到最新的再重畫；只有名冊、行事曆、班表，沒有病人資料 */
+{const c=LS.get('calcache');if(c&&typeof c==='object')Object.assign(S,c)}
 let edit=!!LS.get('calEdit'),me=LS.get('calMe')||(window.AUTH?AUTH.prefs().me:'')||'',hideCats=LS.get('calHide')||[],noRoutine=!!LS.get('calNoRoutine');
 let cur=today,sel=today,openKey='',form=null,imp=null,gOpen=false,gR=!!LS.get('calGR');
 const page=()=>{const h=location.hash.slice(1);return ['month','week','list','att','setup'].includes(h)?h:'month'};
@@ -541,7 +543,7 @@ function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p
  <div class="row"><input id="u" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:260px" value="${esc(gs.url)}"><input id="tk" placeholder="密碼（沒有就留空）" value="${esc(gs.token||'')}" style="width:150px"><button class="btn p" data-act="conn">連線</button></div></section>`}
 function render(){let pg=page();if(pg==='setup'&&!edit)pg='month';
  $('#sub').textContent=`晨會・癌症討論會・Seminar・學會・科內活動　今天 ${md(today)}`;
- $('#sync').textContent=S.loading?'讀取中…':saving?'儲存中…':S.err==='conn'?'無法連上同步':'已同步';
+ $('#sync').textContent=S.loading?(S.cal||S.people?'更新中…':'讀取中…'):saving?'儲存中…':S.err==='conn'?'無法連上同步':'已同步';
  $('#tabs').innerHTML=TABS.concat(edit?[['setup','⚙ 例行與匯入']]:[]).map(([k,v])=>`<a href="#${k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')+'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a><a class="ext" href="roster.html">🧮 排班</a><a class="ext" href="meeting.html">🕣 晨會</a><a class="ext" href="hub.html?from=cal#fb">💬 意見回饋</a>';
  const L=PPL();
  $('#tools').innerHTML=`${window.AUTH?AUTH.badge():''}<label class="sub" style="display:flex;gap:4px;align-items:center">我是<select data-ch="me" aria-label="我是"><option value="">（選擇）</option>${GRP.map(([r,n])=>{const G=L.filter(p=>p.role===r);return G.length?`<optgroup label="${n}">${G.map(p=>`<option value="${esc(p.id)}" ${p.id===me?'selected':''}>${esc(pname(p))}</option>`).join('')}</optgroup>`:''}).join('')}</select></label><button class="hbtn" data-act="gsync" title="把自己會參加的會議同步到 Google 日曆">📅 Google 日曆</button><button class="hbtn ${edit?'on':''}" data-act="edit">${edit?'✓ 完成編輯':'✏️ 編輯'}</button><a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
@@ -558,6 +560,7 @@ async function load(){S.loading=true;render();if(!on()){S.loading=false;render()
  const RM=[-1,0,1,2].map(n=>addM(today,n).slice(0,7));
  const k=['common/people','config/main','meeting/plan','meeting/drive',KEY,'meeting/cal',...RM.map(m=>'roster/'+m)];const r=await getMany(k);const v=i=>r[i].status==='fulfilled'?r[i].value:null;S.mc=v(5);S.ro={};RM.forEach((m,i)=>S.ro[m]=v(6+i));
  S.err=r.every(x=>x.status==='rejected')?'conn':'';S.people=v(0);S.cfg=v(1)&&v(1).cfg;if(!pendingM)S.mp=v(2);S.md=v(3);if(!pending)S.cal=v(4);S.loading=false;lastLoad=Date.now();
+ if(!S.err)LS.set('calcache',{people:S.people,cfg:S.cfg,mp:S.mp,md:S.md,cal:S.cal,mc:S.mc,ro:S.ro});
  /* 從 LINE 的出席連結（?ev=場次鍵）打開：直接開那個活動 */
  if(!evOpened){evOpened=true;const ev=new URLSearchParams(location.search).get('ev');if(ev&&findOcc(ev)){openKey=ev;sel=ev.slice(ev.lastIndexOf('@')+1);cur=sel}}
  render();
