@@ -1,0 +1,94 @@
+// 刀房調度板（index.html）整頁測試：在真的瀏覽器裡打開調度板，Apps Script 用記憶體裡的假資料庫代替。
+// 檢查：匯入假刀表（cancer/sample-or.txt）每天的刀數、重新匯入不會重複、各分頁打得開、
+//       名冊改身分不會被調度板改回去（2026-12 的 bug）、整頁沒有 JS 錯誤。全部假資料、不連網。
+// 需要 Playwright（Claude Code 雲端環境已內建）；沒有的話印出「略過」。
+// 用法：node test/or-test.js
+const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
+let chromium;
+try { ({ chromium } = require('playwright')); } catch (e) { console.log('沒有 Playwright，略過調度板整頁測試'); process.exit(0); }
+const ROOT = path.join(__dirname, '..');
+
+// 假的 Apps Script：key-value
+const db = {};
+function api(method, q, body) {
+  if (method === 'POST') {
+    const b = JSON.parse(body || '{}');
+    if (b.action === 'setMany') { b.items.forEach(x => { db[x.key] = x.value; }); return { ok: true }; }
+    if (b.action === 'cancerImport') return { ok: true, value: { newN: 0 } };
+    if (b.action) return { ok: true, value: null };
+    db[b.key] = b.value; return { ok: true };
+  }
+  if (q.get('action') === 'authcfg') return { ok: true, value: { on: false } };
+  if (q.get('keys')) { const v = {}; q.get('keys').split(',').forEach(k => { v[k] = db[k] ?? null; }); return { ok: true, value: v }; }
+  if (q.get('key')) return { ok: true, value: db[q.get('key')] ?? null };
+  return { ok: true, value: null };
+}
+const server = http.createServer((req, res) => {
+  const f = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'index.html');
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': /\.html$/.test(f) ? 'text/html; charset=utf-8' : /\.js$/.test(f) ? 'text/javascript' : 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+});
+
+(async () => {
+  await new Promise(r => server.listen(0, r));
+  const BASE = 'http://localhost:' + server.address().port + '/';
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 1200, height: 900 } });
+  await ctx.route(/fonts\.googleapis|fonts\.gstatic|accounts\.google|jsdelivr|raw\.githubusercontent|tesseract|ttimcom-hue\.github\.io/, r => r.abort());
+  await ctx.route(/script\.google/, async r => {
+    const req = r.request(), u = new URL(req.url());
+    r.fulfill({ contentType: 'application/json', body: JSON.stringify(api(req.method(), u.searchParams, req.postData())) });
+  });
+  const p = await ctx.newPage();
+  const errs = [];
+  p.on('pageerror', e => errs.push(e.message));
+  p.on('dialog', d => d.accept());
+  const cases = () => Object.fromEntries(Object.keys(db).filter(k => /^days\//.test(k)).sort().map(k => [k.slice(5), (db[k].cases || []).length]));
+  const importText = async txt => {
+    await p.click('[data-imp]');
+    await p.waitForSelector('#impT');
+    await p.fill('#impT', txt);
+    await p.evaluate(() => { const x = [...document.querySelectorAll('.impm button')].find(e => e.textContent.trim() === '匯入'); x.click(); });
+    await p.waitForTimeout(2500);
+    await p.evaluate(() => { const m = document.querySelector('.impm'); if (m) m.remove(); });
+  };
+
+  // 名冊：測甲已在入口改成主治（調度板設定裡還是住院醫師），測丁只在調度板（會觸發 rosterPush）
+  db['config/main'] = { ts: 1, cfg: { res: [{ id: 'a', n: '測甲', lv: 'R2', on: true }, { id: 'd', n: '測丁', lv: 'R1', on: true }], sur: [{ n: '黃冠華', p: 9, sp: 1 }] } };
+  db['common/people'] = { ts: 5, people: [{ id: 'a', n: '測甲', role: 'VS', lv: '主治醫師', on: true, ts: 5 }] };
+
+  await p.goto(BASE + 'index.html');
+  await p.waitForTimeout(2500);
+
+  // 1. 匯入假刀表
+  const txt = fs.readFileSync(path.join(ROOT, 'cancer', 'sample-or.txt'), 'utf8');
+  await importText(txt);
+  const first = cases();
+  assert.deepStrictEqual(first, { '2026-12-08': 2, '2026-12-09': 1, '2026-12-10': 1, '2026-12-15': 1 }, '每天的刀數：' + JSON.stringify(first));
+
+  // 2. 重新匯入同一份：不重複
+  await importText(txt);
+  assert.deepStrictEqual(cases(), first, '重新匯入後刀數不變：' + JSON.stringify(cases()));
+
+  // 3. 各分頁打得開、有內容
+  for (const t of ['plan', 'er', 'prep', 'res', 'set', 'help', 'fb']) {
+    await p.evaluate(t => { location.hash = t; }, t);
+    await p.waitForTimeout(400);
+    const n = (await p.textContent('main')).replace(/\s+/g, '').length;
+    assert.ok(n > 20, '分頁 ' + t + ' 是空的');
+  }
+
+  // 4. 名冊改身分不會被改回去
+  const pp = db['common/people'].people;
+  assert.strictEqual(pp.find(x => x.id === 'a').role, 'VS', '測甲仍是主治：' + JSON.stringify(pp));
+  assert.ok(pp.some(x => x.id === 'd' && x.role === 'R'), '調度板的住院醫師測丁有同步到名冊');
+  const C = db['config/main'].cfg;
+  assert.ok(!C.res.some(x => x.id === 'a') && (C.exRes || {}).a === '測甲', '測甲從調度板住院醫師拿掉、名字留在 exRes');
+
+  // 5. 沒有 JS 錯誤
+  assert.deepStrictEqual(errs, [], '頁面錯誤：' + errs.join(' | '));
+  await b.close();
+  server.close();
+  console.log('調度板整頁測試通過');
+})().catch(e => { console.error(e); process.exit(1); });
