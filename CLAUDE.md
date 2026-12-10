@@ -4,6 +4,7 @@
 - 同事協作流程（開分支、送 PR、審核）見 `協作說明.md`：不要直接推 main，一個 PR 只做一件事，PR 說明用白話寫影響哪個網站。
 - 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試。
 - 登入與「📨 申請存取權」（`auth.js`、`Code.gs` 的登入部分）：說明在 `開發說明.md`「登入與權限」。改完跑 `node test/access-request-test.js` 與 `node test/gas-login-test.js`。
+- 每日備份（`Code.gs` 的 `dailyBackup`）：說明在 `開發說明.md`「每日備份」。改完跑 `node test/backup-test.js`。
 - 住院醫師排班：`roster.html`（說明在 `開發說明.md`「住院醫師排班」）。改完跑 `node test/roster-test.js`。
 - A+ 交班小幫手（Chrome 外掛，`aplus-ext/`）：說明在 `開發說明.md`「A+ 交班小幫手」。改完跑 `node test/aplus-ext-test.js` 與 `node test/aplus-bg-test.js`，並把 `aplus-ext/manifest.json` 的 version 加一（院內電腦靠版本號自動更新）。
 - 改了登入（`auth.js`、`Code.gs` 的 auth／oauthReturn_）跑 `node test/gas-login-test.js`。
