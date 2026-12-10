@@ -265,8 +265,12 @@ function occs(a,b,all){const C=CAL(),out=[];
  const mins=t=>{const m=String(t||'').match(/^(\d\d):(\d\d)/);return m?+m[1]*60+ +m[2]:null};
  ((S.mc&&S.mc.items)||[]).forEach(x=>{if(!x||!x.d||!x.title||x.d>b||(x.end||x.d)<a)return;const key='a:'+x.title.replace(/@/g,'').slice(0,30)+'@'+x.d;
   const hid=!!(C.hideO[key]||autoHidden(x.d,x.title));if(hid&&!all)return;
-  const r=x.t&&out.find(o=>o.src==='r'&&o.date===x.d&&mins(o.time)!=null&&Math.abs(mins(o.time)-mins(x.t))<=40);
-  if(r){(r.sub=r.sub||[]).push(x.title+(x.who?'（'+x.who+'）':''));if(!r.place&&x.place)r.place=x.place;return}
+  /* 院際會議、醫學會、課程，或地點跟例行會議不同（例：新光醫院的七院聯合討論會）→ 不併，單獨列 */
+  const dig=t=>(String(t||'').match(/\d{3}/)||[''])[0],samePlace=r=>!x.place||!r.place||(dig(x.place)&&dig(x.place)===dig(r.place));
+  const r=x.t&&!/院際會議|醫學會|課程/.test(x.kind||'')&&out.find(o=>o.src==='r'&&o.date===x.d&&mins(o.time)!=null&&Math.abs(mins(o.time)-mins(x.t))<=40&&samePlace(o));
+  if(r){(r.sub=r.sub||[]).push(x.title+(x.who?'（'+x.who+'）':''));if(!r.place&&x.place)r.place=x.place;
+   /* 月曆上直接看到這次的主題（例：科部晨會：新知介紹＋科務會議） */
+   if(!near(r.rule.title,x.title))r.title=r.rule.title+'：'+[...(r.subT=r.subT||[]),x.title].join('、'),r.subT.push(x.title);return}
   if(out.some(o=>o.src!=='r'&&o.date===x.d&&near(o.title,x.title)))return;
   const cat=/醫學會|院際會議|投稿截止|報名|錄取/.test(x.kind||'')?'conf':x.kind==='課程'?'teach':(g=>g==='other'?'teach':g)(guessCat(x.title));
   out.push({id:key,title:x.title,date:x.d,end:x.end||'',time:x.t||'',tend:x.tend||'',place:x.place||'',note:[x.who,x.note].filter(Boolean).join('；'),cat,aud:'all',key,src:'a',kind:x.kind,srcL:x.src||'',url:x.url||'',sk:x.sk,file:x.file||null,hidden:hid})});
@@ -400,7 +404,7 @@ function setupPage(){const C=CAL(),R=C.rules.filter(r=>!r.del);
   <p class="note"><a href="meeting.html#plan">到晨會網站新增會議 →</a></p></section>`}
 function aiSection(){const M=S.mc||{},L=M.items||[],src={};L.forEach(x=>{if(/^[ufw]:/.test(x.sk||'')){(src[x.sk]=src[x.sk]||{n:0,label:x.src}).n++}});
  /* 新版 Apps Script 有 files（含只有班表、沒有會議的檔案） */
- (M.files||[]).forEach(f=>{const o=src[f.k]=src[f.k]||{n:f.n,label:f.src};o.extra=[f.duty?`值班 ${f.dn} 天（${+f.duty.slice(0,4)}/${+f.duty.slice(5)}）`:'',f.lv?`休假代理 ${f.lv} 筆`:''].filter(Boolean).join('、')});
+ (M.files||[]).forEach(f=>{const o=src[f.k]=src[f.k]||{n:f.n,label:f.src};o.extra=[f.duty?`值班 ${f.dn} 天（${+f.duty.slice(0,4)}/${+f.duty.slice(5)}）`:'',f.lv?`休假代理 ${f.lv} 筆`:'',f.err?`⚠ 有部分沒讀到（${f.err.slice(0,40)}）${f.retry?'，下個小時自動重讀':'，請重新上傳'}`:''].filter(Boolean).join('、')});
  const conf=L.filter(x=>x.sk==='conf'&&x.kind==='醫學會'),dl=L.filter(x=>x.sk==='conf'&&x.kind==='投稿截止'&&x.d>=today);
  return `<section class="card"><h2>🤖 每月開會行程與重要醫學會 <small>上傳每月的開會行程 PDF（或照片），AI 讀出每一場會議放進行事曆；醫學會日期與投稿截止每週自動上網更新</small></h2>
   ${M.ai===false?'<p class="note" style="color:var(--red)">Apps Script 還沒設定 CLAUDE_API_KEY，上傳與自動更新暫時不能用（見開發說明）。</p>':''}
