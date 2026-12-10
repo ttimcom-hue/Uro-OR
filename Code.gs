@@ -30,7 +30,6 @@ function cancerStatus(){const ss=SpreadsheetApp.openById(CANCER_ID);
 function cancerImport_(text){const ss=SpreadsheetApp.openById(CANCER_ID);const sh=ss.getSheetByName('刀表匯入');const last=sh.getLastRow();if(last>1)sh.getRange(2,1,last-1,2).clearContent();
   const lines=String(typeof csNormOR_==='function'?csNormOR_(text):(text||'')).replace(/\r/g,'').split('\n').slice(0,11990);  // Tab 格式刀表先轉成一個欄位一行（cancer/CancerSheet.gs）
   if(lines.length)sh.getRange(2,1,lines.length,1).setValues(lines.map(x=>[x]));sh.getRange('B1').setValue(new Date());SpreadsheetApp.flush();try{cancerSync()}catch(x){console.log(x)}return cancerStatus()}
-function apiCancer_(action,text){return JSON.stringify(action==='import'?cancerImport_(text):cancerStatus())}
 // ===== 晨會（Google Drive「W2 科部晨會」資料夾）=====
 // 每週一個子資料夾（名稱 MMDD），主簡報 YYYYMMDD.pptx 的 OUTLINE 頁＝當週議程。
 // 只存議程標題與檔名（不讀各頁內文，避免存到病人姓名；不存 Drive 連結，入口不提供進入 Drive 的連結），存在「meeting」工作表，用同步鍵 meeting/drive 讀出給科務入口「晨會」分頁用。
@@ -787,7 +786,6 @@ function hoParse(rows,dates){const want={};(dates||[]).forEach(d=>{want[+d.slice
 function handoffFor_(dates){dates=String(dates||'').split(',').filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0,7);
   const C=CacheService.getScriptCache(),k='ho:'+dates.join(',');const h=C.get(k);if(h)return JSON.parse(h);
   const r={at:Date.now(),list:hoParse(hoRows_(),dates)};try{C.put(k,JSON.stringify(r),300)}catch(e){}return r}
-function apiHandoff_(dates){return JSON.stringify(handoffFor_(dates))}
 // 在編輯器手動執行一次：授權讀 Google 文件並確認讀得到（只記錄筆數）
 function hoTest(){const rows=hoRows_();const d=new Date(),iso=x=>Utilities.formatDate(x,Session.getScriptTimeZone(),'yyyy-MM-dd');const ds=[0,1,2,3].map(i=>iso(new Date(d.getTime()+i*864e5)));Logger.log('交班單表格列數 '+rows.length+'；今天起 4 天對到 '+hoParse(rows,ds).length+' 筆手術')}
 // ===== 泌尿科交班網站（handoff.html）=====
