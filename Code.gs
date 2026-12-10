@@ -617,6 +617,8 @@ function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().
   if(!html)return HtmlService.createHtmlOutput('<p style="font:16px sans-serif;padding:16px">暫時抓不到這一頁，請稍後再重新整理。</p>');
   const auth=ghFile_('auth.js','AUTH');
   html=html.replace(/<script src="auth\.js[^"]*"><\/script>/,auth?'<script>'+auth.replace(/<\/script/gi,'<\\/script')+'</script>':'');
+  // 共用的 site.js（加到主畫面、分享、toast）也嵌進來；抓不到就留著標籤，頁面會改從 jsDelivr 載入
+  const site=ghFile_('site.js','__siteJs');if(site)html=html.replace(/<script src="site\.js[^"]*"[^>]*><\/script>/,()=>'<script>'+site.replace(/<\/script/gi,'<\\/script')+'</script>');
   // 網址參數與 # 傳進 iframe（Google 只把 ?參數 交給伺服器，# 由連結改寫成 h=）
   const q=Object.keys(p||{}).filter(k=>k!=='page'&&k!=='h').map(k=>encodeURIComponent(k)+'='+encodeURIComponent(p[k])).join('&');
   const head='<script>window.OR_HOST="gas";window.OR_PAGE='+JSON.stringify(name)+';window.OR_EXEC='+JSON.stringify(exec)+';'

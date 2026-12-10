@@ -112,7 +112,6 @@ table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1p
 .st.y{background:var(--okbg);color:var(--ok)}.st.n{background:var(--redbg);color:var(--red)}.st.m,.st.L{background:var(--ambbg);color:var(--amb)}.st.x{color:var(--line)}
 td.cl{cursor:pointer}td.cl:hover .st{outline:2px solid var(--scrub)}
 /* 對話框 */
-.imodal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:9999;padding:12px}
 .ibox{background:var(--card);color:var(--ink);border-radius:16px;max-width:560px;width:100%;max-height:92vh;overflow:auto;padding:16px 18px;font-size:15px;line-height:1.6;box-shadow:0 10px 40px rgba(0,0,0,.3)}
 .ibox h2{margin-top:0}
 .ibox label{display:block;margin:6px 0;font-size:13.5px;color:var(--mut)}.ibox label>input,.ibox label>select,.ibox label>textarea{display:block;margin-top:2px;width:100%}
@@ -142,6 +141,7 @@ td.cl{cursor:pointer}td.cl:hover .st{outline:2px solid var(--scrub)}
 <nav class="tabs" id="tabs"></nav></header>
 <main id="app"><p class="note">載入中…</p></main>
 <script src="auth.js?v=1"></script>
+<script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 {
 /* 泌尿科科內行事曆（calendar.html）。與刀房調度板、科務入口、晨會共用同一個 Apps Script 同步網址。
@@ -661,28 +661,8 @@ const isStand=()=>{try{return matchMedia('(display-mode: standalone)').matches||
 load();setInterval(()=>{if(!document.hidden&&!saving&&!form&&!openKey)load()},120000);
 if(window.AUTH){AUTH.init(gs.url,gs.token);addEventListener('auth:change',()=>{const pm=AUTH.prefs().me;if(pm&&!LS.get('calMe'))me=pm;render()})}
 
-/* ===== 加到主畫面 ===== */
-let bip=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();bip=e});
-try{if('serviceWorker' in navigator&&/^https:/.test(location.protocol)&&!/claude|googleusercontent/.test(location.host))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
-const instLink=()=>location.origin+location.pathname.replace(/[^/]*$/,'')+'calendar.html?openExternalBrowser=1';
-function showInstall(){const ua=navigator.userAgent,inApp=/Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(ua),ios=/iPhone|iPad|iPod/i.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1),and=/Android/i.test(ua);
- const steps=inApp?`<p><b>你現在是在 LINE 裡面開啟的</b>，要先換到手機瀏覽器才能加到主畫面。</p><button class="ibtn p" data-iext>用 ${ios?'Safari':'Chrome'} 開啟</button><p class="inote">開啟後再按一次「📲 加到主畫面」。</p>`
-  :ios?`<ol><li>點 Safari 下方（或上方）的<b>分享</b>按鈕 <span class="ik">⬆︎</span></li><li>往下滑，點<b>「加入主畫面」</b> <span class="ik">＋</span></li><li>右上角按<b>「新增」</b></li></ol>`
-  :and?`<ol><li>點 Chrome 右上角 <span class="ik">⋮</span></li><li>點<b>「新增至主畫面」</b>或<b>「安裝應用程式」</b></li><li>按<b>「安裝」</b></li></ol>`
-  :`<ol><li>Chrome／Edge：網址列右邊的 <span class="ik">⊕</span> 安裝圖示，或選單 →「安裝」</li><li>手機上用 Safari／Chrome 開這個網址，再按「📲 加到主畫面」</li></ol>`;
- const m=document.createElement('div');m.className='imodal';m.innerHTML=`<div class="ibox" style="max-width:420px"><div class="ihead"><img src="calendar-apple-touch-icon.png?v=2" alt="" width="48" height="48"><div><b>加到主畫面</b><div class="inote">之後點圖示就能直接打開，像 App 一樣</div></div></div>${steps}
- <div class="ishare"><b>分享給大家</b><p class="inote">把這個連結貼到 LINE 群組，大家點開會自動用手機瀏覽器開啟。</p><input readonly value="${instLink()}"><button class="ibtn" data-icopy>複製連結</button></div><button class="ibtn" data-iclose>關閉</button></div>`;
- document.body.appendChild(m);m.addEventListener('click',async e=>{if(e.target===m||e.target.closest('[data-iclose]'))m.remove();if(e.target.closest('[data-iext]'))location.href=instLink();if(e.target.closest('[data-icopy]')){if(await copyText('泌尿科 科內行事曆\n'+instLink()))e.target.textContent='已複製 ✓'}})}
-document.addEventListener('click',async e=>{const a=e.target.closest&&e.target.closest('[data-inst]');if(!a)return;e.preventDefault();e.stopPropagation();if(bip){bip.prompt();try{await bip.userChoice}catch(x){}bip=null;return}showInstall()},true);
-/* ===== 一鍵分享／複製連結（[data-share]）===== */
-const SHARE_T='泌尿科 科內行事曆';
-function shareLink(){const h=location.hash&&!/^#(month)?$/.test(location.hash)?location.hash:'';const base=location.origin+location.pathname.replace(/[^/]*$/,'')+'calendar.html';return base+'?openExternalBrowser=1'+h}
-function toast(t){const d=document.createElement('div');d.textContent=t;d.setAttribute('role','status');d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1b1830;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;z-index:10000;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
-async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch(e){const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}a.remove();return ok}}
-document.addEventListener('click',async e=>{const a=e.target.closest&&e.target.closest('[data-share]');if(!a)return;e.preventDefault();e.stopPropagation();
- const url=shareLink(),text=SHARE_T+'（點開後可按「📲 加到主畫面」）';
- if(navigator.share&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)){try{await navigator.share({title:SHARE_T,text,url});return}catch(x){if(x&&x.name==='AbortError')return}}
- if(await copyText(text+'\n'+url))toast('✓ 已複製連結，貼到 LINE 或訊息就能分享');else prompt('複製這個連結分享給大家：',url)},true);
+/* 加到主畫面、分享、toast()、copyText() 在共用的 site.js */
+window.SITE=Object.assign(window.SITE||{},{page:'calendar.html',title:'泌尿科 科內行事曆',icon:'calendar-apple-touch-icon.png?v=2'});
 }
 </script>
 </body>
