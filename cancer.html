@@ -143,7 +143,7 @@ function body(){if(!on())return setupCard();if(NEED())return AUTH.lockCard('癌�
    送 prev（打開時的值），別人先改過會回 conflict。存檔後伺服器會同步交班單。 */
 const M={list:null,busy:false,err:'',open:{},msg:{},draft:{}};   // draft：打到一半的內容（畫面重畫時保留）
 async function ccApi(op,extra){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(window.AUTH?AUTH.body({token:gs.token||'',action:'cc',op,...(extra||{})}):{token:gs.token||'',action:'cc',op,...(extra||{})})});
- let j;try{j=await r.json()}catch(e){throw new Error('old')}if(!j.ok){if(j.err==='auth'&&window.AUTH&&AUTH.expired)AUTH.expired();throw new Error(j.err||'fail')}return j.value}
+ let j;try{j=await r.json()}catch(e){throw new Error('old')}if(!j.ok){if(j.err==='auth'&&window.AUTH&&AUTH.expired)AUTH.expired();throw new Error(j.err||'fail')}if(j.value==null)throw new Error('old');return j.value}
 async function mLoad(){if(!on()||NEED())return;M.busy=true;M.err='';render();try{const v=await ccApi('load');M.list=v.list;M.next=v.next;M.today=v.today;M.status=v.status}catch(e){M.err=e.message==='auth'?'沒有權限：請用交班單有共用的帳號登入':/bad op|old/.test(e.message)?'伺服器還沒更新到手機版（約一小時內自動更新），請先用其他分頁':'讀取失敗：'+e.message}M.busy=false;render()}
 const mmd=s=>s?md(s):'';
 const dv=(id,f,v)=>id+f in M.draft?M.draft[id+f]:v;
