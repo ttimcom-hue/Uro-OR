@@ -1,6 +1,6 @@
 # 泌尿科 網站群
 
-GitHub Pages 發布：<https://ttimcom-hue.github.io/Uro-OR/>。醫院電腦打不開 github.io 時，用 Apps Script 網址的「Google 網址版」（內容相同）。
+GitHub Pages 發布：<https://ttimcom-hue.github.io/Uro-OR/>。醫院電腦打不開 github.io，一律用 Apps Script 網址的「Google 網址版」（內容相同）。
 
 ## 網站（每個都可以各自加到主畫面）
 | 檔案 | 網站 | 內容 |
@@ -14,7 +14,6 @@ GitHub Pages 發布：<https://ttimcom-hue.github.io/Uro-OR/>。醫院電腦打�
 | `cancer.html` | 🎗️ 癌症討論會 | 下次討論會、注意事項、統計（需登入） |
 | `study.html` | 📚 讀書 | 泌尿專科讀書 |
 | `aplus.html` | 🧩 院內小工具 | A+ 交班小幫手、病歷匯出書籤 |
-| `hospital.html` | — | 院內電腦的桌面捷徑（從 GitHub 抓最新版調度板） |
 
 共用：`auth.js`（Google 登入、權限、個人偏好）、`sw.js`（加到主畫面）。後台：`Code.gs`（同步儲存、登入、各網站 API）、`Updater.gs`（Apps Script 每小時從 main 自動更新）、`cancer/`、`notes/`、`Study.gs`、`Line.gs`。
 

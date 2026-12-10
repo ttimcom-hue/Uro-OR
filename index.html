@@ -221,7 +221,7 @@ const colMode=()=>{try{return localStorage.getItem('or:colBy')==='"cat"'?'cat':'
 const vsCol=n=>{const L=(cfg&&cfg.sur)||[];n=String(n||'').replace(/部長$/,'');let i=L.findIndex(s=>s.n===n);if(i<0){i=L.length;for(const ch of n)i=(i*31+ch.charCodeAt(0))%9973}return VSPAL[i%VSPAL.length]};
 const dispN=n=>{const x=(cfg.sur||[]).find(y=>y.n===n);return x&&x.t?n+x.t:n};
 const LOCAL=location.protocol==='file:'||window.OR_HOST==='gas';
-let lastImp=null,inboxBusy=false,impNoFlush=false;
+let lastImp=null,impNoFlush=false;
 let resAdv=false,gearOpen=false,erDoneOpen=false,erToast=null;
 let edMode=(()=>{try{return localStorage.getItem('or:edit')==='true'}catch(e){return false}})();
 const GEAR=[['res','人力與能力'],['set','術式與房間設定']];
@@ -631,18 +631,9 @@ const syncTxt=()=>(pendP.size?'儲存中…・':lastSaved?`已自動儲存 ${Str
 let nextDay=null;const nextWork=ds=>{let d=addDays(ds,1);if(dowOf(d)===0)d=addDays(d,1);return d};
 async function fetchDay(date){let d=null;if(gsOn()){try{d=await gsGet('days/'+date)}catch(e){}}return newer(d,LS.get('days/'+date))||null}
 async function loadNext(){loadER();return loadUp()}
-/* 院內上傳（Apps Script ?page=upload）：上傳頁已把病歷號、姓名去掉，存在 inbox/or。任何能編輯的裝置打開調度板時自動套用（跟一般匯入同樣保留手動刀序），套用後清掉內容 */
-async function inboxCheck(){if(inboxBusy||!gsOn())return;inboxBusy=true;try{
- try{const mi=await gsGet('meta/import');if(mi&&mi.ts&&(!lastImp||mi.ts>lastImp.ts)){lastImp=mi;if(tab==='plan')render()}}catch(e){}
- const ib=await gsGet('inbox/or');if(!ib||!ib.txt||ib.done)return;
- const ds=Object.keys(rowsToCases(parseText(ib.txt,day.date)));
- for(const d of ds){try{const c=await gsGet('days/'+d),l=d===day.date?day:LS.get('days/'+d),n=newer(c,l);if(n&&n!==l){LS.set('days/'+d,n);if(d===day.date){day=n;for(const k of Object.keys(newDay(d)))if(day[k]==null)day[k]=newDay(d)[k]}}}catch(e){}}
- impNoFlush=true;let R;try{R=importAll(ib.txt)}finally{impNoFlush=false}
- await flushDays(R.dates);if(R.dates.some(d=>pendP.has('days/'+d)))return;
- await gsSet('inbox/or',{ts:ib.ts,by:ib.by||'',dates:R.dates,done:Date.now(),txt:''});
- if(R.dates.length)toast(`已套用院內上傳的刀表：${R.dates.map(d=>(+d.slice(5,7))+'/'+(+d.slice(8))).join('、')}`);render()
-}catch(e){}finally{inboxBusy=false}}
-let rosterSyncAt=Date.now();setInterval(()=>{try{inboxCheck();rosterDuty();if(Date.now()-rosterSyncAt>3e5){rosterSyncAt=Date.now();rosterSync()}const a=document.activeElement;if(tab==='er'&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))loadER()}catch(e){}},45000);
+/* 刀表最後更新（meta/import）：別台電腦匯入後，這裡的「刀表最後更新」也跟著變 */
+async function impMetaCheck(){if(!gsOn())return;try{const mi=await gsGet('meta/import');if(mi&&mi.ts&&(!lastImp||mi.ts>lastImp.ts)){lastImp=mi;if(tab==='plan')render()}}catch(e){}}
+let rosterSyncAt=Date.now();setInterval(()=>{try{impMetaCheck();rosterDuty();if(Date.now()-rosterSyncAt>3e5){rosterSyncAt=Date.now();rosterSync()}const a=document.activeElement;if(tab==='er'&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))loadER()}catch(e){}},45000);
 async function loadDay(date){setTimeout(()=>{if(day&&Array.isArray(day.er)&&day.er.length)loadER()},50);curDate=date;LS.set('last',date);let d=null;if(gsOn()){try{d=await gsGet('days/'+date)}catch(e){syncState='err'}}
  const loc=LS.get('days/'+date);day=newer(d,loc)||newDay(date);if(loc&&day===loc&&d&&(+loc.ts||0)>(+d.ts||0))persist('days/'+date,day);for(const k of Object.keys(newDay(date)))if(day[k]==null)day[k]=newDay(date)[k]}
 
@@ -1198,7 +1189,7 @@ document.addEventListener('pointerup',e=>{if(pend&&!drag){const id=pend.id,click
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(drag)endDrag(false);else if(selId){selId=null;render()}}});
 let rzT=null;window.addEventListener('resize',()=>{clearTimeout(rzT);rzT=setTimeout(()=>{const a=document.activeElement;if(!drag&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()},250)});
 if(window.AUTH){AUTH.init(gs.url,gs.token);{const pm=AUTH.prefs().orMode;if(pm)edMode=pm==='edit'}addEventListener('auth:change',()=>render())}
-render();gsBoot().then(loadNext).then(inboxCheck);
+render();gsBoot().then(loadNext).then(impMetaCheck);
 /* 晨會規定：開頁讀一次、之後每 30 分鐘 */
 const rulesLoad=async()=>{try{if(gsOn()){MRULES=await gsGet('meeting/rules');render()}}catch(e){}};setTimeout(rulesLoad,1500);setInterval(()=>{if(!document.hidden)rulesLoad()},1800000);
 if(/^#(line|today)$/.test(location.hash))setTimeout(()=>{const e=$('#line-sec');if(e)e.scrollIntoView()},300);
