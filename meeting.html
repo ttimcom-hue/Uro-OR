@@ -129,6 +129,8 @@ const mwho=t=>{t=String(t);const m=t.match(/[-－–—：:]\s*([^-－–—：:
  const pick=s=>s.replace(/[(（][^)）]*[)）]/g,'').split(/[、,，\/／&]/).map(x=>x.replace(/醫師|主任|部長|教授|^\s*(CR|VS|R\d)\s*/g,'').trim()).filter(x=>/^[\u4e00-\u9fff]{2,4}$/.test(x));
  let r=m?pick(m[1]):[];if(!r.length&&pm)r=pick(pm[1]);return r.join('、')};
 let S={people:null,md:null,mp:null,cal:null,err:'',loading:true},saving=0;
+/* 打開先畫上次的資料（本機 or:mtgcache），背景讀到最新的再重畫；只有名冊、議程、行事曆，沒有病人資料 */
+{const c=LS.get('mtgcache');if(c&&typeof c==='object')Object.assign(S,c)}
 const P=()=>(S.people&&S.people.people)||[];
 const mcanon=n=>{n=String(n||'').trim();if(!n)return'';const p=P().find(x=>x.n===n||x.full===n)||P().find(x=>x.full&&x.full.length>n.length&&x.full.endsWith(n));return p?(p.full||p.n):n};
 const mpers=n=>P().find(x=>(x.full||x.n)===n);
@@ -419,7 +421,7 @@ function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p
 function render(){const pg=page();
  $('#sub').textContent=`週二 科部晨會・今天 ${md(today)}`;
  const t=S.md&&S.md.ts?new Date(S.md.ts):null;
- $('#sync').textContent=S.loading?'讀取中…':S.err==='conn'?'無法連上同步':t?`議程更新 ${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}${S.md.left?`（還有 ${S.md.left} 週讀取中）`:''}`:'已同步';
+ $('#sync').textContent=S.loading?(S.mp||S.md?'更新中…':'讀取中…'):S.err==='conn'?'無法連上同步':t?`議程更新 ${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}${S.md.left?`（還有 ${S.md.left} 週讀取中）`:''}`:'已同步';
  $('#tabs').innerHTML=TABS.map(([k,v])=>`<a href="#${k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')+'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a><a class="ext" href="hub.html?from=meeting#fb">💬 意見回饋</a>';
  $('#tools').innerHTML=`${window.AUTH?AUTH.badge():''}${edit?'<button class="hbtn" data-act="scan">🔄 從 Drive 更新</button>':''}<button class="hbtn ${edit?'on':''}" data-act="edit">${edit?'✓ 完成編輯':'✏️ 編輯'}</button><a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
  if(!on()){$('#app').innerHTML=setupCard();return}
@@ -428,7 +430,8 @@ function render(){const pg=page();
 
 async function load(){S.loading=true;render();if(!on()){S.loading=false;render();return}
  const k=['common/people','meeting/drive','meeting/plan','calendar/events','meeting/cal','line/notices'];const r=await getMany(k);const v=i=>r[i].status==='fulfilled'?r[i].value:null;S.mc=v(4);S.ln=v(5);
- S.err=r.every(x=>x.status==='rejected')?'conn':'';S.people=v(0);S.md=v(1);S.mp=v(2);S.cal=v(3);S.loading=false;lastLoad=Date.now();render()}
+ S.err=r.every(x=>x.status==='rejected')?'conn':'';S.people=v(0);S.md=v(1);S.mp=v(2);S.cal=v(3);S.loading=false;lastLoad=Date.now();
+ if(!S.err)LS.set('mtgcache',{people:S.people,md:S.md,mp:S.mp,cal:S.cal,mc:S.mc,ln:S.ln});render()}
 async function savePlan(mut){saving++;try{const fresh=(await get('meeting/plan'))||S.mp||{};S.mp=fresh;const M=MP();mut(M);M.ts=Date.now();await set('meeting/plan',M);syncPing('meeting/plan')}catch(e){alert('儲存失敗，請稍後再試')}saving--;render()}
 /* 行事曆（calendar/events）建立的單次活動：在這裡也能編輯、刪除，存回行事曆 */
 async function saveCalEv(id,mut){saving++;try{const fresh=(await get('calendar/events'))||S.cal||{};fresh.events=fresh.events||[];const x=fresh.events.find(y=>y.id===id);if(x){mut(x);x.ts=Date.now()}fresh.ts=Date.now();S.cal=fresh;await set('calendar/events',fresh);syncPing('calendar/events')}catch(e){alert('儲存失敗，請稍後再試')}saving--;render()}
