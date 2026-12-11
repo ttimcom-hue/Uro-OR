@@ -1830,6 +1830,24 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
       if (!ctx.sparseSeen.has(kw)) { keep.add(idx[0]); ctx.sparseSeen.add(kw); }
       idx.forEach(i => { if (!keep.has(i)) sparseWhy.set(i, `${kw}（例行回診，只抓最近與最早一次）`); });
     }
+    // 研究擷取：泌尿科（keepVisits）以外的門診，同一科只在「第一次遇到、診斷改變、這個年份範圍最舊一次」時點進去；
+    // 同科同診斷的例行回診（心臟科、胸腔科每 3 個月拿藥）內容幾乎一樣，略過可省大半時間
+    if (s.sampleOther) {
+      ctx.sampleDx = ctx.sampleDx || new Map();
+      const keep = splitList(s.keepVisits);
+      const deptOf = k => (typeof EPR_RESEARCH !== 'undefined' ? EPR_RESEARCH.deptOf(k) : '');
+      const dxOf = k => (k.split('◆')[1] || '').trim();
+      const lastIdx = new Map();
+      keys.forEach((k, i) => { if (/門診/.test(k)) lastIdx.set(deptOf(k), i); });
+      keys.forEach((k, i) => {
+        if (!/門診/.test(k) || keep.some(x => k.includes(x)) || sparseWhy.has(i)) return;
+        const d = deptOf(k); if (!d) return;
+        const prev = ctx.sampleDx.get(d);
+        if (prev === undefined || prev !== dxOf(k) || lastIdx.get(d) === i) { ctx.sampleDx.set(d, dxOf(k)); return; }
+        sparseWhy.set(i, `${d}（同科同診斷的例行回診，只抓第一次、診斷改變時與最舊一次）`);
+      });
+    }
+    if (s.researchFrom) keys.forEach((k, i) => { const d = dateOf(k).replace(/[/.]/g, '-'); if (/門診/.test(k) && d && EPR_RESEARCH.normDate(d) < s.researchFrom && !sparseWhy.has(i)) sparseWhy.set(i, `早於 ADT／ARPI 開始前 6 個月（${s.researchFrom}）的門診`); });
     const total = keys.length;
     if (!total) return {};
 
@@ -1911,10 +1929,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
       // 點入這一筆裡面的明細按鈕（完整病摘、醫囑、病程、護理…），各自擷取；只對 detailCats 指定的類別（預設住院、急診）
       const cats = splitList(s.detailCats);
       const btns = (!cats.length || cats.some(c => key.includes(c))) ? detailButtons(s) : [];
+      state.btnFail = state.btnFail || new Map();
       for (let bi = 0; bi < btns.length && !state.stop; bi++) {
         let bb = detailButtons(s)[bi];
         if (!bb) { const back = await gotoKey(key); if (back) { clickEl(back); await waitIdle(s); await expandAll(s); } bb = detailButtons(s)[bi]; }
         if (!bb) continue;
+        // 同一個按鈕在這位病人已連續 2 次完全沒反應 → 之後不再點（每次點加重試要十幾秒）
+        if ((state.btnFail.get(bb.label) || 0) >= 2) { sections.push({ title: `${secTitle} › ${bb.label}`, body: [`（「${bb.label}」在前面的就診已連續 2 次沒反應，這次略過以節省時間）`] }); continue; }
         const btnTitle = `${secTitle} › ${bb.label}`;
         state.curTitle = btnTitle;
         progress(j, total, `${key} › ${bb.label}`);
@@ -1937,6 +1958,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
           const api = capsToLines(rb.newCaps);
           if (api.length) { sections.push({ title: btnTitle + '（畫面沒有變化，改用系統回傳的資料）', body: api }); okB = true; }
         }
+        if (okB) state.btnFail.set(bb.label, -99);   // 曾經成功過就一直點
+        else if (!rb.mut && !rb.newCaps.length) state.btnFail.set(bb.label, (state.btnFail.get(bb.label) || 0) + 1);
         if (!okB) sections.push({ title: btnTitle, body: [`（點「${bb.label}」後沒有抓到新內容。診斷：畫面異動 ${rb.mut} 次、系統回傳 ${rb.newCaps.length} 筆${rb.retried ? '、已換備用點法重試' : ''}${rb.blocked ? '、有被阻擋的視窗' : ''}${rb.evMsgs.length ? '、事件：' + rb.evMsgs.join('；') : ''}；按鈕標籤：${btnSig(bb.el)}）`] });
         if (s.medSummary) collectMeds(dateOf(key));
         closeOverlayModals();
@@ -2148,7 +2171,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
   // ---------- 研究擷取 ----------
   // 抓取時要完整（不精簡重複、不略過就診、每類就診都點明細），才能每份文件獨立成一列
   function researchSettings(s) {
-    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: true, detailCats: '', allYears: true, yearStopEmpty: false };   // 研究要完整病程：所有年份範圍都抓，不在空範圍停
+    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: true, detailCats: s.detailCats || '住院,急診', allYears: true, yearStopEmpty: false, sampleOther: s.sampleOther !== false };   // 門診不點明細按鈕（每筆門診都點會慢很多）   // 研究要完整病程：所有年份範圍都抓，不在空範圍停
+  }
+  // 有輸入 ADT／ARPI 開始日時：比最早那個再早 6 個月以前的門診不點進去（診斷期的切片、影像通常在這之內）
+  function researchFrom(anchors) {
+    const ds = Object.values(anchors || {}).map(EPR_RESEARCH.normDate).filter(Boolean).sort();
+    return ds.length ? EPR_RESEARCH.shift(ds[0], -6, 'm') : '';
   }
   function researchOf(out, no, anchors, s) {
     return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES, diffOpd: s.researchDiff !== false });
@@ -2175,8 +2203,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
   // 單一病人
   async function crawl(keys, mode = 'menus') {
     let s = await getSettings();
-    if (s.research) { s = researchSettings(s); mode = 'summary'; }
-    state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set(); state.delayMul = 1; state.cleanStreak = 0;
+    if (s.research) { s = researchSettings(s); mode = 'summary'; s.researchFrom = researchFrom({ ADT: s.researchAdt, ARPI: s.researchArpi }); }
+    state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set(); state.delayMul = 1; state.cleanStreak = 0; state.btnFail = new Map();
     const autoSkip = new Set(s.autoSkip || []);
     let out = { sections: [], skipped: [] };
     setGuard(true);
@@ -2304,7 +2332,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
         if (doneSet.has(no)) continue; // 繼續上次：已完成的不重抓
         const r0 = results.length, z0 = zipFiles.length, tP = Date.now();
         state.captures = []; state.capKeys.clear(); state.capBytes = 0;
-        state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set();
+        state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set(); state.btnFail = new Map();
+        if (bs.research) bs.researchFrom = researchFrom(anchorsBy[no] || {});
         // 每位病人重新開始：前一位遇到錯誤而自動放慢的倍數不帶到下一位（之前會一直累積，越抓越慢）
         state.delayMul = 1; state.cleanStreak = 0;
         document.querySelectorAll('iframe[data-epr-capture]').forEach(f => f.remove());   // 清掉殘留的隱藏框架
