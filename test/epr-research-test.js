@@ -16,6 +16,8 @@ const sections = [
   { title: '就診7：2024-05-01 門診 放射腫瘤部 A 1 醫師乙', body: ['■ 2024-05-01 門診病歷', 'RT 70Gy to prostate'] },
   { title: '就診8：2023-02-01 住院 泌尿外科 醫師甲', body: ['■ 出院病摘（簡易版）', '出院診斷：prostate ca', '■ 病理報告 2023-02-03', 'Adenocarcinoma, Gleason 4+5'] },
   { title: '就診8：2023-02-01 住院 泌尿外科 醫師甲 › 入院病摘完整版', body: ['入院病摘全文'] },
+  { title: '就診10：2025-01-10 急診 急診醫學部 A 1 醫師丙', body: ['■ 急診病歷', 'bone pain'] },
+  { title: '就診10：2025-01-10 急診 急診醫學部 A 1 醫師丙 › 急診醫囑', body: ['（點「急診醫囑」後沒有抓到新內容。診斷：畫面異動 0 次、系統回傳 0 筆；按鈕標籤：<a class=btn>）'] },
   { title: '就診9：2026-11-01 門診 泌尿科 A 1 醫師甲', body: ['■ 2026-11-01 門診病歷', 'progress noted'] },
   { title: '擷取紀錄', body: ['x'] }
 ];
@@ -25,7 +27,7 @@ ok(res.anchors.ARPI === '2024-03-10', 'ARPI 自動推估（藥品表最早出現
 ok(res.anchors.ADT === '2024-02-01', 'ADT 自動推估: ' + res.anchors.ADT);
 ok(by('病理報告').length === 1 && by('病理報告')[0].date === '2023-02-03', '病理報告取區塊、日期取標題');
 ok(!by('病理報告').some(r => /ACT test/.test(r.text)) && res.rows.some(r => r.type === '病理報告' && /內文引述/.test(r.note) && /biopsy arranged/.test(r.text)), '內文提到 biopsy → 另列為內文引述，不當成原始報告');
-ok(by('出院病摘').length === 2, '出院病摘：簡易版區塊＋完整版按鈕');
+ok(by('出院病摘').length === 1 && /入院病摘全文/.test(by('出院病摘')[0].text) && /出院診斷/.test(by('出院病摘')[0].text), '住院一次一份：畫面內容＋明細按鈕（入院病摘完整版）合在一起');
 ok(by('放療紀錄').length === 1 && /70Gy/.test(by('放療紀錄')[0].text), '放射腫瘤部整筆→放療紀錄');
 const opd = by('門診紀錄');
 const dates = opd.map(r => r.date);
@@ -39,6 +41,8 @@ const last = opd.find(r => /最後一次/.test(r.note));
 ok(last && last.date === '2026-06-01', '最後一次（範圍內最晚）: ' + (last && last.date));
 ok(!JSON.stringify(res.rows).includes('測試甲'), '姓名已去除');
 ok(!JSON.stringify(res.rows).includes('A123456789'), '身分證號已去除');
+ok(by('急診紀錄').length === 1 && /bone pain/.test(by('急診紀錄')[0].text), '急診一次一份');
+ok(res.notes.some(x => /明細按鈕有 1 次沒抓到/.test(x)), '說明表列出明細按鈕失敗的診斷');
 // 指定日期優先於自動推估
 const r2 = R.buildRows(sections, { no: '1', anchors: { ARPI: '2026-05-20' } });
 ok(r2.anchors.ARPI === '2026-05-20' && r2.anchorSrc.ARPI === '輸入', '輸入的 ARPI 優先');

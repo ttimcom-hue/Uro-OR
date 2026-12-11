@@ -981,11 +981,18 @@
 
   // 在畫面外的隱藏 iframe 載入同網域網址（原本會開新分頁的明細），等內容載入穩定後擷取文字
   async function capturePopup(url, s) {
-    const fr = document.createElement('iframe');
-    fr.setAttribute('data-epr-capture', '1');
-    fr.style.cssText = 'position:fixed;left:-99999px;top:0;width:1200px;height:900px;border:0;visibility:visible';
-    fr.src = url;
-    document.documentElement.appendChild(fr);
+    let fr = null;
+    if (/^frame:/.test(url)) {   // 表單已送到隱藏框架（hook.js 建立），直接讀它
+      const nm = url.slice(6);
+      for (const d of [document, ...allDocs()]) { try { fr = d.querySelector('iframe[name="' + nm + '"]'); } catch (e) {} if (fr) break; }
+      if (!fr) return { ok: false, err: '找不到隱藏框架' };
+    } else {
+      fr = document.createElement('iframe');
+      fr.setAttribute('data-epr-capture', '1');
+      fr.style.cssText = 'position:fixed;left:-99999px;top:0;width:1200px;height:900px;border:0;visibility:visible';
+      fr.src = url;
+      document.documentElement.appendChild(fr);
+    }
     try {
       const t0 = Date.now(); let last = -1, stableSince = Date.now(), doc = null;
       while (Date.now() - t0 < s.timeout * 1000 && !state.stop) {
@@ -1065,8 +1072,13 @@
   // 按鈕的標籤／屬性摘要（診斷用：看它是 a 還是 button、有沒有 ng-click／href／disabled）
   function btnSig(el) {
     try {
-      const at = [...el.attributes].filter(a => /^(class|href|target|ng-click|onclick|disabled|role|data-[\w-]+)$/.test(a.name)).map(a => `${a.name}=${String(a.value).slice(0, 40)}`);
-      return `<${el.tagName.toLowerCase()} ${at.join(' ')}>${el.disabled ? '(停用)' : ''}`;
+      const at = [...el.attributes].filter(a => /^(class|href|target|ng-click|onclick|disabled|role|type|data-[\w-]+)$/.test(a.name)).map(a => `${a.name}=${String(a.value).slice(0, 60)}`);
+      const up = el.parentElement && el.parentElement.closest('[ng-click],[onclick],a[href]');
+      const f = el.closest('form');
+      return `<${el.tagName.toLowerCase()} ${at.join(' ')}>${el.disabled ? '(停用)' : ''}` +
+        (up ? ` 外層<${up.tagName.toLowerCase()} ${['ng-click', 'onclick', 'href', 'target'].filter(k => up.getAttribute(k)).map(k => k + '=' + up.getAttribute(k).slice(0, 60)).join(' ')}>` : '') +
+        (f ? ` 表單 target=${f.getAttribute('target') || ''} action=${(f.getAttribute('action') || '').slice(0, 50)}` : '') +
+        (el.ownerDocument !== document ? ' (在框架內)' : '');
     } catch (e) { return '?'; }
   }
   // 找出每一筆就診點開後，裡面可再點的「明細按鈕」（入院病摘完整版、住院醫囑、病程紀錄、護理紀錄…）
@@ -1912,6 +1924,7 @@
         <button data-b="start" style="background:#3b82f6;color:#fff">▶ 開始抓取（這位病人）</button>
         <button data-b="pickSub">${s.subSelector ? '重設就診列' : '設定每次就診列'}</button>
         <button data-b="pickMenu">點選範例選單</button>
+        <button data-b="diag" title="先在病歷上點開一筆住院或急診，再按這個">🩺 檢查明細按鈕</button>
         <button data-b="current">只匯出目前畫面</button>
         ${(s.autoSkip || []).length ? '<button data-b="resetSkip">重設略過清單</button>' : ''}
         <button data-b="close">關閉</button>
@@ -1957,6 +1970,12 @@
         await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, research: o.querySelector('.rs').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
         const mode = curMode();
         if (a === 'close') o.remove();
+        else if (a === 'diag') {
+          const bs = detailButtons({ ...s, detailBtns: true, detailButtons: s.detailButtons || DEFAULTS.detailButtons });
+          const txt = bs.length ? bs.map((b, i) => `${i + 1}. ${b.label}：${btnSig(b.el)}`).join('\n') : '畫面上沒有找到明細按鈕：請先在彙總清單點開一筆住院或急診，再按一次。';
+          overlay(`🩺 目前畫面的明細按鈕（${bs.length} 個）。請全選複製貼給開發者（不含病人資料）：<textarea readonly style="width:100%;height:160px;color:#000;font-size:11px">${esc(txt)}</textarea>`, { done: true });
+          return;
+        }
         else if (a === 'rreset') { o.querySelector('.rrules').value = EPR_RESEARCH.DEFAULT_RULES; await saveSettings({ researchRules: '' }); }
         else if (a === 'pickMenu') startPick('menuSelector');
         else if (a === 'pickSub') {
