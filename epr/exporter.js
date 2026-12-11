@@ -519,7 +519,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     yearSelect: '#selYearRange',                     // 年份範圍下拉選單
     skipVisits: '糖尿病,高血壓,疫苗,營養,飲食諮詢,長照,居家喘息,約檢,健康檢查', // 門診的診斷／科別含這些字 → 不點進明細（清單仍保留一行）
     keepVisits: '泌尿',                              // 例外：含這些字的就診一律完整抓（例如泌尿科）
-    skipOnlyOutpatient: true,                        // 只略過門診；住院、急診一律完整抓
+    skipOnlyOutpatient: true,
+    sparseVisits: '安寧,老年醫學,高齡醫學,居家醫療,居家照護',   // 這些科別的門診只抓最近一次和最早一次（長期例行回診，每次內容相近）                        // 只略過門診；住院、急診一律完整抓
     yearStopEmpty: true,                             // 已經找到資料後，遇到沒有紀錄的範圍就停止，不再往更久以前抓
     detailButtons: '完整版,病摘,醫囑,病程紀錄,病程,護理紀錄,護理,報告,明細,內容',
     expandSelector: '.accordionTitle',               // 擷取前自動展開被收合的區塊
@@ -1730,6 +1731,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     // 之後以「內容」為準，每一筆只抓一次。明細頁常把清單整份再印一次，若用畫面上的索引會重覆抓到同一筆。
     const keys = [];
     for (const r of getRows()) { const k = r.label; if (k && !ctx.seen.has(k)) { ctx.seen.add(k); keys.push(k); } }
+    // 例行回診科別（安寧、老年醫學…）：清單由新到舊，只點最新一次（全病人第一次遇到）與這個年份範圍裡最舊的一次
+    const sparseWhy = new Map();
+    ctx.sparseSeen = ctx.sparseSeen || new Set();
+    for (const kw of splitList(s.sparseVisits)) {
+      const idx = keys.map((k, i) => (/門診/.test(k) && k.includes(kw) && !splitList(s.keepVisits).some(x => k.includes(x))) ? i : -1).filter(i => i >= 0);
+      if (!idx.length) continue;
+      const keep = new Set([idx[idx.length - 1]]);
+      if (!ctx.sparseSeen.has(kw)) { keep.add(idx[0]); ctx.sparseSeen.add(kw); }
+      idx.forEach(i => { if (!keep.has(i)) sparseWhy.set(i, `${kw}（例行回診，只抓最近與最早一次）`); });
+    }
     const total = keys.length;
     if (!total) return {};
 
@@ -1779,7 +1790,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     let lastRaw = baseRaw;   // 上一筆擷取到的內容；點入後畫面若還是上一筆的殘留內容，視為這筆沒有新明細
     for (let j = 0; j < total && !state.stop; j++) {
       const key = keys[j];
-      const why = skipReason(key, s);
+      const why = skipReason(key, s) || sparseWhy.get(j) || '';
       if (why) { (ctx.skipped = ctx.skipped || []).push({ key, why }); continue; }   // 不重要的就診：清單保留一行，不點進明細
       const secTitle = `${parentTitle}${++ctx.n}：${key}`;
       state.curTitle = secTitle;
@@ -2412,6 +2423,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
         <div style="font-size:12px;color:#cbd5e1;margin:3px 0">例外（含這些字一律完整抓，例如泌尿科）：</div>
         <input class="keepv" value="${esc(s.keepVisits || '')}" style="width:100%;box-sizing:border-box;color:#000;padding:3px 6px;border-radius:4px;border:0">
         <label style="display:block;margin-top:3px"><input type="checkbox" class="onlyop" ${s.skipOnlyOutpatient !== false ? 'checked' : ''}> 只略過門診（住院、急診一律完整抓）</label>
+        <div style="font-size:12px;color:#cbd5e1;margin:3px 0">例行回診科別：只抓最近一次和最早一次（研究擷取也適用）：</div>
+        <input class="sparsev" value="${esc(s.sparseVisits || '')}" style="width:100%;box-sizing:border-box;color:#000;padding:3px 6px;border-radius:4px;border:0">
       </details>
       格式 ${sel('fmt', [['text', '精簡文字（頁數少、好閱讀）'], ['table', '保留表格']], s.format)}<br>
       速度 ${sel('spd', [[5, '慢（每項 5 秒，最安全）'], [3, '一般（每項 3 秒）'], [1.5, '快（每項 1.5 秒）']], s.delay)}<br>
@@ -2485,7 +2498,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, research: o.querySelector('.rs').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'diag') {
