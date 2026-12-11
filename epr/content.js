@@ -1943,6 +1943,7 @@
         <div style="font-size:12px;color:#cbd5e1;margin-top:4px">規則（一行一種文件）：<code>文件類型 | 找哪裡 | 時間範圍 | 只留含這些字的 | 必抓</code><br>
           找哪裡：「類別:門診」＝整筆門診；「內文:bone scan/WBBS」＝從紀錄內文找提到這些字的句子；其他字比對區塊標題、明細按鈕、科別。時間範圍：全部、ARPI-6m~2026-09-30、ADT-1m~…、2020-01-01~…。必抓：ARPI前後、最後一次。</div>
         <textarea class="rrules" rows="7" style="width:100%;box-sizing:border-box;color:#000;font-size:11px;white-space:pre;overflow-x:auto">${esc(s.researchRules || EPR_RESEARCH.DEFAULT_RULES)}</textarea>
+        ${s.researchRules ? '<div style="font-size:12px;color:#fbbf24">你目前用的是自己存的規則；預設規則有更新時不會自動套用，要用新版請按「恢復預設規則」。</div>' : ''}
         <button data-b="rreset">恢復預設規則</button>
       </details>
       <details style="margin-top:6px"><summary style="cursor:pointer">🧑‍🤝‍🧑 批量：多位病人</summary>

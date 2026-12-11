@@ -68,4 +68,17 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
   ok(t('CT/MRI/PET報告').length === 1 && /no LAP/.test(t('CT/MRI/PET報告')[0].text) && !/ACT drug/.test(t('CT/MRI/PET報告')[0].text), 'CT 引述整字比對、不配 ACT、不收表格列');
   ok(t('病理報告').length === 1 && /Gleason/.test(t('病理報告')[0].text) && /內文引述/.test(t('病理報告')[0].note), '病理引述＋備註標示');
 }
-console.log(`研究擷取測試（含內文引述）通過 ${n} 項`);
+// 真實匯出觀察到的問題（假資料重現）：計畫句沿用上次再補充、病理性骨折、bone meta
+{
+  const sec = [
+    { title: '就診1：2022-01-26 門診 泌尿科', body: ['■ 門診病歷', '診療計劃： ・add XL, recheck fPSA. LASER on 1-18. Booking bone scan+MR, Apply drug A.'] },
+    { title: '就診2：2022-02-23 門診 泌尿科', body: ['■ 門診病歷', '診療計劃： ・add XL, recheck fPSA. LASER on 1-18. Booking bone scan+MR, Apply drug A. Leupline since Feb.'] },
+    { title: '就診3：2022-03-09 門診 泌尿科', body: ['■ 門診病歷', '診療計劃： ・add XL, recheck fPSA. LASER on 1-18. Booking bone scan+MR, Apply drug A. Leupline since Feb. (申請未通過 bone meta <3處)'] },
+    { title: '就診4：2026-09-03 門診 骨科', body: ['■ 門診病歷', 'M84422A：左側肱骨病理性骨折之初期照護', '・病理性骨折，安排手術'] }
+  ];
+  const rr = R.buildRows(sec, { no: '9', anchors: { ARPI: '2022-03-01', ADT: '2022-01-01' } });
+  const bone = rr.rows.filter(r => r.type === '骨掃描報告');
+  ok(bone.length === 2 && /^…\(申請未通過 bone meta/.test(bone[1].text) && bone[1].date === '2022-03-09', '沿用上次的句子只收新加、且提到關鍵字的部分：' + bone.map(b => b.text).join(' || '));
+  ok(!rr.rows.some(r => r.type === '病理報告'), '病理性骨折、診斷碼不算病理報告');
+}
+console.log(`研究擷取測試（含真實問題重現）通過 ${n} 項`);
