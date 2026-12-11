@@ -105,4 +105,18 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
   ok(wb.some(f => f.name === 'xl/worksheets/sheet3.xml') && wb.find(f => f.name === 'xl/workbook.xml').text.includes('基本資料'), 'Excel 有「基本資料」工作表');
   ok(R.deptOf('2026-10-07 門診 泌尿科四診 P 14 某 ◆x') === '泌尿科', '科別去掉幾診');
 }
+// 住院：出院病摘照抄入院病摘、跨次住院沿用病史 → 省略；沒抓到內容的明細不放進全文；ARPI 早於 ADT 警告
+{
+  const hx = '現病史：此為測試用的很長一段病史描述，第一次住院時就已經寫好了，之後每次住院都照抄。';
+  const sec = [
+    { title: '就診1：2025-03-01 住院 泌尿外科 醫師甲', body: ['■ 入院病摘（簡易版）', hx, '■ 出院病摘（簡易版）', hx, '住院治療經過：第二次住院新的治療內容，內容夠長所以會比對。'] },
+    { title: '就診1：2025-03-01 住院 泌尿外科 醫師甲 › 住院醫囑', body: ['（點「住院醫囑」後沒有抓到新內容。診斷：畫面異動 0 次、系統回傳 0 筆）'] },
+    { title: '就診2：2024-01-01 住院 泌尿外科 醫師甲', body: ['■ 入院病摘（簡易版）', hx, '住院治療經過：第一次住院的治療內容，內容夠長所以會比對。'] }
+  ];
+  const rr = R.buildRows(sec, { no: '1', anchors: { ADT: '2024-06-01', ARPI: '2024-01-01' }, rules: '出院病摘 | 類別:住院 | 全部 |  |' });
+  const d2 = rr.rows.find(x => x.date === '2025-03-01');
+  ok(d2 && !d2.text.includes(hx) && /第二次住院/.test(d2.text) && /與上次住院 2024-01-01 相同/.test(d2.text) && !/住院醫囑/.test(d2.text + d2.src), '住院：重複病史省略、失敗明細不放: ' + (d2 && d2.text));
+  ok(rr.rows.find(x => x.date === '2024-01-01').text.includes(hx), '第一次住院保留全文');
+  ok(rr.notes.some(x => /ARPI.*早於 ADT/.test(x)), 'ARPI 早於 ADT 會警告');
+}
 console.log(`研究擷取測試通過 ${n} 項`);
