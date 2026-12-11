@@ -251,6 +251,7 @@ const EPR_RESEARCH = (() => {
     }
     const name = opts.keepName ? '' : nameOf(sections);
     const notes = [];
+    if (anchors.ADT && anchors.ARPI && anchors.ARPI < anchors.ADT) notes.push(`⚠ ARPI（${anchors.ARPI}）早於 ADT（${anchors.ADT}）：自動推估可能有誤（例如 ADT 在院外開始或用了別的藥名），請確認後在批量框填入正確日期`);
     const usedVisit = new Set(), usedBlock = new Set();
     const rows = [];
     const missingAnchor = new Set();
@@ -263,7 +264,8 @@ const EPR_RESEARCH = (() => {
           if (u.sub || !r.cats.includes(u.cat) || usedVisit.has(u.title)) continue;
           if (r.depts.length && !r.depts.some(d => deptOf(u.visit).includes(d))) continue;
           // 整筆就診＝這筆的畫面內容＋裡面點開的各明細（入院病摘完整版、醫囑、病程、護理…），一次住院／急診一份
-          const subs = us.filter(x => x.sub && x.title.split(' › ')[0] === u.title);
+          // 點了沒抓到內容的明細（只有失敗說明）不放進全文：失敗次數另列在說明表
+          const subs = us.filter(x => x.sub && x.title.split(' › ')[0] === u.title && !/^\s*（(點「[^」]*」後沒有抓到新內容|「[^」]*」在前面的就診已連續)[^\n]*）\s*$/.test(x.text));
           const text = [u.text, ...subs.map(x => `■■ ${x.sub}\n${x.text}`)].join('\n');
           cands.push({ u, date: u.date, text, src: u.visit + (subs.length ? `（含 ${subs.map(x => x.sub).join('、')}）` : ''), key: u.title, whole: true });
           subs.forEach(x => usedVisit.add(x.title));
@@ -332,6 +334,18 @@ const EPR_RESEARCH = (() => {
         c.hit = hit; keptC.push(c);
       }
       // 門診 copy-forward：依日期由舊到新，和上一份「同科」門診比，只留不同的行
+      if (opts.diffOpd !== false && r.cats.includes('住院')) {
+        // 住院：同一份裡出院病摘常照抄入院病摘 → 重複的長行只留第一次；再和上一次住院比，沿用的病史省略
+        let prev = null;
+        for (const c of [...keptC].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1)) {
+          const seen = new Set(); let selfSame = 0;
+          const own = c.text.split('\n').filter(l => { const k = l.trim().replace(/\s+/g, ' '); if (k.length < 20 || /^■/.test(k)) return true; if (seen.has(k)) { selfSame++; return false; } seen.add(k); return true; }).join('\n');
+          let out = own, note = selfSame ? [`同一份內重複的 ${selfSame} 行已省略`] : [];
+          if (prev) { const df = diffText(own, prev.text); if (df.same) { out = df.text; note.push(`與上次住院 ${prev.date} 相同的 ${df.same} 行已省略`); } }
+          prev = { text: own, date: c.date };
+          if (note.length) { c.text = out + `\n（${note.join('；')}）`; trimmed++; }
+        }
+      }
       if (opts.diffOpd !== false && r.cats.includes('門診')) {
         const lastBy = [];
         for (const c of [...keptC].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1)) {
@@ -352,7 +366,7 @@ const EPR_RESEARCH = (() => {
         rows.push({ no: opts.no || '', date: c.date, type: r.type, text: scrub(c.text, name), src: scrub(c.src, name), note });
         kept++;
       }
-      notes.push(`${r.type}：${kept} 份${dropped ? `（另有 ${dropped} 份不含關鍵字，未收）` : ''}${trimmed ? `（其中 ${trimmed} 份只留和上次同科門診不同的內容）` : ''}`);
+      notes.push(`${r.type}：${kept} 份${dropped ? `（另有 ${dropped} 份不含關鍵字，未收）` : ''}${trimmed ? `（其中 ${trimmed} 份只留和上次${r.cats.includes('住院') ? '住院' : '同科門診'}不同的內容）` : ''}`);
     }
     const fails = sections.flatMap(s => (Array.isArray(s.body) ? s.body : []).filter(l => /^（點「.+」後沒有抓到新內容/.test(l)).map(l => `${String(s.title).replace(/^就診\d+：/, '').slice(0, 30)}：${l}`));
     if (fails.length) notes.push(`⚠ 住院／急診明細按鈕有 ${fails.length} 次沒抓到內容（請把這段貼給開發者）：\n` + fails.slice(0, 3).join('\n'));
