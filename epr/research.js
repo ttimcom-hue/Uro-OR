@@ -176,7 +176,7 @@ const EPR_RESEARCH = (() => {
   // 基本資料：生日、性別、身高、體重、癌登分期
   function basicsOf(sections) {
     const sec = sections.find(s => /^基本資料/.test(String(s.title || '')) && Array.isArray(s.body));
-    const b = { birth: '', sex: '', height: '', weight: '', stage: '' };
+    const b = { birth: '', sex: '', height: '', weight: '', stage: '', allergy: '', dnr: '', major: '', death: '' };
     if (!sec) return b;
     const val = re => { for (const l of sec.body) { const m = String(l).match(re); if (m) return m[1].trim(); } return ''; };
     b.birth = val(/^\s*生日\s*[：:]\s*(.+)$/);
@@ -195,6 +195,21 @@ const EPR_RESEARCH = (() => {
       st.push([g('癌症'), g('分期'), g('內容'), g('日期') ? `（${g('日期')}）` : ''].filter(Boolean).join(' '));
     }
     b.stage = st.join('\n');
+    // 過敏史、DNR／預立醫療、重大傷病、死亡/病危註記：取欄位本身與後面接著的說明行（到下一個欄位或標題為止）
+    const FIELD = /^[^・|■\s][^：:]{0,14}[：:]/;
+    const block = re => {
+      const out = [];
+      for (let i = 0; i < sec.body.length; i++) {
+        const l = String(sec.body[i]).trim(); if (!re.test(l)) continue;
+        const v = l.replace(/^[^：:]*[：:]\s*/, '').trim(); if (v) out.push((/^DNR|^預立/.test(l) ? l.split(/[：:]/)[0] + ' ' : '') + v);
+        for (let j = i + 1; j < sec.body.length; j++) { const n = String(sec.body[j]).trim(); if (!n) continue; if (/^■|^【/.test(n) || FIELD.test(n) || /^[☐☑]$/.test(n)) break; out.push(n.replace(/^・/, '')); }
+      }
+      return out.filter(x => !/登錄日期/.test(x)).join('；');
+    };
+    b.allergy = block(/^過敏史\s*[：:]/);
+    b.dnr = block(/^(DNR同意書|DNR意願書|預立醫療決定)\s*[：:]/);
+    b.major = block(/^重大傷病\s*[：:]/);
+    b.death = block(/^死亡\/?病危註記\s*[：:]/);
     return b;
   }
 
@@ -406,11 +421,11 @@ const EPR_RESEARCH = (() => {
   function workbook(rows, summaries) {
     const info = [['病歷號', 'ADT 開始', 'ARPI 開始', '日期來源', '各類文件份數與注意事項']];
     for (const s of summaries) info.push([s.no, s.anchors.ADT || '', s.anchors.ARPI || '', Object.entries(s.anchorSrc || {}).map(([k, v]) => `${k}：${v}`).join('；'), (s.notes || []).join('\n')]);
-    const basic = [['病歷號', '生日', '性別', '身高', '體重', '癌登分期']];
-    for (const s of summaries) { const b = s.basics || {}; basic.push([s.no, b.birth || '', b.sex || '', b.height || '', b.weight || '', b.stage || '']); }
+    const basic = [['病歷號', '生日', '性別', '身高', '體重', '癌登分期', '過敏史', 'DNR／預立醫療', '重大傷病', '死亡/病危註記']];
+    for (const s of summaries) { const b = s.basics || {}; basic.push([s.no, b.birth || '', b.sex || '', b.height || '', b.weight || '', b.stage || '', b.allergy || '', b.dnr || '', b.major || '', b.death || '']); }
     return xlsxFiles([
       { name: '文件', table: toTable(rows), widths: [12, 12, 16, 100, 40, 30] },
-      { name: '基本資料', table: basic, widths: [12, 18, 6, 22, 22, 80] },
+      { name: '基本資料', table: basic, widths: [12, 18, 6, 22, 22, 80, 40, 40, 30, 20] },
       { name: '說明', table: info, widths: [12, 12, 12, 30, 80] }
     ]);
   }

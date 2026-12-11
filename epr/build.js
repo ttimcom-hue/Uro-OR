@@ -20,7 +20,14 @@ hook = `function installHook(window) {\n  const FID = Math.random().toString(36)
 
 const research = fs.readFileSync(path.join(dir, 'research.js'), 'utf8');   // 研究擷取（純函式）
 const content = fs.readFileSync(path.join(dir, 'content.js'), 'utf8');
-const exporter = `/* 病歷匯出工具（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/\n(function(){\n${hook}\n${research}\n${content}\n})();`;
+// 版本號：程式內容有改才換（台北時間 年.月.日 時:分），內容沒變就沿用舊的，避免每次 build 都產生差異
+const hash = require('crypto').createHash('sha1').update(hook + research + content).digest('hex').slice(0, 8);
+let stamp = '';
+try { const m = /build:([^#*\n]+)#(\w+)/.exec(fs.readFileSync(path.join(dir, 'exporter.js'), 'utf8').slice(0, 300)); if (m && m[2] === hash) stamp = m[1]; } catch (e) {}
+if (!stamp) { const t = new Date(Date.now() + 8 * 3600e3).toISOString(); stamp = `${t.slice(0, 4)}.${t.slice(5, 7)}.${t.slice(8, 10)} ${t.slice(11, 16)}`; }
+if (!content.includes("'__EPR_BUILD__'")) throw new Error('content.js 找不到 __EPR_BUILD__');
+const body = content.replace("'__EPR_BUILD__'", JSON.stringify(stamp));
+const exporter = `/* 病歷匯出工具 build:${stamp}#${hash}（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/\n(function(){\n${hook}\n${research}\n${body}\n})();`;
 fs.writeFileSync(path.join(dir, 'exporter.js'), exporter);
 
-console.log('已產生 epr/exporter.js（' + exporter.length + ' 字元）');
+console.log('已產生 epr/exporter.js（' + exporter.length + ' 字元，版本 ' + stamp + '）');
