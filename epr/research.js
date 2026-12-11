@@ -12,7 +12,8 @@ const EPR_RESEARCH = (() => {
     '病理報告 | 病理,pathology,切片,biopsy,TURP,surgical patho,內文:Gleason/adenocarcinoma/pathology/病理/biopsy/切片/TURP | 全部 |  | ',
     '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone scintigraphy/bone met/bony met/osteoblastic | ARPI-6m~2026-09-30 |  | ',
     'CT/MRI/PET報告 | CT,MRI,PET,電腦斷層,磁振,正子,內文:CT/MRI/MRCP/PET/PSMA/電腦斷層/磁振/正子/LAP/lymphadenopathy/liver met/lung met/visceral | ARPI-6m~2026-09-30 |  | ',
-    '出院病摘 | 出院病摘,入院病摘,手術病摘 | 全部 |  | ',
+    '出院病摘 | 類別:住院 | 全部 |  | ',
+    '急診紀錄 | 類別:急診 | ADT-1m~2026-09-30 |  | ',
     '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
     `門診紀錄 | 類別:門診 | ADT-1m~2026-09-30 | ${OPD_WORDS} | ARPI前後,最後一次`
   ].join('\n');
@@ -182,11 +183,15 @@ const EPR_RESEARCH = (() => {
       for (const u of us) {
         if (r.cats.length) {
           if (u.sub || !r.cats.includes(u.cat) || usedVisit.has(u.title)) continue;
-          cands.push({ u, date: u.date, text: u.text, src: u.visit, key: u.title, whole: true });
+          // 整筆就診＝這筆的畫面內容＋裡面點開的各明細（入院病摘完整版、醫囑、病程、護理…），一次住院／急診一份
+          const subs = us.filter(x => x.sub && x.title.split(' › ')[0] === u.title);
+          const text = [u.text, ...subs.map(x => `■■ ${x.sub}\n${x.text}`)].join('\n');
+          cands.push({ u, date: u.date, text, src: u.visit + (subs.length ? `（含 ${subs.map(x => x.sub).join('、')}）` : ''), key: u.title, whole: true });
+          subs.forEach(x => usedVisit.add(x.title));
           continue;
         }
         if (!re) continue;
-        if (u.sub && re.test(u.sub)) { cands.push({ u, date: u.date, text: u.text, src: `${u.visit} › ${u.sub}`, key: u.title }); continue; }
+        if (u.sub && !usedVisit.has(u.title) && re.test(u.sub)) { cands.push({ u, date: u.date, text: u.text, src: `${u.visit} › ${u.sub}`, key: u.title }); continue; }
         // 就診科別相符（例如放射腫瘤部）→ 整筆
         const dept = u.visit.replace(DATE_G, '').split('◆')[0];
         if (!u.sub && re.test(dept) && !usedVisit.has(u.title)) { cands.push({ u, date: u.date, text: u.text, src: u.visit, key: u.title, whole: true }); continue; }
@@ -243,6 +248,8 @@ const EPR_RESEARCH = (() => {
       }
       notes.push(`${r.type}：${kept} 份${dropped ? `（另有 ${dropped} 份不含關鍵字，未收）` : ''}`);
     }
+    const fails = sections.flatMap(s => (Array.isArray(s.body) ? s.body : []).filter(l => /^（點「.+」後沒有抓到新內容/.test(l)).map(l => `${String(s.title).replace(/^就診\d+：/, '').slice(0, 30)}：${l}`));
+    if (fails.length) notes.push(`⚠ 住院／急診明細按鈕有 ${fails.length} 次沒抓到內容（請把這段貼給開發者）：\n` + fails.slice(0, 3).join('\n'));
     for (const a of missingAnchor) notes.push(`⚠ 沒有 ${a} 開始日（未輸入、用藥也找不到），以它計算的時間範圍改為不限`);
     rows.sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : 0);
     return { rows, anchors, anchorSrc, notes };

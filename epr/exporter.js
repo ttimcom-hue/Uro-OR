@@ -46,6 +46,42 @@ function installHook(window) {
     }
     return orig.open.apply(this, arguments);
   };
+  // 表單送出到新視窗（<form target="_blank">，醫院系統常用 POST 帶連線碼開明細）：
+  // 抓取期間改送到畫面外的隱藏框架，讓擷取程式讀內容；跨網域（其他系統）直接擋
+  let fseq = 0;
+  function retarget(form) {
+    if (!guard || !form || !form.getAttribute) return false;
+    const tg = (form.getAttribute('target') || '').trim();
+    if (!tg || /^_(self|top|parent)$/i.test(tg)) return false;
+    try { if (window.document.querySelector('iframe[name="' + tg.replace(/"/g, '') + '"],frame[name="' + tg.replace(/"/g, '') + '"]')) return false; } catch (e) {}
+    const action = form.action || window.location.href;
+    if (!sameOrigin(action)) { post('blocked', { what: '表單開新視窗', url: String(action) }); return 'block'; }
+    const name = '__eprcap' + (++fseq) + '_' + Date.now();
+    const fr = window.document.createElement('iframe');
+    fr.name = name; fr.setAttribute('data-epr-capture', '1');
+    fr.style.cssText = 'position:fixed;left:-99999px;top:0;width:1200px;height:900px;border:0';
+    window.document.documentElement.appendChild(fr);
+    form.setAttribute('target', name);
+    setTimeout(() => form.setAttribute('target', tg), 0);
+    post('popup', { url: 'frame:' + name });
+    return true;
+  }
+  const FS = window.HTMLFormElement.prototype.submit;
+  window.HTMLFormElement.prototype.submit = function () {
+    if (retarget(this) === 'block') return;
+    return FS.apply(this, arguments);
+  };
+  window.addEventListener('submit', e => { if (retarget(e.target) === 'block') e.preventDefault(); }, true);
+  // 程式動態產生、沒放進頁面的 <a target="_blank"> 直接 .click()：點擊事件不會經過頁面，另外攔
+  const AC = window.HTMLAnchorElement.prototype.click;
+  window.HTMLAnchorElement.prototype.click = function () {
+    const tg = this.getAttribute('target') || '';
+    if (guard && !this.isConnected && tg && !/^_(self|top|parent)$/i.test(tg)) {
+      if (!sameOrigin(this.href)) { post('blocked', { what: '開新視窗', url: String(this.href || '') }); return; }
+      post('popup', { url: this.href }); return;
+    }
+    return AC.apply(this, arguments);
+  };
   window.alert = function (m) {
     if (guard) { post('dialog', { kind: 'alert', msg: String(m) }); return; }
     return orig.alert.apply(this, arguments);
@@ -129,7 +165,8 @@ const EPR_RESEARCH = (() => {
     '病理報告 | 病理,pathology,切片,biopsy,TURP,surgical patho,內文:Gleason/adenocarcinoma/pathology/病理/biopsy/切片/TURP | 全部 |  | ',
     '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone scintigraphy/bone met/bony met/osteoblastic | ARPI-6m~2026-09-30 |  | ',
     'CT/MRI/PET報告 | CT,MRI,PET,電腦斷層,磁振,正子,內文:CT/MRI/MRCP/PET/PSMA/電腦斷層/磁振/正子/LAP/lymphadenopathy/liver met/lung met/visceral | ARPI-6m~2026-09-30 |  | ',
-    '出院病摘 | 出院病摘,入院病摘,手術病摘 | 全部 |  | ',
+    '出院病摘 | 類別:住院 | 全部 |  | ',
+    '急診紀錄 | 類別:急診 | ADT-1m~2026-09-30 |  | ',
     '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
     `門診紀錄 | 類別:門診 | ADT-1m~2026-09-30 | ${OPD_WORDS} | ARPI前後,最後一次`
   ].join('\n');
@@ -299,11 +336,15 @@ const EPR_RESEARCH = (() => {
       for (const u of us) {
         if (r.cats.length) {
           if (u.sub || !r.cats.includes(u.cat) || usedVisit.has(u.title)) continue;
-          cands.push({ u, date: u.date, text: u.text, src: u.visit, key: u.title, whole: true });
+          // 整筆就診＝這筆的畫面內容＋裡面點開的各明細（入院病摘完整版、醫囑、病程、護理…），一次住院／急診一份
+          const subs = us.filter(x => x.sub && x.title.split(' › ')[0] === u.title);
+          const text = [u.text, ...subs.map(x => `■■ ${x.sub}\n${x.text}`)].join('\n');
+          cands.push({ u, date: u.date, text, src: u.visit + (subs.length ? `（含 ${subs.map(x => x.sub).join('、')}）` : ''), key: u.title, whole: true });
+          subs.forEach(x => usedVisit.add(x.title));
           continue;
         }
         if (!re) continue;
-        if (u.sub && re.test(u.sub)) { cands.push({ u, date: u.date, text: u.text, src: `${u.visit} › ${u.sub}`, key: u.title }); continue; }
+        if (u.sub && !usedVisit.has(u.title) && re.test(u.sub)) { cands.push({ u, date: u.date, text: u.text, src: `${u.visit} › ${u.sub}`, key: u.title }); continue; }
         // 就診科別相符（例如放射腫瘤部）→ 整筆
         const dept = u.visit.replace(DATE_G, '').split('◆')[0];
         if (!u.sub && re.test(dept) && !usedVisit.has(u.title)) { cands.push({ u, date: u.date, text: u.text, src: u.visit, key: u.title, whole: true }); continue; }
@@ -360,6 +401,8 @@ const EPR_RESEARCH = (() => {
       }
       notes.push(`${r.type}：${kept} 份${dropped ? `（另有 ${dropped} 份不含關鍵字，未收）` : ''}`);
     }
+    const fails = sections.flatMap(s => (Array.isArray(s.body) ? s.body : []).filter(l => /^（點「.+」後沒有抓到新內容/.test(l)).map(l => `${String(s.title).replace(/^就診\d+：/, '').slice(0, 30)}：${l}`));
+    if (fails.length) notes.push(`⚠ 住院／急診明細按鈕有 ${fails.length} 次沒抓到內容（請把這段貼給開發者）：\n` + fails.slice(0, 3).join('\n'));
     for (const a of missingAnchor) notes.push(`⚠ 沒有 ${a} 開始日（未輸入、用藥也找不到），以它計算的時間範圍改為不限`);
     rows.sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : 0);
     return { rows, anchors, anchorSrc, notes };
@@ -1416,11 +1459,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
 
   // 在畫面外的隱藏 iframe 載入同網域網址（原本會開新分頁的明細），等內容載入穩定後擷取文字
   async function capturePopup(url, s) {
-    const fr = document.createElement('iframe');
-    fr.setAttribute('data-epr-capture', '1');
-    fr.style.cssText = 'position:fixed;left:-99999px;top:0;width:1200px;height:900px;border:0;visibility:visible';
-    fr.src = url;
-    document.documentElement.appendChild(fr);
+    let fr = null;
+    if (/^frame:/.test(url)) {   // 表單已送到隱藏框架（hook.js 建立），直接讀它
+      const nm = url.slice(6);
+      for (const d of [document, ...allDocs()]) { try { fr = d.querySelector('iframe[name="' + nm + '"]'); } catch (e) {} if (fr) break; }
+      if (!fr) return { ok: false, err: '找不到隱藏框架' };
+    } else {
+      fr = document.createElement('iframe');
+      fr.setAttribute('data-epr-capture', '1');
+      fr.style.cssText = 'position:fixed;left:-99999px;top:0;width:1200px;height:900px;border:0;visibility:visible';
+      fr.src = url;
+      document.documentElement.appendChild(fr);
+    }
     try {
       const t0 = Date.now(); let last = -1, stableSince = Date.now(), doc = null;
       while (Date.now() - t0 < s.timeout * 1000 && !state.stop) {
@@ -1500,8 +1550,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
   // 按鈕的標籤／屬性摘要（診斷用：看它是 a 還是 button、有沒有 ng-click／href／disabled）
   function btnSig(el) {
     try {
-      const at = [...el.attributes].filter(a => /^(class|href|target|ng-click|onclick|disabled|role|data-[\w-]+)$/.test(a.name)).map(a => `${a.name}=${String(a.value).slice(0, 40)}`);
-      return `<${el.tagName.toLowerCase()} ${at.join(' ')}>${el.disabled ? '(停用)' : ''}`;
+      const at = [...el.attributes].filter(a => /^(class|href|target|ng-click|onclick|disabled|role|type|data-[\w-]+)$/.test(a.name)).map(a => `${a.name}=${String(a.value).slice(0, 60)}`);
+      const up = el.parentElement && el.parentElement.closest('[ng-click],[onclick],a[href]');
+      const f = el.closest('form');
+      return `<${el.tagName.toLowerCase()} ${at.join(' ')}>${el.disabled ? '(停用)' : ''}` +
+        (up ? ` 外層<${up.tagName.toLowerCase()} ${['ng-click', 'onclick', 'href', 'target'].filter(k => up.getAttribute(k)).map(k => k + '=' + up.getAttribute(k).slice(0, 60)).join(' ')}>` : '') +
+        (f ? ` 表單 target=${f.getAttribute('target') || ''} action=${(f.getAttribute('action') || '').slice(0, 50)}` : '') +
+        (el.ownerDocument !== document ? ' (在框架內)' : '');
     } catch (e) { return '?'; }
   }
   // 找出每一筆就診點開後，裡面可再點的「明細按鈕」（入院病摘完整版、住院醫囑、病程紀錄、護理紀錄…）
@@ -2347,6 +2402,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
         <button data-b="start" style="background:#3b82f6;color:#fff">▶ 開始抓取（這位病人）</button>
         <button data-b="pickSub">${s.subSelector ? '重設就診列' : '設定每次就診列'}</button>
         <button data-b="pickMenu">點選範例選單</button>
+        <button data-b="diag" title="先在病歷上點開一筆住院或急診，再按這個">🩺 檢查明細按鈕</button>
         <button data-b="current">只匯出目前畫面</button>
         ${(s.autoSkip || []).length ? '<button data-b="resetSkip">重設略過清單</button>' : ''}
         <button data-b="close">關閉</button>
@@ -2392,6 +2448,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
         await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, research: o.querySelector('.rs').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
         const mode = curMode();
         if (a === 'close') o.remove();
+        else if (a === 'diag') {
+          const bs = detailButtons({ ...s, detailBtns: true, detailButtons: s.detailButtons || DEFAULTS.detailButtons });
+          const txt = bs.length ? bs.map((b, i) => `${i + 1}. ${b.label}：${btnSig(b.el)}`).join('\n') : '畫面上沒有找到明細按鈕：請先在彙總清單點開一筆住院或急診，再按一次。';
+          overlay(`🩺 目前畫面的明細按鈕（${bs.length} 個）。請全選複製貼給開發者（不含病人資料）：<textarea readonly style="width:100%;height:160px;color:#000;font-size:11px">${esc(txt)}</textarea>`, { done: true });
+          return;
+        }
         else if (a === 'rreset') { o.querySelector('.rrules').value = EPR_RESEARCH.DEFAULT_RULES; await saveSettings({ researchRules: '' }); }
         else if (a === 'pickMenu') startPick('menuSelector');
         else if (a === 'pickSub') {

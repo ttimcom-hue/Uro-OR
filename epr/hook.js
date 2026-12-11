@@ -42,6 +42,42 @@
     }
     return orig.open.apply(this, arguments);
   };
+  // 表單送出到新視窗（<form target="_blank">，醫院系統常用 POST 帶連線碼開明細）：
+  // 抓取期間改送到畫面外的隱藏框架，讓擷取程式讀內容；跨網域（其他系統）直接擋
+  let fseq = 0;
+  function retarget(form) {
+    if (!guard || !form || !form.getAttribute) return false;
+    const tg = (form.getAttribute('target') || '').trim();
+    if (!tg || /^_(self|top|parent)$/i.test(tg)) return false;
+    try { if (window.document.querySelector('iframe[name="' + tg.replace(/"/g, '') + '"],frame[name="' + tg.replace(/"/g, '') + '"]')) return false; } catch (e) {}
+    const action = form.action || window.location.href;
+    if (!sameOrigin(action)) { post('blocked', { what: '表單開新視窗', url: String(action) }); return 'block'; }
+    const name = '__eprcap' + (++fseq) + '_' + Date.now();
+    const fr = window.document.createElement('iframe');
+    fr.name = name; fr.setAttribute('data-epr-capture', '1');
+    fr.style.cssText = 'position:fixed;left:-99999px;top:0;width:1200px;height:900px;border:0';
+    window.document.documentElement.appendChild(fr);
+    form.setAttribute('target', name);
+    setTimeout(() => form.setAttribute('target', tg), 0);
+    post('popup', { url: 'frame:' + name });
+    return true;
+  }
+  const FS = window.HTMLFormElement.prototype.submit;
+  window.HTMLFormElement.prototype.submit = function () {
+    if (retarget(this) === 'block') return;
+    return FS.apply(this, arguments);
+  };
+  window.addEventListener('submit', e => { if (retarget(e.target) === 'block') e.preventDefault(); }, true);
+  // 程式動態產生、沒放進頁面的 <a target="_blank"> 直接 .click()：點擊事件不會經過頁面，另外攔
+  const AC = window.HTMLAnchorElement.prototype.click;
+  window.HTMLAnchorElement.prototype.click = function () {
+    const tg = this.getAttribute('target') || '';
+    if (guard && !this.isConnected && tg && !/^_(self|top|parent)$/i.test(tg)) {
+      if (!sameOrigin(this.href)) { post('blocked', { what: '開新視窗', url: String(this.href || '') }); return; }
+      post('popup', { url: this.href }); return;
+    }
+    return AC.apply(this, arguments);
+  };
   window.alert = function (m) {
     if (guard) { post('dialog', { kind: 'alert', msg: String(m) }); return; }
     return orig.alert.apply(this, arguments);
