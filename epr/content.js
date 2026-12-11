@@ -1486,7 +1486,7 @@
     const getRows = rowGetter(s);
     const counters = { consecutive: 0 };
     const ctx = { seen: new Set(), n: 0, seenLines: new Set() };
-    const progress = (j, total, rowLabel) => overlay(`${px}逐筆明細：第 ${j + 1}/${total} 筆 ${esc(rowLabel)}<br><span style="color:#cbd5e1;font-size:12px">每筆間隔約 ${s.delay} 秒，請勿操作頁面</span>`);
+    const progress = (j, total, rowLabel) => overlay(`${px}逐筆明細：第 ${j + 1}/${total} 筆 ${esc(rowLabel)}<br><span style="color:#cbd5e1;font-size:12px">每筆間隔約 ${s.delay} 秒${state.delayMul > 1 ? `（系統回應錯誤，自動放慢 ×${state.delayMul.toFixed(1)}）` : ''}，請勿操作頁面${state.batchNote ? '<br>' + esc(state.batchNote) : ''}</span>`);
 
     // 要跑哪些年份範圍：預設就是目前這一個；有下拉且允許時，全部都跑（目前選的先跑）
     const ysel0 = s.allYears !== false ? findYearSelect(s) : null;
@@ -1649,6 +1649,24 @@
         } catch (e) { rej(e); }
       });
     },
+    async getKey(k) {
+      try {
+        const db = await this.open();
+        return await new Promise(res => { const q = db.transaction('batch').objectStore('batch').get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); });
+      } catch (e) { return null; }
+    },
+    async putKey(k, v) {
+      try {
+        const db = await this.open();
+        await new Promise(res => { const tx = db.transaction('batch', 'readwrite'); tx.objectStore('batch').put(v, k); tx.oncomplete = tx.onerror = tx.onabort = () => res(); });
+      } catch (e) {}
+    },
+    async wipe() {   // 新批量開始：清掉上一批的所有資料
+      try {
+        const db = await this.open();
+        await new Promise(res => { const tx = db.transaction('batch', 'readwrite'); tx.objectStore('batch').clear(); tx.oncomplete = tx.onerror = tx.onabort = () => res(); });
+      } catch (e) {}
+    },
     async get() {
       try {
         const db = await this.open();
@@ -1682,10 +1700,16 @@
     const zipFiles = [];      // 批量：全部病人收進同一個 ZIP，最後只下載一次
     const asText = bs.format !== 'table';
     const save = { patients, done: [], finished: false, updated: Date.now(), anchorsBy, research: !!s.research };
+    // 進度存檔：「last」只記清單與已完成的病歷號（很小），每位的內容另存一筆（p:病歷號），
+    // 不再每完成一位就把前面所有人的資料整包重寫一次（人越多越慢的原因之一）
     if (resume) {
-      for (const d of resume.done || []) { save.done.push(d); (d.results || []).forEach(r => results.push(r)); (d.files || []).forEach(f => zipFiles.push(f)); (d.rRows || []).forEach(r => rRows.push(r)); if (d.rSum) rSums.push(d.rSum); }
-    }
+      for (const d0 of resume.done || []) {
+        const d = d0.results ? d0 : ((await batchStore.getKey('p:' + d0.no)) || { no: d0.no });
+        save.done.push({ no: d.no, min: d.min }); (d.results || []).forEach(r => results.push(r)); (d.files || []).forEach(f => zipFiles.push(f)); (d.rRows || []).forEach(r => rRows.push(r)); if (d.rSum) rSums.push(d.rSum);
+      }
+    } else await batchStore.wipe();
     await batchStore.put(save);
+    const t0Batch = Date.now(); let nDoneHere = 0;
     const doneSet = new Set(save.done.map(d => d.no));
     let completed = false;
     setGuard(true);
@@ -1693,9 +1717,14 @@
       for (let p = 0; p < patients.length && !state.stop; p++) {
         const no = patients[p];
         if (doneSet.has(no)) continue; // 繼續上次：已完成的不重抓
-        const r0 = results.length, z0 = zipFiles.length;
+        const r0 = results.length, z0 = zipFiles.length, tP = Date.now();
         state.captures = []; state.capKeys.clear(); state.capBytes = 0;
         state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set();
+        // 每位病人重新開始：前一位遇到錯誤而自動放慢的倍數不帶到下一位（之前會一直累積，越抓越慢）
+        state.delayMul = 1; state.cleanStreak = 0;
+        document.querySelectorAll('iframe[data-epr-capture]').forEach(f => f.remove());   // 清掉殘留的隱藏框架
+        const left = patients.length - p;
+        state.batchNote = nDoneHere ? `平均每位 ${((Date.now() - t0Batch) / 60000 / nDoneHere).toFixed(1)} 分，預計還要約 ${Math.round((Date.now() - t0Batch) / 60000 / nDoneHere * left)} 分` : '';
         overlay(`病人 ${p + 1}/${patients.length}：病歷號 <b>${esc(no)}</b> — 切換中…`);
         try { await switchPatient(no, bs); }
         catch (e) { results.push({ no, error: '切換病人失敗：' + (e.message || e) }); break; }
@@ -1719,7 +1748,10 @@
         }
         }
         if (out.fatal) { results.push({ no: '—', error: '系統要求重新登入，已停止批量' }); break; }
-        save.done.push({ no, results: results.slice(r0), files: zipFiles.slice(z0), rRows: rr ? rr.rows : [], rSum }); save.updated = Date.now();
+        const min = +((Date.now() - tP) / 60000).toFixed(1);
+        results.slice(r0).forEach(r => { r.min = min; });
+        await batchStore.putKey('p:' + no, { no, min, results: results.slice(r0), files: zipFiles.slice(z0), rRows: rr ? rr.rows : [], rSum });
+        save.done.push({ no, min }); save.updated = Date.now(); nDoneHere++;
         await batchStore.put(save);
         if (p === patients.length - 1) completed = true;
         if (p < patients.length - 1 && !state.stop) await pace(bs, 2); // 病人之間間隔長一點
@@ -1729,7 +1761,7 @@
     } catch (e) {
       results.push({ no: '—', error: '程式錯誤：' + (e.message || e) });
     } finally {
-      setGuard(false); state.running = false; state.curTitle = '';
+      setGuard(false); state.running = false; state.curTitle = ''; state.batchNote = '';
     }
     if (completed || save.done.length >= patients.length) { save.finished = true; await batchStore.put(save); }
     if (bs.research) {
@@ -1754,7 +1786,7 @@
     const ok = results.filter(r => !r.error || r.downloaded).length;
     const rows = results.map(r => {
       if (r.files) return `<div>✅ ${esc(r.no)}：` + r.files.map(f => `<a href="${esc(f.webViewLink)}" target="_blank" style="color:#93c5fd">Google 文件</a>`).join(' ') + '</div>';
-      if (r.downloaded) return `<div>✅ ${esc(r.no)}：已匯出 ${r.downloaded} 檔${r.error ? '（' + esc(r.error) + '）' : ''}</div>`;
+      if (r.downloaded) return `<div>✅ ${esc(r.no)}：已匯出 ${r.downloaded} 檔${r.min ? `（${r.min} 分）` : ''}${r.error ? '（' + esc(r.error) + '）' : ''}</div>`;
       return `<div>❌ ${esc(r.no)}：${esc(r.error)}</div>`;
     }).join('');
     const tip = !zipName ? '' :
