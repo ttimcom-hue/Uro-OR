@@ -83,7 +83,7 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
 {
   const hx = 'Major Problems and History： ・prostate cancer cT3bN1M1b, Gleason 4+5, on ADT since 2021 with good response';
   const sec = [
-    { title: '基本資料', body: ['■ 基本資料', '病歷號：1', '姓名：測試乙', '生日：1940-01-01[86Y]', '性別：男', '身高[登錄日期]：170.0 [2025-01-01]', '體重[登錄日期]：65 [2025-01-01]', '■ 癌症期別', '| 癌症 | 分期 | 內容 | 醫師 | 日期 |', '| 生殖泌尿癌 | 臨床分期 | Prostate T3aN0M0 | 醫師甲 | 2021-10-01 |'] },
+    { title: '基本資料', body: ['■ 基本資料', '病歷號：1', '姓名：測試乙', '生日：1940-01-01[86Y]', '性別：男', '身高[登錄日期]：170.0 [2025-01-01]', '體重[登錄日期]：65 [2025-01-01]', '■ 癌症期別', '| 癌症 | 分期 | 內容 | 醫師 | 日期 |', '| 生殖泌尿癌 | 臨床分期 | Prostate T3aN0M0 | 醫師甲 | 2021-10-01 |', '■ 醫療體系共同資料', '過敏史： ・食物(無已知過敏史)', '・藥物 (Penicillin)', '・[1] 登錄日期:[2024-01-01]', 'DNR同意書： 簽署項目：測試', '填寫日期【2026-01-01】', 'IC卡註記： 無。', '死亡/病危註記：', '☐', '臨床業務'] },
     { title: '就診1：2026-06-01 門診 泌尿科四診', body: ['■ 門診病歷', hx, '主述：PSA 2.1 stable'] },
     { title: '就診2：2026-03-01 門診 泌尿外科', body: ['■ 門診病歷', hx, '主述：PSA 1.5'] },
     { title: '就診3：2019-05-01 門診 泌尿外科', body: ['■ 門診病歷', '初診 LUTS'] },
@@ -100,6 +100,7 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
   const oth = rr.rows.filter(r => r.type === '其他科門診');
   ok(oth.length === 1 && /hospice/.test(oth[0].text), '其他科門診仍用關鍵字（hospice）過濾');
   ok(rr.basics.birth.startsWith('1940-01-01') && rr.basics.height.startsWith('170') && /T3aN0M0/.test(rr.basics.stage) && !/醫師甲/.test(rr.basics.stage), '基本資料：生日、身高、癌登分期: ' + JSON.stringify(rr.basics));
+  ok(/Penicillin/.test(rr.basics.allergy) && !/登錄日期/.test(rr.basics.allergy) && /DNR同意書.*填寫日期/.test(rr.basics.dnr) && !rr.basics.death, '基本資料：過敏史、DNR: ' + JSON.stringify([rr.basics.allergy, rr.basics.dnr, rr.basics.death]));
   const wb = R.workbook(rr.rows, [{ no: '1', basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes }]);
   ok(wb.some(f => f.name === 'xl/worksheets/sheet3.xml') && wb.find(f => f.name === 'xl/workbook.xml').text.includes('基本資料'), 'Excel 有「基本資料」工作表');
   ok(R.deptOf('2026-10-07 門診 泌尿科四診 P 14 某 ◆x') === '泌尿科', '科別去掉幾診');

@@ -4,6 +4,9 @@
   const IS_TOP = window === window.top;
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
+  // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
+  const EPR_BUILD = '__EPR_BUILD__';
+  const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
   // ---------- 子框架：只負責把攔截到的資料轉送給最上層 ----------
@@ -373,7 +376,7 @@
         'font:13px/1.5 "Microsoft JhengHei",sans-serif;padding:12px 14px;border-radius:8px;max-width:400px;box-shadow:0 4px 16px #0006';
       document.documentElement.appendChild(o);
     }
-    o.innerHTML = `<div style="font-weight:bold;margin-bottom:4px">📋 病歷匯出</div><div class="msg">${html}</div>
+    o.innerHTML = `<div style="font-weight:bold;margin-bottom:4px">📋 病歷匯出 <span style="font-weight:normal;font-size:11px;color:#94a3b8">版本 ${BUILD_LABEL}</span></div>${state.newer && !state.running ? `<div style="font-size:12px;color:#fbbf24;margin-bottom:4px">⚠ 已有新版（${esc(state.newer)}）：請重新整理這個病歷頁面再按書籤，才會用到新版</div>` : ''}<div class="msg">${html}</div>
       <div style="margin-top:8px;text-align:right">${done ? '<button data-a="close">關閉</button>' : state.running ? '<button data-a="stop">停止（保留已抓取內容）</button>' : ''}</div>`;
     o.querySelectorAll('button[data-a]').forEach(b => {
       b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 10px;cursor:pointer;color:#000';
@@ -694,6 +697,9 @@
       if (/^■ 注意/.test(t)) { skipForm = true; continue; }
       if (skipForm) { if (/^(■|【)/.test(t)) skipForm = false; else continue; }
       if (/^・(醫療法第72條|病歷資訊管理室定期稽核)/.test(t) || /^(病 歷 號|院區選擇|調閱理由)$/.test(t)) continue;
+      // 調閱目的勾選框（☐ 臨床業務、☐ 教學研究…）：沒勾的框與它的標籤都不要
+      if (/^[☐☑]$/.test(t)) continue;
+      if (/^(臨床業務|教學研究|法院調閱|醫療爭議|疾病通報|申報|癌登|疾病分類|病歷審查|保險業務|統計分析|電子病歷查閱|資訊室測試|其它)$/.test(t) && i > 0 && /^[☐☑]$/.test(lines[i - 1].trim())) continue;
       if (/^■ /.test(t)) { skipping = secDrop.some(k => t.includes(k)); if (skipping) continue; }
       else if (/^【/.test(t)) skipping = false;
       // 被略過的區塊只吃掉它自己的內容（表格列、「無…」說明行）；遇到其他文字就結束，避免把後面沒有標題的內容一起吞掉
@@ -886,7 +892,7 @@
     return parts.map((p, i) => {
       const name = parts.length > 1 ? `${baseName} (${i + 1}-${parts.length})` : baseName;
       const title = `病歷匯出${patient ? ' — 病歷號 ' + patient : ''}`;
-      const meta = `匯出時間：${stamp}${user ? '　匯出者：' + user : ''}${parts.length > 1 ? `　第 ${i + 1}/${parts.length} 份` : ''}`;
+      const meta = `匯出時間：${stamp}　工具版本：${BUILD_LABEL}${user ? '　匯出者：' + user : ''}${parts.length > 1 ? `　第 ${i + 1}/${parts.length} 份` : ''}`;
       const toc = '目錄：' + p.map((b, j) => `${j + 1}.${b.title}`).join('　');
       const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(name)}</title></head><body>` +
         `<div style="font-size:10pt;font-family:'Microsoft JhengHei',Arial,sans-serif"><h1 style="font-size:16pt">${esc(title)}</h1><p>${esc(meta)}</p><p>${esc(toc)}</p>` +
@@ -1081,6 +1087,23 @@
         (f ? ` 表單 target=${f.getAttribute('target') || ''} action=${(f.getAttribute('action') || '').slice(0, 50)}` : '') +
         (el.ownerDocument !== document ? ' (在框架內)' : '');
     } catch (e) { return '?'; }
+  }
+  // 按鈕沒反應時，找出它實際綁的程式（onclick、jQuery 事件），印出前段供除錯
+  function btnHandler(el) {
+    const out = [];
+    try {
+      const w = el.ownerDocument.defaultView || window;
+      for (let n = el, d = 0; n && d < 4; n = n.parentElement, d++) {
+        if (typeof n.onclick === 'function') out.push((d ? `外層${d}.` : '') + 'onclick=' + String(n.onclick).replace(/\s+/g, ' ').slice(0, 220));
+        const jq = w.jQuery || w.$;
+        const ev = jq && jq._data && jq._data(n, 'events');
+        if (ev && ev.click) ev.click.forEach(h => out.push((d ? `外層${d}.` : '') + 'jQuery click' + (h.selector ? `(${h.selector})` : '') + '=' + String(h.handler).replace(/\s+/g, ' ').slice(0, 220)));
+      }
+      const jq = w.jQuery || w.$, dev = jq && jq._data && jq._data(el.ownerDocument, 'events');
+      if (dev && dev.click) dev.click.filter(h => h.selector && (() => { try { return el.matches(h.selector) || el.closest(h.selector); } catch (e) { return false; } })()).forEach(h => out.push(`document 委派 jQuery click(${h.selector})=` + String(h.handler).replace(/\s+/g, ' ').slice(0, 220)));
+      if (w.angular) { try { const sc = w.angular.element(el).scope(); if (sc) out.push('AngularJS 頁面'); } catch (e) {} }
+    } catch (e) { out.push('讀取失敗：' + (e.message || e)); }
+    return out.length ? out.join(' ‖ ') : (HAS_EXT ? '外掛模式讀不到頁面程式，請用書籤版再試' : '找不到 onclick／jQuery 綁定');
   }
   // 找出每一筆就診點開後，裡面可再點的「明細按鈕」（入院病摘完整版、住院醫囑、病程紀錄、護理紀錄…）
   function detailButtons(s) {
@@ -1284,16 +1307,32 @@
     ctx.seenIcd = ctx.seenIcd || new Set();
     const VITAL_RE = /^[・\s]*(\d{4}[\/-]\d{1,2}[\/-]\d{1,2}[:：]\s*血壓|\d{8}\s+\d+\/\d+\/\d+)/;
     const ICD_RE = /^[A-Z]\d{2}[0-9A-Z.]{0,5}：/;
+    let drugKey = '', drugDate = '';
     const trim = body => {
       lastDropped = 0;
       if (!seenLines || !Array.isArray(body)) return body;
-      // 藥品資料整段與上一筆就診完全相同 → 只寫「同上次」（用藥彙整另有完整整理）
+      // 藥品資料：和「同一科」上一筆就診比（不同科交錯回診時也認得出慢性處方），相同的藥只寫一句（用藥彙整另有完整整理）
       const di = body.findIndex(l => /^■ 藥品資料/.test(l));
-      if (di >= 0) {
+      if (di >= 0 && drugKey) {
         let de = body.findIndex((l, i) => i > di && /^■ /.test(l)); if (de < 0) de = body.length;
-        const sig = body.slice(di + 1, de).map(l => l.replace(/\s+/g, ' ').trim()).join('\n');
-        if (sig && sig === ctx.lastDrugSig) body = [...body.slice(0, di), '■ 藥品資料', `（同上次就診，共 ${body.slice(di + 1, de).filter(l => !/^\| (理由|藥品名)/.test(l) && !/^\| ---/.test(l)).length} 項）`, ...body.slice(de)];
-        else if (sig) ctx.lastDrugSig = sig;
+        const seg = body.slice(di + 1, de), head = [], groups = [];
+        for (const l of seg) {   // 一個藥＝藥品列＋後面的「理由」列
+          if (/^\| ---/.test(l) || /^\| 藥品名/.test(l) || !/^\|/.test(l)) { (groups.length ? groups[groups.length - 1].lines : head).push(l); continue; }
+          if (/^\| 理由/.test(l) && groups.length) { groups[groups.length - 1].lines.push(l); continue; }
+          groups.push({ lines: [l] });
+        }
+        groups.forEach(g => { g.sig = g.lines.map(x => x.replace(/\s+/g, ' ').trim()).join('\n'); g.name = (g.lines[0].split('|')[1] || '').trim(); });
+        ctx.drugByDept = ctx.drugByDept || new Map();
+        const prev = ctx.drugByDept.get(drugKey);
+        if (groups.length) ctx.drugByDept.set(drugKey, { sigs: new Set(groups.map(g => g.sig)), names: groups.map(g => g.name), date: drugDate });
+        if (prev && groups.length) {
+          const same = groups.filter(g => prev.sigs.has(g.sig)), diff = groups.filter(g => !prev.sigs.has(g.sig));
+          const names = new Set(groups.map(g => g.name)), gone = prev.names.filter(n => !names.has(n) && !diff.some(g => g.name.slice(0, 8) === n.slice(0, 8)));
+          const where = `${prev.date ? prev.date + ' ' : ''}同科就診`;
+          if (!diff.length && !gone.length) body = [...body.slice(0, di), '■ 藥品資料', `（與 ${where}的處方相同，共 ${same.length} 項）`, ...body.slice(de)];
+          else if (same.length) body = [...body.slice(0, di), '■ 藥品資料', ...head, ...diff.flatMap(g => g.lines),
+            `（另 ${same.length} 項與 ${where}相同，未列出）`, ...(gone.length ? [`（${where}有、這次沒開：${gone.join('、')}）`] : []), ...body.slice(de)];
+        }
       }
       const kept = [], sameIcd = [];
       for (const l of body) {
@@ -1326,6 +1365,7 @@
       const why = skipReason(key, s) || sparseWhy.get(j) || '';
       if (why) { (ctx.skipped = ctx.skipped || []).push({ key, why }); continue; }   // 不重要的就診：清單保留一行，不點進明細
       const secTitle = `${parentTitle}${++ctx.n}：${key}`;
+      { const dp = EPR_RESEARCH.deptOf(key); drugKey = dp ? (/泌尿/.test(dp) ? '泌尿' : dp.replace(/(內科|外科|科|部)$/, '')) : ''; drugDate = dateOf(key).replace(/[/.]/g, '-'); }
       state.curTitle = secTitle;
       progress(j, total, key);
       await pace(s);
@@ -1361,7 +1401,7 @@
         if (!bb) { const back = await gotoKey(key); if (back) { clickEl(back); await waitIdle(s); await expandAll(s); } bb = detailButtons(s)[bi]; }
         if (!bb) continue;
         // 同一個按鈕在這位病人已連續 2 次完全沒反應 → 之後不再點（每次點加重試要十幾秒）
-        if ((state.btnFail.get(bb.label) || 0) >= 2) { sections.push({ title: `${secTitle} › ${bb.label}`, body: [`（「${bb.label}」在前面的就診已連續 2 次沒反應，這次略過以節省時間）`] }); continue; }
+        if ((state.btnFail.get(bb.label) || 0) >= 2) { (ctx.btnSkipped = ctx.btnSkipped || new Map()).set(bb.label, (ctx.btnSkipped.get(bb.label) || 0) + 1); continue; }   // 次數列在擷取紀錄，不在每筆就診重複寫
         const btnTitle = `${secTitle} › ${bb.label}`;
         state.curTitle = btnTitle;
         progress(j, total, `${key} › ${bb.label}`);
@@ -1384,9 +1424,15 @@
           const api = capsToLines(rb.newCaps);
           if (api.length) { sections.push({ title: btnTitle + '（畫面沒有變化，改用系統回傳的資料）', body: api }); okB = true; }
         }
-        if (okB) state.btnFail.set(bb.label, -99);   // 曾經成功過就一直點
-        else if (!rb.mut && !rb.newCaps.length) state.btnFail.set(bb.label, (state.btnFail.get(bb.label) || 0) + 1);
-        if (!okB) sections.push({ title: btnTitle, body: [`（點「${bb.label}」後沒有抓到新內容。診斷：畫面異動 ${rb.mut} 次、系統回傳 ${rb.newCaps.length} 筆${rb.retried ? '、已換備用點法重試' : ''}${rb.blocked ? '、有被阻擋的視窗' : ''}${rb.evMsgs.length ? '、事件：' + rb.evMsgs.join('；') : ''}；按鈕標籤：${btnSig(bb.el)}）`] });
+        state.btnFailBatch = state.btnFailBatch || new Map();
+        if (okB) { state.btnFail.set(bb.label, -99); state.btnFailBatch.set(bb.label, -99); }   // 曾經成功過就一直點（整批都是）
+        else if (!rb.mut && !rb.newCaps.length) {
+          state.btnFail.set(bb.label, (state.btnFail.get(bb.label) || 0) + 1);
+          if ((state.btnFailBatch.get(bb.label) || 0) >= 0) state.btnFailBatch.set(bb.label, (state.btnFailBatch.get(bb.label) || 0) + 1);
+          if (!state.btnDiag) state.btnDiag = new Set();
+          if (!state.btnDiag.has(bb.label)) { state.btnDiag.add(bb.label); rb.handler = btnHandler(bb.el); }   // 每種按鈕只附一次程式線索
+        }
+        if (!okB) sections.push({ title: btnTitle, body: [`（點「${bb.label}」後沒有抓到新內容。診斷：畫面異動 ${rb.mut} 次、系統回傳 ${rb.newCaps.length} 筆${rb.retried ? '、已換備用點法重試' : ''}${rb.blocked ? '、有被阻擋的視窗' : ''}${rb.evMsgs.length ? '、事件：' + rb.evMsgs.join('；') : ''}；按鈕標籤：${btnSig(bb.el)}${rb.handler ? '；按鈕程式：' + rb.handler : ''}）`] });
         if (s.medSummary) collectMeds(dateOf(key));
         closeOverlayModals();
       }
@@ -1586,6 +1632,7 @@
       const lines = Object.entries(byWhy).map(([w, ks]) => `「${w}」${ks.length} 筆：` + ks.slice(0, 12).map(k => k.split(' ').slice(0, 3).join(' ')).join('、') + (ks.length > 12 ? `…（另 ${ks.length - 12} 筆）` : ''));
       skipped.push({ title: `略過不重要的就診 ${ctx.skipped.length} 筆（仍列在彙總清單，只是沒點進明細）`, reason: lines.join('；') });
     }
+    if (ctx.btnSkipped && ctx.btnSkipped.size) skipped.push({ title: '沒反應的明細按鈕不再點', reason: [...ctx.btnSkipped].map(([l, n]) => `「${l}」略過 ${n} 次`).join('、') + '（前面已連續 2 次點了沒反應；批量時前面病人都沒反應過的按鈕，後面病人也不點）' });
     if (!foundAny && !state.stop) skipped.push({ title: '逐筆明細', reason: '所有年份範圍都找不到就診列：已嘗試點「彙總」分頁。若畫面上其實有清單，請在面板按「設定每次就診列」點一筆範例' });
     if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
     // 還原使用者原本選的年份範圍
@@ -1630,7 +1677,7 @@
   async function crawl(keys, mode = 'menus') {
     let s = await getSettings();
     if (s.research) { s = researchSettings(s); mode = 'summary'; s.researchFrom = researchFrom({ ADT: s.researchAdt, ARPI: s.researchArpi }); }
-    state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set(); state.delayMul = 1; state.cleanStreak = 0; state.btnFail = new Map();
+    state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set(); state.delayMul = 1; state.cleanStreak = 0; state.btnFail = new Map(); state.btnFailBatch = new Map(); state.btnDiag = new Set();
     const autoSkip = new Set(s.autoSkip || []);
     let out = { sections: [], skipped: [] };
     setGuard(true);
@@ -1751,7 +1798,7 @@
     if (s.research) { s = researchSettings(s); mode = 'summary'; }
     anchorsBy = anchorsBy || (resume && resume.anchorsBy) || {};
     const rRows = [], rSums = [];
-    state.running = true; state.stop = false;
+    state.running = true; state.stop = false; state.btnFailBatch = new Map(); state.btnDiag = new Set();
     const autoSkip = new Set(s.autoSkip || []);
     // 批量無法用「複製」（剪貼簿一次一份），自動改為下載
     const bs = { ...s, target: s.target === 'copy' ? 'html' : s.target };
@@ -1782,7 +1829,9 @@
         if (doneSet.has(no)) continue; // 繼續上次：已完成的不重抓
         const r0 = results.length, z0 = zipFiles.length, tP = Date.now();
         state.captures = []; state.capKeys.clear(); state.capBytes = 0;
-        state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set(); state.btnFail = new Map();
+        state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set();
+        // 明細按鈕：前面的病人都沒反應過（從沒成功）的，這位病人直接略過；有成功過的照點
+        state.btnFail = new Map([...(state.btnFailBatch || new Map())].filter(([, v]) => v >= 2));
         if (bs.research) bs.researchFrom = researchFrom(anchorsBy[no] || {});
         // 每位病人重新開始：前一位遇到錯誤而自動放慢的倍數不帶到下一位（之前會一直累積，越抓越慢）
         state.delayMul = 1; state.cleanStreak = 0;
@@ -1846,7 +1895,7 @@
     if (zipFiles.length) {
       const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
       zipName = `EPR_batch_${stamp}.zip`;
-      const index = ['病歷匯出批量索引', '匯出時間：' + new Date().toLocaleString('zh-TW', { hour12: false }), ''].concat(
+      const index = ['病歷匯出批量索引', '匯出時間：' + new Date().toLocaleString('zh-TW', { hour12: false }), '工具版本：' + BUILD_LABEL, ''].concat(
         results.map(r => `${r.no}：${r.error && !r.downloaded ? '失敗 — ' + r.error : '已匯出 ' + (r.downloaded || (r.files || []).length) + ' 檔' + (r.error ? '（' + r.error + '）' : '')}`)).join('\n');
       const all = [{ name: '00_索引.txt', text: index }, ...zipFiles];
       try { downloadZip(all, zipName); } catch (e) { zipName = ''; }
@@ -1964,7 +2013,21 @@
   }
 
   // ---------- 書籤模式：頁面上的操作面板（取代外掛的彈出視窗） ----------
+  // 書籤模式：同一分頁再按書籤會沿用已載入的舊程式，所以面板自己去看有沒有新版（10 分鐘最多一次）
+  let lastVerCheck = 0;
+  function checkNewer() {
+    if (HAS_EXT || /^__/.test(EPR_BUILD) || Date.now() - lastVerCheck < 600000) return;
+    lastVerCheck = Date.now();
+    try {
+      const x = new XMLHttpRequest();
+      x.open('GET', 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/epr/exporter.js?t=' + Date.now(), true);
+      x.timeout = 10000;
+      x.onload = () => { const m = x.status === 200 && /build:([^#*\n]+)#/.exec(x.responseText.slice(0, 300)); if (m && m[1].trim() > EPR_BUILD) { state.newer = m[1].trim(); const o = document.getElementById(OVERLAY_ID); if (o && !o.querySelector('.newver')) { const d = document.createElement('div'); d.className = 'newver'; d.style.cssText = 'font-size:12px;color:#fbbf24;margin-bottom:4px'; d.textContent = `⚠ 已有新版（${state.newer}）：請重新整理這個病歷頁面再按書籤，才會用到新版`; o.insertBefore(d, o.children[1] || null); } } };
+      x.send();
+    } catch (e) {}
+  }
   async function showPanel() {
+    checkNewer();
     if (state.running) return;
     const s = await getSettings();
     rememberUrl();
