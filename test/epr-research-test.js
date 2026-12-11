@@ -29,14 +29,12 @@ ok(by('病理報告').length === 1 && by('病理報告')[0].date === '2023-02-03
 ok(!by('病理報告').some(r => /ACT test/.test(r.text)) && res.rows.some(r => r.type === '病理報告' && /內文引述/.test(r.note) && /biopsy arranged/.test(r.text)), '內文提到 biopsy → 另列為內文引述，不當成原始報告');
 ok(by('出院病摘').length === 1 && /入院病摘全文/.test(by('出院病摘')[0].text) && /出院診斷/.test(by('出院病摘')[0].text), '住院一次一份：畫面內容＋明細按鈕（入院病摘完整版）合在一起');
 ok(by('放療紀錄').length === 1 && /70Gy/.test(by('放療紀錄')[0].text), '放射腫瘤部整筆→放療紀錄');
-const opd = by('門診紀錄');
+const opd = by('泌尿科門診');
 const dates = opd.map(r => r.date);
 ok(!dates.includes('2026-11-01'), '超過 2026-09-30 不收');
 ok(!dates.includes('2023-12-01') && !dates.includes('2023-01-05'), 'ADT-1m 之前不收');
-ok(dates.includes('2026-06-01'), '含關鍵字 rising PSA 收');
-ok(dates.includes('2024-03-10') && dates.includes('2024-05-01') === false, 'ARPI 開始當次必抓；放療那筆已歸放療');
-ok(dates.includes('2026-10-01') === false || true, '');
-ok(dates.includes('2026-06-01') && opd.find(r => r.date === '2026-06-01').note.includes('關鍵字'), '備註標關鍵字');
+ok(dates.includes('2026-06-01') && dates.includes('2024-02-01'), '泌尿科門診不用關鍵字過濾，範圍內全收');
+ok(dates.includes('2024-03-10') && !dates.includes('2024-05-01'), 'ARPI 開始當次在內；放療那筆已歸放療');
 const last = opd.find(r => /最後一次/.test(r.note));
 ok(last && last.date === '2026-06-01', '最後一次（範圍內最晚）: ' + (last && last.date));
 ok(!JSON.stringify(res.rows).includes('測試甲'), '姓名已去除');
@@ -81,4 +79,29 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
   ok(bone.length === 2 && /^…\(申請未通過 bone meta/.test(bone[1].text) && bone[1].date === '2022-03-09', '沿用上次的句子只收新加、且提到關鍵字的部分：' + bone.map(b => b.text).join(' || '));
   ok(!rr.rows.some(r => r.type === '病理報告'), '病理性骨折、診斷碼不算病理報告');
 }
-console.log(`研究擷取測試（含真實問題重現）通過 ${n} 項`);
+// 其他科門診仍用關鍵字；copy-forward 只留不同；基本資料；找不到 ADT/ARPI 時從最早泌尿科門診算起
+{
+  const hx = 'Major Problems and History： ・prostate cancer cT3bN1M1b, Gleason 4+5, on ADT since 2021 with good response';
+  const sec = [
+    { title: '基本資料', body: ['■ 基本資料', '病歷號：1', '姓名：測試乙', '生日：1940-01-01[86Y]', '性別：男', '身高[登錄日期]：170.0 [2025-01-01]', '體重[登錄日期]：65 [2025-01-01]', '■ 癌症期別', '| 癌症 | 分期 | 內容 | 醫師 | 日期 |', '| 生殖泌尿癌 | 臨床分期 | Prostate T3aN0M0 | 醫師甲 | 2021-10-01 |'] },
+    { title: '就診1：2026-06-01 門診 泌尿科四診', body: ['■ 門診病歷', hx, '主述：PSA 2.1 stable'] },
+    { title: '就診2：2026-03-01 門診 泌尿外科', body: ['■ 門診病歷', hx, '主述：PSA 1.5'] },
+    { title: '就診3：2019-05-01 門診 泌尿外科', body: ['■ 門診病歷', '初診 LUTS'] },
+    { title: '就診4：2018-01-01 門診 家醫科', body: ['■ 門診病歷', 'URI'] },
+    { title: '就診5：2026-07-01 門診 安寧居家療護', body: ['■ 門診病歷', 'hospice care, bone pain'] },
+    { title: '就診6：2026-07-15 門診 安寧居家療護', body: ['■ 門診病歷', 'stable, family visit'] }
+  ];
+  const rr = R.buildRows(sec, { no: '1' });
+  const uro = rr.rows.filter(r => r.type === '泌尿科門診');
+  ok(rr.anchorSrc.ADT && /最早的泌尿科門診/.test(rr.anchorSrc.ADT) && rr.anchors.ADT === '2019-05-01', '找不到 ADT → 從最早泌尿科門診算起: ' + rr.anchors.ADT);
+  ok(uro.length === 3, '泌尿科門診從最早那次起全收: ' + uro.map(r => r.date));
+  const jun = uro.find(r => r.date === '2026-06-01');
+  ok(jun && !jun.text.includes('Major Problems') && /PSA 2.1/.test(jun.text) && /相同的 1 行已省略/.test(jun.text), 'copy-forward：病史和上次（泌尿外科＝同科）相同 → 省略: ' + (jun && jun.text));
+  const oth = rr.rows.filter(r => r.type === '其他科門診');
+  ok(oth.length === 1 && /hospice/.test(oth[0].text), '其他科門診仍用關鍵字（hospice）過濾');
+  ok(rr.basics.birth.startsWith('1940-01-01') && rr.basics.height.startsWith('170') && /T3aN0M0/.test(rr.basics.stage) && !/醫師甲/.test(rr.basics.stage), '基本資料：生日、身高、癌登分期: ' + JSON.stringify(rr.basics));
+  const wb = R.workbook(rr.rows, [{ no: '1', basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes }]);
+  ok(wb.some(f => f.name === 'xl/worksheets/sheet3.xml') && wb.find(f => f.name === 'xl/workbook.xml').text.includes('基本資料'), 'Excel 有「基本資料」工作表');
+  ok(R.deptOf('2026-10-07 門診 泌尿科四診 P 14 某 ◆x') === '泌尿科', '科別去掉幾診');
+}
+console.log(`研究擷取測試通過 ${n} 項`);
