@@ -40,7 +40,7 @@
     skipOnlyOutpatient: true,
     sparseVisits: '安寧,老年醫學,高齡醫學,居家醫療,居家照護',   // 這些科別的門診只抓最近一次和最早一次（長期例行回診，每次內容相近）                        // 只略過門診；住院、急診一律完整抓
     yearStopEmpty: true,                             // 已經找到資料後，遇到沒有紀錄的範圍就停止，不再往更久以前抓
-    detailButtons: '完整版,病摘,醫囑,病程紀錄,病程,護理紀錄,護理,報告,明細,內容',
+    detailButtons: '完整版,病摘,醫囑,病程紀錄,病程,護理紀錄,護理,報告,明細,內容,ER Note,檢傷,評估紀錄',
     expandSelector: '.accordionTitle',               // 擷取前自動展開被收合的區塊
     blockSelector: '.panel',                         // 以區塊為單位去除重複內容
     patientInput: '#txtIpatient',                  // 批量：病歷號輸入欄
@@ -1088,6 +1088,46 @@
         (el.ownerDocument !== document ? ' (在框架內)' : '');
     } catch (e) { return '?'; }
   }
+  // 🔍 錄下手動點擊：使用者自己點一次明細按鈕（真的滑鼠點擊），記錄之後 20 秒發生的事，
+  // 用來找出 Angular 綁定的按鈕實際怎麼開內容（開新分頁？頁內視窗？呼叫哪個 API？）。網址裡的數字與參數值會遮掉。
+  function probeClick() {
+    const mask = u => String(u || '').replace(/([?&;][^=&]+)=[^&#]*/g, '$1=…').replace(/\d{5,}/g, '#').replace(/[A-Z]\d{9}/g, 'ID').slice(0, 200);
+    const t0 = Date.now(), log = [], cap0 = state.captures.length, undo = [];
+    const add = m => log.push(`+${((Date.now() - t0) / 1000).toFixed(1)}s ${m}`);
+    const tagOf = n => n && n.tagName ? n.tagName.toLowerCase() + (n.id ? '#' + n.id : '') + (typeof n.className === 'string' && n.className.trim() ? '.' + n.className.trim().split(/\s+/).slice(0, 3).join('.') : '') : '?';
+    let muts = 0; const added = new Map();
+    const wins = [window]; try { allDocs().forEach(d => { const w = d.defaultView; if (w && !wins.includes(w)) wins.push(w); }); } catch (e) {}
+    for (const w of wins) {
+      const d = w.document;
+      try {
+        const o0 = w.open; w.open = function (u, n, f) { add(`開新視窗 window.open(${mask(u)}${n ? ', ' + n : ''})`); const r = o0.apply(this, arguments); add(r ? '→ 新視窗有開出來' : '→ 新視窗被瀏覽器擋掉（回傳 null）'); return r; }; undo.push(() => { w.open = o0; });
+        const ck = e => { if (e.target && e.target.closest && e.target.closest('#' + OVERLAY_ID)) return; add(`點擊 ${e.isTrusted ? '（真的滑鼠）' : '（程式觸發）'}：${btnSig(e.target)} 值=${(e.target.value || textOf(e.target) || '').slice(0, 20)}`); };
+        d.addEventListener('click', ck, true); undo.push(() => d.removeEventListener('click', ck, true));
+        const sb = e => add(`送出表單 action=${mask(e.target.action)} target=${e.target.target || ''} method=${e.target.method || ''}`);
+        d.addEventListener('submit', sb, true); undo.push(() => d.removeEventListener('submit', sb, true));
+        const mo = new MutationObserver(ms => { for (const m of ms) { muts++; m.addedNodes.forEach(n => { if (n.nodeType === 1 && !(n.closest && n.closest('#' + OVERLAY_ID))) { const k = tagOf(n); added.set(k, (added.get(k) || 0) + 1); if (/^(iframe|frame)/.test(k)) add(`新增框架 ${k} src=${mask(n.src)}`); } }); } });
+        mo.observe(d.documentElement, { childList: true, subtree: true }); undo.push(() => mo.disconnect());
+        const of = w.fetch; if (of) { w.fetch = function (inp, init) { add(`發出請求 fetch ${(init && init.method) || 'GET'} ${mask(inp && inp.url || inp)}`); return of.apply(this, arguments); }; undo.push(() => { w.fetch = of; }); }
+        const xo = w.XMLHttpRequest.prototype.open; w.XMLHttpRequest.prototype.open = function (m, u) { add(`發出請求 XHR ${m} ${mask(u)}`); return xo.apply(this, arguments); }; undo.push(() => { w.XMLHttpRequest.prototype.open = xo; });
+        const hc = () => add('網址 # 改變：' + mask(w.location.hash)); w.addEventListener('hashchange', hc); undo.push(() => w.removeEventListener('hashchange', hc));
+        const ps = w.history.pushState; w.history.pushState = function (st, ti, u) { add('頁內換頁 pushState ' + mask(u)); return ps.apply(this, arguments); }; undo.push(() => { w.history.pushState = ps; });
+      } catch (e) {}
+    }
+    const bl = () => add('這個分頁失去焦點（可能開了新分頁或新視窗）'); window.addEventListener('blur', bl); undo.push(() => window.removeEventListener('blur', bl));
+    const vc = () => add('分頁切到' + (document.hidden ? '背景' : '前景')); document.addEventListener('visibilitychange', vc); undo.push(() => document.removeEventListener('visibilitychange', vc));
+    let left = 20;
+    overlay(`🔍 錄影中：請在 <b>20 秒內</b>用滑鼠點一個明細按鈕（例如「入院病摘完整版」），點完等它跑完。<div class="pleft">剩 20 秒</div><button class="pstop" style="color:#000">提早結束</button>`);
+    const finish = () => {
+      clearInterval(tm); undo.forEach(f => { try { f(); } catch (e) {} });
+      const caps = state.captures.slice(cap0).map(c => `系統回傳 ${c.method || ''} ${mask(c.url)} 狀態 ${c.status || ''} 長度 ${(c.text || '').length}`);
+      const txt = [`版本 ${BUILD_LABEL}；錄製 ${((Date.now() - t0) / 1000).toFixed(0)} 秒`, ...log, ...caps, `畫面異動 ${muts} 次；新增元素：${[...added].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => `${k}×${n}`).join('、') || '無'}`, `點完後畫面上的新視窗/對話框：${[...document.querySelectorAll('.modal.in,.modal.show,[role=dialog],.cdk-overlay-pane,mat-dialog-container')].filter(visible).map(tagOf).join('、') || '無'}`].join('\n');
+      overlay(`🔍 錄到的內容（網址裡的數字與參數已遮掉，不含病人資料）。按「複製」貼給開發者：<textarea readonly class="dtxt" style="width:100%;height:220px;color:#000;font-size:11px">${esc(txt)}</textarea><button class="dcopy" style="color:#000">📋 複製</button>`, { done: true });
+      const ov = document.getElementById(OVERLAY_ID), b = ov && ov.querySelector('.dcopy');
+      if (b) b.onclick = () => { const t = ov.querySelector('.dtxt'); t.select(); try { document.execCommand('copy'); b.textContent = '✓ 已複製'; } catch (e) {} if (navigator.clipboard) navigator.clipboard.writeText(t.value).then(() => { b.textContent = '✓ 已複製'; }, () => {}); };
+    };
+    const tm = setInterval(() => { left--; const el = document.querySelector('#' + OVERLAY_ID + ' .pleft'); if (el) el.textContent = `剩 ${left} 秒（已記錄 ${log.length} 件事、畫面異動 ${muts} 次）`; if (left <= 0) finish(); }, 1000);
+    setTimeout(() => { const b = document.querySelector('#' + OVERLAY_ID + ' .pstop'); if (b) b.onclick = () => { left = 0; finish(); }; }, 0);
+  }
   // 按鈕沒反應時，找出它實際綁的程式（onclick、jQuery 事件），印出前段供除錯
   function btnHandler(el) {
     const out = [];
@@ -1643,7 +1683,7 @@
   // ---------- 研究擷取 ----------
   // 抓取時要完整（不精簡重複、不略過就診、每類就診都點明細），才能每份文件獨立成一列
   function researchSettings(s) {
-    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: true, detailCats: s.detailCats || '住院,急診', allYears: true, yearStopEmpty: false, sampleOther: s.sampleOther !== false };   // 門診不點明細按鈕（每筆門診都點會慢很多）   // 研究要完整病程：所有年份範圍都抓，不在空範圍停
+    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: false, detailCats: s.detailCats || '住院,急診', allYears: true, yearStopEmpty: false, sampleOther: s.sampleOther !== false };   // 門診不點明細按鈕（每筆門診都點會慢很多）   // 研究要完整病程：所有年份範圍都抓，不在空範圍停
   }
   // 有輸入 ADT／ARPI 開始日時：比最早那個再早 6 個月以前的門診不點進去（診斷期的切片、影像通常在這之內）
   function researchFrom(anchors) {
@@ -2096,6 +2136,7 @@
         <button data-b="pickSub">${s.subSelector ? '重設就診列' : '設定每次就診列'}</button>
         <button data-b="pickMenu">點選範例選單</button>
         <button data-b="diag" title="先在病歷上點開一筆住院或急診，再按這個">🩺 檢查明細按鈕</button>
+        <button data-b="probe" title="按下後 20 秒內，自己用滑鼠點一個明細按鈕，工具記錄點了之後發生什麼">🔍 錄下我手動點一次</button>
         <button data-b="current">只匯出目前畫面</button>
         ${(s.autoSkip || []).length ? '<button data-b="resetSkip">重設略過清單</button>' : ''}
         <button data-b="close">關閉</button>
@@ -2153,6 +2194,7 @@
           { const ov = document.getElementById(OVERLAY_ID), b = ov && ov.querySelector('.dcopy'); if (b) b.onclick = () => { const t = ov.querySelector('.dtxt'); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} if (navigator.clipboard) navigator.clipboard.writeText(t.value).then(() => { b.textContent = '✓ 已複製'; }, () => {}); if (ok) b.textContent = '✓ 已複製'; }; }
           return;
         }
+        else if (a === 'probe') { probeClick(); return; }
         else if (a === 'rreset') { o.querySelector('.rrules').value = EPR_RESEARCH.DEFAULT_RULES; await saveSettings({ researchRules: '' }); }
         else if (a === 'pickMenu') startPick('menuSelector');
         else if (a === 'pickSub') {

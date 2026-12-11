@@ -231,6 +231,35 @@ const EPR_RESEARCH = (() => {
     return { text: out.join('\n'), same, empty: !out.some(l => !/^■/.test(l.trim())) };
   }
 
+  // 住院只挑重點：出院病摘（診斷、治療經過、出院指示…）、手術病摘、出院帶藥、病理；
+  // 入院病摘只留主訴與診斷，會診只留主旨、診斷與建議；病史、身體檢查、系統回顧等照抄的欄位、醫囑／護理／病程等明細不收
+  const IPD_KEEP = /出院病摘|手術|出院帶藥|病理|放射|檢查報告/;
+  const IPD_PART = [[/入院病摘/, /^(主訴|入院診斷|住院主要臆斷|診斷)/], [/會診/, /^(主旨|會診診斷|會診建議)/]];
+  const IPD_DROP_FIELD = /病史|體檢|身體檢查|理學檢查|系統回顧|Travel|旅遊|接觸史|Contact|職業|家族|群聚|Cluster|Occupation|過敏|生命徵象|ECOG|Review of system|Physical|麻醉|劃刀|手術(開始|結束)時間|傷口分類|抗生素使用|手術醫師|衛教/i;
+  function briefIpd(text) {
+    const out = []; let mode = 'keep', field = '', head = true;
+    for (const l of String(text).split('\n')) {
+      const t = l.trim();
+      if (/^■/.test(t)) {
+        head = false; field = '';
+        if (/^■■/.test(t)) { mode = 'drop'; continue; }
+        const part = IPD_PART.find(([re]) => re.test(t));
+        mode = part ? part[1] : IPD_KEEP.test(t) ? 'keep' : 'drop';
+        if (mode !== 'drop') out.push(l);
+        continue;
+      }
+      if (head) { out.push(l); continue; }
+      if (mode === 'drop') continue;
+      const m0 = /^\d+[.、]/.test(t) ? null : t.match(/^([^・|：:]{2,16})[：:]/), m = m0 && /[\u4e00-\u9fff]/.test(m0[1]) ? m0 : null;   // 欄位名是中文；「2.Hypertension:」「DM:」這種小項算在上一個欄位裡
+      if (m) field = m[1].trim();
+      if (mode instanceof RegExp) { if (field && mode.test(field)) out.push(l); continue; }
+      if (field && IPD_DROP_FIELD.test(field)) continue;
+      out.push(l);
+    }
+    // 只剩標題的區塊拿掉
+    return out.filter((l, i) => !(/^■/.test(l.trim()) && (i === out.length - 1 || /^■/.test(out[i + 1].trim())))).join('\n');
+  }
+
   // 主程式：回傳 { rows:[{no,date,type,text,src,note}], anchors, notes:[], basics }
   function buildRows(sections, opts) {
     const rules = parseRules(opts.rules || DEFAULT_RULES);
@@ -338,6 +367,7 @@ const EPR_RESEARCH = (() => {
         // 住院：同一份裡出院病摘常照抄入院病摘 → 重複的長行只留第一次；再和上一次住院比，沿用的病史省略
         let prev = null;
         for (const c of [...keptC].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1)) {
+          if (opts.briefIpd !== false) c.text = briefIpd(c.text);
           const seen = new Set(); let selfSame = 0;
           const own = c.text.split('\n').filter(l => { const k = l.trim().replace(/\s+/g, ' '); if (k.length < 20 || /^■/.test(k)) return true; if (seen.has(k)) { selfSame++; return false; } seen.add(k); return true; }).join('\n');
           let out = own, note = selfSame ? [`同一份內重複的 ${selfSame} 行已省略`] : [];
@@ -444,6 +474,6 @@ const EPR_RESEARCH = (() => {
     ]);
   }
 
-  return { DEFAULT_RULES, OPD_WORDS, deptOf, diffText, basicsOf, parseRules, parseRange, buildRows, parsePatients, detectAnchors, scrub, workbook, toTable, xlsxFiles, normDate, shift };
+  return { briefIpd, DEFAULT_RULES, OPD_WORDS, deptOf, diffText, basicsOf, parseRules, parseRange, buildRows, parsePatients, detectAnchors, scrub, workbook, toTable, xlsxFiles, normDate, shift };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEARCH;
