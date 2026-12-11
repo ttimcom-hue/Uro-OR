@@ -11,7 +11,7 @@ const EPR_RESEARCH = (() => {
   const DEFAULT_RULES = [
     '病理報告 | 病理,pathology,切片,biopsy,TURP,surgical patho,內文:Gleason/adenocarcinoma/pathology/病理/biopsy/切片/TURP | 全部 |  | ',
     '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone scintigraphy/bone met/bony met/osteoblastic | ARPI-6m~2026-09-30 |  | ',
-    'CT/MRI/PET報告 | CT,MRI,PET,電腦斷層,磁振,正子,內文:CT/MRI/MRCP/PET/PSMA/電腦斷層/磁振/正子/LAP/lymphadenopathy/liver met/lung met/visceral | ARPI-6m~2026-09-30 |  | ',
+    'CT/MRI/PET報告 | CT,MRI,PET,電腦斷層,磁振,正子,內文:CT/MRI/MRCP/PET/PSMA/電腦斷層/磁振/正子/LAP/liver met/lung met/visceral | ARPI-6m~2026-09-30 |  | ',
     '出院病摘 | 類別:住院 | 全部 |  | ',
     '急診紀錄 | 類別:急診 | ADT-1m~2026-09-30 |  | ',
     '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
@@ -79,7 +79,7 @@ const EPR_RESEARCH = (() => {
     const abbr = w => /^[A-Z]{2,5}$/.test(w);
     const ci = words.filter(w => !abbr(w)), cs = words.filter(abbr);
     const res = [];
-    if (ci.length) res.push(new RegExp(ci.map(w => /^[\x00-\x7f]+$/.test(w) ? `(?<![A-Za-z])${esc(w)}(?![A-Za-z])` : esc(w)).join('|'), 'i'));
+    if (ci.length) res.push(new RegExp(ci.map(w => /^[\x00-\x7f]+$/.test(w) ? `(?<![A-Za-z])${esc(w)}${/\s/.test(w) ? '' : '(?![A-Za-z])'}` : esc(w)).join('|'), 'i'));   // 多字詞（bone met）後面可接字：bone meta、bone mets
     if (cs.length) res.push(new RegExp(cs.map(w => `(?<![A-Za-z])${w}(?![A-Za-z0-9])`).join('|')));
     return {
       test: s => res.some(r => r.test(s)),
@@ -204,7 +204,7 @@ const EPR_RESEARCH = (() => {
       // 內文引述：每筆就診把提到關鍵字的句子收成一份；同一句在後面就診被複製貼上的不重複收（保留最早那次）
       const tre = wordRe(r.textWords);
       if (tre) {
-        const seen = new Set();
+        const seen = new Set(), seenList = [];
         for (const c of cands) for (const l of c.text.split('\n')) seen.add(l.trim().replace(/\s+/g, ' '));   // 已經整段收進來的，不再引述
         const asc = [...us].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0);
         for (const u of asc) {
@@ -213,10 +213,17 @@ const EPR_RESEARCH = (() => {
             const s = l.trim();
             if (!s || s[0] === '|' || /^■ /.test(s) || !tre.test(s)) continue;
             if (/XENETIX|Ultravis|Dotarem|Omnipaque|Gadovist|Iopamiro|顯影劑|cc ?\/ ?kg|mL\/kg/i.test(s)) continue;   // 顯影劑劑量提醒
+            if (/^[A-Z]\d{2}[0-9A-Z.]{0,5}：/.test(s)) continue;   // 診斷碼清單（M84422A：病理性骨折…）不是報告
+            if (!tre.test(s.replace(/病理性/g, ''))) continue;
             const k = s.replace(/\s+/g, ' ');
             const k2 = k.length > 120 ? '#' + k.replace(/\d+/g, '#') : '';   // 長段評估只差數字（放療進度、PSA）→ 視為同一段複製貼上
             if (seen.has(k) || (k2 && seen.has(k2))) continue;
-            seen.add(k); if (k2) seen.add(k2); hits.push(s);
+            // 前一次寫過、這次只在後面多加幾句（醫師沿用上次計畫再補充）：只收新加的部分，新加的部分沒提到關鍵字就不收
+            let prev = '';
+            for (const p of seenList) { let i = 0; const m = Math.min(p.length, k.length); while (i < m && p[i] === k[i]) i++; if (i >= 40 && i >= p.length * 0.6 && i > prev.length) prev = k.slice(0, i); }
+            seen.add(k); if (k2) seen.add(k2); seenList.push(k);
+            if (prev) { const add = k.slice(prev.length).replace(/^[^\s,.;，。；(（]*/, '').trim(); if (!add || !tre.test(add)) continue; hits.push('…' + add); continue; }
+            hits.push(s);
           }
           if (hits.length) cands.push({ u, date: u.date, text: hits.join('\n'), src: `${u.visit}${u.sub ? ' › ' + u.sub : ''}（內文引述）`, key: u.title + '#text#' + r.type, quote: true });
         }
