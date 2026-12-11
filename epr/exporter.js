@@ -126,9 +126,9 @@ const EPR_RESEARCH = (() => {
   // 必抓：ARPI前後（ARPI 開始日最接近的前、後各一次）、最後一次
   const OPD_WORDS = 'ECOG,progress,PD,rising PSA,CRPC,stop,hold,off,restart,resume,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,自費,健保,停藥,復發,轉移';
   const DEFAULT_RULES = [
-    '病理報告 | 病理,pathology,切片,biopsy,TURP,surgical patho | 全部 |  | ',
-    '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描 | ARPI-6m~2026-09-30 |  | ',
-    'CT/MRI/PET報告 | CT,MRI,PET,電腦斷層,磁振,正子 | ARPI-6m~2026-09-30 |  | ',
+    '病理報告 | 病理,pathology,切片,biopsy,TURP,surgical patho,內文:Gleason/adenocarcinoma/pathology/病理/biopsy/切片/TURP | 全部 |  | ',
+    '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描,內文:bone scan/WBBS/骨掃描/bone scintigraphy/bone met/bony met/osteoblastic | ARPI-6m~2026-09-30 |  | ',
+    'CT/MRI/PET報告 | CT,MRI,PET,電腦斷層,磁振,正子,內文:CT/MRI/MRCP/PET/PSMA/電腦斷層/磁振/正子/LAP/lymphadenopathy/liver met/lung met/visceral | ARPI-6m~2026-09-30 |  | ',
     '出院病摘 | 出院病摘,入院病摘,手術病摘 | 全部 |  | ',
     '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
     `門診紀錄 | 類別:門診 | ADT-1m~2026-09-30 | ${OPD_WORDS} | ARPI前後,最後一次`
@@ -177,7 +177,9 @@ const EPR_RESEARCH = (() => {
       return {
         type: f[0] || '文件',
         cats: where.filter(w => /^類別[:：]/.test(w)).map(w => w.replace(/^類別[:：]/, '')),
-        words: where.filter(w => !/^類別[:：]/.test(w)),
+        // 「內文:bone scan/WBBS」＝從門診、病摘的內文裡找提到這些字的句子（報告不在病歷系統時，醫師常把結果寫進紀錄）
+        textWords: where.filter(w => /^內文[:：]/.test(w)).flatMap(w => w.replace(/^內文[:：]/, '').split('/')).map(x => x.trim()).filter(Boolean),
+        words: where.filter(w => !/^(類別|內文)[:：]/.test(w)),
         range: parseRange(f[2]),
         filter: split(f[3]),
         must: split(f[4])
@@ -185,11 +187,20 @@ const EPR_RESEARCH = (() => {
     });
   }
 
-  // 英數字的關鍵字要整個字相符（避免 CT 配到 ACT、PD 配到 PDF），中文直接找
+  // 英數字的關鍵字要整個字相符（避免 CT 配到 ACT、PD 配到 PDF），中文直接找。
+  // 全大寫的短縮寫（CT、MRI、PET、PD、RT）要大小寫相符、後面不接數字，避免 cT4N1M0 被當成 CT。
   function wordRe(words) {
     if (!words.length) return null;
     const esc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*');
-    return new RegExp(words.map(w => /^[\x00-\x7f]+$/.test(w) ? `(?<![A-Za-z])${esc(w)}(?![A-Za-z])` : esc(w)).join('|'), 'i');
+    const abbr = w => /^[A-Z]{2,5}$/.test(w);
+    const ci = words.filter(w => !abbr(w)), cs = words.filter(abbr);
+    const res = [];
+    if (ci.length) res.push(new RegExp(ci.map(w => /^[\x00-\x7f]+$/.test(w) ? `(?<![A-Za-z])${esc(w)}(?![A-Za-z])` : esc(w)).join('|'), 'i'));
+    if (cs.length) res.push(new RegExp(cs.map(w => `(?<![A-Za-z])${w}(?![A-Za-z0-9])`).join('|')));
+    return {
+      test: s => res.some(r => r.test(s)),
+      match: s => { for (const r of res) { const m = String(s).match(r); if (m) return m[0]; } return ''; }
+    };
   }
 
   // 從用藥推估 ADT／ARPI 開始日（抓到範圍內最早出現的日期）
@@ -302,6 +313,26 @@ const EPR_RESEARCH = (() => {
           cands.push({ u, date: normDate(b.head) || u.date, text: b.lines.join('\n'), src: `${u.visit}${u.sub ? ' › ' + u.sub : ''} › ${b.head.slice(0, 40)}`, key: k });
         });
       }
+      // 內文引述：每筆就診把提到關鍵字的句子收成一份；同一句在後面就診被複製貼上的不重複收（保留最早那次）
+      const tre = wordRe(r.textWords);
+      if (tre) {
+        const seen = new Set();
+        for (const c of cands) for (const l of c.text.split('\n')) seen.add(l.trim().replace(/\s+/g, ' '));   // 已經整段收進來的，不再引述
+        const asc = [...us].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : (a.date || '') > (b.date || '') ? 1 : 0);
+        for (const u of asc) {
+          const hits = [];
+          for (const l of u.text.split('\n')) {
+            const s = l.trim();
+            if (!s || s[0] === '|' || /^■ /.test(s) || !tre.test(s)) continue;
+            if (/XENETIX|Ultravis|Dotarem|Omnipaque|Gadovist|Iopamiro|顯影劑|cc ?\/ ?kg|mL\/kg/i.test(s)) continue;   // 顯影劑劑量提醒
+            const k = s.replace(/\s+/g, ' ');
+            const k2 = k.length > 120 ? '#' + k.replace(/\d+/g, '#') : '';   // 長段評估只差數字（放療進度、PSA）→ 視為同一段複製貼上
+            if (seen.has(k) || (k2 && seen.has(k2))) continue;
+            seen.add(k); if (k2) seen.add(k2); hits.push(s);
+          }
+          if (hits.length) cands.push({ u, date: u.date, text: hits.join('\n'), src: `${u.visit}${u.sub ? ' › ' + u.sub : ''}（內文引述）`, key: u.title + '#text#' + r.type, quote: true });
+        }
+      }
       // 時間範圍
       cands = cands.filter(c => { const x = inRange(c.date, r.range, anchors); (x.missing || []).forEach(m => missingAnchor.add(m)); return x.ok; });
       // 必抓
@@ -320,10 +351,10 @@ const EPR_RESEARCH = (() => {
       }
       let kept = 0, dropped = 0;
       for (const c of cands) {
-        const hit = fre ? (c.text.match(fre) || [])[0] : '';
+        const hit = fre ? fre.match(c.text) : '';
         if (fre && !hit && !must.has(c)) { dropped++; continue; }
         if (c.whole) usedVisit.add(c.key); else usedBlock.add(c.key);
-        const note = [must.get(c) ? '必抓：' + must.get(c) : '', hit ? '關鍵字：' + hit : ''].filter(Boolean).join('；');
+        const note = [c.quote ? '內文引述（不是原始報告，日期為寫進紀錄的就診日）' : '', must.get(c) ? '必抓：' + must.get(c) : '', hit ? '關鍵字：' + hit : ''].filter(Boolean).join('；');
         rows.push({ no: opts.no || '', date: c.date, type: r.type, text: scrub(c.text, name), src: scrub(c.src, name), note });
         kept++;
       }
@@ -2301,7 +2332,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
         ADT <input class="radt" value="${esc(s.researchAdt || '')}" placeholder="2021-10-01" style="width:95px;color:#000;border:0;border-radius:4px;padding:2px 4px">
         ARPI <input class="rarpi" value="${esc(s.researchArpi || '')}" placeholder="2023-01-15" style="width:95px;color:#000;border:0;border-radius:4px;padding:2px 4px">
         <div style="font-size:12px;color:#cbd5e1;margin-top:4px">規則（一行一種文件）：<code>文件類型 | 找哪裡 | 時間範圍 | 只留含這些字的 | 必抓</code><br>
-          找哪裡：「類別:門診」＝整筆門診；其他字比對區塊標題、明細按鈕、科別。時間範圍：全部、ARPI-6m~2026-09-30、ADT-1m~…、2020-01-01~…。必抓：ARPI前後、最後一次。</div>
+          找哪裡：「類別:門診」＝整筆門診；「內文:bone scan/WBBS」＝從紀錄內文找提到這些字的句子；其他字比對區塊標題、明細按鈕、科別。時間範圍：全部、ARPI-6m~2026-09-30、ADT-1m~…、2020-01-01~…。必抓：ARPI前後、最後一次。</div>
         <textarea class="rrules" rows="7" style="width:100%;box-sizing:border-box;color:#000;font-size:11px;white-space:pre;overflow-x:auto">${esc(s.researchRules || EPR_RESEARCH.DEFAULT_RULES)}</textarea>
         <button data-b="rreset">恢復預設規則</button>
       </details>

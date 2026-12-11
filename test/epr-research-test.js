@@ -20,11 +20,11 @@ const sections = [
   { title: '擷取紀錄', body: ['x'] }
 ];
 const res = R.buildRows(sections, { no: '00000001', meds: [] });
-const by = t => res.rows.filter(r => r.type === t);
+const by = t => res.rows.filter(r => r.type === t && !/內文引述/.test(r.note));
 ok(res.anchors.ARPI === '2024-03-10', 'ARPI 自動推估（藥品表最早出現 Enzalutamide）: ' + res.anchors.ARPI);
 ok(res.anchors.ADT === '2024-02-01', 'ADT 自動推估: ' + res.anchors.ADT);
 ok(by('病理報告').length === 1 && by('病理報告')[0].date === '2023-02-03', '病理報告取區塊、日期取標題');
-ok(!res.rows.some(r => r.type === '病理報告' && /ACT test/.test(r.text)), 'biopsy 在門診內文不算病理報告（只比對標題）');
+ok(!by('病理報告').some(r => /ACT test/.test(r.text)) && res.rows.some(r => r.type === '病理報告' && /內文引述/.test(r.note) && /biopsy arranged/.test(r.text)), '內文提到 biopsy → 另列為內文引述，不當成原始報告');
 ok(by('出院病摘').length === 2, '出院病摘：簡易版區塊＋完整版按鈕');
 ok(by('放療紀錄').length === 1 && /70Gy/.test(by('放療紀錄')[0].text), '放射腫瘤部整筆→放療紀錄');
 const opd = by('門診紀錄');
@@ -51,4 +51,17 @@ const files = R.workbook(res.rows, [{ no: '1', anchors: res.anchors, anchorSrc: 
 ok(files.some(f => f.name === 'xl/worksheets/sheet1.xml') && files.find(f => f.name === 'xl/worksheets/sheet1.xml').text.includes('文件類型'), 'xlsx 主表');
 const big = R.toTable([{ no: '1', date: '2020-01-01', type: 't', text: 'x'.repeat(70000), src: '', note: '' }]);
 ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
-console.log(`研究擷取測試通過 ${n} 項`);
+// 內文引述：報告不在病歷系統時，從門診紀錄找提到 bone scan／CT 的句子
+{
+  const sec = [
+    { title: '就診1：2026-03-01 門診 泌尿科', body: ['■ 門診病歷', '檢驗檢查結果： ・bone scan (2026/02/20): new lesion at L3', '・CT (2025/12): no LAP', '主述：stable'] },
+    { title: '就診2：2026-06-01 門診 泌尿科', body: ['■ 門診病歷', '檢驗檢查結果： ・bone scan (2026/02/20): new lesion at L3', '・PSA rising, ACT drug'] },
+    { title: '就診3：2025-01-01 門診 泌尿科', body: ['■ 門診病歷', '・TURP pathology: adenocarcinoma, Gleason 4+4', '| CT abdomen | 1 |'] }
+  ];
+  const rr = R.buildRows(sec, { no: '9', anchors: { ARPI: '2025-10-01', ADT: '2024-01-01' } });
+  const t = x => rr.rows.filter(r => r.type === x);
+  ok(t('骨掃描報告').length === 1 && t('骨掃描報告')[0].date === '2026-03-01', '骨掃描引述只收第一次寫的（後面複製貼上不重複）');
+  ok(t('CT/MRI/PET報告').length === 1 && /no LAP/.test(t('CT/MRI/PET報告')[0].text) && !/ACT drug/.test(t('CT/MRI/PET報告')[0].text), 'CT 引述整字比對、不配 ACT、不收表格列');
+  ok(t('病理報告').length === 1 && /Gleason/.test(t('病理報告')[0].text) && /內文引述/.test(t('病理報告')[0].note), '病理引述＋備註標示');
+}
+console.log(`研究擷取測試（含內文引述）通過 ${n} 項`);
