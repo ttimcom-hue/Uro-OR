@@ -279,7 +279,26 @@ function check(D,asg,inp){const req=inp.req||{},P=inp.ppl||[],byId=Object.fromEn
   const p=byId[id];if(p&&p.max!=null&&p.max!==''&&ds.length>+p.max)out.push({lv:'warn',pid:id,msg:`${nm(id)} 排了 ${ds.length} 班，超過上限 ${p.max}`})});
  Object.entries(req).forEach(([id,o])=>Object.entries(o||{}).forEach(([d,v])=>{if(v==='want'&&!(per[id]||[]).includes(+d)&&byId[id])out.push({lv:'info',d:+d,pid:id,msg:`${nm(id)} 想值 ${d} 日，沒有排到`})}));
  return out.sort((a,b)=>(a.d||99)-(b.d||99))}
-return{HOL,daysIn,dsOf,dowOf,autoType,addMonth,TPL_KEYS,days,targets,solve,erPick,stats,check}})();
+/* 貼上已經排好的班表（Excel／Google 試算表複製，或本工具「複製表格」的格式）。
+   表頭一列：住院醫師名字（一人一欄），右邊可有 急診、刀、各 ICU 單位；之後每列第一格是日期（1、12/5、5（六）都可以）。
+   人名欄：值＝刀班、值(ICU)／ICU＝ICU、休／X／不可／off＝不可值班；右邊欄：急診、刀填人名，ICU 單位欄填人名。
+   match(名字)→人員 id 或 null；isUnit(欄名)→ICU 單位名稱或 null。
+   回傳 {days:{日:{or:[id],icu:{單位:id},loose:[沒標單位的 ICU id],er,x:[id]}}, n 天數, unknown:[對不到的人名], cols 認得的欄數} */
+function parseGrid(text,match,isUnit){const rows=String(text||'').replace(/\r/g,'').split('\n').map(l=>l.includes('\t')?l.split('\t'):l.trim().split(/\s{2,}|,/)).map(r=>r.map(c=>String(c||'').trim()));
+ const unknown=new Set(),dayOf=c=>{const m=String(c).match(/^(?:\d{1,2}\s*[\/月.-]\s*)?(\d{1,2})(?:\s*日)?(?:\s*[（(]?[一二三四五六日][）)]?)?$/);const d=m?+m[1]:0;return d>=1&&d<=31?d:0};
+ let cols=null,best=0;
+ for(const r of rows){if(dayOf(r[0])&&cols)continue;const c=r.map(h=>{const t=h.replace(/\s/g,'');if(!t)return null;if(/^急診/.test(t))return{k:'er'};if(/^(刀|刀班|值班)$/.test(t))return{k:'or'};const u=isUnit(t);if(u)return{k:'u',u};const id=match(t);return id?{k:'p',id}:null});
+  const n=c.filter(x=>x&&x.k==='p').length;if(n>=2&&n>best){best=n;cols=c}}
+ if(!cols)return{days:{},n:0,unknown:[],cols:0};
+ const names=v=>String(v||'').split(/[、,，\/\s]+/).map(x=>x.trim()).filter(Boolean),days={};
+ for(const r of rows){const d=dayOf(r[0]);if(!d)continue;const o={or:[],icu:{},loose:[],er:'',x:[]};let any=0;
+  cols.forEach((c,i)=>{if(!c||i===0&&dayOf(r[0]))return;const v=(r[i]||'').replace(/\s/g,'');if(!v)return;
+   if(c.k==='p'){if(/ICU/i.test(v)){o.loose.push(c.id);any=1}else if(/^值|^班|^刀/.test(v)){if(!o.or.includes(c.id))o.or.push(c.id);any=1}else if(/^(休|X|x|不可|off|OFF|假|■|⬛)/.test(v)){o.x.push(c.id);any=1}}
+   else{const ids=names(v).map(nm=>{const id=match(nm);if(!id&&nm!=='·'&&nm!=='缺')unknown.add(nm);return id}).filter(Boolean);if(!ids.length)return;any=1;
+    if(c.k==='er')o.er=ids[0];else if(c.k==='or')ids.forEach(id=>{if(!o.or.includes(id))o.or.push(id)});else o.icu[c.u]=ids[0]}});
+  if(!any)continue;Object.values(o.icu).forEach(id=>{o.loose=o.loose.filter(x=>x!==id);o.or=o.or.filter(x=>x!==id)});o.loose=o.loose.filter((x,i,a)=>a.indexOf(x)===i);days[d]=o}
+ return{days,n:Object.keys(days).length,unknown:[...unknown],cols:cols.filter(Boolean).length}}
+return{HOL,daysIn,dsOf,dowOf,autoType,addMonth,TPL_KEYS,days,targets,solve,erPick,stats,check,parseGrid}})();
 if(typeof module!=='undefined')module.exports=RE;
 /* ==/ENGINE== */
 
@@ -374,6 +393,19 @@ function existingDuty(D){const B=((S.board||{}).duty)||{},W=((((S.mcal||{}).duty
  if(!Object.keys(out).length)D.forEach(dy=>{const w=W[pad(dy.d)]||W[dy.d];if(!w)return;const sec=idByName(w.sec),ic=(Array.isArray(w.icu)?w.icu:[w.icu]).map(idByName).filter(Boolean);
   if(sec||ic.length){out[dy.d]={or:sec?[sec]:[],ic};src='外科部值班表'}});
  return{out,src}}
+function pasteImport(){const t=($('#pasteGrid')||{}).value||'';if(!t.trim()){toast('先把班表貼進框框');return}
+ const U=CFG().units,isUnit=h=>U.find(u=>u.replace(/\s/g,'')===h)||(/^\d?[A-Z]{1,3}\d*[前後全]?$/i.test(h)&&/BI|ICU/i.test(h)?h:null);
+ const r=RE.parseGrid(t,idByName,isUnit);
+ if(!r.cols){toast('找不到名字那一列：第一列要有至少兩位住院醫師的名字（要在人員名冊裡）');return}
+ if(!r.n){toast('沒有讀到任何一天的班：每一列第一格要是日期');return}
+ const D=DAYS(),newU=[...new Set(Object.values(r.days).flatMap(o=>Object.keys(o.icu)))].filter(u=>!U.includes(u));
+ if(!confirm(`讀到 ${r.n} 天${r.unknown.length?`；對不到的名字：${r.unknown.slice(0,6).join('、')}`:''}${newU.length?`；新的 ICU 單位：${newU.join('、')}`:''}。匯入到 ${+ym.slice(5)} 月（取代目前的班）？`))return;
+ if(newU.length)saveCfg(c=>{c.units=c.units.concat(newU)});
+ let nx=0;mut(m=>{m.asg={};m.er={};m.req=m.req||{};D.forEach(dy=>{const o=r.days[dy.d];if(!o)return;const a={icu:Object.assign({},o.icu),or:o.or.slice(),m:{}};
+   const free=dy.icu.concat(CFG().units.filter(u=>!dy.icu.includes(u)));o.loose.forEach(id=>{const u=free.find(x=>!a.icu[x]);if(u)a.icu[u]=id});
+   Object.values(a.icu).concat(a.or).forEach(id=>a.m[id]=1);m.asg[dy.d]=a;if(o.er)m.er[dy.d]=o.er;
+   o.x.forEach(id=>{(m.req[id]=m.req[id]||{})[dy.d]='x';nx++})})},'匯入已排好的班表');
+ msg=`✓ 已匯入 ${r.n} 天${nx?`、不可值班 ${nx} 格`:''}。沒標單位的 ICU 依當天需要的單位依序放，請到「📋 班表」確認；沒問題就可以公告。`;tab='grid';setHash();render()}
 function importExisting(){const D=DAYS(),{out,src}=existingDuty(D);const n=Object.keys(out).length;if(!n){toast('調度板和外科部值班表都還沒有這個月的值班');return}
  const has=D.some(dy=>{const a=(MON().asg||{})[dy.d];return a&&(Object.keys(a.icu||{}).length||(a.or||[]).length)});
  if(!confirm(`從${src}帶入 ${n} 天的值班${has?'（會取代這個月目前的班）':''}？帶入的班會鎖定。`))return;
@@ -557,6 +589,8 @@ function outPage(D){const m=MON(),P=shown();
   <button class="btn" data-act="board">現在就寫進刀房調度板</button> <span class="note" id="bmsg">${m.board?'上次套用：'+new Date(m.board).toLocaleString('zh-TW'):''}</span></section>
  <section class="card"><h2>📣 公告</h2>${m.pub?`<p>已在 ${new Date(m.pub.ts).toLocaleString('zh-TW')} 公告。之後的修改會記在班表下方「公告後的異動」。</p><button class="btn" data-act="unpub">改回草稿</button>`:`<p class="note">排好、大家確認後按「公告」：班表標示「已公告」，之後換班都會留下紀錄。</p><button class="btn p" data-act="pub">✓ 公告這個月的班表</button>`}
   <h3>備註</h3><textarea data-ch="note" rows="3" style="width:100%" placeholder="例如：換班請先找好人再告訴總醫師">${esc(m.note||'')}</textarea></section>
+ <section class="card"><h2>📥 匯入已經排好的班表</h2><p class="note">在 Excel 或 Google 試算表選取整張班表（含第一列的名字，到最後一天），複製後貼在下面。人名欄的「值」＝刀班、「值(ICU)」＝ICU，「休」「X」「不可」＝不可值班（Excel 的黑色底色複製不過來，要黑格請先填字）；右邊的 急診、刀、4BI／3BI… 欄填人名會一起帶入。匯入的班會鎖定，會取代 ${+ym.slice(5)} 月目前的班。</p>
+  <textarea id="pasteGrid" rows="6" style="width:100%" placeholder="（貼上班表）"></textarea><div class="row" style="margin-top:6px"><button class="btn p" data-act="pasteImport">匯入到 ${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月</button><button class="btn" data-act="import">或從調度板／外科部值班表帶入</button></div></section>
  <section class="card"><h2>📥 從上個月複製設定</h2><p class="note">把上個月的「本月不排／目標／上限」帶到這個月（不會複製班）。</p><button class="btn" data-act="copyPP">帶入上個月的人員設定</button></section></div>`}
 
 /* ---------- 匯出 ---------- */
@@ -623,6 +657,7 @@ document.addEventListener('click',e=>{
  if(k==='ics'){const id=$('#icsWho').value;if(!id)return;download(`值班-${nameOf(id)}-${ym}.ics`,icsText(D,id),'text/calendar');return}
  if(k==='board'){pushBoard(D);return}
  if(k==='import'){if(MON().pub&&!pubOk())return;importExisting();return}
+ if(k==='pasteImport'){if(MON().pub&&!pubOk())return;pasteImport();return}
  if(k==='pub'){if(issues(D).some(x=>x.lv==='err')&&!confirm('班表還有缺人或違規，仍要公告？'))return;mut(m=>{m.pub={ts:Date.now()};m.log=[]});return}
  if(k==='unpub'){if(!confirm('改回草稿？（異動紀錄會保留到下次公告）'))return;mut(m=>{m.pub=null});return}
  if(k==='copyPP'){const pm=S.prev;if(!pm||!pm.pp){toast('上個月沒有人員設定');return}mut(m=>{m.pp=JSON.parse(JSON.stringify(pm.pp))});toast('✓ 已帶入');return}

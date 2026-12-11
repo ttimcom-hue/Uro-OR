@@ -93,4 +93,21 @@ const iss = RE.check(D.slice(0, 3), bad, { req: { 乙: { 3: 'x' }, 己: { 2: 'wa
 const has = re => iss.some(x => re.test(x.msg));
 assert.ok(has(/3BI全 沒有人/)); assert.ok(has(/刀班少 1 人/)); assert.ok(has(/甲 1 日、2 日值班間隔太近/)); assert.ok(has(/乙 這天不能值班/)); assert.ok(has(/想值 2 日/));
 assert.ok(has(/戊 跟上個月底/));
+// 貼上 Excel 班表（格式同科內原本的表；黑格複製不過來，用「休」）
+const NM = { 王小一: 'a', 陳小二: 'b', 林小五: 'e', 蔡小九: 'i', 小九: 'i' };
+const U = ['4BI', '3BI前', '3BI後', '3BI全'];
+const grid = ['\t王小一\t陳小二\t林小五\t蔡小九\t急診\t刀\t4BI\t3BI前\t3BI後\t3BI全',
+  '1\t\t值\t\t值(ICU)\t蔡小九\t陳小二\t\t\t\t小九',
+  '2\t值\t休\t值(ICU)\t\t林小五\t王小一\t\t\t\t',
+  '3（四）\t\t\t\t值(ICU)\t\t\t\t\t\t',
+  '12/4\t\t\t值\t\t林小五\t林小五、陌生人\t\t\t\t',
+  '\t王小一\t陳小二\t林小五\t蔡小九\t急診\t刀\t4BI\t3BI前\t3BI後\t3BI全'].join('\n');
+const g = RE.parseGrid(grid, n => NM[n] || null, h => U.includes(h) ? h : null);
+assert.strictEqual(g.n, 4);
+assert.strictEqual(g.days[1].or.join(), 'b'); assert.strictEqual(g.days[1].icu['3BI全'], 'i'); assert.strictEqual(g.days[1].loose.length, 0); assert.strictEqual(g.days[1].er, 'i');
+assert.strictEqual(g.days[2].or.join(), 'a'); assert.strictEqual(g.days[2].loose.join(), 'e'); assert.strictEqual(g.days[2].x.join(), 'b');
+assert.strictEqual(g.days[3].loose.join(), 'i');
+assert.strictEqual(g.days[4].or.join(), 'e');
+assert.strictEqual(g.unknown.join(), '陌生人');
+assert.strictEqual(RE.parseGrid('沒有表頭\n1\t值', () => null, () => null).cols, 0);
 console.log('roster-test: 全部通過');
