@@ -115,6 +115,293 @@ function installHook(window) {
 
 }
 
+// 研究擷取：把抓到的病歷（各就診、明細按鈕、各區塊）依「規則」切成一份一份文件，
+// 一份文件一列（病歷號、日期、文件類型、全文），輸出成 Excel（.xlsx）。
+// 純函式、不碰頁面，可在 node 測試：node test/epr-research-test.js
+const EPR_RESEARCH = (() => {
+  // 規則：一行一種文件。欄位用「|」分隔：
+  //   文件類型 | 找哪裡 | 時間範圍 | 只留含這些字的（空白＝全部） | 必抓
+  // 找哪裡：「類別:門診」＝整筆門診就診；其他字＝比對區塊標題（■ …）、明細按鈕名稱、就診科別
+  // 時間範圍：全部｜ARPI-6m~2026-09-30｜ADT-1m~2026-09-30｜2020-01-01~2026-09-30（m 月、d 天、y 年）
+  // 必抓：ARPI前後（ARPI 開始日最接近的前、後各一次）、最後一次
+  const OPD_WORDS = 'ECOG,progress,PD,rising PSA,CRPC,stop,hold,off,restart,resume,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,自費,健保,停藥,復發,轉移';
+  const DEFAULT_RULES = [
+    '病理報告 | 病理,pathology,切片,biopsy,TURP,surgical patho | 全部 |  | ',
+    '骨掃描報告 | 骨掃描,bone scan,whole body bone,骨骼掃描 | ARPI-6m~2026-09-30 |  | ',
+    'CT/MRI/PET報告 | CT,MRI,PET,電腦斷層,磁振,正子 | ARPI-6m~2026-09-30 |  | ',
+    '出院病摘 | 出院病摘,入院病摘,手術病摘 | 全部 |  | ',
+    '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
+    `門診紀錄 | 類別:門診 | ADT-1m~2026-09-30 | ${OPD_WORDS} | ARPI前後,最後一次`
+  ].join('\n');
+
+  const ARPI_RE = /abiraterone|zytiga|澤珂|enzalutamide|xtandi|安可坦|apalutamide|erleada|安列康|darolutamide|nubeqa|諾倍戈/i;
+  const ADT_RE = /leuprorelin|leuprolide|eligard|lupron|柳菩林|goserelin|zoladex|諾雷德|triptorelin|diphereline|degarelix|firmagon/i;
+  const DATE_G = /(19|20)\d{2}[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])/;
+
+  const split = s => String(s || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean);
+  const normDate = d => {
+    const m = String(d || '').match(DATE_G);
+    if (!m) return '';
+    const [y, mo, da] = m[0].split(/[-/.]/);
+    return `${y}-${mo.padStart(2, '0')}-${da.padStart(2, '0')}`;
+  };
+  function shift(date, n, unit) {
+    const d = new Date(date + 'T00:00:00');
+    if (unit === 'd') d.setDate(d.getDate() + n);
+    else if (unit === 'y') d.setFullYear(d.getFullYear() + n);
+    else d.setMonth(d.getMonth() + n);
+    const p = x => String(x).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+  // 一端：「ARPI-6m」「ADT」「2026-09-30」「」 → { anchor, n, unit } | { date } | null
+  function parseEnd(t) {
+    t = (t || '').trim();
+    if (!t) return null;
+    const d = normDate(t);
+    if (d && /^\s*(19|20)\d{2}/.test(t)) return { date: d };
+    const m = t.match(/^([A-Za-z一-鿿]+)\s*(?:([+-])\s*(\d+)\s*([dmy月天年])?)?$/);
+    if (!m) return null;
+    const unit = { 月: 'm', 天: 'd', 年: 'y' }[m[4]] || m[4] || 'm';
+    return { anchor: m[1].toUpperCase(), n: m[2] ? (m[2] === '-' ? -1 : 1) * Number(m[3]) : 0, unit };
+  }
+  function parseRange(t) {
+    t = (t || '').trim();
+    if (!t || /^(全部|all|有就抓)$/i.test(t)) return null;
+    const [a, b] = t.split(/[~～]/);
+    return { from: parseEnd(a), to: parseEnd(b) };
+  }
+  function parseRules(text) {
+    return String(text || '').split('\n').map(l => l.trim()).filter(l => l && !/^#/.test(l)).map(l => {
+      const f = l.split('|').map(x => x.trim());
+      const where = split(f[1]);
+      return {
+        type: f[0] || '文件',
+        cats: where.filter(w => /^類別[:：]/.test(w)).map(w => w.replace(/^類別[:：]/, '')),
+        words: where.filter(w => !/^類別[:：]/.test(w)),
+        range: parseRange(f[2]),
+        filter: split(f[3]),
+        must: split(f[4])
+      };
+    });
+  }
+
+  // 英數字的關鍵字要整個字相符（避免 CT 配到 ACT、PD 配到 PDF），中文直接找
+  function wordRe(words) {
+    if (!words.length) return null;
+    const esc = w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*');
+    return new RegExp(words.map(w => /^[\x00-\x7f]+$/.test(w) ? `(?<![A-Za-z])${esc(w)}(?![A-Za-z])` : esc(w)).join('|'), 'i');
+  }
+
+  // 從用藥推估 ADT／ARPI 開始日（抓到範圍內最早出現的日期）
+  function detectAnchors(meds, docs) {
+    const out = {};
+    const first = re => {
+      let best = '';
+      const take = d => { if (d && (!best || d < best)) best = d; };
+      for (const m of meds || []) if (re.test(m.name || '')) take(normDate(m.date));
+      // 沒有用藥彙整時，從每筆就診的「■ 藥品資料」表找
+      for (const x of docs || []) {
+        const tbl = (String(x.text).split('■ 藥品資料')[1] || '').split('\n■ ')[0];
+        if (tbl && re.test(tbl)) take(x.date);
+      }
+      return best;
+    };
+    const a = first(ARPI_RE), d = first(ADT_RE);
+    if (a) out.ARPI = a;
+    if (d) out.ADT = d;
+    return out;
+  }
+
+  // sections（{title, body:[行]}）→ 可配對的單元：整筆就診、明細按鈕、區塊
+  function units(sections) {
+    const out = [];
+    for (const sec of sections) {
+      const title = String(sec.title || '');
+      if (/^(基本資料|用藥彙整|擷取紀錄|彙總|附錄)/.test(title) || !Array.isArray(sec.body)) continue;
+      const [main, sub] = title.split(' › ');
+      const visit = main.replace(/^就診\d+：/, '');
+      const date = normDate(visit);
+      const cat = (visit.match(/門診|住院|急診/) || [''])[0];
+      const lines = sec.body.filter(l => !/^（(另有 \d+ 處|內容與先前|點「)/.test(l));
+      const text = lines.join('\n').trim();
+      if (!text) continue;
+      const blocks = [];
+      let cur = null;
+      for (const l of lines) {
+        if (/^■ /.test(l)) { cur = { head: l.slice(2).trim(), lines: [l] }; blocks.push(cur); }
+        else if (cur) cur.lines.push(l);
+      }
+      out.push({ title, visit, sub: sub || '', date, cat, text, blocks });
+    }
+    return out;
+  }
+
+  function inRange(date, range, anchors) {
+    if (!range || !date) return { ok: true };
+    const end = e => {
+      if (!e) return { v: '' };
+      if (e.date) return { v: e.date };
+      const a = anchors[e.anchor];
+      if (!a) return { v: '', missing: e.anchor };
+      return { v: e.n ? shift(a, e.n, e.unit) : a };
+    };
+    const f = end(range.from), t = end(range.to);
+    const missing = [f.missing, t.missing].filter(Boolean);
+    if (f.v && date < f.v) return { ok: false };
+    if (t.v && date > t.v) return { ok: false };
+    return { ok: true, missing };
+  }
+
+  // 去掉姓名、身分證號（只留病歷號）
+  function scrub(text, name) {
+    let t = String(text || '')
+      .split('\n').filter(l => !/^\s*(姓名|身分證號|身份證號|身分證字號|身份證字號)\s*[：:]/.test(l)).join('\n')
+      .replace(/(?<![A-Za-z0-9])[A-Z][12]\d{8}(?!\d)/g, '[身分證號]');
+    if (name && name.length >= 2) t = t.split(name).join('○○○');
+    return t;
+  }
+  function nameOf(sections) {
+    for (const s of sections) {
+      if (!Array.isArray(s.body)) continue;
+      for (const l of s.body) { const m = String(l).match(/^\s*姓名\s*[：:]\s*(\S{2,10})/); if (m) return m[1]; }
+    }
+    return '';
+  }
+
+  // 主程式：回傳 { rows:[{no,date,type,text,src,note}], anchors, notes:[] }
+  function buildRows(sections, opts) {
+    const rules = parseRules(opts.rules || DEFAULT_RULES);
+    const us = units(sections);
+    const given = opts.anchors || {};
+    const auto = detectAnchors(opts.meds, us.filter(u => !u.sub).map(u => ({ date: u.date, text: u.text })));
+    const anchors = { ...auto, ...Object.fromEntries(Object.entries(given).filter(([, v]) => v).map(([k, v]) => [k.toUpperCase(), normDate(v)])) };
+    const anchorSrc = Object.fromEntries(Object.keys(anchors).map(k => [k, given[k] || given[k.toLowerCase()] ? '輸入' : '自動推估（用藥最早出現日）']));
+    const name = opts.keepName ? '' : nameOf(sections);
+    const notes = [];
+    const usedVisit = new Set(), usedBlock = new Set();
+    const rows = [];
+    const missingAnchor = new Set();
+
+    for (const r of rules) {
+      const re = wordRe(r.words), fre = wordRe(r.filter);
+      let cands = [];
+      for (const u of us) {
+        if (r.cats.length) {
+          if (u.sub || !r.cats.includes(u.cat) || usedVisit.has(u.title)) continue;
+          cands.push({ u, date: u.date, text: u.text, src: u.visit, key: u.title, whole: true });
+          continue;
+        }
+        if (!re) continue;
+        if (u.sub && re.test(u.sub)) { cands.push({ u, date: u.date, text: u.text, src: `${u.visit} › ${u.sub}`, key: u.title }); continue; }
+        // 就診科別相符（例如放射腫瘤部）→ 整筆
+        const dept = u.visit.replace(DATE_G, '').split('◆')[0];
+        if (!u.sub && re.test(dept) && !usedVisit.has(u.title)) { cands.push({ u, date: u.date, text: u.text, src: u.visit, key: u.title, whole: true }); continue; }
+        u.blocks.forEach((b, i) => {
+          const k = u.title + '#' + i;
+          if (usedBlock.has(k) || !re.test(b.head)) return;
+          cands.push({ u, date: normDate(b.head) || u.date, text: b.lines.join('\n'), src: `${u.visit}${u.sub ? ' › ' + u.sub : ''} › ${b.head.slice(0, 40)}`, key: k });
+        });
+      }
+      // 時間範圍
+      cands = cands.filter(c => { const x = inRange(c.date, r.range, anchors); (x.missing || []).forEach(m => missingAnchor.add(m)); return x.ok; });
+      // 必抓
+      const must = new Map();
+      const byDate = [...cands].filter(c => c.date).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+      for (const m of r.must) {
+        if (/最後/.test(m) && byDate.length) { const c = byDate[byDate.length - 1]; must.set(c, must.has(c) ? must.get(c) + '、最後一次' : '最後一次'); }
+        const am = m.match(/^([A-Za-z]+)\s*前後/);
+        if (am) {
+          const a = anchors[am[1].toUpperCase()];
+          if (!a) { missingAnchor.add(am[1].toUpperCase()); continue; }
+          const before = byDate.filter(c => c.date <= a).pop(), after = byDate.find(c => c.date > a);
+          if (before) must.set(before, must.has(before) ? must.get(before) + '、' + am[1] + ' 開始前' : am[1] + ' 開始前（' + a + '）');
+          if (after) must.set(after, must.has(after) ? must.get(after) + '、' + am[1] + ' 開始後' : am[1] + ' 開始後（' + a + '）');
+        }
+      }
+      let kept = 0, dropped = 0;
+      for (const c of cands) {
+        const hit = fre ? (c.text.match(fre) || [])[0] : '';
+        if (fre && !hit && !must.has(c)) { dropped++; continue; }
+        if (c.whole) usedVisit.add(c.key); else usedBlock.add(c.key);
+        const note = [must.get(c) ? '必抓：' + must.get(c) : '', hit ? '關鍵字：' + hit : ''].filter(Boolean).join('；');
+        rows.push({ no: opts.no || '', date: c.date, type: r.type, text: scrub(c.text, name), src: scrub(c.src, name), note });
+        kept++;
+      }
+      notes.push(`${r.type}：${kept} 份${dropped ? `（另有 ${dropped} 份不含關鍵字，未收）` : ''}`);
+    }
+    for (const a of missingAnchor) notes.push(`⚠ 沒有 ${a} 開始日（未輸入、用藥也找不到），以它計算的時間範圍改為不限`);
+    rows.sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : 0);
+    return { rows, anchors, anchorSrc, notes };
+  }
+
+  // 病歷號清單：一行一位，可附 ADT／ARPI 開始日（「ADT=2021-10-01」或依序第一個日期＝ADT、第二個＝ARPI）
+  function parsePatients(text) {
+    const lines = String(text || '').split(/\n/).map(l => l.trim()).filter(Boolean);
+    const hasDates = lines.some(l => DATE_G.test(l));
+    if (!hasDates) return String(text || '').split(/[\s,，、]+/).map(x => x.trim()).filter(Boolean).map(no => ({ no, anchors: {} }));
+    return lines.map(l => {
+      const toks = l.split(/[\t,，;；]+|\s+/).filter(Boolean);
+      const no = toks.shift();
+      const anchors = {}, pos = [];
+      for (const t of toks) {
+        const m = t.match(/^([A-Za-z]+)\s*[=:：]\s*(.+)$/);
+        if (m && normDate(m[2])) anchors[m[1].toUpperCase()] = normDate(m[2]);
+        else if (normDate(t)) pos.push(normDate(t));
+      }
+      if (pos[0] && !anchors.ADT) anchors.ADT = pos[0];
+      if (pos[1] && !anchors.ARPI) anchors.ARPI = pos[1];
+      return { no, anchors };
+    }).filter(p => p.no && !/^病歷號/.test(p.no));
+  }
+
+  // ---- 最小 xlsx（inline string），交給呼叫端的 zip 打包 ----
+  const LIMIT = 32000; // Excel 單一儲存格上限 32767 字
+  const xmlEsc = s => String(s == null ? '' : s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const col = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  function sheetXml(table, widths) {
+    const rows = table.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) => `<c r="${col(ci)}${ri + 1}" t="inlineStr"${ri === 0 ? ' s="1"' : ' s="2"'}><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`).join('') + '</row>').join('');
+    const cols = widths ? '<cols>' + widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>' : '';
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>${cols}<sheetData>${rows}</sheetData></worksheet>`;
+  }
+  // rows → 主表（長文切成多列，備註標「續 2/3」）
+  function toTable(rows) {
+    const out = [['病歷號', '日期', '文件類型', '全文', '來源', '備註']];
+    for (const r of rows) {
+      const parts = [];
+      for (let i = 0; i < r.text.length || i === 0; i += LIMIT) parts.push(r.text.slice(i, i + LIMIT));
+      parts.forEach((p, i) => out.push([r.no, r.date, r.type, p, r.src, [r.note, parts.length > 1 ? `續 ${i + 1}/${parts.length}` : ''].filter(Boolean).join('；')]));
+    }
+    return out;
+  }
+  function xlsxFiles(sheets) {
+    const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`;
+    const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+    const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((s, i) => `<sheet name="${xmlEsc(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`;
+    const wbr = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+    const st = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    return [
+      { name: '[Content_Types].xml', text: ct },
+      { name: '_rels/.rels', text: rels },
+      { name: 'xl/workbook.xml', text: wb },
+      { name: 'xl/_rels/workbook.xml.rels', text: wbr },
+      { name: 'xl/styles.xml', text: st },
+      ...sheets.map((s, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, text: sheetXml(s.table, s.widths) }))
+    ];
+  }
+  // 整份活頁簿：「文件」一份一列＋「說明」每位病人的 ADT/ARPI 日期與各類份數
+  function workbook(rows, summaries) {
+    const info = [['病歷號', 'ADT 開始', 'ARPI 開始', '日期來源', '各類文件份數與注意事項']];
+    for (const s of summaries) info.push([s.no, s.anchors.ADT || '', s.anchors.ARPI || '', Object.entries(s.anchorSrc || {}).map(([k, v]) => `${k}：${v}`).join('；'), (s.notes || []).join('\n')]);
+    return xlsxFiles([
+      { name: '文件', table: toTable(rows), widths: [12, 12, 16, 100, 40, 30] },
+      { name: '說明', table: info, widths: [12, 12, 12, 30, 80] }
+    ]);
+  }
+
+  return { DEFAULT_RULES, OPD_WORDS, parseRules, parseRange, buildRows, parsePatients, detectAnchors, scrub, workbook, toTable, xlsxFiles, normDate, shift };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEARCH;
+
 // EPR 病歷匯出 — content script（外掛模式）／書籤模式共用核心
 (() => {
   const TAG = '__EPR_CAPTURE__';
@@ -169,7 +456,11 @@ function installHook(window) {
     maxErrors: 3,    // 連續錯誤幾次就自動停止
     target: 'copy',  // copy（複製貼到 Google 文件）| gdoc（直接上傳，需設定 OAuth）| html（下載）
     appendApi: false,
-    folderId: ''
+    folderId: '',
+    research: false,       // 研究擷取：依規則一份文件一列，輸出 Excel（病歷號、日期、文件類型、全文）
+    researchRules: '',     // 空白＝預設規則（EPR_RESEARCH.DEFAULT_RULES）
+    researchAdt: '',       // 單一病人：ADT 開始日（空白＝從用藥自動推估）
+    researchArpi: ''       // 單一病人：ARPI 開始日
   };
   const OVERLAY_ID = 'epr-exporter-overlay';
   const state = {
@@ -1661,9 +1952,37 @@ function installHook(window) {
     return { sections, skipped, fatal };
   }
 
+  // ---------- 研究擷取 ----------
+  // 抓取時要完整（不精簡重複、不略過就診、每類就診都點明細），才能每份文件獨立成一列
+  function researchSettings(s) {
+    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: true, detailCats: '', allYears: true, yearStopEmpty: s.yearStopEmpty };
+  }
+  function researchOf(out, no, anchors, s) {
+    return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES });
+  }
+  function researchDownload(rows, summaries) {
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    const name = `EPR_research_${summaries.length === 1 ? (summaries[0].no || 'patient') : summaries.length + 'pts'}_${stamp}.xlsx`;
+    const files = EPR_RESEARCH.workbook(rows, summaries);
+    state.lastXlsx = { files, name };
+    try { downloadZip(files, name); } catch (e) { return ''; }
+    return name;
+  }
+  function researchPanel(summaries, rows, name, extra = '') {
+    const by = {};
+    rows.forEach(r => { by[r.type] = (by[r.type] || 0) + 1; });
+    const per = summaries.map(x => `<div style="margin-top:4px"><b>${esc(x.no)}</b>：ADT ${esc(x.anchors.ADT || '—')}、ARPI ${esc(x.anchors.ARPI || '—')}<br><span style="color:#cbd5e1;font-size:12px">${(x.notes || []).map(esc).join('<br>')}</span></div>`).join('');
+    overlay(`${extra}✅ 研究擷取完成：共 ${rows.length} 份文件（${Object.entries(by).map(([k, v]) => `${esc(k)} ${v}`).join('、') || '無'}）<br>
+      ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
+      ${per}<div style="color:#cbd5e1;font-size:12px;margin-top:4px">已去除姓名與身分證號，只留病歷號。可直接把「文件」工作表的列貼進 AI 擷取範本。</div>`, { done: true });
+    const b = document.querySelector('#' + OVERLAY_ID + ' [data-x]');
+    if (b) { b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
+  }
+
   // 單一病人
   async function crawl(keys, mode = 'menus') {
-    const s = await getSettings();
+    let s = await getSettings();
+    if (s.research) { s = researchSettings(s); mode = 'summary'; }
     state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set(); state.delayMul = 1; state.cleanStreak = 0;
     const autoSkip = new Set(s.autoSkip || []);
     let out = { sections: [], skipped: [] };
@@ -1672,6 +1991,12 @@ function installHook(window) {
     catch (e) { out.skipped.push({ title: '（程式錯誤）', reason: String(e.message || e) }); }
     finally { setGuard(false); state.running = false; state.curTitle = ''; }
     if (autoSkip.size !== (s.autoSkip || []).length) await saveSettings({ autoSkip: [...autoSkip] });
+    if (s.research) {
+      const no = patientInfo().patient || '';
+      const r = researchOf(out, no, { ADT: s.researchAdt, ARPI: s.researchArpi }, s);
+      const sum = { no, anchors: r.anchors, anchorSrc: r.anchorSrc, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
+      return researchPanel([sum], r.rows, researchDownload(r.rows, [sum]));
+    }
     await exportDocs(out.sections, out.skipped, s);
   }
 
@@ -1736,8 +2061,11 @@ function installHook(window) {
     }
   };
 
-  async function crawlBatch(patients, keys, mode = 'menus', resume = null) {
-    const s = await getSettings();
+  async function crawlBatch(patients, keys, mode = 'menus', resume = null, anchorsBy = null) {
+    let s = await getSettings();
+    if (s.research) { s = researchSettings(s); mode = 'summary'; }
+    anchorsBy = anchorsBy || (resume && resume.anchorsBy) || {};
+    const rRows = [], rSums = [];
     state.running = true; state.stop = false;
     const autoSkip = new Set(s.autoSkip || []);
     // 批量無法用「複製」（剪貼簿一次一份），自動改為下載
@@ -1745,9 +2073,9 @@ function installHook(window) {
     const results = [];
     const zipFiles = [];      // 批量：全部病人收進同一個 ZIP，最後只下載一次
     const asText = bs.format !== 'table';
-    const save = { patients, done: [], finished: false, updated: Date.now() };
+    const save = { patients, done: [], finished: false, updated: Date.now(), anchorsBy, research: !!s.research };
     if (resume) {
-      for (const d of resume.done || []) { save.done.push(d); (d.results || []).forEach(r => results.push(r)); (d.files || []).forEach(f => zipFiles.push(f)); }
+      for (const d of resume.done || []) { save.done.push(d); (d.results || []).forEach(r => results.push(r)); (d.files || []).forEach(f => zipFiles.push(f)); (d.rRows || []).forEach(r => rRows.push(r)); if (d.rSum) rSums.push(d.rSum); }
     }
     await batchStore.put(save);
     const doneSet = new Set(save.done.map(d => d.no));
@@ -1765,6 +2093,13 @@ function installHook(window) {
         catch (e) { results.push({ no, error: '切換病人失敗：' + (e.message || e) }); break; }
         if (state.stop) break;
         const out = await collectSections(keys, bs, autoSkip, `病人 ${p + 1}/${patients.length}（${esc(no)}）`, mode);
+        let rr = null, rSum = null;
+        if (bs.research) {
+          rr = researchOf(out, no, anchorsBy[no] || {}, bs);
+          rSum = { no, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes };
+          rr.rows.forEach(r => rRows.push(r)); rSums.push(rSum);
+          results.push({ no, downloaded: 1, research: rr.rows.length });
+        } else {
         const docs = buildDocs(out.sections, out.skipped, bs, no);
         if (bs.target === 'gdoc' && HAS_EXT) {
           const res = await chrome.runtime.sendMessage({ type: 'upload', docs: docs.map(d => ({ name: d.name, html: d.html })), folderId: bs.folderId, openTab: false });
@@ -1774,8 +2109,9 @@ function installHook(window) {
           docs.forEach((d, i) => zipFiles.push({ name: `EPR_${no}${docs.length > 1 ? '_' + (i + 1) : ''}${asText ? '.txt' : '.html'}`, text: asText ? d.text : d.html }));
           results.push({ no, downloaded: docs.length });
         }
+        }
         if (out.fatal) { results.push({ no: '—', error: '系統要求重新登入，已停止批量' }); break; }
-        save.done.push({ no, results: results.slice(r0), files: zipFiles.slice(z0) }); save.updated = Date.now();
+        save.done.push({ no, results: results.slice(r0), files: zipFiles.slice(z0), rRows: rr ? rr.rows : [], rSum }); save.updated = Date.now();
         await batchStore.put(save);
         if (p === patients.length - 1) completed = true;
         if (p < patients.length - 1 && !state.stop) await pace(bs, 2); // 病人之間間隔長一點
@@ -1788,6 +2124,11 @@ function installHook(window) {
       setGuard(false); state.running = false; state.curTitle = '';
     }
     if (completed || save.done.length >= patients.length) { save.finished = true; await batchStore.put(save); }
+    if (bs.research) {
+      const bad = results.filter(r => r.error && !r.downloaded);
+      const extra = bad.length ? bad.map(r => `❌ ${esc(r.no)}：${esc(r.error)}`).join('<br>') + '<br>' : '';
+      return researchPanel(rSums, rRows, rRows.length ? researchDownload(rRows, rSums) : '', extra);
+    }
     let zipName = '';
     if (zipFiles.length) {
       const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
@@ -1954,8 +2295,19 @@ function installHook(window) {
       <label class="sumNote5" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="yrs" ${s.allYears !== false ? 'checked' : ''}> 自動切換所有年份範圍（1~7年、8~14年…，舊資料才找得到）</label><br>
       <label class="sumNote4" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="med" ${s.medSummary !== false ? 'checked' : ''}> 用藥彙整：跨就診把同一個藥合併成一列（劑量、頻次、期間、次數）</label><br>
       <label><input type="checkbox" class="api" ${s.appendApi ? 'checked' : ''}> 附上系統 API 原始資料（頁數會變多）</label>
+      <details class="rsd" style="margin-top:6px;padding:4px 6px;background:#0f172a;border-radius:6px" ${s.research ? 'open' : ''}><summary style="cursor:pointer">🔬 研究擷取（一份文件一列 → Excel）</summary>
+        <label style="display:block;margin:4px 0"><input type="checkbox" class="rs" ${s.research ? 'checked' : ''}> <b>開啟研究擷取</b>：依下方規則挑文件，輸出 Excel（病歷號、日期、文件類型、全文），去除姓名與身分證號</label>
+        <div style="font-size:12px;color:#cbd5e1">這位病人的 ADT／ARPI 開始日（空白＝從用藥自動推估；批量請寫在病歷號後面）</div>
+        ADT <input class="radt" value="${esc(s.researchAdt || '')}" placeholder="2021-10-01" style="width:95px;color:#000;border:0;border-radius:4px;padding:2px 4px">
+        ARPI <input class="rarpi" value="${esc(s.researchArpi || '')}" placeholder="2023-01-15" style="width:95px;color:#000;border:0;border-radius:4px;padding:2px 4px">
+        <div style="font-size:12px;color:#cbd5e1;margin-top:4px">規則（一行一種文件）：<code>文件類型 | 找哪裡 | 時間範圍 | 只留含這些字的 | 必抓</code><br>
+          找哪裡：「類別:門診」＝整筆門診；其他字比對區塊標題、明細按鈕、科別。時間範圍：全部、ARPI-6m~2026-09-30、ADT-1m~…、2020-01-01~…。必抓：ARPI前後、最後一次。</div>
+        <textarea class="rrules" rows="7" style="width:100%;box-sizing:border-box;color:#000;font-size:11px;white-space:pre;overflow-x:auto">${esc(s.researchRules || EPR_RESEARCH.DEFAULT_RULES)}</textarea>
+        <button data-b="rreset">恢復預設規則</button>
+      </details>
       <details style="margin-top:6px"><summary style="cursor:pointer">🧑‍🤝‍🧑 批量：多位病人</summary>
         <div style="font-size:12px;color:#cbd5e1;margin:4px 0">貼上病歷號，一行一個。會逐一切換病人、各自存一份。批量只能「下載」或「直接上傳」，無法用複製。</div>
+        <div style="font-size:12px;color:#cbd5e1;margin:0 0 4px">研究擷取時可在病歷號後面加 ADT、ARPI 開始日（可直接從 Google 試算表複製三欄貼上）：<code>12341234　2021-10-01　2023-01-15</code></div>
         <textarea class="nos" rows="4" style="width:100%;box-sizing:border-box;color:#000" placeholder="12341234&#10;23456789"></textarea>
         <button data-b="batch" style="background:#3b82f6;color:#fff;margin-top:4px">▶ 批量抓取</button>
         <div class="resume" style="margin-top:4px"></div>
@@ -1995,7 +2347,8 @@ function installHook(window) {
       btn.textContent = `⏯ 繼續上次批量（已完成 ${sv.done.length}/${sv.patients.length}，剩 ${left.length} 位）`;
       btn.style.cssText = 'background:#f59e0b;color:#000;border:0;border-radius:4px;padding:4px 8px;cursor:pointer';
       btn.onclick = async () => {
-        if (curMode() === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
+        if (!sv.research && curMode() === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
+        if (!!sv.research !== o.querySelector('.rs').checked) { o.querySelector('.rs').checked = !!sv.research; await saveSettings({ research: !!sv.research }); }
         if (!confirm(`接著抓剩下的 ${left.length} 位（前面 ${sv.done.length} 位已存好，最後會一起打包）。確定？`)) return;
         crawlBatch(sv.patients, chosenKeys(), curMode(), sv);
       };
@@ -2005,9 +2358,10 @@ function installHook(window) {
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, research: o.querySelector('.rs').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
         const mode = curMode();
         if (a === 'close') o.remove();
+        else if (a === 'rreset') { o.querySelector('.rrules').value = EPR_RESEARCH.DEFAULT_RULES; await saveSettings({ researchRules: '' }); }
         else if (a === 'pickMenu') startPick('menuSelector');
         else if (a === 'pickSub') {
           if (s.subSelector) { await saveSettings({ subSelector: '' }); showPanel(); }
@@ -2021,14 +2375,17 @@ function installHook(window) {
           o.querySelector('.omsg').textContent = err || ('已開啟 ' + no);
         }
         else if (a === 'start') {
-          if (mode === 'menus' && !chosenKeys().length) { alert('請勾選要抓的選單'); return; }
+          if (!o.querySelector('.rs').checked && mode === 'menus' && !chosenKeys().length) { alert('請勾選要抓的選單'); return; }
           crawl(chosenKeys(), mode);
         }
         else if (a === 'batch') {
-          const patients = (o.querySelector('.nos').value || '').split(/[\s,，、]+/).map(x => x.trim()).filter(Boolean);
+          const parsed = EPR_RESEARCH.parsePatients(o.querySelector('.nos').value || '');
+          const patients = parsed.map(x => x.no);
+          const anchorsBy = Object.fromEntries(parsed.map(x => [x.no, x.anchors]));
+          const rs = o.querySelector('.rs').checked;
           if (!patients.length) { alert('請先在批量框貼上病歷號（一行一個）'); return; }
-          if (mode === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
-          if (confirm(`將依序抓取 ${patients.length} 位病人，每位各產生一份檔案。\n每位之間會間隔數秒。確定開始？`)) crawlBatch(patients, chosenKeys(), mode);
+          if (!rs && mode === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
+          if (confirm(rs ? `研究擷取 ${patients.length} 位病人，最後輸出一個 Excel（一份文件一列）。\n每位之間會間隔數秒。確定開始？` : `將依序抓取 ${patients.length} 位病人，每位各產生一份檔案。\n每位之間會間隔數秒。確定開始？`)) crawlBatch(patients, chosenKeys(), mode, null, anchorsBy);
         }
       };
     });

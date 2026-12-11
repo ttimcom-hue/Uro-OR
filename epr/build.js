@@ -18,8 +18,9 @@ for (const [a, b] of swaps) {
 }
 hook = `function installHook(window) {\n  const FID = Math.random().toString(36).slice(2);\n${hook}\n}\n`;
 
+const research = fs.readFileSync(path.join(dir, 'research.js'), 'utf8');   // 研究擷取（純函式）
 const content = fs.readFileSync(path.join(dir, 'content.js'), 'utf8');
-const exporter = `/* 病歷匯出工具（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/\n(function(){\n${hook}\n${content}\n})();`;
+const exporter = `/* 病歷匯出工具（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/\n(function(){\n${hook}\n${research}\n${content}\n})();`;
 fs.writeFileSync(path.join(dir, 'exporter.js'), exporter);
 
 console.log('已產生 epr/exporter.js（' + exporter.length + ' 字元）');
