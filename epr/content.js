@@ -1700,29 +1700,49 @@
         await new Promise(res => { const tx = db.transaction('batch', 'readwrite'); tx.objectStore('batch').put(v, k); tx.oncomplete = tx.onerror = tx.onabort = () => res(); });
       } catch (e) {}
     },
-    async wipe() {   // 新批量開始：清掉上一批的所有資料
+    async all() {
       try {
         const db = await this.open();
-        await new Promise(res => { const tx = db.transaction('batch', 'readwrite'); tx.objectStore('batch').clear(); tx.oncomplete = tx.onerror = tx.onabort = () => res(); });
+        return await new Promise(res => {
+          const out = []; const q = db.transaction('batch').objectStore('batch').openCursor();
+          q.onsuccess = () => { const c = q.result; if (!c) return res(out); out.push({ k: String(c.key), v: c.value }); c.continue(); };
+          q.onerror = () => res(out);
+        });
+      } catch (e) { return []; }
+    },
+    async del(keys) {
+      if (!keys.length) return;
+      try {
+        const db = await this.open();
+        await new Promise(res => { const tx = db.transaction('batch', 'readwrite'); const st = tx.objectStore('batch'); keys.forEach(k => st.delete(k)); tx.oncomplete = tx.onerror = tx.onabort = () => res(); });
       } catch (e) {}
     },
-    async get() {
-      try {
-        const db = await this.open();
-        return await new Promise(res => { const q = db.transaction('batch').objectStore('batch').get('last'); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); });
-      } catch (e) { return null; }
+    // 每一批有自己的編號（可同時在兩個分頁各跑一批，互不覆蓋）：b:編號＝清單與進度、p:編號:病歷號＝每位內容
+    pkey(id, no) { return id === 'legacy' ? 'p:' + no : `p:${id}:${no}`; },
+    async put(v) { v.hb = Date.now(); await this.putKey('b:' + v.id, v); },
+    // 新批量開始：只清掉「已完成」或超過 7 天的舊批次，不動其他分頁正在跑的
+    async tidy() {
+      const all = await this.all(), old = Date.now() - 7 * 864e5, drop = [];
+      for (const { k, v } of all) {
+        if (k === 'last' && v && (v.finished || (v.updated || 0) < old)) drop.push(k, ...all.filter(x => /^p:[^:]+$/.test(x.k)).map(x => x.k));
+        const m = k.match(/^b:(.+)$/);
+        if (m && v && (v.finished || (v.hb || 0) < old)) drop.push(k, ...all.filter(x => x.k.startsWith(`p:${m[1]}:`)).map(x => x.k));
+      }
+      await this.del([...new Set(drop)]);
     },
-    async put(v) {
-      try {
-        const db = await this.open();
-        await new Promise(res => { const tx = db.transaction('batch', 'readwrite'); tx.objectStore('batch').put(v, 'last'); tx.oncomplete = tx.onerror = tx.onabort = () => res(); });
-      } catch (e) {}
-    },
-    async clear() {
-      try {
-        const db = await this.open();
-        await new Promise(res => { const tx = db.transaction('batch', 'readwrite'); tx.objectStore('batch').delete('last'); tx.oncomplete = tx.onerror = tx.onabort = () => res(); });
-      } catch (e) {}
+    // 可續抓的批次：未完成、而且 90 秒內沒有其他分頁在跑；另外回報正在別的分頁跑的批次
+    async pending() {
+      const all = await this.all(), now = Date.now(), list = [];
+      for (const { k, v } of all) {
+        if (!v || !v.patients || v.finished) continue;
+        if (k === 'last') list.push({ ...v, id: 'legacy', hb: v.updated || 0 });
+        else if (/^b:/.test(k)) list.push(v);
+      }
+      list.sort((a, b) => (b.hb || 0) - (a.hb || 0));
+      // 這個分頁自己開的批量（重新整理後 sessionStorage 還在）一定是被中斷的，不是「別的分頁在跑」
+      let mine = ''; try { mine = sessionStorage.getItem('eprBatchId') || ''; } catch (e) {}
+      const alive = v => v.id !== mine && now - (v.hb || 0) <= 90000;
+      return { resumable: list.filter(v => !alive(v) && v.done.length < v.patients.length), running: list.filter(alive) };
     }
   };
 
@@ -1738,16 +1758,20 @@
     const results = [];
     const zipFiles = [];      // 批量：全部病人收進同一個 ZIP，最後只下載一次
     const asText = bs.format !== 'table';
-    const save = { patients, done: [], finished: false, updated: Date.now(), anchorsBy, research: !!s.research };
+    const save = { id: resume && resume.id !== 'legacy' ? resume.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 6), patients, done: [], finished: false, updated: Date.now(), anchorsBy, research: !!s.research };
     // 進度存檔：「last」只記清單與已完成的病歷號（很小），每位的內容另存一筆（p:病歷號），
     // 不再每完成一位就把前面所有人的資料整包重寫一次（人越多越慢的原因之一）
     if (resume) {
       for (const d0 of resume.done || []) {
-        const d = d0.results ? d0 : ((await batchStore.getKey('p:' + d0.no)) || { no: d0.no });
+        const d = d0.results ? d0 : ((await batchStore.getKey(batchStore.pkey(resume.id, d0.no))) || { no: d0.no });
+        if (resume.id === 'legacy') await batchStore.putKey(batchStore.pkey(save.id, d.no), d);   // 舊格式搬到新編號
         save.done.push({ no: d.no, min: d.min }); (d.results || []).forEach(r => results.push(r)); (d.files || []).forEach(f => zipFiles.push(f)); (d.rRows || []).forEach(r => rRows.push(r)); if (d.rSum) rSums.push(d.rSum);
       }
-    } else await batchStore.wipe();
+    } else await batchStore.tidy();
     await batchStore.put(save);
+    try { sessionStorage.setItem('eprBatchId', save.id); } catch (e) {}
+    if (resume && resume.id === 'legacy') await batchStore.del(['last']);
+    const hbTimer = setInterval(() => { batchStore.put(save); }, 20000);   // 心跳：讓其他分頁知道這批正在跑
     const t0Batch = Date.now(); let nDoneHere = 0;
     const doneSet = new Set(save.done.map(d => d.no));
     let completed = false;
@@ -1770,6 +1794,13 @@
         catch (e) { results.push({ no, error: '切換病人失敗：' + (e.message || e) }); break; }
         if (state.stop) break;
         const out = await collectSections(keys, bs, autoSkip, `病人 ${p + 1}/${patients.length}（${esc(no)}）`, mode);
+        // 抓完確認畫面上還是這位病人（兩個分頁同時抓時，若系統在伺服器端記「目前病人」可能被另一頁切走，資料會混到別人）
+        const shownNo = (() => { try { const el = document.querySelector(bs.patientInput || '#txtIpatient'); return el && el.value ? el.value.trim() : ''; } catch (e) { return ''; } })();
+        const urlNo = patientInfo().patient;
+        if ((urlNo && urlNo !== no) || (shownNo && shownNo !== no)) {
+          results.push({ no, error: `抓完時畫面上的病歷號變成 ${urlNo && urlNo !== no ? urlNo : shownNo}，資料可能混到別的病人，這位不收錄（請單獨重抓）` });
+          continue;
+        }
         let rr = null, rSum = null;
         if (bs.research) {
           rr = researchOf(out, no, anchorsBy[no] || {}, bs);
@@ -1790,7 +1821,7 @@
         if (out.fatal) { results.push({ no: '—', error: '系統要求重新登入，已停止批量' }); break; }
         const min = +((Date.now() - tP) / 60000).toFixed(1);
         results.slice(r0).forEach(r => { r.min = min; });
-        await batchStore.putKey('p:' + no, { no, min, results: results.slice(r0), files: zipFiles.slice(z0), rRows: rr ? rr.rows : [], rSum });
+        await batchStore.putKey(batchStore.pkey(save.id, no), { no, min, results: results.slice(r0), files: zipFiles.slice(z0), rRows: rr ? rr.rows : [], rSum });
         save.done.push({ no, min }); save.updated = Date.now(); nDoneHere++;
         await batchStore.put(save);
         if (p === patients.length - 1) completed = true;
@@ -1801,9 +1832,11 @@
     } catch (e) {
       results.push({ no: '—', error: '程式錯誤：' + (e.message || e) });
     } finally {
+      clearInterval(hbTimer);
       setGuard(false); state.running = false; state.curTitle = ''; state.batchNote = '';
     }
     if (completed || save.done.length >= patients.length) { save.finished = true; await batchStore.put(save); }
+    else await batchStore.putKey('b:' + save.id, { ...save, hb: 0 });   // 手動停止：其他分頁可立刻接手續抓
     if (bs.research) {
       const bad = results.filter(r => r.error && !r.downloaded);
       const extra = bad.length ? bad.map(r => `❌ ${esc(r.no)}：${esc(r.error)}`).join('<br>') + '<br>' : '';
@@ -2024,20 +2057,23 @@
     const oc = o.querySelector('.ocno');
     if (oc) oc.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); o.querySelector('[data-b=open]').click(); } });
     const chosenKeys = () => [...o.querySelectorAll('.lst input:checked')].map(c => ({ label: items[+c.dataset.i].label, n: items[+c.dataset.i].n }));
-    batchStore.get().then(sv => {
+    batchStore.pending().then(({ resumable, running }) => {
       const box = o.querySelector('.resume');
-      if (!box || !sv || sv.finished || !sv.patients || sv.done.length >= sv.patients.length) return;
-      const left = sv.patients.filter(n => !sv.done.some(d => d.no === n));
-      const btn = document.createElement('button');
-      btn.textContent = `⏯ 繼續上次批量（已完成 ${sv.done.length}/${sv.patients.length}，剩 ${left.length} 位）`;
-      btn.style.cssText = 'background:#f59e0b;color:#000;border:0;border-radius:4px;padding:4px 8px;cursor:pointer';
-      btn.onclick = async () => {
-        if (!sv.research && curMode() === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
-        if (!!sv.research !== o.querySelector('.rs').checked) { o.querySelector('.rs').checked = !!sv.research; await saveSettings({ research: !!sv.research }); }
-        if (!confirm(`接著抓剩下的 ${left.length} 位（前面 ${sv.done.length} 位已存好，最後會一起打包）。確定？`)) return;
-        crawlBatch(sv.patients, chosenKeys(), curMode(), sv);
-      };
-      box.appendChild(btn);
+      if (!box) return;
+      running.forEach(sv => { const d = document.createElement('div'); d.style.cssText = 'font-size:12px;color:#86efac'; d.textContent = `▶ 另一個分頁正在批量（${sv.done.length}/${sv.patients.length}）`; box.appendChild(d); });
+      resumable.slice(0, 3).forEach(sv => {
+        const left = sv.patients.filter(n => !sv.done.some(d => d.no === n));
+        const btn = document.createElement('button');
+        btn.textContent = `⏯ 繼續上次批量（${sv.patients[0]} 等 ${sv.patients.length} 位，已完成 ${sv.done.length}，剩 ${left.length} 位）`;
+        btn.style.cssText = 'display:block;margin-top:3px;background:#f59e0b;color:#000;border:0;border-radius:4px;padding:4px 8px;cursor:pointer';
+        btn.onclick = async () => {
+          if (!sv.research && curMode() === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
+          if (!!sv.research !== o.querySelector('.rs').checked) { o.querySelector('.rs').checked = !!sv.research; await saveSettings({ research: !!sv.research }); }
+          if (!confirm(`接著抓剩下的 ${left.length} 位（前面 ${sv.done.length} 位已存好，最後會一起打包）。確定？`)) return;
+          crawlBatch(sv.patients, chosenKeys(), curMode(), sv);
+        };
+        box.appendChild(btn);
+      });
     });
     o.querySelectorAll('[data-b]').forEach(b => {
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
