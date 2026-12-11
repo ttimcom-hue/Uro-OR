@@ -388,6 +388,12 @@ const EPR_RESEARCH = (() => {
           } else lastBy.push({ d, text: full, date: c.date });
         }
       }
+      // 點進去沒有內容的就診（急診常見）：全文改放就診清單上的科別與診斷，不要只有一句系統說明
+      for (const c of keptC) {
+        if (!c.whole || !/^\s*（點入後畫面沒有出現新的明細內容[^\n]*）\s*$/.test(c.text)) continue;
+        const v = String(c.u.visit || ''), dx = (v.split('◆')[1] || '').trim(), dp = deptOf(v);
+        c.text = `${c.u.cat || ''}${dp ? ' ' + dp : ''}${dx ? '，診斷：' + dx : ''}（EPR 這筆沒有可展開的病歷內容，只有就診清單這一行）`;
+      }
       const imgRe = /骨掃描|bone|CT|MRI|PET|影像/i;
       for (const c of keptC) {
         let near = '';

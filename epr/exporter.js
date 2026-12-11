@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.11 23:31#82da14b8（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.11 23:33#16e1c219（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -541,6 +541,12 @@ const EPR_RESEARCH = (() => {
           } else lastBy.push({ d, text: full, date: c.date });
         }
       }
+      // 點進去沒有內容的就診（急診常見）：全文改放就診清單上的科別與診斷，不要只有一句系統說明
+      for (const c of keptC) {
+        if (!c.whole || !/^\s*（點入後畫面沒有出現新的明細內容[^\n]*）\s*$/.test(c.text)) continue;
+        const v = String(c.u.visit || ''), dx = (v.split('◆')[1] || '').trim(), dp = deptOf(v);
+        c.text = `${c.u.cat || ''}${dp ? ' ' + dp : ''}${dx ? '，診斷：' + dx : ''}（EPR 這筆沒有可展開的病歷內容，只有就診清單這一行）`;
+      }
       const imgRe = /骨掃描|bone|CT|MRI|PET|影像/i;
       for (const c of keptC) {
         let near = '';
@@ -638,7 +644,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.11 23:31";
+  const EPR_BUILD = "2026.12.11 23:33";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 

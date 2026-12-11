@@ -124,4 +124,8 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
   ok(rr.rows.find(x => x.date === '2024-01-01').text.includes(hx), '第一次住院保留全文');
   ok(rr.notes.some(x => /ARPI.*早於 ADT/.test(x)), 'ARPI 早於 ADT 會警告');
 }
+{
+  const rr = R.buildRows([{ title: '就診1：2025-05-01 急診 急診醫學部 A 3 醫師乙 ◆發燒', body: ['（點入後畫面沒有出現新的明細內容（此次就診可能沒有可展開的病歷））'] }], { no: '1', anchors: { ADT: '2025-01-01', ARPI: '2025-02-01' }, rules: '急診紀錄 | 類別:急診 | 全部 |  |' });
+  ok(rr.rows.length === 1 && /急診 急診醫學部，診斷：發燒/.test(rr.rows[0].text), '沒內容的急診改放診斷: ' + (rr.rows[0] && rr.rows[0].text));
+}
 console.log(`研究擷取測試通過 ${n} 項`);
