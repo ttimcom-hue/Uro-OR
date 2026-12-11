@@ -205,12 +205,15 @@ function home(){if(S.err==='nosync')return setupCard();
  const erDuty=er0?lab([['一線',er0.er1],['二線',er0.er2],['主治',er0.vs],['總值',er0.tot]]):'';
  const wardTxt=!duty&&wd?lab([['GU 一線',wd.w1],['二線',wd.sec],['總值',wd.tot]]):'';
  const ibLv=((S.mc&&S.mc.leaves)||[]).filter(l=>l.from<=today&&l.to>=today).map(l=>{const sb=(l.subs||[]).filter(x=>x.from<=today&&x.to>=today).map(x=>x.name);return l.name+(l.reason?'（'+l.reason+'）':'')+(sb.length?'，代理 '+sb.join('、'):'')});
+ /* 「📋 複製貼 LINE」用的純文字（不含「我」的個人資訊） */
+ const un=h=>{const t=document.createElement('textarea');t.innerHTML=String(h||'').replace(/<[^>]+>/g,'');return t.value};
+ dutyPlain=[`🌙 ${md(today)} 值班`,(duty||wardTxt)?'病房：'+un(duty||wardTxt):'',erDuty?'泌尿科急診：'+un(erDuty):'',ibLv.length?'休假代理：'+ibLv.join('；'):'',lv.length?'住院醫師休假：'+lv.join('、'):'',vl.length?'主治休假：'+un(vl.join('、')):''].filter(Boolean).join('\n');
  const tu=new Set(TOOLS.map(t=>t.u)),lk=((S.links&&S.links.items)||[]).filter(l=>l.u&&!tu.has(l.u));
  const tool=t=>{const tg=t.ext?'target="_blank" rel="noopener"':'';return `<div class="tool"><a class="go" href="${t.u}" ${tg}><b><span class="ic">${t.i}</span>${t.n}${t.ext?' <small class="note">↗</small>':''}${t.phi&&NEED()?' <span class="chip a">🔒 需登入</span>':''}</b><p>${t.d}</p></a>${t.sub?`<div class="row" style="gap:6px;margin-top:8px">${t.sub.map(([k,v])=>`<a class="btn s" style="text-decoration:none" href="${t.u}#${k}">${v}</a>`).join('')}</div>`:''}</div>`};
  return `<section><h2>① 今日總覽 <small>${md(today)}</small></h2><div class="kpis">${day(S.dT,'今天',today)}${day(S.dM,'明天',tmr)}
   ${(()=>{let d=today;for(let i=0;i<7&&new Date(d+'T00:00:00').getDay()!==2;i++)d=addD(d,1);const w=((S.md&&S.md.weeks)||[]).find(x=>x.d===d),n=(w?(w.outline||[]).length:0)+(((S.mp&&S.mp.items)||[]).filter(x=>!x.del&&x.d===d).length);return `<a class="kpi" href="meeting.html"><span>下次晨會 ${md(d)}</span><b>${n?n+' 項':'—'}</b><span>${w?'簡報已上傳':'還沒有簡報'}</span></a>`})()}${ccKpi()}<a class="kpi" href="./#er"><span>急診刀待處理</span><b>${er.length} 台</b><span>${er.length?`插刀 ${ct('insert')}・緊急 ${ct('urgent')}・一般急 ${ct('general')}`:'目前沒有'}</span></a></div>
   <div class="card" style="margin-top:10px"><dl class="dl">${myDay()}
-   <dt>今晚值班${rd?' <a class="note" href="roster.html">班表</a>':''}</dt><dd>${duty||wardTxt||'<span class="note">值班表未匯入（放進 Drive 科務收件匣，或在調度板「人力與能力」匯入）</span>'}</dd>
+   <dt>今晚值班${rd?' <a class="note" href="roster.html">班表</a>':''}<br><button class="btn s" data-act="dutyCopy" style="margin-top:4px">📋 複製貼 LINE</button></dt><dd>${duty||wardTxt||'<span class="note">值班表未匯入（放進 Drive 科務收件匣，或在調度板「人力與能力」匯入）</span>'}</dd>
    ${erDuty?`<dt>泌尿科急診</dt><dd>${erDuty}</dd>`:''}${ibLv.length?`<dt>休假代理</dt><dd>${esc(ibLv.join('；'))}</dd>`:''}
    <dt>住院醫師休假</dt><dd>${lv.length?esc(lv.join('、')):'<span class="note">無</span>'}</dd>
    <dt>主治休假</dt><dd>${vl.length?vl.join('、'):'<span class="note">無</span>'}</dd></dl></div>${lnCard()}${rulesHub()}${upCard()}${upcoming()}</section>
@@ -250,6 +253,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.11-15',d:'2026-12-11',t:'首頁新增公告、複製今晚值班貼 LINE',s:['科務入口','晨會'],i:['首頁「📢 公告」可以直接新增公告，發布後顯示在入口與晨會網站，也會複製好方便貼到 LINE 群組','「今晚值班」多一個「📋 複製貼 LINE」：一鍵複製今天的病房、急診值班與休假代理']},
  {v:'2026.12.11-14',d:'2026-12-11',t:'排班：匯入已經排好的班表',s:['住院醫師排班'],i:['「📤 匯出・公告」新增「📥 匯入已經排好的班表」：在 Excel／Google 試算表複製整張班表貼上，「值」「值(ICU)」、急診、刀、ICU 單位欄一起帶入並鎖定','「休」「X」「不可」會變成不可值班（Excel 的黑色底色複製不過來）；對不到的名字會先提醒']},
  {v:'2026.12.11-13',d:'2026-12-11',t:'病歷匯出研究擷取：沒內容的急診改放診斷',s:['科務入口'],i:['點進去沒有病歷內容的急診（或其他就診），Excel 全文改放科別與診斷，不再只有一句「沒有出現新的明細內容」']},
  {v:'2026.12.11-12',d:'2026-12-11',t:'病歷匯出：住院只挑重點、研究擷取不再點明細按鈕、🔍 錄下手動點擊',s:['科務入口'],i:['研究擷取的出院病摘只留重點：主訴、入院／出院診斷、住院治療經過、手術、合併症、出院時情況、出院指示、出院帶藥、手術病摘、會診主旨／診斷／建議；病史、身體檢查、系統回顧等照抄的內容與醫囑／護理／病程不收（實測字數少約四分之三）','研究擷取不再點住院／急診裡的明細按鈕，省下大量時間','面板新增「🔍 錄下我手動點一次」：按下後自己點一個明細按鈕，工具記錄它開了新視窗、頁內視窗還是呼叫哪個網址（網址數字已遮掉），可一鍵複製','明細按鈕清單加入「ER Note」「檢傷」「評估紀錄」']},
@@ -553,8 +557,18 @@ window.SITE=Object.assign(window.SITE||{},{page:'hub.html',title:'泌尿科 科�
 /* function 宣告與 var 會提升：首頁在 load() 第一次畫面（有本機快取時）就會叫 upCard()，那時還沒執行到這一行 */
 var upMsg='',upMo='';
 /* 📢 LINE 公告：群組裡打「#公告 …」由 LINE 機器人（Line.gs）存進 line/notices；首頁列最近 30 天、最多 5 則 */
-function lnCard(){const L=((S.ln&&S.ln.items)||[]).filter(x=>x&&x.text&&Date.now()-x.t<30*864e5).slice(0,5);if(!L.length)return'';
- return `<div class="card" style="margin-top:10px"><b>📢 LINE 公告</b>${L.map(x=>`<div style="padding:6px 0;border-bottom:1px solid var(--line,#ddd)"><div style="white-space:pre-wrap">${esc(x.text)}</div><div class="note">${new Date(x.t).getMonth()+1}/${new Date(x.t).getDate()}${x.by?'・'+esc(x.by):''} <button class="btn s" data-act="lnDel" data-id="${esc(x.id)}" style="min-height:22px;padding:0 6px">刪除</button></div></div>`).join('')}</div>`}
+var dutyPlain='';
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act=dutyCopy]');if(!b)return;copyText(dutyPlain).then(ok=>toast(ok?'✓ 已複製今晚值班，貼到 LINE 群組':'複製失敗'))});
+/* 📢 公告：入口直接新增（或 LINE 機器人的「#公告」），存在 line/notices，入口與晨會網站顯示最近 30 天 */
+function lnCard(){const L=((S.ln&&S.ln.items)||[]).filter(x=>x&&x.text&&Date.now()-x.t<30*864e5).slice(0,5);
+ const add=`<details style="margin-top:6px"><summary class="note">＋ 新增公告</summary><textarea id="lnText" rows="3" style="width:100%;margin-top:6px" placeholder="例：12/20 晚上科內尾牙，請在行事曆回覆是否參加（請勿填病人資料）"></textarea><div class="row" style="gap:6px;margin-top:4px"><button class="btn s p" data-act="lnAdd">發布到入口與晨會網站</button><label class="row note" style="gap:4px"><input type="checkbox" id="lnCopy" checked style="min-height:0">同時複製，貼到 LINE 群組</label></div></details>`;
+ if(!L.length)return `<div class="card" style="margin-top:10px"><b>📢 公告</b> <span class="note">最近 30 天沒有公告</span>${add}</div>`;
+ return `<div class="card" style="margin-top:10px"><b>📢 公告</b>${L.map(x=>`<div style="padding:6px 0;border-bottom:1px solid var(--line,#ddd)"><div style="white-space:pre-wrap">${esc(x.text)}</div><div class="note">${new Date(x.t).getMonth()+1}/${new Date(x.t).getDate()}${x.by?'・'+esc(x.by):''} <button class="btn s" data-act="lnDel" data-id="${esc(x.id)}" style="min-height:22px;padding:0 6px">刪除</button></div></div>`).join('')}${add}</div>`}
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-act=lnAdd]');if(!b)return;const t=($('#lnText')||{}).value||'',text=t.trim();
+ if(text.length<2){alert('請先寫公告內容');return}if(/(^|\D)\d{7,8}(\D|$)/.test(text)){alert('公告裡好像有病歷號（7–8 位數字），為了隱私請拿掉後再發布');return}
+ const pid=(window.AUTH&&AUTH.prefs().me)||'',p=P().find(x=>x.id===pid),by=p?(p.full||p.n):'';
+ try{const N=(await get('line/notices'))||{items:[]};N.items=N.items||[];N.items.unshift({id:'n'+Date.now().toString(36),t:Date.now(),text:text.slice(0,1000),by});N.items=N.items.slice(0,50);N.ts=Date.now();await set('line/notices',N);S.ln=N;
+  if(($('#lnCopy')||{}).checked)await copyText('📢 公告\n'+text+'\n— 科務入口 '+location.origin+location.pathname.replace(/[^/]*$/,'')+'hub.html');toast('✓ 已發布'+(($('#lnCopy')||{}).checked?'，也已複製，可以貼到 LINE':''));render()}catch(x){alert('發布失敗，請稍後再試')}});
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-act=lnDel]');if(!b||!confirm('刪除這則公告？'))return;
  try{const N=(await get('line/notices'))||{items:[]};N.items=(N.items||[]).filter(x=>x.id!==b.dataset.id);N.ts=Date.now();await set('line/notices',N);S.ln=N;render()}catch(x){alert('刪除失敗')}});
 /* 班表月份選單：自動（表頭→檔名→上傳日期）或指定本月、下個月、下下個月 */
