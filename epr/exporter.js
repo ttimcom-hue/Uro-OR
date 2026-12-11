@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.11 23:15#6939ced0（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.11 23:21#a1354716（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -522,7 +522,7 @@ const EPR_RESEARCH = (() => {
       notes.push(`${r.type}：${kept} 份${dropped ? `（另有 ${dropped} 份不含關鍵字，未收）` : ''}${trimmed ? `（其中 ${trimmed} 份只留和上次${r.cats.includes('住院') ? '住院' : '同科門診'}不同的內容）` : ''}`);
     }
     const fails = sections.flatMap(s => (Array.isArray(s.body) ? s.body : []).filter(l => /^（點「.+」後沒有抓到新內容/.test(l)).map(l => `${String(s.title).replace(/^就診\d+：/, '').slice(0, 30)}：${l}`));
-    if (fails.length) notes.push(`⚠ 住院／急診明細按鈕有 ${fails.length} 次沒抓到內容（請把這段貼給開發者）：\n` + fails.slice(0, 3).join('\n'));
+    if (fails.length) notes.push(`⚠ 住院／急診明細按鈕有 ${fails.length} 次沒抓到內容（請把這段貼給開發者）：\n` + [...fails.filter(f => /按鈕程式：/.test(f)), ...fails.filter(f => !/按鈕程式：/.test(f))].slice(0, 3).join('\n') + '\n（也可以在病歷上點開一筆住院，按面板的「🩺 檢查明細按鈕」→「📋 複製」）');
     for (const a of missingAnchor) notes.push(`⚠ 沒有 ${a} 開始日（未輸入、用藥與紀錄都找不到）${fallback.has(a) ? '，時間範圍改從最早的泌尿科門診算起，「' + a + '前後」必抓略過' : '，以它計算的時間範圍改為不限'}`);
     rows.sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : 0);
     const basics = basicsOf(sections);
@@ -608,7 +608,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.11 23:15";
+  const EPR_BUILD = "2026.12.11 23:21";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -2032,9 +2032,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
         else if (!rb.mut && !rb.newCaps.length) {
           state.btnFail.set(bb.label, (state.btnFail.get(bb.label) || 0) + 1);
           if ((state.btnFailBatch.get(bb.label) || 0) >= 0) state.btnFailBatch.set(bb.label, (state.btnFailBatch.get(bb.label) || 0) + 1);
-          if (!state.btnDiag) state.btnDiag = new Set();
-          if (!state.btnDiag.has(bb.label)) { state.btnDiag.add(bb.label); rb.handler = btnHandler(bb.el); }   // 每種按鈕只附一次程式線索
         }
+        if (!okB) { if (!state.btnDiag) state.btnDiag = new Set(); if (!state.btnDiag.has(bb.label)) { state.btnDiag.add(bb.label); rb.handler = btnHandler(bb.el); } }   // 每種按鈕只附一次程式線索（畫面有變動但沒抓到的也附）
         if (!okB) sections.push({ title: btnTitle, body: [`（點「${bb.label}」後沒有抓到新內容。診斷：畫面異動 ${rb.mut} 次、系統回傳 ${rb.newCaps.length} 筆${rb.retried ? '、已換備用點法重試' : ''}${rb.blocked ? '、有被阻擋的視窗' : ''}${rb.evMsgs.length ? '、事件：' + rb.evMsgs.join('；') : ''}；按鈕標籤：${btnSig(bb.el)}${rb.handler ? '；按鈕程式：' + rb.handler : ''}）`] });
         if (s.medSummary) collectMeds(dateOf(key));
         closeOverlayModals();
@@ -2750,8 +2749,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
         if (a === 'close') o.remove();
         else if (a === 'diag') {
           const bs = detailButtons({ ...s, detailBtns: true, detailButtons: s.detailButtons || DEFAULTS.detailButtons });
-          const txt = bs.length ? bs.map((b, i) => `${i + 1}. ${b.label}：${btnSig(b.el)}`).join('\n') : '畫面上沒有找到明細按鈕：請先在彙總清單點開一筆住院或急診，再按一次。';
-          overlay(`🩺 目前畫面的明細按鈕（${bs.length} 個）。請全選複製貼給開發者（不含病人資料）：<textarea readonly style="width:100%;height:160px;color:#000;font-size:11px">${esc(txt)}</textarea>`, { done: true });
+          const shape = el => { try { const c = el.cloneNode(true); c.querySelectorAll('*').forEach(n => { for (const t of [...n.childNodes]) if (t.nodeType === 3) t.remove(); }); for (const t of [...c.childNodes]) if (t.nodeType === 3) t.remove(); return c.outerHTML.replace(/\s+/g, ' ').slice(0, 400); } catch (e) { return '?'; } };   // 只留標籤與屬性，不含畫面文字
+          const w = window, lib = [w.jQuery ? 'jQuery ' + (w.jQuery.fn && w.jQuery.fn.jquery) : '', w.angular ? 'AngularJS ' + ((w.angular.version || {}).full || '') : '', w.ng ? 'Angular' : '', w.Vue ? 'Vue' : '', w.React ? 'React' : ''].filter(Boolean).join('、') || '（沒偵測到常見框架）';
+          const txt = bs.length ? [`版本 ${BUILD_LABEL}；網頁框架：${lib}`, ...bs.map((b, i) => `${i + 1}. ${b.label}：${btnSig(b.el)}\n   按鈕程式：${btnHandler(b.el)}`), '按鈕所在區塊：' + shape(bs[0].el.parentElement || bs[0].el)].join('\n') : '畫面上沒有找到明細按鈕：請先在彙總清單點開一筆住院或急診，再按一次。';
+          overlay(`🩺 目前畫面的明細按鈕（${bs.length} 個）。按「複製」後貼給開發者（只有程式碼，不含病人資料）：<textarea readonly class="dtxt" style="width:100%;height:200px;color:#000;font-size:11px">${esc(txt)}</textarea><button class="dcopy" style="color:#000">📋 複製</button>`, { done: true });
+          { const ov = document.getElementById(OVERLAY_ID), b = ov && ov.querySelector('.dcopy'); if (b) b.onclick = () => { const t = ov.querySelector('.dtxt'); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} if (navigator.clipboard) navigator.clipboard.writeText(t.value).then(() => { b.textContent = '✓ 已複製'; }, () => {}); if (ok) b.textContent = '✓ 已複製'; }; }
           return;
         }
         else if (a === 'rreset') { o.querySelector('.rrules').value = EPR_RESEARCH.DEFAULT_RULES; await saveSettings({ researchRules: '' }); }
