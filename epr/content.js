@@ -1574,10 +1574,10 @@
   // ---------- 研究擷取 ----------
   // 抓取時要完整（不精簡重複、不略過就診、每類就診都點明細），才能每份文件獨立成一列
   function researchSettings(s) {
-    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: true, detailCats: '', allYears: true, yearStopEmpty: s.yearStopEmpty };
+    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: true, detailCats: '', allYears: true, yearStopEmpty: false };   // 研究要完整病程：所有年份範圍都抓，不在空範圍停
   }
   function researchOf(out, no, anchors, s) {
-    return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES });
+    return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES, diffOpd: s.researchDiff !== false });
   }
   function researchDownload(rows, summaries) {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
@@ -1592,7 +1592,7 @@
     rows.forEach(r => { by[r.type] = (by[r.type] || 0) + 1; });
     const per = summaries.map(x => `<div style="margin-top:4px"><b>${esc(x.no)}</b>：ADT ${esc(x.anchors.ADT || '—')}、ARPI ${esc(x.anchors.ARPI || '—')}<br><span style="color:#cbd5e1;font-size:12px">${(x.notes || []).map(esc).join('<br>')}</span></div>`).join('');
     overlay(`${extra}✅ 研究擷取完成：共 ${rows.length} 份文件（${Object.entries(by).map(([k, v]) => `${esc(k)} ${v}`).join('、') || '無'}）<br>
-      ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
+      ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「基本資料」工作表有生日、身高體重、癌登分期；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
       ${per}<div style="color:#cbd5e1;font-size:12px;margin-top:4px">已去除姓名與身分證號，只留病歷號。可直接把「文件」工作表的列貼進 AI 擷取範本。</div>`, { done: true });
     const b = document.querySelector('#' + OVERLAY_ID + ' [data-x]');
     if (b) { b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
@@ -1613,7 +1613,7 @@
     if (s.research) {
       const no = patientInfo().patient || '';
       const r = researchOf(out, no, { ADT: s.researchAdt, ARPI: s.researchArpi }, s);
-      const sum = { no, anchors: r.anchors, anchorSrc: r.anchorSrc, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
+      const sum = { no, basics: r.basics, anchors: r.anchors, anchorSrc: r.anchorSrc, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
       return researchPanel([sum], r.rows, researchDownload(r.rows, [sum]));
     }
     await exportDocs(out.sections, out.skipped, s);
@@ -1744,7 +1744,7 @@
         let rr = null, rSum = null;
         if (bs.research) {
           rr = researchOf(out, no, anchorsBy[no] || {}, bs);
-          rSum = { no, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes };
+          rSum = { no, basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes };
           rr.rows.forEach(r => rRows.push(r)); rSums.push(rSum);
           results.push({ no, downloaded: 1, research: rr.rows.length });
         } else {
@@ -1957,6 +1957,7 @@
           找哪裡：「類別:門診」＝整筆門診；「內文:bone scan/WBBS」＝從紀錄內文找提到這些字的句子；其他字比對區塊標題、明細按鈕、科別。時間範圍：全部、ARPI-6m~2026-09-30、ADT-1m~…、2020-01-01~…。必抓：ARPI前後、最後一次。</div>
         <textarea class="rrules" rows="7" style="width:100%;box-sizing:border-box;color:#000;font-size:11px;white-space:pre;overflow-x:auto">${esc(s.researchRules || EPR_RESEARCH.DEFAULT_RULES)}</textarea>
         ${s.researchRules ? '<div style="font-size:12px;color:#fbbf24">你目前用的是自己存的規則；預設規則有更新時不會自動套用，要用新版請按「恢復預設規則」。</div>' : ''}
+        <label style="display:block;margin:3px 0"><input type="checkbox" class="rdiff" ${s.researchDiff !== false ? 'checked' : ''}> 門診只留和上一次同科門診不同的內容（copy-forward 的病史不重複，檔案小很多）</label>
         <button data-b="rreset">恢復預設規則</button>
       </details>
       <details style="margin-top:6px"><summary style="cursor:pointer">🧑‍🤝‍🧑 批量：多位病人</summary>
@@ -2013,7 +2014,7 @@
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'diag') {

@@ -157,7 +157,7 @@ function installHook(window) {
 const EPR_RESEARCH = (() => {
   // 規則：一行一種文件。欄位用「|」分隔：
   //   文件類型 | 找哪裡 | 時間範圍 | 只留含這些字的（空白＝全部） | 必抓
-  // 找哪裡：「類別:門診」＝整筆門診就診；其他字＝比對區塊標題（■ …）、明細按鈕名稱、就診科別
+  // 找哪裡：「類別:門診」＝整筆門診就診（可加「科別:泌尿」只收該科）；「內文:a/b」＝內文提到的句子；其他字＝比對區塊標題（■ …）、明細按鈕名稱、就診科別
   // 時間範圍：全部｜ARPI-6m~2026-09-30｜ADT-1m~2026-09-30｜2020-01-01~2026-09-30（m 月、d 天、y 年）
   // 必抓：ARPI前後（ARPI 開始日最接近的前、後各一次）、最後一次
   const OPD_WORDS = 'ECOG,progress,PD,rising PSA,CRPC,stop,hold,off,restart,resume,switch,docetaxel,radiotherapy,RT,bicalutamide,orchiectomy,hospice,自費,健保,停藥,復發,轉移';
@@ -168,7 +168,8 @@ const EPR_RESEARCH = (() => {
     '出院病摘 | 類別:住院 | 全部 |  | ',
     '急診紀錄 | 類別:急診 | ADT-1m~2026-09-30 |  | ',
     '放療紀錄 | 放射腫瘤,放療,放射治療,radiotherapy | 全部 |  | ',
-    `門診紀錄 | 類別:門診 | ADT-1m~2026-09-30 | ${OPD_WORDS} | ARPI前後,最後一次`
+    '泌尿科門診 | 類別:門診,科別:泌尿 | ADT-1m~2026-09-30 |  | ARPI前後,最後一次',
+    `其他科門診 | 類別:門診 | ADT-1m~2026-09-30 | ${OPD_WORDS} | `
   ].join('\n');
 
   const ARPI_RE = /abiraterone|zytiga|澤珂|enzalutamide|xtandi|安可坦|apalutamide|erleada|安列康|darolutamide|nubeqa|諾倍戈/i;
@@ -216,7 +217,8 @@ const EPR_RESEARCH = (() => {
         cats: where.filter(w => /^類別[:：]/.test(w)).map(w => w.replace(/^類別[:：]/, '')),
         // 「內文:bone scan/WBBS」＝從門診、病摘的內文裡找提到這些字的句子（報告不在病歷系統時，醫師常把結果寫進紀錄）
         textWords: where.filter(w => /^內文[:：]/.test(w)).flatMap(w => w.replace(/^內文[:：]/, '').split('/')).map(x => x.trim()).filter(Boolean),
-        words: where.filter(w => !/^(類別|內文)[:：]/.test(w)),
+        depts: where.filter(w => /^科別[:：]/.test(w)).map(w => w.replace(/^科別[:：]/, '')),
+        words: where.filter(w => !/^(類別|內文|科別)[:：]/.test(w)),
         range: parseRange(f[2]),
         filter: split(f[3]),
         must: split(f[4])
@@ -316,7 +318,58 @@ const EPR_RESEARCH = (() => {
     return '';
   }
 
-  // 主程式：回傳 { rows:[{no,date,type,text,src,note}], anchors, notes:[] }
+  // 就診列「2026-10-07 門診 泌尿科四診 P 14 …」→ 科別（去掉幾診）：泌尿科
+  function deptOf(visit) {
+    const toks = String(visit || '').replace(DATE_G, '').trim().split(/\s+/);
+    const i = toks.findIndex(x => /^(門診|住院|急診)$/.test(x));
+    return (toks[i + 1] || '').replace(/[一二三四五六七八九十\d]+診$/, '');
+  }
+  const sameDept = (a, b) => (/泌尿/.test(a) && /泌尿/.test(b)) || a === b;
+
+  // 基本資料：生日、性別、身高、體重、癌登分期
+  function basicsOf(sections) {
+    const sec = sections.find(s => /^基本資料/.test(String(s.title || '')) && Array.isArray(s.body));
+    const b = { birth: '', sex: '', height: '', weight: '', stage: '' };
+    if (!sec) return b;
+    const val = re => { for (const l of sec.body) { const m = String(l).match(re); if (m) return m[1].trim(); } return ''; };
+    b.birth = val(/^\s*生日\s*[：:]\s*(.+)$/);
+    b.sex = val(/^\s*性別\s*[：:]\s*(.+)$/);
+    b.height = val(/^\s*身高[^：:]*[：:]\s*(.+)$/);
+    b.weight = val(/^\s*體重[^：:]*[：:]\s*(.+)$/);
+    // 「■ 癌症期別」表格
+    let inSt = false, head = null; const st = [];
+    for (const l of sec.body) {
+      if (/^■ /.test(l)) { inSt = /癌症期別|癌登/.test(l); head = null; continue; }
+      if (!inSt || !/^\|/.test(l)) continue;
+      const cells = l.replace(/^\||\|$/g, '').split('|').map(x => x.trim());
+      if (/^-+$/.test(cells[0] || '')) continue;
+      if (!head) { head = cells; continue; }
+      const g = k => { const i = head.findIndex(h => h.includes(k)); return i >= 0 ? cells[i] || '' : ''; };
+      st.push([g('癌症'), g('分期'), g('內容'), g('日期') ? `（${g('日期')}）` : ''].filter(Boolean).join(' '));
+    }
+    b.stage = st.join('\n');
+    return b;
+  }
+
+  // 門診 copy-forward：只留和上一次同科門診不同的行；沿用上次句子再補充的只留補充部分
+  function diffText(cur, prev) {
+    const pl = prev.split('\n').map(l => l.trim().replace(/\s+/g, ' ')).filter(Boolean);
+    const ps = new Set(pl);
+    const out = []; let same = 0;
+    for (const l of cur.split('\n')) {
+      const k = l.trim().replace(/\s+/g, ' ');
+      if (!k) continue;
+      if (/^■/.test(k)) { out.push(l); continue; }
+      if (ps.has(k)) { same++; continue; }
+      let pre = 0;
+      for (const p of pl) { let i = 0; const m = Math.min(p.length, k.length); while (i < m && p[i] === k[i]) i++; if (i >= 40 && i >= p.length * 0.6 && i > pre) pre = i; }
+      if (pre) { const add = k.slice(pre).replace(/^[^\s,.;，。；(（]*/, '').trim(); same++; if (add) out.push('…' + add); continue; }
+      out.push(l);
+    }
+    return { text: out.join('\n'), same, empty: !out.some(l => !/^■/.test(l.trim())) };
+  }
+
+  // 主程式：回傳 { rows:[{no,date,type,text,src,note}], anchors, notes:[], basics }
   function buildRows(sections, opts) {
     const rules = parseRules(opts.rules || DEFAULT_RULES);
     const us = units(sections);
@@ -324,6 +377,16 @@ const EPR_RESEARCH = (() => {
     const auto = detectAnchors(opts.meds, us.filter(u => !u.sub).map(u => ({ date: u.date, text: u.text })));
     const anchors = { ...auto, ...Object.fromEntries(Object.entries(given).filter(([, v]) => v).map(([k, v]) => [k.toUpperCase(), normDate(v)])) };
     const anchorSrc = Object.fromEntries(Object.keys(anchors).map(k => [k, given[k] || given[k.toLowerCase()] ? '輸入' : '自動推估（用藥最早出現日）']));
+    // 用藥找不到：改找紀錄內文最早提到該藥的就診；再找不到：從最早的泌尿科門診（沒有就用最早的就診）算起，不要只剩最近的紀录
+    const fallback = new Set();
+    const asc = us.filter(u => !u.sub && u.date).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    for (const [k, re] of [['ADT', ADT_RE], ['ARPI', ARPI_RE]]) {
+      if (anchors[k]) continue;
+      const m = asc.find(u => re.test(u.text));
+      if (m) { anchors[k] = m.date; anchorSrc[k] = '自動推估（紀錄內文最早提到）'; continue; }
+      const uro = asc.find(u => u.cat === '門診' && /泌尿/.test(deptOf(u.visit))) || asc[0];
+      if (uro) { anchors[k] = uro.date; anchorSrc[k] = `找不到，改從最早的${/泌尿/.test(deptOf(uro.visit)) ? '泌尿科門診' : '就診'}算起`; fallback.add(k); }
+    }
     const name = opts.keepName ? '' : nameOf(sections);
     const notes = [];
     const usedVisit = new Set(), usedBlock = new Set();
@@ -336,6 +399,7 @@ const EPR_RESEARCH = (() => {
       for (const u of us) {
         if (r.cats.length) {
           if (u.sub || !r.cats.includes(u.cat) || usedVisit.has(u.title)) continue;
+          if (r.depts.length && !r.depts.some(d => deptOf(u.visit).includes(d))) continue;
           // 整筆就診＝這筆的畫面內容＋裡面點開的各明細（入院病摘完整版、醫囑、病程、護理…），一次住院／急診一份
           const subs = us.filter(x => x.sub && x.title.split(' › ')[0] === u.title);
           const text = [u.text, ...subs.map(x => `■■ ${x.sub}\n${x.text}`)].join('\n');
@@ -391,28 +455,50 @@ const EPR_RESEARCH = (() => {
         const am = m.match(/^([A-Za-z]+)\s*前後/);
         if (am) {
           const a = anchors[am[1].toUpperCase()];
-          if (!a) { missingAnchor.add(am[1].toUpperCase()); continue; }
+          if (!a || fallback.has(am[1].toUpperCase())) { missingAnchor.add(am[1].toUpperCase()); continue; }
           const before = byDate.filter(c => c.date <= a).pop(), after = byDate.find(c => c.date > a);
           if (before) must.set(before, must.has(before) ? must.get(before) + '、' + am[1] + ' 開始前' : am[1] + ' 開始前（' + a + '）');
           if (after) must.set(after, must.has(after) ? must.get(after) + '、' + am[1] + ' 開始後' : am[1] + ' 開始後（' + a + '）');
         }
       }
-      let kept = 0, dropped = 0;
+      let kept = 0, dropped = 0, trimmed = 0;
+      const keptC = [];
       for (const c of cands) {
         const hit = fre ? fre.match(c.text) : '';
         if (fre && !hit && !must.has(c)) { dropped++; continue; }
         if (c.whole) usedVisit.add(c.key); else usedBlock.add(c.key);
-        const note = [c.quote ? '內文引述（不是原始報告，日期為寫進紀錄的就診日）' : '', must.get(c) ? '必抓：' + must.get(c) : '', hit ? '關鍵字：' + hit : ''].filter(Boolean).join('；');
+        c.hit = hit; keptC.push(c);
+      }
+      // 門診 copy-forward：依日期由舊到新，和上一份「同科」門診比，只留不同的行
+      if (opts.diffOpd !== false && r.cats.includes('門診')) {
+        const lastBy = [];
+        for (const c of [...keptC].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1)) {
+          const d = deptOf(c.u.visit), prev = lastBy.find(x => sameDept(x.d, d));
+          const full = c.text;
+          if (prev) {
+            const df = diffText(full, prev.text);
+            if (df.same) { c.text = (df.empty ? '（內容與上次同科門診相同）' : df.text) + `\n（與上次同科門診 ${prev.date} 相同的 ${df.same} 行已省略）`; trimmed++; }
+            prev.text = full; prev.date = c.date;
+          } else lastBy.push({ d, text: full, date: c.date });
+        }
+      }
+      const imgRe = /骨掃描|bone|CT|MRI|PET|影像/i;
+      for (const c of keptC) {
+        let near = '';
+        if (anchors.ARPI && !fallback.has('ARPI') && imgRe.test(r.type) && c.date && Math.abs(new Date(c.date) - new Date(anchors.ARPI)) <= 92 * 864e5) near = '★ ARPI 開始前後 3 個月內';
+        const note = [near, c.quote ? '內文引述（不是原始報告，日期為寫進紀錄的就診日）' : '', must.get(c) ? '必抓：' + must.get(c) : '', c.hit ? '關鍵字：' + c.hit : ''].filter(Boolean).join('；');
         rows.push({ no: opts.no || '', date: c.date, type: r.type, text: scrub(c.text, name), src: scrub(c.src, name), note });
         kept++;
       }
-      notes.push(`${r.type}：${kept} 份${dropped ? `（另有 ${dropped} 份不含關鍵字，未收）` : ''}`);
+      notes.push(`${r.type}：${kept} 份${dropped ? `（另有 ${dropped} 份不含關鍵字，未收）` : ''}${trimmed ? `（其中 ${trimmed} 份只留和上次同科門診不同的內容）` : ''}`);
     }
     const fails = sections.flatMap(s => (Array.isArray(s.body) ? s.body : []).filter(l => /^（點「.+」後沒有抓到新內容/.test(l)).map(l => `${String(s.title).replace(/^就診\d+：/, '').slice(0, 30)}：${l}`));
     if (fails.length) notes.push(`⚠ 住院／急診明細按鈕有 ${fails.length} 次沒抓到內容（請把這段貼給開發者）：\n` + fails.slice(0, 3).join('\n'));
-    for (const a of missingAnchor) notes.push(`⚠ 沒有 ${a} 開始日（未輸入、用藥也找不到），以它計算的時間範圍改為不限`);
+    for (const a of missingAnchor) notes.push(`⚠ 沒有 ${a} 開始日（未輸入、用藥與紀錄都找不到）${fallback.has(a) ? '，時間範圍改從最早的泌尿科門診算起，「' + a + '前後」必抓略過' : '，以它計算的時間範圍改為不限'}`);
     rows.sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : 0);
-    return { rows, anchors, anchorSrc, notes };
+    const basics = basicsOf(sections);
+    if (basics.birth && !opts.keepName) { /* 生日保留（研究需要年齡）；姓名、身分證號已去除 */ }
+    return { rows, anchors, anchorSrc, notes, basics };
   }
 
   // 病歷號清單：一行一位，可附 ADT／ARPI 開始日（「ADT=2021-10-01」或依序第一個日期＝ADT、第二個＝ARPI）
@@ -473,13 +559,16 @@ const EPR_RESEARCH = (() => {
   function workbook(rows, summaries) {
     const info = [['病歷號', 'ADT 開始', 'ARPI 開始', '日期來源', '各類文件份數與注意事項']];
     for (const s of summaries) info.push([s.no, s.anchors.ADT || '', s.anchors.ARPI || '', Object.entries(s.anchorSrc || {}).map(([k, v]) => `${k}：${v}`).join('；'), (s.notes || []).join('\n')]);
+    const basic = [['病歷號', '生日', '性別', '身高', '體重', '癌登分期']];
+    for (const s of summaries) { const b = s.basics || {}; basic.push([s.no, b.birth || '', b.sex || '', b.height || '', b.weight || '', b.stage || '']); }
     return xlsxFiles([
       { name: '文件', table: toTable(rows), widths: [12, 12, 16, 100, 40, 30] },
+      { name: '基本資料', table: basic, widths: [12, 18, 6, 22, 22, 80] },
       { name: '說明', table: info, widths: [12, 12, 12, 30, 80] }
     ]);
   }
 
-  return { DEFAULT_RULES, OPD_WORDS, parseRules, parseRange, buildRows, parsePatients, detectAnchors, scrub, workbook, toTable, xlsxFiles, normDate, shift };
+  return { DEFAULT_RULES, OPD_WORDS, deptOf, diffText, basicsOf, parseRules, parseRange, buildRows, parsePatients, detectAnchors, scrub, workbook, toTable, xlsxFiles, normDate, shift };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEARCH;
 
@@ -2059,10 +2148,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
   // ---------- 研究擷取 ----------
   // 抓取時要完整（不精簡重複、不略過就診、每類就診都點明細），才能每份文件獨立成一列
   function researchSettings(s) {
-    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: true, detailCats: '', allYears: true, yearStopEmpty: s.yearStopEmpty };
+    return { ...s, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: true, detailBtns: true, detailCats: '', allYears: true, yearStopEmpty: false };   // 研究要完整病程：所有年份範圍都抓，不在空範圍停
   }
   function researchOf(out, no, anchors, s) {
-    return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES });
+    return EPR_RESEARCH.buildRows(out.sections, { no, anchors, meds: state.meds, rules: s.researchRules || EPR_RESEARCH.DEFAULT_RULES, diffOpd: s.researchDiff !== false });
   }
   function researchDownload(rows, summaries) {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
@@ -2077,7 +2166,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     rows.forEach(r => { by[r.type] = (by[r.type] || 0) + 1; });
     const per = summaries.map(x => `<div style="margin-top:4px"><b>${esc(x.no)}</b>：ADT ${esc(x.anchors.ADT || '—')}、ARPI ${esc(x.anchors.ARPI || '—')}<br><span style="color:#cbd5e1;font-size:12px">${(x.notes || []).map(esc).join('<br>')}</span></div>`).join('');
     overlay(`${extra}✅ 研究擷取完成：共 ${rows.length} 份文件（${Object.entries(by).map(([k, v]) => `${esc(k)} ${v}`).join('、') || '無'}）<br>
-      ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
+      ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「基本資料」工作表有生日、身高體重、癌登分期；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
       ${per}<div style="color:#cbd5e1;font-size:12px;margin-top:4px">已去除姓名與身分證號，只留病歷號。可直接把「文件」工作表的列貼進 AI 擷取範本。</div>`, { done: true });
     const b = document.querySelector('#' + OVERLAY_ID + ' [data-x]');
     if (b) { b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
@@ -2098,7 +2187,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     if (s.research) {
       const no = patientInfo().patient || '';
       const r = researchOf(out, no, { ADT: s.researchAdt, ARPI: s.researchArpi }, s);
-      const sum = { no, anchors: r.anchors, anchorSrc: r.anchorSrc, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
+      const sum = { no, basics: r.basics, anchors: r.anchors, anchorSrc: r.anchorSrc, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
       return researchPanel([sum], r.rows, researchDownload(r.rows, [sum]));
     }
     await exportDocs(out.sections, out.skipped, s);
@@ -2229,7 +2318,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
         let rr = null, rSum = null;
         if (bs.research) {
           rr = researchOf(out, no, anchorsBy[no] || {}, bs);
-          rSum = { no, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes };
+          rSum = { no, basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes };
           rr.rows.forEach(r => rRows.push(r)); rSums.push(rSum);
           results.push({ no, downloaded: 1, research: rr.rows.length });
         } else {
@@ -2442,6 +2531,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
           找哪裡：「類別:門診」＝整筆門診；「內文:bone scan/WBBS」＝從紀錄內文找提到這些字的句子；其他字比對區塊標題、明細按鈕、科別。時間範圍：全部、ARPI-6m~2026-09-30、ADT-1m~…、2020-01-01~…。必抓：ARPI前後、最後一次。</div>
         <textarea class="rrules" rows="7" style="width:100%;box-sizing:border-box;color:#000;font-size:11px;white-space:pre;overflow-x:auto">${esc(s.researchRules || EPR_RESEARCH.DEFAULT_RULES)}</textarea>
         ${s.researchRules ? '<div style="font-size:12px;color:#fbbf24">你目前用的是自己存的規則；預設規則有更新時不會自動套用，要用新版請按「恢復預設規則」。</div>' : ''}
+        <label style="display:block;margin:3px 0"><input type="checkbox" class="rdiff" ${s.researchDiff !== false ? 'checked' : ''}> 門診只留和上一次同科門診不同的內容（copy-forward 的病史不重複，檔案小很多）</label>
         <button data-b="rreset">恢復預設規則</button>
       </details>
       <details style="margin-top:6px"><summary style="cursor:pointer">🧑‍🤝‍🧑 批量：多位病人</summary>
@@ -2498,7 +2588,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
       b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'diag') {
