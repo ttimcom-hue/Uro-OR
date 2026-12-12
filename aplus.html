@@ -50,26 +50,35 @@ ol{padding-left:22px;margin:6px 0}li{margin:3px 0}
  </details>
  <hr style="border:none;border-top:1px solid var(--line);margin:18px 0">
  <h2>📋 病歷匯出（書籤）</h2>
- <p>從病歷彙總逐筆點進每一次門診／急診／住院，連「入院病摘完整版、住院醫囑、病程紀錄、護理紀錄」等明細一起抓，整理成可貼進 Google 文件的文字。免安裝外掛、不需管理員權限。可一次處理多位病人。</p>
+ <p>把 EPR 的病歷自動一筆一筆點開整理好：可以存成<b>病歷文字檔</b>（自己看、交班、貼到 Google 文件），或做成<b>研究用 Excel</b>（病理、影像、門診、出院病摘、用藥一份一列，自動去掉姓名與身分證號）。一次可以抓很多位病人。不用安裝、不需要管理員權限。</p>
+ <h3 style="margin:14px 0 4px">第一次：把按鈕放到書籤列（只要做一次）</h3>
  <ol>
-  <li>Chrome 按 <code>Ctrl+Shift+B</code> 顯示書籤列。</li>
-  <li>用滑鼠把下面的按鈕<b>拖曳</b>到書籤列（不要用點的）：</li>
+  <li>在 Chrome 按 <code>Ctrl+Shift+B</code>，讓網址列下方出現書籤列。</li>
+  <li>用滑鼠把下面的藍色按鈕<b>拖到書籤列上放開</b>（不要用點的）：</li>
  </ol>
  <div class="row">
   <a class="btn" id="eprLoader" href="hub.html" draggable="true" onclick="return eprDrag()">📋 匯出病歷</a>
   <a class="btn o" id="eprFixed" href="hub.html" draggable="true" onclick="return eprDrag()" style="display:none">📋 匯出病歷（固定版）</a>
   <span class="mut" id="eprMsg"></span>
  </div>
- <p class="mut">「匯出病歷」是<b>自動更新版</b>，之後工具更新你不用重拖。若點了跳出「安全設定不允許載入外部程式」，改拖旁邊的<b>固定版</b>（整支程式都在書籤裡，不連外部網址；缺點是日後更新要再拖一次）。</p>
+ <p class="mut">工具更新時不用重拖，會自動用最新版。</p>
+ <h3 style="margin:14px 0 4px">每次使用</h3>
+ <ol>
+  <li>登入 EPR，<b>查詢一位病人</b>（停在哪一頁都可以）。</li>
+  <li>點書籤列的「<b>📋 匯出病歷</b>」，畫面右下角會出現面板。</li>
+  <li>照面板的 <b>①②③</b> 做：<br>① 選「病歷文字檔」或「研究用 Excel」　② 選「目前這位」或「多位」（多位就貼上病歷號，一行一位）　③ 按「<b>▶ 開始</b>」。</li>
+  <li>抓的時候不要操作那個分頁（可以切到別的視窗做事，但不要縮小）。抓完會<b>自動下載</b>。</li>
+ </ol>
  <details>
-  <summary>怎麼用</summary>
-  <ol>
-   <li>登入 EPR、查詢病人、停在<b>病歷彙總</b>頁，把上方「年份範圍」選到最大。</li>
-   <li>點書籤列的「📋 匯出病歷」，右下角出現面板。</li>
-   <li>按「設定每次就診列」，在彙總裡點一筆就診當範例；確認面板顯示「共 N 筆」等於實際就診數。</li>
-   <li>按「開始抓取」（過程中請勿操作頁面）。完成後按「📋 複製並開啟 Google 文件」，在新文件按 <code>Ctrl+V</code> 貼上；或按「下載」存檔後上傳雲端硬碟轉檔。</li>
-  </ol>
-  <p class="mut">手動建立書籤：按 <button class="btn o" id="eprCopyL" style="padding:2px 10px">複製自動更新版網址</button> 或 <button class="btn o" id="eprCopyF" style="padding:2px 10px">複製固定版網址</button>，在書籤列右鍵「新增網頁」貼上。</p>
+  <summary>常見問題</summary>
+  <ul>
+   <li><b>面板說「已有新版」</b>：重新整理 EPR 頁面（按 F5），再點一次書籤。</li>
+   <li><b>點書籤跳出「安全設定不允許載入外部程式」</b>：改把上面的「固定版」按鈕拖到書籤列使用（缺點是工具更新後要重拖一次）。</li>
+   <li><b>中途被打斷</b>（關掉分頁、電腦睡眠）：重新點書籤，面板會出現「⏯ 繼續上次批量」，按下去接著抓。</li>
+   <li><b>想同時抓更快</b>：可以開兩個 EPR 分頁，各貼不同的病歷號一起跑（不建議超過兩個）。</li>
+   <li><b>有些內容抓不到</b>：面板最下面「🛠 抓不到東西時」有檢查工具，把結果複製給開發者。</li>
+   <li><b>手動建立書籤</b>：按 <button class="btn o" id="eprCopyL" style="padding:2px 10px">複製自動更新版網址</button> 或 <button class="btn o" id="eprCopyF" style="padding:2px 10px">複製固定版網址</button>，在書籤列按右鍵「新增網頁」，網址欄貼上。</li>
+  </ul>
  </details>
  <div class="warn">⚠️ 病歷屬敏感個資。請用<b>院方的 Google 帳號</b>並遵守院內資安與個資規範。本工具只在你的瀏覽器內執行，擷取的病歷只進你自己的 Google 文件，不經任何第三方伺服器；工具程式碼本身不含病人資料。</div>
 </section>

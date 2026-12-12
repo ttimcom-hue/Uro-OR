@@ -373,7 +373,7 @@
       o = document.createElement('div');
       o.id = OVERLAY_ID;
       o.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#1e293b;color:#fff;' +
-        'font:13px/1.5 "Microsoft JhengHei",sans-serif;padding:12px 14px;border-radius:8px;max-width:400px;box-shadow:0 4px 16px #0006';
+        'font:13px/1.5 "Microsoft JhengHei",sans-serif;padding:12px 14px;border-radius:8px;max-width:400px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;box-shadow:0 4px 16px #0006';
       document.documentElement.appendChild(o);
     }
     o.innerHTML = `<div style="font-weight:bold;margin-bottom:4px">📋 病歷匯出 <span style="font-weight:normal;font-size:11px;color:#94a3b8">版本 ${BUILD_LABEL}</span></div>${state.newer && !state.running ? `<div style="font-size:12px;color:#fbbf24;margin-bottom:4px">⚠ 已有新版（${esc(state.newer)}）：請重新整理這個病歷頁面再按書籤，才會用到新版</div>` : ''}<div class="msg">${html}</div>
@@ -2070,19 +2070,54 @@
     const preSkip = skipCount(s.skipVisits, s.keepVisits, s.skipOnlyOutpatient);
     if (!s.subSelector && autoN) flash(autoRows(s).map(x => x.el), '#4caf50', 2500);
     const remembered = !!savedUrl();
-    overlay(`病歷號：${esc(patient || '未偵測到')}
-      <div style="margin:6px 0;padding:6px;background:#0f172a;border-radius:6px">🔎 開啟病歷：
-        <input class="ocno" inputmode="numeric" placeholder="輸入病歷號，Enter" style="width:130px;color:#000;padding:3px 6px;border-radius:4px;border:0">
-        <button data-b="open">開啟 ↗</button>
-        <div class="omsg" style="font-size:12px;color:${remembered ? '#86efac' : '#fbbf24'}">${remembered ? '✓ 已自動記住你的病歷網址（每次開面板會更新，不用再貼）' : '尚未記住網址：在有查到病人的頁面開面板就會自動記住'}</div></div>
+    const card = 'margin:6px 0;padding:7px 8px;background:#0f172a;border-radius:6px';
+    const step = n => `<span style="display:inline-block;width:18px;height:18px;line-height:18px;text-align:center;border-radius:50%;background:#3b82f6;font-size:11px;margin-right:4px">${n}</span>`;
+    const hint = 'font-size:12px;color:#cbd5e1;margin:3px 0';
+    const inp = 'color:#000;border:0;border-radius:4px;padding:3px 6px';
+    overlay(`<div style="${hint}">目前病人：<b style="color:#fff">${esc(patient || '未偵測到（請先在 EPR 查詢一位病人）')}</b></div>
+      <div style="${card}">${step(1)}<b>要匯出成什麼？</b>
+        <label style="display:block;margin:4px 0 2px"><input type="radio" name="eprpur" class="pur" value="normal" ${s.research ? '' : 'checked'}> 📄 <b>病歷文字檔</b>：整份病歷，給自己看、交班、貼到 Google 文件</label>
+        <label style="display:block"><input type="radio" name="eprpur" class="pur" value="research" ${s.research ? 'checked' : ''}> 📊 <b>研究用 Excel</b>：病理、影像、門診、出院病摘、用藥⋯一份一列，自動去掉姓名與身分證號</label>
+        <input type="checkbox" class="rs" ${s.research ? 'checked' : ''} style="display:none">
+      </div>
+      <div style="${card}">${step(2)}<b>抓哪些病人？</b>
+        <label style="margin-left:6px"><input type="radio" name="eprwho" class="who" value="one" checked> 目前這位</label>
+        <label><input type="radio" name="eprwho" class="who" value="many"> 多位（批量）</label>
+        <div class="whoOne">
+          <div class="rsOnly" style="${hint}">ADT／ARPI 開始日（不知道可空白，會從用藥自動推估）：<br>
+            ADT <input class="radt" value="${esc(s.researchAdt || '')}" placeholder="2021-10-01" style="width:92px;${inp}">
+            ARPI <input class="rarpi" value="${esc(s.researchArpi || '')}" placeholder="2023-01-15" style="width:92px;${inp}"></div>
+        </div>
+        <div class="whoMany" style="display:none">
+          <div style="${hint}">貼上病歷號，一行一位。工具會自動一位一位切換、抓完打包成一個檔案下載。</div>
+          <div class="rsOnly" style="${hint}">研究用可在病歷號後面加 ADT、ARPI 開始日（可從試算表直接複製三欄）：<code>12341234　2021-10-01　2023-01-15</code></div>
+          <textarea class="nos" rows="4" style="width:100%;box-sizing:border-box;color:#000" placeholder="12341234&#10;23456789"></textarea>
+        </div>
+        <div class="resume" style="margin-top:4px"></div>
+      </div>
+      <div style="${card}">${step(3)}<b>開始</b>
+        <span style="margin-left:6px">速度 ${sel('spd', [[5, '慢（最安全）'], [3, '一般'], [1.5, '快']], s.delay)}</span>
+        <div style="margin-top:6px">
+          <button data-b="start" class="goOne" style="background:#3b82f6;color:#fff;font-size:14px;padding:5px 14px">▶ 開始匯出這位病人</button>
+          <button data-b="batch" class="goMany" style="background:#3b82f6;color:#fff;font-size:14px;padding:5px 14px;display:none">▶ 開始批量匯出</button>
+        </div>
+        <div style="${hint}">抓取中請不要操作這個分頁（可以切去別的視窗做事，但不要縮小）。抓完會自動下載，不用守著。</div>
+      <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${(s.subSelector || autoN) ? '#86efac' : '#fbbf24'};margin:4px 0">
+        ${s.subSelector ? `已設定範例 ✓（${findItems(s.subSelector, s).length} 筆）` : autoN ? `✓ 找到 ${autoN} 筆就診，可以直接開始` : '目前在病人首頁也沒關係：開始後會自動切到「彙總」找就診清單'}</div>
+      </div>
+      <details style="margin-top:6px"><summary style="cursor:pointer">🔎 開啟其他病歷</summary>
+        <div style="margin:4px 0"><input class="ocno" inputmode="numeric" placeholder="輸入病歷號，Enter" style="width:130px;${inp}">
+        <button data-b="open">開啟 ↗</button></div>
+        <div class="omsg" style="font-size:12px;color:${remembered ? '#86efac' : '#fbbf24'}">${remembered ? '✓ 已記住你的病歷網址' : '尚未記住網址：在有查到病人的頁面開面板就會自動記住'}</div>
+      </details>
+      <details style="margin-top:4px"><summary style="cursor:pointer">⚙️ 進階設定（一般不用改）</summary>
+        <div style="margin:4px 0 0 4px">
       <div style="margin:6px 0">抓取範圍：<label><input type="radio" name="eprmode" class="m" value="summary" ${summaryOnly ? 'checked' : ''}> 只抓彙總（逐筆點入就診）</label>
         <label><input type="radio" name="eprmode" class="m" value="menus" ${summaryOnly ? '' : 'checked'}> 自選選單</label></div>
       <div class="menuWrap" style="${summaryOnly ? 'display:none' : ''}">找到 <b>${items.length}</b> 個選單（橘框）
         <div class="lst" style="max-height:150px;overflow:auto;background:#0f172a;padding:4px;margin:6px 0;border-radius:4px">
           ${items.map((x, i) => `<label style="display:block"><input type="checkbox" data-i="${i}" ${x.note ? '' : 'checked'}> ${esc(x.label)}${x.note ? ` <span style="color:#fbbf24">（${x.note}）</span>` : ''}</label>`).join('')}
         </div></div>
-      <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${(s.subSelector || autoN) ? '#86efac' : '#fbbf24'};margin:4px 0">
-        逐筆就診列：${s.subSelector ? `已設定範例 ✓（${findItems(s.subSelector, s).length} 筆）` : autoN ? `自動偵測到 ${autoN} 筆，直接按「開始抓取」即可` : '目前畫面沒有就診清單（可能在病人首頁）：開始抓取時會自動點上方選單的「彙總」找清單；若找不到再按下方「設定每次就診列」點一筆範例'}</div>
       <details class="sumNote6" style="${summaryOnly ? '' : 'display:none'};margin:4px 0"><summary style="cursor:pointer">⏭ 略過不重要的就診（預計略過 <b class="skn">${preSkip}</b> / ${rowLabels.length} 筆）</summary>
         <div style="font-size:12px;color:#cbd5e1;margin:3px 0">門診的診斷／科別含這些字 → 不點進明細（仍列在彙總清單）。逗號分隔，清空＝全部都抓。</div>
         <input class="skipv" value="${esc(s.skipVisits || '')}" style="width:100%;box-sizing:border-box;color:#000;padding:3px 6px;border-radius:4px;border:0">
@@ -2092,55 +2127,60 @@
         <div style="font-size:12px;color:#cbd5e1;margin:3px 0">例行回診科別：只抓最近一次和最早一次（研究擷取也適用）：</div>
         <input class="sparsev" value="${esc(s.sparseVisits || '')}" style="width:100%;box-sizing:border-box;color:#000;padding:3px 6px;border-radius:4px;border:0">
       </details>
-      格式 ${sel('fmt', [['text', '精簡文字（頁數少、好閱讀）'], ['table', '保留表格']], s.format)}<br>
-      速度 ${sel('spd', [[5, '慢（每項 5 秒，最安全）'], [3, '一般（每項 3 秒）'], [1.5, '快（每項 1.5 秒）']], s.delay)}<br>
-      <label class="sumNote2" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="dbtn" ${s.detailBtns !== false ? 'checked' : ''}> 每筆就診裡自動點入明細（完整病摘、醫囑、病程、護理…）</label><br>
-      <label class="sumNote3" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="trim" ${s.trimRepeat !== false ? 'checked' : ''}> 精簡重複：門診等每次只留跟先前不同的文字</label><br>
-      <label class="sumNote5" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="yrs" ${s.allYears !== false ? 'checked' : ''}> 自動切換所有年份範圍（1~7年、8~14年…，舊資料才找得到）</label><br>
-      <label class="sumNote4" style="${summaryOnly ? '' : 'display:none'}"><input type="checkbox" class="med" ${s.medSummary !== false ? 'checked' : ''}> 用藥彙整：跨就診把同一個藥合併成一列（劑量、頻次、期間、次數）</label><br>
-      <label><input type="checkbox" class="api" ${s.appendApi ? 'checked' : ''}> 附上系統 API 原始資料（頁數會變多）</label>
-      <details class="rsd" style="margin-top:6px;padding:4px 6px;background:#0f172a;border-radius:6px" ${s.research ? 'open' : ''}><summary style="cursor:pointer">🔬 研究擷取（一份文件一列 → Excel）</summary>
-        <label style="display:block;margin:4px 0"><input type="checkbox" class="rs" ${s.research ? 'checked' : ''}> <b>開啟研究擷取</b>：依下方規則挑文件，輸出 Excel（病歷號、日期、文件類型、全文），去除姓名與身分證號</label>
-        <div style="font-size:12px;color:#cbd5e1">這位病人的 ADT／ARPI 開始日（空白＝從用藥自動推估；批量請寫在病歷號後面）</div>
-        ADT <input class="radt" value="${esc(s.researchAdt || '')}" placeholder="2021-10-01" style="width:95px;color:#000;border:0;border-radius:4px;padding:2px 4px">
-        ARPI <input class="rarpi" value="${esc(s.researchArpi || '')}" placeholder="2023-01-15" style="width:95px;color:#000;border:0;border-radius:4px;padding:2px 4px">
-        <div style="font-size:12px;color:#cbd5e1;margin-top:4px">規則（一行一種文件）：<code>文件類型 | 找哪裡 | 時間範圍 | 只留含這些字的 | 必抓</code><br>
-          找哪裡：「類別:門診」＝整筆門診；「內文:bone scan/WBBS」＝從紀錄內文找提到這些字的句子；其他字比對區塊標題、明細按鈕、科別。時間範圍：全部、ARPI-6m~2026-09-30、ADT-1m~…、2020-01-01~…。必抓：ARPI前後、最後一次。</div>
-        <textarea class="rrules" rows="7" style="width:100%;box-sizing:border-box;color:#000;font-size:11px;white-space:pre;overflow-x:auto">${esc(s.researchRules || EPR_RESEARCH.DEFAULT_RULES)}</textarea>
+      <div class="normOnly">格式 ${sel('fmt', [['text', '精簡文字（頁數少、好閱讀）'], ['table', '保留表格']], s.format)}</div>
+      <label class="sumNote2" style="display:${summaryOnly ? 'block' : 'none'}"><input type="checkbox" class="dbtn" ${s.detailBtns !== false ? 'checked' : ''}> 每筆就診裡自動點入明細（完整病摘、醫囑、病程、護理…）</label>
+      <label class="sumNote3" style="display:${summaryOnly ? 'block' : 'none'}"><input type="checkbox" class="trim" ${s.trimRepeat !== false ? 'checked' : ''}> 精簡重複：門診等每次只留跟先前不同的文字</label>
+      <label class="sumNote5" style="display:${summaryOnly ? 'block' : 'none'}"><input type="checkbox" class="yrs" ${s.allYears !== false ? 'checked' : ''}> 自動切換所有年份範圍（1~7年、8~14年…）</label>
+      <label class="sumNote4" style="display:${summaryOnly ? 'block' : 'none'}"><input type="checkbox" class="med" ${s.medSummary !== false ? 'checked' : ''}> 用藥彙整：同一個藥合併成一列</label>
+      <label style="display:block"><input type="checkbox" class="api" ${s.appendApi ? 'checked' : ''}> 附上系統 API 原始資料（頁數會變多）</label>
+      <div class="rsOnly" style="margin-top:6px;padding-top:4px;border-top:1px solid #334155"><b>研究用 Excel 的規則</b>
+        <div style="${hint}">一行一種文件：<code>文件類型 | 找哪裡 | 時間範圍 | 只留含這些字的 | 必抓</code>。找哪裡：「類別:門診」＝整筆門診；「內文:bone scan/WBBS」＝從內文找提到這些字的句子。時間範圍：全部、ARPI-6m~2026-09-30⋯。必抓：ARPI前後、最後一次。</div>
+        <textarea class="rrules" rows="6" style="width:100%;box-sizing:border-box;color:#000;font-size:11px;white-space:pre;overflow-x:auto">${esc(s.researchRules || EPR_RESEARCH.DEFAULT_RULES)}</textarea>
         ${s.researchRules ? '<div style="font-size:12px;color:#fbbf24">你目前用的是自己存的規則；預設規則有更新時不會自動套用，要用新版請按「恢復預設規則」。</div>' : ''}
-        <label style="display:block;margin:3px 0"><input type="checkbox" class="rdiff" ${s.researchDiff !== false ? 'checked' : ''}> 門診只留和上一次同科門診不同的內容（copy-forward 的病史不重複，檔案小很多）</label>
+        <label style="display:block;margin:3px 0"><input type="checkbox" class="rdiff" ${s.researchDiff !== false ? 'checked' : ''}> 門診只留和上一次同科門診不同的內容</label>
         <button data-b="rreset">恢復預設規則</button>
-      </details>
-      <details style="margin-top:6px"><summary style="cursor:pointer">🧑‍🤝‍🧑 批量：多位病人</summary>
-        <div style="font-size:12px;color:#cbd5e1;margin:4px 0">貼上病歷號，一行一個。會逐一切換病人、各自存一份。批量只能「下載」或「直接上傳」，無法用複製。</div>
-        <div style="font-size:12px;color:#cbd5e1;margin:0 0 4px">研究擷取時可在病歷號後面加 ADT、ARPI 開始日（可直接從 Google 試算表複製三欄貼上）：<code>12341234　2021-10-01　2023-01-15</code></div>
-        <textarea class="nos" rows="4" style="width:100%;box-sizing:border-box;color:#000" placeholder="12341234&#10;23456789"></textarea>
-        <button data-b="batch" style="background:#3b82f6;color:#fff;margin-top:4px">▶ 批量抓取</button>
-        <div class="resume" style="margin-top:4px"></div>
-      </details>
-      <div style="margin-top:8px;display:flex;gap:4px;flex-wrap:wrap">
-        <button data-b="start" style="background:#3b82f6;color:#fff">▶ 開始抓取（這位病人）</button>
+      </div>
+      <div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">
         <button data-b="pickSub">${s.subSelector ? '重設就診列' : '設定每次就診列'}</button>
         <button data-b="pickMenu">點選範例選單</button>
-        <button data-b="diag" title="先在病歷上點開一筆住院或急診，再按這個">🩺 檢查明細按鈕</button>
-        <button data-b="probe" title="按下後 20 秒內，自己用滑鼠點一個明細按鈕，工具記錄點了之後發生什麼">🔍 錄下我手動點一次</button>
         <button data-b="current">只匯出目前畫面</button>
         ${(s.autoSkip || []).length ? '<button data-b="resetSkip">重設略過清單</button>' : ''}
-        <button data-b="close">關閉</button>
       </div>
-      <div style="font-size:12px;color:#fbbf24;margin-top:6px">⚠️ 開始前請先把上方「年份範圍」選到最大</div>`);
+        </div>
+      </details>
+      <details style="margin-top:4px"><summary style="cursor:pointer">🛠 抓不到東西時（疑難排解）</summary>
+        <div style="${hint}">先在病歷上點開一筆住院或急診，再按下面的按鈕，把結果複製給開發者。</div>
+        <button data-b="diag">🩺 檢查明細按鈕</button>
+        <button data-b="probe">🔍 錄下我手動點一次</button>
+        <div style="${hint}">${s.allYears === false ? '⚠️ 你關掉了「自動切換所有年份範圍」：開始前請先把上方「年份範圍」選到最大。' : '年份範圍會自動切換，不用手動選。'}</div>
+      </details>
+      <div style="margin-top:8px;text-align:right"><button data-b="close">關閉</button></div>`);
     const o = document.getElementById(OVERLAY_ID);
     const curMode = () => o.querySelector('.m:checked').value;
     o.querySelectorAll('.m').forEach(r => r.onchange = async () => {
       await saveSettings({ summaryOnly: curMode() === 'summary' });
       o.querySelector('.menuWrap').style.display = curMode() === 'summary' ? 'none' : '';
       o.querySelector('.sumNote').style.display = curMode() === 'summary' ? '' : 'none';
-      o.querySelector('.sumNote2').style.display = curMode() === 'summary' ? '' : 'none';
-      o.querySelector('.sumNote3').style.display = curMode() === 'summary' ? '' : 'none';
-      o.querySelector('.sumNote4').style.display = curMode() === 'summary' ? '' : 'none';
-      o.querySelector('.sumNote5').style.display = curMode() === 'summary' ? '' : 'none';
+      o.querySelector('.sumNote2').style.display = curMode() === 'summary' ? 'block' : 'none';
+      o.querySelector('.sumNote3').style.display = curMode() === 'summary' ? 'block' : 'none';
+      o.querySelector('.sumNote4').style.display = curMode() === 'summary' ? 'block' : 'none';
+      o.querySelector('.sumNote5').style.display = curMode() === 'summary' ? 'block' : 'none';
       o.querySelector('.sumNote6').style.display = curMode() === 'summary' ? '' : 'none';
     });
+    // 步驟 1、2 的切換：研究用／文字檔、這位／多位
+    const syncUi = () => {
+      const rs = o.querySelector('.pur:checked').value === 'research', many = o.querySelector('.who:checked').value === 'many';
+      o.querySelector('.rs').checked = rs;
+      o.querySelectorAll('.rsOnly').forEach(e => { e.style.display = rs ? '' : 'none'; });
+      o.querySelectorAll('.normOnly').forEach(e => { e.style.display = rs ? 'none' : ''; });
+      o.querySelector('.whoOne').style.display = many ? 'none' : '';
+      o.querySelector('.whoMany').style.display = many ? '' : 'none';
+      o.querySelector('.goOne').style.display = many ? 'none' : '';
+      o.querySelector('.goMany').style.display = many ? '' : 'none';
+    };
+    o.querySelectorAll('.pur').forEach(r => r.onchange = async () => { syncUi(); await saveSettings({ research: o.querySelector('.rs').checked }); });
+    o.querySelectorAll('.who').forEach(r => r.onchange = () => { syncUi(); if (o.querySelector('.who:checked').value === 'many') o.querySelector('.nos').focus(); });
+    syncUi();
     const refreshSkip = () => { const e = o.querySelector('.skn'); if (e) e.textContent = skipCount(o.querySelector('.skipv').value, o.querySelector('.keepv').value, o.querySelector('.onlyop').checked); };
     ['.skipv', '.keepv'].forEach(q => { const e = o.querySelector(q); if (e) e.addEventListener('input', refreshSkip); });
     const oo = o.querySelector('.onlyop'); if (oo) oo.addEventListener('change', refreshSkip);
@@ -2166,7 +2206,8 @@
       });
     });
     o.querySelectorAll('[data-b]').forEach(b => {
-      b.style.cssText = (b.getAttribute('style') || '') + ';border:0;border-radius:4px;padding:4px 8px;cursor:pointer;' + (b.dataset.b === 'start' ? '' : 'background:#e2e8f0;color:#000');
+      const primary = b.dataset.b === 'start' || b.dataset.b === 'batch';   // 主要按鈕保留藍色與較大的尺寸
+      b.style.cssText = (primary ? 'padding:4px 8px;' : '') + (b.getAttribute('style') || '') + ';border:0;border-radius:4px;cursor:pointer;' + (primary ? '' : 'padding:4px 8px;background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
         await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
