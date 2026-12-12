@@ -108,6 +108,12 @@ ok(ab === 'HTN, DM, CKD3, BPH, PCa, CAD, AF, 罕見病', '過去病史縮寫: ' 
 ok(H.abbrList([['N186','末期腎病'],['Z992','依賴透析']]).join() === 'ESRD under HD (W?)', 'ESRD＋透析合併');
 const ab2 = H.admBrief({ d: '2024-05-01', kind: '住院', head: 'x', lines: ['■ 出院病摘', '出院診斷：', 'DXKEEP', '■ 住院經過', 'Course：', 'COURSEDROP 很長的住院經過', '■ 手術病摘 2024-05-02', 'Operation：', 'OPKEEP'] });
 ok(/DXKEEP/.test(ab2) && /OPKEEP/.test(ab2) && !/COURSEDROP/.test(ab2), '過去住院只摘重點、不貼整段: ' + ab2);
+// 門診雜訊（無過敏、無資料套語）不放；住院病史不接整段現病史
+const nz = H.row([{ title: '基本資料', body: ['病歷號：90000444'] },
+  { title: '就診1：2026-11-20 門診 泌尿科 A 1 醫師甲 ◆BPH', body: ['Major Problems and History：', 'allergy:-', '[過敏史]:食物(無已知過敏史);非食物(無已知過敏史);藥物 (無已知過敏史)', 'PROBKEEP', '檢驗檢查結果：', '無檢驗 / 檢查資料'] },
+  { title: '就診2：2024-05-01 住院 泌尿外科 醫師甲', body: ['過去病史：', 'HTN', '現病史', 'HPIDROP long story'] }], { today: '2026-12-01' });
+ok(/PROBKEEP/.test(nz.cells[1]) && !/過敏|allergy|HPIDROP|無檢驗/.test(nz.cells.join()), '雜訊與現病史不放: ' + JSON.stringify(nz.cells));
+ok(H.abbrList([['K649','痔瘡'],['D4102','左側腎臟性態未明之腫瘤']]).join(', ') === "hemorrhoids, L't renal tumor", '更多縮寫與左右側');
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
