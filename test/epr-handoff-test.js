@@ -1,0 +1,59 @@
+// 新病人交班單（epr/handoff.js）測試：只用假資料。node test/epr-handoff-test.js
+const H = require('../epr/handoff.js');
+const assert = require('assert');
+let n = 0; const ok = (c, m) => { assert(c, m); n++; };
+const today = '2026-10-30';
+
+// 抽血：EPR 檢查摘要格式（民國年、名稱[數值 單位]）＋ 醫囑表格（不算）＋ HIS 貼上的格式
+const epr = [
+  '檢查摘要： 115-10-27，BUN[50 mg/dL]，Creatinine[2.8 mg/dL]，Na[138 mmol/L]，K[3.9 mmol/L]',
+  '115-10-27，W.B.C.[15.2 10^3/uL]，Hb[13.5 g/dL]，Platelet count[173 10^3/uL]',
+  '・115-03-22，Creatinine[1.1]，HbA1c[7.2]',
+  '| Creatinine | 1 | 次 | T041 | B003 | 2026-10-29 14:00 | Y |'
+].join('\n');
+const his = '2026/10/29 06:00 WBC 8.31 Hemoglobin 13.6 CREA 0.83 Potassium 4.16';
+const labs = H.labsOf(epr + '\n' + his, today);
+ok(labs.length === 3, '三個日期有抽血（醫囑表格那列不算）: ' + JSON.stringify(labs));
+ok(H.lastTwo(labs) === '10/27 W15.2 Hb13.5 Cr2.8 K3.9 10/29 W8.31 Hb13.6 Cr0.83 K4.16', '最近兩次: ' + H.lastTwo(labs));
+ok(!labs.some(x => x.Hb === '7.2'), 'HbA1c 不當成 Hb');
+ok(H.labsOf('10/28 WBC: 11.2 Hgb 12 Cr 1.0', today)[0].d === '2026-10-28', '只有月/日時補今年');
+ok(H.labsOf('12/30 WBC 9 Hb 11', today)[0].d === '2025-12-30', '月/日比今天晚 → 算去年');
+
+// 攝護腺體積：取最新那份
+const tpv = H.tpvOf([{ d: '2025-01-01', kind: '門診', text: 'TRUS: TPV 38 cc' }, { d: '2026-09-01', kind: '門診', text: 'Echo: prostate volume about 43 ml' }, { d: '2026-10-01', kind: '門診', text: 'no echo' }]);
+ok(tpv && tpv.v === '43' && tpv.d === '2026-09-01', '攝護腺體積取最新: ' + JSON.stringify(tpv));
+
+ok(H.tpvOf([{ d: '2026-01-01', text: 'Size of prostate is 55.3cc.' }]).v === '55.3', 'Size of prostate is 55.3cc');
+ok(H.tpvOf([{ d: '2026-01-01', text: 'enlargement, about 64.5 cm3 in estimated volume' }]).v === '64.5', 'cm3 in estimated volume');
+ok(!H.tpvOf([{ d: '2026-01-01', text: 'Prostate specimen: 8 gm' }]), '切下來的檢體重量不算');
+
+// 整份（預住院）：基本資料＋門診 4 次（只收最近 3 次）＋過去住院 3 次（只收最近 2 次）
+const opdV = (i, d, body) => ({ title: `就診${i}：${d} 門診 泌尿科 A 1 醫師甲`, body: [`■ ${d} 門診病歷`, ...body, '■ 藥品資料', '| Harnalidge | 28 |'] });
+const sections = [
+  { title: '基本資料', body: ['■ 基本資料', '病歷號：00000001', '姓名：王小明', '生日：1982-11-15', '性別：男'] },
+  opdV(1, '2026-10-20', ['主述：LUTS, AUR episode', '計畫：admit 11/3 for TURP', '115-10-20，W.B.C.[8.3]，Hb[13.6]，Creatinine[0.83]，K[4.16]']),
+  opdV(2, '2026-09-01', ['TRUS TPV=43cc', '系統回顧：', '2.HEENT:']),
+  opdV(3, '2026-06-01', ['115-06-01，WBC[15.2]，Hb[13.5]，Creatinine[2.8]']),
+  opdV(4, '2025-01-01', ['主述：舊門診不收 OLDVISIT']),
+  { title: '就診5：2024-05-01 住院 泌尿外科 醫師甲', body: ['■ 出院病摘（簡易版）', '出院診斷：', 'R\'t ureter stone', '■ 手術病摘 2024-05-02', 'Operation：', 'R\'t URS-SM'] },
+  { title: '就診6：2022-01-01 住院 一般外科 醫師乙', body: ['■ 出院病摘（簡易版）', '出院診斷：', 'appendicitis', '■ 手術病摘 2022-01-02', 'Operation：', 'Lap appendectomy'] },
+  { title: '就診7：2010-01-01 住院 骨科 醫師丙', body: ['■ 出院病摘（簡易版）', '出院診斷：', 'OLDADM fracture'] }
+];
+const r = H.build(sections, { today });
+ok(r.base.age === '43' && r.base.sex === 'M' && r.base.name === '王小明', '年齡性別: ' + JSON.stringify(r.base));
+ok(r.draft.split('\n')[1] === '王小明43M' && r.draft.split('\n')[2] === '00000001', '草稿第 2、3 行');
+ok(r.counts.opd === 3 && r.counts.adm === 2, '只收最近 3 次門診、2 次住院: ' + JSON.stringify(r.counts));
+ok(!/OLDVISIT|OLDADM/.test(r.text), '更舊的門診、住院不放進原文');
+ok(/TPV=43cc/.test(r.draft), '草稿診斷列有 TPV（門診 TRUS）');
+ok(/6\/1 W15.2 Hb13.5 Cr2.8 10\/20 W8.3 Hb13.6 Cr0.83 K4.16/.test(r.draft), '草稿有最近兩次抽血: ' + r.draft);
+ok(r.ops.length === 2 && /過去住院的手術（屬於病史/.test(r.text) && !/URS-SM/.test(r.draft), '過去手術只當病史，不進草稿時間線');
+ok(/預住院/.test(r.text) && !/抗生素 D|\[管路/.test(r.draft), '預住院：草稿沒有管路、抗生素行');
+ok(r.text.startsWith('你是一名泌尿外科') && /【門診 2026-10-20/.test(r.text) && /【過去住院 2024-05-01/.test(r.text), '完整文字：prompt＋門診＋過去住院');
+ok(!/HEENT/.test(r.text) && !/Harnalidge/.test(r.text), '系統回顧與藥品表不放進原文');
+const r3 = H.build([...sections, { title: '就診8：2026-10-25 門診 心臟內科 A 1 醫師丁', body: ['HTN f/u CARDIO'] }, { title: '就診9：2026-10-24 門診 腎臟科 A 1 醫師戊', body: ['CKD NEPHRO'] }, { title: '就診10：2026-10-23 門診 胸腔科 A 1 醫師己', body: ['OLDCHEST'] }], { today });
+ok(r3.counts.opd === 5 && /CARDIO/.test(r3.text) && /NEPHRO/.test(r3.text) && !/OLDCHEST/.test(r3.text) && !/OLDVISIT/.test(r3.text), '泌尿科 3 次＋他科 2 次門診');
+const r2 = H.build(sections, { today, extra: '預計 2026/11/03 入院 TURP' });
+ok(/【另外貼上的 HIS 資料】\n預計 2026\/11\/03 入院 TURP/.test(r2.text), '另外貼上的資料附在最後');
+ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
+
+console.log('交班單測試通過 ' + n + ' 項');

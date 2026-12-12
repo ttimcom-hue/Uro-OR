@@ -1358,6 +1358,17 @@
       });
     }
     if (s.researchFrom) keys.forEach((k, i) => { const d = dateOf(k).replace(/[/.]/g, '-'); if (/門診/.test(k) && d && EPR_RESEARCH.normDate(d) < s.researchFrom && !sparseWhy.has(i)) sparseWhy.set(i, `早於 ADT／ARPI 開始前 6 個月（${s.researchFrom}）的門診`); });
+    // 交班單（預住院）：只點最近 3 次泌尿科門診、2 次他科門診、2 次住院、1 次急診（跨年份範圍共用額度）
+    if (s.handoff) {
+      const q = ctx.hoQ = ctx.hoQ || { uro: 3, opd: 2, ipd: 2, er: 1 };
+      const order = keys.map((k, i) => ({ k, i, d: dateOf(k).replace(/[/.]/g, '-') })).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : a.i - b.i);
+      for (const x of order) {
+        sparseWhy.delete(x.i);
+        const t = /住院/.test(x.k) ? 'ipd' : /急診/.test(x.k) ? 'er' : /門診/.test(x.k) ? (/泌尿/.test(x.k) ? 'uro' : 'opd') : '';
+        if (t && q[t] > 0) q[t]--; else sparseWhy.set(x.i, '交班單只抓最近 3 次泌尿科門診、2 次他科門診、2 次住院、1 次急診');
+      }
+      ctx.hoFull = !q.uro && !q.ipd;
+    }
     const total = keys.length;
     if (!total) return {};
 
@@ -1624,6 +1635,7 @@
     let fatal = false, stopped = '', foundAny = false, listShown = false;
     for (let ri = 0; ri < ranges.length && !state.stop && !fatal && !stopped; ri++) {
       const rg = ranges[ri];
+      if (s.handoff && ctx.hoFull) break;   // 交班單：最近幾次門診、住院都抓到了，不用再往更早的年份找
       if (ri > 0) { overlay(`${px}切換年份範圍：${esc(rg.label)}…`); await pace(s); await setYearRange(s, rg.idx); }
       overlay(`${px}載入完整就診清單${rg.label ? '（' + esc(rg.label) + '）' : ''}…`);
       await ensureList(s, getRows);                         // 看不到清單就點「彙總」分頁
@@ -1709,10 +1721,52 @@
     if (b) { b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
   }
 
+  // ---------- 新病人（預住院）交班單 ----------
+  // 只抓最近幾次門診與住院（不點明細按鈕），整理成「交班單 prompt＋程式已整理的欄位＋精簡原文」，貼到院內 A+我要問
+  function handoffSettings(s) {
+    return { ...s, research: false, handoff: true, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: false, detailBtns: false, allYears: true, yearStopEmpty: true, sampleOther: false };
+  }
+  function handoffOf(out, no, s, extra = '') {
+    return EPR_HANDOFF.build(out.sections, { no, extra, prompt: s.handoffPrompt || '' });
+  }
+  function copyText(t, btn) {
+    let ok = false;
+    try { const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;left:-9999px'; document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove(); } catch (e) {}
+    if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => { btn.textContent = '✓ 已複製'; }, () => {});
+    if (ok) btn.textContent = '✓ 已複製';
+  }
+  // items：[{ no, text, draft, counts, error }]；單一病人時可再貼 HIS 資料重組（state.lastHandoff 留著抓到的內容）
+  function handoffPanel(items, extraHtml = '') {
+    const one = items.length === 1 && !items[0].error && state.lastHandoff;
+    const btn = 'background:#e2e8f0;color:#000;border:0;border-radius:4px;padding:3px 8px;cursor:pointer;margin:2px 4px 0 0';
+    const blocks = items.map((x, i) => x.error ? `<div>❌ ${esc(x.no)}：${esc(x.error)}</div>` : `<div style="margin-top:6px"><b>${esc(x.no)}</b>
+        <span style="font-size:12px;color:#cbd5e1">（門診 ${x.counts.opd} 次、過去住院 ${x.counts.adm} 次${x.counts.er ? '、急診 1 次' : ''}）</span><br>
+        <textarea readonly class="hoTxt" data-i="${i}" style="width:100%;height:${one ? 150 : 90}px;color:#000;font-size:11px">${esc(x.text)}</textarea>
+        <button class="hoCopy" data-i="${i}" style="${btn}">📋 複製（含 prompt，貼到 A+我要問）</button><button class="hoDraft" data-i="${i}" style="${btn}">只複製草稿</button></div>`).join('');
+    overlay(`${extraHtml}📝 交班單資料整理好了${items.length > 1 ? `（${items.filter(x => !x.error).length}/${items.length} 位）` : ''}<br>
+      <div style="font-size:12px;color:#fbbf24">內含姓名、病歷號：請只貼到院內「A+我要問」，不要貼到院外的 AI。</div>
+      ${blocks}
+      ${one ? `<details style="margin-top:6px"><summary style="cursor:pointer">➕ 另外貼上 HIS 資料（排程、最新檢驗…，選填）</summary>
+        <textarea class="hoExtra" rows="4" style="width:100%;box-sizing:border-box;color:#000" placeholder="例如：預計 11/3 入院 TURP；從 HIS 複製的檢驗結果"></textarea>
+        <button class="hoRe" style="${btn}">🔄 加進去重新整理</button></details>` : ''}
+      <div style="font-size:12px;color:#cbd5e1;margin-top:4px">「程式已整理」的抽血、TPV、姓名年齡是直接從病歷抓的；診斷、Underlying、Plan 交給 A+我要問 依 prompt 補上。</div>`, { done: true });
+    const ov = document.getElementById(OVERLAY_ID); if (!ov) return;
+    ov.querySelectorAll('.hoCopy').forEach(b => { b.onclick = () => copyText(items[+b.dataset.i].text, b); });
+    ov.querySelectorAll('.hoDraft').forEach(b => { b.onclick = () => copyText(items[+b.dataset.i].draft, b); });
+    const re = ov.querySelector('.hoRe');
+    if (re) re.onclick = async () => {
+      const s = await getSettings(); const h = state.lastHandoff;
+      const r = handoffOf(h.out, h.no, s, ov.querySelector('.hoExtra').value);
+      items[0] = { no: h.no, text: r.text, draft: r.draft, counts: r.counts };
+      handoffPanel(items, extraHtml);
+    };
+  }
+
   // 單一病人
   async function crawl(keys, mode = 'menus') {
     let s = await getSettings();
     if (s.research) { s = researchSettings(s); mode = 'summary'; s.researchFrom = researchFrom({ ADT: s.researchAdt, ARPI: s.researchArpi }); }
+    else if (s.handoff) { s = handoffSettings(s); mode = 'summary'; }
     state.running = true; state.stop = false; state.events = []; state.seenBlocks = new Map(); state.meds = []; state.medSig = new Set(); state.delayMul = 1; state.cleanStreak = 0; state.btnFail = new Map(); state.btnFailBatch = new Map(); state.btnDiag = new Set();
     const autoSkip = new Set(s.autoSkip || []);
     let out = { sections: [], skipped: [] };
@@ -1726,6 +1780,12 @@
       const r = researchOf(out, no, { ADT: s.researchAdt, ARPI: s.researchArpi }, s);
       const sum = { no, basics: r.basics, anchors: r.anchors, anchorSrc: r.anchorSrc, medRows: r.medRows, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
       return researchPanel([sum], r.rows, researchDownload(r.rows, [sum]));
+    }
+    if (s.handoff) {
+      const no = patientInfo().patient || '';
+      state.lastHandoff = { out, no };
+      const r = handoffOf(out, no, s);
+      return handoffPanel([{ no, text: r.text, draft: r.draft, counts: r.counts }], state.stop ? '⚠ 使用者手動停止，資料可能不完整<br>' : '');
     }
     await exportDocs(out.sections, out.skipped, s);
   }
@@ -1832,8 +1892,9 @@
   async function crawlBatch(patients, keys, mode = 'menus', resume = null, anchorsBy = null) {
     let s = await getSettings();
     if (s.research) { s = researchSettings(s); mode = 'summary'; }
+    else if (s.handoff) { s = handoffSettings(s); mode = 'summary'; }
     anchorsBy = anchorsBy || (resume && resume.anchorsBy) || {};
-    const rRows = [], rSums = [];
+    const rRows = [], rSums = [], hItems = [];
     state.running = true; state.stop = false; state.btnFailBatch = new Map(); state.btnDiag = new Set();
     const autoSkip = new Set(s.autoSkip || []);
     // 批量無法用「複製」（剪貼簿一次一份），自動改為下載
@@ -1841,14 +1902,14 @@
     const results = [];
     const zipFiles = [];      // 批量：全部病人收進同一個 ZIP，最後只下載一次
     const asText = bs.format !== 'table';
-    const save = { id: resume && resume.id !== 'legacy' ? resume.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 6), patients, done: [], finished: false, updated: Date.now(), anchorsBy, research: !!s.research };
+    const save = { id: resume && resume.id !== 'legacy' ? resume.id : Date.now().toString(36) + Math.random().toString(36).slice(2, 6), patients, done: [], finished: false, updated: Date.now(), anchorsBy, research: !!s.research, handoff: !s.research && !!s.handoff };
     // 進度存檔：「last」只記清單與已完成的病歷號（很小），每位的內容另存一筆（p:病歷號），
     // 不再每完成一位就把前面所有人的資料整包重寫一次（人越多越慢的原因之一）
     if (resume) {
       for (const d0 of resume.done || []) {
         const d = d0.results ? d0 : ((await batchStore.getKey(batchStore.pkey(resume.id, d0.no))) || { no: d0.no });
         if (resume.id === 'legacy') await batchStore.putKey(batchStore.pkey(save.id, d.no), d);   // 舊格式搬到新編號
-        save.done.push({ no: d.no, min: d.min }); (d.results || []).forEach(r => results.push(r)); (d.files || []).forEach(f => zipFiles.push(f)); (d.rRows || []).forEach(r => rRows.push(r)); if (d.rSum) rSums.push(d.rSum);
+        save.done.push({ no: d.no, min: d.min }); (d.results || []).forEach(r => results.push(r)); (d.files || []).forEach(f => zipFiles.push(f)); (d.rRows || []).forEach(r => rRows.push(r)); if (d.rSum) rSums.push(d.rSum); if (d.hItem) hItems.push(d.hItem);
       }
     } else await batchStore.tidy();
     await batchStore.put(save);
@@ -1886,8 +1947,12 @@
           results.push({ no, error: `抓完時畫面上的病歷號變成 ${urlNo && urlNo !== no ? urlNo : shownNo}，資料可能混到別的病人，這位不收錄（請單獨重抓）` });
           continue;
         }
-        let rr = null, rSum = null;
-        if (bs.research) {
+        let rr = null, rSum = null, hItem = null;
+        if (bs.handoff) {
+          const h = handoffOf(out, no, bs);
+          hItem = { no, text: h.text, draft: h.draft, counts: h.counts };
+          hItems.push(hItem); results.push({ no, downloaded: 1 });
+        } else if (bs.research) {
           rr = researchOf(out, no, anchorsBy[no] || {}, bs);
           rSum = { no, basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes, medRows: rr.medRows };
           rr.rows.forEach(r => rRows.push(r)); rSums.push(rSum);
@@ -1906,7 +1971,7 @@
         if (out.fatal) { results.push({ no: '—', error: '系統要求重新登入，已停止批量' }); break; }
         const min = +((Date.now() - tP) / 60000).toFixed(1);
         results.slice(r0).forEach(r => { r.min = min; });
-        await batchStore.putKey(batchStore.pkey(save.id, no), { no, min, results: results.slice(r0), files: zipFiles.slice(z0), rRows: rr ? rr.rows : [], rSum });
+        await batchStore.putKey(batchStore.pkey(save.id, no), { no, min, results: results.slice(r0), files: zipFiles.slice(z0), rRows: rr ? rr.rows : [], rSum, hItem });
         save.done.push({ no, min }); save.updated = Date.now(); nDoneHere++;
         await batchStore.put(save);
         if (p === patients.length - 1) completed = true;
@@ -1922,6 +1987,12 @@
     }
     if (completed || save.done.length >= patients.length) { save.finished = true; await batchStore.put(save); }
     else await batchStore.putKey('b:' + save.id, { ...save, hb: 0 });   // 手動停止：其他分頁可立刻接手續抓
+    if (bs.handoff) {
+      state.lastHandoff = null;
+      const bad = results.filter(r => r.error && !r.downloaded && r.no !== '—').map(r => ({ no: r.no, error: r.error }));
+      const note = results.filter(r => r.no === '—').map(r => `⚠ ${esc(r.error)}<br>`).join('');
+      return handoffPanel([...hItems, ...bad], note);
+    }
     if (bs.research) {
       const bad = results.filter(r => r.error && !r.downloaded);
       const extra = bad.length ? bad.map(r => `❌ ${esc(r.no)}：${esc(r.error)}`).join('<br>') + '<br>' : '';
@@ -2086,8 +2157,9 @@
     const inp = 'color:#000;border:0;border-radius:4px;padding:3px 6px';
     overlay(`<div style="${hint}">目前病人：<b style="color:#fff">${esc(patient || '未偵測到（請先在 EPR 查詢一位病人）')}</b></div>
       <div style="${card}">${step(1)}<b>要匯出成什麼？</b>
-        <label style="display:block;margin:4px 0 2px"><input type="radio" name="eprpur" class="pur" value="normal" ${s.research ? '' : 'checked'}> 📄 <b>病歷文字檔</b>：整份病歷，給自己看、交班、貼到 Google 文件</label>
+        <label style="display:block;margin:4px 0 2px"><input type="radio" name="eprpur" class="pur" value="normal" ${s.research || s.handoff ? '' : 'checked'}> 📄 <b>病歷文字檔</b>：整份病歷，給自己看、交班、貼到 Google 文件</label>
         <label style="display:block"><input type="radio" name="eprpur" class="pur" value="research" ${s.research ? 'checked' : ''}> 📊 <b>研究用 Excel</b>：病理、影像、門診、出院病摘、用藥⋯一份一列，自動去掉姓名與身分證號</label>
+        <label style="display:block;margin-top:2px"><input type="radio" name="eprpur" class="pur" value="handoff" ${!s.research && s.handoff ? 'checked' : ''}> 📝 <b>新病人交班單（預住院）</b>：只抓最近幾次門診與住院，整理成可貼到院內 A+我要問 的文字</label>
         <input type="checkbox" class="rs" ${s.research ? 'checked' : ''} style="display:none">
       </div>
       <div style="${card}">${step(2)}<b>抓哪些病人？</b>
@@ -2150,6 +2222,9 @@
         <label style="display:block;margin:3px 0"><input type="checkbox" class="rdiff" ${s.researchDiff !== false ? 'checked' : ''}> 門診只留和上一次同科門診不同的內容</label>
         <button data-b="rreset">恢復預設規則</button>
       </div>
+      <div class="hoOnly" style="margin-top:6px;padding-top:4px;border-top:1px solid #334155">交班單 prompt（貼到 A+我要問 時放在最前面；可改成你的格式）：
+          <textarea class="hprompt" rows="6" style="width:100%;box-sizing:border-box;color:#000;font-size:11px">${esc(s.handoffPrompt || EPR_HANDOFF.DEFAULT_PROMPT)}</textarea>
+          <button data-b="hreset">恢復預設 prompt</button></div>
       <div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap">
         <button data-b="pickSub">${s.subSelector ? '重設就診列' : '設定每次就診列'}</button>
         <button data-b="pickMenu">點選範例選單</button>
@@ -2179,16 +2254,18 @@
     });
     // 步驟 1、2 的切換：研究用／文字檔、這位／多位
     const syncUi = () => {
-      const rs = o.querySelector('.pur:checked').value === 'research', many = o.querySelector('.who:checked').value === 'many';
+      const pur = o.querySelector('.pur:checked').value, rs = pur === 'research', ho = pur === 'handoff', many = o.querySelector('.who:checked').value === 'many';
       o.querySelector('.rs').checked = rs;
       o.querySelectorAll('.rsOnly').forEach(e => { e.style.display = rs ? '' : 'none'; });
-      o.querySelectorAll('.normOnly').forEach(e => { e.style.display = rs ? 'none' : ''; });
+      o.querySelectorAll('.normOnly').forEach(e => { e.style.display = rs || ho ? 'none' : ''; });
+      o.querySelectorAll('.hoOnly').forEach(e => { e.style.display = ho ? '' : 'none'; });
       o.querySelector('.whoOne').style.display = many ? 'none' : '';
       o.querySelector('.whoMany').style.display = many ? '' : 'none';
       o.querySelector('.goOne').style.display = many ? 'none' : '';
       o.querySelector('.goMany').style.display = many ? '' : 'none';
     };
-    o.querySelectorAll('.pur').forEach(r => r.onchange = async () => { syncUi(); await saveSettings({ research: o.querySelector('.rs').checked }); });
+    const isHo = () => o.querySelector('.pur:checked').value === 'handoff';
+    o.querySelectorAll('.pur').forEach(r => r.onchange = async () => { syncUi(); await saveSettings({ research: o.querySelector('.rs').checked, handoff: isHo() }); });
     o.querySelectorAll('.who').forEach(r => r.onchange = () => { syncUi(); if (o.querySelector('.who:checked').value === 'many') o.querySelector('.nos').focus(); });
     syncUi();
     const refreshSkip = () => { const e = o.querySelector('.skn'); if (e) e.textContent = skipCount(o.querySelector('.skipv').value, o.querySelector('.keepv').value, o.querySelector('.onlyop').checked); };
@@ -2207,8 +2284,8 @@
         btn.textContent = `⏯ 繼續上次批量（${sv.patients[0]} 等 ${sv.patients.length} 位，已完成 ${sv.done.length}，剩 ${left.length} 位）`;
         btn.style.cssText = 'display:block;margin-top:3px;background:#f59e0b;color:#000;border:0;border-radius:4px;padding:4px 8px;cursor:pointer';
         btn.onclick = async () => {
-          if (!sv.research && curMode() === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
-          if (!!sv.research !== o.querySelector('.rs').checked) { o.querySelector('.rs').checked = !!sv.research; await saveSettings({ research: !!sv.research }); }
+          if (!sv.research && !sv.handoff && curMode() === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
+          if (!!sv.research !== o.querySelector('.rs').checked || !!sv.handoff !== isHo()) { o.querySelector('.rs').checked = !!sv.research; await saveSettings({ research: !!sv.research, handoff: !!sv.handoff }); }
           if (!confirm(`接著抓剩下的 ${left.length} 位（前面 ${sv.done.length} 位已存好，最後會一起打包）。確定？`)) return;
           crawlBatch(sv.patients, chosenKeys(), curMode(), sv);
         };
@@ -2220,7 +2297,7 @@
       b.style.cssText = (primary ? 'padding:4px 8px;' : '') + (b.getAttribute('style') || '') + ';border:0;border-radius:4px;cursor:pointer;' + (primary ? '' : 'padding:4px 8px;background:#e2e8f0;color:#000');
       b.onclick = async () => {
         const a = b.dataset.b;
-        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
+        await saveSettings({ appendApi: o.querySelector('.api').checked, format: o.querySelector('.fmt').value, delay: Number(o.querySelector('.spd').value), summaryOnly: curMode() === 'summary', detailBtns: o.querySelector('.dbtn').checked, trimRepeat: o.querySelector('.trim').checked, medSummary: o.querySelector('.med').checked, allYears: o.querySelector('.yrs').checked, skipVisits: o.querySelector('.skipv').value.trim(), keepVisits: o.querySelector('.keepv').value.trim(), skipOnlyOutpatient: o.querySelector('.onlyop').checked, sparseVisits: o.querySelector('.sparsev').value.trim(), research: o.querySelector('.rs').checked, handoff: isHo(), handoffPrompt: (() => { const v = o.querySelector('.hprompt').value.trim(); return v === EPR_HANDOFF.DEFAULT_PROMPT.trim() ? '' : v; })(), researchDiff: o.querySelector('.rdiff').checked, researchAdt: o.querySelector('.radt').value.trim(), researchArpi: o.querySelector('.rarpi').value.trim(), researchRules: o.querySelector('.rrules').value.trim() === EPR_RESEARCH.DEFAULT_RULES.trim() ? '' : o.querySelector('.rrules').value.trim() });
         const mode = curMode();
         if (a === 'close') o.remove();
         else if (a === 'diag') {
@@ -2233,6 +2310,7 @@
           return;
         }
         else if (a === 'probe') { probeClick(); return; }
+        else if (a === 'hreset') { o.querySelector('.hprompt').value = EPR_HANDOFF.DEFAULT_PROMPT; await saveSettings({ handoffPrompt: '' }); }
         else if (a === 'rreset') { o.querySelector('.rrules').value = EPR_RESEARCH.DEFAULT_RULES; await saveSettings({ researchRules: '' }); }
         else if (a === 'pickMenu') startPick('menuSelector');
         else if (a === 'pickSub') {
@@ -2247,7 +2325,7 @@
           o.querySelector('.omsg').textContent = err || ('已開啟 ' + no);
         }
         else if (a === 'start') {
-          if (!o.querySelector('.rs').checked && mode === 'menus' && !chosenKeys().length) { alert('請勾選要抓的選單'); return; }
+          if (!o.querySelector('.rs').checked && !isHo() && mode === 'menus' && !chosenKeys().length) { alert('請勾選要抓的選單'); return; }
           crawl(chosenKeys(), mode);
         }
         else if (a === 'batch') {
@@ -2256,8 +2334,8 @@
           const anchorsBy = Object.fromEntries(parsed.map(x => [x.no, x.anchors]));
           const rs = o.querySelector('.rs').checked;
           if (!patients.length) { alert('請先在批量框貼上病歷號（一行一個）'); return; }
-          if (!rs && mode === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
-          if (confirm(rs ? `研究擷取 ${patients.length} 位病人，最後輸出一個 Excel（一份文件一列）。\n每位之間會間隔數秒。確定開始？` : `將依序抓取 ${patients.length} 位病人，每位各產生一份檔案。\n每位之間會間隔數秒。確定開始？`)) crawlBatch(patients, chosenKeys(), mode, null, anchorsBy);
+          if (!rs && !isHo() && mode === 'menus' && !chosenKeys().length) { alert('請先勾選要抓的選單'); return; }
+          if (confirm(isHo() ? `整理 ${patients.length} 位預住院病人的交班單資料（每位只抓最近幾次門診與住院）。確定開始？` : rs ? `研究擷取 ${patients.length} 位病人，最後輸出一個 Excel（一份文件一列）。\n每位之間會間隔數秒。確定開始？` : `將依序抓取 ${patients.length} 位病人，每位各產生一份檔案。\n每位之間會間隔數秒。確定開始？`)) crawlBatch(patients, chosenKeys(), mode, null, anchorsBy);
         }
       };
     });
