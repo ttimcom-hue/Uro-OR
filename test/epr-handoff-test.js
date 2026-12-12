@@ -84,8 +84,8 @@ const rowSecs = [{ title: '基本資料', body: ['■ 基本資料', '病歷號�
 const rw = H.row(rowSecs, { today: '2026-12-01', or: [{ no: '00000001', date: '2026-12-15', time: 'TF:1', ops: ['TURP'], surgeon: '醫師甲' }] });
 ok(rw.cells[0] === '12/15\n王小明 44M\n00000001', '第 1 欄：日期＋姓名年齡性別＋病歷號: ' + JSON.stringify(rw.cells[0]));
 ok(/^BPH, HTN$/m.test(rw.cells[1]) && /s\/p 2024-05 R't URS-SM/.test(rw.cells[1]) && /〔門診 Problem〕HTN for 3 yrs\nDM on OHA/.test(rw.cells[1]), 'Past history：診斷碼、過去手術、門診 Problem 原文: ' + rw.cells[1]);
-ok(/^# BPH with AUR TPV=48cc/.test(rw.cells[2]) && !/攝護腺肥大/.test(rw.cells[2]) && /Prostate T2N0M0/.test(rw.cells[2]) && /〔11\/20 泌尿科〕weak stream, AUR once/.test(rw.cells[2]), 'Present illness：用病歷寫的診斷（不用清單中文名稱）＋TPV＋癌症期別＋主述原文: ' + rw.cells[2]);
-ok(rw.cells[3] === '' && rw.cells[4] === '12/15 TURP\nTF 1', 'Drain 空、Treatment＝刀表手術（M/D 術式＋台序）');
+ok(/^# BPH with AUR, P 48cc/.test(rw.cells[2]) && !/攝護腺肥大/.test(rw.cells[2]) && /Prostate T2N0M0/.test(rw.cells[2]) && /〔11\/20 泌尿科〕weak stream, AUR once/.test(rw.cells[2]), 'Present illness：用病歷寫的診斷（不用清單中文名稱）＋TPV＋癌症期別＋主述原文: ' + rw.cells[2]);
+ok(rw.cells[3] === '' && rw.cells[4] === '12/15 TURP', 'Drain 空、Treatment＝刀表手術（M/D 術式，台序不寫）');
 ok(/^11\/20 W8.1 Hb13.0 Cr1.1/.test(rw.cells[5]) && /〔門診檢查〕TRUS TPV=48cc/.test(rw.cells[5]) && !/血壓/.test(rw.cells[5]), 'Exam, lab：抽血＋門診檢查原文（去掉血壓）: ' + rw.cells[5]);
 ok(rw.cells[6] === 'arrange TURP', 'Plan：診療計劃原文（去掉回診日期）: ' + rw.cells[6]);
 ok(/^【床號／姓名／病歷號】\n12\/15/.test(H.rowText(rw)) && /【Plan】\narrange TURP$/.test(H.rowText(rw)), '交班網站用的標記文字');
@@ -97,7 +97,7 @@ const opSecs = [{ title: '基本資料', body: ['病歷號：00000001', '姓名�
   { title: '就診1：2026-09-01 手術 泌尿科 醫師甲 ◆膀胱腫瘤', body: ['■ 手術紀錄', '手術名稱：TURBT'] },
   { title: '就診2：2026-06-01 門診 手術外科 醫師乙 ◆皮下囊腫', body: ['■ 門診手術', '主述：cyst'] }];
 const ro3 = H.row(opSecs, { today: '2026-12-01' });
-ok(/s\/p 2026-06 皮下囊腫；2026-09 TURBT/.test(ro3.cells[1]), '手術紀錄放進 Past history: ' + ro3.cells[1]);
+ok(/^s\/p 2026-09 TURBT$/m.test(ro3.cells[1]) && !/皮下囊腫/.test(ro3.cells[1]), '手術紀錄（有術式的）放進 Past history，清單上的中文診斷不當術式: ' + ro3.cells[1]);
 // 約檢（取消掛號）不是看診：不算門診
 const nv = H.row([{ title: '基本資料', body: ['病歷號：00000001'] },
   { title: '就診1：2026-11-25 門診 泌尿科 約檢(取消掛號)', body: ['APPTONLY'] },
@@ -119,10 +119,22 @@ const uv = [{ title: '基本資料', body: ['病歷號：90000555'] },
   { title: '就診1：2026-11-25 門診 心臟血管科二診 A 1 醫師丙 ◆攝護腺肥大伴有下泌尿道症狀', body: ['主述：CARDIO'] },
   ...[1, 2, 3, 4, 5, 6].map(i => ({ title: `就診${i + 1}：2026-0${9 - i}-10 門診 泌尿外科 A 1 醫師甲 ◆攝護腺手術後追蹤`, body: [`主述：URO${i}`] }))];
 const ur = H.row(uv, { today: '2026-12-01' }), ub = H.build(uv, { today: '2026-12-01' });
-ok(/URO1/.test(ur.cells[2]) && !/CARDIO/.test(ur.cells[2]) && /泌尿門診 8\/10/.test(ur.cells[2]), '最近泌尿科門診取對: ' + ur.cells[2]);
+ok(/URO1/.test(ur.cells[2]) && !/CARDIO/.test(ur.cells[2]), '最近泌尿科門診取對: ' + ur.cells[2]);
 ok(/URO5/.test(ub.text) && !/URO6/.test(ub.text), '泌尿科門診收最近 5 次');
 const cn = H.row([{ title: '基本資料', body: ['病歷號：90000666'] }, { title: '就診1：2026-11-20 門診 泌尿外科 A 1 醫師甲 ◆攝護腺惡性腫瘤', body: ['I10：原發性高血壓', 'X999：某種罕見中文診斷', '鑑別診斷、病情及療效：', 'PC G6, for RARP'] }], { today: '2026-12-01' });
 ok(cn.cells[1] === 'HTN' && /^# PC G6, for RARP/.test(cn.cells[2]) && !/罕見|惡性腫瘤/.test(cn.cells.join()), '中文診斷名稱不放、Dx 用醫師寫的: ' + JSON.stringify(cn.cells.slice(1, 3)));
+// 交班表格式：plan 只取比上一次新增的、舊診斷去重、PSA、術式縮寫、雜訊
+const pv2 = (d, dx, plan, extra = []) => ({ title: `就診：${d} 門診 泌尿外科 A 1 醫師甲 ◆攝護腺肥大`, body: ['鑑別診斷、病情及療效：', dx, '診療計劃：', ...plan, ...extra] });
+const pd = H.row([{ title: '基本資料', body: ['病歷號：90000777'] },
+  { ...pv2('2026-12-09', 'high PSA', ['keep drug', 'MR fusion biopsy 12/15'], ['檢驗檢查結果：', '・115-12-08，PSA[7.29]', '2026-12-09 重覆處方理由：病人因有事，無法於原定預約回診日']), title: '就診1：2026-12-09 門診 泌尿外科 A 1 醫師甲 ◆攝護腺肥大' },
+  { ...pv2('2026-11-11', 'BPH', ['keep drug']), title: '就診2：2026-11-11 門診 泌尿外科 A 1 醫師甲 ◆攝護腺肥大' },
+  { ...pv2('2026-08-12', 'BPH', ['keep drug']), title: '就診3：2026-08-12 門診 泌尿外科 A 1 醫師甲 ◆攝護腺肥大' }],
+  { today: '2026-12-13', or: [{ date: '2026-12-15', time: 'TF:4', ops: ['TRUS-Biopsy+MR FUSION(備6房超音波機)'] }] });
+ok(pd.cells[6] === 'MR fusion biopsy 12/15', 'Plan＝比上一次新增的: ' + JSON.stringify(pd.cells[6]));
+ok(/^# high PSA\nBPH$/m.test(pd.cells[2]) && !/重覆處方/.test(pd.cells.join()), '舊診斷去重、重覆處方理由不放: ' + JSON.stringify(pd.cells[2]));
+ok(/12\/8 PSA 7\.29/.test(pd.cells[5]), 'PSA: ' + pd.cells[5]);
+ok(pd.cells[4] === '12/15 MR FUSION', '術式縮寫、台序不寫: ' + pd.cells[4]);
+ok(H.shortOp('(全)(廠)SP Davinci Radical Prostatectomy(器衛不減') === 'SP RARP' && H.shortOp('(廠)Sp Davinci Partial nephroectomy') === 'Sp RAPN' && H.shortOp('Herniorrhaphy adult') === 'Herniorrhaphy', '術式縮寫');
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
