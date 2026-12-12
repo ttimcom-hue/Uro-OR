@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "A+ 交班小幫手（泌尿科）",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "在 A+巡房大聯盟逐一用「A+我要問」整理病人現況（可定時自動），確認後寫進黃部長交班單。",
   "permissions": [
     "storage",

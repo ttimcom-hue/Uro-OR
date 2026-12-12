@@ -5,6 +5,7 @@
 // 安裝：交班單 → 擴充功能 → Apps Script → 把本檔整份貼進去存檔 → 重新整理交班單
 //       → 選單「🩺 交班工具 › 開啟病人紀錄小幫手」→ 第一次要授權。
 // 只能在電腦版瀏覽器用（Google 文件手機 App 不支援 Apps Script 選單）；手機請用交班網站的「新增病人」。
+// 另有「🟨 A+ 建議」：Chrome 外掛 A+ 交班小幫手用黃底寫進來的行，在側邊欄逐條接受（去黃底）或拒絕（刪掉）。
 // 病人資料只在這份文件與追蹤表之間讀寫，不會送到別的地方。
 const HD_CANCER_ID = '1OaCFv8mcIf8lKyyX__Tj_at4Y8KsX5q50r7F2F6riiI';  // 癌症討論會追蹤表（與 Code.gs 的 CANCER_ID 相同）
 const HD_COLS = ['床號／姓名／病歷號', 'Past history', 'Present illness', 'Drain', 'Treatment', 'Exam, lab', 'Plan'];
@@ -145,6 +146,50 @@ function hdApply(ref, kind, data) {
   } finally { if (lock) lock.releaseLock(); }
 }
 
+/* ---------- A+ 建議（A+ 交班小幫手用黃底寫進來的行）---------- */
+// Chrome 外掛「A+ 交班小幫手」選「黃底寫進文件」時，新行會標這個底色（與 Code.gs 的 HO_HL 相同）。
+// 接受＝去掉黃底（變成一般內容）；拒絕＝刪掉那一行。直接在文件裡改字、手動去黃底或刪掉也可以。
+const HD_HL = '#fff2a8';
+function hdPara_(e) { const T = DocumentApp.ElementType, k = e.getType(); return k === T.PARAGRAPH ? e.asParagraph() : k === T.LIST_ITEM ? e.asListItem() : null; }
+function hdIsHl_(p) { const t = p.editAsText(), s = t.getText(); if (!s.trim()) return false; const c = t.getBackgroundColor(0); return !!c && String(c).toLowerCase() === HD_HL; }
+// 所有病人分頁（月份的出院名單除外）裡的黃底行 → [{tab,title,t,r,key,items:[{j,i,text}]}]
+function hdSugScan() {
+  const out = [];
+  hdTabs_(DocumentApp.getActiveDocument()).forEach(tab => {
+    if (hdIsMonth_(tab.getTitle())) return;
+    const body = tab.asDocumentTab().getBody(), tb = hdTbl_(body); if (!tb) return;
+    const t = body.getChildIndex(tb);
+    for (let r = 0; r < tb.getNumRows(); r++) {
+      const row = tb.getRow(r); if (row.getNumCells() < 7) continue;
+      const c = hdCells_(row); if (hdHdr_(c)) continue;
+      const items = [];
+      for (let j = 1; j < 7; j++) { const cell = row.getCell(j);
+        for (let i = 0; i < cell.getNumChildren(); i++) { const p = hdPara_(cell.getChild(i)); if (p && hdIsHl_(p)) items.push({ j, i, text: p.getText() }); } }
+      if (items.length) out.push({ tab: tab.getId(), title: tab.getTitle(), t, r, key: c[0], items });
+    }
+  });
+  return out;
+}
+// ok=true 接受、false 拒絕；list=[{tab,t,r,key,j,i,text}]。文字被改過或已不是黃底的略過
+function hdSugDo(list, ok) {
+  const lock = LockService.getDocumentLock(); if (lock) lock.waitLock(10000);
+  try {
+    const doc = DocumentApp.getActiveDocument(); let n = 0, skip = 0;
+    // 同一格從下面往上處理，刪掉一行不會影響上面幾行的位置
+    (list || []).slice().sort((a, b) => b.i - a.i).forEach(x => {
+      let row; try { row = hdRow_(doc, x); } catch (e) { skip++; return; }
+      const j = +x.j; if (!(j >= 1 && j <= 6)) { skip++; return; }
+      const cell = row.getCell(j); if (x.i >= cell.getNumChildren()) { skip++; return; }
+      const p = hdPara_(cell.getChild(x.i));
+      if (!p || p.getText() !== x.text || !hdIsHl_(p)) { skip++; return; }
+      if (ok) p.editAsText().setBackgroundColor(0, x.text.length - 1, null);
+      else if (cell.getNumChildren() > 1) p.removeFromParent(); else p.setText('');
+      n++;
+    });
+    return { n, skip };
+  } finally { if (lock) lock.releaseLock(); }
+}
+
 /* ---------- 側邊欄 ---------- */
 function hdHtml_() {
   return '<!DOCTYPE html><html><head><base target="_top"><meta charset="utf-8"><style>' +
@@ -154,8 +199,9 @@ function hdHtml_() {
   '.btn{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit}.btn.p{background:#2563eb;color:#fff;border-color:#2563eb}.btn:disabled{opacity:.5;cursor:default}' +
   '.pre{white-space:pre-wrap;font-size:12px;background:#f9fafb;border-radius:6px;padding:4px 6px;margin:4px 0;max-height:160px;overflow:auto}' +
   'label.ck{display:block;font-size:12px;margin:1px 0}.ok{color:#047857}.err{color:#b91c1c}.chip{display:inline-block;font-size:11px;border-radius:9px;padding:0 6px;background:#e0e7ff;margin-left:4px}' +
-  '.sr{display:block;width:100%;text-align:left;margin:3px 0}#msg{position:sticky;top:0}</style></head><body>' +
-  '<div id="msg"></div><div id="here"><p class="note">讀取中…</p></div><div id="res"></div>' +
+  '.sr{display:block;width:100%;text-align:left;margin:3px 0}#msg{position:sticky;top:0}' +
+  '.sg{background:#fffbe6;border:1px solid #f0d77a}.si{display:flex;gap:4px;align-items:flex-start;margin:3px 0}.si .tx{flex:1;background:#fff2a8;border-radius:4px;padding:1px 4px;white-space:pre-wrap;font-size:12px}.si .btn{padding:1px 6px}.cn{font-size:11px;color:#6b7280}</style></head><body>' +
+  '<div id="msg"></div><div id="sug"></div><div id="here"><p class="note">讀取中…</p></div><div id="res"></div>' +
   '<div class="card"><button class="btn" id="scan">🔍 掃描這個分頁的病人</button> <button class="btn" id="rl" title="剛把病人搬到出院名單時">↻</button><div id="scanres"></div></div>' +
   '<p class="note">游標放到病人那一列（第一格要有 7–9 碼病歷號），就會自動查「已出院名單」各月份與癌症討論會。帶入只會接在格子後面，不會蓋掉原本的字。</p>' +
   '<script>' + hdClient_.toString() + ';hdClient_();</script></body></html>';
@@ -206,6 +252,44 @@ function hdClient_() {
   }
   function ref() { return { tab: H.tab, t: H.t, r: H.r, key: H.key }; }
   function applied(v) { msg(v.n ? 'ok' : '', v.n ? '已帶入 ' + v.n + ' 格' : '內容已經在格子裡，沒有重複帶入'); H.c = v.c; draw(); }
+  // ---- A+ 建議（黃底）：開側邊欄時掃一次，之後每 30 秒、或按 ↻ ----
+  var SG = [], sgBusy = false;
+  function sgScan() { if (sgBusy) return; sgBusy = true; call('hdSugScan', [], function (v) { sgBusy = false; SG = v || []; sgDraw(); }, function () { sgBusy = false; }); }
+  function sgDraw() {
+    var n = 0; SG.forEach(function (p) { n += p.items.length; });
+    if (!n) { $('sug').innerHTML = '<p class="note">🟨 沒有待確認的 A+ 建議 <button class="btn" data-sgr="1" title="重新掃描">↻</button></p>'; return; }
+    var h = '<div class="card sg"><h3>🟨 A+ 建議待確認：' + SG.length + ' 位、' + n + ' 行 <button class="btn" data-sgr="1" title="重新掃描">↻</button></h3>' +
+      '<div class="note">黃底＝A+ 交班小幫手寫進來、還沒確認的行。✅ 接受（去掉黃底）／✕ 拒絕（刪掉）。也可以直接在文件裡改字再接受。</div>' +
+      '<button class="btn p" data-sgall="1">✅ 全部接受</button>';
+    SG.forEach(function (p, k) {
+      var nm = String(p.key || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 2).join(' ');
+      h += '<div style="margin-top:8px;border-top:1px solid #f0d77a;padding-top:4px"><b><a href="#" data-sggo="' + k + '">' + esc(nm) + '</a></b> ' +
+        '<button class="btn" data-sgp="' + k + '" data-ok="1">全部接受</button> <button class="btn" data-sgp="' + k + '" data-ok="0">全部拒絕</button>';
+      var lastJ = 0;
+      p.items.forEach(function (x, i) {
+        if (x.j !== lastJ) { h += '<div class="cn">' + COLS[x.j] + '</div>'; lastJ = x.j; }
+        h += '<div class="si"><span class="tx">' + esc(x.text) + '</span><button class="btn" data-sgi="' + k + '|' + i + '" data-ok="1" title="接受">✅</button><button class="btn" data-sgi="' + k + '|' + i + '" data-ok="0" title="拒絕（刪掉）">✕</button></div>';
+      });
+      h += '</div>';
+    });
+    $('sug').innerHTML = h + '</div>';
+  }
+  function sgItems(p, xs) { return xs.map(function (x) { return { tab: p.tab, t: p.t, r: p.r, key: p.key, j: x.j, i: x.i, text: x.text }; }); }
+  function sgDo(list, ok) {
+    call('hdSugDo', [list, ok], function (v) { msg(v.skip ? 'err' : 'ok', (ok ? '已接受 ' : '已刪掉 ') + v.n + ' 行' + (v.skip ? '；' + v.skip + ' 行文件裡已經改過，請重新掃描再確認' : '')); lastKey = null; sgScan(); });
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest('a[data-sggo]'); if (!a) return; e.preventDefault();
+    var p = SG[+a.dataset.sggo]; if (p) call('hdGo', [{ tab: p.tab, t: p.t, r: p.r, key: p.key }], function () { lastKey = null; poll(); });
+  });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.sgr) { sgScan(); return; }
+    if (b.dataset.sgall) { var all = []; SG.forEach(function (p) { all = all.concat(sgItems(p, p.items)); }); if (all.length && confirm('接受全部 ' + all.length + ' 行 A+ 建議？')) { b.disabled = true; sgDo(all, true); } return; }
+    if (b.dataset.sgp != null) { var p = SG[+b.dataset.sgp], ok = b.dataset.ok === '1'; if (!ok && !confirm('刪掉這位病人的 ' + p.items.length + ' 行 A+ 建議？')) return; b.disabled = true; sgDo(sgItems(p, p.items), ok); return; }
+    if (b.dataset.sgi) { var q = b.dataset.sgi.split('|'), pp = SG[+q[0]]; b.disabled = true; sgDo(sgItems(pp, [pp.items[+q[1]]]), b.dataset.ok === '1'); return; }
+  });
+  sgScan(); setInterval(function () { if (!document.hidden) sgScan(); }, 30000);
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b || b.disabled) return;
     if (b.dataset.cc) { b.disabled = true; call('hdApply', [ref(), 'cc', {}], applied, function (er) { b.disabled = false; msg('err', er.message || er); }); }

@@ -4,7 +4,10 @@ const vm=require('vm'),fs=require('fs'),path=require('path'),assert=require('ass
 const ctx={console};vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'..','Code.gs'),'utf8'),ctx);
 /* ---- 假 Google 文件 ---- */
-const mkCell=t=>({t,getText(){return this.t},setText(v){this.t=v},appendParagraph(v){this.t+=(this.t?'\n':'')+v}});
+const mkCell=t=>{const c={t,getText(){return this.t},setText(v){this.t=v},
+  getNumChildren(){return c.t.split('\n').length},
+  getChild(i){const para={getType:()=>'P',asParagraph:()=>para,getText:()=>c.t.split('\n')[i],setText:v=>{const L=c.t.split('\n');L[i]=v;c.t=L.join('\n');return para},editAsText:()=>({setBackgroundColor(){}})};return para},
+  appendParagraph(v){c.t+='\n'+v;return{editAsText:()=>({setBackgroundColor(){}})}}};return c};
 const mkRow=cells=>({cells:cells.map(mkCell),getNumCells(){return this.cells.length},getCell(j){return this.cells[j]},appendTableCell(t){this.cells.push(mkCell(t));return this},copy(){return mkRow(this.cells.map(c=>c.t))}});
 const mkTable=rows=>({rows:rows.map(mkRow),getNumRows(){return this.rows.length},getRow(i){return this.rows[i]},appendTableRow(r){const x=r||mkRow([]);this.rows.push(x);return x},insertTableRow(i){const x=mkRow([]);this.rows.splice(i,0,x);return x},removeRow(i){if(this.rows.length<=1)throw new Error('last row');this.rows.splice(i,1)}});
 const mkBody=(tables,paras)=>({tables,paras:paras||[],getTables(){return this.tables},getNumChildren(){return this.paras.length},getChild(i){const p=this.paras[i];return{getType:()=>'P',asText:()=>({getText:()=>p})}}});
