@@ -40,6 +40,7 @@ function onOpen() {
     .addItem('立即從 GitHub 更新', 'updateNow')
     .addItem('重新套用癌症討論會表格式', 'ghRunCancerSetup')
     .addItem('開啟每小時自動更新', 'setupAutoUpdate')
+    .addItem('設定交班單小幫手自動更新', 'ghDocScriptSetup')
     .addToUi();
 }
 
@@ -52,13 +53,15 @@ function setupAutoUpdate() {
 }
 
 function updateNow() {
-  const msg = updateFromGitHub(true);
+  let msg = updateFromGitHub(true);
+  try { const d = ghDocScript_(); if (d) msg += '；' + d; } catch (e) { msg += '；交班單小幫手更新失敗：' + e.message; }
   ghToast_(msg);
   return msg;
 }
 
 function ghAutoUpdate() {
   try { updateFromGitHub(false); } catch (e) { console.log(e); }
+  try { ghDocScript_(); } catch (e) { console.log(e); }
   // 每日備份（很快，放最前面，避免後面的 Drive 掃描超過 6 分鐘時沒做到；每天第一次執行時把 data 工作表複製到「泌尿科網站備份」試算表，保留 30 天）
   try { if (typeof dailyBackup === 'function') dailyBackup(); } catch (e) { console.log(e); }
   // 每小時順便做癌症討論會表的自動加入與交班單同步（編輯時沒觸發到的也會補上）
@@ -70,6 +73,35 @@ function ghAutoUpdate() {
   try { if (typeof meetingScan === 'function') meetingScan(); } catch (e) { console.log(e); }
   // 行事曆補充：Drive 裡的每月開會行程 PDF／班表（含科務收件匣）、重要醫學會日期（要有 CLAUDE_API_KEY 或 GEMINI_KEY）
   try { if (typeof meetingCal === 'function') meetingCal(); } catch (e) { console.log(e); }
+}
+
+// 交班單小幫手（HandoffDoc.gs）裝在交班單 Google 文件自己的 Apps Script 專案；
+// 在指令碼屬性 HD_SCRIPT_ID 填那個專案的 ID（專案設定 › ID），就會跟著每小時一起從 GitHub 更新。
+function ghDocScript_() {
+  const id = PropertiesService.getScriptProperties().getProperty('HD_SCRIPT_ID');
+  if (!id) return '';
+  const r = UrlFetchApp.fetch(GH_RAW + 'HandoffDoc.gs', { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) return '';
+  const src = r.getContentText(), sig = /^function hdHere\b/m;
+  if (!sig.test(src)) return '';
+  const files = ghApi_('get', id + '/content').files;
+  let f = files.find(x => x.type === 'SERVER_JS' && ghName_(x.name) === 'handoffdoc') || files.find(x => x.type === 'SERVER_JS' && sig.test(x.source));
+  if (!f) { f = { name: 'HandoffDoc', type: 'SERVER_JS', source: '' }; files.push(f); }
+  if (f.source.trim() === src.trim()) return '';
+  f.source = src;
+  ghApi_('put', id + '/content', { files });
+  ghLog_('已更新交班單小幫手');
+  return '已更新交班單小幫手';
+}
+function ghDocScriptSetup() {
+  const ui = SpreadsheetApp.getUi();
+  const a = ui.prompt('交班單小幫手自動更新', '貼上交班單 Apps Script 的「指令碼 ID」（交班單 › 擴充功能 › Apps Script › 專案設定 › ID）：', ui.ButtonSet.OK_CANCEL);
+  if (a.getSelectedButton() !== ui.Button.OK) return;
+  const id = a.getResponseText().trim();
+  if (!/^[\w-]{20,}$/.test(id)) { ui.alert('ID 格式不對'); return; }
+  PropertiesService.getScriptProperties().setProperty('HD_SCRIPT_ID', id);
+  let m; try { m = ghDocScript_() || '已是最新'; } catch (e) { m = '更新失敗：' + e.message; }
+  ui.alert('已設定。' + m);
 }
 
 function ghRunCancerSetup() {
