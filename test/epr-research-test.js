@@ -142,7 +142,7 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
   const a2 = rr.rows.find(x => x.date === '2025-03-01').text;
   ok(a2.includes(dx) && /Hypertension/.test(a2) && /Enzalutamide/.test(a2), '住院：診斷與處方不去重: ' + a2);
   ok(rr.rows.find(x => x.date === '2024-01-01').text.includes('2.HTN'), '住院保留過去病史');
-  ok(/Enzalutamide/.test(rr.rows.find(x => x.date === '2025-08-01').text), '門診 copy-forward 不刪處方表');
+  ok(!/Enzalutamide/.test(rr.rows.find(x => x.date === '2025-08-01').text) && /本次處方 1 項，見「用藥」工作表/.test(rr.rows.find(x => x.date === '2025-08-01').text), '門診處方表改看用藥工作表');
   ok(/DM and HTN/.test(rr.basics.problems) && /2025-07-01/.test(rr.basics.problems) && /2\.HTN/.test(rr.basics.pmh), '基本資料：Problem list 與過去病史: ' + JSON.stringify([rr.basics.problems, rr.basics.pmh]));
 }
 // 用藥時間軸：同藥合併、劑量改變另起一段、中斷再開；ADT 用藥晚於 ARPI 時改用內文；只有檢查名＋日期的引述不收
