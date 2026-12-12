@@ -1023,6 +1023,8 @@
     } finally { fr.remove(); }
   }
 
+  const LOADING_LINE = /^\s*(Loading|載入中|讀取中|資料載入中)\s*(\.{0,3}|…)\s*$/i;
+  const LOADING_RE = /(^|\n)\s*(Loading|載入中|讀取中|資料載入中)\s*(\.{0,3}|…)\s*(?=\n|$)/i;
   async function visit(el, s, skipEls, titleFn, opts = {}) {
     const evStart = state.events.length, capStart = state.captures.length, mutStart = state.mutN;
     state.popups = [];
@@ -1032,9 +1034,18 @@
     await expandAll(s);
     // 按鈕類：點完畫面可能慢一點才變（waitIdle 看不到的非同步載入），最多再等幾秒讓內容出現
     if (opts.waitChange) { for (let i = 0; i < 8 && !state.stop; i++) { if (rawOf(s, skipEls) !== rawBefore) break; await sleep(500); } await expandAll(s); }
+    // 畫面還有區塊顯示「Loading」：多等一下（最多約 20 秒，中間再展開一次），仍沒好就在內容註明
+    let loadingLeft = false;
+    if (LOADING_RE.test(rawOf(s, skipEls))) {
+      for (let i = 0; i < 40 && !state.stop && LOADING_RE.test(rawOf(s, skipEls)); i++) { await sleep(500); if (i === 12 || i === 26) { await waitIdle(s); await expandAll(s); } }
+      loadingLeft = LOADING_RE.test(rawOf(s, skipEls));
+      state.delayMul = Math.min(4, (state.delayMul || 1) * 1.5); state.cleanStreak = 0;   // 系統變慢了：之後放慢一點
+      if (loadingLeft) logEvent('http', '等了約 20 秒仍有區塊顯示 Loading（內容可能不完整）');
+    }
     if (titleFn) state.curTitle = titleFn();
     state.dupDropped = 0;
     const snap = snapshot(s, skipEls);
+    if (Array.isArray(snap.body) && snap.body.some(l => LOADING_LINE.test(l))) { let n = 0; snap.body = snap.body.filter(l => !(LOADING_LINE.test(l) && ++n)); snap.body.push(`（有 ${n} 個區塊等了約 20 秒仍顯示 Loading，沒有載入完成，內容可能不完整）`); }
     const dupDropped = state.dupDropped;
     // 若點擊原本會開新視窗/分頁（同網域），改在隱藏框架擷取內容
     const popupSnaps = [];
@@ -1347,33 +1358,10 @@
     ctx.seenIcd = ctx.seenIcd || new Set();
     const VITAL_RE = /^[・\s]*(\d{4}[\/-]\d{1,2}[\/-]\d{1,2}[:：]\s*血壓|\d{8}\s+\d+\/\d+\/\d+)/;
     const ICD_RE = /^[A-Z]\d{2}[0-9A-Z.]{0,5}：/;
-    let drugKey = '', drugDate = '';
     const trim = body => {
       lastDropped = 0;
       if (!seenLines || !Array.isArray(body)) return body;
-      // 藥品資料：和「同一科」上一筆就診比（不同科交錯回診時也認得出慢性處方），相同的藥只寫一句（用藥彙整另有完整整理）
-      const di = body.findIndex(l => /^■ 藥品資料/.test(l));
-      if (di >= 0 && drugKey) {
-        let de = body.findIndex((l, i) => i > di && /^■ /.test(l)); if (de < 0) de = body.length;
-        const seg = body.slice(di + 1, de), head = [], groups = [];
-        for (const l of seg) {   // 一個藥＝藥品列＋後面的「理由」列
-          if (/^\| ---/.test(l) || /^\| 藥品名/.test(l) || !/^\|/.test(l)) { (groups.length ? groups[groups.length - 1].lines : head).push(l); continue; }
-          if (/^\| 理由/.test(l) && groups.length) { groups[groups.length - 1].lines.push(l); continue; }
-          groups.push({ lines: [l] });
-        }
-        groups.forEach(g => { g.sig = g.lines.map(x => x.replace(/\s+/g, ' ').trim()).join('\n'); g.name = (g.lines[0].split('|')[1] || '').trim(); });
-        ctx.drugByDept = ctx.drugByDept || new Map();
-        const prev = ctx.drugByDept.get(drugKey);
-        if (groups.length) ctx.drugByDept.set(drugKey, { sigs: new Set(groups.map(g => g.sig)), names: groups.map(g => g.name), date: drugDate });
-        if (prev && groups.length) {
-          const same = groups.filter(g => prev.sigs.has(g.sig)), diff = groups.filter(g => !prev.sigs.has(g.sig));
-          const names = new Set(groups.map(g => g.name)), gone = prev.names.filter(n => !names.has(n) && !diff.some(g => g.name.slice(0, 8) === n.slice(0, 8)));
-          const where = `${prev.date ? prev.date + ' ' : ''}同科就診`;
-          if (!diff.length && !gone.length) body = [...body.slice(0, di), '■ 藥品資料', `（與 ${where}的處方相同，共 ${same.length} 項）`, ...body.slice(de)];
-          else if (same.length) body = [...body.slice(0, di), '■ 藥品資料', ...head, ...diff.flatMap(g => g.lines),
-            `（另 ${same.length} 項與 ${where}相同，未列出）`, ...(gone.length ? [`（${where}有、這次沒開：${gone.join('、')}）`] : []), ...body.slice(de)];
-        }
-      }
+      // 藥品資料（處方表格）不去重：每筆就診完整保留
       const kept = [], sameIcd = [];
       for (const l of body) {
         const t = l.replace(/\s+/g, ' ').trim();
@@ -1405,7 +1393,6 @@
       const why = skipReason(key, s) || sparseWhy.get(j) || '';
       if (why) { (ctx.skipped = ctx.skipped || []).push({ key, why }); continue; }   // 不重要的就診：清單保留一行，不點進明細
       const secTitle = `${parentTitle}${++ctx.n}：${key}`;
-      { const dp = EPR_RESEARCH.deptOf(key); drugKey = dp ? (/泌尿/.test(dp) ? '泌尿' : dp.replace(/(內科|外科|科|部)$/, '')) : ''; drugDate = dateOf(key).replace(/[/.]/g, '-'); }
       state.curTitle = secTitle;
       progress(j, total, key);
       await pace(s);

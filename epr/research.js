@@ -214,14 +214,28 @@ const EPR_RESEARCH = (() => {
   }
 
   // 門診 copy-forward：只留和上一次同科門診不同的行；沿用上次句子再補充的只留補充部分
-  function diffText(cur, prev) {
+  // 欄位名：行首「名稱：」，名稱是中文或 history／problem／diagnosis 等英文欄位；「2.xxx:」「DM:」這種小項不算新欄位
+  function fieldName(t) {
+    if (/^\d+[.、]/.test(t)) return '';
+    const m = t.match(/^([^・|：:]{2,30})[：:]/);
+    return m && (/[\u4e00-\u9fff]/.test(m[1]) || /history|problem|diagnos|PMH/i.test(m[1])) ? m[1].trim() : '';
+  }
+  // 不做去重、每次都完整保留的欄位：各種診斷、過去病史、Problem list
+  const PROTECT_FIELD = /診斷|臆斷|過去病史|Problem|PMH|Past (medical )?history/i;
+  function protectFlags(lines) {
+    let f = '';
+    return lines.map(l => { const t = l.trim(); if (/^■/.test(t)) { f = ''; return false; } const n = fieldName(t); if (n) f = n; return !!f && PROTECT_FIELD.test(f); });
+  }
+  function diffText(cur, prev, protect = false) {
     const pl = prev.split('\n').map(l => l.trim().replace(/\s+/g, ' ')).filter(Boolean);
     const ps = new Set(pl);
     const out = []; let same = 0;
-    for (const l of cur.split('\n')) {
+    const cl = cur.split('\n'), pf = protect ? protectFlags(cl) : [];
+    for (let li = 0; li < cl.length; li++) {
+      const l = cl[li];
       const k = l.trim().replace(/\s+/g, ' ');
       if (!k) continue;
-      if (/^■/.test(k)) { out.push(l); continue; }
+      if (/^■/.test(k) || /^\|/.test(k) || pf[li]) { out.push(l); continue; }   // 標題、表格（處方等）、受保護欄位不去重
       if (ps.has(k)) { same++; continue; }
       let pre = 0;
       for (const p of pl) { let i = 0; const m = Math.min(p.length, k.length); while (i < m && p[i] === k[i]) i++; if (i >= 40 && i >= p.length * 0.6 && i > pre) pre = i; }
@@ -234,7 +248,7 @@ const EPR_RESEARCH = (() => {
   // 住院只挑重點：出院病摘（診斷、治療經過、出院指示…）、手術病摘、出院帶藥、病理；
   // 入院病摘只留主訴與診斷，會診只留主旨、診斷與建議；病史、身體檢查、系統回顧等照抄的欄位、醫囑／護理／病程等明細不收
   const IPD_KEEP = /出院病摘|手術|出院帶藥|病理|放射|檢查報告/;
-  const IPD_PART = [[/入院病摘/, /^(主訴|入院診斷|住院主要臆斷|診斷)/], [/會診/, /^(主旨|會診診斷|會診建議)/]];
+  const IPD_PART = [[/入院病摘/, /主訴|診斷|臆斷|過去病史|Problem|PMH|Past/i], [/會診/, /^(主旨|會診診斷|會診建議)/]];
   const IPD_DROP_FIELD = /病史|體檢|身體檢查|理學檢查|系統回顧|Travel|旅遊|接觸史|Contact|職業|家族|群聚|Cluster|Occupation|過敏|生命徵象|ECOG|Review of system|Physical|麻醉|劃刀|手術(開始|結束)時間|傷口分類|抗生素使用|手術醫師|衛教/i;
   function briefIpd(text) {
     const out = []; let mode = 'keep', field = '', head = true;
@@ -250,10 +264,10 @@ const EPR_RESEARCH = (() => {
       }
       if (head) { out.push(l); continue; }
       if (mode === 'drop') continue;
-      const m0 = /^\d+[.、]/.test(t) ? null : t.match(/^([^・|：:]{2,16})[：:]/), m = m0 && /[\u4e00-\u9fff]/.test(m0[1]) ? m0 : null;   // 欄位名是中文；「2.Hypertension:」「DM:」這種小項算在上一個欄位裡
-      if (m) field = m[1].trim();
+      const fn = fieldName(t);
+      if (fn) field = fn;
       if (mode instanceof RegExp) { if (field && mode.test(field)) out.push(l); continue; }
-      if (field && IPD_DROP_FIELD.test(field)) continue;
+      if (field && IPD_DROP_FIELD.test(field) && !PROTECT_FIELD.test(field)) continue;   // 過去病史、各種診斷一定留
       out.push(l);
     }
     // 只剩標題的區塊拿掉
@@ -363,15 +377,17 @@ const EPR_RESEARCH = (() => {
         c.hit = hit; keptC.push(c);
       }
       // 門診 copy-forward：依日期由舊到新，和上一份「同科」門診比，只留不同的行
+      if (opts.briefIpd !== false && r.cats.includes('住院')) for (const c of keptC) c.text = briefIpd(c.text);
       if (opts.diffOpd !== false && r.cats.includes('住院')) {
         // 住院：同一份裡出院病摘常照抄入院病摘 → 重複的長行只留第一次；再和上一次住院比，沿用的病史省略
+        // （各種診斷、過去病史、處方表格不去重，每份都完整保留）
         let prev = null;
         for (const c of [...keptC].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1)) {
-          if (opts.briefIpd !== false) c.text = briefIpd(c.text);
           const seen = new Set(); let selfSame = 0;
-          const own = c.text.split('\n').filter(l => { const k = l.trim().replace(/\s+/g, ' '); if (k.length < 20 || /^■/.test(k)) return true; if (seen.has(k)) { selfSame++; return false; } seen.add(k); return true; }).join('\n');
+          const cl = c.text.split('\n'), pf = protectFlags(cl);
+          const own = cl.filter((l, i) => { const k = l.trim().replace(/\s+/g, ' '); if (k.length < 20 || /^[■|]/.test(k) || pf[i]) return true; if (seen.has(k)) { selfSame++; return false; } seen.add(k); return true; }).join('\n');
           let out = own, note = selfSame ? [`同一份內重複的 ${selfSame} 行已省略`] : [];
-          if (prev) { const df = diffText(own, prev.text); if (df.same) { out = df.text; note.push(`與上次住院 ${prev.date} 相同的 ${df.same} 行已省略`); } }
+          if (prev) { const df = diffText(own, prev.text, true); if (df.same) { out = df.text; note.push(`與上次住院 ${prev.date} 相同的 ${df.same} 行已省略（診斷、過去病史、處方完整保留）`); } }
           prev = { text: own, date: c.date };
           if (note.length) { c.text = out + `\n（${note.join('；')}）`; trimmed++; }
         }
@@ -409,6 +425,15 @@ const EPR_RESEARCH = (() => {
     for (const a of missingAnchor) notes.push(`⚠ 沒有 ${a} 開始日（未輸入、用藥與紀錄都找不到）${fallback.has(a) ? '，時間範圍改從最早的泌尿科門診算起，「' + a + '前後」必抓略過' : '，以它計算的時間範圍改為不限'}`);
     rows.sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : 0);
     const basics = basicsOf(sections);
+    // 共病：最近一次門診的「Major Problems and History」、最近一次住院的「過去病史」（整段原文）
+    const fieldBlock = (text, re) => {
+      const ls = String(text).split('\n'), out = []; let on = false;
+      for (const l of ls) { const t = l.trim(); if (/^■/.test(t)) { if (on) break; continue; } const n = fieldName(t); if (n) { if (on) break; on = re.test(n); } if (on) out.push(t); }
+      return out.join('\n');
+    };
+    const desc = us.filter(u => !u.sub && u.date).sort((a, b) => a.date < b.date ? 1 : -1);
+    for (const u of desc) { if (u.cat !== '門診') continue; const t = fieldBlock(u.text, /Major Problems|Problem list|PMH/i); if (t) { basics.problems = `${t}\n（${u.date} ${deptOf(u.visit)}）`; break; } }
+    for (const u of desc) { if (u.cat !== '住院') continue; const t = fieldBlock(u.text, /過去病史|Past (medical )?history|PMH/i); if (t) { basics.pmh = `${t}\n（${u.date} ${deptOf(u.visit)}）`; break; } }
     if (basics.birth && !opts.keepName) { /* 生日保留（研究需要年齡）；姓名、身分證號已去除 */ }
     return { rows, anchors, anchorSrc, notes, basics };
   }
@@ -471,11 +496,11 @@ const EPR_RESEARCH = (() => {
   function workbook(rows, summaries) {
     const info = [['病歷號', 'ADT 開始', 'ARPI 開始', '日期來源', '各類文件份數與注意事項']];
     for (const s of summaries) info.push([s.no, s.anchors.ADT || '', s.anchors.ARPI || '', Object.entries(s.anchorSrc || {}).map(([k, v]) => `${k}：${v}`).join('；'), (s.notes || []).join('\n')]);
-    const basic = [['病歷號', '生日', '性別', '身高', '體重', '癌登分期', '過敏史', 'DNR／預立醫療', '重大傷病', '死亡/病危註記']];
-    for (const s of summaries) { const b = s.basics || {}; basic.push([s.no, b.birth || '', b.sex || '', b.height || '', b.weight || '', b.stage || '', b.allergy || '', b.dnr || '', b.major || '', b.death || '']); }
+    const basic = [['病歷號', '生日', '性別', '身高', '體重', '癌登分期', '過敏史', 'DNR／預立醫療', '重大傷病', '死亡/病危註記', 'Problem list（最近一次門診）', '過去病史（最近一次住院）']];
+    for (const s of summaries) { const b = s.basics || {}; basic.push([s.no, b.birth || '', b.sex || '', b.height || '', b.weight || '', b.stage || '', b.allergy || '', b.dnr || '', b.major || '', b.death || '', b.problems || '', b.pmh || '']); }
     return xlsxFiles([
       { name: '文件', table: toTable(rows), widths: [12, 12, 16, 100, 40, 30] },
-      { name: '基本資料', table: basic, widths: [12, 18, 6, 22, 22, 80, 40, 40, 30, 20] },
+      { name: '基本資料', table: basic, widths: [12, 18, 6, 22, 22, 80, 40, 40, 30, 20, 80, 80] },
       { name: '說明', table: info, widths: [12, 12, 12, 30, 80] }
     ]);
   }
