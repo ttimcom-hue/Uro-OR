@@ -39,7 +39,7 @@ const sections = [
   { title: '就診6：2022-01-01 住院 一般外科 醫師乙', body: ['■ 出院病摘（簡易版）', '出院診斷：', 'appendicitis', '■ 手術病摘 2022-01-02', 'Operation：', 'Lap appendectomy'] },
   { title: '就診7：2010-01-01 住院 骨科 醫師丙', body: ['■ 出院病摘（簡易版）', '出院診斷：', 'OLDADM fracture'] }
 ];
-const r = H.build(sections, { today });
+const r = H.build(sections, { today, opd: 3 });   // 預設 5 次，這裡指定 3 次測上限
 ok(r.base.age === '43' && r.base.sex === 'M' && r.base.name === '王小明', '年齡性別: ' + JSON.stringify(r.base));
 ok(r.draft.split('\n')[1] === '王小明43M' && r.draft.split('\n')[2] === '00000001', '草稿第 2、3 行');
 ok(r.counts.opd === 3 && r.counts.adm === 2, '只收最近 3 次門診、2 次住院: ' + JSON.stringify(r.counts));
@@ -51,7 +51,7 @@ ok(r.ops.length === 2 && /過去住院的手術（屬於病史/.test(r.text) && 
 ok(/預住院/.test(r.text) && !/抗生素 D|\[管路/.test(r.draft), '預住院：草稿沒有管路、抗生素行');
 ok(r.text.startsWith('你是一名泌尿外科') && /【門診 2026-10-20/.test(r.text) && /【過去住院 2024-05-01/.test(r.text), '完整文字：prompt＋門診＋過去住院');
 ok(!/HEENT/.test(r.text) && !/Harnalidge/.test(r.text), '系統回顧與藥品表不放進原文');
-const r3 = H.build([...sections, { title: '就診8：2026-10-25 門診 心臟內科 A 1 醫師丁', body: ['HTN f/u CARDIO'] }, { title: '就診9：2026-10-24 門診 腎臟科 A 1 醫師戊', body: ['CKD NEPHRO'] }, { title: '就診10：2026-10-23 門診 胸腔科 A 1 醫師己', body: ['OLDCHEST'] }], { today });
+const r3 = H.build([...sections, { title: '就診8：2026-10-25 門診 心臟內科 A 1 醫師丁', body: ['HTN f/u CARDIO'] }, { title: '就診9：2026-10-24 門診 腎臟科 A 1 醫師戊', body: ['CKD NEPHRO'] }, { title: '就診10：2026-10-23 門診 胸腔科 A 1 醫師己', body: ['OLDCHEST'] }], { today, opd: 3 });
 ok(r3.counts.opd === 5 && /CARDIO/.test(r3.text) && /NEPHRO/.test(r3.text) && !/OLDCHEST/.test(r3.text) && !/OLDVISIT/.test(r3.text), '泌尿科 3 次＋他科 2 次門診');
 const r2 = H.build(sections, { today, extra: '預計 2026/11/03 入院 TURP' });
 ok(/【另外貼上的 HIS 資料】\n預計 2026\/11\/03 入院 TURP/.test(r2.text), '另外貼上的資料附在最後');
@@ -114,6 +114,13 @@ const nz = H.row([{ title: '基本資料', body: ['病歷號：90000444'] },
   { title: '就診2：2024-05-01 住院 泌尿外科 醫師甲', body: ['過去病史：', 'HTN', '現病史', 'HPIDROP long story'] }], { today: '2026-12-01' });
 ok(/PROBKEEP/.test(nz.cells[1]) && !/過敏|allergy|HPIDROP|無檢驗/.test(nz.cells.join()), '雜訊與現病史不放: ' + JSON.stringify(nz.cells));
 ok(H.abbrList([['K649','痔瘡'],['D4102','左側腎臟性態未明之腫瘤']]).join(', ') === "hemorrhoids, L't renal tumor", '更多縮寫與左右側');
+// 類別、科別只看診斷前的欄位：他科診斷有「泌尿」不算泌尿科，泌尿科診斷有「手術」仍是門診；泌尿門診收 5 次
+const uv = [{ title: '基本資料', body: ['病歷號：90000555'] },
+  { title: '就診1：2026-11-25 門診 心臟血管科二診 A 1 醫師丙 ◆攝護腺肥大伴有下泌尿道症狀', body: ['主述：CARDIO'] },
+  ...[1, 2, 3, 4, 5, 6].map(i => ({ title: `就診${i + 1}：2026-0${9 - i}-10 門診 泌尿外科 A 1 醫師甲 ◆攝護腺手術後追蹤`, body: [`主述：URO${i}`] }))];
+const ur = H.row(uv, { today: '2026-12-01' }), ub = H.build(uv, { today: '2026-12-01' });
+ok(/URO1/.test(ur.cells[2]) && !/CARDIO/.test(ur.cells[2]) && /泌尿門診 8\/10/.test(ur.cells[2]), '最近泌尿科門診取對: ' + ur.cells[2]);
+ok(/URO5/.test(ub.text) && !/URO6/.test(ub.text), '泌尿科門診收最近 5 次');
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');

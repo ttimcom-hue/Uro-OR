@@ -1358,15 +1358,16 @@
       });
     }
     if (s.researchFrom) keys.forEach((k, i) => { const d = dateOf(k).replace(/[/.]/g, '-'); if (/門診/.test(k) && d && EPR_RESEARCH.normDate(d) < s.researchFrom && !sparseWhy.has(i)) sparseWhy.set(i, `早於 ADT／ARPI 開始前 6 個月（${s.researchFrom}）的門診`); });
-    // 交班單（預住院）：只點最近 3 次泌尿科門診、2 次他科門診、2 次住院、3 次手術紀錄、1 次急診
+    // 交班單（預住院）：只點最近 5 次泌尿科門診、2 次他科門診、2 次住院、3 次手術紀錄、1 次急診
     if (s.handoff) {
-      const q = ctx.hoQ = ctx.hoQ || { uro: 3, opd: 2, ipd: 2, er: 1, op: 3 };
+      const q = ctx.hoQ = ctx.hoQ || { uro: 5, opd: 2, ipd: 2, er: 1, op: 3 };
       const order = keys.map((k, i) => ({ k, i, d: dateOf(k).replace(/[/.]/g, '-') })).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : a.i - b.i);
       for (const x of order) {
         sparseWhy.delete(x.i);
-        if (EPR_HANDOFF.NOT_VISIT.test(x.k)) { sparseWhy.set(x.i, '約檢／取消掛號（不是看診），不抓'); continue; }   // 不佔名額
-        const t = /手術/.test(x.k) ? 'op' : /住院/.test(x.k) ? 'ipd' : /急診/.test(x.k) ? 'er' : /門診/.test(x.k) ? (/泌尿/.test(x.k) ? 'uro' : 'opd') : '';
-        if (t && q[t] > 0) q[t]--; else sparseWhy.set(x.i, '交班單只抓最近 3 次泌尿科門診、2 次他科門診、2 次住院、3 次手術紀錄、1 次急診');
+        const ko = EPR_HANDOFF.kindOf(x.k);
+        if (ko.notVisit) { sparseWhy.set(x.i, '約檢／取消掛號（不是看診），不抓'); continue; }   // 不佔名額
+        const t = { 手術: 'op', 住院: 'ipd', 急診: 'er', 門診: ko.uro ? 'uro' : 'opd' }[ko.kind] || '';
+        if (t && q[t] > 0) q[t]--; else sparseWhy.set(x.i, '交班單只抓最近 5 次泌尿科門診、2 次他科門診、2 次住院、3 次手術紀錄、1 次急診');
       }
       ctx.hoFull = !q.uro && !q.ipd;
     }
