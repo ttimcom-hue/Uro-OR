@@ -44,6 +44,7 @@ ok(r.base.age === '43' && r.base.sex === 'M' && r.base.name === '王小明', '�
 ok(r.draft.split('\n')[1] === '王小明43M' && r.draft.split('\n')[2] === '00000001', '草稿第 2、3 行');
 ok(r.counts.opd === 3 && r.counts.adm === 2, '只收最近 3 次門診、2 次住院: ' + JSON.stringify(r.counts));
 ok(!/OLDVISIT|OLDADM/.test(r.text), '更舊的門診、住院不放進原文');
+ok(/R't ureter stone/.test(r.text), '過去住院保留出院診斷');
 ok(/TPV=43cc/.test(r.draft), '草稿診斷列有 TPV（門診 TRUS）');
 ok(/6\/1 W15.2 Hb13.5 Cr2.8 10\/20 W8.3 Hb13.6 Cr0.83 K4.16/.test(r.draft), '草稿有最近兩次抽血: ' + r.draft);
 ok(r.ops.length === 2 && /過去住院的手術（屬於病史/.test(r.text) && !/URS-SM/.test(r.draft), '過去手術只當病史，不進草稿時間線');
@@ -82,7 +83,7 @@ const rowSecs = [{ title: '基本資料', body: ['■ 基本資料', '病歷號�
   { title: '就診12：2024-05-01 住院 泌尿外科 醫師甲', body: ['■ 出院病摘（簡易版）', '過去病史：', 'HTN', '■ 手術病摘 2024-05-02', 'Operation：', "R't URS-SM"] }];
 const rw = H.row(rowSecs, { today: '2026-12-01', or: [{ no: '00000001', date: '2026-12-15', time: 'TF:1', ops: ['TURP'], surgeon: '醫師甲' }] });
 ok(rw.cells[0] === '12/15\n王小明 44M\n00000001', '第 1 欄：日期＋姓名年齡性別＋病歷號: ' + JSON.stringify(rw.cells[0]));
-ok(/攝護腺肥大伴有下泌尿道症狀、原發性高血壓/.test(rw.cells[1]) && /s\/p 2024-05 R't URS-SM/.test(rw.cells[1]) && /〔門診 Problem〕HTN for 3 yrs\nDM on OHA/.test(rw.cells[1]), 'Past history：診斷碼、過去手術、門診 Problem 原文: ' + rw.cells[1]);
+ok(/^BPH, HTN$/m.test(rw.cells[1]) && /s\/p 2024-05 R't URS-SM/.test(rw.cells[1]) && /〔門診 Problem〕HTN for 3 yrs\nDM on OHA/.test(rw.cells[1]), 'Past history：診斷碼、過去手術、門診 Problem 原文: ' + rw.cells[1]);
 ok(/^# 攝護腺肥大 TPV=48cc/.test(rw.cells[2]) && /Prostate T2N0M0/.test(rw.cells[2]) && /〔11\/20 泌尿科〕weak stream, AUR once；BPH with AUR/.test(rw.cells[2]), 'Present illness：診斷＋TPV＋癌症期別＋主述原文: ' + rw.cells[2]);
 ok(rw.cells[3] === '' && rw.cells[4] === '12/15 TURP\nTF 1', 'Drain 空、Treatment＝刀表手術（M/D 術式＋台序）');
 ok(/^11\/20 W8.1 Hb13.0 Cr1.1/.test(rw.cells[5]) && /〔門診檢查〕TRUS TPV=48cc/.test(rw.cells[5]) && !/血壓/.test(rw.cells[5]), 'Exam, lab：抽血＋門診檢查原文（去掉血壓）: ' + rw.cells[5]);
@@ -91,6 +92,22 @@ ok(/^【床號／姓名／病歷號】\n12\/15/.test(H.rowText(rw)) && /【Plan�
 ok((H.rowsHtml([rw, rw]).match(/<tr>/g) || []).length === 2 && (H.rowsHtml([rw]).match(/<td/g) || []).length === 7 && /王小明 44M<br>00000001/.test(H.rowsHtml([rw])), 'Google 文件用的表格：一位一列 7 格');
 ok(H.basicsOf([{ title: '基本資料', body: ['姓名：測試丙', '生日：045-03-12[80Y9M]', '性別：男'] }], '2026-12-12').age === '80', 'EPR 生日寫法（民國年＋[80Y9M]）');
 ok(H.lastTwo([{ d: '2021-09-22', Cr: '2.0' }, { d: '2026-11-11', Cr: '1.7' }], '2026-12-12') === '2021/9/22 Cr2.0 11/11 Cr1.7', '不是今年的抽血加年份');
+// 彙總清單的「手術」紀錄（手術外科、門診手術）也算過去手術
+const opSecs = [{ title: '基本資料', body: ['病歷號：00000001', '姓名：王小明', '生日：1982-11-15', '性別：男'] },
+  { title: '就診1：2026-09-01 手術 泌尿科 醫師甲 ◆膀胱腫瘤', body: ['■ 手術紀錄', '手術名稱：TURBT'] },
+  { title: '就診2：2026-06-01 門診 手術外科 醫師乙 ◆皮下囊腫', body: ['■ 門診手術', '主述：cyst'] }];
+const ro3 = H.row(opSecs, { today: '2026-12-01' });
+ok(/s\/p 2026-06 皮下囊腫；2026-09 TURBT/.test(ro3.cells[1]), '手術紀錄放進 Past history: ' + ro3.cells[1]);
+// 約檢（取消掛號）不是看診：不算門診
+const nv = H.row([{ title: '基本資料', body: ['病歷號：00000001'] },
+  { title: '就診1：2026-11-25 門診 泌尿科 約檢(取消掛號)', body: ['APPTONLY'] },
+  { title: '就診2：2026-11-20 門診 泌尿科 A 1 醫師甲 ◆BPH', body: ['■ 2026-11-20 門診病歷', '主述： ・REALVISIT'] }], { today: '2026-12-01' });
+ok(/REALVISIT/.test(nv.cells[2]) && !/APPTONLY/.test(nv.cells.join()), '約檢（取消掛號）略過，取真正看診的門診: ' + nv.cells[2]);
+const ab = H.abbrList([['I10','原發性高血壓'],['E119','第二型糖尿病'],['N1830','慢性腎臟疾病stage 3'],['N401','攝護腺肥大'],['C61','攝護腺惡性腫瘤'],['I2510','冠狀動脈粥樣硬化心臟病'],['I4891','心房顫動'],['I119','高血壓性心臟病'],['X999','罕見病伴有其他']]).join(', ');
+ok(ab === 'HTN, DM, CKD3, BPH, PCa, CAD, AF, 罕見病', '過去病史縮寫: ' + ab);
+ok(H.abbrList([['N186','末期腎病'],['Z992','依賴透析']]).join() === 'ESRD under HD (W?)', 'ESRD＋透析合併');
+const ab2 = H.admBrief({ d: '2024-05-01', kind: '住院', head: 'x', lines: ['■ 出院病摘', '出院診斷：', 'DXKEEP', '■ 住院經過', 'Course：', 'COURSEDROP 很長的住院經過', '■ 手術病摘 2024-05-02', 'Operation：', 'OPKEEP'] });
+ok(/DXKEEP/.test(ab2) && /OPKEEP/.test(ab2) && !/COURSEDROP/.test(ab2), '過去住院只摘重點、不貼整段: ' + ab2);
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
