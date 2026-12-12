@@ -1410,6 +1410,8 @@
       if (!el && rebuild) { await rebuild(); el = findRowEl(key); }
       return el;
     };
+    // 進度只算真的要點進去的筆數（略過的不算），免得看起來像抓了整份清單
+    const plan = keys.filter((k, i) => !(skipReason(k, s) || sparseWhy.get(i))).length; let done = 0;
     let lastRaw = baseRaw;   // 上一筆擷取到的內容；點入後畫面若還是上一筆的殘留內容，視為這筆沒有新明細
     for (let j = 0; j < total && !state.stop; j++) {
       const key = keys[j];
@@ -1417,7 +1419,7 @@
       if (why) { (ctx.skipped = ctx.skipped || []).push({ key, why }); continue; }   // 不重要的就診：清單保留一行，不點進明細
       const secTitle = `${parentTitle}${++ctx.n}：${key}`;
       state.curTitle = secTitle;
-      progress(j, total, key);
+      progress(done++, plan, key);
       await pace(s);
       if (state.stop) break;
 

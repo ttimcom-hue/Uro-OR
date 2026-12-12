@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.13 00:32#09140f69（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.13 00:40#4589e0d3（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1153,18 +1153,22 @@ const EPR_HANDOFF = (() => {
     // 診斷碼（最近幾次門診，去重）＝共病
     const codes = [];
     for (const v of opds.slice(0, 6)) for (const l of v.lines) { const m = ICD_LINE.exec(String(l).trim()); if (m && !codes.some(x => x[0] === m[1])) codes.push([m[1], m[2].trim()]); }
-    const icd = abbrList(codes);
+    const icd = abbrList(codes.filter(([c]) => ABBR.some(([re]) => re.test(String(c).replace(/\./g, '')))));   // 只放轉得出縮寫的，中文名稱不放
     const sched = or[0];
     const c0 = [sched ? mmdd(sched.date) : '', `${base.name || ''} ${base.age || ''}${base.sex || ''}`.trim(), no].filter(Boolean).join('\n');
     const majorP = last ? denoise(fieldText(last.lines, /^Major Problems|^Problem list|^PMH/i)) : '';
     const c1 = [icd.length ? icd.slice(0, 14).join(', ') + (icd.length > 14 ? ` 等 ${icd.length} 項` : '') : '', ops.length ? 's/p ' + ops.map(o => `${o.d ? o.d.slice(0, 7) : ''} ${o.name}`.trim()).join('；') : '',
       majorP ? '〔門診 Problem〕' + clip(majorP, 300) : ''].filter(Boolean).join('\n');
-    const dx = last ? (last.head.split('◆')[1] || '').trim() : '';
+
     const cc = last ? denoise(fieldText(last.lines, /^主[述訴]/)) : '';
-    const course = last ? denoise(fieldText(last.lines, /^鑑別診斷|^病情|^Assessment|^Impression/i)) : '';
-    const c2 = [dx ? '# ' + dx + (tpv ? ` TPV=${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : '') : (tpv ? `TPV=${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : ''), stage,
-      uro.length > 1 ? '泌尿門診 ' + uro.slice(0, 5).map(v => `${mmdd(v.d)}${(v.head.split('◆')[1] || '').trim() ? ' ' + clip((v.head.split('◆')[1] || '').trim(), 20) : ''}`).join('；') : '',
-      last && (cc || course) ? `〔${mmdd(last.d)} ${(last.head.split(/\s+/)[2] || '門診')}〕` + clip([cc, course].filter(Boolean).join('；'), 400) : ''].filter(Boolean).join('\n');
+    // 診斷用病歷裡醫師寫的（鑑別診斷、病情及療效／Diagnosis／Impression），不用清單上的中文診斷名稱
+    const DXF = /^鑑別診斷|^病情|^診斷|^Diagnos|^Dx|^Assessment|^Impression/i;
+    const wdx = v => denoise(fieldText(v.lines, DXF));
+    const course = last ? wdx(last) : '';
+    const dx = course.split('\n')[0].trim();
+    const c2 = [dx ? '# ' + clip(dx, 80) + (tpv ? ` TPV=${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : '') : (tpv ? `TPV=${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : ''), stage,
+      uro.length > 1 ? '泌尿門診 ' + uro.slice(0, 5).map(v => { const w = wdx(v).split('\n')[0].trim(); return mmdd(v.d) + (w ? ' ' + clip(w, 30) : ''); }).join('；') : '',
+      last && (cc || course.includes('\n')) ? `〔${mmdd(last.d)} ${(last.head.split(/\s+/)[2] || '門診')}〕` + clip([cc, course.split('\n').slice(1).join('\n')].filter(Boolean).join('；'), 400) : ''].filter(Boolean).join('\n');
     const c4 = or.map(r => `${mmdd(r.date)} ${r.ops.join(' + ')}${r.time ? '\n' + String(r.time).replace(/^TF:?\s*/, 'TF ') : ''}`).join('\n');
     const exam = last ? denoise(fieldText(last.lines, /^檢驗檢查結果|^檢查結果|^Lab/i)).split('\n').filter(x => !VITAL.test(x)).join('\n') : '';
     const c5 = [lastTwo(labs, today), exam ? '〔門診檢查〕' + clip(exam, 300) : ''].filter(Boolean).join('\n');
@@ -1189,7 +1193,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.13 00:32";
+  const EPR_BUILD = "2026.12.13 00:40";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -2594,6 +2598,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       if (!el && rebuild) { await rebuild(); el = findRowEl(key); }
       return el;
     };
+    // 進度只算真的要點進去的筆數（略過的不算），免得看起來像抓了整份清單
+    const plan = keys.filter((k, i) => !(skipReason(k, s) || sparseWhy.get(i))).length; let done = 0;
     let lastRaw = baseRaw;   // 上一筆擷取到的內容；點入後畫面若還是上一筆的殘留內容，視為這筆沒有新明細
     for (let j = 0; j < total && !state.stop; j++) {
       const key = keys[j];
@@ -2601,7 +2607,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       if (why) { (ctx.skipped = ctx.skipped || []).push({ key, why }); continue; }   // 不重要的就診：清單保留一行，不點進明細
       const secTitle = `${parentTitle}${++ctx.n}：${key}`;
       state.curTitle = secTitle;
-      progress(j, total, key);
+      progress(done++, plan, key);
       await pace(s);
       if (state.stop) break;
 
