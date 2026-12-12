@@ -149,7 +149,7 @@ if (opt.shelf) {
   const tg = (id, kids, db) => { pages[id] = { id, db: db || 'db1' }; children[id] = kids; return { id, type: 'toggle', has_children: true, toggle: { rich_text: [] } }; };
   const h1 = t => ({ type: 'heading_1', heading_1: { rich_text: [{ plain_text: t }] } });
   // 我的 workspace：泌尿醫學知識庫 → Campbell Urology（章節在 toggle 裡）、EAU guideline、Phase III RCTs…
-  mk('root', '泌尿醫學知識庫', [h1('教科書'), cp('cu', 'Campbell Urology'), cp('sm', 'Smith’s general urology'), h1('Guidelines'), cp('eau', 'EAU guideline'),
+  mk('root', '泌尿醫學知識庫', [h1('教科書'), cp('cu', 'Campbell Urology'), cp('sm', 'Smith’s general urology'), cp('hin', 'Hinman\'s Atlas of Urologic Surgery'), h1('Guidelines'), cp('eau', 'EAU guideline'),
     h1('文獻研讀'), cp('rct', 'Phase III Randomized Controlled Trials (RCTs)'), cp('meta', 'Meta-analysis / Systematic Reviews')]);
   mk('cu', 'Campbell Urology', [cp('cupdf', 'Campbell Urology PDF 檔'), tg('tgA', [cp('c1', 'Ch 1 : Personal and Professional Development of the Urologist'), cp('c11', 'Ch 11 : Perioperative Care in Urologic Surgery')]),
     tg('tgB', [cp('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety'), cp('c120', 'Ch 120 : Aging and Geriatric Urology'),
@@ -178,6 +178,8 @@ if (opt.shelf) {
   mk('c12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety', [{ type: 'paragraph', paragraph: { rich_text: [] } }]);
   mk('c120', 'Ch 120 : Aging and Geriatric Urology', []);
   ['sm', 'eau', 'rct', 'meta', 'cupdf'].forEach(id => mk(id, id, []));
+  mk('hin', 'Hinman\'s Atlas of Urologic Surgery', [cp('hin12', 'Ch 12 : Radical Cystectomy')]);   // 同章號、不同章名：不能寫進來
+  mk('hin12', 'Ch 12 : Radical Cystectomy', [{ id: 'hin12_1', type: 'paragraph', paragraph: { rich_text: [{ type: 'text', plain_text: 'Hinman 的筆記', text: { content: 'Hinman 的筆記' }, annotations: {} }] } }]);
   // 科內 workspace（只有頁面）：Campbell Urology 裡有第 12 章
   mk('droot', '泌尿醫學知識庫', [cp('dcu', 'Campbell Urology')], 'db2');
   mk('dcu', 'Campbell Urology', [cp('dc12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety')], 'db2');
@@ -297,8 +299,13 @@ function gemini(model, body) {
         tags: ['腫瘤'], total_pages: 3, tasks: [{ title: 'Methods', sections: ['Methods'], from_page: 1, to_page: 3 }] }));
     }
     outlineN = (outlineN || 0) + 1;
-    const ch = outlineN === 1 ? 11 : 12;
-    return ok(JSON.stringify({ doc_type: 'textbook', doc_title: ch === 11 ? 'Perioperative Care in Urologic Surgery' : 'Fundamentals of Intraoperative Patient Safety', book_title: 'Campbell-Walsh-Wein Urology',
+    // 看目前處理的檔名決定章號（AI 會讀到各章自己的章名）
+    const fnow = (JSON.parse(props.NOTE_JOB_V3 || '{}').fileName) || '';
+    const ch = +((fnow.match(/\((\d+)\)/) || [])[1]) || 12;
+    const titles = { 1: 'Personal and Professional Development of the Urologist', 11: 'Perioperative Care in Urologic Surgery', 12: 'Fundamentals of Intraoperative Patient Safety',
+      120: 'Aging and Geriatric Urology', 13: 'Incisions, Exposure, and Drains', 14: 'Sutures and Suturing' };
+    return ok(JSON.stringify({ doc_type: 'textbook', doc_title: titles[ch] || titles[12],
+      book_title: ch === 12 ? 'Basics of Urologic Surgery' : 'Campbell-Walsh-Wein Urology',   // 第 12 章：AI 把分篇名稱當成書名（實際發生過）
       chapter_number: 0, short_cite: '', tags: ['其他'], total_pages: 3, tasks: [{ title: 'History', sections: ['History'], from_page: 1, to_page: 2 }, { title: 'Imaging', sections: ['CT'], from_page: 3, to_page: 3 }] }));
   }
   if (text.includes('請掃描附上 PDF 的全文')) {
@@ -710,6 +717,9 @@ function checkShelf(out) {
   assert.ok(txt('c13').includes('Moral injury'), 'AI 給的對應文字在筆記裡找不到時也補上');
   assert.strictEqual(c13.filter(b => /^heading_/.test(b.type) && /核心重點/.test(JSON.stringify(b))).length, 1, '已有核心重點就不再補');
   assert.ok(txt('c13').includes('🧠 考點卡'), '草稿最後補考點卡');
+  assert.ok(out.includes('但在「Campbell Urology」找到同章號、同章名的分頁'), '書名判斷錯（分篇名稱）時，用章號＋章名在其他書找到正確分頁');
+  assert.strictEqual(children.hin12.length, 1, 'Hinman 同章號、不同章名的分頁不動');
+  assert.ok(!Object.values(pages).some(p => p.parentPage === 'hin'), '不在 Hinman 底下新建');
   assert.strictEqual(enhanceCalls, 1, '補強分析每章一次');
   assert.ok(!Object.values(pages).some(p => p.parentPage === 'dcu' && /Ch 1[34]/.test(p.properties.title.title[0].plain_text)), '科內沒有這兩章的舊筆記：不新建');
   const c12 = children.c12;

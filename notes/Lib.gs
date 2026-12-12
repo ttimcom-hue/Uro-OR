@@ -921,6 +921,21 @@ function matchChapterPage_(pages, chapterNumber, chapterTitle) {
   return best;
 }
 
+// 嚴格的章節配對：章號相同「而且」標題相近（≥ 0.5）；分頁標題只有章號（沒有其他字）時章號相同就算
+// 用來跨書搜尋：書名判斷錯（例如 PDF 頁首的分篇名稱「Basics of Urologic Surgery」被當成書名）時，靠章號＋章名找到正確的書
+function strongChapterMatch_(pages, chapterNumber, chapterTitle) {
+  const n = +chapterNumber || chapterNo_(chapterTitle);
+  let best = null;
+  let bestSim = -1;
+  (pages || []).forEach(p => {
+    const pn = chapterNo_(p.title);
+    const sim = titleSimilarity_(p.title, chapterTitle);
+    const ok = n ? (pn === n && (sim >= 0.5 || !titleWords_(p.title).length)) : sim >= 0.8;
+    if (ok && sim > bestSim) { best = p; bestSim = sim; }
+  });
+  return best;
+}
+
 // 事先拆好的圖片檔名：p8_img0.jpeg → { p: 8, k: 0 }（頁碼的起點看 CONFIG.BOOK_IMAGE_PAGE_BASE）
 function imageFileInfo_(name) {
   const m = String(name || '').match(/^p(\d+)[_-]img(\d+)\.(jpe?g|png|gif|webp)$/i);

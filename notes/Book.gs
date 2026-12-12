@@ -317,8 +317,27 @@ function resolveBookDest_(s, c) {
     const box = s.book ? matchContainerPage_(top.pages, s.book) : null;
     const home = box ? { id: box.id, title: box.title, list: listChildPages_(box.id) } : { id: parent, title: '指定的上層頁面', list: top };
     if (s.kind === 'textbook') {
-      const hit = matchChapterPage_(home.list.pages, s.chapter, s.docTitle);
+      // 1. 書名對應的那本書裡：章號＋章名都對得上
+      let hit = strongChapterMatch_(home.list.pages, s.chapter, s.docTitle);
+      // 2. 找不到：到其他書找（書名判斷可能錯，例如把分篇名稱當成書名）
+      if (!hit) {
+        const others = top.pages.filter(p => !box || p.id !== box.id)
+          .map(p => ({ p: p, sim: titleSimilarity_(p.title, s.book || '') }))
+          .sort((a, b) => b.sim - a.sim).slice(0, CONFIG.BOOK_SCAN_BOOKS || 15);
+        for (const o of others) {
+          const list = listChildPages_(o.p.id);
+          const h = strongChapterMatch_(list.pages, s.chapter, s.docTitle);
+          if (h) {
+            Logger.log(`AI 判斷的書名是「${s.book || '（沒有）'}」，但在「${o.p.title}」找到同章號、同章名的分頁「${h.title}」，寫到那裡。`);
+            hit = h;
+            break;
+          }
+        }
+      }
+      // 3. 其他書也沒有：退回原本的配對，只在書名對應的那本書裡用章號找（AI 讀到的章名和分頁標題寫法不同時）
+      if (!hit && box) hit = matchChapterPage_(home.list.pages, s.chapter, s.docTitle);
       if (hit) return { type: 'page', id: hit.id, title: hit.title, hasContent: pageHasContent_(hit.id) };
+      Logger.log(`找不到「Ch ${s.chapter || '?'} ${s.docTitle}」的分頁（AI 判斷的書名「${s.book || '（沒有）'}」），在「${home.title}」底下新建。`);
     } else {
       const same = home.list.pages.find(p => titleSimilarity_(p.title, s.docTitle) >= 0.9 && titleWords_(s.docTitle).length >= 3);
       if (same) return { type: 'page', id: same.id, title: same.title, hasContent: pageHasContent_(same.id) };
