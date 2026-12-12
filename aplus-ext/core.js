@@ -23,7 +23,7 @@ var HOX = (function () {
   const DEFAULT_PROMPT = [
     '你是泌尿外科住院醫師，負責每天更新交班單。只寫新資料：交班單已經寫過、或沒有變化的，一律不寫。',
     '各欄只寫這些：',
-    '- Drain：管路新放或拔除；今天的引流量，格式 管路(側別): 昨天->今天(大夜)。縮寫 Foley=F、PCN=P、CWV=c、Pigtail=p，雙側一定標 (R)/(L)，如 P(R): 550->200(50)。',
+    '- Drain：管路新放或拔除；今天的引流量，格式 管路(側別): 昨天->今天(最近一班)，最後括號放最近一個班（白班／小夜／大夜，看哪一班最新）的量。縮寫 Foley=F、PCN=P、CWV=c、Pigtail=p，雙側一定標 (R)/(L)，如 P(R): 550->200(50)。',
     '- Treatment：新的手術或處置（M/D 術式，接續交班單的時間線，如 12/1 R\'t URS-SM）；新開、更換或停用的抗生素（藥名 D天數，如 Cefuroxime D3）；新 Hold 或恢復的抗凝血藥。',
     '- Exam, lab：交班單最後一筆日期之後的新抽血，一天一行 M/D W Hb Cr K（只寫有做的項目；WBC/Leukocyte=W、Hgb/Hemoglobin=Hb、Creatinine/CREA=Cr、Potassium=K），其他檢驗只寫異常值；培養寫初步或最新結果（如 12/1 Urine cx: E. coli）；新的影像或病理報告只寫 impression 重點一行。',
     '- Plan：醫囑或排程上看得到、還沒寫在交班單的未來安排（M/D HH:MM 項目，如 12/2 06:00 lab、12/2 15:00 Cystography、拔F、MBD），待決定的可寫 F ?、P(R) ?。',
@@ -71,31 +71,61 @@ var HOX = (function () {
   }
 
   // 比對用：去空白、全形轉半形、小寫
-  const norm = s => String(s || '').replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
-    .replace(/[\s　]+/g, '').toLowerCase();
-
-  // 舊格子＋新行 → 只留交班單還沒有的行；next＝寫回交班單的整格文字（舊內容不動，新行加在最後）
-  function merge(old, lines) {
-    old = String(old || '');
-    const have = norm(old), seen = {}, add = [];
-    (lines || []).forEach(l => {
-      l = String(l || '').trim();
-      const n = norm(l);
-      if (!n || seen[n] || have.includes(n)) return;
-      seen[n] = 1; add.push(l);
+  const half = s => String(s || '').replace(/[！-～]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' ');
+  const norm = s => half(s).replace(/\s+/g, '').toLowerCase();
+  // 拆成詞：數字（12/02→12/2、06:00→6:0、1.20→1.2）、英文字、單一中文字、箭頭；標點空白都不算
+  const numTok = t => /^\d+\.\d+$/.test(t) ? String(parseFloat(t))
+    : /^\d+([/:]\d+)*$/.test(t) ? t.split(/([/:])/).map(x => /^\d+$/.test(x) ? String(+x) : x).join('') : t;
+  const toks = s => (half(s).toLowerCase().match(/\d+(?:[./:]\d+)*|[a-z]+|[\u3400-\u9fff]|->/g) || []).map(numTok);
+  const DATE = /^\d{1,2}\/\d{1,2}$/;
+  // a 的內容依同樣順序出現在 b 裡（相鄰兩詞都要在 b 裡相鄰出現；只有一個詞就看有沒有）
+  function covers(b, a) {
+    if (!a.length) return false;
+    if (a.length === 1) return b.indexOf(a[0]) >= 0;
+    const bg = {};
+    for (let i = 0; i + 1 < b.length; i++) bg[b[i] + '|' + b[i + 1]] = 1;
+    for (let i = 0; i + 1 < a.length; i++) if (!bg[a[i] + '|' + a[i + 1]]) return false;
+    return true;
+  }
+  // 這一行是不是交班單某一行已經寫過的（只是空白、標點、全形、數字寫法、前面多個日期不同）
+  function isDup(line, olds) {
+    const n = norm(line);
+    if (!n) return true;
+    const a = toks(line);
+    return olds.some(o => {
+      if (norm(o).indexOf(n) >= 0) return true;
+      const b = toks(o);
+      if (covers(b, a)) return true;
+      // A+ 常在前面加今天日期：交班單那一行本來就沒寫日期（如 Past history 的共病）時，去掉日期再比
+      return a.length > 1 && DATE.test(a[0]) && !b.some(x => DATE.test(x)) && covers(b, a.slice(1));
     });
-    const base = old.replace(/\s+$/, '');
-    return { add, next: add.length ? (base ? base + '\n' : '') + add.join('\n') : old };
   }
 
-  // 一位病人的建議：{cols:[{j, name, add:[行]}]}，沒有新內容的欄位不列
+  // 舊格子＋新行 → 只留交班單還沒有的行；next＝寫回交班單的整格文字（舊內容不動，新行加在最後）；dup＝略過幾行重複的
+  function merge(old, lines) {
+    old = String(old || '');
+    const olds = old.split('\n').filter(l => l.trim()), add = [];
+    let dup = 0;
+    (lines || []).forEach(l => {
+      l = String(l || '').trim();
+      if (!l) return;
+      if (isDup(l, olds) || isDup(l, add)) { dup++; return; }
+      add.push(l);
+    });
+    const base = old.replace(/\s+$/, '');
+    return { add, dup, next: add.length ? (base ? base + '\n' : '') + add.join('\n') : old };
+  }
+
+  // 一位病人的建議：{cols:[{j, name, add:[行]}], dup}，沒有新內容的欄位不列；dup＝和交班單重複而略過的行數
   function suggest(row, text) {
     const p = parse(text), cols = [];
+    let dup = 0;
     for (let j = 1; j <= 6; j++) {
       const m = merge((row || [])[j], p[j] || []);
+      dup += m.dup;
       if (m.add.length) cols.push({ j, name: COLS[j], add: m.add });
     }
-    return { cols };
+    return { cols, dup };
   }
 
   // 依使用者確認後的內容（{j: '多行文字'}）產生要寫回的 7 格
@@ -129,6 +159,6 @@ var HOX = (function () {
     return d.getTime();
   }
 
-  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm };
+  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm, isDup };
 })();
 if (typeof module !== 'undefined') module.exports = HOX;
