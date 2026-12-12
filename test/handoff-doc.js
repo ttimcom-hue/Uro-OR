@@ -3,9 +3,11 @@
 const vm = require('vm'), fs = require('fs'), path = require('path'), assert = require('assert');
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'HandoffDoc.gs'), 'utf8');
 const ctx = { console }; vm.createContext(ctx); vm.runInContext(SRC, ctx);
-const ET = { TABLE_CELL: 'CELL', PARAGRAPH: 'P', TABLE: 'TABLE', TEXT: 'TEXT' };
+const ET = { TABLE_CELL: 'CELL', PARAGRAPH: 'P', TABLE: 'TABLE', TEXT: 'TEXT', LIST_ITEM: 'LI' };
 /* ---- 假文件：元素有 parent，格子由段落組成 ---- */
-function mkPara(t, parent) { const p = { t, parent, getType: () => ET.PARAGRAPH, getParent: () => p.parent, setText(v) { p.t = v; }, asParagraph: () => p }; return p; }
+function mkPara(t, parent, bg) { const p = { t, parent, bg: bg || null, getType: () => ET.PARAGRAPH, getParent: () => p.parent, setText(v) { p.t = v; }, asParagraph: () => p, getText: () => p.t,
+  editAsText: () => ({ getText: () => p.t, getBackgroundColor: () => p.bg, setBackgroundColor: (a, b, c) => { p.bg = c; } }),
+  removeFromParent() { const ps = p.parent.paras; ps.splice(ps.indexOf(p), 1); } }; return p; }
 function mkCell(t, row) {
   const c = { row, paras: [], getType: () => ET.TABLE_CELL, getParent: () => c.row, getParentRow: () => c.row,
     getText: () => c.paras.map(p => p.t).join('\n'), getNumChildren: () => c.paras.length, getChild: i => c.paras[i],
@@ -70,6 +72,27 @@ const s = ctx.hdScan(); assert.strictEqual(s.list.length, 2, '測試乙、測試
 const a = s.list.find(x => x.mrn === '10000002'); assert.ok(a.np === 2 && a.cc && a.ccDone && a.prevDone);
 const b = s.list.find(x => x.mrn === '10000003'); assert.ok(b.np === 1 && !b.cc && !b.prevDone);
 ctx.hdGo({ tab: b.tab, t: b.t, r: b.r, key: b.key }); assert.strictEqual(ctx.hdHere().mrn, '10000003', '游標移到那一列');
+/* ---- A+ 建議（黃底行）：掃描、接受、拒絕 ---- */
+const curT = mkTable([H, ['6001\n測試庚 60M\n10000007', 'HTN', '', 'F', '', '12/1 Cr1.0', '']]);
+tCur.asDocumentTab().getBody().getTables().push(curT);
+const cr = curT.rows[1], HL = '#FFF2A8';
+cr.cells[3].paras.push(mkPara('F: 900->600(200)', cr.cells[3], HL));
+cr.cells[5].paras.push(mkPara('12/2 Cr1.1', cr.cells[5], HL), mkPara('12/2 K3.1', cr.cells[5], HL));
+cr.cells[6].paras[0].t = '12/3 拔F'; cr.cells[6].paras[0].bg = HL;
+let sg = ctx.hdSugScan();
+assert.strictEqual(sg.length, 1, '只有測試庚有黃底行（月份分頁不掃）');
+assert.deepStrictEqual(Array.from(sg[0].items, x => x.j + ':' + x.text), ['3:F: 900->600(200)', '5:12/2 Cr1.1', '5:12/2 K3.1', '6:12/3 拔F']);
+const it = x => Object.assign({ tab: sg[0].tab, t: sg[0].t, r: sg[0].r, key: sg[0].key }, x);
+let rr = ctx.hdSugDo([it(sg[0].items[0]), it(sg[0].items[2])], true);
+assert.strictEqual(rr.n, 2); assert.strictEqual(cr.cells[3].paras[1].bg, null, '接受＝去黃底'); assert.strictEqual(cr.cells[3].getText(), 'F\nF: 900->600(200)');
+rr = ctx.hdSugDo([it(sg[0].items[1]), it(sg[0].items[3])], false);
+assert.strictEqual(rr.n, 2); assert.strictEqual(cr.cells[5].getText(), '12/1 Cr1.0\n12/2 K3.1', '拒絕＝刪掉那一行');
+assert.strictEqual(cr.cells[6].getText(), '', '格子只剩這行時清空、不刪段落'); assert.strictEqual(cr.cells[6].paras.length, 1);
+assert.strictEqual(ctx.hdSugScan().length, 0, '都確認完了');
+cr.cells[5].paras.push(mkPara('12/3 Cr1.2', cr.cells[5], HL)); sg = ctx.hdSugScan();
+const stale = it(sg[0].items[0]); cr.cells[5].paras[2].t = '12/3 Cr1.3';
+assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.hdSugDo([stale], true))), { n: 0, skip: 1 }, '文件裡改過字就略過');
+cr.cells[5].paras.pop();
 /* ---- 側邊欄 HTML 可以產生 ---- */
 const html = ctx.hdHtml_(); assert.ok(html.includes('hdClient_') && html.includes('🔍 掃描'));
 console.log('交班單小幫手伺服器測試：全部通過');
@@ -92,5 +115,12 @@ let pw; try { pw = require('playwright'); } catch (e) { console.log('（沒有 p
   assert.strictEqual(up.rows[2].cells[2].getText(), 'Stone', '預設帶 PI'); assert.strictEqual(up.rows[2].cells[1].getText(), 'DM', 'PH 已有內容（舊住院 PH 空白）不動');
   await pg.click('#scan'); await pg.waitForFunction(() => /2 人有紀錄/.test(document.body.innerText), null, { timeout: 5000 });
   await pg.click('button[data-go="0"]'); await pg.waitForFunction(() => /癌症討論會/.test(document.getElementById('res').innerText), null, { timeout: 5000 });
+  cr.cells[2].paras[0].t = '# 測試診斷'; cr.cells[2].paras[0].bg = HL; cr.cells[6].paras.push(mkPara('12/4 MBD', cr.cells[6], HL));
+  await pg.click('button[data-sgr]'); await pg.waitForFunction(() => /A\+ 建議待確認：1 位、2 行/.test(document.body.innerText), null, { timeout: 5000 });
+  await pg.click('button[data-sgi="0|0"][data-ok="1"]'); await pg.waitForFunction(() => /已接受 1 行/.test(document.body.innerText), null, { timeout: 5000 });
+  assert.strictEqual(cr.cells[2].paras[0].bg, null);
+  await pg.waitForFunction(() => /1 位、1 行/.test(document.body.innerText), null, { timeout: 5000 });
+  await pg.click('button[data-sgi="0|0"][data-ok="0"]'); await pg.waitForFunction(() => /沒有待確認的 A\+ 建議/.test(document.body.innerText), null, { timeout: 5000 });
+  assert.ok(!cr.cells[6].getText().includes('MBD'), '拒絕的行刪掉了');
   assert.deepStrictEqual(errs, []); await br.close(); console.log('交班單小幫手側邊欄測試：全部通過');
 })().catch(e => { console.error(e); process.exit(1); });

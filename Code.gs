@@ -763,7 +763,14 @@ function hoTabsOf_(doc){const out=[];const walk=tabs=>(tabs||[]).forEach(t=>{try
   if(doc.getTabs)walk(doc.getTabs());if(!out.length)out.push({title:'',body:doc.getBody()});return out}
 function hoTbl_(b){if(!b)return null;const ts=b.getTables();for(let i=0;i<ts.length;i++)if(ts[i].getNumRows()&&ts[i].getRow(0).getNumCells()>=7)return ts[i];return null}
 // 新文字＝舊文字＋換行＋新行（舊文字最後沒有多的空行）→ 回傳新加的行；否則 null
-function hoAppendOnly_(o,n){o=String(o||'');n=String(n||'');if(!o||/\s$/.test(o)||!n.startsWith(o+'\n'))return null;return n.slice(o.length+1).split('\n')}
+// 新文字＝舊文字（去掉最後的空白行）＋換行＋新行 → 回傳新行；不是只加在最後就回 null。舊格子空白時整格都算新行
+function hoAppendOnly_(o,n){o=String(o||'');n=String(n||'');const b=o.replace(/\s+$/,'');if(!b)return n?n.split('\n'):null;if(!n.startsWith(b+'\n'))return null;return n.slice(b.length+1).split('\n')}
+// 把新行加在格子最後（最後一段是空的就先填它）；hl＝A+ 交班小幫手的建議，標黃底，交班單側邊欄「A+ 建議」逐條接受（去黃底）或拒絕（刪掉）
+const HO_HL='#fff2a8';
+function hoAddLines_(cell,lines,hl){const E=DocumentApp.ElementType;lines.forEach((l,i)=>{let p=null;
+  if(i===0){const k=cell.getNumChildren(),last=k?cell.getChild(k-1):null;if(last&&last.getType()===E.PARAGRAPH&&last.asParagraph().getText()===''){p=last.asParagraph();p.setText(l)}}
+  if(!p)p=cell.appendParagraph(l);if(!l.length)return;
+  try{p.editAsText().setBackgroundColor(0,l.length-1,hl?HO_HL:null)}catch(e){}})}
 function hoCells_(r){const c=[];for(let j=0;j<7;j++)c.push(j<r.getNumCells()?r.getCell(j).getText():'');return c}
 function hoParas_(b){const o=[];if(!b)return o;const E=DocumentApp.ElementType;for(let i=0;i<b.getNumChildren();i++){const e=b.getChild(i),t=e.getType();if(t===E.PARAGRAPH||t===E.LIST_ITEM){const s=e.asText().getText().trim();if(s&&!/歡迎大家共同編輯/.test(s))o.push(s)}}return o}
 function hoCurTab_(T){return T.find(t=>/住院中/.test(t.title))||T[0]}
@@ -821,7 +828,7 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
     if(idx<0)throw new Error('conflict');const r=t.getRow(idx);
     if(b.op==='edit'){for(let j=0;j<7&&j<r.getNumCells();j++){const cell=r.getCell(j),o=cell.getText(),n=nx(j);if(o===n)continue;
       // 只是在最後加新行（A+ 交班小幫手、交班網站加一行）：用 appendParagraph，原本的粗體等格式不動；其他改法才整格 setText
-      const ad=hoAppendOnly_(o,n);if(ad)ad.forEach(l=>cell.appendParagraph(l));else cell.setText(n)}}
+      const ad=hoAppendOnly_(o,n);if(ad)hoAddLines_(cell,ad,!!b.hl);else cell.setText(n)}}
     else if(b.op==='del')t.removeRow(idx);
     else if(b.op==='admit'){const ct=hoTbl_(cur.body);if(!ct||src===cur)throw new Error('bad op');ct.appendTableRow(r.copy());
       const nr=ct.getRow(ct.getNumRows()-1);if(b.bed){const l=nr.getCell(0).getText().split('\n');l[0]=String(b.bed);nr.getCell(0).setText(l.join('\n'))}t.removeRow(idx)}

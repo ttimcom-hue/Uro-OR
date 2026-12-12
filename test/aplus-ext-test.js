@@ -53,10 +53,26 @@ assert.strictEqual(H.merge('', ['a']).next, 'a');
 assert.strictEqual(H.merge('a\n', []).next, 'a\n', '沒有新內容就原樣');
 assert.strictEqual(H.merge('a\n\n', ['b']).next, 'a\nb');
 
+// 寬鬆比對：換個寫法的重複也認得
+const D = (old, l) => H.isDup(l, old.split('\n'));
+assert.ok(D('12/1 W8.1 Hb10.2 Cr1.20 K4', '12/01 W 8.1, Hb 10.2, Cr 1.2'), '空白、逗號、12/01、1.20 都算一樣');
+assert.ok(D('12/2 06:00 lab', '12/2 6:00 lab'));
+assert.ok(D('HTN, DM, CKD', 'DM'), '共病列表裡已經有');
+assert.ok(D('HTN, DM', '12/10 HTN, DM'), '前面多了今天日期、原本沒寫日期');
+assert.ok(D('F: 1200->900(300)', 'F 1200 -> 900 (300)'));
+assert.ok(!D('12/2 W8.1 Cr0.9', '12/2 Cr 1.2'), '同一天但數值不同＝新的');
+assert.ok(!D('12/2 W 1.2 Cr 0.9', '12/2 Cr 1.2'), '數字對到別的項目不算');
+assert.ok(!D('12/1 拔F', '12/3 拔F'), '日期不同＝新的');
+assert.ok(!D('Cefuroxime D2', 'Cefuroxime D3'));
+assert.ok(!D('12/1 W9 Hb11 Cr1.0', '12/1 W9 Hb11 Cr1.0 K3.2'), '多了新項目＝新的');
+const m2 = H.merge('12/1 W8.1 Cr1.2', ['12/01 W 8.1 Cr 1.20', '12/2 Cr1.1', '12/2  Cr 1.1']);
+assert.deepStrictEqual(m2.add, ['12/2 Cr1.1']); assert.strictEqual(m2.dup, 2);
+
 // 建議：只列有新內容的欄位
 const s = H.suggest(row, reply);
 assert.deepStrictEqual(s.cols.map(c => c.j), [3, 4, 5, 6]);
 assert.deepStrictEqual(s.cols.find(c => c.j === 6).add, ['12/2 拔F']);
+assert.strictEqual(s.dup, 2, 'Present illness 與 12/1 06:00 lab 交班單已有');
 
 // 寫回：只動勾選的欄位，第 0 欄不動
 const next = H.apply(row, { 3: 'F: 1200->900(300)', 6: '12/2 拔F\n12/1 06:00 lab', 0: '不該寫入' });
@@ -72,10 +88,26 @@ const src = gs.split('\n').find(l => l.startsWith('function hoAppendOnly_('));
 assert.ok(src, '找不到 hoAppendOnly_');
 const ctx = {}; vm.createContext(ctx); vm.runInContext(src + '\nthis.f=hoAppendOnly_;', ctx);
 assert.deepStrictEqual(Array.from(ctx.f('a\nb', 'a\nb\nc\nd')), ['c', 'd']);
-assert.strictEqual(ctx.f('', 'c'), null);
-assert.strictEqual(ctx.f('a\n', 'a\n\nc'), null, '舊文字最後有空行就整格改');
+assert.deepStrictEqual(Array.from(ctx.f('', 'c\nd')), ['c', 'd'], '空格子整格都是新行');
+assert.deepStrictEqual(Array.from(ctx.f('a\n', 'a\nc')), ['c'], '舊文字最後有空行也算只加在最後');
 assert.strictEqual(ctx.f('ab', 'a\nc'), null);
 assert.strictEqual(ctx.f('a', 'ab'), null);
+
+// Code.gs：hoAddLines_ 新行加在最後、A+ 建議標黃底
+{
+  const L = gs.split('\n'), i = L.findIndex(l => l.startsWith('function hoAddLines_('));
+  let src2 = ''; for (let k = i; k < L.length; k++) { src2 += L[k] + '\n'; if (/\}\)\}\s*$/.test(L[k])) break; }
+  const mkP = (t, cell) => { const p = { t, bg: [], getType: () => 'P', asParagraph: () => p, getText: () => p.t, setText(v) { p.t = v; return p; },
+    editAsText: () => ({ setBackgroundColor: (a, b, c) => p.bg.push([a, b, c]) }) }; return p; };
+  const mkC = t => { const c = { ps: [] }; t.split('\n').forEach(x => c.ps.push(mkP(x))); Object.assign(c, { getNumChildren: () => c.ps.length, getChild: k => c.ps[k], appendParagraph: v => { const p = mkP(v); c.ps.push(p); return p; } }); return c; };
+  const c2 = { DocumentApp: { ElementType: { PARAGRAPH: 'P' } } }; vm.createContext(c2); vm.runInContext("const HO_HL='#fff2a8';" + src2 + 'this.f=hoAddLines_;', c2);
+  let c = mkC(''); c2.f(c, ['x', 'yy'], true);
+  assert.deepStrictEqual(c.ps.map(p => p.t), ['x', 'yy'], '空格子先填第一段');
+  assert.deepStrictEqual(c.ps[1].bg, [[0, 1, '#fff2a8']]);
+  c = mkC('a\n'); c2.f(c, ['b'], false);
+  assert.deepStrictEqual(c.ps.map(p => p.t), ['a', 'b']); assert.deepStrictEqual(c.ps[1].bg, [[0, 0, null]], '直接寫入不標黃');
+  c = mkC('a'); c2.f(c, ['b'], true); assert.deepStrictEqual(c.ps.map(p => p.t), ['a', 'b']);
+}
 
 // manifest 指到的檔案都存在
 const man = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'manifest.json'), 'utf8'));
