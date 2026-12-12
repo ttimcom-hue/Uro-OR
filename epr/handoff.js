@@ -136,6 +136,46 @@ const EPR_HANDOFF = (() => {
     return best;
   }
 
+  // ---- HIS 手術工作表（和刀房調度板、癌症追蹤表貼的是同一份）----
+  // 兩種複製格式：一個欄位一行（轉檔後整頁複製，空欄位＝兩行空白）、一筆一行用 Tab 分開（先轉成前者）
+  // 規則同 cancer/parse.js 的 parseOR；同一位病人同一天的多列（加做的術式）合成一筆
+  function normOR(text) {
+    const L = String(text || '').replace(/\r/g, '').split('\n');
+    if (!L.some(l => /^\s*\d{8}\t/.test(l))) return L;
+    const out = [];
+    L.forEach(l => {
+      if (!/^\s*\d{8}\t/.test(l)) { out.push(l.replace(/\t+/g, ' ').trim()); return; }
+      if (/\t已刪\s*$/.test(l)) return;
+      l.split('\t').map(x => x.trim()).forEach(v => v ? out.push(v) : out.push('', ''));
+    });
+    return out;
+  }
+  const rocDate = n => { n = Number(n); return iso(Math.floor(n / 10000) + 1911, Math.floor(n / 100) % 100, n % 100); };
+  function orListOf(text) {
+    if (!/手術工作表|手術名稱|手術師/.test(String(text || ''))) return [];
+    const L = normOR(text).map(x => x.trim());
+    const at = i => (i < L.length ? L[i] : '');
+    const by = new Map();
+    L.forEach((line, i) => {
+      if (!/^\d{8}$/.test(line)) return;
+      const d = /^1\d{6}$/.test(at(i + 3)) ? i + 3 : /^1\d{6}$/.test(at(i + 4)) ? i + 4 : -1;
+      if (d < 0) return;
+      const loc = at(d + 3) === '' ? d + 5 : d + 4;
+      const r = { no: line, bed: d === i + 3 ? at(i + 2) : '', date: rocDate(at(d)), time: at(d + 1), surgeon: at(d + 2), room: at(loc), ops: [at(loc + 1)].filter(Boolean), source: at(loc + 3) };
+      const k = r.no + '|' + r.date, cur = by.get(k);
+      if (cur) { r.ops.forEach(o => { if (!cur.ops.includes(o)) cur.ops.push(o); }); if (!cur.bed && r.bed) cur.bed = r.bed; }
+      else by.set(k, r);
+    });
+    return [...by.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }
+  const orLine = r => `${mmdd(r.date)}${r.time ? ' ' + r.time : ''} ${r.ops.join(' + ')}`;
+  // 貼上的文字若是刀表：只留這位病人的那幾列（別的病人的姓名、病歷號不放進交班資料）
+  function splitExtra(extra, no) {
+    const rows = orListOf(extra);
+    if (!rows.length) return { or: [], rest: extra };
+    return { or: rows.filter(r => r.no === no), rest: '' };
+  }
+
   // ---- 基本資料 ----
   function basicsOf(sections, today) {
     const sec = (sections || []).find(s => /^基本資料/.test(String(s.title || '')));
@@ -217,8 +257,11 @@ const EPR_HANDOFF = (() => {
   // 收：最近 3 次泌尿科門診＋2 次他科門診（共病、用藥）、最近 adm 次住院（預設 2，出院病摘與手術病摘＝過去病史與手術）、30 天內的急診
   function build(sections, opts = {}) {
     const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
-    const extra = String(opts.extra || '');
     const base = basicsOf(sections, today);
+    const no = base.no || opts.no || '';
+    const sp = splitExtra(opts.extra, no);
+    const extra = String(sp.rest || '');
+    const or = [...(opts.or || []), ...sp.or].filter((r, i, a) => a.findIndex(x => x.date === r.date && x.ops.join() === r.ops.join()) === i);
     const vs = visitsOf(sections);
     const isUro = v => /泌尿/.test(v.head);
     const byDate = (a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
@@ -234,14 +277,15 @@ const EPR_HANDOFF = (() => {
     const bsec = (sections || []).find(s => /^基本資料/.test(String(s.title || '')));
     const problems = ((bsec || {}).body || []).join('\n').match(/Major Problems[^\n]*\n([\s\S]{0,600})/i);
 
+    const bed = (or.find(r => r.bed) || {}).bed || '';
     const draft = [
-      '[床號]',
+      bed || '[床號]',
       (base.name || '[姓名]') + (base.age || '[年齡]') + (base.sex || '[M/F]'),
       base.no || opts.no || '[病歷號]',
       '[Underlying]',
       '# [主診斷], [目前 Problem]' + (tpv ? ` ${tpv.unit === 'g' ? 'Vol' : 'TPV'}=${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : ''),
       lastTwo(labs),
-      '[Plan：預計術式／日期]'
+      or.length ? or.map(orLine).join(' -> ') : '[Plan：預計術式／日期]'
     ].filter(Boolean);
     const facts = [
       `今天：${today}`,
@@ -250,6 +294,8 @@ const EPR_HANDOFF = (() => {
       `最近兩次抽血（程式從病歷日期旁的數值抓出，請直接沿用）：${lastTwo(labs) || '病歷中沒有找到'}`,
       labs.length > 2 ? `更早的抽血：${labs.slice(-6, -2).map(labLine).join('；')}` : '',
       tpv ? `攝護腺體積：${tpv.unit === 'g' ? 'Vol' : 'TPV'}=${tpv.v}${tpv.unit}（${tpv.d || '日期不明'} ${tpv.src}）` : '攝護腺體積：病歷中沒有找到',
+      or.length ? `刀表排的手術（這次住院要做的，放在最後的 Plan 行，不要寫進 # 診斷列）：${or.map(r => `${r.date}${r.time ? ' ' + r.time : ''} ${r.ops.join(' + ')}（${[r.surgeon, r.room, r.source].filter(Boolean).join('、')}）`).join('；')}` : '',
+      bed ? `床號（刀表）：${bed}` : '',
       ops.length ? `過去住院的手術（屬於病史，不是這次的手術）：${ops.map(o => `${o.d || '?'} ${o.name}`).join('；')}` : ''
     ].filter(Boolean);
     const src = [];
@@ -260,9 +306,9 @@ const EPR_HANDOFF = (() => {
     if (extra.trim()) src.push('【另外貼上的 HIS 資料】\n' + extra.trim());
     const prompt = opts.prompt || DEFAULT_PROMPT;
     const text = [prompt, '', '- 以下是病患的原始文字資料：', '【程式已整理（請直接沿用這些數值，不要改）】', ...facts, '', '【程式草稿（[ ] 的地方請你補上）】', ...draft, '', ...src].join('\n');
-    return { text, draft: draft.join('\n'), facts, labs, tpv, ops, base, counts: { opd: opd.length, adm: adm.length, er: er ? 1 : 0 } };
+    return { text, draft: draft.join('\n'), facts, labs, tpv, ops, or, base, counts: { opd: opd.length, adm: adm.length, er: er ? 1 : 0 } };
   }
 
-  return { build, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, DEFAULT_PROMPT };
+  return { build, orListOf, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
