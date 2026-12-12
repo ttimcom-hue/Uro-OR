@@ -145,4 +145,26 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
   ok(/Enzalutamide/.test(rr.rows.find(x => x.date === '2025-08-01').text), '門診 copy-forward 不刪處方表');
   ok(/DM and HTN/.test(rr.basics.problems) && /2025-07-01/.test(rr.basics.problems) && /2\.HTN/.test(rr.basics.pmh), '基本資料：Problem list 與過去病史: ' + JSON.stringify([rr.basics.problems, rr.basics.pmh]));
 }
+// 用藥時間軸：同藥合併、劑量改變另起一段、中斷再開；ADT 用藥晚於 ARPI 時改用內文；只有檢查名＋日期的引述不收
+{
+  const meds = [
+    { date: '2024-01-10', name: 'Enzalutamide 40mg', dose: '4 CP', freq: 'QD', route: 'PO', days: '28' },
+    { date: '2024-02-07', name: 'Enzalutamide 40mg', dose: '4 CP', freq: 'QD', route: 'PO', days: '28' },
+    { date: '2024-03-06', name: 'Enzalutamide 40mg', dose: '2 CP', freq: 'QD', route: 'PO', days: '28' },
+    { date: '2024-12-01', name: 'Enzalutamide 40mg', dose: '2 CP', freq: 'QD', route: 'PO', days: '28' },
+    { date: '2024-06-01', name: 'Eligard 45mg', dose: '1 VI', freq: 'STAT', route: 'SC', days: '' }
+  ];
+  const tl = R.medTimeline(meds).filter(m => /Enza/.test(m.name));
+  ok(tl.length === 3 && tl[0].n === 2 && tl[0].days === 56 && tl[0].end === '2024-03-06' && /由 4 CP QD 改成/.test(tl[1].change) && /中斷後再開/.test(tl[2].change), '用藥時間軸: ' + JSON.stringify(tl.map(m => [m.dose, m.start, m.last, m.end, m.n, m.days, m.change])));
+  const sec = [
+    { title: '就診1：2023-11-01 門診 泌尿科 A 1 醫師甲', body: ['■ 門診病歷', '診療計劃：start ADT today', '檢驗檢查結果：・CT: 112-10', '・Bone scan 2023/10/5: multiple bone mets'] },
+    { title: '就診2：2024-01-10 門診 泌尿科 A 1 醫師甲', body: ['■ 門診病歷', '主述：f/u'] }
+  ];
+  const rr = R.buildRows(sec, { no: '1', meds, rules: '骨掃描報告 | 內文:bone scan | 全部 |  |\nCT報告 | 內文:CT | 全部 |  |' });
+  ok(rr.anchors.ADT === '2023-11-01' && /晚於 ARPI/.test(rr.anchorSrc.ADT), 'ADT 用藥晚於 ARPI 改用內文: ' + JSON.stringify([rr.anchors, rr.anchorSrc]));
+  ok(rr.rows.some(x => /multiple bone mets/.test(x.text)) && !rr.rows.some(x => /CT: 112-10/.test(x.text)), '沒有結果的檢查名＋日期不收: ' + JSON.stringify(rr.rows.map(x => x.text)));
+  ok(rr.medRows.length === 4, '回傳用藥列');
+  const wb = R.workbook(rr.rows, [{ no: '1', basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes, medRows: rr.medRows }]);
+  ok(wb.find(f => f.name === 'xl/workbook.xml').text.includes('用藥') && wb.some(f => /Eligard/.test(f.text || '')), 'Excel 有「用藥」工作表');
+}
 console.log(`研究擷取測試通過 ${n} 項`);
