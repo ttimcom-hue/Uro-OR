@@ -1,8 +1,8 @@
 // 交班網站「貼上整理好的交班文字 → 拆到 7 欄」（handoff.html 的 hoSplit）測試：只用假資料。node test/handoff-split-test.js
 const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
 const html = fs.readFileSync(path.join(__dirname, '..', 'handoff.html'), 'utf8');
-const src = html.slice(html.indexOf('function hoSplit('), html.indexOf('function fval('));
-const ctx = {}; vm.createContext(ctx); vm.runInContext(src, ctx);
+const src = html.slice(html.indexOf('function hoSplitAll('), html.indexOf('function fval('));
+const ctx = {}; vm.createContext(ctx); vm.runInContext("const L=s=>String(s||'').replace(/\\r/g,'').split('\\n').map(x=>x.trim()).filter(Boolean);" + src, ctx);
 let n = 0; const ok = (c, m) => { assert(c, m); n++; };
 
 // 病歷匯出草稿（預住院、有刀表）
@@ -22,4 +22,11 @@ ok(b.c6 === '10/30 06:00 lab 10/30 15:00 Cystography P(R) ? F ?', 'Plan 行不�
 // 沒填的 [ ] 佔位行略過
 const c = ctx.hoSplit('[床號]\n陳測試 70 男\n00000002\n[Underlying]\n# PCa\n[Plan：預計術式／日期]');
 ok(c.nm === '陳測試 70M' && c.c1 === '' && c.c6 === '' && c.bed === '', '佔位行略過、男→M');
+// 病歷匯出書籤（不用 AI）的【欄名】格式：兩位接在一起
+const E = require('../epr/handoff.js');
+const mk = (no, nm, d) => E.rowText({ cells: [`${d}\n${nm}\n${no}`, 'HTN、DM\ns/p 2024-05 URS', '# BPH TPV=48cc\n〔11/20 泌尿科〕weak stream', '', `${d} TURP\nTF 1`, '11/20 W8.1 Hb13.0', 'arrange TURP'] });
+const all = ctx.hoSplitAll(mk('00000001', '王小明 44M', '12/15') + '\n' + mk('00000002', '陳測試 70M', '12/16'));
+ok(all.length === 2 && all[0].d === '12/15' && all[0].nm === '王小明 44M' && all[0].mrn === '00000001' && all[1].d === '12/16', '標記格式拆成兩位: ' + JSON.stringify(all.map(x => [x.d, x.nm, x.mrn])));
+ok(all[0].c1 === 'HTN、DM\ns/p 2024-05 URS' && all[0].c3 === '' && all[0].c4 === '12/15 TURP\nTF 1' && all[0].c6 === 'arrange TURP', '各欄照標記放');
+ok(ctx.hoSplit(mk('00000001', '王小明 44M', '12/15')).c2 === '# BPH TPV=48cc\n〔11/20 泌尿科〕weak stream', '單一位也認得標記格式');
 console.log('交班文字拆欄測試通過 ' + n + ' 項');
