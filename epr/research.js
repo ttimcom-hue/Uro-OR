@@ -236,7 +236,7 @@ const EPR_RESEARCH = (() => {
       const l = cl[li];
       const k = l.trim().replace(/\s+/g, ' ');
       if (!k) continue;
-      if (/^■/.test(k) || /^\|/.test(k) || pf[li]) { out.push(l); continue; }   // 標題、表格（處方等）、受保護欄位不去重
+      if (/^■/.test(k) || /^\|/.test(k) || /^（本次處方/.test(k) || pf[li]) { out.push(l); continue; }   // 標題、表格（處方等）、受保護欄位不去重
       if (ps.has(k)) { same++; continue; }
       let pre = 0;
       for (const p of pl) { let i = 0; const m = Math.min(p.length, k.length); while (i < m && p[i] === k[i]) i++; if (i >= 40 && i >= p.length * 0.6 && i > pre) pre = i; }
@@ -275,6 +275,17 @@ const EPR_RESEARCH = (() => {
     return out.filter((l, i) => !(/^■/.test(l.trim()) && (i === out.length - 1 || /^■/.test(out[i + 1].trim())))).join('\n');
   }
 
+  function dropMedTable(text) {
+    const out = []; let skip = false, n = 0;
+    for (const l of String(text).split('\n')) {
+      const t = l.trim();
+      if (/^■/.test(t)) { if (/^■ 藥品資料/.test(t)) { skip = true; out.push('■ 藥品資料'); continue; } if (skip) out.push(`（本次處方 ${n} 項，見「用藥」工作表）`); skip = false; n = 0; }
+      if (skip) { if (/^\|/.test(t) && !/^\| ?(藥品名|---|理由)/.test(t)) n++; continue; }
+      out.push(l);
+    }
+    if (skip) out.push(`（本次處方 ${n} 項，見「用藥」工作表）`);
+    return out.join('\n');
+  }
   // 用藥時間軸：同一種藥（藥名＋途徑）依日期合成一段；劑量或頻次改變、或中斷超過 92 天就另起一段
   function medTimeline(meds) {
     const norm = x => String(x || '').replace(/\s+/g, ' ').trim();
@@ -406,6 +417,8 @@ const EPR_RESEARCH = (() => {
         c.hit = hit; keptC.push(c);
       }
       // 門診 copy-forward：依日期由舊到新，和上一份「同科」門診比，只留不同的行
+      // 門診的處方表格不放全文，改看「用藥」工作表（同藥合成一段，看得出劑量變化與用藥期間）
+      if (opts.opdMeds !== true) for (const c of keptC) if (c.u && c.u.cat === '門診' && /■ 藥品資料/.test(c.text)) c.text = dropMedTable(c.text);
       if (opts.briefIpd !== false && r.cats.includes('住院')) for (const c of keptC) c.text = briefIpd(c.text);
       if (opts.diffOpd !== false && r.cats.includes('住院')) {
         // 住院：同一份裡出院病摘常照抄入院病摘 → 重複的長行只留第一次；再和上一次住院比，沿用的病史省略
