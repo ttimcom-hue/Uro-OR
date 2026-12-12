@@ -1,0 +1,25 @@
+// 交班網站「貼上整理好的交班文字 → 拆到 7 欄」（handoff.html 的 hoSplit）測試：只用假資料。node test/handoff-split-test.js
+const fs = require('fs'), path = require('path'), assert = require('assert'), vm = require('vm');
+const html = fs.readFileSync(path.join(__dirname, '..', 'handoff.html'), 'utf8');
+const src = html.slice(html.indexOf('function hoSplit('), html.indexOf('function fval('));
+const ctx = {}; vm.createContext(ctx); vm.runInContext(src, ctx);
+let n = 0; const ok = (c, m) => { assert(c, m); n++; };
+
+// 病歷匯出草稿（預住院、有刀表）
+const a = ctx.hoSplit(['```', '5008C', '王小明44M', '00000001', 'HTN, DM', '# BPH with AUR TPV=55.3cc', '8/1 W15.2 Hb13.5 Cr2.8 11/20 W8.3 Hb13.6 Cr0.83 K4.16', '12/15 08:30 TURP + Cystoscopy', '```'].join('\n'));
+ok(a.bed === '5008C' && a.nm === '王小明 44M' && a.mrn === '00000001', '前三行: ' + JSON.stringify(a));
+ok(a.c1 === 'HTN, DM' && a.c2 === '# BPH with AUR TPV=55.3cc', 'Underlying→Past history、# →Present illness');
+ok(a.c5 === '8/1 W15.2 Hb13.5 Cr2.8 11/20 W8.3 Hb13.6 Cr0.83 K4.16', '抽血→Exam, lab');
+ok(a.c4 === '12/15 TURP + Cystoscopy\n08:30' && a.c6 === '', '刀表排的手術→Treatment（M/D 術式＋台序，調度板對刀用）: ' + JSON.stringify(a.c4));
+
+// A+我要問 的輸出（住院中格式、有管路、抗生素、培養、Plan）
+const b = ctx.hoSplit(['5008C', '張測試44M', '00000003', 'HTN', "# R't mid-ureter stone, flank pain and fever", 'P(R): 550->200(50)', "10/28 R't P -> 10/29 R't URS-SM", 'Cefuroxime D2', '10/27 W15.2 Hb13.5 Cr2.8 10/29 W8.31 Hb13.6 Cr0.83 K4.16', '10/28 Urine GS: GPC', '10/30 06:00 lab 10/30 15:00 Cystography P(R) ? F ?'].join('\n'));
+ok(b.c3 === 'P(R): 550->200(50)', '管路→Drain');
+ok(b.c4 === "10/28 R't P -> 10/29 R't URS-SM\nCefuroxime D2", '手術時間線＋抗生素→Treatment: ' + JSON.stringify(b.c4));
+ok(b.c5.split('\n').length === 2 && /GS: GPC/.test(b.c5), '抽血＋培養→Exam, lab');
+ok(b.c6 === '10/30 06:00 lab 10/30 15:00 Cystography P(R) ? F ?', 'Plan 行不被當成刀表手術: ' + JSON.stringify(b));
+
+// 沒填的 [ ] 佔位行略過
+const c = ctx.hoSplit('[床號]\n陳測試 70 男\n00000002\n[Underlying]\n# PCa\n[Plan：預計術式／日期]');
+ok(c.nm === '陳測試 70M' && c.c1 === '' && c.c6 === '' && c.bed === '', '佔位行略過、男→M');
+console.log('交班文字拆欄測試通過 ' + n + ' 項');
