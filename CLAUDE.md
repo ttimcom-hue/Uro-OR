@@ -7,6 +7,7 @@
 - 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試。
 - 登入與「📨 申請存取權」（`auth.js`、`Code.gs` 的登入部分）：說明在 `開發說明.md`「登入與權限」。改完跑 `node test/access-request-test.js` 與 `node test/gas-login-test.js`。
 - 每日備份（`Code.gs` 的 `dailyBackup`）：說明在 `開發說明.md`「每日備份」。改完跑 `node test/backup-test.js`。
+- 交班單小幫手（Google 文件側邊欄）：`HandoffDoc.gs`，改完跑 `node test/handoff-doc.js`；交班網站伺服器程式改完跑 `node test/handoff-server.js`。
 - 住院醫師排班：`roster.html`（說明在 `開發說明.md`「住院醫師排班」）。改完跑 `node test/roster-test.js`。
 - A+ 交班小幫手（Chrome 外掛，`aplus-ext/`）：說明在 `開發說明.md`「A+ 交班小幫手」。改完跑 `node test/aplus-ext-test.js` 與 `node test/aplus-bg-test.js`，並把 `aplus-ext/manifest.json` 的 version 加一（院內電腦靠版本號自動更新）。
 - 病歷匯出書籤（`epr/`）：說明在 `epr/開發說明.md`。改 `content.js`／`hook.js`／`research.js` 後跑 `node epr/build.js` 並一起 commit `epr/exporter.js`；研究擷取跑 `node test/epr-research-test.js`。
