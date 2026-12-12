@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.11 23:33#16e1c219（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.12 08:42#f9547daa（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -367,14 +367,28 @@ const EPR_RESEARCH = (() => {
   }
 
   // 門診 copy-forward：只留和上一次同科門診不同的行；沿用上次句子再補充的只留補充部分
-  function diffText(cur, prev) {
+  // 欄位名：行首「名稱：」，名稱是中文或 history／problem／diagnosis 等英文欄位；「2.xxx:」「DM:」這種小項不算新欄位
+  function fieldName(t) {
+    if (/^\d+[.、]/.test(t)) return '';
+    const m = t.match(/^([^・|：:]{2,30})[：:]/);
+    return m && (/[\u4e00-\u9fff]/.test(m[1]) || /history|problem|diagnos|PMH/i.test(m[1])) ? m[1].trim() : '';
+  }
+  // 不做去重、每次都完整保留的欄位：各種診斷、過去病史、Problem list
+  const PROTECT_FIELD = /診斷|臆斷|過去病史|Problem|PMH|Past (medical )?history/i;
+  function protectFlags(lines) {
+    let f = '';
+    return lines.map(l => { const t = l.trim(); if (/^■/.test(t)) { f = ''; return false; } const n = fieldName(t); if (n) f = n; return !!f && PROTECT_FIELD.test(f); });
+  }
+  function diffText(cur, prev, protect = false) {
     const pl = prev.split('\n').map(l => l.trim().replace(/\s+/g, ' ')).filter(Boolean);
     const ps = new Set(pl);
     const out = []; let same = 0;
-    for (const l of cur.split('\n')) {
+    const cl = cur.split('\n'), pf = protect ? protectFlags(cl) : [];
+    for (let li = 0; li < cl.length; li++) {
+      const l = cl[li];
       const k = l.trim().replace(/\s+/g, ' ');
       if (!k) continue;
-      if (/^■/.test(k)) { out.push(l); continue; }
+      if (/^■/.test(k) || /^\|/.test(k) || pf[li]) { out.push(l); continue; }   // 標題、表格（處方等）、受保護欄位不去重
       if (ps.has(k)) { same++; continue; }
       let pre = 0;
       for (const p of pl) { let i = 0; const m = Math.min(p.length, k.length); while (i < m && p[i] === k[i]) i++; if (i >= 40 && i >= p.length * 0.6 && i > pre) pre = i; }
@@ -387,7 +401,7 @@ const EPR_RESEARCH = (() => {
   // 住院只挑重點：出院病摘（診斷、治療經過、出院指示…）、手術病摘、出院帶藥、病理；
   // 入院病摘只留主訴與診斷，會診只留主旨、診斷與建議；病史、身體檢查、系統回顧等照抄的欄位、醫囑／護理／病程等明細不收
   const IPD_KEEP = /出院病摘|手術|出院帶藥|病理|放射|檢查報告/;
-  const IPD_PART = [[/入院病摘/, /^(主訴|入院診斷|住院主要臆斷|診斷)/], [/會診/, /^(主旨|會診診斷|會診建議)/]];
+  const IPD_PART = [[/入院病摘/, /主訴|診斷|臆斷|過去病史|Problem|PMH|Past/i], [/會診/, /^(主旨|會診診斷|會診建議)/]];
   const IPD_DROP_FIELD = /病史|體檢|身體檢查|理學檢查|系統回顧|Travel|旅遊|接觸史|Contact|職業|家族|群聚|Cluster|Occupation|過敏|生命徵象|ECOG|Review of system|Physical|麻醉|劃刀|手術(開始|結束)時間|傷口分類|抗生素使用|手術醫師|衛教/i;
   function briefIpd(text) {
     const out = []; let mode = 'keep', field = '', head = true;
@@ -403,10 +417,10 @@ const EPR_RESEARCH = (() => {
       }
       if (head) { out.push(l); continue; }
       if (mode === 'drop') continue;
-      const m0 = /^\d+[.、]/.test(t) ? null : t.match(/^([^・|：:]{2,16})[：:]/), m = m0 && /[\u4e00-\u9fff]/.test(m0[1]) ? m0 : null;   // 欄位名是中文；「2.Hypertension:」「DM:」這種小項算在上一個欄位裡
-      if (m) field = m[1].trim();
+      const fn = fieldName(t);
+      if (fn) field = fn;
       if (mode instanceof RegExp) { if (field && mode.test(field)) out.push(l); continue; }
-      if (field && IPD_DROP_FIELD.test(field)) continue;
+      if (field && IPD_DROP_FIELD.test(field) && !PROTECT_FIELD.test(field)) continue;   // 過去病史、各種診斷一定留
       out.push(l);
     }
     // 只剩標題的區塊拿掉
@@ -516,15 +530,17 @@ const EPR_RESEARCH = (() => {
         c.hit = hit; keptC.push(c);
       }
       // 門診 copy-forward：依日期由舊到新，和上一份「同科」門診比，只留不同的行
+      if (opts.briefIpd !== false && r.cats.includes('住院')) for (const c of keptC) c.text = briefIpd(c.text);
       if (opts.diffOpd !== false && r.cats.includes('住院')) {
         // 住院：同一份裡出院病摘常照抄入院病摘 → 重複的長行只留第一次；再和上一次住院比，沿用的病史省略
+        // （各種診斷、過去病史、處方表格不去重，每份都完整保留）
         let prev = null;
         for (const c of [...keptC].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1)) {
-          if (opts.briefIpd !== false) c.text = briefIpd(c.text);
           const seen = new Set(); let selfSame = 0;
-          const own = c.text.split('\n').filter(l => { const k = l.trim().replace(/\s+/g, ' '); if (k.length < 20 || /^■/.test(k)) return true; if (seen.has(k)) { selfSame++; return false; } seen.add(k); return true; }).join('\n');
+          const cl = c.text.split('\n'), pf = protectFlags(cl);
+          const own = cl.filter((l, i) => { const k = l.trim().replace(/\s+/g, ' '); if (k.length < 20 || /^[■|]/.test(k) || pf[i]) return true; if (seen.has(k)) { selfSame++; return false; } seen.add(k); return true; }).join('\n');
           let out = own, note = selfSame ? [`同一份內重複的 ${selfSame} 行已省略`] : [];
-          if (prev) { const df = diffText(own, prev.text); if (df.same) { out = df.text; note.push(`與上次住院 ${prev.date} 相同的 ${df.same} 行已省略`); } }
+          if (prev) { const df = diffText(own, prev.text, true); if (df.same) { out = df.text; note.push(`與上次住院 ${prev.date} 相同的 ${df.same} 行已省略（診斷、過去病史、處方完整保留）`); } }
           prev = { text: own, date: c.date };
           if (note.length) { c.text = out + `\n（${note.join('；')}）`; trimmed++; }
         }
@@ -562,6 +578,15 @@ const EPR_RESEARCH = (() => {
     for (const a of missingAnchor) notes.push(`⚠ 沒有 ${a} 開始日（未輸入、用藥與紀錄都找不到）${fallback.has(a) ? '，時間範圍改從最早的泌尿科門診算起，「' + a + '前後」必抓略過' : '，以它計算的時間範圍改為不限'}`);
     rows.sort((a, b) => (a.date || '9') < (b.date || '9') ? -1 : (a.date || '9') > (b.date || '9') ? 1 : 0);
     const basics = basicsOf(sections);
+    // 共病：最近一次門診的「Major Problems and History」、最近一次住院的「過去病史」（整段原文）
+    const fieldBlock = (text, re) => {
+      const ls = String(text).split('\n'), out = []; let on = false;
+      for (const l of ls) { const t = l.trim(); if (/^■/.test(t)) { if (on) break; continue; } const n = fieldName(t); if (n) { if (on) break; on = re.test(n); } if (on) out.push(t); }
+      return out.join('\n');
+    };
+    const desc = us.filter(u => !u.sub && u.date).sort((a, b) => a.date < b.date ? 1 : -1);
+    for (const u of desc) { if (u.cat !== '門診') continue; const t = fieldBlock(u.text, /Major Problems|Problem list|PMH/i); if (t) { basics.problems = `${t}\n（${u.date} ${deptOf(u.visit)}）`; break; } }
+    for (const u of desc) { if (u.cat !== '住院') continue; const t = fieldBlock(u.text, /過去病史|Past (medical )?history|PMH/i); if (t) { basics.pmh = `${t}\n（${u.date} ${deptOf(u.visit)}）`; break; } }
     if (basics.birth && !opts.keepName) { /* 生日保留（研究需要年齡）；姓名、身分證號已去除 */ }
     return { rows, anchors, anchorSrc, notes, basics };
   }
@@ -624,11 +649,11 @@ const EPR_RESEARCH = (() => {
   function workbook(rows, summaries) {
     const info = [['病歷號', 'ADT 開始', 'ARPI 開始', '日期來源', '各類文件份數與注意事項']];
     for (const s of summaries) info.push([s.no, s.anchors.ADT || '', s.anchors.ARPI || '', Object.entries(s.anchorSrc || {}).map(([k, v]) => `${k}：${v}`).join('；'), (s.notes || []).join('\n')]);
-    const basic = [['病歷號', '生日', '性別', '身高', '體重', '癌登分期', '過敏史', 'DNR／預立醫療', '重大傷病', '死亡/病危註記']];
-    for (const s of summaries) { const b = s.basics || {}; basic.push([s.no, b.birth || '', b.sex || '', b.height || '', b.weight || '', b.stage || '', b.allergy || '', b.dnr || '', b.major || '', b.death || '']); }
+    const basic = [['病歷號', '生日', '性別', '身高', '體重', '癌登分期', '過敏史', 'DNR／預立醫療', '重大傷病', '死亡/病危註記', 'Problem list（最近一次門診）', '過去病史（最近一次住院）']];
+    for (const s of summaries) { const b = s.basics || {}; basic.push([s.no, b.birth || '', b.sex || '', b.height || '', b.weight || '', b.stage || '', b.allergy || '', b.dnr || '', b.major || '', b.death || '', b.problems || '', b.pmh || '']); }
     return xlsxFiles([
       { name: '文件', table: toTable(rows), widths: [12, 12, 16, 100, 40, 30] },
-      { name: '基本資料', table: basic, widths: [12, 18, 6, 22, 22, 80, 40, 40, 30, 20] },
+      { name: '基本資料', table: basic, widths: [12, 18, 6, 22, 22, 80, 40, 40, 30, 20, 80, 80] },
       { name: '說明', table: info, widths: [12, 12, 12, 30, 80] }
     ]);
   }
@@ -644,7 +669,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.11 23:33";
+  const EPR_BUILD = "2026.12.12 08:42";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -1662,6 +1687,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     } finally { fr.remove(); }
   }
 
+  const LOADING_LINE = /^\s*(Loading|載入中|讀取中|資料載入中)\s*(\.{0,3}|…)\s*$/i;
+  const LOADING_RE = /(^|\n)\s*(Loading|載入中|讀取中|資料載入中)\s*(\.{0,3}|…)\s*(?=\n|$)/i;
   async function visit(el, s, skipEls, titleFn, opts = {}) {
     const evStart = state.events.length, capStart = state.captures.length, mutStart = state.mutN;
     state.popups = [];
@@ -1671,9 +1698,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     await expandAll(s);
     // 按鈕類：點完畫面可能慢一點才變（waitIdle 看不到的非同步載入），最多再等幾秒讓內容出現
     if (opts.waitChange) { for (let i = 0; i < 8 && !state.stop; i++) { if (rawOf(s, skipEls) !== rawBefore) break; await sleep(500); } await expandAll(s); }
+    // 畫面還有區塊顯示「Loading」：多等一下（最多約 20 秒，中間再展開一次），仍沒好就在內容註明
+    let loadingLeft = false;
+    if (LOADING_RE.test(rawOf(s, skipEls))) {
+      for (let i = 0; i < 40 && !state.stop && LOADING_RE.test(rawOf(s, skipEls)); i++) { await sleep(500); if (i === 12 || i === 26) { await waitIdle(s); await expandAll(s); } }
+      loadingLeft = LOADING_RE.test(rawOf(s, skipEls));
+      state.delayMul = Math.min(4, (state.delayMul || 1) * 1.5); state.cleanStreak = 0;   // 系統變慢了：之後放慢一點
+      if (loadingLeft) logEvent('http', '等了約 20 秒仍有區塊顯示 Loading（內容可能不完整）');
+    }
     if (titleFn) state.curTitle = titleFn();
     state.dupDropped = 0;
     const snap = snapshot(s, skipEls);
+    if (Array.isArray(snap.body) && snap.body.some(l => LOADING_LINE.test(l))) { let n = 0; snap.body = snap.body.filter(l => !(LOADING_LINE.test(l) && ++n)); snap.body.push(`（有 ${n} 個區塊等了約 20 秒仍顯示 Loading，沒有載入完成，內容可能不完整）`); }
     const dupDropped = state.dupDropped;
     // 若點擊原本會開新視窗/分頁（同網域），改在隱藏框架擷取內容
     const popupSnaps = [];
@@ -1986,33 +2022,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     ctx.seenIcd = ctx.seenIcd || new Set();
     const VITAL_RE = /^[・\s]*(\d{4}[\/-]\d{1,2}[\/-]\d{1,2}[:：]\s*血壓|\d{8}\s+\d+\/\d+\/\d+)/;
     const ICD_RE = /^[A-Z]\d{2}[0-9A-Z.]{0,5}：/;
-    let drugKey = '', drugDate = '';
     const trim = body => {
       lastDropped = 0;
       if (!seenLines || !Array.isArray(body)) return body;
-      // 藥品資料：和「同一科」上一筆就診比（不同科交錯回診時也認得出慢性處方），相同的藥只寫一句（用藥彙整另有完整整理）
-      const di = body.findIndex(l => /^■ 藥品資料/.test(l));
-      if (di >= 0 && drugKey) {
-        let de = body.findIndex((l, i) => i > di && /^■ /.test(l)); if (de < 0) de = body.length;
-        const seg = body.slice(di + 1, de), head = [], groups = [];
-        for (const l of seg) {   // 一個藥＝藥品列＋後面的「理由」列
-          if (/^\| ---/.test(l) || /^\| 藥品名/.test(l) || !/^\|/.test(l)) { (groups.length ? groups[groups.length - 1].lines : head).push(l); continue; }
-          if (/^\| 理由/.test(l) && groups.length) { groups[groups.length - 1].lines.push(l); continue; }
-          groups.push({ lines: [l] });
-        }
-        groups.forEach(g => { g.sig = g.lines.map(x => x.replace(/\s+/g, ' ').trim()).join('\n'); g.name = (g.lines[0].split('|')[1] || '').trim(); });
-        ctx.drugByDept = ctx.drugByDept || new Map();
-        const prev = ctx.drugByDept.get(drugKey);
-        if (groups.length) ctx.drugByDept.set(drugKey, { sigs: new Set(groups.map(g => g.sig)), names: groups.map(g => g.name), date: drugDate });
-        if (prev && groups.length) {
-          const same = groups.filter(g => prev.sigs.has(g.sig)), diff = groups.filter(g => !prev.sigs.has(g.sig));
-          const names = new Set(groups.map(g => g.name)), gone = prev.names.filter(n => !names.has(n) && !diff.some(g => g.name.slice(0, 8) === n.slice(0, 8)));
-          const where = `${prev.date ? prev.date + ' ' : ''}同科就診`;
-          if (!diff.length && !gone.length) body = [...body.slice(0, di), '■ 藥品資料', `（與 ${where}的處方相同，共 ${same.length} 項）`, ...body.slice(de)];
-          else if (same.length) body = [...body.slice(0, di), '■ 藥品資料', ...head, ...diff.flatMap(g => g.lines),
-            `（另 ${same.length} 項與 ${where}相同，未列出）`, ...(gone.length ? [`（${where}有、這次沒開：${gone.join('、')}）`] : []), ...body.slice(de)];
-        }
-      }
+      // 藥品資料（處方表格）不去重：每筆就診完整保留
       const kept = [], sameIcd = [];
       for (const l of body) {
         const t = l.replace(/\s+/g, ' ').trim();
@@ -2044,7 +2057,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
       const why = skipReason(key, s) || sparseWhy.get(j) || '';
       if (why) { (ctx.skipped = ctx.skipped || []).push({ key, why }); continue; }   // 不重要的就診：清單保留一行，不點進明細
       const secTitle = `${parentTitle}${++ctx.n}：${key}`;
-      { const dp = EPR_RESEARCH.deptOf(key); drugKey = dp ? (/泌尿/.test(dp) ? '泌尿' : dp.replace(/(內科|外科|科|部)$/, '')) : ''; drugDate = dateOf(key).replace(/[/.]/g, '-'); }
       state.curTitle = secTitle;
       progress(j, total, key);
       await pace(s);

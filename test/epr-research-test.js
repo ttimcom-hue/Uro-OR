@@ -31,7 +31,7 @@ ok(by('出院病摘').length === 1 && !/入院病摘全文/.test(by('出院病�
 ok(/入院病摘全文/.test(R.buildRows(sections, { no: '00000001', meds: [], briefIpd: false }).rows.find(x => x.type === '出院病摘').text), '關掉只挑重點時明細合在一起');
 {
   const t = R.briefIpd(['2025-03-01 住院 泌尿外科', '■ 入院病摘（簡易版）', '主訴：解尿困難', '現病史：很長的病史', '過去病史：', 'DM:有', '身體檢查：正常', '■ 出院病摘（簡易版）', '出院診斷：攝護腺癌', '病史：照抄', '2.Hypertension: yes', '住院治療經過：TURP', '■ 會診紀錄（不含抗生素會診）', '主旨：腫瘤科', '會診內容：很長', '會診建議：ADT', '■ 護理紀錄', '翻身', '■■ 住院醫囑', 'NS'].join('\n'));
-  ok(/主訴：解尿困難/.test(t) && !/現病史|DM:|身體檢查|照抄|Hypertension|會診內容|翻身|NS/.test(t) && /出院診斷/.test(t) && /住院治療經過/.test(t) && /會診建議：ADT/.test(t) && !/■ 護理/.test(t), '住院只挑重點: ' + t);
+  ok(/主訴：解尿困難/.test(t) && /過去病史：\nDM:有/.test(t) && !/現病史|身體檢查|照抄|Hypertension|會診內容|翻身|NS/.test(t) && /出院診斷/.test(t) && /住院治療經過/.test(t) && /會診建議：ADT/.test(t) && !/■ 護理/.test(t), '住院只挑重點（留過去病史）: ' + t);
 }
 ok(by('放療紀錄').length === 1 && /70Gy/.test(by('放療紀錄')[0].text), '放射腫瘤部整筆→放療紀錄');
 const opd = by('泌尿科門診');
@@ -112,7 +112,7 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
 }
 // 住院：出院病摘照抄入院病摘、跨次住院沿用病史 → 省略；沒抓到內容的明細不放進全文；ARPI 早於 ADT 警告
 {
-  const hx = '出院診斷：此為測試用的很長一段病史描述，第一次住院時就已經寫好了，之後每次住院都照抄。';
+  const hx = '出院時情況：此為測試用的很長一段病史描述，第一次住院時就已經寫好了，之後每次住院都照抄。';
   const sec = [
     { title: '就診1：2025-03-01 住院 泌尿外科 醫師甲', body: ['■ 入院病摘（簡易版）', hx, '■ 出院病摘（簡易版）', hx, '住院治療經過：第二次住院新的治療內容，內容夠長所以會比對。'] },
     { title: '就診1：2025-03-01 住院 泌尿外科 醫師甲 › 住院醫囑', body: ['（點「住院醫囑」後沒有抓到新內容。診斷：畫面異動 0 次、系統回傳 0 筆）'] },
@@ -127,5 +127,22 @@ ok(big.length === 4 && big[3][5] === '續 3/3', '長文切多列');
 {
   const rr = R.buildRows([{ title: '就診1：2025-05-01 急診 急診醫學部 A 3 醫師乙 ◆發燒', body: ['（點入後畫面沒有出現新的明細內容（此次就診可能沒有可展開的病歷））'] }], { no: '1', anchors: { ADT: '2025-01-01', ARPI: '2025-02-01' }, rules: '急診紀錄 | 類別:急診 | 全部 |  |' });
   ok(rr.rows.length === 1 && /急診 急診醫學部，診斷：發燒/.test(rr.rows[0].text), '沒內容的急診改放診斷: ' + (rr.rows[0] && rr.rows[0].text));
+}
+// 診斷、過去病史、處方表格不去重；基本資料帶最近的 Problem list 與過去病史
+{
+  const dx = '出院診斷：Prostate cancer with bone metastasis, castration resistant';
+  const sec = [
+    { title: '就診1：2025-03-01 住院 泌尿外科 醫師甲', body: ['■ 出院病摘（簡易版）', dx, '其他相關診斷：', '1.Hypertension', '住院治療經過：第二次住院新的治療內容，內容夠長所以會比對。', '■ 出院帶藥資料', '| 藥品名 | 量 |', '| Enzalutamide 40mg | 4 |'] },
+    { title: '就診2：2024-01-01 住院 泌尿外科 醫師甲', body: ['■ 入院病摘（簡易版）', '過去病史：', '1.DM', '2.HTN', '■ 出院病摘（簡易版）', dx, '其他相關診斷：', '1.Hypertension', '住院治療經過：第一次住院的治療內容，內容夠長所以會比對。', '■ 出院帶藥資料', '| 藥品名 | 量 |', '| Enzalutamide 40mg | 4 |'] },
+    { title: '就診3：2025-06-01 門診 泌尿科 A 1 醫師甲', body: ['■ 門診病歷', 'Major Problems and History：', '・DM and HTN', '・Prostate cancer', '主述：f/u'] },
+    { title: '就診4：2025-07-01 門診 泌尿科 A 1 醫師甲', body: ['■ 門診病歷', 'Major Problems and History：', '・DM and HTN', '・Prostate cancer', '主述：f/u', '■ 藥品資料', '| 藥品名 | 量 |', '| Enzalutamide 40mg | 4 |'] },
+    { title: '就診5：2025-08-01 門診 泌尿科 A 1 醫師甲', body: ['■ 門診病歷', '主述：f/u again', '■ 藥品資料', '| 藥品名 | 量 |', '| Enzalutamide 40mg | 4 |'] }
+  ];
+  const rr = R.buildRows(sec, { no: '1', anchors: { ADT: '2023-01-01', ARPI: '2023-02-01' }, rules: '出院病摘 | 類別:住院 | 全部 |  |\n泌尿科門診 | 類別:門診,科別:泌尿 | 全部 |  |' });
+  const a2 = rr.rows.find(x => x.date === '2025-03-01').text;
+  ok(a2.includes(dx) && /Hypertension/.test(a2) && /Enzalutamide/.test(a2), '住院：診斷與處方不去重: ' + a2);
+  ok(rr.rows.find(x => x.date === '2024-01-01').text.includes('2.HTN'), '住院保留過去病史');
+  ok(/Enzalutamide/.test(rr.rows.find(x => x.date === '2025-08-01').text), '門診 copy-forward 不刪處方表');
+  ok(/DM and HTN/.test(rr.basics.problems) && /2025-07-01/.test(rr.basics.problems) && /2\.HTN/.test(rr.basics.pmh), '基本資料：Problem list 與過去病史: ' + JSON.stringify([rr.basics.problems, rr.basics.pmh]));
 }
 console.log(`研究擷取測試通過 ${n} 項`);
