@@ -84,7 +84,7 @@ const rowSecs = [{ title: '基本資料', body: ['■ 基本資料', '病歷號�
 const rw = H.row(rowSecs, { today: '2026-12-01', or: [{ no: '00000001', date: '2026-12-15', time: 'TF:1', ops: ['TURP'], surgeon: '醫師甲' }] });
 ok(rw.cells[0] === '12/15\n王小明 44M\n00000001', '第 1 欄：日期＋姓名年齡性別＋病歷號: ' + JSON.stringify(rw.cells[0]));
 ok(/^BPH, HTN$/m.test(rw.cells[1]) && /s\/p 2024-05 R't URS-SM/.test(rw.cells[1]) && /〔門診 Problem〕HTN for 3 yrs\nDM on OHA/.test(rw.cells[1]), 'Past history：診斷碼、過去手術、門診 Problem 原文: ' + rw.cells[1]);
-ok(/^# 攝護腺肥大 TPV=48cc/.test(rw.cells[2]) && /Prostate T2N0M0/.test(rw.cells[2]) && /〔11\/20 泌尿科〕weak stream, AUR once；BPH with AUR/.test(rw.cells[2]), 'Present illness：診斷＋TPV＋癌症期別＋主述原文: ' + rw.cells[2]);
+ok(/^# BPH with AUR TPV=48cc/.test(rw.cells[2]) && !/攝護腺肥大/.test(rw.cells[2]) && /Prostate T2N0M0/.test(rw.cells[2]) && /〔11\/20 泌尿科〕weak stream, AUR once/.test(rw.cells[2]), 'Present illness：用病歷寫的診斷（不用清單中文名稱）＋TPV＋癌症期別＋主述原文: ' + rw.cells[2]);
 ok(rw.cells[3] === '' && rw.cells[4] === '12/15 TURP\nTF 1', 'Drain 空、Treatment＝刀表手術（M/D 術式＋台序）');
 ok(/^11\/20 W8.1 Hb13.0 Cr1.1/.test(rw.cells[5]) && /〔門診檢查〕TRUS TPV=48cc/.test(rw.cells[5]) && !/血壓/.test(rw.cells[5]), 'Exam, lab：抽血＋門診檢查原文（去掉血壓）: ' + rw.cells[5]);
 ok(rw.cells[6] === 'arrange TURP', 'Plan：診療計劃原文（去掉回診日期）: ' + rw.cells[6]);
@@ -121,6 +121,8 @@ const uv = [{ title: '基本資料', body: ['病歷號：90000555'] },
 const ur = H.row(uv, { today: '2026-12-01' }), ub = H.build(uv, { today: '2026-12-01' });
 ok(/URO1/.test(ur.cells[2]) && !/CARDIO/.test(ur.cells[2]) && /泌尿門診 8\/10/.test(ur.cells[2]), '最近泌尿科門診取對: ' + ur.cells[2]);
 ok(/URO5/.test(ub.text) && !/URO6/.test(ub.text), '泌尿科門診收最近 5 次');
+const cn = H.row([{ title: '基本資料', body: ['病歷號：90000666'] }, { title: '就診1：2026-11-20 門診 泌尿外科 A 1 醫師甲 ◆攝護腺惡性腫瘤', body: ['I10：原發性高血壓', 'X999：某種罕見中文診斷', '鑑別診斷、病情及療效：', 'PC G6, for RARP'] }], { today: '2026-12-01' });
+ok(cn.cells[1] === 'HTN' && /^# PC G6, for RARP/.test(cn.cells[2]) && !/罕見|惡性腫瘤/.test(cn.cells.join()), '中文診斷名稱不放、Dx 用醫師寫的: ' + JSON.stringify(cn.cells.slice(1, 3)));
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
