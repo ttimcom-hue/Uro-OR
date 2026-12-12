@@ -1,0 +1,268 @@
+// 新病人（預住院）交班單：從最近幾次門診與過去住院整理出「程式能確定」的欄位（姓名年齡性別、病歷號、
+// 最近兩次抽血、攝護腺體積、過去手術），再接上交班單 prompt 與精簡後的原始病歷，給院內 A+我要問 補診斷與 Plan。
+// 純函式、不碰頁面，可在 node 測試：node test/epr-handoff-test.js
+const EPR_HANDOFF = (() => {
+  // 預設 prompt（使用者提供的交班單規則；範例姓名、病歷號一律用假資料）
+  const DEFAULT_PROMPT = [
+    '你是一名泌尿外科臨床住院醫師。請將輸入的病患病歷、檢驗報告與醫囑文字，整理成極簡短、緊湊、能直接複製貼入交班單的純文字格式。',
+    '【格式與排版規範】',
+    '1. 固定行序（嚴禁輸出多餘空行或無效說明字句）：',
+    '- 第 1 行：[床號]（如 5008C、5020A）',
+    '- 第 2 行：[姓名][年齡][性別 (M/F)]（如 王小明44M）',
+    '- 第 3 行：[病歷號]',
+    '- 第 4 行：[主要 Underlying Diseases]（若有洗腎 ESRD，必須強制註明洗腎週期：ESRD under HD (W135) 或 (W246)）',
+    '- 第 5 行：# [主診斷], [病人目前主要 Problem]',
+    '  * 嚴禁在此處重複列出「這次住院接受的手術」；歷史手術可留病史，但本次手術僅能出現在下方手術時間線。',
+    '  * 【攝護腺問題特別規定】：若主診斷為攝護腺相關問題（如 BPH、PCa、Urinary retention、Prostatitis、PSA elevation、排尿障礙等），必須檢索整篇病歷最近一次的影像報告（TRUS echo、MRI、CT、超音波等），在診斷後方加註攝護腺體積（格式：TPV=XXcc 或 Vol=XXml）。若無影像記載則不加。',
+    '- 後續行：依序緊湊列出【管路/引流量】、【本次手術時間線】、【抗生素 (含天數)】、【抽血/檢驗/培養】、【Plan 行動決策】。',
+    '2. 抽血與檢驗深度檢索規範（極重要）：',
+    '- 強制回溯最近兩次：請搜尋整篇文字（含急診、門診、入院當日與各分頁報告），務必找出「最近兩次」有抽血紀錄的日期進行對比。',
+    '- 別名廣泛比對：W＝WBC, White Blood Count, Leukocyte, 白血球；Hb＝Hgb, Hemoglobin, 血紅素；Cr＝Creatinine, CREA, 肌酸酐；K＝Potassium, 鉀',
+    '- 輸出格式範例：10/27 W15.2 Hb13.5 Cr2.8 10/29 W8.31 Hb13.6 Cr0.83 K4.16',
+    '- 僅當整篇原始文字完全找不到任何對應日期的數值時，才允許省略；若原始文字有該日數據，嚴禁標註「未提供」。',
+    '- 細菌培養：僅列初步或最新結果（如 10/28 Urine GS: GPC）。',
+    '3. 專用簡寫與管路慣例：',
+    '- 管路縮寫：Foley -> F、PCN -> P、CWV -> c、Pigtail -> p',
+    '- 左右側與引流量：雙側/單側必須標示左右側（如 P(R)、P(L)、c(R)），格式為 [管路(側別)]: [昨天量]->[今天量]([大夜班量])。無管路者略過。',
+    '- 本次手術時間線：以箭頭連接（如 10/28 R\'t P -> 10/29 R\'t URS-SM）。',
+    '- 抗生素與天數：格式為 [藥名] D[天數]（如 Cefuroxime D2、ZinNAT D1）。',
+    '- Plan 行動決策：寫出未來具體日期時間之抽血、檢查與處置（如 10/30 06:00 lab、10/30 15:00 Cystography、P(R) ?、F ?、MBD）。',
+    '4. 嚴格過濾禁令：',
+    '- 診斷列（# 開頭行）嚴禁出現本次住院執行的術式。',
+    '- 嚴禁出現常規病房照護字眼（如 Pain control、Monitor fever/I/O、Check V/S、Encourage ambulation 等）。',
+    '- 正常意識 (GCS)、一般生命徵象、無臨床意義之影像附帶發現一律剔除不寫。',
+    '5. 輸出容器：將所有整理結果包覆在單一 Markdown 代碼區塊（```）中，方便一鍵複製。',
+    '【輸出範例 1：結石病患】',
+    '5008C',
+    '王小明44M',
+    '00000001',
+    'HTN',
+    '# R\'t mid-ureter stone, flank pain and fever',
+    'P(R): 550->200(50)',
+    '10/28 R\'t P -> 10/29 R\'t URS-SM',
+    'Cefuroxime D2',
+    '10/27 W15.2 Hb13.5 Cr2.8 10/29 W8.31 Hb13.6 Cr0.83 K4.16',
+    '10/28 Urine GS: GPC',
+    '10/30 06:00 lab 10/30 15:00 Cystography P(R) ? F ?',
+    '【輸出範例 2：攝護腺病患 (含影像體積)】',
+    '6035',
+    '陳大同59M',
+    '00000002',
+    'Gout, HTN, CKD',
+    '# PCa, cT3aN0, GS3+3, PSA 6.19 TPV=43cc, acute urinary retention',
+    'c: 142->80(20) F: 1100->900(250)',
+    '10/22 RARP-SP',
+    '10/23 W14.41 Hb12.8 Cr1.71 10/26 W9.20 Hb12.1 Cr1.19',
+    '10/27 15:00 Cystography 10/27 拔F 10/29 帶c MBD'
+  ].join('\n');
+
+  const pad = n => String(n).padStart(2, '0');
+  const iso = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+  const mmdd = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
+  const dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+  // 日期：2026-10-27、2026/10/27、民國 115-10-27、20261027；只有月/日時用 today 推年份（不超過今天）
+  const DATE_ANY = /(?<![\d.])(?:((?:19|20)\d{2})[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])|(1[0-2]\d|[89]\d)[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])|((?:19|20)\d{2})(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])|(1[0-2]|0?[1-9])\/(3[01]|[12]\d|0?[1-9]))(?![\d.]*\d)/g;
+  function dateOf(m, today) {
+    if (m[1]) return iso(m[1], m[2], m[3]);
+    if (m[4]) return iso(+m[4] + 1911, m[5], m[6]);
+    if (m[7]) return iso(m[7], m[8], m[9]);
+    if (m[10]) {
+      const y = +String(today).slice(0, 4);
+      let d = iso(y, m[10], m[11]);
+      if (today && d > today) d = iso(y - 1, m[10], m[11]);
+      return d;
+    }
+    return '';
+  }
+
+  // ---- 抽血 ----
+  const LABS = [
+    ['W', /(?:\bWBC\b|W\.B\.C\.?|White Blood (?:Cell )?Count|Leukocytes?(?! esterase)|白血球)/i],
+    ['Hb', /(?:\bHgb\b|\bHb\b(?!\s*A1c|A1c)|Hemoglobin(?!\s*A1c)|血紅素)/i],
+    ['Cr', /(?:Creatinine(?!\s*clearance)|\bCREA\b|\bCr\b(?!\s*Cl)|肌酸酐)/i],
+    ['K', /(?:Potassium|\bK\b(?!\/)|鉀)/i]
+  ];
+  // 名稱後面接數值：WBC[15.2 10^3/uL]、WBC: 15.2、WBC 15.2、WBC=15.2、WBC　15.2 H
+  const VAL = /^\s*(?:\(\w+\))?\s*[\[:：=]?\s*([<>]?\d+(?:\.\d+)?)/;
+  function labsIn(seg) {
+    const out = {};
+    for (const [k, re] of LABS) {
+      const g = new RegExp(re.source, 'gi');
+      let m;
+      while ((m = g.exec(seg))) {
+        const v = VAL.exec(seg.slice(m.index + m[0].length));
+        if (v) { out[k] = v[1]; break; }
+      }
+    }
+    return out;
+  }
+  // 掃整段文字：每個日期到下一個日期之間的檢驗值歸給那天；表格的「檢驗 / 檢查資料」醫囑列（只有項目、沒有數值）不算
+  function labsOf(text, today) {
+    const by = new Map();
+    const lines = String(text || '').split('\n').filter(l => !/^\s*\|/.test(l));
+    const all = lines.join('\n');
+    const ds = [];
+    let m;
+    DATE_ANY.lastIndex = 0;
+    while ((m = DATE_ANY.exec(all))) ds.push({ i: m.index, end: m.index + m[0].length, d: dateOf(m, today) });
+    ds.forEach((x, j) => {
+      if (!x.d || (today && x.d > today)) return;
+      const seg = all.slice(x.end, j + 1 < ds.length ? ds[j + 1].i : all.length).split(/\n\s*\n|■/)[0];
+      const v = labsIn(seg);
+      if (!Object.keys(v).length || (!v.W && !v.Hb && !v.Cr && v.K)) return;   // 只有 K 的多半是別的東西（例如 K 線），不採用
+      by.set(x.d, { ...(by.get(x.d) || {}), ...v });
+    });
+    return [...by.entries()].sort((a, b) => a[0] < b[0] ? -1 : 1).map(([d, v]) => ({ d, ...v }));
+  }
+  const labLine = x => [mmdd(x.d), ...LABS.map(([k]) => x[k] ? k + x[k] : '').filter(Boolean)].join(' ');
+  const lastTwo = labs => labs.slice(-2).map(labLine).join(' ');
+
+  // ---- 攝護腺體積 ----
+  // 寫法：TPV 38cc、prostate volume about 43 ml、Size of prostate is 55.3cc、about 64.5 cm3 in estimated volume；
+  // 「Prostate specimen: 8 gm」是切下來的重量，不算
+  const U = '(cc|ml|mL|cm3|cm\\^3|g|gm|公克|毫升)';
+  const TPV_RES = [
+    new RegExp('(?:\\bTPV\\b|prostat(?:e|ic) (?:volume|size)|size of (?:the )?prostate|\\bP\\.?V\\.?\\b|攝護腺(?:體積|大小)|(?<!specimen\\W{0,3})\\bvol(?:ume)?\\b)\\s*(?:[:：=]|is|was|of)?\\s*(?:about|approximately|約|~)?\\s*(\\d+(?:\\.\\d+)?)\\s*' + U, 'i'),
+    new RegExp('(\\d+(?:\\.\\d+)?)\\s*' + U + '\\s*(?:in )?(?:estimated |prostate )?volume', 'i')
+  ];
+  function tpvOf(docs) {
+    let best = null;
+    for (const doc of docs) {
+      const t = doc.text || '';
+      const m = TPV_RES.map(re => re.exec(t)).find(Boolean);
+      if (!m) continue;
+      if (!best || (doc.d || '') > (best.d || '')) best = { d: doc.d || '', v: m[1], unit: /^(g|gm|公克)$/.test(m[2]) ? 'g' : 'cc', src: doc.kind || '' };
+    }
+    return best;
+  }
+
+  // ---- 基本資料 ----
+  function basicsOf(sections, today) {
+    const sec = (sections || []).find(s => /^基本資料/.test(String(s.title || '')));
+    const val = re => { for (const l of (sec ? sec.body : [])) { const m = String(l).match(re); if (m) return m[1].trim(); } return ''; };
+    const no = val(/^\s*病歷號\s*[：:]\s*(\S+)/), name = val(/^\s*姓名\s*[：:]\s*(\S+)/);
+    const sexRaw = val(/^\s*性別\s*[：:]\s*(.+)$/);
+    const sex = /男|^M/i.test(sexRaw) ? 'M' : /女|^F/i.test(sexRaw) ? 'F' : '';
+    let age = '';
+    const bm = DATE_ANY.exec(val(/^\s*生日\s*[：:]\s*(.+)$/) || ''); DATE_ANY.lastIndex = 0;
+    const birth = bm ? dateOf(bm, today) : '';
+    if (birth && today) { age = +today.slice(0, 4) - +birth.slice(0, 4); if (today.slice(5) < birth.slice(5)) age--; }
+    return { no, name, sex, age: age === '' ? '' : String(age) };
+  }
+
+  // ---- 就診文件 ----
+  const dateIn = s => { DATE_ANY.lastIndex = 0; const m = DATE_ANY.exec(String(s || '')); DATE_ANY.lastIndex = 0; return m ? dateOf(m, '') : ''; };
+  function visitsOf(sections) {
+    const map = new Map();
+    for (const s of sections || []) {
+      const t = String(s.title || ''); const m = /^就診(\d+)：(.*?)(?: › (.*))?$/.exec(t);
+      if (!m) continue;
+      const head = m[2], sub = m[3] || '';
+      const kind = /住院/.test(head) ? '住院' : /急診/.test(head) ? '急診' : /門診/.test(head) ? '門診' : '其他';
+      const key = m[1];
+      if (!map.has(key)) map.set(key, { head, kind, d: dateIn(head), dept: (head.split(/\s+/)[3] || ''), lines: [] });
+      const v = map.get(key);
+      if (sub) v.lines.push('■ ' + sub);
+      v.lines.push(...(s.body || []).map(String));
+    }
+    return [...map.values()].sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0));
+  }
+  // 依「■ 標題」切塊
+  function blocks(lines) {
+    const out = []; let cur = null;
+    for (const l of lines) { if (/^■ /.test(l)) { cur = { h: l.slice(2).trim(), lines: [] }; out.push(cur); } else if (cur) cur.lines.push(l); else { cur = { h: '', lines: [l] }; out.push(cur); } }
+    return out;
+  }
+  // 手術病摘的術式與日期
+  function opsOf(adm) {
+    if (!adm) return [];
+    const ops = [];
+    for (const b of blocks(adm.lines)) {
+      if (!/手術病摘|手術紀錄|Operation/i.test(b.h)) continue;
+      const d = dateIn(b.h) || dateIn((b.lines.find(l => /手術(開始|日期)|Operation date|開刀日/.test(l)) || '')) || '';
+      let name = '';
+      for (let i = 0; i < b.lines.length; i++) {
+        const l = String(b.lines[i]).trim();
+        const m = /^(?:Operation(?! ?findings)(?: ?(?:name|method|performed))?|Operative procedure|術式|手術名稱|手術方式)\s*[：:]\s*(.*)$/i.exec(l);
+        if (!m) continue;
+        name = m[1].trim();
+        if (!name) { for (let j = i + 1; j < b.lines.length; j++) { const n = String(b.lines[j]).trim(); if (n) { name = n.replace(/^[・\d.、\s]+/, ''); break; } } }
+        if (name) break;
+      }
+      if (name) ops.push({ d, name: name.slice(0, 80) });
+    }
+    return ops.sort((a, b) => (a.d < b.d ? -1 : 1));
+  }
+
+  // 給 AI 看的精簡原文：藥品／醫囑表格、系統回顧、空白的陰性欄位拿掉
+  const DROP_BLOCK = /藥品資料|檢驗 \/ 檢查資料|出院帶藥|略過的項目/;
+  const DROP_LINE = /^(系統回顧|Review of system|\d+\.(HEENT|Neck|Chest|Heart|Abdomen|Extremities|Skin|Neurologic|Musculoskeletal|Endocrine|Hematologic|Respiratory|Cardiovascular|Gastrointestinal)|Head & Face|Eyes|ENT|direct light|Inspection|Auscultation|S1,S2|Breathing pattern|Conscious level|Alcohol|Betel|Smoking|Travel|旅遊|接觸|職業|群聚|手術(開始|劃刀|結束)時間|麻醉(開始|結束)時間|手術傷口分類)/i;
+  function trimDoc(lines, max) {
+    const out = [];
+    for (const b of blocks(lines)) {
+      if (DROP_BLOCK.test(b.h)) continue;
+      if (b.h) out.push('■ ' + b.h);
+      for (const l of b.lines) {
+        const t = String(l).trim();
+        if (!t || /^\|\s*-/.test(t) || /^（另有 \d+ 處.*已省略）$/.test(t) || DROP_LINE.test(t) || /^[:：]?\s*(denied|nil|none|無|normal|WNL|-)\s*$/i.test(t.replace(/^[^：:]*[：:]/, ''))) continue;
+        out.push(t);
+      }
+    }
+    const s = out.join('\n');
+    return s.length > max ? s.slice(0, max) + '\n…（以下略）' : s;
+  }
+
+  // 主程式（預住院病人：還沒入院，沒有這次住院的資料）
+  // sections＝抓到的病歷（基本資料＋最近幾次門診、住院）；extra＝使用者另外貼上的 HIS 資料（排程、檢驗）
+  // 收：最近 3 次泌尿科門診＋2 次他科門診（共病、用藥）、最近 adm 次住院（預設 2，出院病摘與手術病摘＝過去病史與手術）、30 天內的急診
+  function build(sections, opts = {}) {
+    const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    const extra = String(opts.extra || '');
+    const base = basicsOf(sections, today);
+    const vs = visitsOf(sections);
+    const isUro = v => /泌尿/.test(v.head);
+    const byDate = (a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : 0);
+    const opd = [...vs.filter(v => v.kind === '門診' && isUro(v)).slice(0, opts.opd || 3), ...vs.filter(v => v.kind === '門診' && !isUro(v)).slice(0, opts.opdOther || 2)].sort(byDate);
+    const adm = vs.filter(v => v.kind === '住院').slice(0, opts.adm || 2);
+    const er = vs.find(v => v.kind === '急診' && v.d && dayDiff(v.d, today) <= 30);
+    const used = [...opd, ...adm, ...(er ? [er] : [])];
+    const docs = used.map(v => ({ d: v.d, kind: v.kind, text: v.lines.join('\n') }));
+    if (extra.trim()) docs.push({ d: today, kind: '另外貼上', text: extra });
+    const labs = labsOf([...vs.map(v => v.lines.join('\n')), extra].join('\n\n'), today);
+    const tpv = tpvOf(docs);
+    const ops = adm.flatMap(opsOf).sort((a, b) => (a.d < b.d ? -1 : 1));
+    const bsec = (sections || []).find(s => /^基本資料/.test(String(s.title || '')));
+    const problems = ((bsec || {}).body || []).join('\n').match(/Major Problems[^\n]*\n([\s\S]{0,600})/i);
+
+    const draft = [
+      '[床號]',
+      (base.name || '[姓名]') + (base.age || '[年齡]') + (base.sex || '[M/F]'),
+      base.no || opts.no || '[病歷號]',
+      '[Underlying]',
+      '# [主診斷], [目前 Problem]' + (tpv ? ` ${tpv.unit === 'g' ? 'Vol' : 'TPV'}=${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : ''),
+      lastTwo(labs),
+      '[Plan：預計術式／日期]'
+    ].filter(Boolean);
+    const facts = [
+      `今天：${today}`,
+      '這是「預住院」病人（還沒入院），病歷裡沒有這次住院的資料：管路、本次手術時間線、抗生素這幾行略過不寫；Plan 寫門診計畫的預計術式與日期（門診有寫才寫）。',
+      `姓名年齡性別：${base.name || '?'}${base.age || '?'}${base.sex || '?'}；病歷號：${base.no || opts.no || '?'}`,
+      `最近兩次抽血（程式從病歷日期旁的數值抓出，請直接沿用）：${lastTwo(labs) || '病歷中沒有找到'}`,
+      labs.length > 2 ? `更早的抽血：${labs.slice(-6, -2).map(labLine).join('；')}` : '',
+      tpv ? `攝護腺體積：${tpv.unit === 'g' ? 'Vol' : 'TPV'}=${tpv.v}${tpv.unit}（${tpv.d || '日期不明'} ${tpv.src}）` : '攝護腺體積：病歷中沒有找到',
+      ops.length ? `過去住院的手術（屬於病史，不是這次的手術）：${ops.map(o => `${o.d || '?'} ${o.name}`).join('；')}` : ''
+    ].filter(Boolean);
+    const src = [];
+    opd.forEach(v => src.push(`【門診 ${v.head}】\n` + trimDoc(v.lines, 3000)));
+    if (er) src.push(`【急診 ${er.head}】\n` + trimDoc(er.lines, 2500));
+    adm.forEach(v => src.push(`【過去住院 ${v.head}】\n` + trimDoc(v.lines, 4000)));
+    if (problems) src.push('【Problem list】\n' + problems[1].trim());
+    if (extra.trim()) src.push('【另外貼上的 HIS 資料】\n' + extra.trim());
+    const prompt = opts.prompt || DEFAULT_PROMPT;
+    const text = [prompt, '', '- 以下是病患的原始文字資料：', '【程式已整理（請直接沿用這些數值，不要改）】', ...facts, '', '【程式草稿（[ ] 的地方請你補上）】', ...draft, '', ...src].join('\n');
+    return { text, draft: draft.join('\n'), facts, labs, tpv, ops, base, counts: { opd: opd.length, adm: adm.length, er: er ? 1 : 0 } };
+  }
+
+  return { build, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, DEFAULT_PROMPT };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;

@@ -18,7 +18,7 @@ for (const [a, b] of swaps) {
 }
 hook = `function installHook(window) {\n  const FID = Math.random().toString(36).slice(2);\n${hook}\n}\n`;
 
-const research = fs.readFileSync(path.join(dir, 'research.js'), 'utf8');   // 研究擷取（純函式）
+const research = fs.readFileSync(path.join(dir, 'research.js'), 'utf8') + '\n' + fs.readFileSync(path.join(dir, 'handoff.js'), 'utf8');   // 研究擷取、交班單（純函式）
 const content = fs.readFileSync(path.join(dir, 'content.js'), 'utf8');
 // 版本號：程式內容有改才換（台北時間 年.月.日 時:分），內容沒變就沿用舊的，避免每次 build 都產生差異
 const hash = require('crypto').createHash('sha1').update(hook + research + content).digest('hex').slice(0, 8);
