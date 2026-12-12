@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.13 00:40#4589e0d3（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.13 02:16#7cbf8535（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -829,6 +829,20 @@ const EPR_HANDOFF = (() => {
   const labLine = (x, today) => [(today && x.d.slice(0, 4) !== String(today).slice(0, 4) ? x.d.slice(0, 4) + '/' : '') + mmdd(x.d), ...LABS.map(([k]) => x[k] ? k + x[k] : '').filter(Boolean)].join(' ');
   const lastTwo = (labs, today) => labs.slice(-2).map(x => labLine(x, today)).join(' ');
 
+  // 最近一次 PSA（M/D PSA 值）：PSA[7.29]、PSA: 7.29、PSA 7.29 ng/ml；PSA density 不算
+  function psaOf(text, today) {
+    const all = String(text || ''); const ds = []; let m;
+    DATE_ANY.lastIndex = 0;
+    while ((m = DATE_ANY.exec(all))) ds.push({ i: m.index, end: m.index + m[0].length, d: dateOf(m, today) });
+    let best = null;
+    ds.forEach((x, j) => {
+      if (!x.d || (today && x.d > today)) return;
+      const seg = all.slice(x.end, j + 1 < ds.length ? ds[j + 1].i : all.length).split(/\n\s*\n|■/)[0];
+      const p = /\b(?:total\s*)?PSA\b(?!\s*(?:density|D\b))[^\[\d\n]{0,12}[\[:：=]?\s*(\d+(?:\.\d+)?)/i.exec(seg);
+      if (p && (!best || x.d > best.d)) best = { d: x.d, v: p[1] };
+    });
+    return best;
+  }
   // ---- 攝護腺體積 ----
   // 寫法：TPV 38cc、prostate volume about 43 ml、Size of prostate is 55.3cc、about 64.5 cm3 in estimated volume；
   // 「Prostate specimen: 8 gm」是切下來的重量，不算
@@ -984,10 +998,10 @@ const EPR_HANDOFF = (() => {
       }
       if (name) ops.push({ d, name: name.slice(0, 80) });
     }
-    // 彙總裡的「手術」紀錄：沒有 Operation 欄時，用手術名稱欄或清單上的診斷
+    // 彙總裡的「手術」紀錄：沒有 Operation 欄時，用手術名稱欄（沒有就不寫）
     if (!ops.length && adm.kind === '手術') {
       const l = adm.lines.map(x => String(x).trim()).find(x => /^(手術名稱|術式|手術方式|Operation(?! ?findings)|Procedure)\s*[：:]\s*\S/i.test(x));
-      const name = l ? l.replace(/^[^：:]*[：:]\s*/, '') : (adm.head.split('◆')[1] || '').trim();
+      const name = l ? l.replace(/^[^：:]*[：:]\s*/, '') : '';   // 清單上的中文診斷（膀胱惡性腫瘤…）不是術式，不用
       if (name) ops.push({ d: adm.d, name: name.slice(0, 80) });
     }
     return ops.sort((a, b) => (a.d < b.d ? -1 : 1));
@@ -1132,8 +1146,19 @@ const EPR_HANDOFF = (() => {
   }
   // 門診欄位裡沒用的雜訊：無過敏、無資料的套語
   const NOISE = /^\s*(\[?過敏史\]?[:：].*(無已知過敏|無過敏|否認)[^;；]*([;；].*(無已知過敏|無過敏|否認)[^;；]*)*|allergy\s*[:：]\s*(-|no|nil|none|無|NKA|NKDA)?\s*|無檢驗\s*\/?\s*檢查資料|無)\s*$/i;
-  const denoise = t => String(t || '').split('\n').map(x => x.trim()).filter(x => x && !NOISE.test(x)).join('\n');
+  // 重覆處方理由、雲端藥歷、癌症療效套語、健康食品 denied：整行或片段拿掉
+  const NOISE2 = /重覆處方理由|雲端藥歷|^;?\s*\(R\d{3}\)|^(Herbs|Health(y)? foods?).*denied/i;
+  const STRIP = /;*\s*尚未開始治療\/治療中\/治療剛結束，?暫不評估療效。?/g;
+  const denoise = t => String(t || '').replace(STRIP, '').split('\n').map(x => x.trim()).filter(x => x && !NOISE.test(x) && !NOISE2.test(x)).join('\n');
   const clip = (t, n) => { t = String(t || '').replace(/【無旅遊史[^】]*】|【(無|有)?(旅遊|職業|接觸|群聚)[^】]*】/g, '').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
+  // 刀表術式縮短：拿掉 (全)(廠)(備…)(器衛…) 這類括號註記，常見術式改縮寫
+  function shortOp(op) {
+    let t = String(op || '').replace(/[（(][^()（）]*[)）]?/g, ' ').replace(/\s+/g, ' ').trim();
+    const MAP = [[/Da ?vinci Radical Prostatectomy/i, 'RARP'], [/Da ?vinci Partial nephr\w*/i, 'RAPN'], [/Da ?vinci Radical nephr\w*/i, 'RARN'], [/Da ?vinci Radical cystectomy/i, 'RARC'],
+      [/Da ?vinci nephroureterectomy/i, 'RANU'], [/TRUS-?Biopsy\s*\+\s*MR FUSION/i, 'MR FUSION'], [/Prostatic biopsy|TRUS-?biopsy/i, 'TRUS Bx'], [/URS\s*ureteroscope/i, 'URS'], [/\s+adult$/i, '']];
+    for (const [re, v] of MAP) t = t.replace(re, v);
+    return t.replace(/^(\+\s*)+|(\s*\+)+$/g, '').trim();
+  }
   function row(sections, opts = {}) {
     const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
     const base = basicsOf(sections, today);
@@ -1149,7 +1174,7 @@ const EPR_HANDOFF = (() => {
     const tpv = tpvOf(vs.map(v => ({ d: v.d, kind: v.kind, text: v.lines.join('\n') })));
     const ops = [...adm, ...vs.filter(v => v.kind === '手術').slice(0, 3)].flatMap(opsOf).filter((o, i, a) => a.findIndex(x => x.d === o.d && x.name === o.name) === i).sort((a, b) => (a.d < b.d ? -1 : 1));
     const bsec = (sections || []).find(s => /^基本資料/.test(String(s.title || '')));
-    const stage = bsec ? (() => { const st = []; let on = false; for (const l of bsec.body) { if (/^■ /.test(l)) { on = /癌症期別|癌登/.test(l); continue; } if (on && /^\|/.test(l) && !/^\|\s*-/.test(l) && !/癌症\s*\|\s*分期/.test(l)) st.push(l.replace(/^\||\|$/g, '').split('|').map(x => x.trim()).filter(Boolean).join(' ')); } return st.join('\n'); })() : '';
+    const stage = bsec ? (() => { const st = []; let on = false; for (const l of bsec.body) { if (/^■ /.test(l)) { on = /癌症期別|癌登/.test(l); continue; } if (on && /^\|/.test(l) && !/^\|\s*-/.test(l) && !/癌症\s*\|\s*分期/.test(l)) { const c = l.replace(/^\||\|$/g, '').split('|').map(x => x.trim()); const t = `${c[2] || ''}${/\d{4}/.test(c[4] || '') ? ' (' + c[4].slice(0, 4) + ')' : ''}`.trim(); if (c[2] && !st.includes(t)) st.push(t); } } return st.join('\n'); })() : '';
     // 診斷碼（最近幾次門診，去重）＝共病
     const codes = [];
     for (const v of opds.slice(0, 6)) for (const l of v.lines) { const m = ICD_LINE.exec(String(l).trim()); if (m && !codes.some(x => x[0] === m[1])) codes.push([m[1], m[2].trim()]); }
@@ -1166,13 +1191,20 @@ const EPR_HANDOFF = (() => {
     const wdx = v => denoise(fieldText(v.lines, DXF));
     const course = last ? wdx(last) : '';
     const dx = course.split('\n')[0].trim();
-    const c2 = [dx ? '# ' + clip(dx, 80) + (tpv ? ` TPV=${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : '') : (tpv ? `TPV=${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : ''), stage,
-      uro.length > 1 ? '泌尿門診 ' + uro.slice(0, 5).map(v => { const w = wdx(v).split('\n')[0].trim(); return mmdd(v.d) + (w ? ' ' + clip(w, 30) : ''); }).join('；') : '',
+    const pv = tpv && !(dx || '').includes(tpv.v) ? `P ${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : '';
+    // 前幾次泌尿門診寫過、和這次不同的診斷（去重，不重複列日期）
+    const nk = t => t.toLowerCase().replace(/[\s.,;；，。’']/g, '');
+    const olddx = []; for (const v of uro.slice(1, 5)) { const w = wdx(v).split('\n')[0].trim(); if (w && nk(w) !== nk(dx) && !olddx.some(x => nk(x) === nk(w))) olddx.push(clip(w, 60)); }
+    const c2 = [dx ? '# ' + clip(dx, 80) + (pv ? ', ' + pv : '') : (pv ? '# ' + pv : ''), olddx.join('；'), stage,
       last && (cc || course.includes('\n')) ? `〔${mmdd(last.d)} ${(last.head.split(/\s+/)[2] || '門診')}〕` + clip([cc, course.split('\n').slice(1).join('\n')].filter(Boolean).join('；'), 400) : ''].filter(Boolean).join('\n');
-    const c4 = or.map(r => `${mmdd(r.date)} ${r.ops.join(' + ')}${r.time ? '\n' + String(r.time).replace(/^TF:?\s*/, 'TF ') : ''}`).join('\n');
+    const c4 = or.map(r => `${mmdd(r.date)} ${r.ops.map(shortOp).filter(Boolean).join(' + ')}${r.time && !/^TF/i.test(String(r.time)) ? '\n' + r.time : ''}`).join('\n');   // 台序 TF n 不寫，有指定時間（08:30）才寫
     const exam = last ? denoise(fieldText(last.lines, /^檢驗檢查結果|^檢查結果|^Lab/i)).split('\n').filter(x => !VITAL.test(x)).join('\n') : '';
-    const c5 = [lastTwo(labs, today), exam ? '〔門診檢查〕' + clip(exam, 300) : ''].filter(Boolean).join('\n');
-    const plan = last ? fieldText(last.lines, /^診療計[劃畫]|^Plan|^處置/i).replace(/◎回診日期[:：]\S*/g, '').replace(/[;；]\s*$/g, '').trim() : '';
+    const psa = psaOf([...uro, ...opds].map(v => v.lines.join('\n')).concat(sp.rest || '').join('\n\n'), today);
+    const c5 = [lastTwo(labs, today), psa ? `${mmdd(psa.d)} PSA ${psa.v}` : '', exam ? '〔門診檢查〕' + clip(exam, 200) : ''].filter(Boolean).join('\n');
+    const planOf = v => v ? denoise(fieldText(v.lines, /^診療計[劃畫]|^Plan|^處置/i).replace(/◎回診日期[:：]\S*/g, '').replace(/[;；]\s*$/g, '')).trim() : '';
+    // 真正的 plan＝最近一次泌尿門診比上一次「新增」的內容（上次就寫過的照抄句子不算）
+    const prevPlan = new Set(planOf(uro[1]).split(/\n|[;；]/).map(nk).filter(Boolean));
+    const plan = planOf(last).split('\n').filter(l => !l.split(/[;；]/).every(x => !nk(x) || prevPlan.has(nk(x)))).join('\n');
     const c6 = plan ? clip(plan, 300) : '';
     return { no, cells: [c0, c1, c2, '', c4, c5, c6], or, base };
   }
@@ -1182,7 +1214,7 @@ const EPR_HANDOFF = (() => {
   const rowsHtml = rows => '<table border="1" style="border-collapse:collapse">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</td>`).join('') + '</tr>').join('') + '</table>';
   const rowsTsv = rows => rows.map(r => r.cells.map(c => '"' + String(c).replace(/"/g, '""') + '"').join('\t')).join('\n');
 
-  return { NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, DEFAULT_PROMPT };
+  return { NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
 
@@ -1193,7 +1225,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.13 00:40";
+  const EPR_BUILD = "2026.12.13 02:16";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
