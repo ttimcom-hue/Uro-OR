@@ -54,6 +54,21 @@ const r3 = H.build([...sections, { title: '就診8：2026-10-25 門診 心臟內
 ok(r3.counts.opd === 5 && /CARDIO/.test(r3.text) && /NEPHRO/.test(r3.text) && !/OLDCHEST/.test(r3.text) && !/OLDVISIT/.test(r3.text), '泌尿科 3 次＋他科 2 次門診');
 const r2 = H.build(sections, { today, extra: '預計 2026/11/03 入院 TURP' });
 ok(/【另外貼上的 HIS 資料】\n預計 2026\/11\/03 入院 TURP/.test(r2.text), '另外貼上的資料附在最後');
+// 刀表（cancer/sample-or.txt 是假資料）：同一位同一天的多列合成一筆、床號、刀表只留這位病人
+const orTxt = require('fs').readFileSync(require('path').join(__dirname, '../cancer/sample-or.txt'), 'utf8');
+const orRows = H.orListOf(orTxt);
+const p1 = orRows.find(x => x.no === '90000001');
+ok(orRows.length === 5 && p1.ops.length === 2 && /Pelvic lymph node/.test(p1.ops[1]) && p1.date === '2026-12-08', '刀表解析＋合併: ' + JSON.stringify(p1));
+ok(orRows.find(x => x.no === '90000002').bed === '1270B' && orRows.find(x => x.no === '90000002').time === 'TF:1', '刀表床號、TF');
+ok(H.orListOf('12345678 隨便的文字').length === 0, '不是刀表的文字不解析');
+const tab = '病歷號\t姓名\t床號\t手術日\t時\t手術師\t癌\t手術位置\t手術名稱\n90000009\t測試己\t5008C\t1151216\t08:30\t醫師甲\t\t3F R26\tURS\t/\t住';
+ok(H.orListOf(tab)[0].bed === '5008C' && H.orListOf(tab)[0].ops[0] === 'URS', 'Tab 分隔格式');
+const so = [{ title: '基本資料', body: ['病歷號：90000002', '姓名：測試乙', '生日：1970-01-01', '性別：女'] }];
+const ro = H.build(so, { today: '2026-12-05', extra: orTxt });
+ok(ro.draft.split('\n')[0] === '1270B' && /12\/8 TF:1 \(廠\)Sp Davinci Partial nephroectomy$/.test(ro.draft), '刀表帶入床號與 Plan: ' + ro.draft);
+ok(/刀表排的手術/.test(ro.text) && !/測試甲|90000001/.test(ro.text), '只放這位病人的刀表，不含別人');
+const ro2 = H.build(so, { today: '2026-12-05', or: orRows.filter(x => x.no === '90000002') });
+ok(ro2.or.length === 1, '批量時直接傳入刀表列');
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
