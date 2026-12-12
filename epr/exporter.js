@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.12 08:42#f9547daa（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.12 10:01#14cb5fc5（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -173,7 +173,8 @@ const EPR_RESEARCH = (() => {
   ].join('\n');
 
   const ARPI_RE = /abiraterone|zytiga|澤珂|enzalutamide|xtandi|安可坦|apalutamide|erleada|安列康|darolutamide|nubeqa|諾倍戈/i;
-  const ADT_RE = /leuprorelin|leuprolide|eligard|lupron|柳菩林|goserelin|zoladex|諾雷德|triptorelin|diphereline|degarelix|firmagon/i;
+  const ADT_RE = /leuprorelin|leuprolide|leuplin|lucrin|eligard|lupron|camcevi|柳菩林|goserelin|zoladex|諾雷德|triptorelin|diphereline|trelstar|degarelix|firmagon|relugolix|orgovyx/i;
+  const ADT_TEXT_RE = /leuprorelin|leuprolide|leuplin|lucrin|eligard|lupron|camcevi|柳菩林|goserelin|zoladex|諾雷德|triptorelin|diphereline|trelstar|degarelix|firmagon|relugolix|orgovyx|orchiectomy|orchidectomy|睪丸切除|\bADT\b/;
   const DATE_G = /(19|20)\d{2}[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])/;
 
   const split = s => String(s || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean);
@@ -427,6 +428,27 @@ const EPR_RESEARCH = (() => {
     return out.filter((l, i) => !(/^■/.test(l.trim()) && (i === out.length - 1 || /^■/.test(out[i + 1].trim())))).join('\n');
   }
 
+  // 用藥時間軸：同一種藥（藥名＋途徑）依日期合成一段；劑量或頻次改變、或中斷超過 92 天就另起一段
+  function medTimeline(meds) {
+    const norm = x => String(x || '').replace(/\s+/g, ' ').trim();
+    const list = (meds || []).map(m => ({ ...m, d: normDate(m.date), name: norm(m.name), dose: norm(m.dose), freq: norm(m.freq), route: norm(m.route), days: parseInt(m.days, 10) || 0 }))
+      .filter(m => m.d && m.name).sort((a, b) => a.name.localeCompare(b.name) || (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+    const segs = [];
+    let cur = null;
+    for (const m of list) {
+      const endOf = c => shift(c.last, c.lastDays || 0, 'd');
+      if (cur && cur.name === m.name && cur.route === m.route && cur.dose === m.dose && cur.freq === m.freq && m.d <= shift(endOf(cur), 92, 'd')) {
+        if (m.d !== cur.last) { cur.n++; cur.days += m.days; } else cur.days = Math.max(cur.days, cur.days - cur.lastDays + m.days);
+        cur.last = m.d; cur.lastDays = m.days; continue;
+      }
+      const prev = cur && cur.name === m.name && cur.route === m.route ? cur : null;
+      cur = { name: m.name, dose: m.dose, freq: m.freq, route: m.route, start: m.d, last: m.d, lastDays: m.days, n: 1, days: m.days,
+        change: prev ? (prev.dose !== m.dose || prev.freq !== m.freq ? `由 ${prev.dose} ${prev.freq} 改成` : `中斷後再開（上次到 ${endOf(prev)}）`) : '' };
+      segs.push(cur);
+    }
+    return segs.map(c => ({ ...c, end: c.lastDays ? shift(c.last, c.lastDays, 'd') : c.last }));
+  }
+
   // 主程式：回傳 { rows:[{no,date,type,text,src,note}], anchors, notes:[], basics }
   function buildRows(sections, opts) {
     const rules = parseRules(opts.rules || DEFAULT_RULES);
@@ -446,6 +468,11 @@ const EPR_RESEARCH = (() => {
       if (uro) { anchors[k] = uro.date; anchorSrc[k] = `找不到，改從最早的${/泌尿/.test(deptOf(uro.visit)) ? '泌尿科門診' : '就診'}算起`; fallback.add(k); }
     }
     const name = opts.keepName ? '' : nameOf(sections);
+    if (auto.ADT && auto.ARPI && auto.ADT > auto.ARPI && !(given.ADT || given.adt)) {
+      // 用藥表上的 ADT 比 ARPI 晚（常是 ADT 在院外或其他系統開始）：改用紀錄內文最早提到 ADT／睪丸切除的日期
+      const m = us.filter(u => !u.sub && u.date && ADT_TEXT_RE.test(u.text)).sort((a, b) => a.date < b.date ? -1 : 1)[0];
+      if (m && m.date < auto.ADT) { anchors.ADT = m.date; anchorSrc.ADT = `自動推估（用藥表 ${auto.ADT} 晚於 ARPI，改用紀錄內文最早提到）`; }
+    }
     const notes = [];
     if (anchors.ADT && anchors.ARPI && anchors.ARPI < anchors.ADT) notes.push(`⚠ ARPI（${anchors.ARPI}）早於 ADT（${anchors.ADT}）：自動推估可能有誤（例如 ADT 在院外開始或用了別的藥名），請確認後在批量框填入正確日期`);
     const usedVisit = new Set(), usedBlock = new Set();
@@ -492,6 +519,8 @@ const EPR_RESEARCH = (() => {
             if (/XENETIX|Ultravis|Dotarem|Omnipaque|Gadovist|Iopamiro|顯影劑|cc ?\/ ?kg|mL\/kg/i.test(s)) continue;   // 顯影劑劑量提醒
             if (/^[A-Z]\d{2}[0-9A-Z.]{0,5}：/.test(s)) continue;   // 診斷碼清單（M84422A：病理性骨折…）不是報告
             if (!tre.test(s.replace(/病理性/g, ''))) continue;
+            // 只有「檢查名＋日期」沒有結果的句子（・CT: 110-3、Bone scan 2023/1/5:）不收
+            if (s.replace(/^[^：:]{1,12}[：:]\s*/, '').replace(/[・•]/g, '').replace(new RegExp(tre.source, 'gi'), '').replace(/\b(and|or|on|at|for|f\/u|today|done|specimen)\b|今日|今天|安排|預約|[\d\s/.\-:：,，()（）#~→>]+/gi, '').length < 4) continue;
             const k = s.replace(/\s+/g, ' ');
             const k2 = k.length > 120 ? '#' + k.replace(/\d+/g, '#') : '';   // 長段評估只差數字（放療進度、PSA）→ 視為同一段複製貼上
             if (seen.has(k) || (k2 && seen.has(k2))) continue;
@@ -588,7 +617,8 @@ const EPR_RESEARCH = (() => {
     for (const u of desc) { if (u.cat !== '門診') continue; const t = fieldBlock(u.text, /Major Problems|Problem list|PMH/i); if (t) { basics.problems = `${t}\n（${u.date} ${deptOf(u.visit)}）`; break; } }
     for (const u of desc) { if (u.cat !== '住院') continue; const t = fieldBlock(u.text, /過去病史|Past (medical )?history|PMH/i); if (t) { basics.pmh = `${t}\n（${u.date} ${deptOf(u.visit)}）`; break; } }
     if (basics.birth && !opts.keepName) { /* 生日保留（研究需要年齡）；姓名、身分證號已去除 */ }
-    return { rows, anchors, anchorSrc, notes, basics };
+    const medRows = medTimeline(opts.meds).map(m => ({ no: opts.no || '', ...m }));
+    return { rows, anchors, anchorSrc, notes, basics, medRows };
   }
 
   // 病歷號清單：一行一位，可附 ADT／ARPI 開始日（「ADT=2021-10-01」或依序第一個日期＝ADT、第二個＝ARPI）
@@ -651,14 +681,18 @@ const EPR_RESEARCH = (() => {
     for (const s of summaries) info.push([s.no, s.anchors.ADT || '', s.anchors.ARPI || '', Object.entries(s.anchorSrc || {}).map(([k, v]) => `${k}：${v}`).join('；'), (s.notes || []).join('\n')]);
     const basic = [['病歷號', '生日', '性別', '身高', '體重', '癌登分期', '過敏史', 'DNR／預立醫療', '重大傷病', '死亡/病危註記', 'Problem list（最近一次門診）', '過去病史（最近一次住院）']];
     for (const s of summaries) { const b = s.basics || {}; basic.push([s.no, b.birth || '', b.sex || '', b.height || '', b.weight || '', b.stage || '', b.allergy || '', b.dnr || '', b.major || '', b.death || '', b.problems || '', b.pmh || '']); }
+    const ARPI_OR_ADT = m => ARPI_RE.test(m.name) ? 'ARPI' : ADT_RE.test(m.name) ? 'ADT' : '';
+    const med = [['病歷號', '藥品', '每次量', '頻次', '途徑', '開始', '最後開立', '推估用到（最後開立＋天數）', '開立次數', '累計天數', '變化', '類別']];
+    for (const s of summaries) for (const m of s.medRows || []) med.push([m.no || s.no, m.name, m.dose, m.freq, m.route, m.start, m.last, m.end, m.n, m.days || '', m.change, ARPI_OR_ADT(m)]);
     return xlsxFiles([
       { name: '文件', table: toTable(rows), widths: [12, 12, 16, 100, 40, 30] },
+      { name: '用藥', table: med, widths: [12, 36, 10, 12, 8, 12, 12, 14, 8, 8, 28, 8] },
       { name: '基本資料', table: basic, widths: [12, 18, 6, 22, 22, 80, 40, 40, 30, 20, 80, 80] },
       { name: '說明', table: info, widths: [12, 12, 12, 30, 80] }
     ]);
   }
 
-  return { briefIpd, DEFAULT_RULES, OPD_WORDS, deptOf, diffText, basicsOf, parseRules, parseRange, buildRows, parsePatients, detectAnchors, scrub, workbook, toTable, xlsxFiles, normDate, shift };
+  return { medTimeline, briefIpd, DEFAULT_RULES, OPD_WORDS, deptOf, diffText, basicsOf, parseRules, parseRange, buildRows, parsePatients, detectAnchors, scrub, workbook, toTable, xlsxFiles, normDate, shift };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEARCH;
 
@@ -669,7 +703,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.12 08:42";
+  const EPR_BUILD = "2026.12.12 10:01";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -2357,7 +2391,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     rows.forEach(r => { by[r.type] = (by[r.type] || 0) + 1; });
     const per = summaries.map(x => `<div style="margin-top:4px"><b>${esc(x.no)}</b>：ADT ${esc(x.anchors.ADT || '—')}、ARPI ${esc(x.anchors.ARPI || '—')}<br><span style="color:#cbd5e1;font-size:12px">${(x.notes || []).map(esc).join('<br>')}</span></div>`).join('');
     overlay(`${extra}✅ 研究擷取完成：共 ${rows.length} 份文件（${Object.entries(by).map(([k, v]) => `${esc(k)} ${v}`).join('、') || '無'}）<br>
-      ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「基本資料」工作表有生日、身高體重、癌登分期；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
+      ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「用藥」工作表同一種藥合成一段（劑量、開始、推估用到、累計天數）；「基本資料」工作表有生日、身高體重、癌登分期、共病；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
       ${per}<div style="color:#cbd5e1;font-size:12px;margin-top:4px">已去除姓名與身分證號，只留病歷號。可直接把「文件」工作表的列貼進 AI 擷取範本。</div>`, { done: true });
     const b = document.querySelector('#' + OVERLAY_ID + ' [data-x]');
     if (b) { b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
@@ -2378,7 +2412,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     if (s.research) {
       const no = patientInfo().patient || '';
       const r = researchOf(out, no, { ADT: s.researchAdt, ARPI: s.researchArpi }, s);
-      const sum = { no, basics: r.basics, anchors: r.anchors, anchorSrc: r.anchorSrc, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
+      const sum = { no, basics: r.basics, anchors: r.anchors, anchorSrc: r.anchorSrc, medRows: r.medRows, notes: [...r.notes, ...(state.stop ? ['⚠ 使用者手動停止，資料不完整'] : [])] };
       return researchPanel([sum], r.rows, researchDownload(r.rows, [sum]));
     }
     await exportDocs(out.sections, out.skipped, s);
@@ -2543,7 +2577,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
         let rr = null, rSum = null;
         if (bs.research) {
           rr = researchOf(out, no, anchorsBy[no] || {}, bs);
-          rSum = { no, basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes };
+          rSum = { no, basics: rr.basics, anchors: rr.anchors, anchorSrc: rr.anchorSrc, notes: rr.notes, medRows: rr.medRows };
           rr.rows.forEach(r => rRows.push(r)); rSums.push(rSum);
           results.push({ no, downloaded: 1, research: rr.rows.length });
         } else {
