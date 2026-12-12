@@ -5,6 +5,7 @@
 // 安裝：交班單 → 擴充功能 → Apps Script → 把本檔整份貼進去存檔 → 重新整理交班單
 //       → 選單「🩺 交班工具 › 開啟病人紀錄小幫手」→ 第一次要授權。
 // 只能在電腦版瀏覽器用（Google 文件手機 App 不支援 Apps Script 選單）；手機請用交班網站的「新增病人」。
+// 側邊欄也可直接「🛏 入院」（即將入院→目前住院中）與「🏠 出院」（目前住院中→已出院名單的當月分頁）。
 // 另有「🟨 A+ 建議」：Chrome 外掛 A+ 交班小幫手用黃底寫進來的行，在側邊欄逐條接受（去黃底）或拒絕（刪掉）。
 // 病人資料只在這份文件與追蹤表之間讀寫，不會送到別的地方。
 const HD_CANCER_ID = '1OaCFv8mcIf8lKyyX__Tj_at4Y8KsX5q50r7F2F6riiI';  // 癌症討論會追蹤表（與 Code.gs 的 CANCER_ID 相同）
@@ -27,6 +28,8 @@ function hdTabs_(doc) { const out = []; const walk = ts => (ts || []).forEach(t 
 function hdTbl_(b) { const ts = b ? b.getTables() : []; for (let i = 0; i < ts.length; i++) if (ts[i].getNumRows() && ts[i].getRow(0).getNumCells() >= 7) return ts[i]; return null; }
 function hdCells_(r) { const c = []; for (let j = 0; j < 7; j++) c.push(j < r.getNumCells() ? r.getCell(j).getText() : ''); return c; }
 const hdHdr_ = c => /past history/i.test(c[1] || '');
+// 分頁種類：cur＝目前住院中、up＝即將入院、month＝已出院名單的月份子分頁（2026-11…），其他＝''
+const hdKind_ = t => { t = String(t || '').trim(); return hdIsMonth_(t) ? 'month' : /住院中/.test(t) ? 'cur' : /入院/.test(t) && !/出院/.test(t) ? 'up' : ''; };
 
 /* ---------- 游標所在的病人列 ---------- */
 // 回傳 null（沒有游標）、{none:1}（不在病人表格裡）、或 {tab,title,t,r,key,c,mrn}
@@ -45,7 +48,7 @@ function hdHere() {
   let t; try { t = body.getChildIndex(tbl); } catch (e) { return { none: 1 }; }
   const r = tbl.getChildIndex(row), c = hdCells_(row);
   if (hdHdr_(c)) return { none: 1 };
-  return { tab: tab.getId(), title: tab.getTitle(), t, r, key: c[0], c, mrn: hdMrn_(c[0]), month: hdIsMonth_(tab.getTitle()) };
+  return { tab: tab.getId(), title: tab.getTitle(), t, r, key: c[0], c, mrn: hdMrn_(c[0]), month: hdIsMonth_(tab.getTitle()), kind: hdKind_(tab.getTitle()) };
 }
 
 /* ---------- 查紀錄 ---------- */
@@ -146,6 +149,39 @@ function hdApply(ref, kind, data) {
   } finally { if (lock) lock.releaseLock(); }
 }
 
+/* ---------- 入院／出院（整列搬到別的分頁，格式一起搬）---------- */
+// op='admit'：即將入院那一列 → 目前住院中最後面；opt.bed 有填就取代第一格第一行（原本是預計入院日）
+// op='dc'：目前住院中那一列 → 已出院名單底下 opt.dcd（YYYY-MM-DD）那個月份分頁；opt.note 有填就在 Plan 加「出院後：…」
+// 月份分頁要先自己在文件裡新增（Apps Script 不能新增分頁），沒有就擋下來、什麼都不動。
+function hdMove(ref, op, opt) {
+  opt = opt || {};
+  const lock = LockService.getDocumentLock(); if (lock) lock.waitLock(10000);
+  try {
+    const doc = DocumentApp.getActiveDocument(), src = doc.getTab(ref.tab); if (!src) throw new Error('找不到那個分頁');
+    const kind = hdKind_(src.getTitle()), tabs = hdTabs_(doc);
+    let dst, ym = '';
+    if (op === 'admit') {
+      if (kind !== 'up') throw new Error('入院只能從「即將入院」分頁');
+      dst = tabs.find(t => hdKind_(t.getTitle()) === 'cur'); if (!dst) throw new Error('找不到「目前住院中」分頁');
+    } else if (op === 'dc') {
+      if (kind !== 'cur') throw new Error('出院只能從「目前住院中」分頁');
+      ym = String(opt.dcd || '').slice(0, 7); if (!/^\d{4}-\d{2}$/.test(ym)) throw new Error('請選出院日期');
+      dst = tabs.find(t => hdIsMonth_(t.getTitle()) && t.getTitle().trim() === ym);
+      if (!dst) throw new Error('「已出院名單」底下還沒有「' + ym + '」分頁：請先在文件左邊分頁列新增這個子分頁（名稱打 ' + ym + '），並從上個月複製表格標題列，再按一次出院');
+    } else throw new Error('bad op');
+    const dtb = hdTbl_(dst.asDocumentTab().getBody()); if (!dtb) throw new Error('「' + dst.getTitle() + '」分頁裡沒有 7 欄的表格（可從別的分頁複製表格標題列過去）');
+    const row = hdRow_(doc, ref), tbl = row.getParentTable();
+    const nr = dtb.appendTableRow(row.copy());
+    if (op === 'admit' && String(opt.bed || '').trim()) { const c0 = nr.getCell(0), L = c0.getText().split('\n'); L[0] = String(opt.bed).trim(); c0.setText(L.join('\n')); }
+    if (op === 'dc' && String(opt.note || '').trim()) nr.getCell(Math.min(6, nr.getNumCells() - 1)).appendParagraph('出院後：' + String(opt.note).trim());
+    // 表格只剩這一列時不能刪（會連表格一起不見），改成清空
+    if (tbl.getNumRows() > 1) tbl.removeRow(tbl.getChildIndex(row));
+    else for (let j = 0; j < row.getNumCells(); j++) row.getCell(j).setText('');
+    if (op === 'dc') { const C = CacheService.getDocumentCache(); if (C) C.remove('hdDcN'); }
+    return { to: dst.getTitle(), tab: dst.getId(), t: dst.asDocumentTab().getBody().getChildIndex(dtb), r: dtb.getNumRows() - 1, key: nr.getCell(0).getText() };
+  } finally { if (lock) lock.releaseLock(); }
+}
+
 /* ---------- A+ 建議（A+ 交班小幫手用黃底寫進來的行）---------- */
 // Chrome 外掛「A+ 交班小幫手」選「黃底寫進文件」時，新行會標這個底色（與 Code.gs 的 HO_HL 相同）。
 // 接受＝去掉黃底（變成一般內容）；拒絕＝刪掉那一行。直接在文件裡改字、手動去黃底或刪掉也可以。
@@ -200,7 +236,8 @@ function hdHtml_() {
   '.pre{white-space:pre-wrap;font-size:12px;background:#f9fafb;border-radius:6px;padding:4px 6px;margin:4px 0;max-height:160px;overflow:auto}' +
   'label.ck{display:block;font-size:12px;margin:1px 0}.ok{color:#047857}.err{color:#b91c1c}.chip{display:inline-block;font-size:11px;border-radius:9px;padding:0 6px;background:#e0e7ff;margin-left:4px}' +
   '.sr{display:block;width:100%;text-align:left;margin:3px 0}#msg{position:sticky;top:0}' +
-  '.sg{background:#fffbe6;border:1px solid #f0d77a}.si{display:flex;gap:4px;align-items:flex-start;margin:3px 0}.si .tx{flex:1;background:#fff2a8;border-radius:4px;padding:1px 4px;white-space:pre-wrap;font-size:12px}.si .btn{padding:1px 6px}.cn{font-size:11px;color:#6b7280}</style></head><body>' +
+  '.sg{background:#fffbe6;border:1px solid #f0d77a}.si{display:flex;gap:4px;align-items:flex-start;margin:3px 0}.si .tx{flex:1;background:#fff2a8;border-radius:4px;padding:1px 4px;white-space:pre-wrap;font-size:12px}.si .btn{padding:1px 6px}.cn{font-size:11px;color:#6b7280}' +
+  '.mv{background:#f0fdf4;border-color:#86efac}.row2{display:flex;gap:4px;margin-top:4px}.row2 input{flex:1;min-width:0}input{font:inherit;border:1px solid #d1d5db;border-radius:6px;padding:4px 6px;box-sizing:border-box}</style></head><body>' +
   '<div id="msg"></div><div id="sug"></div><div id="here"><p class="note">讀取中…</p></div><div id="res"></div>' +
   '<div class="card"><button class="btn" id="scan">🔍 掃描這個分頁的病人</button> <button class="btn" id="rl" title="剛把病人搬到出院名單時">↻</button><div id="scanres"></div></div>' +
   '<p class="note">游標放到病人那一列（第一格要有 7–9 碼病歷號），就會自動查「已出院名單」各月份與癌症討論會。帶入只會接在格子後面，不會蓋掉原本的字。</p>' +
@@ -213,7 +250,7 @@ function hdClient_() {
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var H = null, LK = {}, busy = false, slow = 0, lastKey = null;
   function call(fn, args, ok, bad) { var r = google.script.run.withSuccessHandler(ok).withFailureHandler(bad || function (e) { msg('err', e.message || e); }); r[fn].apply(r, args || []); }
-  function msg(k, t) { $('msg').innerHTML = t ? '<div class="card ' + k + '">' + esc(t) + '</div>' : ''; if (t) setTimeout(function () { $('msg').innerHTML = ''; }, 4000); }
+  function msg(k, t) { $('msg').innerHTML = t ? '<div class="card ' + k + '">' + esc(t) + '</div>' : ''; if (t) setTimeout(function () { $('msg').innerHTML = ''; }, k === 'err' ? 12000 : 4000); }
   function poll() {
     if (busy || document.hidden) return; busy = true;
     call('hdHere', [], function (h) { busy = false; onHere(h); }, function () { busy = false; });
@@ -224,9 +261,25 @@ function hdClient_() {
     if (!h) { $('here').innerHTML = '<p class="note">在文件裡點一下病人那一列。</p>'; $('res').innerHTML = ''; return; }
     if (h.none) { $('here').innerHTML = '<p class="note">游標不在病人表格裡。</p>'; $('res').innerHTML = ''; return; }
     var name = String(h.c[0] || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).join(' ');
-    $('here').innerHTML = '<h3>' + esc(name || '（空白列）') + '</h3><div class="note">' + esc(h.title) + ' 第 ' + h.r + ' 列' + (h.mrn ? '' : '・第一格沒有病歷號') + '</div>';
+    $('here').innerHTML = '<h3>' + esc(name || '（空白列）') + '</h3><div class="note">' + esc(h.title) + ' 第 ' + h.r + ' 列' + (h.mrn ? '' : '・第一格沒有病歷號') + '</div>' + mvBox(h);
     if (!h.mrn) { $('res').innerHTML = ''; return; }
     if (LK[h.mrn]) draw(); else { $('res').innerHTML = '<p class="note">查詢 ' + esc(h.mrn) + ' 中…</p>'; var m = h.mrn; call('hdLookup', [m], function (v) { LK[m] = v; if (H && H.mrn === m) draw(); }); }
+  }
+  // ---- 入院／出院 ----
+  function today() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function mvBox(h) {
+    if (h.kind === 'up') return '<div class="card mv"><b>🛏 入院</b> <span class="note">整列搬到「目前住院中」</span><div class="row2"><input id="mvbed" placeholder="床號（空白＝不改第一行）"><button class="btn p" data-mv="admit">入院</button></div></div>';
+    if (h.kind === 'cur') return '<div class="card mv"><b>🏠 出院</b> <span class="note">整列搬到「已出院名單」當月分頁</span><div class="row2"><input type="date" id="mvdcd" value="' + today() + '"><button class="btn p" data-mv="dc">出院</button></div>' +
+      '<input id="mvnote" placeholder="出院後追蹤（門診、病理、拔管…，可空白）" style="width:100%;margin-top:4px"></div>';
+    return '';
+  }
+  function mvDo(b) {
+    var op = b.dataset.mv, opt = {}, nm = String(H.c[0] || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 2).join(' ');
+    if (op === 'admit') { opt.bed = $('mvbed').value.trim(); if (!confirm('把 ' + nm + ' 搬到「目前住院中」？' + (opt.bed ? '\n第一行改成床號 ' + opt.bed : ''))) return; }
+    else { opt.dcd = $('mvdcd').value; opt.note = $('mvnote').value.trim(); if (!opt.dcd) { msg('err', '請選出院日期'); return; } if (!confirm('把 ' + nm + ' 搬到「已出院名單 ' + opt.dcd.slice(0, 7) + '」？')) return; }
+    b.disabled = true;
+    call('hdMove', [ref(), op, opt], function (v) { msg('ok', '已搬到「' + v.to + '」'); if (op === 'dc') LK = {}; lastKey = null; sgScan(); poll(); },
+      function (er) { b.disabled = false; msg('err', er.message || er); });
   }
   function short(s, n) { return String(s || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, n).join('\n'); }
   function draw() {
@@ -292,6 +345,7 @@ function hdClient_() {
   sgScan(); setInterval(function () { if (!document.hidden) sgScan(); }, 30000);
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.mv) { mvDo(b); return; }
     if (b.dataset.cc) { b.disabled = true; call('hdApply', [ref(), 'cc', {}], applied, function (er) { b.disabled = false; msg('err', er.message || er); }); }
     else if (b.dataset.prev != null) {
       var i = +b.dataset.prev, x = $('res')._prev[i], boxes = document.querySelectorAll('input[data-i="' + i + '"]'), cols = [];
