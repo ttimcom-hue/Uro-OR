@@ -1358,14 +1358,15 @@
       });
     }
     if (s.researchFrom) keys.forEach((k, i) => { const d = dateOf(k).replace(/[/.]/g, '-'); if (/門診/.test(k) && d && EPR_RESEARCH.normDate(d) < s.researchFrom && !sparseWhy.has(i)) sparseWhy.set(i, `早於 ADT／ARPI 開始前 6 個月（${s.researchFrom}）的門診`); });
-    // 交班單（預住院）：只點最近 3 次泌尿科門診、2 次他科門診、2 次住院、1 次急診（跨年份範圍共用額度）
+    // 交班單（預住院）：只點最近 3 次泌尿科門診、2 次他科門診、2 次住院、3 次手術紀錄、1 次急診
     if (s.handoff) {
-      const q = ctx.hoQ = ctx.hoQ || { uro: 3, opd: 2, ipd: 2, er: 1 };
+      const q = ctx.hoQ = ctx.hoQ || { uro: 3, opd: 2, ipd: 2, er: 1, op: 3 };
       const order = keys.map((k, i) => ({ k, i, d: dateOf(k).replace(/[/.]/g, '-') })).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : a.i - b.i);
       for (const x of order) {
         sparseWhy.delete(x.i);
-        const t = /住院/.test(x.k) ? 'ipd' : /急診/.test(x.k) ? 'er' : /門診/.test(x.k) ? (/泌尿/.test(x.k) ? 'uro' : 'opd') : '';
-        if (t && q[t] > 0) q[t]--; else sparseWhy.set(x.i, '交班單只抓最近 3 次泌尿科門診、2 次他科門診、2 次住院、1 次急診');
+        if (EPR_HANDOFF.NOT_VISIT.test(x.k)) { sparseWhy.set(x.i, '約檢／取消掛號（不是看診），不抓'); continue; }   // 不佔名額
+        const t = /手術/.test(x.k) ? 'op' : /住院/.test(x.k) ? 'ipd' : /急診/.test(x.k) ? 'er' : /門診/.test(x.k) ? (/泌尿/.test(x.k) ? 'uro' : 'opd') : '';
+        if (t && q[t] > 0) q[t]--; else sparseWhy.set(x.i, '交班單只抓最近 3 次泌尿科門診、2 次他科門診、2 次住院、3 次手術紀錄、1 次急診');
       }
       ctx.hoFull = !q.uro && !q.ipd;
     }
@@ -1652,6 +1653,8 @@
       ranges = ranges.concat(all);
     }
     ranges[0].label = (ranges[0].label || '').trim();
+    // 交班單：只抓「1-7 年」這個範圍（找不到就用目前選的）
+    if (s.handoff) ranges = [ranges.find(r => /^\s*1\s*[-~～–]\s*7/.test(r.label)) || ranges[0]];
 
     // 病人首頁（基本資料、癌症期別、疫苗…）沒有就診清單：先把首頁內容記下來，之後再點「彙總」分頁找清單
     let landing = null;
@@ -1663,7 +1666,7 @@
     for (let ri = 0; ri < ranges.length && !state.stop && !fatal && !stopped; ri++) {
       const rg = ranges[ri];
       if (s.handoff && ctx.hoFull) break;   // 交班單：最近幾次門診、住院都抓到了，不用再往更早的年份找
-      if (ri > 0) { overlay(`${px}切換年份範圍：${esc(rg.label)}…`); await pace(s); await setYearRange(s, rg.idx); }
+      if (ri > 0 || rg.idx !== origIdx) { overlay(`${px}切換年份範圍：${esc(rg.label)}…`); await pace(s); await setYearRange(s, rg.idx); }
       overlay(`${px}載入完整就診清單${rg.label ? '（' + esc(rg.label) + '）' : ''}…`);
       await ensureList(s, getRows);                         // 看不到清單就點「彙總」分頁
       await scrollLoadAll(s, getRows);

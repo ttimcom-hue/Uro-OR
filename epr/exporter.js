@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.12 23:52#14c840bd（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.13 00:17#3ef8b088（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -926,6 +926,8 @@ const EPR_HANDOFF = (() => {
     return { no, name, sex, age: age === '' ? '' : String(age) };
   }
 
+  // 彙總清單上不是真正看診的列（約檢、取消掛號、退掛）
+  const NOT_VISIT = /約檢|取消掛號|已取消|退掛|未報到/;
   // ---- 就診文件 ----
   const dateIn = s => { DATE_ANY.lastIndex = 0; const m = DATE_ANY.exec(String(s || '')); DATE_ANY.lastIndex = 0; return m ? dateOf(m, '') : ''; };
   function visitsOf(sections) {
@@ -933,8 +935,9 @@ const EPR_HANDOFF = (() => {
     for (const s of sections || []) {
       const t = String(s.title || ''); const m = /^就診(\d+)：(.*?)(?: › (.*))?$/.exec(t);
       if (!m) continue;
+      if (NOT_VISIT.test(m[2])) continue;   // 約檢、取消掛號：不是看診
       const head = m[2], sub = m[3] || '';
-      const kind = /住院/.test(head) ? '住院' : /急診/.test(head) ? '急診' : /門診/.test(head) ? '門診' : '其他';
+      const kind = /手術/.test(head) ? '手術' : /住院/.test(head) ? '住院' : /急診/.test(head) ? '急診' : /門診/.test(head) ? '門診' : '其他';   // 彙總清單的「手術」紀錄（手術室、門診手術）另成一類
       const key = m[1];
       if (!map.has(key)) map.set(key, { head, kind, d: dateIn(head), dept: (head.split(/\s+/)[3] || ''), lines: [] });
       const v = map.get(key);
@@ -955,7 +958,7 @@ const EPR_HANDOFF = (() => {
     const ops = [];
     for (const b of blocks(adm.lines)) {
       if (!/手術病摘|手術紀錄|Operation/i.test(b.h)) continue;
-      const d = dateIn(b.h) || dateIn((b.lines.find(l => /手術(開始|日期)|Operation date|開刀日/.test(l)) || '')) || '';
+      const d = dateIn(b.h) || dateIn((b.lines.find(l => /手術(開始|日期)|Operation date|開刀日/.test(l)) || '')) || (adm.kind === '手術' ? adm.d : '');
       let name = '';
       for (let i = 0; i < b.lines.length; i++) {
         const l = String(b.lines[i]).trim();
@@ -966,6 +969,12 @@ const EPR_HANDOFF = (() => {
         if (name) break;
       }
       if (name) ops.push({ d, name: name.slice(0, 80) });
+    }
+    // 彙總裡的「手術」紀錄：沒有 Operation 欄時，用手術名稱欄或清單上的診斷
+    if (!ops.length && adm.kind === '手術') {
+      const l = adm.lines.map(x => String(x).trim()).find(x => /^(手術名稱|術式|手術方式|Operation(?! ?findings)|Procedure)\s*[：:]\s*\S/i.test(x));
+      const name = l ? l.replace(/^[^：:]*[：:]\s*/, '') : (adm.head.split('◆')[1] || '').trim();
+      if (name) ops.push({ d: adm.d, name: name.slice(0, 80) });
     }
     return ops.sort((a, b) => (a.d < b.d ? -1 : 1));
   }
@@ -1009,7 +1018,7 @@ const EPR_HANDOFF = (() => {
     if (extra.trim()) docs.push({ d: today, kind: '另外貼上', text: extra });
     const labs = labsOf([...vs.map(v => v.lines.join('\n')), extra].join('\n\n'), today);
     const tpv = tpvOf(docs);
-    const ops = adm.flatMap(opsOf).sort((a, b) => (a.d < b.d ? -1 : 1));
+    const ops = [...adm, ...vs.filter(v => v.kind === '手術').slice(0, 3)].flatMap(opsOf).filter((o, i, a) => a.findIndex(x => x.d === o.d && x.name === o.name) === i).sort((a, b) => (a.d < b.d ? -1 : 1));
     const bsec = (sections || []).find(s => /^基本資料/.test(String(s.title || '')));
     const problems = ((bsec || {}).body || []).join('\n').match(/Major Problems[^\n]*\n([\s\S]{0,600})/i);
 
@@ -1037,7 +1046,7 @@ const EPR_HANDOFF = (() => {
     const src = [];
     opd.forEach(v => src.push(`【門診 ${v.head}】\n` + trimDoc(v.lines, 3000)));
     if (er) src.push(`【急診 ${er.head}】\n` + trimDoc(er.lines, 2500));
-    adm.forEach(v => src.push(`【過去住院 ${v.head}】\n` + trimDoc(v.lines, 4000)));
+    adm.forEach(v => src.push(`【過去住院 ${v.head}】（只摘出院診斷、手術、過去病史，不貼整段）\n` + admBrief(v)));
     if (problems) src.push('【Problem list】\n' + problems[1].trim());
     if (extra.trim()) src.push('【另外貼上的 HIS 資料】\n' + extra.trim());
     const prompt = opts.prompt || DEFAULT_PROMPT;
@@ -1050,7 +1059,34 @@ const EPR_HANDOFF = (() => {
   // 程式確定的（姓名年齡、病歷號、刀表手術、抽血、TPV、診斷碼、過去手術）直接填；其餘放門診原文的對應段落讓人看
   const COLS = ['床號／姓名／病歷號', 'Past history', 'Present illness', 'Drain', 'Treatment', 'Exam, lab', 'Plan'];
   const FIELD_HEAD = /^[^・|■\s\d][^：:]{0,40}[：:]/;
-  const ICD_LINE = /^[A-Z]\d{2}[0-9A-Z.]{0,5}：(.+)$/;
+  const ICD_LINE = /^([A-Z]\d{2}[0-9A-Z.]{0,5})：(.+)$/;
+  // 診斷碼 → 交班常用縮寫（依 ICD-10 開頭比對，碼不含小數點：I2510、N1830）；對不到的保留中文名稱
+  const ABBR = [
+    [/^I1[0-5]/, 'HTN'], [/^E10/, 'T1DM'], [/^E1[1-4]/, 'DM'], [/^E78/, 'HLP'], [/^E03/, 'hypothyroidism'], [/^E05/, 'hyperthyroidism'], [/^E66/, 'obesity'],
+    [/^N18[1-5]/, c => 'CKD' + c[3]], [/^N186/, 'ESRD'], [/^N18/, 'CKD'], [/^N17/, 'AKI'], [/^Z992|^Z49/, 'HD'], [/^Z940/, 's/p KT'],
+    [/^I21|^I22|^I252/, 'old MI'], [/^I2[0-5]/, 'CAD'], [/^Z955|^Z9861/, 's/p PCI'], [/^Z951/, 's/p CABG'], [/^I48/, 'AF'], [/^I50/, 'HF'], [/^I3[4-7]/, 'VHD'], [/^Z950/, 'PPM'],
+    [/^I6[0-2]/, 'ICH'], [/^I6[3-4]|^I69|^Z8673/, 'CVA'], [/^I70|^I739/, 'PAOD'], [/^I26|^I8[0-2]/, 'DVT/PE'],
+    [/^J44/, 'COPD'], [/^J45/, 'asthma'], [/^A15|^A16|^Z8611/, 'TB'],
+    [/^N40/, 'BPH'], [/^C61/, 'PCa'], [/^C67/, 'BCa'], [/^C64/, 'RCC'], [/^C6[56]/, 'UTUC'], [/^C62/, 'testis Ca'], [/^C60/, 'penile Ca'], [/^C34/, 'lung Ca'], [/^C1[89]|^C20/, 'CRC'], [/^C22/, 'HCC'], [/^C50/, 'breast Ca'], [/^C16/, 'gastric Ca'], [/^C15/, 'esophageal Ca'], [/^C25/, 'pancreatic Ca'], [/^C7[3]/, 'thyroid Ca'], [/^C0|^C1[0-4]|^C32/, 'H&N Ca'], [/^C8[1-5]/, 'lymphoma'], [/^C9[0-5]/, 'leukemia/MM'], [/^C7[7-9]/, 'metastasis'],
+    [/^N200/, 'renal stone'], [/^N201/, 'ureteral stone'], [/^N20/, 'urolithiasis'], [/^N21/, 'bladder stone'], [/^N13/, 'hydronephrosis'], [/^N390/, 'UTI'], [/^N30/, 'cystitis'], [/^N41/, 'prostatitis'], [/^N31/, 'NB'], [/^N35/, 'urethral stricture'], [/^N3941|^N394|^R32/, 'UI'], [/^R33/, 'urinary retention'], [/^R31/, 'hematuria'], [/^N52|^N484/, 'ED'], [/^R972/, 'PSA elevation'], [/^N28/, 'renal cyst'], [/^Q61/, 'PKD'], [/^N43/, 'hydrocele'], [/^I861/, 'varicocele'],
+    [/^B181|^B191|^Z2251/, 'HBV'], [/^B182|^B192/, 'HCV'], [/^K7[0-4]/, 'LC'], [/^K21/, 'GERD'], [/^K2[5-8]/, 'PUD'], [/^K57/, 'diverticulosis'], [/^B20|^Z21/, 'HIV'],
+    [/^M10|^M1A/, 'gout'], [/^M8[01]/, 'osteoporosis'], [/^M1[5-9]/, 'OA'], [/^M05|^M06/, 'RA'], [/^M32/, 'SLE'], [/^M4[78]|^M51/, 'spondylosis'],
+    [/^F0[0-3]|^G30/, 'dementia'], [/^G20/, 'PD'], [/^G40/, 'epilepsy'], [/^F3[2-3]/, 'depression'], [/^F20/, 'schizophrenia'], [/^G47/, 'sleep disorder'],
+    [/^D6[34]|^D5/, 'anemia'], [/^D69/, 'thrombocytopenia'], [/^H25|^H26/, 'cataract'], [/^H40/, 'glaucoma']
+  ];
+  function abbrOf(code, name) {
+    const c = String(code || '').replace(/\./g, '');
+    for (const [re, v] of ABBR) if (re.test(c)) return typeof v === 'function' ? v(c) : v;
+    return String(name || '').replace(/[，,].*$/, '').replace(/(伴有|未伴有|未明示|其他|之|，).*$/, '').trim() || name;
+  }
+  // 診斷碼清單 → 縮寫（去重；ESRD＋HD 合成「ESRD under HD」，洗腎週期請自己補）
+  function abbrList(codes) {
+    let out = [];
+    for (const [c, n] of codes) { const a = abbrOf(c, n); if (a && !out.includes(a)) out.push(a); }
+    if (out.includes('ESRD') && out.includes('HD')) out = out.filter(x => x !== 'HD').map(x => x === 'ESRD' ? 'ESRD under HD (W?)' : x);
+    if (out.some(x => /^CKD\d/.test(x))) out = out.filter(x => x !== 'CKD');
+    return out;
+  }
   // 取「標籤：」那一段（含後面接著的「・」續行），到下一個標籤、診斷碼或 ■ 為止
   function fieldText(lines, re) {
     const out = [];
@@ -1068,6 +1104,13 @@ const EPR_HANDOFF = (() => {
     return out.map(x => x.replace(/^・\s*/, '').trim()).filter(x => x && !/^[-—]+$/.test(x) && !/^（另有 \d+ 處.*已省略）$/.test(x)).join('\n');
   }
   const VITAL = /血壓|脈搏|體溫|呼吸\s*\d|BW[:：]|BH[:：]|^\d{4}\/\d{1,2}\/\d{1,2}[:：,]\s*$/;
+  // 過去住院只取重點（出院診斷、手術、過去病史），不貼整段住院紀錄
+  function admBrief(v) {
+    const dx = fieldText(v.lines, /^出院診斷|^Discharge diagnos|^Final diagnos|^診斷/i);
+    const pmh = fieldText(v.lines, /^過去病史|^Past (medical )?history/i);
+    const op = opsOf(v).map(o => `${o.d || ''} ${o.name}`.trim()).join('；');
+    return [dx ? '出院診斷：' + clip(dx, 300) : '', op ? '手術：' + op : '', pmh ? '過去病史：' + clip(pmh, 300) : ''].filter(Boolean).join('\n') || '（沒有找到出院診斷或手術）';
+  }
   const clip = (t, n) => { t = String(t || '').replace(/【無旅遊史[^】]*】|【(無|有)?(旅遊|職業|接觸|群聚)[^】]*】/g, '').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
   function row(sections, opts = {}) {
     const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
@@ -1082,18 +1125,19 @@ const EPR_HANDOFF = (() => {
     const adm = vs.filter(v => v.kind === '住院').slice(0, 2);
     const labs = labsOf([...vs.map(v => v.lines.join('\n')), sp.rest || ''].join('\n\n'), today);
     const tpv = tpvOf(vs.map(v => ({ d: v.d, kind: v.kind, text: v.lines.join('\n') })));
-    const ops = adm.flatMap(opsOf).sort((a, b) => (a.d < b.d ? -1 : 1));
+    const ops = [...adm, ...vs.filter(v => v.kind === '手術').slice(0, 3)].flatMap(opsOf).filter((o, i, a) => a.findIndex(x => x.d === o.d && x.name === o.name) === i).sort((a, b) => (a.d < b.d ? -1 : 1));
     const bsec = (sections || []).find(s => /^基本資料/.test(String(s.title || '')));
     const stage = bsec ? (() => { const st = []; let on = false; for (const l of bsec.body) { if (/^■ /.test(l)) { on = /癌症期別|癌登/.test(l); continue; } if (on && /^\|/.test(l) && !/^\|\s*-/.test(l) && !/癌症\s*\|\s*分期/.test(l)) st.push(l.replace(/^\||\|$/g, '').split('|').map(x => x.trim()).filter(Boolean).join(' ')); } return st.join('\n'); })() : '';
     // 診斷碼（最近幾次門診，去重）＝共病
-    const icd = [];
-    for (const v of opds.slice(0, 6)) for (const l of v.lines) { const m = ICD_LINE.exec(String(l).trim()); if (m && !icd.includes(m[1].trim())) icd.push(m[1].trim()); }
+    const codes = [];
+    for (const v of opds.slice(0, 6)) for (const l of v.lines) { const m = ICD_LINE.exec(String(l).trim()); if (m && !codes.some(x => x[0] === m[1])) codes.push([m[1], m[2].trim()]); }
+    const icd = abbrList(codes);
     const sched = or[0];
     const c0 = [sched ? mmdd(sched.date) : '', `${base.name || ''} ${base.age || ''}${base.sex || ''}`.trim(), no].filter(Boolean).join('\n');
     const majorP = last ? fieldText(last.lines, /^Major Problems|^Problem list|^PMH/i) : '';
     const pmh = adm.length ? fieldText(adm[0].lines, /^過去病史|^病史|^Past (medical )?history/i) : '';
-    const c1 = [icd.length ? icd.slice(0, 10).join('、') + (icd.length > 10 ? ` 等 ${icd.length} 項` : '') : '', ops.length ? 's/p ' + ops.map(o => `${o.d ? o.d.slice(0, 7) : ''} ${o.name}`.trim()).join('；') : '',
-      majorP ? '〔門診 Problem〕' + clip(majorP, 300) : '', !majorP && pmh ? '〔前次住院過去病史〕' + clip(pmh, 300) : ''].filter(Boolean).join('\n');
+    const c1 = [icd.length ? icd.slice(0, 14).join(', ') + (icd.length > 14 ? ` 等 ${icd.length} 項` : '') : '', ops.length ? 's/p ' + ops.map(o => `${o.d ? o.d.slice(0, 7) : ''} ${o.name}`.trim()).join('；') : '',
+      majorP ? '〔門診 Problem〕' + clip(majorP, 300) : '', !majorP && pmh ? '〔前次住院過去病史〕' + clip(pmh, 200) : ''].filter(Boolean).join('\n');
     const dx = last ? (last.head.split('◆')[1] || '').trim() : '';
     const cc = last ? fieldText(last.lines, /^主[述訴]/) : '';
     const course = last ? fieldText(last.lines, /^鑑別診斷|^病情|^Assessment|^Impression/i) : '';
@@ -1112,7 +1156,7 @@ const EPR_HANDOFF = (() => {
   const rowsHtml = rows => '<table border="1" style="border-collapse:collapse">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</td>`).join('') + '</tr>').join('') + '</table>';
   const rowsTsv = rows => rows.map(r => r.cells.map(c => '"' + String(c).replace(/"/g, '""') + '"').join('\t')).join('\n');
 
-  return { build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, DEFAULT_PROMPT };
+  return { NOT_VISIT, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
 
@@ -1123,7 +1167,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.12 23:52";
+  const EPR_BUILD = "2026.12.13 00:17";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -2476,14 +2520,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       });
     }
     if (s.researchFrom) keys.forEach((k, i) => { const d = dateOf(k).replace(/[/.]/g, '-'); if (/門診/.test(k) && d && EPR_RESEARCH.normDate(d) < s.researchFrom && !sparseWhy.has(i)) sparseWhy.set(i, `早於 ADT／ARPI 開始前 6 個月（${s.researchFrom}）的門診`); });
-    // 交班單（預住院）：只點最近 3 次泌尿科門診、2 次他科門診、2 次住院、1 次急診（跨年份範圍共用額度）
+    // 交班單（預住院）：只點最近 3 次泌尿科門診、2 次他科門診、2 次住院、3 次手術紀錄、1 次急診
     if (s.handoff) {
-      const q = ctx.hoQ = ctx.hoQ || { uro: 3, opd: 2, ipd: 2, er: 1 };
+      const q = ctx.hoQ = ctx.hoQ || { uro: 3, opd: 2, ipd: 2, er: 1, op: 3 };
       const order = keys.map((k, i) => ({ k, i, d: dateOf(k).replace(/[/.]/g, '-') })).sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : a.i - b.i);
       for (const x of order) {
         sparseWhy.delete(x.i);
-        const t = /住院/.test(x.k) ? 'ipd' : /急診/.test(x.k) ? 'er' : /門診/.test(x.k) ? (/泌尿/.test(x.k) ? 'uro' : 'opd') : '';
-        if (t && q[t] > 0) q[t]--; else sparseWhy.set(x.i, '交班單只抓最近 3 次泌尿科門診、2 次他科門診、2 次住院、1 次急診');
+        if (EPR_HANDOFF.NOT_VISIT.test(x.k)) { sparseWhy.set(x.i, '約檢／取消掛號（不是看診），不抓'); continue; }   // 不佔名額
+        const t = /手術/.test(x.k) ? 'op' : /住院/.test(x.k) ? 'ipd' : /急診/.test(x.k) ? 'er' : /門診/.test(x.k) ? (/泌尿/.test(x.k) ? 'uro' : 'opd') : '';
+        if (t && q[t] > 0) q[t]--; else sparseWhy.set(x.i, '交班單只抓最近 3 次泌尿科門診、2 次他科門診、2 次住院、3 次手術紀錄、1 次急診');
       }
       ctx.hoFull = !q.uro && !q.ipd;
     }
@@ -2770,6 +2815,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       ranges = ranges.concat(all);
     }
     ranges[0].label = (ranges[0].label || '').trim();
+    // 交班單：只抓「1-7 年」這個範圍（找不到就用目前選的）
+    if (s.handoff) ranges = [ranges.find(r => /^\s*1\s*[-~～–]\s*7/.test(r.label)) || ranges[0]];
 
     // 病人首頁（基本資料、癌症期別、疫苗…）沒有就診清單：先把首頁內容記下來，之後再點「彙總」分頁找清單
     let landing = null;
@@ -2781,7 +2828,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     for (let ri = 0; ri < ranges.length && !state.stop && !fatal && !stopped; ri++) {
       const rg = ranges[ri];
       if (s.handoff && ctx.hoFull) break;   // 交班單：最近幾次門診、住院都抓到了，不用再往更早的年份找
-      if (ri > 0) { overlay(`${px}切換年份範圍：${esc(rg.label)}…`); await pace(s); await setYearRange(s, rg.idx); }
+      if (ri > 0 || rg.idx !== origIdx) { overlay(`${px}切換年份範圍：${esc(rg.label)}…`); await pace(s); await setYearRange(s, rg.idx); }
       overlay(`${px}載入完整就診清單${rg.label ? '（' + esc(rg.label) + '）' : ''}…`);
       await ensureList(s, getRows);                         // 看不到清單就點「彙總」分頁
       await scrollLoadAll(s, getRows);
