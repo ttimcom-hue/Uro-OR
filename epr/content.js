@@ -1654,7 +1654,8 @@
     }
     ranges[0].label = (ranges[0].label || '').trim();
     // 交班單：只抓「1-7 年」這個範圍（找不到就用目前選的）
-    if (s.handoff) ranges = [ranges.find(r => /^\s*1\s*[-~～–]\s*7/.test(r.label)) || ranges[0]];
+    // 交班單：先抓「1-7 年」；1-7 年一筆都沒抓到時才往其他範圍找（避免整份空白）
+    if (s.handoff) { const r17 = ranges.find(r => /^\s*1\s*[-~～–]\s*7/.test(r.label)) || ranges[0]; ranges = [r17, ...ranges.filter(r => r !== r17)]; }
 
     // 病人首頁（基本資料、癌症期別、疫苗…）沒有就診清單：先把首頁內容記下來，之後再點「彙總」分頁找清單
     let landing = null;
@@ -1665,7 +1666,8 @@
     let fatal = false, stopped = '', foundAny = false, listShown = false;
     for (let ri = 0; ri < ranges.length && !state.stop && !fatal && !stopped; ri++) {
       const rg = ranges[ri];
-      if (s.handoff && ctx.hoFull) break;   // 交班單：最近幾次門診、住院都抓到了，不用再往更早的年份找
+      if (s.handoff && (ctx.hoFull || (ri > 0 && ctx.n > 0))) break;   // 交班單：最近幾次門診、住院都抓到了，不用再往更早的年份找
+      if (s.handoff && ri === 0 && rg.idx !== origIdx) await ensureList(s, getRows);   // 先進「彙總」再切年份（首頁切了可能被重設）
       if (ri > 0 || rg.idx !== origIdx) { overlay(`${px}切換年份範圍：${esc(rg.label)}…`); await pace(s); await setYearRange(s, rg.idx); }
       overlay(`${px}載入完整就診清單${rg.label ? '（' + esc(rg.label) + '）' : ''}…`);
       await ensureList(s, getRows);                         // 看不到清單就點「彙總」分頁
@@ -1840,7 +1842,7 @@
     const r = handoffOf(out, no, s, extra, or);
     const row = EPR_HANDOFF.row(out.sections, { no, extra, or });
     const nv = out.sections.filter(x => /^就診\d+：/.test(x.title || '')).length;
-    const warn = nv ? '' : (out.skipped.find(x => x.title === '逐筆明細') || {}).reason || '沒有抓到任何就診紀錄';
+    const warn = nv ? '' : (out.skipped.length ? out.skipped.map(x => `【${x.title}】${x.reason}`).join(' ／ ') : `（沒有略過紀錄；彙總分頁：${state.sumDiag || '沒有嘗試'}）`);
     return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or, warn };
   }
 

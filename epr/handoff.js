@@ -348,6 +348,8 @@ const EPR_HANDOFF = (() => {
   // 程式確定的（姓名年齡、病歷號、刀表手術、抽血、TPV、診斷碼、過去手術）直接填；其餘放門診原文的對應段落讓人看
   const COLS = ['床號／姓名／病歷號', 'Past history', 'Present illness', 'Drain', 'Treatment', 'Exam, lab', 'Plan'];
   const FIELD_HEAD = /^[^・|■\s\d][^：:]{0,40}[：:]/;
+  // 沒有冒號的段落標題（住院病歷常見）：遇到就停，免得把整段現病史接進來
+  const BARE_HEAD = /^[【\[]?(現病史|主訴|主述|過去病史|個人史|家族史|社會史|過敏史|旅遊史|住院經過|治療經過|出院診斷|入院診斷|理學檢查|身體檢查|檢查結果|Present illness|History of present illness|Chief complaint|Past (medical )?history|Hospital course|Physical exam(ination)?)[】\]]?\s*$/i;
   const ICD_LINE = /^([A-Z]\d{2}[0-9A-Z.]{0,5})：(.+)$/;
   // 診斷碼 → 交班常用縮寫（依 ICD-10 開頭比對，碼不含小數點：I2510、N1830）；對不到的保留中文名稱
   const ABBR = [
@@ -361,12 +363,15 @@ const EPR_HANDOFF = (() => {
     [/^B181|^B191|^Z2251/, 'HBV'], [/^B182|^B192/, 'HCV'], [/^K7[0-4]/, 'LC'], [/^K21/, 'GERD'], [/^K2[5-8]/, 'PUD'], [/^K57/, 'diverticulosis'], [/^B20|^Z21/, 'HIV'],
     [/^M10|^M1A/, 'gout'], [/^M8[01]/, 'osteoporosis'], [/^M1[5-9]/, 'OA'], [/^M05|^M06/, 'RA'], [/^M32/, 'SLE'], [/^M4[78]|^M51/, 'spondylosis'],
     [/^F0[0-3]|^G30/, 'dementia'], [/^G20/, 'PD'], [/^G40/, 'epilepsy'], [/^F3[2-3]/, 'depression'], [/^F20/, 'schizophrenia'], [/^G47/, 'sleep disorder'],
-    [/^D6[34]|^D5/, 'anemia'], [/^D69/, 'thrombocytopenia'], [/^H25|^H26/, 'cataract'], [/^H40/, 'glaucoma']
+    [/^K64|^I84/, 'hemorrhoids'], [/^K5[0-2]/, 'colitis'], [/^K63/, 'colon polyp'], [/^K80/, 'GB stone'], [/^K40/, 'inguinal hernia'], [/^H91|^H93/, 'hearing loss'], [/^K0[0-8]/, 'dental'], [/^D410/, 'renal tumor'], [/^D411|^D412/, 'ureteral tumor'], [/^D414/, 'bladder tumor'], [/^D4[0-8]/, 'tumor (uncertain)'], [/^D30/, 'GU benign tumor'], [/^D17/, 'lipoma'], [/^L/, 'skin'], [/^S|^T[0-7]/, 'injury'],
+        [/^D6[34]|^D5/, 'anemia'], [/^D69/, 'thrombocytopenia'], [/^H25|^H26/, 'cataract'], [/^H40/, 'glaucoma']
   ];
   function abbrOf(code, name) {
     const c = String(code || '').replace(/\./g, '');
-    for (const [re, v] of ABBR) if (re.test(c)) return typeof v === 'function' ? v(c) : v;
-    return String(name || '').replace(/[，,].*$/, '').replace(/(伴有|未伴有|未明示|其他|之|，).*$/, '').trim() || name;
+    const sd = /^左側/.test(name || '') ? "L't " : /^右側/.test(name || '') ? "R't " : '';
+    for (const [re, v] of ABBR) if (re.test(c)) { const r = typeof v === 'function' ? v(c) : v; return /stone|tumor|hydronephrosis|hearing|cyst|hernia|hydrocele|varicocele|RCC|UTUC/.test(r) ? sd + r : r; }
+    const side = /^左側/.test(name) ? "L't " : /^右側/.test(name) ? "R't " : /^雙側/.test(name) ? 'B/L ' : '';
+    return side + String(name || '').replace(/^(左側|右側|雙側)/, '').replace(/[，,].*$/, '').replace(/(伴有|未伴有|未明示|其他|之|，).*$/, '').trim() || name;
   }
   // 診斷碼清單 → 縮寫（去重；ESRD＋HD 合成「ESRD under HD」，洗腎週期請自己補）
   function abbrList(codes) {
@@ -385,7 +390,7 @@ const EPR_HANDOFF = (() => {
       const v = l.replace(/^[^：:]*[：:]\s*/, '').trim(); if (v) out.push(v);
       for (let j = i + 1; j < lines.length; j++) {
         const n = String(lines[j]).trim(); if (!n) continue;
-        if (/^■/.test(n) || ICD_LINE.test(n) || (FIELD_HEAD.test(n) && !/^・/.test(n))) break;
+        if (/^■/.test(n) || ICD_LINE.test(n) || (FIELD_HEAD.test(n) && !/^・/.test(n)) || BARE_HEAD.test(n)) { if (NOISE.test(n)) continue; break; }
         out.push(n);
       }
       break;
@@ -400,6 +405,9 @@ const EPR_HANDOFF = (() => {
     const op = opsOf(v).map(o => `${o.d || ''} ${o.name}`.trim()).join('；');
     return [dx ? '出院診斷：' + clip(dx, 300) : '', op ? '手術：' + op : '', pmh ? '過去病史：' + clip(pmh, 300) : ''].filter(Boolean).join('\n') || '（沒有找到出院診斷或手術）';
   }
+  // 門診欄位裡沒用的雜訊：無過敏、無資料的套語
+  const NOISE = /^\s*(\[?過敏史\]?[:：].*(無已知過敏|無過敏|否認)[^;；]*([;；].*(無已知過敏|無過敏|否認)[^;；]*)*|allergy\s*[:：]\s*(-|no|nil|none|無|NKA|NKDA)?\s*|無檢驗\s*\/?\s*檢查資料|無)\s*$/i;
+  const denoise = t => String(t || '').split('\n').map(x => x.trim()).filter(x => x && !NOISE.test(x)).join('\n');
   const clip = (t, n) => { t = String(t || '').replace(/【無旅遊史[^】]*】|【(無|有)?(旅遊|職業|接觸|群聚)[^】]*】/g, '').trim(); return t.length > n ? t.slice(0, n) + '…' : t; };
   function row(sections, opts = {}) {
     const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
@@ -423,17 +431,16 @@ const EPR_HANDOFF = (() => {
     const icd = abbrList(codes);
     const sched = or[0];
     const c0 = [sched ? mmdd(sched.date) : '', `${base.name || ''} ${base.age || ''}${base.sex || ''}`.trim(), no].filter(Boolean).join('\n');
-    const majorP = last ? fieldText(last.lines, /^Major Problems|^Problem list|^PMH/i) : '';
-    const pmh = adm.length ? fieldText(adm[0].lines, /^過去病史|^病史|^Past (medical )?history/i) : '';
+    const majorP = last ? denoise(fieldText(last.lines, /^Major Problems|^Problem list|^PMH/i)) : '';
     const c1 = [icd.length ? icd.slice(0, 14).join(', ') + (icd.length > 14 ? ` 等 ${icd.length} 項` : '') : '', ops.length ? 's/p ' + ops.map(o => `${o.d ? o.d.slice(0, 7) : ''} ${o.name}`.trim()).join('；') : '',
-      majorP ? '〔門診 Problem〕' + clip(majorP, 300) : '', !majorP && pmh ? '〔前次住院過去病史〕' + clip(pmh, 200) : ''].filter(Boolean).join('\n');
+      majorP ? '〔門診 Problem〕' + clip(majorP, 300) : ''].filter(Boolean).join('\n');
     const dx = last ? (last.head.split('◆')[1] || '').trim() : '';
-    const cc = last ? fieldText(last.lines, /^主[述訴]/) : '';
-    const course = last ? fieldText(last.lines, /^鑑別診斷|^病情|^Assessment|^Impression/i) : '';
+    const cc = last ? denoise(fieldText(last.lines, /^主[述訴]/)) : '';
+    const course = last ? denoise(fieldText(last.lines, /^鑑別診斷|^病情|^Assessment|^Impression/i)) : '';
     const c2 = [dx ? '# ' + dx + (tpv ? ` TPV=${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : '') : (tpv ? `TPV=${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : ''), stage,
-      last ? `〔${mmdd(last.d)} ${(last.head.split(/\s+/)[2] || '門診')}〕` + clip([cc, course].filter(Boolean).join('；'), 400) : ''].filter(Boolean).join('\n');
+      last && (cc || course) ? `〔${mmdd(last.d)} ${(last.head.split(/\s+/)[2] || '門診')}〕` + clip([cc, course].filter(Boolean).join('；'), 400) : ''].filter(Boolean).join('\n');
     const c4 = or.map(r => `${mmdd(r.date)} ${r.ops.join(' + ')}${r.time ? '\n' + String(r.time).replace(/^TF:?\s*/, 'TF ') : ''}`).join('\n');
-    const exam = last ? fieldText(last.lines, /^檢驗檢查結果|^檢查結果|^Lab/i).split('\n').filter(x => !VITAL.test(x)).join('\n') : '';
+    const exam = last ? denoise(fieldText(last.lines, /^檢驗檢查結果|^檢查結果|^Lab/i)).split('\n').filter(x => !VITAL.test(x)).join('\n') : '';
     const c5 = [lastTwo(labs, today), exam ? '〔門診檢查〕' + clip(exam, 300) : ''].filter(Boolean).join('\n');
     const plan = last ? fieldText(last.lines, /^診療計[劃畫]|^Plan|^處置/i).replace(/◎回診日期[:：]\S*/g, '').replace(/[;；]\s*$/g, '').trim() : '';
     const c6 = plan ? clip(plan, 300) : '';
