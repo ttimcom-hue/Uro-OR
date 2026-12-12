@@ -166,6 +166,28 @@ const warns=f=>[f.hold||(f.ac?'抗凝：'+f.ac:''),f.uc&&'U/C '+f.uc].filter(Boo
 const txt=s=>`<div class="txt">${esc(String(s||'').replace(/\r/g,'').trim())}</div>`;
 const sbox=(s,t)=>`data-s="${esc(String(s).toLowerCase())}"`;
 function search(id,ph){return `<input type="search" class="q" data-q="${id}" placeholder="${ph||'搜尋姓名、病歷號、床號、診斷'}" aria-label="搜尋">`}
+/* 貼上整理好的交班文字（病歷匯出「新病人交班單」草稿或 A+我要問 的輸出）→ 拆成交班單 7 欄
+   行序：床號／姓名年齡性別／病歷號／Underlying／# 診斷／管路／本次手術／抗生素／抽血培養／Plan；
+   「M/D TF:n 術式」或「M/D 08:30 術式」＝刀表排的手術 → 放 Treatment（調度板用這格對刀） */
+function hoSplit(text){
+ const o={bed:'',nm:'',mrn:'',c1:[],c2:[],c3:[],c4:[],c5:[],c6:[]};
+ const ls=String(text||'').replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(x=>x&&!/^```/.test(x)&&!/^\[[^\]]*\]$/.test(x));
+ let seenDx=false,seenLab=false;
+ for(const l of ls){
+  if(!o.mrn&&/^\d{7,9}$/.test(l)){o.mrn=l;continue}
+  const nm=l.match(/^([一-鿿‧·．A-Za-z]{2,12}?)\s*(\d{1,3})\s*([MF男女])$/);
+  if(!o.nm&&nm){o.nm=`${nm[1]} ${nm[2]}${nm[3]==='男'?'M':nm[3]==='女'?'F':nm[3]}`;continue}
+  if(!o.bed&&!o.nm&&!o.mrn&&/^\d{3,5}[A-Z]?$/.test(l)){o.bed=l;continue}
+  if(/^#/.test(l)){o.c2.push(l);seenDx=true;continue}
+  const sched=l.match(/^(\d{1,2}\/\d{1,2})\s+(TF:?\s*\d+|\d{1,2}:\d{2})\s+(.+)$/);
+  if(sched&&!/\b(lab|W\d|Hb\d|Cr\d)\b/i.test(l)){o.c4.push(`${sched[1]} ${sched[3]}\n${sched[2].replace(/^TF:?\s*/,'TF ')}`);continue}
+  if(/^(F|P|c|p|PCN|Foley|CWV|Pigtail|JP|HV)(\([RL]\))?\s*:/.test(l)){o.c3.push(l);continue}
+  if(/\b(W|Hb|Cr|K)\d/.test(l)||/\b(GS|U\/C|B\/C|culture|Urine)\b.*:/i.test(l)||/培養/.test(l)){o.c5.push(l);seenLab=true;continue}
+  if(!seenDx){o.c1.push(l);continue}
+  if(seenLab){o.c6.push(l);continue}
+  o.c4.push(l);
+ }
+ const r={bed:o.bed,nm:o.nm,mrn:o.mrn};[1,2,3,4,5,6].forEach(j=>r['c'+j]=o['c'+j].join('\n'));return r}
 function fval(box){const o={};box.querySelectorAll('[name]').forEach(el=>o[el.name]=el.type==='checkbox'?el.checked:el.value.trim());return o}
 const vsOpts=(sel,blank)=>`${blank?`<option value="">${blank}</option>`:''}${[TOP,...S.vs,'其他／會診'].map(n=>`<option ${n===sel?'selected':''}>${esc(n)}</option>`).join('')}`;
 const nm=n=>n===TOP?'黃冠華部長':n;
@@ -213,6 +235,8 @@ function newForm(tab){const fk='new_'+tab,l=LK[tab];
  return `<div class="pc ed"><b>${tab==='up'?'新增即將入院（依日期排進交班單「即將入院名單」）':'新增住院病人（加到交班單「目前住院中」最下面）'}</b>
  <div data-form="${fk}"><div class="cmp" style="margin-top:8px">${tab==='up'?`<label class="f">預計入院日<input type="date" name="d" value="${tmr}"></label>`:'<label class="f">床號<input name="bed" placeholder="例：6031A"></label>'}
   <label class="f">姓名 年齡性別<input name="nm" placeholder="例：王小明 70M"></label><label class="f">病歷號<input name="mrn" inputmode="numeric" data-lkmrn="${tab}"></label></div>
+  <details style="margin-top:6px"><summary class="note">📋 貼上整理好的交班文字（病歷匯出「新病人交班單」草稿、A+我要問 的結果）自動拆到各欄</summary>
+   <textarea class="hoPaste" rows="5" style="width:100%" placeholder="直接貼上整段（含 \`\`\` 也可以）"></textarea><button class="btn s" data-act="hopaste" data-t="${tab}">↧ 拆到各欄</button> <span class="note hoPasteMsg"></span></details>
   <div class="row" style="margin-top:6px"><button class="btn s" data-act="lookup" data-t="${tab}">🔍 用病歷號查舊住院、癌症討論會</button></div><div id="lk_${tab}">${lk}</div>
   <div class="fgrid">${[1,2,3,4,5,6].map(j=>`<label class="f">${COLS[j]}<textarea name="c${j}" rows="${j===2||j===4||j===5?4:2}"></textarea></label>`).join('')}</div></div>
  <div class="row" style="margin-top:8px"><button class="btn p" data-act="newsave" data-t="${tab}">加入交班單</button><button class="btn" data-act="newcancel" data-t="${tab}">取消</button></div></div>`}
@@ -381,6 +405,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  if(a==='hocancel'){EDIT.delete(k);render()}
  if(a==='newopen'){addTab=b.dataset.t;delete LK[addTab];render()}
  if(a==='newcancel'){addTab=null;render()}
+ if(a==='hopaste'){const t=b.dataset.t,box=document.querySelector(`[data-form="new_${t}"]`);if(!box)return;const v=hoSplit(box.querySelector('.hoPaste').value);const g=n=>box.querySelector(`[name="${n}"]`);const put=(n,x)=>{const el=g(n);if(el&&x)el.value=el.value.trim()?el.value.trim()+'\n'+x:x};
+  ['nm','mrn','bed'].forEach(n=>{const el=g(n);if(el&&v[n]&&!el.value.trim())el.value=v[n]});[1,2,3,4,5,6].forEach(j=>put('c'+j,v['c'+j]));
+  const n=[1,2,3,4,5,6].filter(j=>v['c'+j]).length;const m=box.querySelector('.hoPasteMsg');const op=(v.c4.match(/^(\d{1,2}\/\d{1,2}) .+\n(TF \d+|\d{1,2}:\d{2})$/m)||[])[1];if(m)m.textContent=n?`已拆到 ${n} 欄${op&&t==='up'?`（刀表手術 ${op}，請確認上面的預計入院日）`:''}，請檢查後按「加入交班單」`:'沒有認出內容';
+  if(v.mrn&&g('mrn')&&g('mrn').value===v.mrn)doLookup(t)}
  if(a==='hosave'){const t=b.dataset.t,r=findRow(k),box=document.querySelector(`[data-form="${CSS.escape(k)}"]`);if(!r||!box)return;const v=fval(box);const next=COLS.map((_,j)=>v['c'+j]||'');if(next.every((x,j)=>x===String(r.c[j]||'').trim())){EDIT.delete(k);render();return}
   if(await rowOp({op:'edit',tab:t,orig:r.c,next},'已存到交班單')){EDIT.delete(k);const nk=ckey(t,next);if(nk!==k)OPEN.add(nk);render()}}
  if(a==='hodel'){const r=findRow(k);if(!r||!confirm('從交班單「即將入院名單」刪除這位？'))return;rowOp({op:'del',tab:'up',orig:r.c},'已刪除')}
