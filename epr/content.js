@@ -1569,13 +1569,39 @@
     return true;
   }
   // 點上方選單的「彙總」分頁（就診清單在那裡；病人首頁只有基本資料、癌症期別、疫苗等）
-  async function openSummaryTab(s) {
+  // 找「彙總」：①選單項目文字／提示有「彙總」②整頁任何可點的元素（文字、title、aria-label、tooltip）有「彙總」
+  // ③公事包圖示（fa-briefcase）④選單第一項。state.sumDiag 記下找到什麼、點了什麼（只有畫面上的選單文字，沒有病人資料）
+  function findSummaryEl(s) {
     const items = menuItems(s);
-    const it = items.find(x => /彙總/.test(x.label + ' ' + tipOf(x.el)))
-      || items.find(x => x.label === '[briefcase]')
-      || items[0];
-    if (!it) return false;
-    clickEl(it.el);
+    const hit = items.find(x => /彙總/.test(x.label + ' ' + tipOf(x.el)));
+    if (hit) return { el: hit.el, how: `選單「${hit.label}」` };
+    const CLICK = 'a,button,li,[onclick],[role=tab],[role=button],[role=menuitem],[class*=menu],[class*=tab],[class*=nav] *';
+    for (const d of allDocs()) {
+      let els = [];
+      try { els = [...d.querySelectorAll(CLICK)]; } catch (e) { continue; }
+      const cand = els.filter(e => !e.closest('#' + OVERLAY_ID) && visible(e) && (/^\s*彙總/.test(e.textContent || '') && (e.textContent || '').trim().length <= 12 || /彙總/.test((e.getAttribute('title') || '') + (e.getAttribute('aria-label') || '') + (e.getAttribute('data-original-title') || '') + (e.getAttribute('mattooltip') || '') + (e.getAttribute('ng-reflect-message') || ''))));
+      // 取最內層的那個（<li><a>彙總</a></li> 要點 <a>，點外層的 li 不會觸發連結）
+      const el = cand.find(e => !cand.some(o => o !== e && e.contains(o)));
+      if (el) return { el, how: `頁面上的「${(el.textContent || el.getAttribute('title') || '').trim().slice(0, 12)}」` };
+    }
+    for (const d of allDocs()) {
+      let ic = null; try { ic = d.querySelector('.fa-briefcase, [class*=briefcase]'); } catch (e) {}
+      if (ic && visible(ic)) return { el: ic.closest('a,button,li,div') || ic, how: '公事包圖示' };
+    }
+    const bc = items.find(x => x.label === '[briefcase]');
+    if (bc) return { el: bc.el, how: '公事包圖示' };
+    if (items[0]) return { el: items[0].el, how: `沒找到「彙總」，改點選單第一項「${items[0].label}」` };
+    return null;
+  }
+  // 找到的是外層（li、div）時，改點裡面真正可點的連結或按鈕
+  const innerClickable = el => { try { return el.querySelector('a[href],a[routerlink],[routerlink],[ng-reflect-router-link],button,[onclick],[role=tab]') || el; } catch (e) { return el; } };
+  async function openSummaryTab(s) {
+    const f = findSummaryEl(s);
+    if (f && !/^(A|BUTTON)$/.test(f.el.tagName)) f.el = innerClickable(f.el);
+    const menu = menuItems(s).map(x => x.label + (tipOf(x.el) ? '(' + tipOf(x.el).slice(0, 10) + ')' : '')).slice(0, 15).join('、');
+    state.sumDiag = (f ? '點了' + f.how : '找不到「彙總」') + '；畫面上的選單：' + (menu || '（沒找到選單）');
+    if (!f) return false;
+    clickEl(f.el);
     await waitIdle(s);
     await expandAll(s);
     return true;
@@ -1585,7 +1611,8 @@
     for (let i = 0; i < 2; i++) {
       if (getRows().length) return true;
       if (!(await openSummaryTab(s))) return false;
-      await sleep(300);
+      // 清單常在點了之後才慢慢載入（Loading…）：最多等 12 秒
+      for (let t = 0; t < 24 && !getRows().length && !state.stop; t++) await sleep(500);
     }
     return getRows().length > 0;
   }
@@ -1681,7 +1708,7 @@
       skipped.push({ title: `略過不重要的就診 ${ctx.skipped.length} 筆（仍列在彙總清單，只是沒點進明細）`, reason: lines.join('；') });
     }
     if (ctx.btnSkipped && ctx.btnSkipped.size) skipped.push({ title: '沒反應的明細按鈕不再點', reason: [...ctx.btnSkipped].map(([l, n]) => `「${l}」略過 ${n} 次`).join('、') + '（前面已連續 2 次點了沒反應；批量時前面病人都沒反應過的按鈕，後面病人也不點）' });
-    if (!foundAny && !state.stop) skipped.push({ title: '逐筆明細', reason: '所有年份範圍都找不到就診列：已嘗試點「彙總」分頁。若畫面上其實有清單，請在面板按「設定每次就診列」點一筆範例' });
+    if (!foundAny && !state.stop) skipped.push({ title: '逐筆明細', reason: '所有年份範圍都找不到就診列：已嘗試點「彙總」分頁（' + (state.sumDiag || '沒有嘗試') + '）。請先手動點開「彙總」、看到就診清單後再按開始；若畫面上其實有清單，請在面板按「設定每次就診列」點一筆範例' });
     if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
     // 還原使用者原本選的年份範圍
     if (ysel0 && ranges.length > 1) { try { await setYearRange(s, origIdx); } catch (e) {} }
@@ -1783,7 +1810,8 @@
       <tr>${EPR_HANDOFF.COLS.map(c => `<th style="${cell};color:#93c5fd">${esc(c)}</th>`).join('')}</tr>
       ${ok.map(x => `<tr>${x.row.cells.map(c => `<td style="${cell}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : '';
     const orNote = ok.map(x => `<div style="font-size:12px;color:${x.or && x.or.length ? '#86efac' : '#cbd5e1'}">${esc(x.no)}：${x.or && x.or.length ? '🗓 ' + x.or.map(r => esc(`${r.date} ${r.time} ${r.ops.join(' + ')}`) + (r.board ? '（調度板，請核對）' : '（刀表）')).join('；') : (state.board && !state.board.days ? '🗓 沒有帶入排的手術（讀不到刀房調度板）' : '🗓 刀房調度板未來 15 天沒有找到這位的刀')}</div>`).join('');
-    const errs = items.filter(x => x.error).map(x => `<div>❌ ${esc(x.no)}：${esc(x.error)}</div>`).join('');
+    const errs = items.filter(x => x.error).map(x => `<div>❌ ${esc(x.no)}：${esc(x.error)}</div>`).join('') +
+      ok.filter(x => x.warn).map(x => `<div style="background:#7f1d1d;padding:4px 6px;border-radius:4px;margin-top:4px">⚠ ${esc(x.no)}：沒抓到就診紀錄。${esc(x.warn)}<br><button class="hoDiag" data-t="${esc(x.warn)}" style="background:#e2e8f0;color:#000;border:0;border-radius:4px;padding:2px 6px;margin-top:3px;cursor:pointer">📋 複製這段給開發者</button></div>`).join('');
     overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${table}
       ${ok.length ? `<div style="margin-top:4px"><button class="hoSite" style="${big}">📋 複製，貼到交班網站</button><button class="hoDoc" style="${btn}">📋 複製成表格（貼 Google 文件）</button></div>
       <div style="font-size:12px;color:#cbd5e1;margin-top:3px">交班網站 → 即將入院 → ＋ 新增即將入院 → 打開「📋 貼上…」貼上 → 按「↧ 拆到各欄」（好幾位會一次加入，依日期排進交班單）。<br>〔 〕裡是門診原文，請自己看過再改；姓名年齡、病歷號、抽血、TPV、診斷碼、排的手術是程式直接抓的。</div>
@@ -1797,6 +1825,7 @@
     const site = ov.querySelector('.hoSite'); if (site) site.onclick = () => copyText(ok.map(x => EPR_HANDOFF.rowText(x.row)).join('\n'), site);
     const doc = ov.querySelector('.hoDoc'); if (doc) doc.onclick = () => copyHtml(EPR_HANDOFF.rowsHtml(ok.map(x => x.row)), EPR_HANDOFF.rowsTsv(ok.map(x => x.row)), doc);
     ov.querySelectorAll('.hoCopy').forEach(b => { b.onclick = () => copyText(items[+b.dataset.i].text, b); });
+    ov.querySelectorAll('.hoDiag').forEach(b => { b.onclick = () => copyText(`版本 ${BUILD_LABEL}\n${b.dataset.t}`, b); });
     const re = ov.querySelector('.hoRe');
     if (re) re.onclick = async () => {
       const s = await getSettings(); const h = state.lastHandoff;
@@ -1807,7 +1836,9 @@
   function handoffItem(out, no, s, extra = '', or = []) {
     const r = handoffOf(out, no, s, extra, or);
     const row = EPR_HANDOFF.row(out.sections, { no, extra, or });
-    return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or };
+    const nv = out.sections.filter(x => /^就診\d+：/.test(x.title || '')).length;
+    const warn = nv ? '' : (out.skipped.find(x => x.title === '逐筆明細') || {}).reason || '沒有抓到任何就診紀錄';
+    return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or, warn };
   }
 
   // 單一病人
