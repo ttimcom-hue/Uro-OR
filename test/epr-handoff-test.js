@@ -76,6 +76,21 @@ const bo = H.boardOrOf(days, '90000002');
 ok(bo.length === 1 && bo[0].time === 'TF:1' && bo[0].ops.join('+') === 'Sp Davinci Partial nephrectomy+Cystoscopy', '調度板比對＋同天合併、略過已刪與別人: ' + JSON.stringify(bo));
 const rb = H.build(so, { today: '2026-12-05', or: bo });
 ok(/12\/8 TF:1 Sp Davinci Partial nephrectomy \+ Cystoscopy$/.test(rb.draft) && /來自刀房調度板/.test(rb.text), '調度板的手術帶進 Plan 並提醒核對');
+// 不用 AI：直接組成 7 欄
+const opdFull = { title: '就診11：2026-11-20 門診 泌尿科 A 1 醫師甲 ◆攝護腺肥大', body: ['■ 2026-11-20 ( 7320 , P , 24 ) 門診病歷', 'Major Problems and History： ・HTN for 3 yrs', '・DM on OHA', '主述： ・weak stream, AUR once', '身體檢查發現： ・2026/04/22:血壓103/49mmHg脈搏71次/分', '・DRE: smooth', '檢驗檢查結果： ・TRUS TPV=48cc', '・115-11-20，WBC[8.1]，Hb[13.0]，Creatinine[1.1]', '・2026/11/20,血壓:120/80', '鑑別診斷、病情及療效： ・BPH with AUR', '診療計劃： ・arrange TURP; ◎回診日期:0', 'N401：攝護腺肥大伴有下泌尿道症狀', 'I10：原發性高血壓', '■ 藥品資料', '| Harnalidge | 28 |'] };
+const rowSecs = [{ title: '基本資料', body: ['■ 基本資料', '病歷號：00000001', '姓名：王小明', '生日：1982-11-15', '性別：男', '■ 癌症期別', '| 癌症 | 分期 | 內容 | 醫師 | 日期 |', '| 生殖泌尿癌 | 臨床分期 | Prostate T2N0M0 | 醫師甲 | 2025-01-01 |'] }, opdFull,
+  { title: '就診12：2024-05-01 住院 泌尿外科 醫師甲', body: ['■ 出院病摘（簡易版）', '過去病史：', 'HTN', '■ 手術病摘 2024-05-02', 'Operation：', "R't URS-SM"] }];
+const rw = H.row(rowSecs, { today: '2026-12-01', or: [{ no: '00000001', date: '2026-12-15', time: 'TF:1', ops: ['TURP'], surgeon: '醫師甲' }] });
+ok(rw.cells[0] === '12/15\n王小明 44M\n00000001', '第 1 欄：日期＋姓名年齡性別＋病歷號: ' + JSON.stringify(rw.cells[0]));
+ok(/攝護腺肥大伴有下泌尿道症狀、原發性高血壓/.test(rw.cells[1]) && /s\/p 2024-05 R't URS-SM/.test(rw.cells[1]) && /〔門診 Problem〕HTN for 3 yrs\nDM on OHA/.test(rw.cells[1]), 'Past history：診斷碼、過去手術、門診 Problem 原文: ' + rw.cells[1]);
+ok(/^# 攝護腺肥大 TPV=48cc/.test(rw.cells[2]) && /Prostate T2N0M0/.test(rw.cells[2]) && /〔11\/20 泌尿科〕weak stream, AUR once；BPH with AUR/.test(rw.cells[2]), 'Present illness：診斷＋TPV＋癌症期別＋主述原文: ' + rw.cells[2]);
+ok(rw.cells[3] === '' && rw.cells[4] === '12/15 TURP\nTF 1', 'Drain 空、Treatment＝刀表手術（M/D 術式＋台序）');
+ok(/^11\/20 W8.1 Hb13.0 Cr1.1/.test(rw.cells[5]) && /〔門診檢查〕TRUS TPV=48cc/.test(rw.cells[5]) && !/血壓/.test(rw.cells[5]), 'Exam, lab：抽血＋門診檢查原文（去掉血壓）: ' + rw.cells[5]);
+ok(rw.cells[6] === 'arrange TURP', 'Plan：診療計劃原文（去掉回診日期）: ' + rw.cells[6]);
+ok(/^【床號／姓名／病歷號】\n12\/15/.test(H.rowText(rw)) && /【Plan】\narrange TURP$/.test(H.rowText(rw)), '交班網站用的標記文字');
+ok((H.rowsHtml([rw, rw]).match(/<tr>/g) || []).length === 2 && (H.rowsHtml([rw]).match(/<td/g) || []).length === 7 && /王小明 44M<br>00000001/.test(H.rowsHtml([rw])), 'Google 文件用的表格：一位一列 7 格');
+ok(H.basicsOf([{ title: '基本資料', body: ['姓名：測試丙', '生日：045-03-12[80Y9M]', '性別：男'] }], '2026-12-12').age === '80', 'EPR 生日寫法（民國年＋[80Y9M]）');
+ok(H.lastTwo([{ d: '2021-09-22', Cr: '2.0' }, { d: '2026-11-11', Cr: '1.7' }], '2026-12-12') === '2021/9/22 Cr2.0 11/11 Cr1.7', '不是今年的抽血加年份');
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
