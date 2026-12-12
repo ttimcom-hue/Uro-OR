@@ -169,6 +169,26 @@ const EPR_HANDOFF = (() => {
     return [...by.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   }
   const orLine = r => `${mmdd(r.date)}${r.time ? ' ' + r.time : ''} ${r.ops.join(' + ')}`;
+  // ---- 刀房調度板（雲端同步的 days/YYYY-MM-DD）----
+  // 調度板不存病歷號，每台刀只存 pt＝病歷號算出的 3 字元代碼（同 index.html 的 ptag，約 4 千種、無法回推）；
+  // 書籤知道病歷號 → 算出代碼比對。不同病人可能剛好同碼，所以結果標「請核對」
+  const ptag = pid => { pid = String(pid || '').trim(); if (!pid) return ''; const m = pid.match(/^99(\d{4})$/); let v; if (m) v = +m[1] % 4096; else { let h = 2166136261; for (let i = 0; i < pid.length; i++) { h ^= pid.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } v = h % 4096; } return v.toString(16).padStart(3, '0'); };
+  function boardOrOf(days, no) {
+    const pt = ptag(no); if (!pt) return [];
+    const by = new Map();
+    for (const day of (Array.isArray(days) ? days : Object.values(days || {}))) {
+      if (!day || !Array.isArray(day.cases)) continue;
+      for (const c of day.cases) {
+        if (!c || c.pt !== pt || c.del) continue;
+        const date = c.date || day.date || '';
+        const r = { no, bed: '', date, time: String(c.hk || '').split('|')[2] || c.time || '', surgeon: c.surgeon || '', room: c.hisRoom || c.room || '', ops: (c.procs || []).map(String).filter(Boolean), source: '調度板', board: true };
+        const k = date, cur = by.get(k);
+        if (cur) r.ops.forEach(o => { if (!cur.ops.includes(o)) cur.ops.push(o); }); else by.set(k, r);
+      }
+    }
+    return [...by.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+
   // 貼上的文字若是刀表：只留這位病人的那幾列（別的病人的姓名、病歷號不放進交班資料）
   function splitExtra(extra, no) {
     const rows = orListOf(extra);
@@ -294,7 +314,7 @@ const EPR_HANDOFF = (() => {
       `最近兩次抽血（程式從病歷日期旁的數值抓出，請直接沿用）：${lastTwo(labs) || '病歷中沒有找到'}`,
       labs.length > 2 ? `更早的抽血：${labs.slice(-6, -2).map(labLine).join('；')}` : '',
       tpv ? `攝護腺體積：${tpv.unit === 'g' ? 'Vol' : 'TPV'}=${tpv.v}${tpv.unit}（${tpv.d || '日期不明'} ${tpv.src}）` : '攝護腺體積：病歷中沒有找到',
-      or.length ? `刀表排的手術（這次住院要做的，放在最後的 Plan 行，不要寫進 # 診斷列）：${or.map(r => `${r.date}${r.time ? ' ' + r.time : ''} ${r.ops.join(' + ')}（${[r.surgeon, r.room, r.source].filter(Boolean).join('、')}）`).join('；')}` : '',
+      or.length ? `刀表排的手術（這次住院要做的，放在最後的 Plan 行，不要寫進 # 診斷列）：${or.map(r => `${r.date}${r.time ? ' ' + r.time : ''} ${r.ops.join(' + ')}（${[r.surgeon, r.room, r.board ? '' : r.source].filter(Boolean).join('、')}）`).join('；')}${or.some(r => r.board) ? '（來自刀房調度板，用病人代碼比對，少數可能對錯人，請核對）' : ''}` : '',
       bed ? `床號（刀表）：${bed}` : '',
       ops.length ? `過去住院的手術（屬於病史，不是這次的手術）：${ops.map(o => `${o.d || '?'} ${o.name}`).join('；')}` : ''
     ].filter(Boolean);
@@ -309,6 +329,6 @@ const EPR_HANDOFF = (() => {
     return { text, draft: draft.join('\n'), facts, labs, tpv, ops, or, base, counts: { opd: opd.length, adm: adm.length, er: er ? 1 : 0 } };
   }
 
-  return { build, orListOf, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, DEFAULT_PROMPT };
+  return { build, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;

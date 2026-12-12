@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.12 23:15#5133ad15（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.12 23:26#7e2ef31f（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -880,6 +880,26 @@ const EPR_HANDOFF = (() => {
     return [...by.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   }
   const orLine = r => `${mmdd(r.date)}${r.time ? ' ' + r.time : ''} ${r.ops.join(' + ')}`;
+  // ---- 刀房調度板（雲端同步的 days/YYYY-MM-DD）----
+  // 調度板不存病歷號，每台刀只存 pt＝病歷號算出的 3 字元代碼（同 index.html 的 ptag，約 4 千種、無法回推）；
+  // 書籤知道病歷號 → 算出代碼比對。不同病人可能剛好同碼，所以結果標「請核對」
+  const ptag = pid => { pid = String(pid || '').trim(); if (!pid) return ''; const m = pid.match(/^99(\d{4})$/); let v; if (m) v = +m[1] % 4096; else { let h = 2166136261; for (let i = 0; i < pid.length; i++) { h ^= pid.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } v = h % 4096; } return v.toString(16).padStart(3, '0'); };
+  function boardOrOf(days, no) {
+    const pt = ptag(no); if (!pt) return [];
+    const by = new Map();
+    for (const day of (Array.isArray(days) ? days : Object.values(days || {}))) {
+      if (!day || !Array.isArray(day.cases)) continue;
+      for (const c of day.cases) {
+        if (!c || c.pt !== pt || c.del) continue;
+        const date = c.date || day.date || '';
+        const r = { no, bed: '', date, time: String(c.hk || '').split('|')[2] || c.time || '', surgeon: c.surgeon || '', room: c.hisRoom || c.room || '', ops: (c.procs || []).map(String).filter(Boolean), source: '調度板', board: true };
+        const k = date, cur = by.get(k);
+        if (cur) r.ops.forEach(o => { if (!cur.ops.includes(o)) cur.ops.push(o); }); else by.set(k, r);
+      }
+    }
+    return [...by.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+
   // 貼上的文字若是刀表：只留這位病人的那幾列（別的病人的姓名、病歷號不放進交班資料）
   function splitExtra(extra, no) {
     const rows = orListOf(extra);
@@ -1005,7 +1025,7 @@ const EPR_HANDOFF = (() => {
       `最近兩次抽血（程式從病歷日期旁的數值抓出，請直接沿用）：${lastTwo(labs) || '病歷中沒有找到'}`,
       labs.length > 2 ? `更早的抽血：${labs.slice(-6, -2).map(labLine).join('；')}` : '',
       tpv ? `攝護腺體積：${tpv.unit === 'g' ? 'Vol' : 'TPV'}=${tpv.v}${tpv.unit}（${tpv.d || '日期不明'} ${tpv.src}）` : '攝護腺體積：病歷中沒有找到',
-      or.length ? `刀表排的手術（這次住院要做的，放在最後的 Plan 行，不要寫進 # 診斷列）：${or.map(r => `${r.date}${r.time ? ' ' + r.time : ''} ${r.ops.join(' + ')}（${[r.surgeon, r.room, r.source].filter(Boolean).join('、')}）`).join('；')}` : '',
+      or.length ? `刀表排的手術（這次住院要做的，放在最後的 Plan 行，不要寫進 # 診斷列）：${or.map(r => `${r.date}${r.time ? ' ' + r.time : ''} ${r.ops.join(' + ')}（${[r.surgeon, r.room, r.board ? '' : r.source].filter(Boolean).join('、')}）`).join('；')}${or.some(r => r.board) ? '（來自刀房調度板，用病人代碼比對，少數可能對錯人，請核對）' : ''}` : '',
       bed ? `床號（刀表）：${bed}` : '',
       ops.length ? `過去住院的手術（屬於病史，不是這次的手術）：${ops.map(o => `${o.d || '?'} ${o.name}`).join('；')}` : ''
     ].filter(Boolean);
@@ -1020,7 +1040,7 @@ const EPR_HANDOFF = (() => {
     return { text, draft: draft.join('\n'), facts, labs, tpv, ops, or, base, counts: { opd: opd.length, adm: adm.length, er: er ? 1 : 0 } };
   }
 
-  return { build, orListOf, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, DEFAULT_PROMPT };
+  return { build, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
 
@@ -1031,7 +1051,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.12 23:15";
+  const EPR_BUILD = "2026.12.12 23:26";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -2752,6 +2772,31 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   function handoffSettings(s) {
     return { ...s, research: false, handoff: true, summaryOnly: true, trimRepeat: false, skipVisits: '', medSummary: false, detailBtns: false, allYears: true, yearStopEmpty: true, sampleOther: false };
   }
+  // 刀房調度板的雲端資料（公開、唯讀；和 index.html 的 SYNC_URL 同一個）：讀今天起 15 天的刀表，10 分鐘內重用
+  const BOARD_URL = 'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+  async function boardDays() {
+    if (state.board && Date.now() - state.board.t < 600e3) return state.board;
+    const t0 = Date.now() + 8 * 3600e3, keys = [];
+    for (let i = 0; i < 15; i++) keys.push('days/' + new Date(t0 + i * 864e5).toISOString().slice(0, 10));
+    let days = null, err = '';
+    try {
+      const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tm = setTimeout(() => { if (ac) ac.abort(); }, 10000);
+      const r = await fetch(BOARD_URL + '?keys=' + encodeURIComponent(keys.join(',')), { credentials: 'omit', signal: ac ? ac.signal : undefined });
+      clearTimeout(tm);
+      const j = await r.json();
+      if (j && j.ok) days = j.value || {}; else err = (j && j.err) || '讀取失敗';
+    } catch (e) { err = String(e.message || e); }
+    state.board = { t: Date.now(), days, err };
+    return state.board;
+  }
+  // 交班單的「排的手術」：有貼刀表就用刀表；沒有就查刀房調度板
+  async function handoffOr(no, pasted) {
+    if (pasted && pasted.length) return { or: pasted, note: '' };
+    const b = await boardDays();
+    if (!b.days) return { or: [], note: `讀不到刀房調度板（${b.err}），沒有帶入排的手術；可以在「多位」框貼 HIS 刀表` };
+    return { or: EPR_HANDOFF.boardOrOf(b.days, no), note: '' };
+  }
   function handoffOf(out, no, s, extra = '', or = []) {
     return EPR_HANDOFF.build(out.sections, { no, extra, or, prompt: s.handoffPrompt || '' });
   }
@@ -2766,7 +2811,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     const one = items.length === 1 && !items[0].error && state.lastHandoff;
     const btn = 'background:#e2e8f0;color:#000;border:0;border-radius:4px;padding:3px 8px;cursor:pointer;margin:2px 4px 0 0';
     const blocks = items.map((x, i) => x.error ? `<div>❌ ${esc(x.no)}：${esc(x.error)}</div>` : `<div style="margin-top:6px"><b>${esc(x.no)}</b>
-        <span style="font-size:12px;color:#cbd5e1">（門診 ${x.counts.opd} 次、過去住院 ${x.counts.adm} 次${x.counts.er ? '、急診 1 次' : ''}）</span><br>
+        <span style="font-size:12px;color:#cbd5e1">（門診 ${x.counts.opd} 次、過去住院 ${x.counts.adm} 次${x.counts.er ? '、急診 1 次' : ''}）</span>
+        <div style="font-size:12px;color:${x.or && x.or.length ? '#86efac' : '#cbd5e1'}">${x.or && x.or.length ? '🗓 排的手術：' + x.or.map(r => esc(`${r.date} ${r.time} ${r.ops.join(' + ')}`) + (r.board ? '（調度板，請核對）' : '（刀表）')).join('；') : (state.board && !state.board.days ? '🗓 沒有帶入排的手術（讀不到刀房調度板）' : '🗓 刀房調度板未來 15 天沒有找到這位的刀')}</div>
         <textarea readonly class="hoTxt" data-i="${i}" style="width:100%;height:${one ? 150 : 90}px;color:#000;font-size:11px">${esc(x.text)}</textarea>
         <button class="hoCopy" data-i="${i}" style="${btn}">📋 複製（含 prompt，貼到 A+我要問）</button><button class="hoDraft" data-i="${i}" style="${btn}">只複製草稿</button></div>`).join('');
     overlay(`${extraHtml}📝 交班單資料整理好了${items.length > 1 ? `（${items.filter(x => !x.error).length}/${items.length} 位）` : ''}<br>
@@ -2782,8 +2828,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     const re = ov.querySelector('.hoRe');
     if (re) re.onclick = async () => {
       const s = await getSettings(); const h = state.lastHandoff;
-      const r = handoffOf(h.out, h.no, s, ov.querySelector('.hoExtra').value);
-      items[0] = { no: h.no, text: r.text, draft: r.draft, counts: r.counts };
+      const r = handoffOf(h.out, h.no, s, ov.querySelector('.hoExtra').value, h.or || []);
+      items[0] = { no: h.no, text: r.text, draft: r.draft, counts: r.counts, or: r.or };
       handoffPanel(items, extraHtml);
     };
   }
@@ -2809,9 +2855,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     }
     if (s.handoff) {
       const no = patientInfo().patient || '';
-      state.lastHandoff = { out, no };
-      const r = handoffOf(out, no, s);
-      return handoffPanel([{ no, text: r.text, draft: r.draft, counts: r.counts }], state.stop ? '⚠ 使用者手動停止，資料可能不完整<br>' : '');
+      const ho = await handoffOr(no, []);
+      state.lastHandoff = { out, no, or: ho.or };
+      const r = handoffOf(out, no, s, '', ho.or);
+      return handoffPanel([{ no, text: r.text, draft: r.draft, counts: r.counts, or: r.or }], (state.stop ? '⚠ 使用者手動停止，資料可能不完整<br>' : '') + (ho.note ? `<div style="font-size:12px;color:#fbbf24">${esc(ho.note)}</div>` : ''));
     }
     await exportDocs(out.sections, out.skipped, s);
   }
@@ -2975,8 +3022,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
         }
         let rr = null, rSum = null, hItem = null;
         if (bs.handoff) {
-          const h = handoffOf(out, no, bs, '', (anchorsBy[no] || {}).or || []);
-          hItem = { no, text: h.text, draft: h.draft, counts: h.counts };
+          const ho = await handoffOr(no, (anchorsBy[no] || {}).or);
+          const h = handoffOf(out, no, bs, '', ho.or);
+          hItem = { no, text: h.text, draft: h.draft, counts: h.counts, or: h.or };
           hItems.push(hItem); results.push({ no, downloaded: 1 });
         } else if (bs.research) {
           rr = researchOf(out, no, anchorsBy[no] || {}, bs);
@@ -3016,7 +3064,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     if (bs.handoff) {
       state.lastHandoff = null;
       const bad = results.filter(r => r.error && !r.downloaded && r.no !== '—').map(r => ({ no: r.no, error: r.error }));
-      const note = results.filter(r => r.no === '—').map(r => `⚠ ${esc(r.error)}<br>`).join('');
+      const note = results.filter(r => r.no === '—').map(r => `⚠ ${esc(r.error)}<br>`).join('') + (state.board && !state.board.days && hItems.length ? `<div style="font-size:12px;color:#fbbf24">讀不到刀房調度板（${esc(state.board.err)}），沒有帶入排的手術</div>` : '');
       return handoffPanel([...hItems, ...bad], note);
     }
     if (bs.research) {
