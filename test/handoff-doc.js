@@ -11,12 +11,15 @@ function mkPara(t, parent, bg) { const p = { t, parent, bg: bg || null, getType:
 function mkCell(t, row) {
   const c = { row, paras: [], getType: () => ET.TABLE_CELL, getParent: () => c.row, getParentRow: () => c.row,
     getText: () => c.paras.map(p => p.t).join('\n'), getNumChildren: () => c.paras.length, getChild: i => c.paras[i],
-    appendParagraph(v) { const p = mkPara(v, c); c.paras.push(p); return p; } };
+    appendParagraph(v) { const p = mkPara(v, c); c.paras.push(p); return p; }, setText(v) { c.paras = String(v).split('\n').map(l => mkPara(l, c)); } };
   String(t).split('\n').forEach(l => c.paras.push(mkPara(l, c))); return c;
 }
 function mkTable(rows) {
   const tb = { rows: [], getType: () => ET.TABLE, getNumRows: () => tb.rows.length, getRow: i => tb.rows[i], getChildIndex: r => tb.rows.indexOf(r), asTable: () => tb };
-  rows.forEach(cs => { const r = { getParentTable: () => tb, getParent: () => tb, getNumCells: () => r.cells.length, getCell: j => r.cells[j] }; r.cells = cs.map(t => mkCell(t, r)); tb.rows.push(r); });
+  const mkRow = cs => { const r = { getParentTable: () => tb, getParent: () => tb, getNumCells: () => r.cells.length, getCell: j => r.cells[j], copy: () => ({ texts: r.cells.map(c => c.getText()) }) }; r.cells = cs.map(t => mkCell(t, r)); return r; };
+  rows.forEach(cs => tb.rows.push(mkRow(cs)));
+  tb.appendTableRow = cp => { const r = mkRow(cp.texts); tb.rows.push(r); return r; };
+  tb.removeRow = i => { if (tb.rows.length <= 1) throw new Error('last row'); tb.rows.splice(i, 1); };
   return tb;
 }
 const mkBody = tables => ({ getTables: () => tables, getChildIndex: x => { const i = tables.indexOf(x); if (i < 0) throw new Error('not child'); return i; }, getChild: i => tables[i] });
@@ -39,7 +42,7 @@ const cache = {};
 Object.assign(ctx, {
   DocumentApp: { getActiveDocument: () => doc, ElementType: ET },
   SpreadsheetApp: { openById: id => { if (ccDenied) throw new Error('沒有權限'); assert.strictEqual(id, ctx.HD_CANCER_ID || vm.runInContext('HD_CANCER_ID', ctx)); return { getSheetByName: n => n === '個案追蹤' ? mkSheet([['h'], trk]) : n === '達文西術前' ? mkSheet([['h'], dv]) : null }; } },
-  CacheService: { getDocumentCache: () => ({ get: k => cache[k] == null ? null : cache[k], getAll: ks => { const o = {}; ks.forEach(k => { if (cache[k] != null) o[k] = cache[k]; }); return o; }, putAll: o => Object.assign(cache, o) }) },
+  CacheService: { getDocumentCache: () => ({ get: k => cache[k] == null ? null : cache[k], getAll: ks => { const o = {}; ks.forEach(k => { if (cache[k] != null) o[k] = cache[k]; }); return o; }, putAll: o => Object.assign(cache, o), remove: k => { delete cache[k]; } }) },
   LockService: { getDocumentLock: () => ({ waitLock() {}, releaseLock() {} }) },
 });
 /* ---- 游標位置 ---- */
@@ -93,6 +96,24 @@ cr.cells[5].paras.push(mkPara('12/3 Cr1.2', cr.cells[5], HL)); sg = ctx.hdSugSca
 const stale = it(sg[0].items[0]); cr.cells[5].paras[2].t = '12/3 Cr1.3';
 assert.deepStrictEqual(JSON.parse(JSON.stringify(ctx.hdSugDo([stale], true))), { n: 0, skip: 1 }, '文件裡改過字就略過');
 cr.cells[5].paras.pop();
+/* ---- 入院／出院 ---- */
+active = tUp; cursorEl = up.rows[3].cells[0].paras[0];  // 測試戊
+h = ctx.hdHere(); assert.strictEqual(h.kind, 'up');
+const mref = x => ({ tab: x.tab, t: x.t, r: x.r, key: x.key });
+assert.throws(() => ctx.hdMove(mref(h), 'dc', { dcd: '2026-11-30' }), /只能從「目前住院中」/);
+let mv = ctx.hdMove(mref(h), 'admit', { bed: '6050' });
+assert.strictEqual(mv.to, '目前住院中'); assert.strictEqual(up.rows.length, 3, '即將入院少一列');
+assert.strictEqual(curT.rows[2].cells[0].getText(), '6050\n測試戊\n10000004', '第一行改成床號');
+active = tCur; cursorEl = curT.rows[2].cells[1].paras[0]; h = ctx.hdHere(); assert.strictEqual(h.kind, 'cur'); assert.strictEqual(mv.r, 2);
+assert.throws(() => ctx.hdMove(mref(h), 'admit', {}), /只能從「即將入院」/);
+assert.throws(() => ctx.hdMove(mref(h), 'dc', { dcd: '2026-12-12' }), /還沒有「2026-12」分頁/, '沒有月份分頁要擋');
+assert.strictEqual(curT.rows.length, 3, '擋下來時什麼都不動');
+ctx.hdLookup('10000004'); assert.ok(cache.hdDcN);
+mv = ctx.hdMove(mref(h), 'dc', { dcd: '2026-11-30', note: 'OPD 1 週' });
+assert.strictEqual(mv.to, '2026-11'); assert.strictEqual(curT.rows.length, 2);
+const last = m11.rows[m11.rows.length - 1]; assert.strictEqual(last.cells[0].getText(), '6050\n測試戊\n10000004'); assert.ok(last.cells[6].getText().endsWith('出院後：OPD 1 週'));
+assert.ok(!cache.hdDcN, '出院後清掉出院名單快取'); assert.strictEqual(ctx.hdLookup('10000004').prev.length, 1, '馬上查得到這次住院');
+assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' }, 'dc', { dcd: '2026-11-30' }), /變動/);
 /* ---- 側邊欄 HTML 可以產生 ---- */
 const html = ctx.hdHtml_(); assert.ok(html.includes('hdClient_') && html.includes('🔍 掃描'));
 console.log('交班單小幫手伺服器測試：全部通過');
@@ -100,7 +121,7 @@ console.log('交班單小幫手伺服器測試：全部通過');
 /* ---- 側邊欄畫面（有 playwright 才跑）：假的 google.script.run 接到上面的伺服器函式 ---- */
 let pw; try { pw = require('playwright'); } catch (e) { console.log('（沒有 playwright，略過畫面測試）'); process.exit(0); }
 (async () => {
-  cursorEl = up.rows[3].cells[0].paras[0];  // 測試戊：沒紀錄
+  active = tCur; cursorEl = curT.rows[1].cells[0].paras[0];  // 測試庚：沒紀錄
   const br = await pw.chromium.launch(), pg = await br.newPage(), errs = [];
   pg.on('pageerror', e => errs.push(e.message));
   await pg.exposeFunction('__gas', (fn, args) => { try { return { ok: JSON.parse(JSON.stringify(ctx[fn].apply(null, args)) ?? 'null') }; } catch (e) { return { err: e.message }; } });
@@ -108,7 +129,7 @@ let pw; try { pw = require('playwright'); } catch (e) { console.log('（沒有 p
     (...a)=>window.__gas(k,a).then(r=>r.err?bad&&bad(new Error(r.err)):ok&&ok(r.ok))});window.google={script:{get run(){return mk()}}}})()</script>`;
   await pg.setContent(ctx.hdHtml_().replace('<head>', '<head>' + stub));
   await pg.waitForFunction(() => /沒有以前住院/.test(document.body.innerText), null, { timeout: 5000 });
-  cursorEl = up.rows[2].cells[3].paras[0];  // 測試丁：住院一次、沒討論會
+  active = tUp; cursorEl = up.rows[2].cells[3].paras[0];  // 測試丁：住院一次、沒討論會
   await pg.waitForFunction(() => /找到紀錄：以前住院 1 次/.test(document.body.innerText), null, { timeout: 5000 });
   await pg.click('button[data-prev="0"]');
   await pg.waitForFunction(() => /已帶入 1 格/.test(document.body.innerText), null, { timeout: 5000 });
@@ -122,5 +143,15 @@ let pw; try { pw = require('playwright'); } catch (e) { console.log('（沒有 p
   await pg.waitForFunction(() => /1 位、1 行/.test(document.body.innerText), null, { timeout: 5000 });
   await pg.click('button[data-sgi="0|0"][data-ok="0"]'); await pg.waitForFunction(() => /沒有待確認的 A\+ 建議/.test(document.body.innerText), null, { timeout: 5000 });
   assert.ok(!cr.cells[6].getText().includes('MBD'), '拒絕的行刪掉了');
+  // 側邊欄入院：游標在即將入院的測試乙 → 填床號 → 入院
+  pg.on('dialog', d => d.accept());
+  active = tUp; cursorEl = up.rows[1].cells[0].paras[0];
+  await pg.waitForSelector('#mvbed', { timeout: 5000 }); await pg.fill('#mvbed', '7001'); await pg.click('button[data-mv="admit"]');
+  await pg.waitForFunction(() => /已搬到「目前住院中」/.test(document.body.innerText), null, { timeout: 5000 });
+  assert.ok(curT.rows.some(r => r.cells[0].getText().startsWith('7001\n測試乙')), '側邊欄入院成功');
+  active = tCur; cursorEl = curT.rows[curT.rows.length - 1].cells[0].paras[0];
+  await pg.waitForSelector('#mvdcd', { timeout: 5000 }); await pg.fill('#mvdcd', '2026-10-15'); await pg.click('button[data-mv="dc"]');
+  await pg.waitForFunction(() => /已搬到「2026-10」/.test(document.body.innerText), null, { timeout: 5000 });
+  assert.ok(m10.rows.some(r => r.cells[0].getText().startsWith('7001')), '側邊欄出院成功');
   assert.deepStrictEqual(errs, []); await br.close(); console.log('交班單小幫手側邊欄測試：全部通過');
 })().catch(e => { console.error(e); process.exit(1); });
