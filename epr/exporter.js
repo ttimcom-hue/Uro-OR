@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.12 10:14#edf96941（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.12 22:54#1df98877（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -716,7 +716,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.12 10:14";
+  const EPR_BUILD = "2026.12.12 22:54";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -1529,7 +1529,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
   }
   const sameBase = (a, b) => a.split('#')[0] === b.split('#')[0];
   // 目前清單的簡短指紋，用來判斷換病人後畫面有沒有更新
-  function listSig(s) { try { return (s.subSelector ? findItems(s.subSelector, s) : autoRows(s)).slice(0, 4).map(r => r.label).join('|'); } catch (e) { return ''; } }
+  function listSig(s) { try { return visitRows(s).slice(0, 4).map(r => r.label).join('|'); } catch (e) { return ''; } }
   // 改網址（只改 hash → Angular 換頁，不整頁重載，書籤程式還活著）導到某病人的彙總頁
   async function navTo(url, s, before) {
     if (!sameBase(url, location.href)) return false;        // 不同路徑會整頁重載、卸載書籤，不做
@@ -1979,12 +1979,22 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     return out.map(x => { counts[x.label] = (counts[x.label] || 0) + 1; return { ...x, n: counts[x.label] }; });
   }
   // 逐筆就診的取得方式：有設定範例就用它，否則自動偵測
-  const rowGetter = s => (s.subSelector ? () => findItems(s.subSelector, s) : () => autoRows(s));
+  // 就診列一定有日期：舊的「就診列範例」在病人首頁可能對到別的表格（例如癌症期別的標題列），
+  // 沒有日期的不算；範例完全對不到有日期的列時，改用自動偵測
+  function visitRows(s) {
+    if (s.subSelector) {
+      let items = [];
+      try { items = findItems(s.subSelector, s).filter(r => DATE_RE.test(r.label)); } catch (e) {}
+      if (items.length) return items;
+    }
+    return autoRows(s);
+  }
+  const rowGetter = s => () => visitRows(s);
 
   // 清單常是「捲動才載入」：找出放就診列的可捲容器，捲到底直到列數不再增加，確保全部載入
   function scrollTargets(s) {
     const set = new Set();
-    const rows = s.subSelector ? findItems(s.subSelector, s) : autoRows(s);
+    const rows = visitRows(s);
     for (const r of rows) {
       let el = r.el;
       while (el && el.parentElement && el !== el.ownerDocument.body) {
@@ -2774,12 +2784,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
     const { patient } = patientInfo();
     const sel = (cls, opts, val) => `<select class="${cls}" style="color:#000">${opts.map(([v, t]) => `<option value="${v}" ${String(v) === String(val) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
     const summaryOnly = s.summaryOnly !== false;
-    if (summaryOnly && !s.subSelector) { overlay('載入完整就診清單…'); await scrollLoadAll(s, () => autoRows(s)); }
-    const autoN = s.subSelector ? 0 : autoRows(s).length;
-    const rowLabels = (s.subSelector ? findItems(s.subSelector, s) : autoRows(s)).map(r => r.label);
+    if (summaryOnly) { overlay('載入完整就診清單…'); await scrollLoadAll(s, () => visitRows(s)); }
+    const autoN = visitRows(s).length;
+    const rowLabels = visitRows(s).map(r => r.label);
     const skipCount = (sv, kv, only) => rowLabels.filter(l => skipReason(l, { ...s, skipVisits: sv, keepVisits: kv, skipOnlyOutpatient: only })).length;
     const preSkip = skipCount(s.skipVisits, s.keepVisits, s.skipOnlyOutpatient);
-    if (!s.subSelector && autoN) flash(autoRows(s).map(x => x.el), '#4caf50', 2500);
+    if (autoN) flash(visitRows(s).map(x => x.el), '#4caf50', 2500);
     const remembered = !!savedUrl();
     const card = 'margin:6px 0;padding:7px 8px;background:#0f172a;border-radius:6px';
     const step = n => `<span style="display:inline-block;width:18px;height:18px;line-height:18px;text-align:center;border-radius:50%;background:#3b82f6;font-size:11px;margin-right:4px">${n}</span>`;
@@ -2813,8 +2823,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEAR
           <button data-b="batch" class="goMany" style="background:#3b82f6;color:#fff;font-size:14px;padding:5px 14px;display:none">▶ 開始批量匯出</button>
         </div>
         <div style="${hint}">抓取中請不要操作這個分頁（可以切去別的視窗做事，但不要縮小）。抓完會自動下載，不用守著。</div>
-      <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${(s.subSelector || autoN) ? '#86efac' : '#fbbf24'};margin:4px 0">
-        ${s.subSelector ? `已設定範例 ✓（${findItems(s.subSelector, s).length} 筆）` : autoN ? `✓ 找到 ${autoN} 筆就診，可以直接開始` : '目前在病人首頁也沒關係：開始後會自動切到「彙總」找就診清單'}</div>
+      <div class="sumNote" style="${summaryOnly ? '' : 'display:none'};font-size:12px;color:${autoN ? '#86efac' : '#fbbf24'};margin:4px 0">
+        ${autoN ? `✓ 找到 ${autoN} 筆就診，可以直接開始` : '目前在病人首頁也沒關係：開始後會自動切到「彙總」找就診清單'}</div>
       </div>
       <details style="margin-top:6px"><summary style="cursor:pointer">🔎 開啟其他病歷</summary>
         <div style="margin:4px 0"><input class="ocno" inputmode="numeric" placeholder="輸入病歷號，Enter" style="width:130px;${inp}">
