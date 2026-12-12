@@ -69,6 +69,13 @@ ok(ro.draft.split('\n')[0] === '1270B' && /12\/8 TF:1 \(廠\)Sp Davinci Partial 
 ok(/刀表排的手術/.test(ro.text) && !/測試甲|90000001/.test(ro.text), '只放這位病人的刀表，不含別人');
 const ro2 = H.build(so, { today: '2026-12-05', or: orRows.filter(x => x.no === '90000002') });
 ok(ro2.or.length === 1, '批量時直接傳入刀表列');
+// 刀房調度板：用病人代碼比對（同 index.html 的 ptag）
+ok(H.ptag('90000002') === H.ptag('90000002') && /^[0-9a-f]{3}$/.test(H.ptag('90000002')) && H.ptag('991234') === (1234 % 4096).toString(16).padStart(3, '0'), 'ptag 格式');
+const days = { 'days/2026-12-08': { date: '2026-12-08', cases: [{ pt: H.ptag('90000002'), date: '2026-12-08', surgeon: '醫師甲', room: 'R53', hk: 'R53|醫師甲|TF:1', procs: ['Sp Davinci Partial nephrectomy'] }, { pt: H.ptag('90000002'), date: '2026-12-08', surgeon: '醫師甲', room: 'R53', hk: 'R53|醫師甲|TF:1', procs: ['Cystoscopy'] }, { pt: H.ptag('90000001'), procs: ['別人的刀'] }, { pt: H.ptag('90000002'), del: true, procs: ['已刪'] }] }, 'days/2026-12-09': null };
+const bo = H.boardOrOf(days, '90000002');
+ok(bo.length === 1 && bo[0].time === 'TF:1' && bo[0].ops.join('+') === 'Sp Davinci Partial nephrectomy+Cystoscopy', '調度板比對＋同天合併、略過已刪與別人: ' + JSON.stringify(bo));
+const rb = H.build(so, { today: '2026-12-05', or: bo });
+ok(/12\/8 TF:1 Sp Davinci Partial nephrectomy \+ Cystoscopy$/.test(rb.draft) && /來自刀房調度板/.test(rb.text), '調度板的手術帶進 Plan 並提醒核對');
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
