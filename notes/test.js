@@ -531,4 +531,13 @@ t('補強 Prompt 變數都有填到', () => {
   assert.ok(!/\{\{\w+\}\}/.test(p) && L.SCHEMAS.BOOK_ENHANCE.properties.issues);
 });
 
+t('嚴格章節配對：章號與章名都要對（跨書搜尋用）', () => {
+  const camp = [{ id: 'c15', title: 'Ch 15 : Lower Urinary Tract Catheterization' }, { id: 'c150', title: 'Ch 150 : Evaluation and Nonsurgical Management of BPH' }];
+  const hin = [{ id: 'h15', title: 'Ch 15 : Radical Cystectomy' }, { id: 'h16', title: 'Ch 16' }];
+  assert.strictEqual(L.strongChapterMatch_(camp, 15, 'Lower Urinary Tract Catheterization').id, 'c15');
+  assert.strictEqual(L.strongChapterMatch_(hin, 15, 'Lower Urinary Tract Catheterization'), null, '同章號、不同章名不算');
+  assert.strictEqual(L.strongChapterMatch_(hin, 16, 'Whatever').id, 'h16', '分頁只有章號時章號相同就算');
+  assert.strictEqual(L.strongChapterMatch_(camp, 0, 'Lower urinary tract catheterization').id, 'c15', '沒有章號時標題要很像');
+});
+
 console.log(`\n全部通過（${n} 項）`);
