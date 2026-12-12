@@ -2,6 +2,16 @@
    流程：輸入病歷號（頁面自己載入資料）→ 按 A+我要問（頁面自己把所有區塊整理成病人資料）→ 填入問題送出 → 等 AI 回覆完。
    不自己連任何 AI 或 HIS 介面，全部用頁面原本的按鈕與函式；回覆只用 postMessage 交給外掛的面板（content.js）。 */
 (function () {
+  // 舊版 Chrome（Windows 7／8.1 最多只到 109）看不懂 manifest 的 world:'MAIN'，這支會跑在外掛自己的環境、碰不到頁面的 jQuery；
+  // 這時改用 <script> 把自己插進頁面再跑一次（新版 Chrome 在頁面環境裡沒有 chrome.runtime.id，不會進來）
+  if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.id) {
+    if (!document.getElementById('hox-page')) {
+      const s = document.createElement('script');
+      s.id = 'hox-page'; s.src = chrome.runtime.getURL('page.js');
+      (document.head || document.documentElement).appendChild(s);
+    }
+    return;
+  }
   if (window.__hoxPage) return;
   window.__hoxPage = 1;
   // 分頁在背景超過 5 分鐘，Chrome 會把 setTimeout 放慢到一分鐘一次；Worker 裡的計時器不受影響，所以兩個一起等，誰先到算誰
