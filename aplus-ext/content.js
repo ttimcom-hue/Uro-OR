@@ -26,7 +26,7 @@
   const S = {
     open: false, auth: null, prompt: '', showPrompt: false, msg: '', loading: false,
     rows: [], sel: {}, res: {}, running: false, stop: false,
-    sched: { on: false, times: '06:30', doc: true }, showSched: false
+    sched: { on: false, times: '06:30', doc: true }, showSched: false, autoDoc: true
   };
   const ho = (op, extra) => gs(Object.assign({ action: 'ho', op, sess: S.auth && S.auth.token }, extra || {}));
 
@@ -247,8 +247,9 @@
       if (S.rows.length) {
         const all = S.rows.every(r => S.sel[r.mrn]), pend = Object.values(S.res).filter(x => x.st === 'ok').length;
         b += `<div class="row"><label><input type="checkbox" data-all ${all ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 全選（目前住院中 ${S.rows.length} 位）</label>
-          ${S.running ? '<button data-stop>⏹ 停止</button>' : '<button class="p" data-run>▶ 逐一用 A+ 整理</button>'}
+          ${S.running ? '<button data-stop>⏹ 停止</button>' : `<button class="p" data-run>${S.autoDoc ? '▶ 整理並黃底寫進交班單' : '▶ 逐一用 A+ 整理'}</button>`}
           ${!S.running && pend ? `<button class="y" data-hlall>🟨 ${pend} 位全部黃底寫進文件</button>` : ''}</div>`;
+        b += `<div class="mut"><label><input type="checkbox" id="adoc" ${S.autoDoc ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 整理完直接全部黃底寫進交班單（之後在交班網站或交班單側邊欄接受／拒絕）</label></div>`;
         b += S.rows.map(patient).join('');
       }
     }
@@ -288,7 +289,11 @@
     if (t.hasAttribute('data-tp')) { S.showPrompt = !S.showPrompt; render(); return; }
     if (t.hasAttribute('data-savep')) { S.prompt = root.getElementById('prompt').value; await store.set('prompt', S.prompt); S.showPrompt = false; S.msg = 'Prompt 已儲存'; render(); return; }
     if (t.hasAttribute('data-resetp')) { S.prompt = H.DEFAULT_PROMPT; await store.del('prompt'); render(); return; }
-    if (t.hasAttribute('data-run')) { runAll(); return; }
+    if (t.hasAttribute('data-run')) {
+      const c = await runAll();
+      if (c && S.autoDoc && c.ok && !S.stop) { const w = await writeAll(true); S.msg = '整理完：' + c.ok + ' 位有新內容，已黃底寫進交班單 ' + w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位失敗，看各病人的訊息）' : '') + (c.err ? '；' + c.err + ' 位 A+ 失敗' : '') + '。到交班網站（手機可用）或交班單側邊欄「A+ 建議」接受或拒絕。'; render(); }
+      return;
+    }
     if (t.hasAttribute('data-stop')) { S.stop = true; S.msg = '跑完目前這位就停'; render(); return; }
     if (t.hasAttribute('data-write')) { write(t.getAttribute('data-write'), false); return; }
     if (t.hasAttribute('data-hl')) { write(t.getAttribute('data-hl'), true); return; }
@@ -306,6 +311,7 @@
   root.addEventListener('change', e => {
     const t = e.target;
     if (t.hasAttribute('data-sel')) { S.sel[t.getAttribute('data-sel')] = t.checked; render(); }
+    else if (t.id === 'adoc') { S.autoDoc = t.checked; store.set('autoDoc', t.checked); render(); }
     else if (t.hasAttribute('data-all')) { S.rows.forEach(r => { S.sel[r.mrn] = t.checked; }); render(); }
     else if (t.hasAttribute('data-on')) { const [m, j] = t.getAttribute('data-on').split('|'); S.res[m].pick[j].on = t.checked; }
   });
@@ -323,6 +329,7 @@
     await renew();
     S.prompt = (await store.get('prompt')) || H.DEFAULT_PROMPT;
     S.sched = Object.assign(S.sched, (await store.get('sched')) || {});
+    const ad = await store.get('autoDoc'); if (ad === false) S.autoDoc = false;
     render();
   })();
 })();

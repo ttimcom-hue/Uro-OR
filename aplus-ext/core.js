@@ -23,8 +23,8 @@ var HOX = (function () {
   const DEFAULT_PROMPT = [
     '你是泌尿外科住院醫師，負責每天更新交班單。只寫新資料：交班單已經寫過、或沒有變化的，一律不寫。',
     '各欄只寫這些：',
-    '- Drain：管路新放或拔除；今天的引流量，格式 管路(側別): 昨天->今天(最近一班)，最後括號放最近一個班（白班／小夜／大夜，看哪一班最新）的量。縮寫 Foley=F、PCN=P、CWV=c、Pigtail=p，雙側一定標 (R)/(L)，如 P(R): 550->200(50)。',
-    '- Treatment：新的手術或處置（M/D 術式，接續交班單的時間線，如 12/1 R\'t URS-SM）；新開、更換或停用的抗生素（藥名 D天數，如 Cefuroxime D3）；新 Hold 或恢復的抗凝血藥。',
+    '- Drain：管路新放或拔除；今天的引流量，一條管路一行，格式 管路(側別) 昨天->今天，不寫日期、不加冒號。只有 CWV 與 Pigtail 在最後加括號寫最近一個班（白班／小夜／大夜，看哪一班最新）的量，如 c 300->150(40)、p(R) 550->200(50)；Foley、PCN 不加，如 F 1200->900、P(L) 400->350。縮寫 Foley=F、PCN=P、CWV=c、Pigtail=p，雙側一定標 (R)/(L)。',
+    '- Treatment：新的手術或處置（M/D 術式，接續交班單的時間線，如 12/1 R\'t URS-SM）；新開、更換或停用的抗生素（藥名 D天數，不寫日期，如 Cefuroxime D3）；新 Hold 或恢復的抗凝血藥（不寫日期，如 Hold Plavix）。',
     '- Exam, lab：交班單最後一筆日期之後的新抽血，一天一行 M/D W Hb Cr K（只寫有做的項目；WBC/Leukocyte=W、Hgb/Hemoglobin=Hb、Creatinine/CREA=Cr、Potassium=K），其他檢驗只寫異常值；培養寫初步或最新結果（如 12/1 Urine cx: E. coli）；新的影像或病理報告只寫 impression 重點一行。',
     '- Plan：醫囑或排程上看得到、還沒寫在交班單的未來安排（M/D HH:MM 項目，如 12/2 06:00 lab、12/2 15:00 Cystography、拔F、MBD），待決定的可寫 F ?、P(R) ?。',
     '- Present illness：只有診斷或主要問題改變才寫（# 主診斷, 目前問題）；不寫本次住院做的術式。攝護腺相關問題若有新影像量到體積，加 TPV=XXcc。',
@@ -41,7 +41,7 @@ var HOX = (function () {
     const cur = COLS.slice(1).map((h, i) => '[' + h + ']\n' + (String(c[i + 1] || '').trim() || '(空白)')).join('\n');
     return p + '\n\n' + [
       '今天是 ' + md(today || new Date()) + '。上方是病患的原始資料；下方 <<< >>> 之間是交班單上這位病人目前的內容，用來判斷什麼是新的。',
-      '輸出規定（優先於上面任何輸出格式）：依下列 6 個欄位輸出，每個欄位先單獨一行標題，下一行起每項一行、行首寫 M/D；沒有新資料的欄位寫「無」。不要其他說明，不要代碼區塊。',
+      '輸出規定（優先於上面任何輸出格式）：依下列 6 個欄位輸出，每個欄位先單獨一行標題，下一行起每項一行；Drain 與藥物不寫日期（Drain 格式 管路(側別) 昨天->今天，不加冒號，只有 c、p 加(最近一班的量)），其他行首寫 M/D；沒有新資料的欄位寫「無」。不要其他說明，不要代碼區塊。',
       '【Past history】', '【Present illness】', '【Drain】', '【Treatment】', '【Exam, lab】', '【Plan】',
       '目前交班單內容：', '<<<', cur, '>>>'
     ].join('\n');
@@ -116,12 +116,26 @@ var HOX = (function () {
     return { add, dup, next: add.length ? (base ? base + '\n' : '') + add.join('\n') : old };
   }
 
+  // 依交班單習慣整理 A+ 的寫法（就算 prompt 被改過、AI 沒照做也一樣）：
+  // Drain 去掉行首日期與管路後的冒號、Foley 不寫最近一班的量；Treatment 的藥物（D天數、Hold／恢復）去掉行首日期，手術處置保留日期
+  function tidy(j, s) {
+    s = String(s || '').trim();
+    if (j === 3) {
+      s = s.replace(/^\d{1,2}\/\d{1,2}\s*/, '').replace(/^([A-Za-z]+\s*(?:\(\s*[RLrl]\s*\))?)\s*[:：]\s*/, '$1 ');
+      if (/^(F|Foley)\b/.test(s)) s = s.replace(/\s*[(（]\s*\d+(\.\d+)?\s*[)）]\s*$/, '');
+    } else if (j === 4) {
+      const m = s.match(/^\d{1,2}\/\d{1,2}\s+(.+)$/);
+      if (m && (/\bD\d+\b/.test(m[1]) || /^(hold|resume|restart|keep|停用?|恢復)/i.test(m[1]))) s = m[1];
+    }
+    return s;
+  }
+
   // 一位病人的建議：{cols:[{j, name, add:[行]}], dup}，沒有新內容的欄位不列；dup＝和交班單重複而略過的行數
   function suggest(row, text) {
     const p = parse(text), cols = [];
     let dup = 0;
     for (let j = 1; j <= 6; j++) {
-      const m = merge((row || [])[j], p[j] || []);
+      const m = merge((row || [])[j], (p[j] || []).map(l => tidy(j, l)));
       dup += m.dup;
       if (m.add.length) cols.push({ j, name: COLS[j], add: m.add });
     }
@@ -159,6 +173,6 @@ var HOX = (function () {
     return d.getTime();
   }
 
-  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm, isDup };
+  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm, isDup, tidy };
 })();
 if (typeof module !== 'undefined') module.exports = HOX;

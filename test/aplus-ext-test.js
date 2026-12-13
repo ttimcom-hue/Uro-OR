@@ -68,6 +68,20 @@ assert.ok(!D('12/1 W9 Hb11 Cr1.0', '12/1 W9 Hb11 Cr1.0 K3.2'), '多了新項目�
 const m2 = H.merge('12/1 W8.1 Cr1.2', ['12/01 W 8.1 Cr 1.20', '12/2 Cr1.1', '12/2  Cr 1.1']);
 assert.deepStrictEqual(m2.add, ['12/2 Cr1.1']); assert.strictEqual(m2.dup, 2);
 
+// 整理 A+ 的寫法：Drain 不寫日期、不加冒號，Foley 不寫最近一班；藥物不寫日期，手術保留日期
+assert.strictEqual(H.tidy(3, '12/3 F: 1200->900(300)'), 'F 1200->900');
+assert.strictEqual(H.tidy(3, 'Foley：800->600'), 'Foley 800->600');
+assert.strictEqual(H.tidy(3, '12/3 c: 300->150(40)'), 'c 300->150(40)', 'CWV 保留最近一班');
+assert.strictEqual(H.tidy(3, 'p(R): 550->200(50)'), 'p(R) 550->200(50)', 'Pigtail 保留最近一班');
+assert.strictEqual(H.tidy(3, 'P(L) 400->350'), 'P(L) 400->350');
+assert.strictEqual(H.tidy(3, '12/3 拔F'), '拔F');
+assert.strictEqual(H.tidy(4, '12/3 Cefuroxime D3'), 'Cefuroxime D3');
+assert.strictEqual(H.tidy(4, '12/3 Hold Plavix'), 'Hold Plavix');
+assert.strictEqual(H.tidy(4, "12/3 R't URS-SM"), "12/3 R't URS-SM", '手術保留日期');
+assert.strictEqual(H.tidy(5, '12/3 Cr1.1'), '12/3 Cr1.1', '其他欄不動');
+assert.ok(H.question('', row).includes('Drain 與藥物不寫日期'), '輸出規定一定附上（就算 prompt 被改過）');
+assert.ok(H.suggest(['', '', '', 'F: 1200->900(300)', '', '', ''], '【Drain】\n12/2 F 1200->900').dup === 1, '交班單舊寫法有冒號也認得是重複');
+
 // 建議：只列有新內容的欄位
 const s = H.suggest(row, reply);
 assert.deepStrictEqual(s.cols.map(c => c.j), [3, 4, 5, 6]);
