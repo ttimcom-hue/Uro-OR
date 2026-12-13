@@ -40,6 +40,8 @@ function hubApi_(b) {
   if (b.op === 'upInit') return upInit_(b, me);
   if (b.op === 'upCommit') return upCommit_(b, me);
   if (b.op === 'driveCopy') return driveCopy_(b, me);
+  if (b.op === 'driveBrowse') return driveBrowse_(b);
+  if (b.op === 'drivePick') return drivePick_(b, me);
   if (b.op === 'status') return statusObj_(!!me.admin);
   if (b.op === 'action') {
     if (!me.admin) throw new Error('只有管理員可以操作控制台');
@@ -165,6 +167,112 @@ function driveCopy_(b, me) {
     });
   });
   Logger.log(`從雲端硬碟複製（${me.email}）：${out.map(x => x.name).join('、')}`);
+  return { files: out };
+}
+
+// ---------- 從雲端硬碟選檔案：在科務入口瀏覽資料夾、勾選要整理的檔案（不用貼連結） ----------
+// 只開放指令碼屬性 NOTE_BROWSE_ROOTS 列的資料夾（資料夾 ID 或網址，逗號或換行分隔）和它們的子資料夾：
+// 這個程式用管理者帳號執行，不能讓大家看到管理者整個雲端硬碟
+// 勾選的 PDF 用「捷徑」加入（不複製、不佔空間、原檔不動）；錄音、簡報照「從雲端硬碟複製」的方式複製到待整理
+
+function browseRoots_() {
+  return secretOrEmpty_('NOTE_BROWSE_ROOTS').split(/[\s,，]+/).map(x => driveIdFromLink_(x) || x.trim()).filter(Boolean);
+}
+
+// 資料夾在開放範圍內：回傳從根資料夾到這裡的路徑 [{ id, name }]；不在範圍回傳 null（往上找最多 12 層）
+function browsePath_(folderId) {
+  const roots = browseRoots_();
+  const path = [];
+  let id = folderId;
+  for (let n = 0; n < 12 && id; n++) {
+    let f;
+    try { f = DriveApp.getFolderById(id); } catch (e) { return null; }
+    path.unshift({ id: id, name: f.getName() });
+    if (roots.indexOf(id) >= 0) return path;
+    const it = f.getParents();
+    id = it.hasNext() ? it.next().getId() : '';
+  }
+  return null;
+}
+
+function browseKind_(f) {
+  const n = f.getName().toLowerCase();
+  const m = f.getMimeType();
+  if (n.endsWith('.pdf') || m === 'application/pdf') return 'pdf';
+  if (/^audio\//.test(m) || /\.(m4a|mp3|wav|aac|ogg|flac|webm|mp4)$/.test(n)) return 'audio';
+  if (isPresentationFile_(n, m)) return 'slides';
+  return '';
+}
+
+function driveBrowse_(b) {
+  const roots = browseRoots_();
+  if (!roots.length) throw new Error('管理員還沒設定可以瀏覽的資料夾（Apps Script 指令碼屬性 NOTE_BROWSE_ROOTS）');
+  if (!b.folder) {
+    const folders = [];
+    roots.forEach(id => { try { folders.push({ id: id, name: DriveApp.getFolderById(id).getName() }); } catch (e) {} });
+    return { path: [], folders: folders, files: [] };
+  }
+  const path = browsePath_(String(b.folder));
+  if (!path) throw new Error('這個資料夾不在開放瀏覽的範圍');
+  const folder = DriveApp.getFolderById(String(b.folder));
+  const done = {};
+  doneIds_().forEach(id => { done[id] = 1; });
+  const queued = {};
+  try { getSortedCandidateFiles_().forEach(x => { queued[x.file.getId()] = 1; }); } catch (e) {}
+  const folders = [];
+  const files = [];
+  const dit = folder.getFolders();
+  while (dit.hasNext() && folders.length < 300) { const d = dit.next(); folders.push({ id: d.getId(), name: d.getName() }); }
+  const fit = folder.getFiles();
+  while (fit.hasNext() && files.length < 300) {
+    const f = fit.next();
+    if (f.isTrashed && f.isTrashed()) continue;
+    const r = resolveShortcut_(f);
+    if (!r) continue;
+    if (r.folder) { folders.push({ id: r.folder.getId(), name: f.getName() }); continue; }
+    const kind = browseKind_(r.file);
+    if (!kind) continue;
+    const cid = r.file.getId();
+    files.push({ id: f.getId(), name: f.getName(), size: r.file.getSize(), kind: kind, done: !!done[cid], queued: !!queued[cid] });
+  }
+  const byName = (x, y) => x.name.localeCompare(y.name, 'zh-Hant', { numeric: true });
+  folders.sort(byName);
+  files.sort(byName);
+  return { path: path, folders: folders, files: files };
+}
+
+// 勾選的檔案加入待整理：type＝pdf（捷徑）／audio、slides（複製）；回傳的 ID 給 upCommit 送出（和上傳的檔案一樣處理）
+function drivePick_(b, me) {
+  const type = ['pdf', 'audio', 'slides'].indexOf(b.type) >= 0 ? b.type : 'pdf';
+  const ids = [].concat(b.ids || []).map(String).filter(Boolean).slice(0, 30);
+  if (!ids.length) throw new Error('沒有選檔案');
+  const input = DriveApp.getFolderById(secret_('INPUT_FOLDER_ID'));
+  const out = [];
+  ids.forEach(id => {
+    const f = DriveApp.getFileById(id);
+    let ok = false;
+    const pit = f.getParents();
+    while (pit.hasNext() && !ok) ok = !!browsePath_(pit.next().getId());
+    if (!ok) throw new Error('這個檔案不在開放瀏覽的範圍：' + f.getName());
+    const r = resolveShortcut_(f);
+    if (!r || r.folder) throw new Error('打不開：' + f.getName());
+    const kind = browseKind_(r.file);
+    if (!kind || (type === 'pdf' && kind !== 'pdf') || (type === 'audio' && kind !== 'audio') || (type === 'slides' && kind === 'audio')) {
+      throw new Error(`「${f.getName()}」不是${{ pdf: 'PDF', audio: '錄音檔', slides: '投影片' }[type]}`);
+    }
+    const name = f.getName();
+    if (type === 'pdf') {
+      const sc = input.createShortcut(r.file.getId());
+      sc.setName(UPLOADING_PREFIX + name);
+      out.push({ id: sc.getId(), name: name });
+    } else {
+      if (r.file.getSize() > CONFIG.MAX_FILE_MB * 1024 * 1024) throw new Error(`檔案超過 ${CONFIG.MAX_FILE_MB} MB：${name}`);
+      let c;
+      try { c = r.file.makeCopy(UPLOADING_PREFIX + name, input); } catch (e) { throw new Error(`無法複製「${name}」：${e.message || ''}`); }
+      out.push({ id: c.getId(), name: name });
+    }
+  });
+  Logger.log(`從雲端硬碟選檔（${me.email}）：${out.map(x => x.name).join('、')}`);
   return { files: out };
 }
 

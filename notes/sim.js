@@ -40,7 +40,9 @@ const subfolders = {};
 const drv = {};
 function folder(id) {
   return {
-    id, getName: () => (subfolders[id] ? subfolders[id].name : id),
+    id, getId: () => id, getName: () => (subfolders[id] ? subfolders[id].name : id),
+    getParents: () => { const p = subfolders[id] && subfolders[id].parent; let d = !p; return { hasNext: () => !d, next: () => { d = true; return folder(p); } }; },
+    createShortcut: tid => { const sc = mkFile(files[tid].name, id, 0, '', 'application/vnd.google-apps.shortcut'); sc.getTargetId = () => tid; sc.getTargetMimeType = () => files[tid].mime; return sc; },
     getFiles: () => { const l = Object.values(files).filter(f => f.folder === id); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
     getFolders: () => { const l = Object.keys(subfolders).filter(k => subfolders[k].parent === id).map(folder); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
     getFoldersByName: n => { const l = Object.keys(subfolders).filter(k => subfolders[k].parent === id && subfolders[k].name === n).map(folder); let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; },
@@ -576,6 +578,32 @@ if (opt.api) {
   const c2 = post({ op: 'upCommit', sess: 'staff', files: { audio: [copy.id], slides: [df.value.files[0].id] }, meta: { title: 'Grand Round', date: '2026-12-06' } });
   assert.ok(c2.ok && copy.name === 'Grand Round 錄音.m4a', '複製的檔案一樣用送出排進處理');
   ctx.DriveApp.getFolderById = realFolder;
+  // 從雲端硬碟選檔案：只能瀏覽 NOTE_BROWSE_ROOTS 底下；PDF 用捷徑加入（原檔不動）
+  fail({ op: 'driveBrowse', sess: 'staff' }, /NOTE_BROWSE_ROOTS/, '還沒設定開放的資料夾');
+  props.NOTE_BROWSE_ROOTS = 'camp';
+  subfolders.camp = { name: 'Campbell', parent: 'mydrive' };
+  subfolders.vol1 = { name: 'Volume I (1-65)', parent: 'camp' };
+  subfolders.secret = { name: '私人', parent: 'mydrive' };
+  const ch15 = mkFile('Chapter (15).pdf', 'vol1', 2048, '', 'application/pdf');
+  mkFile('Chapter (2).pdf', 'vol1', 2048, '', 'application/pdf');
+  mkFile('說明.docx', 'vol1', 10, '', 'application/msword');
+  const priv = mkFile('私人檔案.pdf', 'secret', 10, '', 'application/pdf');
+  fail({ op: 'driveBrowse', sess: 'guest' }, /沒有權限/, '非核可帳號不能瀏覽');
+  assert.deepStrictEqual(post({ op: 'driveBrowse', sess: 'staff' }).value.folders, [{ id: 'camp', name: 'Campbell' }], '最上層只列開放的資料夾');
+  const v1 = post({ op: 'driveBrowse', sess: 'staff', folder: 'vol1' }).value;
+  assert.deepStrictEqual(v1.path.map(x => x.name), ['Campbell', 'Volume I (1-65)'], '路徑（麵包屑）');
+  assert.deepStrictEqual(v1.files.map(x => x.name), ['Chapter (2).pdf', 'Chapter (15).pdf'], '只列支援的檔案，依章號排序');
+  fail({ op: 'driveBrowse', sess: 'staff', folder: 'secret' }, /範圍/, '範圍外的資料夾不能看');
+  fail({ op: 'drivePick', sess: 'staff', type: 'pdf', ids: [priv.id] }, /範圍/, '範圍外的檔案不能選');
+  const pk = post({ op: 'drivePick', sess: 'staff', type: 'pdf', ids: [ch15.id] });
+  assert.ok(pk.ok, JSON.stringify(pk));
+  const sc = files[pk.value.files[0].id];
+  assert.ok(sc.mime === 'application/vnd.google-apps.shortcut' && sc.getTargetId() === ch15.id && sc.folder === 'in' && sc.name === '[上傳中] Chapter (15).pdf', 'PDF 用捷徑加入待整理');
+  const c3 = post({ op: 'upCommit', sess: 'staff', files: { pdf: [sc.id] }, pdfKind: 'textbook', meta: {} });
+  assert.ok(c3.ok && c3.value.pdf === 1 && ch15.folder === 'vol1', '送出：原檔不動 ' + JSON.stringify(c3));
+  const qe = ctx.getSortedCandidateFiles_().find(x => x.file.getId() === ch15.id);
+  assert.ok(qe && qe.info.kind === 'book' && qe.meta && qe.meta.email === 'r1@example.com', '排進 PDF 筆記，完成後寄信給選檔的人');
+  assert.ok(post({ op: 'driveBrowse', sess: 'staff', folder: 'vol1' }).value.files.find(x => x.name === 'Chapter (15).pdf').queued, '已排進處理的檔案標示出來');
   const before = meCalls.length;
   post({ op: 'status', sess: 'staff' });
   assert.strictEqual(meCalls.length, before, '登入驗證有快取');

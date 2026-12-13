@@ -349,7 +349,7 @@ function getSortedCandidateFiles_() {
 
   list.forEach(x => {
     const id = x.file.getId();
-    x.meta = metaById[id] || null;
+    x.meta = metaById[id] || (x.handle && metaById[x.handle.getId()]) || null;   // 從科務入口選的捷徑：資料記在捷徑的 ID
     if (x.meta && x.meta.bookKind && (x.info.kind === 'pdf' || (x.info.kind === 'book' && !x.info.bookKind))) x.info = bookInfo_(x.meta.bookKind);
     const slides = (x.meta && x.meta.slides) || [];
     x.slidesIds = x.info.kind === 'audio' ? Array.from(new Set(slides.concat(slidesByKey[x.key] || []))) : [];
@@ -905,6 +905,7 @@ function finishJob_(job, sp, ctxs) {
     try { DriveApp.getFileById(job.handleId || job.fileId).moveTo(processed); } catch (e) { Logger.log('歸檔失敗，記在已處理清單：' + e); markDone_(job.fileId); }
   }
   sp.deleteProperty(FORM_META_PREFIX + job.fileId);
+  if (job.handleId) sp.deleteProperty(FORM_META_PREFIX + job.handleId);
   (job.slidesIds || []).forEach(id => {
     try { DriveApp.getFileById(id).moveTo(processed); } catch (e) { Logger.log('歸檔失敗：' + e); }
     sp.deleteProperty(FORM_META_PREFIX + id);
