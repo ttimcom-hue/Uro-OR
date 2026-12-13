@@ -4,10 +4,12 @@ const vm=require('vm'),fs=require('fs'),path=require('path'),assert=require('ass
 const ctx={console};vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'..','Code.gs'),'utf8'),ctx);
 /* ---- 假 Google 文件 ---- */
-const mkCell=t=>{const c={t,getText(){return this.t},setText(v){this.t=v},
+const mkCell=t=>{const c={t,bg:[],getText(){return this.t},setText(v){this.t=v;this.bg=[]},
   getNumChildren(){return c.t.split('\n').length},
-  getChild(i){const para={getType:()=>'P',asParagraph:()=>para,getText:()=>c.t.split('\n')[i],setText:v=>{const L=c.t.split('\n');L[i]=v;c.t=L.join('\n');return para},editAsText:()=>({setBackgroundColor(){}})};return para},
-  appendParagraph(v){c.t+='\n'+v;return{editAsText:()=>({setBackgroundColor(){}})}}};return c};
+  getChild(i){const para={getType:()=>'P',asParagraph:()=>para,getText:()=>c.t.split('\n')[i],setText:v=>{const L=c.t.split('\n');L[i]=v;c.t=L.join('\n');return para},
+    editAsText:()=>({getText:()=>c.t.split('\n')[i],getBackgroundColor:()=>c.bg[i]||null,setBackgroundColor(x,y,col){c.bg[i]=col}}),
+    removeFromParent(){const L=c.t.split('\n');L.splice(i,1);c.bg.splice(i,1);c.t=L.join('\n')}};return para},
+  appendParagraph(v){c.t+='\n'+v;return c.getChild(c.t.split('\n').length-1)}};return c};
 const mkRow=cells=>({cells:cells.map(mkCell),getNumCells(){return this.cells.length},getCell(j){return this.cells[j]},appendTableCell(t){this.cells.push(mkCell(t));return this},copy(){return mkRow(this.cells.map(c=>c.t))}});
 const mkTable=rows=>({rows:rows.map(mkRow),getNumRows(){return this.rows.length},getRow(i){return this.rows[i]},appendTableRow(r){const x=r||mkRow([]);this.rows.push(x);return x},insertTableRow(i){const x=mkRow([]);this.rows.splice(i,0,x);return x},removeRow(i){if(this.rows.length<=1)throw new Error('last row');this.rows.splice(i,1)}});
 const mkBody=(tables,paras)=>({tables,paras:paras||[],getTables(){return this.tables},getNumChildren(){return this.paras.length},getChild(i){const p=this.paras[i];return{getType:()=>'P',asText:()=>({getText:()=>p})}}});
@@ -49,4 +51,17 @@ r=api({op:'lookup',mrn:'10000009'});assert.strictEqual(r.prev.length,1);assert.s
 r=api({op:'lookup',mrn:'10000002'});assert.ok(r.cancer&&r.cancer.dv.psa==='9.8');
 r=api({op:'row',row:{tab:'up',op:'del',orig:up.rows[1].cells.map(c=>c.t)}});assert.strictEqual(r.doc.up.length,0);
 assert.strictEqual(ctx.hoParse([['1\n測\n10000001','','9/1 PSA 3','','11/24 RaRP\nTF2','','']],['2026-11-24'])[0].slot,2);
+/* ---- A+ 建議（黃底）：寫入、網站讀到、接受、拒絕 ---- */
+{api({op:'row',row:{tab:'cur',op:'add',next:['6001\n測試庚 60M\n10000007','HTN','# 測試','F','','12/1 Cr1.0','12/3 lab']}});
+ const row=cur.rows[cur.rows.length-1],orig=row.cells.map(c=>c.t),next=orig.slice();next[3]=(next[3]?next[3]+'\n':'')+'F: 900->600(200)';next[6]=next[6]+'\n12/4 拔F\n12/5 MBD';
+ let v=api({op:'row',row:{tab:'cur',op:'edit',orig,next,hl:true}});let rr=v.doc.cur.find(x=>x.c[0]===orig[0]);
+ assert.strictEqual(rr.hl.length,3,'網站讀得到 3 行黃底');assert.deepStrictEqual(Array.from(rr.hl,x=>x.j),[3,6,6]);
+ v=api({op:'sug',tab:'cur',orig:rr.c,items:[rr.hl[0]],ok:true});assert.strictEqual(v.sug.n,1);rr=v.doc.cur.find(x=>x.c[0]===orig[0]);
+ assert.strictEqual(rr.hl.length,2,'接受後去黃底');assert.ok(rr.c[3].includes('F: 900->600(200)'),'接受的字留著');
+ v=api({op:'sug',tab:'cur',orig:rr.c,items:rr.hl.slice().reverse(),ok:false});assert.strictEqual(v.sug.n,2);rr=v.doc.cur.find(x=>x.c[0]===orig[0]);
+ assert.ok(!rr.hl,'都處理完');assert.ok(!/拔F|MBD/.test(rr.c[6]),'拒絕的行刪掉了');assert.strictEqual(rr.c[6],orig[6]);
+ assert.throws(()=>api({op:'sug',tab:'cur',orig:['不存在'],items:[],ok:true}),/conflict/);
+ v=api({op:'row',row:{tab:'cur',op:'edit',orig:rr.c,next:rr.c.map((x,j)=>j===5?x+'\n12/5 Cr1.0':x),hl:true}});rr=v.doc.cur.find(x=>x.c[0]===orig[0]);
+ const stale=Object.assign({},rr.hl[0],{text:'被改過'});assert.strictEqual(api({op:'sug',tab:'cur',orig:rr.c,items:[stale],ok:true}).sug.skip,1,'文字對不上就略過');
+ v=api({op:'row',row:{tab:'cur',op:'edit',orig:rr.c,next:rr.c.map((x,j)=>j===2?x+'\n直接寫入':x)}});rr=v.doc.cur.find(x=>x.c[0]===orig[0]);assert.strictEqual(rr.hl.length,1,'沒標 hl 的不算建議');}
 console.log('交班網站伺服器測試：全部通過');

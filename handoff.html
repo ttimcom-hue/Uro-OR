@@ -108,6 +108,9 @@ label.f{display:block;font-size:13px;color:var(--mut)}label.f input,label.f sele
 .up{border-top:1px solid var(--line);padding:8px 0}
 details>summary{cursor:pointer;min-height:32px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:99px;z-index:10000;font-size:14px}
+.sug{background:light-dark(#fffbe6,#3a3214);border:1px solid light-dark(#e8cf73,#7a6420);border-radius:10px;padding:8px 10px;margin-top:8px}
+.sug h4{margin:6px 0 2px;font-size:12.5px;color:var(--mut)}.sl{display:flex;gap:6px;align-items:center;margin:4px 0}
+.sl .tx{flex:1;background:light-dark(#fff2a8,#5a4b10);border-radius:6px;padding:3px 7px;white-space:pre-wrap;word-break:break-word}
 @media (max-width:700px){.pc{padding:10px 12px}.btn.s{min-height:36px}}
 </style>
 </head>
@@ -227,16 +230,22 @@ function ccBox(c,tab,k){const p=pid(c),cc=ccOf(p.mrn),nt=ccNotes(p.mrn);if(!cc&&
  const done=String(c[2]||'').includes('【癌症討論會');
  return `<div class="sec cc"><h4>🎗 癌症討論會${cc?'':'（交班單備註）'}</h4>${li.length?`<dl class="dl">${li.map(([v,l])=>`<dt>${l}</dt><dd class="txt">${esc(v)}</dd>`).join('')}</dl>`:''}${nt.map(x=>`<div class="txt note">${esc(x)}</div>`).join('')}
  ${cc&&!done?`<button class="btn s" style="margin-top:6px" data-act="ccput" data-t="${tab}" data-k="${esc(k)}">↧ 寫入交班單（Present illness／Plan）</button>`:cc?'<span class="note">已寫入交班單</span>':''}</div>`}
+/* A+ 建議：A+ 交班小幫手（Chrome 外掛）用黃底寫進交班單、還沒確認的行。✅ 接受＝去黃底；✕ 拒絕＝刪掉 */
+function sugBox(r,tab,k){const h=r.hl||[];if(!h.length)return'';let last=0,o='';
+ h.forEach((x,n)=>{if(x.j!==last){o+=`<h4>${COLS[x.j]}</h4>`;last=x.j}
+  o+=`<div class="sl"><span class="tx">${esc(x.text)}</span><button class="btn s" data-act="sug1" data-t="${tab}" data-k="${esc(k)}" data-n="${n}" data-ok="1" aria-label="接受">✅</button><button class="btn s" data-act="sug1" data-t="${tab}" data-k="${esc(k)}" data-n="${n}" data-ok="0" aria-label="拒絕">✕</button></div>`});
+ return `<div class="sug"><b>🟨 A+ 建議待確認 ${h.length} 行</b>${o}<div class="row" style="margin-top:6px"><button class="btn s p" data-act="sugrow" data-t="${tab}" data-k="${esc(k)}" data-ok="1">全部接受</button><button class="btn s" data-act="sugrow" data-t="${tab}" data-k="${esc(k)}" data-ok="0">全部拒絕</button></div></div>`}
 function pcard(r,tab){const c=r.c,p=pid(c),k=ckey(tab,c),op=nextOp(r),w=warns(r.f||{}),v=vals(r.f||{}),open=allOpen||OPEN.has(k),ed=EDIT.has(k),up=tab==='up';
  const opc=op?`<span class="chip ${op.date===today?'r':op.date===tmr?'a':'b'}">🔪 ${op.date===today?'今天 ':op.date===tmr?'明天 ':''}${esc(opTxt(op))}</span>`:'';
  if(ed)return `<div class="pc ed" ${sbox(c.join(' '))}><div class="ph"><b class="bed">${esc(p.bed||'新病人')}</b> ${esc(p.name)}</div>${hoForm(c,k)}
   <div class="row" style="margin-top:8px"><button class="btn p" data-act="hosave" data-t="${tab}" data-k="${esc(k)}">儲存到交班單</button><button class="btn" data-act="hocancel" data-k="${esc(k)}">取消</button><span class="note">只會改有變動的欄位；該格原本的粗體等格式會清掉</span></div></div>`;
  const sec=(j,cls)=>String(c[j]||'').trim()?`<div class="sec ${cls||''}"><h4>${COLS[j]}</h4>${txt(c[j])}</div>`:'';
  const cc=ccOf(p.mrn);
- return `<div class="pc${w.length?' warn':''}" ${sbox(c.join(' '))}><div class="ph">${up&&mdOf(p.bed)?`<span class="chip b">預計 ${esc(p.bed)}</span>`:`<b class="bed">${esc(p.bed)}</b>`}<b>${esc(p.name)}</b>${p.mrn?`<span class="t note">${esc(p.mrn)}</span>`:''}${opc}${cc?'<span class="chip a">🎗 癌症討論會</span>':''}</div>
+ return `<div class="pc${w.length?' warn':''}" ${sbox(c.join(' '))}><div class="ph">${up&&mdOf(p.bed)?`<span class="chip b">預計 ${esc(p.bed)}</span>`:`<b class="bed">${esc(p.bed)}</b>`}<b>${esc(p.name)}</b>${p.mrn?`<span class="t note">${esc(p.mrn)}</span>`:''}${opc}${cc?'<span class="chip a">🎗 癌症討論會</span>':''}${(r.hl||[]).length?`<span class="chip a">🟨 A+ 建議 ${r.hl.length}</span>`:''}</div>
   ${w.length||v.length?`<div class="row" style="gap:4px;margin-top:6px">${w.map(x=>`<span class="chip r">⚠ ${esc(x)}</span>`).join('')}${v.map(x=>`<span class="chip">${esc(x)}</span>`).join('')}</div>`:''}
   ${open?[1,2,3,4,5].map(j=>sec(j)).join('')+sec(6,'plan'):(sec(6,'plan')||sec(4)||(up?sec(2):''))}
   ${open||up?ccBox(c,tab,k):''}
+  ${sugBox(r,tab,k)}
   <div class="row pa"><button class="btn s" data-act="hoopen" data-k="${esc(k)}">${open?'收合':'看全部'}</button><button class="btn s" data-act="hoedit" data-k="${esc(k)}">✏️ 編輯</button>${up?`<button class="btn s" data-act="hoadmit" data-k="${esc(k)}">🛏 入院</button><button class="btn s" data-act="hodel" data-t="up" data-k="${esc(k)}">刪除</button>`:`<button class="btn s" data-act="hodc" data-k="${esc(k)}">🏠 出院</button>`}</div></div>`}
 /* 新增病人：查病歷號 → 以前住院（出院名單）一鍵帶入、癌症討論會資料自動帶入 */
 let LK={};
@@ -254,6 +263,7 @@ function newForm(tab){const fk='new_'+tab,l=LK[tab];
 function huang(){const d=S.doc;if(!d)return S.docErr?docErrCard():'<p class="note">讀取交班單中…</p>';
  const cur=d.cur||[],nT=cur.filter(r=>{const o=nextOp(r);return o&&o.date===today}).length,nM=cur.filter(r=>{const o=nextOp(r);return o&&o.date===tmr}).length;
  return `${S.docErr?docErrCard():''}<div class="kpis" style="margin-bottom:12px"><div class="kpi"><span>目前住院</span><b>${cur.length} 人</b></div><div class="kpi"><span>今天手術</span><b>${nT}</b></div><div class="kpi"><span>明天手術</span><b>${nM}</b></div><a class="kpi" href="#up"><span>即將入院 ›</span><b>${(d.up||[]).length}</b></a></div>
+ ${(()=>{const hs=cur.filter(r=>(r.hl||[]).length),n=hs.reduce((a,r)=>a+r.hl.length,0);return n?`<div class="sug" style="margin:0 0 12px"><b>🟨 A+ 建議待確認：${hs.length} 位、${n} 行</b><div class="note">A+ 交班小幫手用黃底寫進交班單的內容。在各病人卡片逐條 ✅ 接受或 ✕ 拒絕，或：</div><button class="btn s p" data-act="sugevery" style="margin-top:6px">全部接受</button></div>`:''})()}
  <div class="row tb">${search('huang')}<button class="btn s" data-act="hoall">${allOpen?'全部收合':'全部展開'}</button><button class="btn s p" data-act="newopen" data-t="cur">＋ 新增病人</button></div>
  ${addTab==='cur'?newForm('cur'):''}
  <div data-list="huang">${cur.map(r=>pcard(r,'cur')).join('')||'<p class="note">交班單目前沒有住院病人。</p>'}</div>
@@ -395,6 +405,9 @@ function fillCC(t,auto){const l=LK[t],box=document.querySelector(`[data-form="ne
  const cur=['',...[1,2,3,4,5,6].map(j=>g('c'+j).value)],next=ccMerge(cur,l.cancer);[2,6].forEach(j=>{g('c'+j).value=next[j]});l.ccApplied=true;drawLK(t);if(!auto)toast('已帶入癌症討論會資料')}
 const itemOf=id=>(S.items||[]).find(x=>x.id===id);
 async function rowOp(row,okMsg){busy++;hdr();lastNote='';try{const v=await api('row',{row});lastNote=v.note||'';apply(v);if(okMsg)toast(okMsg);return true}catch(e){if(e.message==='conflict'){alert('交班單剛被其他人改過，已重新載入，請再確認一次。');await load(true)}else alert('沒有存成功：'+e.message);return false}finally{busy--;render()}}
+async function sugOp(t,r,items,ok,quiet){busy++;hdr();try{const v=await api('sug',{tab:t,orig:r.c,items,ok});apply(v);const s=v.sug||{n:0,skip:0};
+  if(!quiet)toast((ok?'已接受 ':'已刪掉 ')+s.n+' 行'+(s.skip?`；${s.skip} 行文件裡已改過，請再看一次`:''));return s}
+ catch(e){if(e.message==='conflict'){alert('交班單剛被其他人改過，已重新載入，請再確認一次。');await load(true)}else alert('沒有存成功：'+e.message);return null}finally{busy--;render()}}
 async function putItem(it,okMsg){if(!it.by&&me)it.by=me;const i=S.items.findIndex(x=>x.id===it.id);if(i<0)S.items.push(it);else S.items[i]=it;render();busy++;hdr();
  try{apply(await api('put',{item:it}));if(okMsg)toast(okMsg)}catch(e){alert('沒有存成功：'+e.message);await load()}finally{busy--;render()}}
 async function delItem(id){if(!confirm('確定刪除？'))return;S.items=S.items.filter(x=>x.id!==id);render();busy++;try{apply(await api('del',{id}))}catch(e){alert('刪除失敗：'+e.message);await load()}finally{busy--;render()}}
@@ -432,6 +445,11 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  if(a==='hoadmit'){const r=findRow(k);if(!r)return;const p=pid(r.c);const bed=prompt(`${p.name} 入院：床號（整列會搬到「目前住院中」）`,'');if(bed==null)return;if(await rowOp({op:'admit',tab:'up',orig:r.c,bed:bed.trim()},'已入院，移到目前住院中'))location.hash='#huang'}
  if(a==='hodc'){const r=findRow(k);if(!r)return;const p=pid(r.c);dcModal(`${p.bed} ${p.name}`,async v=>{const res=await rowOp({op:'dc',tab:'cur',orig:r.c,meta:{...v,by:me}});DC=null;if(lastNote.startsWith('moved:'))toast(`已出院，搬到交班單「已出院名單 ${lastNote.slice(6)}」`);else if(lastNote.startsWith('site:'))alert(`交班單「已出院名單」底下還沒有 ${lastNote.slice(5)} 分頁，這位先存在網站的出院紀錄。\n請在 Google 文件「已出院名單」新增「${lastNote.slice(5)}」子分頁（複製上個月的表格標題列），之後出院就會自動搬過去。`)})}
  if(a==='ccput'){const r=findRow(k);if(!r)return;const cc=ccOf(pid(r.c).mrn);const next=ccMerge(r.c.map(x=>String(x||'')),cc);if(next.every((x,j)=>x===String(r.c[j]||'')))return;rowOp({op:'edit',tab:b.dataset.t,orig:r.c,next},'已寫入交班單')}
+ if(a==='sug1'){const r=findRow(k),x=r&&(r.hl||[])[+b.dataset.n];if(!x)return;b.disabled=true;sugOp(b.dataset.t,r,[x],b.dataset.ok==='1')}
+ if(a==='sugrow'){const r=findRow(k),ok=b.dataset.ok==='1';if(!r||!(r.hl||[]).length)return;if(!ok&&!confirm(`刪掉 ${pid(r.c).name} 的 ${r.hl.length} 行 A+ 建議？`))return;b.disabled=true;sugOp(b.dataset.t,r,r.hl,ok)}
+ if(a==='sugevery'){const ks=((S.doc&&S.doc.cur)||[]).filter(r=>(r.hl||[]).length).map(r=>ckey('cur',r.c));const tot=((S.doc&&S.doc.cur)||[]).reduce((n,r)=>n+(r.hl||[]).length,0);
+  if(!ks.length||!confirm(`接受全部 ${ks.length} 位、${tot} 行 A+ 建議？`))return;b.disabled=true;let n=0;
+  for(const kk of ks){const r=findRow(kk);if(!r||!(r.hl||[]).length)continue;const s=await sugOp('cur',r,r.hl,true,true);if(!s)break;n+=s.n}toast('已接受 '+n+' 行')}
  if(a==='lookup')doLookup(b.dataset.t);
  if(a==='lkuse'){const t=b.dataset.t,l=LK[t],x=l&&l.prev[+b.dataset.i];const box=document.querySelector(`[data-form="new_${t}"]`);if(!x||!box)return;
   const set=(n,v)=>{const el=box.querySelector(`[name="${n}"]`);if(el&&v)el.value=v};const p=pid(x.c);if(!box.querySelector('[name=nm]').value)set('nm',p.name);[1,2,3].forEach(j=>set('c'+j,String(x.c[j]||'').trim()));if(String(x.c[4]||'').trim())set('c4',`（前次 ${x.m} 住院）\n`+String(x.c[4]).trim());

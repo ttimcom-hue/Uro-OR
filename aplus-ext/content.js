@@ -108,7 +108,7 @@
       if (S.sched.doc !== false && c.ok) {
         const w = await writeAll(true);
         chrome.runtime.sendMessage({ type: 'notify', title: '交班建議已用黃底寫進交班單（' + new Date().toTimeString().slice(0, 5) + '）',
-          message: w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位寫入失敗，請在 A+ 頁面確認）' : '') + tail + '。打開交班單 →「🩺 交班工具」側邊欄「A+ 建議」接受或拒絕。' });
+          message: w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位寫入失敗，請在 A+ 頁面確認）' : '') + tail + '。手機打開交班網站（黃部長住院）或交班單側邊欄「A+ 建議」接受或拒絕。' });
       } else chrome.runtime.sendMessage({ type: 'notify', title: '交班建議準備好了（' + new Date().toTimeString().slice(0, 5) + '）',
         message: c.ok + ' 位有新內容待確認' + tail + '。打開 A+巡房大聯盟確認後寫入。' });
     })();
@@ -137,7 +137,7 @@
       if (next.every((v, i) => v === String(r.c[i] || ''))) { x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
       try {
         await ho('row', { row: { tab: 'cur', op: 'edit', orig: r.c, next, hl: !!hl } });
-        x.st = 'done'; x.note = hl ? '已用黃底寫進交班單，到 Google 文件側邊欄「A+ 建議」接受或拒絕' : '已寫入'; await load(true); return;
+        x.st = 'done'; x.note = hl ? '已用黃底寫進交班單，到交班網站（手機可用）或 Google 文件側邊欄「A+ 建議」接受或拒絕' : '已寫入'; await load(true); return;
       } catch (e) {
         if (/conflict/.test(e.message) && tryN === 0) { await load(true); continue; } // 別人剛改過：重讀後再比對一次（只加新行，不會蓋掉別人的字）
         x.st = 'ok'; x.note = '寫入失敗：' + e.message; render(); return;
@@ -287,7 +287,7 @@
     if (t.hasAttribute('data-stop')) { S.stop = true; S.msg = '跑完目前這位就停'; render(); return; }
     if (t.hasAttribute('data-write')) { write(t.getAttribute('data-write'), false); return; }
     if (t.hasAttribute('data-hl')) { write(t.getAttribute('data-hl'), true); return; }
-    if (t.hasAttribute('data-hlall')) { t.disabled = true; const w = await writeAll(true); S.msg = '已用黃底寫進交班單 ' + w.ok + ' 位' + (w.bad ? '，' + w.bad + ' 位失敗（看各病人的訊息）' : '') + '。到 Google 文件「🩺 交班工具」側邊欄的「A+ 建議」接受或拒絕。'; render(); return; }
+    if (t.hasAttribute('data-hlall')) { t.disabled = true; const w = await writeAll(true); S.msg = '已用黃底寫進交班單 ' + w.ok + ' 位' + (w.bad ? '，' + w.bad + ' 位失敗（看各病人的訊息）' : '') + '。到交班網站（手機可用）或 Google 文件「🩺 交班工具」側邊欄的「A+ 建議」接受或拒絕。'; render(); return; }
     if (t.hasAttribute('data-ts')) { S.showSched = !S.showSched; render(); return; }
     if (t.hasAttribute('data-saves')) {
       const on = root.getElementById('son').checked, times = H.parseTimes(root.getElementById('stimes').value);

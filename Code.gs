@@ -767,6 +767,22 @@ function hoTbl_(b){if(!b)return null;const ts=b.getTables();for(let i=0;i<ts.len
 function hoAppendOnly_(o,n){o=String(o||'');n=String(n||'');const b=o.replace(/\s+$/,'');if(!b)return n?n.split('\n'):null;if(!n.startsWith(b+'\n'))return null;return n.slice(b.length+1).split('\n')}
 // 把新行加在格子最後（最後一段是空的就先填它）；hl＝A+ 交班小幫手的建議，標黃底，交班單側邊欄「A+ 建議」逐條接受（去黃底）或拒絕（刪掉）
 const HO_HL='#fff2a8';
+// 交班單裡的 A+ 建議（黃底段落）：每一列 → [{j,i,text}]（i＝格子裡第幾段）。交班網站「🟨 A+ 建議」與交班單側邊欄（HandoffDoc.gs）用同一個底色
+function hoPara_(e){const E=DocumentApp.ElementType,k=e.getType();return k===E.PARAGRAPH?e.asParagraph():k===E.LIST_ITEM?e.asListItem():null}
+function hoIsHl_(p){try{const t=p.editAsText(),s=t.getText();if(!s.trim())return false;const c=t.getBackgroundColor(0);return !!c&&String(c).toLowerCase()===HO_HL}catch(e){return false}}
+function hoHlOf_(r){const o=[];for(let j=1;j<7&&j<r.getNumCells();j++){const cell=r.getCell(j);for(let i=0;i<cell.getNumChildren();i++){const p=hoPara_(cell.getChild(i));if(p&&hoIsHl_(p))o.push({j,i,text:p.getText()})}}return o}
+function hoHlMap_(t){const m={};if(!t)return m;for(let i=0;i<t.getNumRows();i++){const r=t.getRow(i);if(r.getNumCells()<7)continue;const h=hoHlOf_(r);if(h.length)m[JSON.stringify(hoCells_(r))]=h}return m}
+// 接受（ok：去黃底）或拒絕（刪掉那一段；格子只剩這段就清空）。用整列原文找列；文字被改過、已不是黃底的略過
+function hoSugOp_(b){const L=LockService.getScriptLock();L.waitLock(20000);let n=0,skip=0;try{
+  const doc=DocumentApp.openById(hoDocId()),T=hoTabsOf_(doc),cur=hoCurTab_(T),up=hoUpTab_(T,cur),t=hoTbl_(((b.tab==='up'?up:cur)||{}).body);
+  if(!t)throw new Error('交班單找不到 7 欄的表格');let r=null;
+  for(let i=0;i<t.getNumRows()&&!r;i++){const c=hoCells_(t.getRow(i));if(c.every((x,j)=>x===String((b.orig||[])[j]||'')))r=t.getRow(i)}
+  if(!r)throw new Error('conflict');
+  (b.items||[]).slice().sort((a,c)=>c.i-a.i).forEach(x=>{const j=+x.j,i=+x.i;if(!(j>=1&&j<=6&&j<r.getNumCells())){skip++;return}const cell=r.getCell(j);
+    if(!(i>=0&&i<cell.getNumChildren())){skip++;return}const p=hoPara_(cell.getChild(i));if(!p||p.getText()!==String(x.text)||!hoIsHl_(p)){skip++;return}
+    if(b.ok)p.editAsText().setBackgroundColor(0,p.getText().length-1,null);else if(cell.getNumChildren()>1)p.removeFromParent();else p.setText('');n++});
+  doc.saveAndClose();CacheService.getScriptCache().removeAll(['hoSite','hoDc'])}finally{L.releaseLock()}
+  const res=hoSiteLoad_(true);res.sug={n,skip};return res}
 function hoAddLines_(cell,lines,hl){const E=DocumentApp.ElementType;lines.forEach((l,i)=>{let p=null;
   if(i===0){const k=cell.getNumChildren(),last=k?cell.getChild(k-1):null;if(last&&last.getType()===E.PARAGRAPH&&last.asParagraph().getText()===''){p=last.asParagraph();p.setText(l)}}
   if(!p)p=cell.appendParagraph(l);if(!l.length)return;
@@ -787,7 +803,7 @@ function hoCancer_(mrns){const want={};(mrns||[]).forEach(m=>{m=String(m||'').re
     (out[m]=out[m]||{}).dv={psa:r[8],bx:r[9],bxd:r[10],mri:r[12],tpv:r[13],adt:r[14],hx:r[15],iief:r[16],note:r[17]}})}
   return out}
 function hoDocRead_(){const id=hoDocId(),doc=DocumentApp.openById(id),T=hoTabsOf_(doc);
-  const cur=hoCurTab_(T),up=hoUpTab_(T,cur);const R=t=>hoRowsOf_(hoTbl_(t&&t.body)).map(c=>({c,f:hoF(c),ops:hoOps(c)}));
+  const cur=hoCurTab_(T),up=hoUpTab_(T,cur);const R=t=>{const tb=hoTbl_(t&&t.body),hm=hoHlMap_(tb);return hoRowsOf_(tb).map(c=>{const o={c,f:hoF(c),ops:hoOps(c)},h=hm[JSON.stringify(c)];if(h)o.hl=h;return o})};
   const d={url:'https://docs.google.com/document/d/'+id+'/edit',cur:R(cur),notes:hoParas_(cur.body),up:up?R(up):[],upNotes:up?hoParas_(up.body):[],
     months:T.filter(hoIsMonth_).map(t=>t.title.trim()).sort().reverse(),at:Date.now()};
   d.cancer=hoCancer_([...d.cur,...d.up].map(r=>hoMrn_(r.c[0])));return d}
@@ -842,6 +858,7 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
 function hoApi_(b){if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()?sessEmail_(b.sess):'';const me=em?meFor_(em):null,who=me?(me.name||em.split('@')[0]):'';
   if(b.op==='load'){const r=hoSiteLoad_(!!b.force);r.me={who,email:em};return r}
   if(b.op==='row')return hoRowOp_(b.row||{},who);
+  if(b.op==='sug')return hoSugOp_(b);
   if(b.op==='dcdoc')return hoDcDoc_(!!b.force);
   if(b.op==='lookup')return hoLookup_(b.mrn);
   const L=LockService.getScriptLock();L.waitLock(15000);try{if(b.op==='put'){const it=b.item||{};if(who)it.by=it.by||who;hoItemPut_(it)}else if(b.op==='del')hoItemDel_(b.id);else throw new Error('bad op')}finally{L.releaseLock()}
