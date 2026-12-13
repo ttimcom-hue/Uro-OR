@@ -152,7 +152,7 @@ const page=()=>{const p=(location.hash||'#huang').slice(1);return ['huang','up',
 
 async function api(op,extra){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:gs.token||'',action:'ho',op,...(extra||{})}))});
  let j;try{j=await r.json()}catch(e){throw new Error('old')}if(!j.ok)throw new Error(j.err||'fail');if(j.value==null)throw new Error('old');return j.value}
-const apply=v=>{if(v.me){S.me=v.me;if(v.me.who&&v.me.who!==me){me=v.me.who;LS.set('home',me)}}if('doc' in v&&v.doc)S.doc=v.doc;if('docErr' in v)S.docErr=v.docErr;if(v.items)S.items=v.items;S.at=v.at||Date.now()};
+const apply=v=>{if(v.me){S.me=v.me;if(v.me.who&&v.me.who!==me){me=v.me.who;LS.set('home',me)}}if('doc' in v&&v.doc)S.doc=v.doc;if('docErr' in v)S.docErr=v.docErr;if(v.items)S.items=v.items;if(v.agent)S.agent=v.agent;S.at=v.at||Date.now()};
 async function load(force){if(!ok()){render();return}S.loading=true;hdr();try{apply(await api('load',{force:!!force}));S.err=''}catch(e){S.err=e.message;if(e.message==='auth')AUTH.expired()}S.loading=false;render()}
 async function loadVS(){try{const q=gs.url+(gs.url.includes('?')?'&':'?')+'keys='+encodeURIComponent('common/people,config/main')+'&token='+encodeURIComponent(gs.token||'');const j=await (await fetch(q)).json();const v=(j&&j.value)||{};
  const P=((v['common/people']||{}).people||[]).filter(p=>p.role==='VS'&&p.on!==false).map(p=>p.n);const C=(((v['config/main']||{}).cfg||{}).sur||[]).map(x=>x.n);
@@ -230,6 +230,16 @@ function ccBox(c,tab,k){const p=pid(c),cc=ccOf(p.mrn),nt=ccNotes(p.mrn);if(!cc&&
  const done=String(c[2]||'').includes('【癌症討論會');
  return `<div class="sec cc"><h4>🎗 癌症討論會${cc?'':'（交班單備註）'}</h4>${li.length?`<dl class="dl">${li.map(([v,l])=>`<dt>${l}</dt><dd class="txt">${esc(v)}</dd>`).join('')}</dl>`:''}${nt.map(x=>`<div class="txt note">${esc(x)}</div>`).join('')}
  ${cc&&!done?`<button class="btn s" style="margin-top:6px" data-act="ccput" data-t="${tab}" data-k="${esc(k)}">↧ 寫入交班單（Present illness／Plan）</button>`:cc?'<span class="note">已寫入交班單</span>':''}</div>`}
+/* 遙控院內電腦的 A+ 交班小幫手：外掛每分鐘回報一次（seen）；按「▶ 叫 A+ 現在整理」→ 外掛 1 分鐘內開始、跑完黃底寫進交班單 */
+function ago(t){const m=Math.round((Date.now()-t)/6e4);return m<1?'剛剛':m<60?m+' 分鐘前':m<1440?Math.round(m/60)+' 小時前':Math.round(m/1440)+' 天前'}
+function agentBox(){const a=S.agent;if(!a||!a.seen&&!a.cmd)return '';const on=a.seen&&Date.now()-a.seen<5*6e4,c=a.cmd,st=a.st||{};
+ const mine=c&&st.id===c.id,wait=c&&!mine&&Date.now()-c.at<30*6e4,run=mine&&st.st==='run'&&Date.now()-st.at<60*6e4;
+ const line=wait?`⏳ 已送出（${ago(c.at)}，${esc(c.by||'')}），等院內電腦接到…`:mine?`${st.st==='run'?'🔄 整理中':st.st==='done'?'✅ 完成':'⚠️ 失敗'}（${ago(st.at)}）：${esc(st.msg||'')}`:'';
+ return `<div class="sug" style="margin:0 0 12px;background:var(--card);border-color:var(--line)"><b>🤖 A+ 交班小幫手（院內電腦）</b>
+  <div class="note">${a.seen?(on?'🟢 連線中（'+ago(a.seen)+'）':'🔴 '+ago(a.seen)+'之後沒有連線：虛擬桌面可能被登出、Chrome 被關掉；要先用 Horizon 登入、打開 A+巡房大聯盟'):'還沒有連線過'}</div>
+  ${line?`<div style="margin-top:4px">${line}</div>`:''}
+  <button class="btn s p" data-act="arun" style="margin-top:6px" ${wait||run?'disabled':''}>▶ 叫 A+ 現在整理全部病人</button>
+  <div class="note">整理完自動用黃底寫進交班單，再在下面「A+ 建議」接受或拒絕。一位約 30 秒到 1 分鐘。</div></div>`}
 /* A+ 建議：A+ 交班小幫手（Chrome 外掛）用黃底寫進交班單、還沒確認的行。✅ 接受＝去黃底；✕ 拒絕＝刪掉 */
 function sugBox(r,tab,k){const h=r.hl||[];if(!h.length)return'';let last=0,o='';
  h.forEach((x,n)=>{if(x.j!==last){o+=`<h4>${COLS[x.j]}</h4>`;last=x.j}
@@ -263,6 +273,7 @@ function newForm(tab){const fk='new_'+tab,l=LK[tab];
 function huang(){const d=S.doc;if(!d)return S.docErr?docErrCard():'<p class="note">讀取交班單中…</p>';
  const cur=d.cur||[],nT=cur.filter(r=>{const o=nextOp(r);return o&&o.date===today}).length,nM=cur.filter(r=>{const o=nextOp(r);return o&&o.date===tmr}).length;
  return `${S.docErr?docErrCard():''}<div class="kpis" style="margin-bottom:12px"><div class="kpi"><span>目前住院</span><b>${cur.length} 人</b></div><div class="kpi"><span>今天手術</span><b>${nT}</b></div><div class="kpi"><span>明天手術</span><b>${nM}</b></div><a class="kpi" href="#up"><span>即將入院 ›</span><b>${(d.up||[]).length}</b></a></div>
+ ${agentBox()}
  ${(()=>{const hs=cur.filter(r=>(r.hl||[]).length),n=hs.reduce((a,r)=>a+r.hl.length,0);return n?`<div class="sug" style="margin:0 0 12px"><b>🟨 A+ 建議待確認：${hs.length} 位、${n} 行</b><div class="note">A+ 交班小幫手用黃底寫進交班單的內容。在各病人卡片逐條 ✅ 接受或 ✕ 拒絕，或：</div><button class="btn s p" data-act="sugevery" style="margin-top:6px">全部接受</button></div>`:''})()}
  <div class="row tb">${search('huang')}<button class="btn s" data-act="hoall">${allOpen?'全部收合':'全部展開'}</button><button class="btn s p" data-act="newopen" data-t="cur">＋ 新增病人</button></div>
  ${addTab==='cur'?newForm('cur'):''}
@@ -445,6 +456,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  if(a==='hoadmit'){const r=findRow(k);if(!r)return;const p=pid(r.c);const bed=prompt(`${p.name} 入院：床號（整列會搬到「目前住院中」）`,'');if(bed==null)return;if(await rowOp({op:'admit',tab:'up',orig:r.c,bed:bed.trim()},'已入院，移到目前住院中'))location.hash='#huang'}
  if(a==='hodc'){const r=findRow(k);if(!r)return;const p=pid(r.c);dcModal(`${p.bed} ${p.name}`,async v=>{const res=await rowOp({op:'dc',tab:'cur',orig:r.c,meta:{...v,by:me}});DC=null;if(lastNote.startsWith('moved:'))toast(`已出院，搬到交班單「已出院名單 ${lastNote.slice(6)}」`);else if(lastNote.startsWith('site:'))alert(`交班單「已出院名單」底下還沒有 ${lastNote.slice(5)} 分頁，這位先存在網站的出院紀錄。\n請在 Google 文件「已出院名單」新增「${lastNote.slice(5)}」子分頁（複製上個月的表格標題列），之後出院就會自動搬過去。`)})}
  if(a==='ccput'){const r=findRow(k);if(!r)return;const cc=ccOf(pid(r.c).mrn);const next=ccMerge(r.c.map(x=>String(x||'')),cc);if(next.every((x,j)=>x===String(r.c[j]||'')))return;rowOp({op:'edit',tab:b.dataset.t,orig:r.c,next},'已寫入交班單')}
+ if(a==='arun'){const a0=S.agent||{};if(!(a0.seen&&Date.now()-a0.seen<5*6e4)&&!confirm('院內電腦超過 5 分鐘沒有連線（可能被登出）。還是要送出？它重新開好 A+ 後 30 分鐘內會接到。'))return;b.disabled=true;try{const v=await api('arun');apply(v);toast('已送出，院內電腦 1 分鐘內會開始整理')}catch(x){alert('送出失敗：'+x.message)}render();arunWatch();return}
  if(a==='sug1'){const r=findRow(k),x=r&&(r.hl||[])[+b.dataset.n];if(!x)return;b.disabled=true;sugOp(b.dataset.t,r,[x],b.dataset.ok==='1')}
  if(a==='sugrow'){const r=findRow(k),ok=b.dataset.ok==='1';if(!r||!(r.hl||[]).length)return;if(!ok&&!confirm(`刪掉 ${pid(r.c).name} 的 ${r.hl.length} 行 A+ 建議？`))return;b.disabled=true;sugOp(b.dataset.t,r,r.hl,ok)}
  if(a==='sugevery'){const ks=((S.doc&&S.doc.cur)||[]).filter(r=>(r.hl||[]).length).map(r=>ckey('cur',r.c));const tot=((S.doc&&S.doc.cur)||[]).reduce((n,r)=>n+(r.hl||[]).length,0);
@@ -475,6 +487,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
 addEventListener('hashchange',render);
 const typing=()=>{const a=document.activeElement;return a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&!a.dataset.q};
 setInterval(()=>{if(!document.hidden&&ok()&&!busy&&!EDIT.size&&!addTab&&!typing()&&!$('.imodal'))load()},60000);
+// 叫 A+ 整理之後：每 20 秒看一次進度，完成就重讀交班單（黃底建議出現在卡片）；最多 40 分鐘
+let arunT=null;function arunWatch(){clearInterval(arunT);const t0=Date.now();arunT=setInterval(async()=>{const a=S.agent||{},c=a.cmd,st=a.st||{};
+ if(Date.now()-t0>40*6e4||(c&&st.id===c.id&&st.st!=='run')){clearInterval(arunT);if(c&&st.id===c.id&&st.st==='done')load(true);return}
+ if(!document.hidden&&ok()&&!busy&&!EDIT.size&&!typing())load()},20000)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ok()&&S.at&&Date.now()-S.at>60000&&!EDIT.size&&!typing())load()});
 try{if('serviceWorker' in navigator&&/^https:/.test(location.protocol))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 AUTH.init(gs.url,gs.token);let wasOk=false;

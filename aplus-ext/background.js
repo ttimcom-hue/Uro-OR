@@ -3,7 +3,9 @@
    2. 定時自動整理：面板設定的時間（chrome.storage 的 sched）到了，就叫開著的 A+巡房大聯盟分頁自動跑一輪，跑完跳通知。
       只產生建議，不會自動寫入交班單（一定要人確認）。
    3. 自動更新：update.ps1（Windows 排程）把新版檔案下載到外掛資料夾後，這裡發現磁碟上的版本號變了，
-      等面板沒有在跑、也沒有待確認的建議時，自己重新載入外掛並重新整理 A+ 分頁。 */
+      等面板沒有在跑、也沒有待確認的建議時，自己重新載入外掛並重新整理 A+ 分頁。
+   4. 手機遙控：每分鐘問 Apps Script 有沒有交班網站按的「▶ 叫 A+ 現在整理」（順便讓網站知道這台電腦還開著），
+      有就叫 A+ 分頁跑一輪、黃底寫進交班單，跑完由面板回報結果（只有人數，沒有病人資料）。 */
 importScripts('core.js');
 const SYNC_URL = 'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const AP_URLS = ['https://intranet.chimei.org.tw/hasWeb/*', 'http://intranet.chimei.org.tw/hasWeb/*'];
@@ -27,13 +29,39 @@ async function schedule() {
   const { sched } = await chrome.storage.local.get('sched');
   if (sched && sched.on) HOX.parseTimes(sched.times).forEach(t => chrome.alarms.create('run:' + t, { when: HOX.nextAt(t), periodInMinutes: 1440 }));
   if (!all.some(a => a.name === 'selfcheck')) chrome.alarms.create('selfcheck', { delayInMinutes: 1, periodInMinutes: 30 });
+  if (!all.some(a => a.name === 'poll')) chrome.alarms.create('poll', { delayInMinutes: 1, periodInMinutes: 1 });
 }
-async function autorun() {
+// cmd＝交班網站遙控的指令編號（有的話跑完一定黃底寫進交班單，結果回報給網站）
+async function autorun(cmd) {
   const tabs = await apTabs();
-  if (!tabs.length) { notify('A+ 交班小幫手：沒有自動整理', '找不到開著的 A+巡房大聯盟分頁。定時整理要讓 A+巡房大聯盟頁面一直開著。'); return; }
+  const fail = m => { notify('A+ 交班小幫手：沒有自動整理', m); if (cmd) report(cmd, 'err', m); };
+  if (!tabs.length) return fail('找不到開著的 A+巡房大聯盟分頁。要讓 A+巡房大聯盟頁面一直開著（虛擬桌面被登出的話要重新登入、打開 A+）。');
   await showTab(tabs[0]); // 分頁在背景時 Chrome 會把計時器放慢，先切到前面
-  const v = await ask(tabs[0].id, { type: 'autorun' });
-  if (!v || !v.ok) notify('A+ 交班小幫手：沒有自動整理', (v && v.err) || 'A+ 頁面沒有回應，請重新整理 A+巡房大聯盟頁面。');
+  const v = await ask(tabs[0].id, cmd ? { type: 'autorun', cmd } : { type: 'autorun' });
+  if (!v || !v.ok) fail((v && v.err) || 'A+ 頁面沒有回應，請重新整理 A+巡房大聯盟頁面。');
+}
+
+// ---------- Apps Script ----------
+function gsPost(body) {
+  return fetch(SYNC_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: '' }, body || {})) })
+    .then(r => r.json())
+    .catch(e => ({ ok: false, err: '連不到 Apps Script：' + (e && e.message || e) }));
+}
+async function report(id, st, msg) {
+  const { auth } = await chrome.storage.local.get('auth');
+  if (auth) await gsPost({ action: 'ho', op: 'astat', sess: auth.token, id, st, msg });
+}
+// 每分鐘：有沒有手機遙控的指令
+async function poll() {
+  const { auth } = await chrome.storage.local.get('auth');
+  if (!auth || !(auth.exp > Date.now())) return;
+  const j = await gsPost({ action: 'ho', op: 'apoll', sess: auth.token, ver: chrome.runtime.getManifest().version });
+  const cmd = j && j.ok && j.value && j.value.cmd;
+  if (!cmd) return;
+  const { lastCmd } = await chrome.storage.local.get('lastCmd');
+  if (lastCmd === cmd.id) return;
+  await chrome.storage.local.set({ lastCmd: cmd.id });
+  await autorun(cmd.id);
 }
 
 // ---------- 自動更新：磁碟上的 manifest 版本變了就重新載入 ----------
@@ -55,6 +83,7 @@ chrome.storage.local.get('reloadTabs', async ({ reloadTabs }) => {
 
 chrome.alarms.onAlarm.addListener(a => {
   if (a.name === 'selfcheck') return selfcheck();
+  if (a.name === 'poll') return poll();
   if (a.name.startsWith('run:') && Date.now() - a.scheduledTime < LATE) autorun();
 });
 chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.sched) schedule(); });
@@ -67,13 +96,6 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m.type === 'notify') { notify(m.title, m.message); return; }
   if (m.type === 'runNow') { autorun(); return; }
   if (m.type !== 'gs') return;
-  fetch(SYNC_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(Object.assign({ token: '' }, m.body || {}))
-  })
-    .then(r => r.json())
-    .then(j => reply(j))
-    .catch(e => reply({ ok: false, err: '連不到 Apps Script：' + (e && e.message || e) }));
+  gsPost(m.body).then(reply);
   return true; // 非同步回覆
 });

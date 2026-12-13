@@ -95,18 +95,23 @@
   }
 
   // 定時自動整理（背景程式在設定的時間叫這裡）：重讀交班單、全選、跑一輪，跑完跳通知。只產生建議，不自動寫入。
-  async function autorun() {
+  // cmd＝交班網站遙控的指令編號：一定黃底寫進交班單，開始與結果回報給網站（只有人數）
+  async function autorun(cmd) {
     if (S.running) return { ok: false, err: '上一輪還在跑' };
     if (!S.auth) return { ok: false, err: '外掛還沒設定登入碼' };
+    const rep = (st, msg) => { if (cmd) gs({ action: 'ho', op: 'astat', sess: S.auth && S.auth.token, id: cmd, st, msg }).catch(() => {}); };
     (async () => {
       S.open = true; S.res = {};
       await renew(); await load(true);
-      if (!S.auth || !S.rows.length) { chrome.runtime.sendMessage({ type: 'notify', title: 'A+ 交班小幫手：自動整理失敗', message: S.msg || '交班單「目前住院中」沒有病人' }); return; }
+      if (!S.auth || !S.rows.length) { const m = S.msg || '交班單「目前住院中」沒有病人'; chrome.runtime.sendMessage({ type: 'notify', title: 'A+ 交班小幫手：自動整理失敗', message: m }); rep('err', m); return; }
       S.rows.forEach(r => { S.sel[r.mrn] = true; });
+      rep('run', '整理中：' + S.rows.length + ' 位，一位約 30 秒到 1 分鐘');
       const c = await runAll();
       const tail = (c.none ? '、' + c.none + ' 位沒有新內容' : '') + (c.err ? '、' + c.err + ' 位失敗' : '');
-      if (S.sched.doc !== false && c.ok) {
+      if (!c.ok) rep(c.err && !c.none ? 'err' : 'done', '沒有新內容可寫' + tail + (c.err ? '（失敗多半是 A+ 頁面被登出或 A+我要問連不上）' : ''));
+      if ((cmd || S.sched.doc !== false) && c.ok) {
         const w = await writeAll(true);
+        rep(w.ok ? 'done' : 'err', '黃底寫進交班單 ' + w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位寫入失敗）' : '') + tail);
         chrome.runtime.sendMessage({ type: 'notify', title: '交班建議已用黃底寫進交班單（' + new Date().toTimeString().slice(0, 5) + '）',
           message: w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位寫入失敗，請在 A+ 頁面確認）' : '') + tail + '。手機打開交班網站（黃部長住院）或交班單側邊欄「A+ 建議」接受或拒絕。' });
       } else chrome.runtime.sendMessage({ type: 'notify', title: '交班建議準備好了（' + new Date().toTimeString().slice(0, 5) + '）',
@@ -118,7 +123,7 @@
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (!m) return;
     if (m.type === 'busy?') reply({ busy: busy() });
-    else if (m.type === 'autorun') autorun().then(reply);
+    else if (m.type === 'autorun') autorun(m.cmd).then(reply);
     else return;
     return true;
   });

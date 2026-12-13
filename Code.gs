@@ -855,8 +855,15 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
     else throw new Error('bad op')}
   doc.saveAndClose();CacheService.getScriptCache().removeAll(['hoSite','hoDc'])}finally{L.releaseLock()}
   const r=hoSiteLoad_(true);r.note=note;return r}
+// 遙控 A+ 交班小幫手（院內電腦的 Chrome 外掛）：交班網站按「▶ 叫 A+ 現在整理」存 cmd → 外掛每分鐘 apoll（順便記 seen＝最後連線）
+// → 拿到新指令就整理全部住院病人、黃底寫進交班單 → astat 回報 run／done／err。只存指令、時間、人數，沒有病人資料
+function hoAgent_(){try{return JSON.parse(PropertiesService.getScriptProperties().getProperty('hoAgent')||'{}')||{}}catch(e){return{}}}
+function hoAgentSet_(o){const L=LockService.getScriptLock();L.waitLock(10000);try{const a=Object.assign(hoAgent_(),o);PropertiesService.getScriptProperties().setProperty('hoAgent',JSON.stringify(a));return a}finally{L.releaseLock()}}
 function hoApi_(b){if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()?sessEmail_(b.sess):'';const me=em?meFor_(em):null,who=me?(me.name||em.split('@')[0]):'';
-  if(b.op==='load'){const r=hoSiteLoad_(!!b.force);r.me={who,email:em};return r}
+  if(b.op==='load'){const r=hoSiteLoad_(!!b.force);r.me={who,email:em};r.agent=hoAgent_();return r}
+  if(b.op==='arun'){const a=hoAgent_(),c=a.cmd,s=a.st||{};if(c&&Date.now()-c.at<30*60e3&&(s.id!==c.id||s.st==='run'))return{agent:a};return{agent:hoAgentSet_({cmd:{id:Date.now(),by:who,at:Date.now()}})}}
+  if(b.op==='apoll'){const a=hoAgentSet_({seen:Date.now(),ver:String(b.ver||'').slice(0,20)}),c=a.cmd,s=a.st||{};return{cmd:c&&Date.now()-c.at<30*60e3&&s.id!==c.id?c:null}}
+  if(b.op==='astat'){if(!/^(run|done|err)$/.test(b.st))throw new Error('bad st');return{agent:hoAgentSet_({st:{id:+b.id||0,st:b.st,msg:String(b.msg||'').slice(0,200),at:Date.now()}})}}
   if(b.op==='row')return hoRowOp_(b.row||{},who);
   if(b.op==='sug')return hoSugOp_(b);
   if(b.op==='dcdoc')return hoDcDoc_(!!b.force);

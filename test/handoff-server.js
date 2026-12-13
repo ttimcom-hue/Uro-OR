@@ -27,11 +27,12 @@ const trk=Array(17).fill('');Object.assign(trk,{0:'已排入',2:'10000002',4:'Ra
 const dv=Array(19).fill('');Object.assign(dv,{3:'10000002',8:'9.8',12:'PI-RADS 5',17:'有疝氣補片'});
 const cancerSS={getSheetByName:n=>n==='個案追蹤'?mkSheet([['h'],trk]):n==='達文西術前'?mkSheet([['h'],dv]):null};
 const sheets={};const active={getSheetByName:n=>sheets[n]||null,insertSheet:n=>(sheets[n]=mkSheet([]))};
-const cache={};
+const cache={},props={};
 Object.assign(ctx,{DocumentApp:{openById:()=>doc,ElementType:{PARAGRAPH:'P',LIST_ITEM:'L'}},
  SpreadsheetApp:{getActiveSpreadsheet:()=>active,openById:id=>id===vm.runInContext('CANCER_ID',ctx)?cancerSS:active},
  CacheService:{getScriptCache:()=>({get:k=>cache[k]||null,put:(k,v)=>{cache[k]=v},remove:k=>{delete cache[k]},removeAll:ks=>ks.forEach(k=>delete cache[k])})},
- LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}});
+ LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+ PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]==null?null:props[k],setProperty:(k,v)=>{props[k]=v}})}});
 vm.runInContext('canPHI_=()=>true;authOn=()=>false;dataGet_=()=>null;',ctx);
 const api=b=>ctx.hoApi_(Object.assign({sess:'x'},b));
 /* ---- 測試 ---- */
@@ -64,4 +65,16 @@ assert.strictEqual(ctx.hoParse([['1\n測\n10000001','','9/1 PSA 3','','11/24 RaR
  v=api({op:'row',row:{tab:'cur',op:'edit',orig:rr.c,next:rr.c.map((x,j)=>j===5?x+'\n12/5 Cr1.0':x),hl:true}});rr=v.doc.cur.find(x=>x.c[0]===orig[0]);
  const stale=Object.assign({},rr.hl[0],{text:'被改過'});assert.strictEqual(api({op:'sug',tab:'cur',orig:rr.c,items:[stale],ok:true}).sug.skip,1,'文字對不上就略過');
  v=api({op:'row',row:{tab:'cur',op:'edit',orig:rr.c,next:rr.c.map((x,j)=>j===2?x+'\n直接寫入':x)}});rr=v.doc.cur.find(x=>x.c[0]===orig[0]);assert.strictEqual(rr.hl.length,1,'沒標 hl 的不算建議');}
+/* ---- 手機遙控 A+ 交班小幫手 ---- */
+{let v=api({op:'load'});assert.deepStrictEqual(JSON.parse(JSON.stringify(v.agent)),{},'還沒連線過');
+ v=api({op:'apoll',ver:'0.2.4'});assert.strictEqual(v.cmd,null,'沒有指令');v=api({op:'load'});assert.ok(v.agent.seen>0&&v.agent.ver==='0.2.4','網站看得到最後連線');
+ v=api({op:'arun'});const id=v.agent.cmd.id;assert.ok(id>0);
+ assert.strictEqual(api({op:'arun'}).agent.cmd.id,id,'還沒接到前重按不會重送');
+ assert.strictEqual(api({op:'apoll'}).cmd.id,id,'外掛拿到指令');
+ api({op:'astat',id,st:'run',msg:'整理中：3 位'});assert.strictEqual(api({op:'apoll'}).cmd,null,'開始跑之後不再發');
+ assert.strictEqual(api({op:'arun'}).agent.cmd.id,id,'跑的時候重按不會重送');
+ api({op:'astat',id,st:'done',msg:'黃底寫進交班單 2 位'});v=api({op:'load'});assert.strictEqual(v.agent.st.st,'done');assert.strictEqual(v.agent.st.msg,'黃底寫進交班單 2 位');
+ const id2=api({op:'arun'}).agent.cmd.id;assert.ok(id2>=id,'跑完可以再叫一次');
+ assert.throws(()=>api({op:'astat',id:id2,st:'<x>'}),/bad st/);
+ assert.ok(JSON.stringify(props).length<1000&&!/10000/.test(JSON.stringify(props)),'只存指令與狀態，沒有病歷號');}
 console.log('交班網站伺服器測試：全部通過');
