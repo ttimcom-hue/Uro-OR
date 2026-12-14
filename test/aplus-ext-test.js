@@ -147,6 +147,7 @@ assert.deepStrictEqual(H.merge('', ['Cefazolin D1', 'Cefazolin D2']).add, ['Cefa
 assert.strictEqual(H.tidy(4, '12/2 Lasix 20mg IV Q12H'), 'Lasix 20mg IV Q12H', '有劑量的藥物去日期');
 assert.strictEqual(H.tidy(4, "12/3 R't RIRS"), "12/3 R't RIRS", '手術保留日期');
 assert.ok(/預防性抗生素/.test(H.question('', [], new Date())) && /removed/.test(H.question('自訂', [], new Date())), '自訂 prompt 也帶新規則');
+assert.ok(/會診/.test(H.question('自訂', [], new Date())) && /M\/D 會 科別/.test(H.DEFAULT_PROMPT), '會診寫在 Plan');
 
 // manifest 指到的檔案都存在
 const man = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'manifest.json'), 'utf8'));

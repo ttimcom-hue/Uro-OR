@@ -26,7 +26,7 @@ var HOX = (function () {
     '- Drain：管路新放；拔除的管路一定要註明（管路(側別) removed，如 F removed、P(R) removed）；今天的引流量，一條管路一行，格式 管路(側別) 昨天->今天，不寫日期、不加冒號。只有 CWV 與 Pigtail 在最後加括號寫最近一個班（白班／小夜／大夜，看哪一班最新）的量，如 c 300->150(40)、p(R) 550->200(50)；Foley、PCN 不加，如 F 1200->900、P(L) 400->350。縮寫 Foley=F、PCN=P、CWV=c、Pigtail=p，雙側一定標 (R)/(L)。',
     '- Treatment：新的手術或處置，包括已排定、還沒做的手術（M/D 術式，接續交班單的時間線，如 12/1 R\'t URS-SM）；治療用抗生素（藥名 D天數，不寫日期，如 Cefuroxime D3）：一般術前預防性抗生素不寫，交班單已經有的抗生素只寫今天的天數（同一行格式，系統會更新原本那行的天數）；特殊藥物寫藥名與劑量、不寫日期（化療藥、Lasix、Prednisolone 等類固醇、Albumin、Heparin 等，如 Lasix 20mg IV Q12H）；新 Hold 或恢復的抗凝血藥（不寫日期，如 Hold Plavix）。',
     '- Exam, lab：交班單最後一筆日期之後的新抽血，一天一行 M/D W Hb Cr K（只寫有做的項目；WBC/Leukocyte=W、Hgb/Hemoglobin=Hb、Creatinine/CREA=Cr、Potassium=K），其他檢驗只寫異常值；培養寫初步或最新結果（如 12/1 Urine cx: E. coli）；新的影像或病理報告只寫 impression 重點一行；術前 EKG、CXR 只有異常發現才寫。',
-    '- Plan：醫囑或排程上看得到、還沒寫在交班單的未來安排（M/D HH:MM 項目，如 12/2 06:00 lab、12/2 15:00 Cystography、拔F、MBD），待決定的可寫 F ?、P(R) ?。手術不寫在 Plan（寫在 Treatment）。',
+    '- Plan：醫囑或排程上看得到、還沒寫在交班單的未來安排（M/D HH:MM 項目，如 12/2 06:00 lab、12/2 15:00 Cystography、拔F、MBD），待決定的可寫 F ?、P(R) ?。手術不寫在 Plan（寫在 Treatment）。會診也寫在 Plan，一行簡短：新發出、還沒回覆的寫 M/D 會 科別 目的（如 12/2 會 CV: pre-op evaluation）；已回覆的寫 M/D 科別 回覆重點（如 12/3 CV: 可手術, Hold Plavix 5 天）。',
     '- Present illness：交班單已經寫過的診斷與問題不要再寫一次；只有診斷或主要問題改變才寫（# 主診斷, 目前問題）；不寫本次住院做的術式。攝護腺相關問題若有新影像量到體積，加 TPV=XXcc。',
     '- Past history：只有發現交班單漏掉的重要共病才寫；洗腎要寫週期 ESRD under HD (W135) 或 (W246)。',
     '不要寫：常規照護（Pain control、Monitor I/O、Check V/S、Ambulation）、正常 GCS 與生命徵象、沒有臨床意義的影像附帶發現、自己的推測或治療建議。數字照原始資料抄，找不到就不寫，不要寫「未提供」。'
@@ -42,7 +42,7 @@ var HOX = (function () {
     return p + '\n\n' + [
       '今天是 ' + md(today || new Date()) + '。上方是病患的原始資料；下方 <<< >>> 之間是交班單上這位病人目前的內容，用來判斷什麼是新的。',
       '輸出規定（優先於上面任何輸出格式）：依下列 6 個欄位輸出，每個欄位先單獨一行標題，下一行起每項一行；Drain 與藥物不寫日期（Drain 格式 管路(側別) 昨天->今天，不加冒號，只有 c、p 加(最近一班的量)），其他行首寫 M/D；沒有新資料的欄位寫「無」。不要其他說明，不要代碼區塊。',
-      '另外一定要遵守：Present illness 沒有改變寫「無」；一般術前預防性抗生素不寫；交班單已有的抗生素只寫 藥名 D今天天數；特殊藥物（化療藥、Lasix、類固醇等）寫在 Treatment 並寫劑量；手術（含已排定的）寫在 Treatment、不寫在 Plan；拔除的管路寫 管路 removed；術前 EKG、CXR 正常就不寫。',
+      '另外一定要遵守：Present illness 沒有改變寫「無」；一般術前預防性抗生素不寫；交班單已有的抗生素只寫 藥名 D今天天數；特殊藥物（化療藥、Lasix、類固醇等）寫在 Treatment 並寫劑量；手術（含已排定的）寫在 Treatment、不寫在 Plan；拔除的管路寫 管路 removed；術前 EKG、CXR 正常就不寫；會診（發出與回覆）簡短寫在 Plan。',
       '【Past history】', '【Present illness】', '【Drain】', '【Treatment】', '【Exam, lab】', '【Plan】',
       '目前交班單內容：', '<<<', cur, '>>>'
     ].join('\n');
