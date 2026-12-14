@@ -1347,7 +1347,39 @@ function ccApi_(b) {
   const me = em && typeof meFor_ === 'function' ? meFor_(em) : null, who = me ? (me.name || em.split('@')[0]) : '';
   if (b.op === 'load') return ccLoad_();
   if (b.op === 'save') return ccSave_(b, who);
+  if (b.op === 'apath') return ccPath_(b, who);
   throw new Error('bad op');
+}
+// A+ 交班小幫手按「🎗 加入癌症討論會」：新的惡性病理 → 個案追蹤（不等排程鎖，理由同 ccSave_）。
+// 已在表上：手術日期已過＝寫 L 術後結果／病理，否則寫 J 診斷／影像分期（接在原本內容後面，同一段已經有就不重複）；
+// 不在表上：加在最後一列，狀態「待討論」、B 姓名、C 病歷號、J 診斷＝病理、N 來源「A+ 病理 M/D（誰）」
+function ccPath_(b, who) {
+  const mrn = String(b.mrn || '').replace(/\D/g, '');
+  if (!/^\d{8}$/.test(mrn)) throw new Error('mrn');
+  const path = String(b.path || '').replace(/[ \t]+/g, ' ').trim().slice(0, 500);
+  if (!path) throw new Error('path');
+  const name = String(b.name || '').trim().slice(0, 20);
+  const ss = SpreadsheetApp.openById(CANCER_ID), trk = ss.getSheetByName(CS.TRK), n = trk.getLastRow();
+  const v = n > 1 ? trk.getRange(2, 1, n - 1, 17).getValues() : [];
+  const src = 'A+ 病理 ' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d') + (who ? '（' + who + '）' : '');
+  const i = v.findIndex(r => String(r[2]).trim().replace(/^'/, '') === mrn);
+  if (i >= 0) {
+    const row = v[i], st = String(row[0] || ''), op = row[3] instanceof Date && row[3].getTime() <= Date.now();
+    const col = op ? 12 : 10, cur = String(row[col - 1] == null ? '' : row[col - 1]).trim();
+    if (cur.replace(/\s+/g, ' ').indexOf(path) >= 0) return { st: 'same', status: st };
+    trk.getRange(i + 2, col).setValue(cur ? cur + '\n' + path : path);
+    return { st: 'updated', status: st, col: CS_TRK_HEAD[col - 1] };
+  }
+  // 最後一個有姓名或病歷號的列（G、H 欄預先填了公式，不能用 getLastRow）
+  const bc = trk.getRange(2, 2, Math.max(1, n - 1), 2).getValues();
+  let last = 1;
+  bc.forEach((r, k) => { if (String(r[0]).trim() || String(r[1]).trim()) last = k + 2; });
+  const r0 = last + 1;
+  trk.getRange(r0, 1, 1, 3).setValues([['待討論', name, "'" + mrn]]);
+  trk.getRange(r0, 10).setValue(path);
+  trk.getRange(r0, 14).setValue(src);
+  try { if (!trk.getRange(r0, 7).getFormula()) trk.getRange(r0, 7, 1, 2).setFormulas([[csTrackerG_(r0), csTrackerH_(r0)]]); } catch (e) { /* 公式補不上不影響 */ }
+  return { st: 'added', status: '待討論' };
 }
 function ccLoad_() {
   const ss = SpreadsheetApp.openById(CANCER_ID), trk = ss.getSheetByName(CS.TRK), n = trk.getLastRow();

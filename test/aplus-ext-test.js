@@ -147,6 +147,25 @@ assert.deepStrictEqual(H.merge('', ['Cefazolin D1', 'Cefazolin D2']).add, ['Cefa
 assert.strictEqual(H.tidy(4, '12/2 Lasix 20mg IV Q12H'), 'Lasix 20mg IV Q12H', '有劑量的藥物去日期');
 assert.strictEqual(H.tidy(4, "12/3 R't RIRS"), "12/3 R't RIRS", '手術保留日期');
 assert.ok(/預防性抗生素/.test(H.question('', [], new Date())) && /removed/.test(H.question('自訂', [], new Date())), '自訂 prompt 也帶新規則');
+// 住院狀態、警示、惡性病理（不寫進交班單格子，給入出院提醒、培養對照、癌症討論會用）
+{
+  const q = H.question('自訂', [], new Date());
+  assert.ok(['【Status】', '【Alert】', '【Pathology】'].every(s => q.includes(s)) && /藥物敏感性/.test(H.DEFAULT_PROMPT), '問題帶 3 個新欄位');
+  const sg = H.suggest(['', '', '', '', '', '', 'old plan'], '【Plan】\n12/4 06:00 lab\n【Status】\n住院中 6002 測試乙 65M\n【Alert】\nUrine cx E. coli 對 Cefazolin R\n- 無\n【Pathology】\n12/2 Prostate bx: Adenocarcinoma GS 4+3');
+  assert.deepStrictEqual(sg.cols.map(c => c.j), [6], '新欄位不寫進格子');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(sg.status)), { adm: { bed: '6002', name: '測試乙 65M' } });
+  assert.deepStrictEqual(Array.from(sg.alerts), ['Urine cx E. coli 對 Cefazolin R']);
+  assert.deepStrictEqual(Array.from(sg.path), ['12/2 Prostate bx: Adenocarcinoma GS 4+3']);
+  const em = H.suggest([], '【Plan】\n無\n【Status】\n無\n【Alert】\n無\n【Pathology】\n無');
+  assert.ok(!em.status && !em.alerts.length && !em.path.length, '寫「無」就沒有');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(H.status(['已出院 12/3']))), { dc: '12/3' });
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(H.status(['已出院']))), { dc: '' });
+  assert.strictEqual(H.status(['住院中 A12-3 測試 80F']).adm.bed, 'A12-3', '床號可以有英文');
+  assert.strictEqual(H.status(['住院中 測試 80F']).adm.bed, '', '80F 不是床號');
+  assert.strictEqual(H.ymdOf('12/30', new Date(2027, 0, 3)), '2026-12-30', '跨年');
+  assert.strictEqual(H.ymdOf('1/2', new Date(2027, 0, 3)), '2027-01-02');
+  assert.strictEqual(H.ymdOf('', new Date(2027, 0, 3)), '2027-01-03', '沒日期＝今天');
+}
 assert.ok(/會診/.test(H.question('自訂', [], new Date())) && /M\/D 會 科別/.test(H.DEFAULT_PROMPT), '會診寫在 Plan');
 
 // manifest 指到的檔案都存在

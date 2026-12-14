@@ -1,0 +1,57 @@
+// A+ 交班小幫手面板整套流程（瀏覽器，書籤版跑在假的 A+ 頁面、假的 Apps Script，只用假資料）：
+// 交班單產生的書籤直接登入 → 目前住院中＋即將入院＋手動加的新病人一起整理 → ⚠ 培養／抗生素、🏠 已出院、🛏 已入院、➕ 新病人、🎗 惡性病理
+// → 自動黃底只寫目前住院中 → 按鈕：加入癌症討論會、入院、加到交班單、出院
+// 執行：node test/aplus-flow-test.js（沒有 playwright 就略過）
+let chromium; try { ({ chromium } = require('playwright')); } catch (e) { console.log('（沒有 playwright，略過）'); process.exit(0); }
+const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert'); const R = path.join(__dirname, '..') + '/';
+const ANS = {
+  '10000001': '【Plan】\n12/4 06:00 lab\n【Status】\n已出院 12/3\n【Alert】\nUrine cx E. coli 對 Cefazolin R，目前用 Cefazolin\n【Pathology】\n12/2 Prostate bx: Adenocarcinoma GS 4+3',
+  '10000002': '【Treatment】\nCeftriaxone D1\n【Status】\n住院中 6002 測試乙 65M\n【Alert】\n無\n【Pathology】\n無',
+  '10000003': '【Exam, lab】\n12/3 W 9.1 Hb 12 Cr 1.0\n【Status】\n住院中 6003 測試丙 80F\n【Pathology】\n無',
+};
+// 假的 page.js：收到 run 就回固定的 A+ 回覆；10000004 模擬讀不到（已出院）
+const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.source!==window||!d||d.src!=='hox-c'||d.cmd!=='run')return;
+  const A=${JSON.stringify(ANS)};setTimeout(()=>window.postMessage(A[d.mrn]?{src:'hox-p',id:d.id,done:true,text:A[d.mrn]}:{src:'hox-p',id:d.id,done:true,err:'等太久：病人資料（已出院或病歷號不對？）'},location.origin),50)});`;
+(async () => {
+  const c = {}; vm.createContext(c); vm.runInContext(fs.readFileSync(R + 'HandoffDoc.gs', 'utf8') + ';this.f=hdBmHref_;', c);
+  const href = c.f({ token: 'TOK', exp: Date.now() + 3600e3, me: { name: '測試醫師' } });
+  const doc = { cur: [['6001\n測試甲 70M\n10000001', 'HTN', '', '', '', '', ''], ['6004\n測試丁 60M\n10000004', '', '', '', '', '', '']], up: [['12/3\n測試乙 65M\n10000002', 'DM', '', '', '', '', '']] };
+  const ops = [];
+  const b = await chromium.launch(), ctx = await b.newContext(), errs = [];
+  await ctx.route('https://raw.githubusercontent.com/**', r => { const f = new URL(r.request().url()).pathname.replace('/ttimcom-hue/Uro-OR/main/', '');
+    r.fulfill({ body: f === 'aplus-ext/page.js' ? FAKE_PAGE : fs.readFileSync(R + f), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' } }); });
+  await ctx.route('https://script.google.com/**', async r => { const bd = JSON.parse(r.request().postData() || '{}'); let v = {};
+    if (bd.action === 'ho' && bd.op === 'load') v = { doc: { cur: doc.cur.map(c => ({ c })), up: doc.up.map(c => ({ c })) }, me: { who: '測試醫師' } };
+    else if (bd.action === 'ho' && bd.op === 'row') { const w = bd.row; ops.push(w.op + ':' + w.tab + (w.hl ? ':hl' : '') + (w.bed ? ':' + w.bed : '') + (w.meta ? ':' + w.meta.dcd : ''));
+      const T = doc[w.tab], i = w.orig ? T.findIndex(x => JSON.stringify(x) === JSON.stringify(w.orig)) : -1;
+      if (w.op === 'edit') T[i] = w.next;
+      if (w.op === 'admit') { const x = T.splice(i, 1)[0]; const l = x[0].split('\n'); l[0] = w.bed; x[0] = l.join('\n'); doc.cur.push(x); }
+      if (w.op === 'add') doc.cur.push(w.next);
+      if (w.op === 'dc') { T.splice(i, 1); v = { note: 'moved:2026-12' }; } }
+    else if (bd.action === 'cc') { ops.push('cc:' + bd.op + ':' + bd.mrn + ':' + bd.name); v = { st: 'added' }; }
+    r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ ok: true, value: v }) }); });
+  await ctx.route('**://intranet.chimei.org.tw/**', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<html><body>假 A+ 頁面</body></html>' }));
+  const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
+  await p.goto('http://intranet.chimei.org.tw/hasWeb/%E5%B7%A1%E6%88%BF%E5%A4%A7%E8%81%AF%E7%9B%9F.html');
+  await p.evaluate(src => (0, eval)(decodeURIComponent(src.slice(11))), href);
+  const T = () => p.evaluate(() => document.getElementById('hox-root').shadowRoot.querySelector('.bd').innerText);
+  const sh = s => p.locator('#hox-root').locator(s);
+  await p.waitForFunction(() => { const h = document.getElementById('hox-root'); return h && /即將入院 1 位/.test(h.shadowRoot.textContent); }, null, { timeout: 8000 }).catch(async e => { console.log('ERR', errs, await p.evaluate(() => document.body.innerHTML.slice(0, 300))); throw e; });
+  await sh('#newmrn').fill('10000003'); await sh('[data-newpt]').click();
+  await sh('[data-all]').check(); await sh('[data-run]').click();
+  await p.waitForFunction(() => /整理完：/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 15000 });
+  let t = await T();
+  const has = s => t.includes(s);
+  ['⚠ Urine cx E. coli 對 Cefazolin R', 'A+ 顯示已出院（12/3）', '如果已經出院', 'A+ 顯示已入院', 'A+ 顯示住院中', '惡性病理：12/2 Prostate bx'].forEach(k => assert.ok(has(k), '畫面要有：' + k));
+  assert.deepStrictEqual(ops, ['edit:cur:hl'], '自動黃底只寫目前住院中');
+  await sh('[data-cc="10000001|0"]').click(); await p.waitForFunction(() => /已加入個案追蹤/.test(document.getElementById('hox-root').shadowRoot.textContent));
+  await sh('[data-admit="10000002"]').click(); await p.waitForFunction(() => /已搬到「目前住院中」，建議已黃底寫入/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
+  await sh('[data-bed="10000003"]').fill('6003A'); await sh('[data-addnew="10000003"]').click();
+  await p.waitForFunction(() => /已加到交班單「目前住院中」/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
+  await sh('[data-dcd="10000001"]').fill('2026-12-03'); await sh('[data-dc="10000001"]').click();
+  assert.deepStrictEqual(ops, ['edit:cur:hl', 'cc:apath:10000001:測試甲', 'admit:up:6002', 'edit:cur:hl', 'add:cur', 'edit:cur:hl', 'dc:cur:2026-12-03']);
+  assert.deepStrictEqual(doc.cur.map(r => r[0].replace(/\n/g, '/') + ' | ' + r.slice(1).filter(Boolean).join(' / ')),
+    ['6004/測試丁 60M/10000004 | ', '6002/測試乙 65M/10000002 | DM / Ceftriaxone D1', '6003A/測試丙 80F/10000003 | 12/3 W 9.1 Hb 12 Cr 1.0']);
+  assert.strictEqual(doc.up.length, 0); assert.deepStrictEqual(errs, []);
+  await b.close(); console.log('A+ 面板流程測試通過');
+})().catch(e => { console.error(e); process.exit(1); });
