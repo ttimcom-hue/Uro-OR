@@ -11,7 +11,7 @@
 //   study.mock   開始模考（mode＝real 真題重考／sim 仿真模考 150 題／quiz 小考；抽題，不含答案）；study.mockInfo 可選的年度；study.mockSubmit 交卷：照正式規則計分、寫模考與作答、答錯歸 1 盒
 //   study.progress 進度分頁：總覽、章節進度、最弱主題、每週趨勢、模考分數、讀書階段
 //   study.explain 考卷題目沒有解析時，按「產生解析」才呼叫 AI，存回題目分頁
-//   study.wrong 錯題本：自己答錯過的題目（錯幾次、最近錯的日期、盒號、自己寫的盲點），依類別統計；study.note 存「我的盲點」；study.related 一題的相關必背與章節筆記連結
+//   study.wrong 錯題本：自己答錯過的題目（錯幾次、最近錯的日期、盒號、自己寫的盲點），依類別統計；study.note 存「我的盲點」；study.related 一題的相關必背、口訣與章節筆記連結；study.mnemos 口訣一覽
 //   study.classify 沒有主題（或主題不在 12 類）的題目請 AI 分類，寫回「主題」欄：一次最多 30 題（公用題只有管理員能補，個人題只補自己的）
 //   study.plan   讀書計畫：本週該讀的章與目標、進度、預計讀完日；study.read 標章節讀完／取消；study.planSet 調整每週目標
 //   study.oral   口試模擬：開始（AI 產生病例）、每階段作答（AI 評分、最多追問一次）、結束寫「口試」分頁
@@ -76,7 +76,7 @@ const STUDY_ORAL_EVAL_SCHEMA = { type: 'object', additionalProperties: false, re
 const STUDY_TABS = {
   '題目': ['id', '類型', '章號', '章名', '主題', '題目', '選項', '答案', '解析', '頁碼', '來源', '建立日期', '狀態', '待查原因', '年度', '原題號', '區段', '出現年度', '釋疑', '擁有者'],
   '口試題庫': ['擁有者', '類別', '題目', '要點', '出處', '年份', '建立日期'],
-  '必背': ['章號', '項目', '內容', '頁碼', '來源'],
+  '必背': ['章號', '項目', '內容', '頁碼', '來源', '主題'],   // 主題：沒有章號的條目（整理的必背、口訣）用；筆記流程只寫前 5 欄
   '章節': ['章號', '章名', '主題', '優先級', '已讀', '已匯入 Anki', '考點卡題數', '近 30 天正確率', '筆記連結', '讀完日期'],
   '狀態': ['使用者', '題目 id', '盒號', '下次日期', '作答次數', '答對次數'],
   '作答': ['時間', '使用者', '題目 id', '模式', '作答', '對錯', '用時秒'],
@@ -538,6 +538,7 @@ function studyApi_(b) {
   if (op === 'wrong') return studyWrong_(email, b);
   if (op === 'note') return studyNote_(email, b);
   if (op === 'related') return studyRelated_(email, b);
+  if (op === 'mnemos') return studyMnemos_(email);
   if (op === 'plan') return studyPlanApi_(email);
   if (op === 'read') return studyReadApi_(email, b);
   if (op === 'planSet') return studyPlanSet_(email, b);
@@ -1369,7 +1370,7 @@ function studyOralAi_(ss, email, wantTopic, focus, scope, weakDim) {
   studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
   const qs = studyQs_(ss, email).filter(studyUsable_);
   const myOral = studyOralBank_(ss, email).filter(o => scope === 'mine' ? o.mine : scope === 'public' ? !o.mine : true);
-  const facts = studyTab_(ss, '必背').rows.map(r => ({ ch: +r[0] || 0, item: String(r[1] || ''), content: String(r[2] || ''), pg: +r[3] || 0, src: String(r[4] || '') })).filter(f => f.item || f.content);
+  const facts = studyTab_(ss, '必背').rows.map(studyFact_).filter(f => f.item || f.content);
   const topicOf = x => studyTopic_(x, chMap);
   const avail = [];
   facts.concat(qs).concat(myOral).forEach(x => { const t = topicOf(x); if (avail.indexOf(t) < 0) avail.push(t); });
@@ -1381,7 +1382,7 @@ function studyOralAi_(ss, email, wantTopic, focus, scope, weakDim) {
   }
   const topic = studyOralTopic_(wantTopic, avail, weak);
   if (!topic) throw new Error(wantTopic ? '題庫裡還沒有「' + wantTopic + '」的必背或考題，換個主題' : '題庫還沒有必背或考題，無法出口試題');
-  let mat = studyOralMaterial_(facts.filter(f => topicOf(f) === topic), qs.filter(q => topicOf(q) === topic));
+  let mat = studyOralMaterial_(facts.filter(f => topicOf(f) === topic && !studyIsMnemo_(f)), qs.filter(q => topicOf(q) === topic));
   // 使用者的口試題：當成「考官曾經問過的題目」（最多 8 題）；同類已審病例（最多 4 張）
   studyShuffle_(myOral.filter(o => topicOf(o) === topic)).slice(0, 8).forEach(o => mat.push({ text: '考官曾問過：' + o.q + (o.pts ? '。要點：' + o.pts : ''), src: '個人口試題' + (o.year ? ' ' + o.year : '') + (o.src ? ' ' + o.src : ''), ch: 0 }));
   studyShuffle_(studyCases_(ss, email).filter(c => c.status === '已審' && studyCatName_(c.topic) === topic)).slice(0, 4).forEach(c => mat.push({ text: studyCaseText_(c), src: '病例庫 ' + (c.src || c.title), ch: 0 }));
@@ -1639,7 +1640,7 @@ function studyExplain_(email, b) {
   studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
   const topic = studyTopic_(q, chMap);
   const topicOf = x => studyTopic_(x, chMap);
-  const facts = studyTab_(ss, '必背').rows.map(r => ({ ch: +r[0] || 0, item: String(r[1] || ''), content: String(r[2] || ''), pg: +r[3] || 0, src: String(r[4] || '') })).filter(f => (f.item || f.content) && topicOf(f) === topic);
+  const facts = studyTab_(ss, '必背').rows.map(studyFact_).filter(f => (f.item || f.content) && topicOf(f) === topic && !studyIsMnemo_(f));
   const mat = studyOralMaterial_(facts, []).slice(0, 15);
   const prompt = STUDY_EXPLAIN_PROMPT.replace('{{q}}', q.q).replace('{{opts}}', q.opts.map((o, k) => 'ABCDE'[k] + '. ' + o.replace(/^[A-E][.．、)）]\s*/, '')).join('\n'))
     .replace('{{ans}}', q.ans).replace('{{material}}', mat.length ? mat.map(x => `[${x.id}] ${x.text}`).join('\n') : '（沒有）');
@@ -1716,6 +1717,18 @@ function studyKeys_(s) {
   zh.split(' ').forEach(seg => { for (let i = 0; i + 1 < seg.length; i++) { const w = seg.substr(i, 2); if (STUDY_STOP.indexOf(w) < 0) k[w] = 1; } });
   return k;
 }
+// 必背的一列；項目以「🧠」開頭的是口訣
+function studyFact_(r) { return { ch: +r[0] || 0, item: String(r[1] || ''), content: String(r[2] || ''), pg: +r[3] || 0, src: String(r[4] || ''), topic: studyCatName_(r[5]) || String(r[5] || '').trim() }; }
+function studyIsMnemo_(f) { return /^\s*🧠/.test(f.item); }
+// 口訣一覽：依 12 類分組
+function studyMnemos_(email) {
+  const ss = studySS_();
+  const chMap = {};
+  studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
+  const by = {};
+  studyTab_(ss, '必背').rows.map(studyFact_).filter(studyIsMnemo_).forEach(f => { const t = studyTopic_(f, chMap); (by[t] = by[t] || []).push({ item: f.item.replace(/^\s*🧠\s*/, ''), content: f.content, src: f.src }); });
+  return { topics: STUDY_CATS.map(c => c[0]).filter(t => by[t]).map(t => ({ topic: t, list: by[t] })) };
+}
 function studyOverlap_(a, b) { let n = 0; Object.keys(a).forEach(w => { if (b[w]) n += /^[a-z]/.test(w) ? 2 : 1; }); return n; }
 function studyRelated_(email, b) {
   const id = String(b.id || '');
@@ -1728,16 +1741,19 @@ function studyRelated_(email, b) {
   const topic = studyTopic_(q, chMap);
   const L = q.ans.split('/').map(x => q.opts['ABCDE'.indexOf(x)] || '').join(' ');
   const key = studyKeys_(q.q + ' ' + q.opts.join(' ') + ' ' + L + ' ' + L);   // 正解選項的字多算一次
-  const facts = studyTab_(ss, '必背').rows.map(r => ({ ch: +r[0] || 0, item: String(r[1] || ''), content: String(r[2] || ''), pg: +r[3] || 0, src: String(r[4] || '') }))
+  const facts = studyTab_(ss, '必背').rows.map(studyFact_)
     .filter(f => f.item || f.content)
-    .map(f => ({ f: f, s: studyOverlap_(key, studyKeys_(f.item + ' ' + f.content)) + (studyTopic_(f, chMap) === topic ? 1 : 0) }))
-    .filter(x => x.s >= 3).sort((x, y) => y.s - x.s).slice(0, 5)
-    .map(x => ({ item: x.f.item, content: x.f.content.slice(0, 600), ch: x.f.ch, pg: x.f.pg, src: x.f.src, link: (chMap[x.f.ch] || {}).link || '' }));
+    .map(f => ({ f: f, s: studyOverlap_(key, studyKeys_(f.item + ' ' + f.content)) + (studyTopic_(f, chMap) === topic ? 2 : 0) }))
+    // 同主題重疊 3 分、跨主題要 5 分才算（必背表大了以後避免張冠李戴）
+    .filter(x => x.s >= 5).sort((x, y) => y.s - x.s);
+  const pickF = x => ({ item: x.f.item.replace(/^\s*🧠\s*/, ''), content: x.f.content.slice(0, 600), ch: x.f.ch, pg: x.f.pg, src: x.f.src, link: (chMap[x.f.ch] || {}).link || '' });
+  const mnemos = facts.filter(x => studyIsMnemo_(x.f)).slice(0, 2).map(pickF);
+  const plainF = facts.filter(x => !studyIsMnemo_(x.f)).slice(0, 5).map(pickF);
   const chapters = chs.filter(c => c.ch && c.topic && (STUDY_TOPIC_MAP[c.topic] || c.topic) === topic)
     .map(c => ({ c: c, s: studyOverlap_(key, studyKeys_(c.name)) + (c.ch === q.ch ? 10 : 0) + (c.link ? 1 : 0) }))
     .filter(x => x.s >= 2).sort((x, y) => y.s - x.s).slice(0, 3)
     .map(x => ({ ch: x.c.ch, name: x.c.name, link: x.c.link }));
-  return { topic: topic, facts: facts, chapters: chapters };
+  return { topic: topic, facts: plainF, mnemos: mnemos, chapters: chapters };
 }
 
 // ---------- 補主題（考卷第 121～150 題、筆記系統的題目常沒有 12 類主題，統計會全算到「手術及併發症」） ----------

@@ -883,7 +883,8 @@ t('AI 補主題：公用題只有管理員能補、個人題只補自己的、AI
 t('錯題本：只列自己答錯的、穩定答對的移出、盲點只有本人、相關必背依關鍵字', () => {
   const E = makeEnv(); E.studySetup();
   E.sheets['題目'].data.push(qRow('w1', '結石', 'B', '', '有關 cystine stone 的治療何者正確'), qRow('w2', '感染', 'A', '', '急性腎盂腎炎假題'), qRow('w3', '外傷', 'A', '', '腎臟外傷假題'));
-  E.sheets['必背'].data.push([0, 'Cystine stone 治療', '大量飲水、鹼化尿液（pH > 7）、tiopronin', 12, '假教科書'], [0, '不相關', 'BCG 灌注副作用', 3, '假']);
+  E.sheets['必背'].data.push([0, 'Cystine stone 治療', '大量飲水、鹼化尿液（pH > 7）、tiopronin', 12, '假教科書', '結石'], [0, '不相關', 'BCG 灌注副作用', 3, '假'],
+    [0, '跨主題只差一點', 'cystine stone 在感染章節', '', '假', '感染']);
   E.api('me', 'answer', { id: 'w1', choice: 'A' }); E.api('me', 'answer', { id: 'w1', choice: 'C' }); E.api('me', 'answer', { id: 'w2', choice: 'B' });
   E.api('other', 'answer', { id: 'w3', choice: 'B' }); E.api('me', 'answer', { id: 'w3', choice: 'A' });
   let w = E.api('me', 'wrong', {});
@@ -900,7 +901,22 @@ t('錯題本：只列自己答錯的、穩定答對的移出、盲點只有本�
   E.api('me', 'note', { id: 'w1', note: '' });
   assert.strictEqual(E.sheets['錯題筆記'].data.filter(r => r[1] === 'w1').length, 0);
   const rel = E.api('me', 'related', { id: 'w1' });
-  assert.deepStrictEqual(rel.facts.map(f => f.item), ['Cystine stone 治療']);
+  assert.deepStrictEqual(rel.facts.map(f => f.item), ['Cystine stone 治療'], '同主題 3 分就算，跨主題要 5 分');
+});
+
+t('必背：主題欄、🧠 口訣列在相關必背與口訣總表，不進口試素材', () => {
+  const E = makeEnv(); E.studySetup();
+  assert.strictEqual(E.sheets['必背'].data[0][5], '主題');
+  E.sheets['題目'].data.push(qRow('m1', '結石', 'A', '', '下列何者為 radiolucent stone'));
+  E.sheets['必背'].data.push([0, 'Radiolucent stone', 'uric acid、xanthine、indinavir', '', 'AI 整理', '結石'],
+    [0, '🧠 Radiolucent 口訣', '尿尿黃 D 陰（radiolucent stone）：uric acid、ammonium urate、xanthine、DHA、indinavir', '', '口訣', '結石'],
+    [0, '🧠 RTA 口訣', '一遠結石、二近不結', '', '口訣', '感染']);
+  const rel = E.api('me', 'related', { id: 'm1' });
+  assert.deepStrictEqual(rel.facts.map(f => f.item), ['Radiolucent stone']);
+  assert.deepStrictEqual(rel.mnemos.map(f => f.item), ['Radiolucent 口訣'], '口訣去掉 🧠 另外列');
+  const mn = E.api('me', 'mnemos', {});
+  const all = JSON.stringify(mn);
+  assert.ok(all.includes('Radiolucent 口訣') && all.includes('RTA 口訣') && !all.includes('"Radiolucent stone"'), '總表只有口訣');
 });
 
 console.log(`\n全部通過（${n} 項）`);

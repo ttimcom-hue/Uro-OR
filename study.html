@@ -615,14 +615,15 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
 document.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.b2file;if(!k)return;const f=e.target.files[0];if(!f)return;
  const rd=new FileReader();rd.onload=()=>{const r=k==='mcq'?BANK.mcqFromCsv(String(rd.result)):k==='case'?BANK.caseFromCsv(String(rd.result)):k==='img'?BANK.imgFromCsv(String(rd.result)):BANK.oralFromCsv(String(rd.result));BP={kind:k,name:f.name,rows:r.rows,err:r.err};bMsg='';render()};rd.readAsText(f,'utf-8')});
 // ---------- 錯題本 ----------
-let WR=null,wErr='',wTopic='',wHide=false,wOpen={};const REL={};   // WR {total,hard,topics,list}；REL 相關必背快取
+let MN=null,WR=null,wErr='',wTopic='',wHide=false,wOpen={};const REL={};   // WR {total,hard,topics,list}；REL 相關必背快取
 async function loadWrong(){wErr='';try{WR=await api('study.wrong',{topic:'',max:300})}catch(e){wErr=e.message}render()}
 function relHtml(it){const r=REL[it.id];
  if(!r)return `<button class="btn ghost small" data-rel="${esc(it.id)}">📚 相關必背與筆記</button>`;
  if(r==='busy')return '<p class="muted">找相關必背中…</p>';
  if(r.err)return `<p class="warn">${esc(r.err)}</p>`;
- if(!r.facts.length&&!r.chapters.length)return '<p class="muted">必背表裡沒有找到相關的條目（筆記流程補了考點卡之後會變多）。</p>';
- return `<div class="rv"><b>📚 相關必背</b>${r.facts.map(f=>`<div style="margin:6px 0"><b>${esc(f.item)}</b>：${esc(f.content)}<div class="src">${f.link?`<a href="${esc(f.link)}" target="_blank" rel="noopener">`:''}${esc([f.src,f.ch?'Ch '+f.ch:'',f.pg?'p.'+f.pg:''].filter(Boolean).join('｜')||'筆記')}${f.link?'</a>':''}</div></div>`).join('')}
+ const mn=r.mnemos||[];
+ if(!r.facts.length&&!r.chapters.length&&!mn.length)return '<p class="muted">必背表裡沒有找到相關的條目（筆記流程補了考點卡之後會變多）。</p>';
+ return `${mn.map(m=>`<div class="rv" style="border-left:4px solid #e0a800"><b>🧠 ${esc(m.item)}</b><div>${esc(m.content)}</div></div>`).join('')}<div class="rv"><b>📚 相關必背</b>${r.facts.map(f=>`<div style="margin:6px 0"><b>${esc(f.item)}</b>：${esc(f.content)}<div class="src">${f.link?`<a href="${esc(f.link)}" target="_blank" rel="noopener">`:''}${esc([f.src,f.ch?'Ch '+f.ch:'',f.pg?'p.'+f.pg:''].filter(Boolean).join('｜')||'筆記')}${f.link?'</a>':''}</div></div>`).join('')}
   ${r.chapters.length?`<div class="src">📖 讀這幾章：${r.chapters.map(c=>c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch} ${esc(c.name)}</a>`:`Ch ${c.ch} ${esc(c.name)}`).join('、')}</div>`:''}</div>`}
 async function loadRel(id){REL[id]='busy';render();try{REL[id]=await api('study.related',{id})}catch(e){REL[id]={err:'找不到：'+e.message}}render()}
 function wrongView(){const g=gate();if(g&&!D)return g;
@@ -634,8 +635,11 @@ function wrongView(){const g=gate();if(g&&!D)return g;
   <div class="row" style="flex-wrap:wrap"><button class="btn small ${wTopic?'ghost':''}" data-w="topic" data-t="">全部</button>${WR.topics.map(t=>`<button class="btn small ${wTopic===t.topic?'':'ghost'}" data-w="topic" data-t="${esc(t.topic)}">${esc(SHORT[t.topic]||t.topic)} ${t.n}${t.hard?`<span style="color:#c0392b">（${t.hard}）</span>`:''}</button>`).join('')}</div>
   <div class="row" style="flex-wrap:wrap;margin-top:8px"><label><input type="checkbox" data-w="hide" ${wHide?'checked':''}> 先遮住答案（自己再想一次）</label>
   <button class="btn ghost small" data-w="anki">⬇ 匯出 Anki</button><button class="btn ghost small" data-w="nblm">⬇ 匯出 NotebookLM 複習包</button></div>
+  <button class="btn ghost small" data-w="mn">🧠 ${MN?'收起口訣':'看全部口訣'}</button>
   <p class="muted" style="margin:6px 0 0">匯出的是目前篩選的 ${L.length} 題。Anki：檔案 → 匯入，選這個 .txt；NotebookLM：新增來源 → 上傳這個 .md，就能用它出測驗、做語音摘要、問問題。</p></div>
- ${L.map(wCard).join('')}`}
+ ${MN?mnHtml():''}${L.map(wCard).join('')}`}
+function mnHtml(){if(MN==='busy')return '<p class="muted">載入口訣中…</p>';if(MN.err)return `<p class="warn">${esc(MN.err)}</p>`;
+ return `<div class="card"><h2>🧠 口訣與易混淆整理</h2>${MN.topics.length?MN.topics.map(t=>`<details><summary><b>${esc(t.topic)}</b>（${t.list.length}）</summary>${t.list.map(m=>`<div class="rv"><b>${esc(m.item)}</b><div>${esc(m.content)}</div></div>`).join('')}</details>`).join(''):'<p class="muted">必背表還沒有口訣（項目以 🧠 開頭的列）。</p>'}</div>`}
 function wCard(x){const show=!wHide||wOpen[x.id];
  return `<div class="card"><div class="qmeta"><span><span class="tag ${x.wrong>=2?'warnt':''}">錯 ${x.wrong} 次${x.n?` / 做 ${x.n} 次`:''}</span>${x.last?` <span class="muted">最近 ${esc(x.last.slice(5))}</span>`:''}${x.seen&&x.seen.length?` <span class="tag">考古題 ${esc(x.seen.slice(-3).join('、'))}</span>`:''}</span><span>${esc(x.topic)}・盒 ${x.box}</span></div>
   <div class="qtext">${esc(x.q)}</div>${x.opts.map((o,k)=>{const Lt='ABCDE'[k];return `<div class="opt ${show&&isAns(Lt,x.ans)?'right':''}" style="cursor:default"><span class="k">${Lt}</span><span>${esc(String(o).replace(/^[A-E][.．、)）]\s*/,''))}</span></div>`}).join('')}
@@ -654,6 +658,7 @@ document.addEventListener('click',async e=>{const r=e.target.closest&&e.target.c
  const b=e.target.closest&&e.target.closest('[data-w]');if(!b||b.tagName==='INPUT')return;const a=b.dataset.w;
  if(a==='reload')loadWrong();
  else if(a==='topic'){wTopic=b.dataset.t;render()}
+ else if(a==='mn'){if(MN&&MN!=='busy'){MN=null;render();return}MN='busy';render();try{MN=await api('study.mnemos',{})}catch(x){MN={err:'讀不到：'+x.message}}render()}
  else if(a==='open'){wOpen[b.dataset.id]=1;render()}
  else if(a==='anki'){const L=wList();if(L.length)dl('專科錯題_Anki.txt',ankiTxt(L))}
  else if(a==='nblm'){const L=wList();if(L.length)dl('專科錯題_NotebookLM.md',nblmMd(L))}
