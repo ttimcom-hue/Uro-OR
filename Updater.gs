@@ -15,6 +15,7 @@ const GH_FILES = [
   ['cancer/CancerSheet.gs', 'CancerSheet', 'SERVER_JS', /^function setupCancerSheet\b/m],
   ['Line.gs', 'Line', 'SERVER_JS', /^function lineHook_\b/m],
   ['Study.gs', 'Study', 'SERVER_JS', /^function studyApi_\b/m],
+  ['Surg.gs', 'Surg', 'SERVER_JS', /^function surgApi_\b/m],
   ['Updater.gs', 'Updater', 'SERVER_JS', /^function updateFromGitHub\b/m],
   ['index.html', 'index', 'HTML', null],
 ];

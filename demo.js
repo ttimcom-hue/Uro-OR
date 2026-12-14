@@ -13,7 +13,7 @@ var on=false;try{on=G.call(sessionStorage,FLAG)==='1'}catch(e){}
 if(!on)return;
 window.URO_DEMO=true;
 var page=location.pathname.split('/').pop()||'index.html';
-if(/^(handoff|cancer|aplus|study)\.html$/.test(page)){location.replace('demo.html#'+page.replace('.html',''));return}
+if(/^(handoff|cancer|aplus|study|surg)\.html$/.test(page)){location.replace('demo.html#'+page.replace('.html',''));return}
 
 /* ---- 本機儲存換成另一區 ---- */
 var PRE='demo:';

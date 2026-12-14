@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<script>/* 安裝版（加到主畫面）重新打開時回到「這個 App 的網站」：例如在刀房調度板 App 裡點到科務入口，退出重進會回到調度板；退出時本來就在調度板就不動。
+  App 從主畫面圖示打開時網址帶 ?source=pwa（manifest 的 start_url）→ 記下這個 App 的網站（or:pwaHome）。
+  之後若是「新的一次開啟」（sessionStorage 是空的，iOS 會直接開回上次的頁面）或離開超過 10 分鐘再回來，而目前不在那個網站，就轉回去。
+  同一次使用中點來點去不受影響；行事曆（calendar.html）算科務入口的一部分。所有網站的 <head> 都有這一段，要一起改。 */
+(function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:')return;
+var site=function(p){return p.replace(/index\.html$/,'')},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
+if(/[?&]source=pwa(&|$)/.test(location.search))L.setItem(K,here);
+else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('or:pwaSess','1');go(h);return}}
+S.setItem('or:pwaSess','1');
+var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
+}catch(e){}})();</script>
+<script src="demo.js?v=1"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="外科讀書"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="surg.webmanifest"><link rel="apple-touch-icon" href="surg-apple-touch-icon.png?v=1"><link rel="icon" type="image/png" href="surg-favicon.png?v=1"><meta name="theme-color" content="#17616e"><meta property="og:title" content="外科讀書：外專＋ATLS"><meta property="og:description" content="外科專科、ATLS 考古題刷題、模考、重點"><meta property="og:image" content="og-surg.png?v=1"><meta property="og:type" content="website">
+<title>外科讀書：外專＋ATLS</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f7f7,#0c1314);--card:light-dark(#fff,#152022);--ink:light-dark(#122a2e,#e3f0f1);--mut:light-dark(#5c7378,#93aaae);--line:light-dark(#d8e4e5,#26393c);--acc:light-dark(#17616e,#3aa3b5);--soft:light-dark(#e2f0f2,#173238);--ok:#1f8a5b;--okbg:light-dark(#e2f4ea,#123224);--bad:#d64545;--badbg:light-dark(#fde8e8,#3b1717)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+header{background:var(--acc);color:#fff;padding:16px max(4vw,14px) 0}
+.hrow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;max-width:820px;margin:auto}
+h1{font:800 clamp(22px,5vw,30px)/1.15 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;margin:0}
+.sub{opacity:.88;font-size:14px}
+.ex{display:inline-flex;background:rgba(255,255,255,.16);border-radius:99px;padding:3px;margin-top:8px}
+.ex button{font:inherit;font-size:14px;border:0;background:transparent;color:#fff;border-radius:99px;padding:4px 14px;cursor:pointer;min-height:34px}
+.ex button.on{background:#fff;color:var(--acc);font-weight:700}
+.tabs{display:flex;gap:2px;max-width:820px;margin:12px auto 0;overflow-x:auto}
+.tabs a{color:#fff;text-decoration:none;border-radius:10px 10px 0 0;padding:10px 14px;opacity:.82;flex:none;min-height:44px}
+.tabs a[aria-current=page]{background:var(--bg);color:var(--ink);opacity:1;font-weight:700}
+.tabs .sep{flex:none;width:1px;background:rgba(255,255,255,.3);margin:10px 4px}
+.hbtn{color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:99px;padding:3px 12px;font:inherit;font-size:13px;text-decoration:none;white-space:nowrap;cursor:pointer}
+.hside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+main{max-width:820px;margin:auto;padding:14px max(3vw,10px) 70px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 8px;text-align:center}
+.stat b{display:block;font:800 24px/1.2 system-ui,sans-serif;color:var(--acc);font-variant-numeric:tabular-nums}
+.stat span{font-size:12.5px;color:var(--mut)}
+@media(max-width:480px){.stats{grid-template-columns:repeat(2,1fr)}}
+.qmeta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mut);margin-bottom:6px;flex-wrap:wrap}
+.tag{display:inline-block;background:var(--soft);color:var(--acc);border-radius:99px;padding:1px 10px;font-size:12.5px;font-weight:700}
+.qtext{font-size:17px;font-weight:500;margin:6px 0 12px;white-space:pre-wrap}
+.opt{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:11px 12px;margin:7px 0;cursor:pointer;min-height:48px}
+.opt .k{flex:none;width:26px;height:26px;border-radius:50%;background:var(--soft);color:var(--acc);display:inline-flex;align-items:center;justify-content:center;font:700 14px system-ui,sans-serif}
+.opt:hover:not([disabled]){border-color:var(--acc)}
+.opt[disabled]{cursor:default}
+.opt.right{border-color:var(--ok);background:var(--okbg)}.opt.right .k{background:var(--ok);color:#fff}
+.opt.wrong{border-color:var(--bad);background:var(--badbg)}.opt.wrong .k{background:var(--bad);color:#fff}
+.opt.sel{border-color:var(--acc);background:var(--soft)}.opt.sel .k{background:var(--acc);color:#fff}
+.verdict{font-weight:800;font-size:18px;margin:10px 0 4px}.verdict.ok{color:var(--ok)}.verdict.no{color:var(--bad)}
+.key{background:light-dark(#fff8db,#2f2a12);border:1px solid light-dark(#f0dc8a,#5c5020);border-radius:10px;padding:9px 12px;margin:8px 0}.key .mine{margin-top:4px}
+mark{background:light-dark(#ffe98a,#6b5a12);color:inherit;border-radius:3px;padding:0 1px}mark.neg{background:var(--badbg);color:var(--bad);font-weight:800}
+.exp{background:var(--bg);border-radius:10px;padding:10px 12px;margin:6px 0;white-space:pre-wrap}
+.src{font-size:13.5px;color:var(--mut)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.btn{font:inherit;border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:12px;padding:10px 18px;cursor:pointer;min-height:44px}
+.btn.ghost{background:transparent;color:var(--acc)}
+.btn.small{padding:6px 12px;min-height:36px;font-size:14px}
+.btn.danger{border-color:var(--bad);color:var(--bad);background:transparent}
+.btn[disabled]{opacity:.5;cursor:default}
+.ready{display:flex;align-items:center;gap:8px;margin-top:6px}.ready b{font:800 30px/1 system-ui,sans-serif;color:var(--bad);font-variant-numeric:tabular-nums}.ready b.okc{color:var(--ok)}
+.rbar{position:relative;flex:1;height:10px;background:var(--line);border-radius:99px;overflow:visible}.rbar i{display:block;height:100%;background:var(--acc);border-radius:99px}.rbar s{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--bad)}
+.bar{height:6px;background:var(--line);border-radius:99px;overflow:hidden;margin:2px 0 10px}.bar i{display:block;height:100%;background:var(--acc)}
+.muted{color:var(--mut);font-size:14px}
+.warn{color:var(--bad);font-size:14px}
+input,textarea,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 10px}
+.center{text-align:center}
+h2{font-size:18px;margin:0 0 8px}
+.big{font-size:42px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;margin-top:6px}
+.tbl td,.tbl th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{color:var(--mut);font-weight:500;font-size:12.5px}
+.tbl td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.low{color:var(--bad);font-weight:700}
+.timer{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 12px;margin-bottom:10px}
+.timer b{font:800 22px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.timer.lowt b{color:var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin:8px 0}
+.grid button{font:600 12.5px system-ui,sans-serif;min-height:32px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;padding:0}
+.grid .done{background:var(--soft);border-color:var(--acc);color:var(--acc)}
+.grid .now{outline:2px solid var(--acc);outline-offset:1px}
+.grid .r{background:var(--okbg);border-color:var(--ok)}.grid .w{background:var(--badbg);border-color:var(--bad)}
+details.tp{border-top:1px solid var(--line);padding:8px 0}
+details.tp summary{cursor:pointer;font-weight:700;display:flex;justify-content:space-between;gap:8px;min-height:32px;align-items:center}
+.note{white-space:pre-wrap;border-left:3px solid var(--acc);padding:4px 10px;margin:8px 0}
+.note small{display:block;color:var(--mut)}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:6px 14px;cursor:pointer;min-height:40px}
+.notice{background:var(--soft);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:14px}
+</style>
+</head>
+<body>
+<header><div class="hrow"><div><h1>🩺 外科讀書</h1><div class="sub" id="hsub">外科專科・ATLS 考古題刷題</div><div class="ex" id="ex"></div></div><div class="hside" id="tools"></div></div>
+<nav class="tabs" id="tabs"></nav></header>
+<main id="main"><p class="muted">載入中…</p></main>
+<script src="auth.js?v=1"></script>
+<script src="study-bank.js?v=2" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/study-bank.js';document.head.appendChild(s)"></script>
+<script src="surg-bank.js?v=2" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/surg-bank.js';document.head.appendChild(s)"></script>
+<script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
+<script>
+/* 外科讀書（surg.html）：外科專科（外專）與 ATLS 的考古題刷題、模考、錯題、重點。說明在 surg/說明.md，後端在 Surg.gs（POST action=surg.*）。
+   題目和重點都由使用者自己上傳到私人的 Google 試算表，GitHub 上沒有任何考題。 */
+const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const EXAMS=[['surg','外專'],['atls','ATLS']];
+const TABS=[['flash','背題'],['today','刷題'],['mock','模考'],['wrong','錯題'],['notes','重點'],['prog','進度'],['bank','題庫']];
+const LET='ABCDE';
+const LS={get(k){try{return JSON.parse(localStorage.getItem('surg:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('surg:'+k,JSON.stringify(v))}catch(e){}}};
+let exam=LS.get('exam')==='atls'?'atls':'surg',tab='flash',err='';
+let I=null,D=null,cur=0,picked={},topic='',dN=20,busy=false;   // I 總覽、D 今日或錯題的題目
+let W=null,M=LS.get('mock:'+exam),MR=null,mTimer=0,NT=null,ntQ='',bMsg='',bBusy=false,bPub=false;
+const QK='queue';
+let msel={},F=null,fN=LS.get('fN')||30,fOrd=LS.get('fOrd')||'pattern',fOnly='',fHide=!!LS.get('fHide'),fShow=false,fBusy=false;   // 背題：F={list,i,known,unk,left}
+
+async function api(action,body){
+ const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action,exam},body||{})))});
+ const j=await r.json();if(!j.ok){const e=new Error(j.err||'fail');if(j.err==='auth')AUTH.expired();throw e}return j.value}
+// 作答送不出去（離線）先存本機，下次再送
+async function flush(){const L=LS.get(QK)||[];if(!L.length)return;const left=[];for(const x of L){try{await api(x.op==='mark'?'surg.mark':'surg.answer',x)}catch(e){if(!/找不到|surg-denied/.test(e.message))left.push(x)}}LS.set(QK,left.slice(-200))}
+
+function head(){
+ $('#ex').innerHTML=EXAMS.map(([k,n])=>`<button class="${exam===k?'on':''}" data-exam="${k}">${n}</button>`).join('');
+ $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+'<span class="sep"></span><a href="hub.html">科務入口</a>';
+ $('#tools').innerHTML=(window.AUTH?AUTH.badge('hub.html#me'):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
+ $('#hsub').textContent=exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點'}
+function gate(){
+ if(!AUTH.known())return '<p class="muted">載入中…</p>';
+ if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
+ if(!AUTH.signedIn())return `<div class="card center"><div class="big">🩺</div><h2>外科讀書要先登入</h2><p class="muted">用 Google 帳號登入後，每個人的題庫、作答紀錄、複習排程分開記。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button></div>`;
+ if(err==='surg-denied')return AUTH.lockCard('外科讀書只開放科內帳號');
+ if(err)return `<div class="card"><p class="warn">讀不到題庫：${esc(err)}</p><p class="muted">${/SURG_SHEET_ID/.test(err)?'管理者要先在 Apps Script 指令碼屬性設定 SURG_SHEET_ID（外科讀書的題庫試算表 ID），見 surg/說明.md。':'請稍後再試。'}</p><button class="btn ghost" data-act="reload">重新載入</button></div>`;
+ if(!I)return '<p class="muted">載入中…</p>';
+ return ''}
+const ename=()=>exam==='atls'?'ATLS':'外專';
+const empty=()=>`<div class="card center"><div class="big">📥</div><h2>${ename()}題庫還是空的</h2><p class="muted">到「題庫」分頁上傳你整理的考古題 CSV（有範本）。題目只有你自己看得到。</p><a class="btn" href="#bank">去上傳題目</a></div>`;
+
+const AS=a=>SBANK.ansSet(a);
+// 把 ranges（[起,迄]，不重疊）包成 <mark>，其餘照常跳脫
+function hl(t,R,cls){t=String(t??'');R=(R||[]).slice().sort((a,b)=>a[0]-b[0]);let o='',p=0;R.forEach(([a,b])=>{if(a<p||b<=a)return;o+=esc(t.slice(p,a))+`<mark${cls?` class="${cls}"`:''}>${esc(t.slice(a,b))}</mark>`;p=b});return o+esc(t.slice(p))}
+const mtag=q=>q.multi?' <span class="tag">複選</span>':'';
+
+// ---------- 題目卡（今日、錯題共用） ----------
+function qCard(q,i,n,mode){const p=picked[q.id],A=AS(q.ans),ms=msel[q.id]||'';
+ const opts=q.opts.map((o,k)=>{const L=LET[k];let c='';if(p){if(A.includes(L))c='right';else if(p.includes(L))c='wrong'}else if(q.multi&&ms.includes(L))c='sel';
+  return `<button class="opt ${c}" ${q.multi?'data-tog':'data-pick'}="${L}" ${p?'disabled':''}><span class="k">${L}</span><span>${esc(o)}</span></button>`}).join('');
+ const ok=p&&(q.multi?p===A.slice().sort().join(''):A.includes(p));
+ return `<div class="card"><div class="qmeta"><span><span class="tag">${esc(q.topic)}</span> ${q.year?esc(q.year)+' 年':''}${q.no?' 第 '+esc(q.no)+' 題':''}</span><span>${i+1} / ${n}${q.box!=null?'・第 '+q.box+' 盒':'・新題'}</span></div>
+  <div class="bar"><i style="width:${Math.round((i+(p?1:0))/n*100)}%"></i></div>
+  <div class="qtext">${hl(q.q,SBANK.negRanges(q.q),'neg')}${mtag(q)}</div>${opts}
+  ${q.multi&&!p?`<div class="row"><button class="btn" data-act="msend" ${ms?'':'disabled'}>送出答案</button><span class="muted">複選：選完全部再送出</span></div>`:''}
+  ${p?`<div class="verdict ${ok?'ok':'no'}">${ok?'✓ 答對':'✗ 答錯，答案 '+esc(q.ans)}</div>${q.exp?`<div class="exp">${esc(q.exp)}</div>`:'<p class="muted">這題沒有解析。可以在 CSV 的「解析」欄補上後重傳。</p>'}<div class="src">${esc(q.src)}</div>
+  <div class="row">${i+1<n?`<button class="btn" data-act="next">下一題 →</button>`:`<button class="btn" data-act="${mode==='wrong'?'wreload':'reload'}">${mode==='wrong'?'重新整理錯題':'再來一組'}</button>`}</div>`:''}</div>`}
+async function pick(L,list,mode){const q=list[cur];if(!q||picked[q.id])return;picked[q.id]=L;render();
+ const x={id:q.id,choice:L,mode};try{await api('surg.answer',x)}catch(e){if(e.message==='auth')return;const Q=LS.get(QK)||[];Q.push(Object.assign({exam},x));LS.set(QK,Q)}}
+
+function viewToday(){if(!I.total)return empty();
+ const s=`<div class="stats"><div class="stat"><b>${I.due}</b><span>今天到期複習</span></div><div class="stat"><b>${I.fresh}</b><span>還沒做過</span></div><div class="stat"><b>${I.total}</b><span>可練習題數</span></div><div class="stat"><b>${I.notes}</b><span>重點條目</span></div></div>`;
+ const opt=`<div class="row" style="margin:0 0 12px"><select id="topic" aria-label="只練某個主題"><option value="">全部主題</option>${I.topics.map(t=>`<option ${t.topic===topic?'selected':''}>${esc(t.topic)}</option>`).join('')}</select>
+  <select id="dn" aria-label="一組題數">${[10,20,30,50].map(n=>`<option value="${n}" ${n===dN?'selected':''}>一組 ${n} 題</option>`).join('')}</select></div>`;
+ if(busy||!D)return s+opt+'<p class="muted">載入題目中…</p>';
+ if(!D.list.length)return s+opt+'<div class="card center"><div class="big">🎉</div><h2>這個範圍都做完了</h2><p class="muted">到期的複習題會在之後的日子再出現。</p></div>';
+ return s+opt+qCard(D.list[cur],cur,D.list.length,'today')}
+function viewWrong(){if(!W)return '<p class="muted">載入中…</p>';
+ if(!W.list.length)return '<div class="card center"><div class="big">👍</div><h2>目前沒有錯題</h2><p class="muted">答錯的題目會放在這裡，連續答對升到第 3 盒就會離開錯題本。</p></div>';
+ return `<p class="muted">答錯過、還沒穩定答對的題目（${W.list.length} 題，錯最多次的在前面）。</p>`+qCard(W.list[cur],cur,W.list.length,'wrong')}
+
+// ---------- 背題（看答案、標會不會，以及格為目標） ----------
+function examDays(){const d=LS.get('date:'+exam);if(!d)return null;const t=new Date(d+'T00:00:00+08:00')-Date.now();return Math.max(0,Math.ceil(t/864e5))}
+function readyCard(){const r=I.ready||{total:I.total,known:0,seen:0,unknown:0,score:0,need:0};const line=Math.round(I.pass*100);
+ const days=examDays(),rest=r.total-r.known,per=days?Math.ceil(rest/days):null;
+ return `<div class="card"><div class="qmeta"><span><b>及格預估</b>（假設考題都從這份題庫出）</span><span>${line} 分及格</span></div>
+  <div class="ready"><b class="${r.score>=line?'okc':''}">${r.score}</b><span>分</span><div class="rbar"><i style="width:${Math.min(100,r.score)}%"></i><s style="left:${line}%"></s></div></div>
+  <p class="muted" style="margin:6px 0 0">會了 ${r.known} / ${r.total} 題・看過 ${r.seen}・還不會 ${r.unknown}${r.need?`・<b>再背會 ${r.need} 題就到及格線</b>`:'・<b>已過及格線，繼續把不會的背起來</b>'}</p>
+  <div class="row" style="margin-top:8px"><label class="muted">考試日 <input type="date" id="fdate" value="${esc(LS.get('date:'+exam)||'')}"></label>${days!=null?`<span class="muted">還有 ${days} 天${rest&&days?`，每天背會 ${per} 題就能整份背完`:''}</span>`:''}</div></div>`}
+function viewFlash(){if(!I.total)return empty();
+ const opt=`<div class="row" style="margin:0 0 12px"><select id="topic" aria-label="只背某個主題"><option value="">全部主題</option>${I.topics.map(t=>`<option ${t.topic===topic?'selected':''}>${esc(t.topic)}</option>`).join('')}</select>
+  <select id="fn2" aria-label="一組題數">${[20,30,50,100].map(n=>`<option value="${n}" ${n===fN?'selected':''}>一組 ${n} 題</option>`).join('')}</select>
+  <select id="ford" aria-label="新題順序"><option value="pattern" ${fOrd==='pattern'?'selected':''}>好背的先（單一答案、全選、只少一個）</option><option value="upload" ${fOrd==='upload'?'selected':''}>照上傳順序</option></select>
+  <label class="chip"><input type="checkbox" id="fonly" ${fOnly?'checked':''}> 只背不會的</label><label class="chip"><input type="checkbox" id="fhide" ${fHide?'checked':''}> 先遮答案</label></div>`;
+ const top=readyCard()+opt;
+ if(fBusy||!F)return top+'<p class="muted">載入題目中…</p>';
+ if(F.i>=F.list.length){const none=!F.list.length;
+  return top+`<div class="card center"><div class="big">${none?'🎉':'✅'}</div><h2>${none?(fOnly?'沒有標「不會」的題目了':'這個範圍目前沒有要背的'):'這一組背完了'}</h2>
+   <p class="muted">${none?'到期的複習會在之後的日子出現。':`會 ${F.known}・不會 ${F.unk}。標不會的明天會再出現，標會的隔 1、3、7、14 天再看一次。`}</p>
+   <p class="muted">還有：不會 ${F.left.unknown}・到期複習 ${F.left.due}・沒看過 ${F.left.fresh}</p><button class="btn" data-act="freload">再來一組</button></div>`}
+ const q=F.list[F.i],A=AS(q.ans),show=!fHide||fShow,H=SBANK.hints(q);
+ const opts=q.opts.map((o,k)=>{const r=show&&A.includes(LET[k]);return `<div class="opt ${r?'right':''}"><span class="k">${LET[k]}</span><span>${r?hl(o,[H.cores[k]]):esc(o)}</span></div>`}).join('');
+ const key=`<div class="key">🔑 <b>${esc(H.label)}</b>${H.words.length&&H.words.join('').length<=60?'｜'+H.words.map(esc).join('、'):''}${q.key?`<div class="mine">✏️ ${esc(q.key)}</div>`:''}<div><button class="btn ghost small" data-act="fkey">✏️ ${q.key?'改':'寫'}自己的關鍵字或口訣</button></div></div>`;
+ return top+`<div class="card"><div class="qmeta"><span><span class="tag">${esc(q.topic)}</span> ${q.year?esc(q.year)+' 年':''}${q.no?' 第 '+esc(q.no)+' 題':''}</span><span>${F.i+1} / ${F.list.length}${q.again?'・再看一次':q.box==null?'・新題':q.box===0?'・不會':'・複習'}</span></div>
+  <div class="bar"><i style="width:${Math.round(F.i/F.list.length*100)}%"></i></div>
+  <div class="qtext">${hl(q.q,H.neg,'neg')}${mtag(q)}</div>${opts}
+  ${show?`${key}${q.exp?`<div class="exp">${esc(q.exp)}</div>`:''}<div class="src">${esc(q.src)}</div>
+  <div class="row"><button class="btn" data-act="fyes">✓ 會了 <small>(1)</small></button><button class="btn ghost" data-act="fno">✗ 還不會 <small>(2)</small></button></div>`
+  :`<div class="row"><button class="btn" data-act="fshow">看答案 <small>(空白鍵)</small></button></div>`}</div>
+  <p class="muted">會了＝下次隔幾天再看；還不會＝這組稍後再出現一次，明天也會再出現。</p>`}
+async function fmark(known){if(!F)return;const q=F.list[F.i];if(!q)return;
+ if(known)F.known++;else{F.unk++;const c=Object.assign({},q,{again:1});F.list.splice(Math.min(F.list.length,F.i+5),0,c)}
+ F.i++;fShow=false;render();scrollTo(0,0);if(F.i>=F.list.length)loadInfoOnly();
+ if(q.again)return;   // 同一組內第二次看只是加強記憶，排程照第一次的標記
+ const x={id:q.id,known,op:'mark'};try{await api('surg.mark',x)}catch(e){if(e.message==='auth')return;const Q=LS.get(QK)||[];Q.push(Object.assign({exam},x));LS.set(QK,Q)}}
+async function fkey(){const q=F&&F.list[F.i];if(!q)return;const t=prompt('這題的關鍵字或口訣（背題時會顯示，只有你看得到）',q.key||'');if(t==null)return;
+ try{const r=await api('surg.key',{id:q.id,text:t});F.list.forEach(x=>{if(x.id===q.id)x.key=r.text});render()}catch(e){alert('存不了：'+e.message)}}
+async function loadInfoOnly(){try{await flush();I=await api('surg.info');render()}catch(e){}}
+
+// ---------- 模考 ----------
+function viewMock(){
+ if(MR)return mockResult();
+ if(M&&M.list)return mockRun();
+ if(!I.total)return empty();
+ const def=Math.min(I.mockN,I.total);
+ return `<div class="card"><h2>${ename()}模考</h2><p class="muted">從你的題庫隨機抽題，限時作答，交卷後才看答案。${exam==='atls'?'ATLS 預設 40 題、80% 參考線。美國外科醫學會只寫明後測 75% 以上才給 CME，台灣課程的題數與及格線請以當期課程說明為準。':'外專筆試是中文命題的選擇題，百分制、60 分及格（外科醫學會甄審原則）。學會沒公告題數和有沒有倒扣，預設 100 題只是練習用。通過 ATLS 筆試可加 1 分（加分最多 8 分）。'}</p>
+  <div class="row"><label>題數 <input id="mn" type="number" min="5" max="${Math.min(200,I.total)}" value="${def}" style="width:80px"></label><label>每題秒數 <input id="ms" type="number" min="20" max="180" value="60" style="width:70px"></label><button class="btn" data-act="mstart">開始模考</button></div>
+  ${I.mocks.length?`<h2 style="margin-top:16px">最近成績</h2><table class="tbl">${I.mocks.slice().reverse().map(m=>`<tr><td>${esc(m.at.slice(0,16))}</td><td class="n">${m.ok} / ${m.n}</td><td class="n ${m.score<I.pass*100?'low':''}">${m.score} 分</td></tr>`).join('')}</table>`:''}</div>`}
+function mockLeft(){return Math.max(0,Math.round((M.deadline-Date.now())/1000))}
+function mockRun(){const q=M.list[M.i],a=M.ans;const left=mockLeft();
+ return `<div class="timer ${left<300?'lowt':''}"><span>${M.i+1} / ${M.list.length}・已答 ${Object.keys(a).length}</span><b id="mclock">${fmt(left)}</b><button class="btn small" data-act="msubmit">交卷</button></div>
+ <div class="card"><div class="qmeta"><span class="tag">${esc(q.topic)}</span><span>${q.year?esc(q.year)+' 年':''}</span></div><div class="qtext">${esc(q.q)}${mtag(q)}</div>
+ ${q.opts.map((o,k)=>`<button class="opt ${(a[q.id]||'').includes(LET[k])?'sel':''}" data-mpick="${LET[k]}"><span class="k">${LET[k]}</span><span>${esc(o)}</span></button>`).join('')}
+ <div class="row"><button class="btn ghost" data-act="mprev" ${M.i?'':'disabled'}>← 上一題</button><button class="btn" data-act="mnext" ${M.i+1<M.list.length?'':'disabled'}>下一題 →</button></div></div>
+ <div class="card"><div class="grid">${M.list.map((x,k)=>`<button class="${a[x.id]?'done':''} ${k===M.i?'now':''}" data-mgo="${k}">${k+1}</button>`).join('')}</div><div class="row"><button class="btn danger small" data-act="mquit">放棄這次模考</button></div></div>`}
+function mockResult(){const r=MR;
+ return `<div class="card"><h2>模考成績</h2><div class="stats"><div class="stat"><b>${r.score}</b><span>分</span></div><div class="stat"><b>${r.ok}/${r.n}</b><span>答對</span></div><div class="stat"><b>${r.pass?'✓':'✗'}</b><span>${r.pass?'過參考線':'未過參考線'}</span></div><div class="stat"><b>${fmt(r.sec)}</b><span>用時</span></div></div>
+  <table class="tbl"><tr><th>主題</th><th>答對</th><th>正確率</th></tr>${r.topics.sort((a,b)=>a.ok/a.n-b.ok/b.n).map(t=>`<tr><td>${esc(t.topic)}</td><td class="n">${t.ok}/${t.n}</td><td class="n ${t.ok/t.n<.6?'low':''}">${Math.round(t.ok/t.n*100)}%</td></tr>`).join('')}</table>
+  <div class="row"><button class="btn" data-act="mdone">回到模考</button></div></div>
+  <div class="card"><h2>逐題檢討</h2><div class="grid">${r.list.map((q,k)=>{const d=r.det[q.id];return `<button class="${d&&d.correct?'r':'w'} ${k===r.i?'now':''}" data-rgo="${k}">${k+1}</button>`}).join('')}</div>${rv(r.list[r.i],r.det[r.list[r.i].id])}</div>`}
+function rv(q,d){if(!q)return '';d=d||{};const A=AS(d.ans),C=String(d.choice||'');
+ return `<div class="qmeta" style="margin-top:10px"><span class="tag">${esc(q.topic)}</span><span>${d.choice?'你選 '+esc(d.choice):'沒作答'}</span></div><div class="qtext">${esc(q.q)}</div>
+ ${q.opts.map((o,k)=>`<div class="opt ${A.includes(LET[k])?'right':C.includes(LET[k])?'wrong':''}"><span class="k">${LET[k]}</span><span>${esc(o)}</span></div>`).join('')}
+ ${d.exp?`<div class="exp">${esc(d.exp)}</div>`:''}`}
+const fmt=s=>{s=Math.max(0,s|0);const h=s/3600|0,m=(s%3600)/60|0,x=s%60;return (h?h+':':'')+String(m).padStart(h?2:1,'0')+':'+String(x).padStart(2,'0')};
+function tick(){clearInterval(mTimer);if(!M||!M.list)return;mTimer=setInterval(()=>{const el=$('#mclock');const l=mockLeft();if(el)el.textContent=fmt(l);if(l<=0){clearInterval(mTimer);submitMock(true)}},1000)}
+async function submitMock(auto){if(!M||M.sending)return;if(!auto&&Object.keys(M.ans).length<M.list.length&&!confirm('還有 '+(M.list.length-Object.keys(M.ans).length)+' 題沒作答，確定交卷？'))return;
+ M.sending=true;clearInterval(mTimer);render();
+ try{const sec=Math.round((Date.now()-M.start)/1000);const r=await api('surg.mockSubmit',{answers:M.list.map(q=>({id:q.id,choice:M.ans[q.id]||''})),sec});
+  const det={};r.detail.forEach(d=>det[d.id]=d);MR=Object.assign(r,{list:M.list,det,i:0,sec});M=null;LS.set('mock:'+exam,null);I=null;loadInfo()}
+ catch(e){M.sending=false;alert('交卷沒有成功（'+e.message+'），作答還在，可以再按一次交卷。')}render()}
+
+// ---------- 重點、進度、題庫 ----------
+function viewNotes(){if(!NT)return '<p class="muted">載入中…</p>';
+ if(!NT.list.length)return `<div class="card center"><div class="big">📒</div><h2>還沒有${ename()}重點</h2><p class="muted">把自己整理的必背、口訣、分級表做成 CSV（主題、重點、出處）到「題庫」分頁上傳。</p><a class="btn" href="#bank">去上傳重點</a></div>`;
+ const k=ntQ.trim().toLowerCase(),L=NT.list.filter(n=>!k||(n.topic+' '+n.text).toLowerCase().includes(k));const by={};L.forEach(n=>{(by[n.topic]=by[n.topic]||[]).push(n)});
+ return `<div class="row" style="margin:0 0 12px"><input id="ntq" placeholder="搜尋重點" value="${esc(ntQ)}" style="flex:1"></div><div class="card">${Object.keys(by).map(t=>`<details class="tp" ${k?'open':''}><summary><span>${esc(t)}</span><span class="muted">${by[t].length}</span></summary>${by[t].map(n=>`<div class="note">${esc(n.text)}${n.src||n.pub?`<small>${esc(n.src)}${n.pub?'（公用）':''}</small>`:''}</div>`).join('')}</details>`).join('')||'<p class="muted">沒有符合的重點。</p>'}</div>`}
+function viewProg(){if(!I.total)return empty();
+ return `<div class="card"><h2>各主題正確率</h2><p class="muted">正確率低、題數多的主題排前面，點主題名稱直接練那一類。</p><table class="tbl"><tr><th>主題</th><th>題數</th><th>做過</th><th>正確率</th></tr>${I.topics.map(t=>`<tr><td><a href="#today" data-topic="${esc(t.topic)}">${esc(t.topic)}</a></td><td class="n">${t.n}</td><td class="n">${t.seen}</td><td class="n ${t.acc!=null&&t.acc<60?'low':''}">${t.acc==null?'—':t.acc+'%'}</td></tr>`).join('')}</table></div>
+  ${I.mocks.length?`<div class="card"><h2>模考紀錄</h2><table class="tbl">${I.mocks.slice().reverse().map(m=>`<tr><td>${esc(m.at.slice(0,16))}</td><td class="n">${m.ok} / ${m.n}</td><td class="n">${m.score} 分</td></tr>`).join('')}</table></div>`:''}`}
+function viewBank(){
+ return `<div class="notice">📌 考古題、ATLS 手冊和補習班講義都有著作權：只上傳<b>自己整理、自己使用</b>的內容。題目存在科內私人的 Google 試算表，<b>只有你自己看得到</b>，GitHub 公開網站上沒有任何題目。請勿放病人資料（病歷號、身分證號、電話會被擋下）。</div>
+ <div class="card"><h2>${ename()}題庫</h2><p class="muted">你上傳的 ${I.mine} 題${I.pub?`・公用 ${I.pub} 題`:''}${I.review?`・<b>待查 ${I.review} 題</b>（沒有答案，補上後重傳同一題就會更新）`:''}</p>
+  <h2 style="margin-top:14px">上傳選擇題</h2><p class="muted">CSV 欄位：題目、A～E、答案、主題、年度、題號、解析、來源（和泌尿專科讀書同一種格式）。同一題重傳會更新，不會重複。</p>
+  <div class="row"><button class="btn ghost small" data-act="tpl" data-k="mcq">⬇️ 下載範本</button><input type="file" id="fq" accept=".csv,.txt,.tsv"><button class="btn small" data-act="up" data-k="mcq" ${bBusy?'disabled':''}>上傳</button></div>
+  <h2 style="margin-top:18px">上傳重點</h2><p class="muted">CSV 欄位：主題、重點、出處。一列一條，會出現在「重點」分頁，可以搜尋。</p>
+  <div class="row"><button class="btn ghost small" data-act="tpl" data-k="note">⬇️ 下載範本</button><input type="file" id="fn" accept=".csv,.txt,.tsv"><button class="btn small" data-act="up" data-k="note" ${bBusy?'disabled':''}>上傳</button></div>
+  ${I.admin?`<div class="row"><label class="chip"><input type="checkbox" id="bpub" ${bPub?'checked':''}> 放進公用題庫（管理員；登入的科內帳號都練得到）</label></div>`:''}
+  ${bMsg?`<p class="muted">${bMsg}</p>`:''}
+  <h2 style="margin-top:18px">建議主題</h2><p class="muted">「主題」欄照這些寫，進度統計才會分得清楚；要用自己的分類也可以。</p><p>${I.cats.map(c=>`<span class="tag" style="margin:2px">${esc(c)}</span>`).join(' ')}</p>
+  <div class="row" style="margin-top:18px"><button class="btn danger small" data-act="del" data-k="mcq">刪除我的${ename()}選擇題</button><button class="btn danger small" data-act="del" data-k="note">刪除我的${ename()}重點</button></div></div>`}
+async function upload(k){const f=$(k==='note'?'#fn':'#fq').files[0];if(!f){alert('先選一個 CSV 檔');return}
+ const text=await f.text();const P=k==='note'?SBANK.noteFromCsv(text):BANK.mcqFromCsv(text);if(P.err){bMsg=esc(P.err);render();return}
+ if(k!=='note'){const T=SBANK.mcqTypes(BANK.parseCsv(text));P.rows.forEach((r,i)=>{r.type=T[i]||''})}
+ bBusy=true;bMsg='上傳中…';render();let add=0,upd=0,rev=0,bad=0,notes=[];
+ try{for(let i=0;i<P.rows.length;i+=1500){const r=await api('surg.upload',{kind:k,rows:P.rows.slice(i,i+1500),pub:bPub});add+=r.add;upd+=r.upd;rev+=r.rev||0;bad+=r.bad;notes=notes.concat(r.notes||[])}
+  bMsg=`上傳完成：新增 ${add}、更新 ${upd}${rev?`、待查 ${rev}（沒有答案）`:''}${bad?`、擋下 ${bad}`:''}。${notes.length?'<br>'+notes.slice(0,10).map(esc).join('<br>'):''}`;I=null;D=null;W=null;NT=null;loadInfo()}
+ catch(e){bMsg='上傳失敗：'+esc(e.message)}bBusy=false;render()}
+function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+
+// ---------- 載入與畫面 ----------
+async function loadInfo(){err='';try{await flush();I=await api('surg.info')}catch(e){err=e.message}render();if(I&&tab==='today'&&!D)loadToday();if(I&&tab==='flash'&&!F)loadFlash()}
+async function loadToday(){if(busy)return;busy=true;render();try{D=await api('surg.today',{n:dN,topic});cur=0;picked={};msel={}}catch(e){err=e.message}busy=false;render()}
+async function loadFlash(){if(fBusy)return;fBusy=true;render();try{const r=await api('surg.flash',{n:fN,topic,only:fOnly,order:fOrd});F={list:r.list,i:0,known:0,unk:0,left:r.left};fShow=false}catch(e){err=e.message}fBusy=false;render()}
+async function loadWrong(){W=null;render();try{W=await api('surg.wrong');cur=0;picked={}}catch(e){err=e.message}render()}
+async function loadNotes(){try{NT=await api('surg.notes')}catch(e){err=e.message}render()}
+function render(){head();const g=gate();if(g){$('#main').innerHTML=g;return}
+ $('#main').innerHTML=({flash:viewFlash,today:viewToday,mock:viewMock,wrong:viewWrong,notes:viewNotes,prog:viewProg,bank:viewBank}[tab])()}
+function route(){const h=location.hash.slice(1);const was=tab;tab=TABS.some(x=>x[0]===h)?h:'flash';if(was!==tab){cur=0;picked={}}render();
+ if(!AUTH.signedIn()||!I)return;if(tab==='today'&&!D)loadToday();if(tab==='flash'&&!F)loadFlash();if(tab==='wrong')loadWrong();if(tab==='notes'&&!NT)loadNotes()}
+function setExam(k){if(k===exam)return;exam=k;LS.set('exam',k);I=D=W=NT=MR=F=null;M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
+
+document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-exam],[data-act],[data-tog],[data-pick],[data-mpick],[data-mgo],[data-rgo],[data-topic]');if(!t)return;
+ if(t.dataset.exam)return setExam(t.dataset.exam);
+ if(t.dataset.topic!=null){topic=t.dataset.topic;D=null;F=null;return}
+ if(t.dataset.tog){const q=(tab==='wrong'?W:D).list[cur];if(!q||picked[q.id])return;const L=t.dataset.tog,c=msel[q.id]||'';msel[q.id]=c.includes(L)?c.replace(L,''):(c+L).split('').sort().join('');render();return}
+ if(t.dataset.pick)return pick(t.dataset.pick,(tab==='wrong'?W:D).list,tab==='wrong'?'wrong':'today');
+ if(t.dataset.mpick){const q=M.list[M.i],L=t.dataset.mpick,c=M.ans[q.id]||'';M.ans[q.id]=q.multi?(c.includes(L)?c.replace(L,''):(c+L).split('').sort().join('')):(c===L?undefined:L);if(!M.ans[q.id])delete M.ans[q.id];LS.set('mock:'+exam,M);render();return}
+ if(t.dataset.mgo){M.i=+t.dataset.mgo;LS.set('mock:'+exam,M);render();return}
+ if(t.dataset.rgo){MR.i=+t.dataset.rgo;render();return}
+ const a=t.dataset.act,k=t.dataset.k;
+ if(a==='next'){cur++;render();scrollTo(0,0)}
+ else if(a==='msend'){const L=(tab==='wrong'?W:D).list,q=L[cur];if(q&&msel[q.id])pick(msel[q.id],L,tab==='wrong'?'wrong':'today')}
+ else if(a==='fkey')fkey();
+ else if(a==='fyes')fmark(true);
+ else if(a==='fno')fmark(false);
+ else if(a==='fshow'){fShow=true;render()}
+ else if(a==='freload'){F=null;loadFlash()}
+ else if(a==='reload'){D=null;loadToday()}
+ else if(a==='wreload')loadWrong();
+ else if(a==='mstart'){const n=+$('#mn').value||I.mockN,s=+$('#ms').value||60;try{const r=await api('surg.mock',{n});M={list:r.list,ans:{},i:0,start:Date.now(),deadline:Date.now()+r.list.length*s*1000};LS.set('mock:'+exam,M);tick();render()}catch(x){alert('出題失敗：'+x.message)}}
+ else if(a==='mprev'){M.i--;LS.set('mock:'+exam,M);render()}
+ else if(a==='mnext'){M.i++;LS.set('mock:'+exam,M);render()}
+ else if(a==='msubmit')submitMock(false);
+ else if(a==='mquit'){if(confirm('放棄這次模考？作答不會記錄。')){M=null;LS.set('mock:'+exam,null);clearInterval(mTimer);render()}}
+ else if(a==='mdone'){MR=null;render()}
+ else if(a==='tpl')dl((exam==='atls'?'ATLS':'外專')+(k==='note'?'重點':'選擇題')+'範本.csv',k==='note'?SBANK.noteTemplate(exam):SBANK.mcqTemplate(exam));
+ else if(a==='up')upload(k);
+ else if(a==='del'){if(!confirm('刪除你上傳的所有'+ename()+(k==='note'?'重點':'選擇題')+'？'+(bPub?'（公用題庫）':'公用的不受影響。')))return;try{const r=await api('surg.bankDelete',{kind:k,pub:bPub});bMsg='已刪除 '+r.n+' 筆';I=D=W=NT=null;loadInfo()}catch(x){alert('刪不掉：'+x.message)}}
+ else if(a==='reload'){err='';loadInfo()}});
+document.addEventListener('change',e=>{const id=e.target.id;if(id==='topic'){topic=e.target.value;D=null;F=null;tab==='flash'?loadFlash():loadToday()}
+ else if(id==='fn2'){fN=+e.target.value;LS.set('fN',fN);F=null;loadFlash()}else if(id==='ford'){fOrd=e.target.value;LS.set('fOrd',fOrd);F=null;loadFlash()}else if(id==='fonly'){fOnly=e.target.checked?'unknown':'';F=null;loadFlash()}
+ else if(id==='fhide'){fHide=e.target.checked;LS.set('fHide',fHide);render()}else if(id==='fdate'){LS.set('date:'+exam,e.target.value||null);render()}else if(id==='dn'){dN=+e.target.value;D=null;loadToday()}else if(id==='bpub')bPub=e.target.checked});
+document.addEventListener('input',e=>{if(e.target.id==='ntq'){ntQ=e.target.value;const p=e.target.selectionStart;render();const el=$('#ntq');el.focus();el.setSelectionRange(p,p)}});
+// 背題鍵盤：1/J 會了、2/K 還不會、空白鍵看答案
+document.addEventListener('keydown',e=>{if(tab!=='flash'||!F||F.i>=F.list.length||e.ctrlKey||e.metaKey||e.altKey)return;if(/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||''))return;
+ const show=!fHide||fShow,k=e.key.toLowerCase();if(!show&&(k===' '||k==='enter')){e.preventDefault();fShow=true;render();return}
+ if(show&&(k==='1'||k==='j')){e.preventDefault();fmark(true)}else if(show&&(k==='2'||k==='k')){e.preventDefault();fmark(false)}});
+window.addEventListener('hashchange',route);
+window.addEventListener('auth:change',()=>{if(AUTH.signedIn()&&!I)loadInfo();else render()});
+route();
+AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){tick();loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}else render()});
+/* 加到主畫面、分享、toast() 在共用的 site.js */
+window.SITE=Object.assign(window.SITE||{},{page:'surg.html',title:'外科讀書：外專＋ATLS',icon:'surg-apple-touch-icon.png?v=1'});
+function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}
+</script>
+</body>
+</html>

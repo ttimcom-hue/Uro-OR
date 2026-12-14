@@ -15,5 +15,6 @@
 - 改了登入（`auth.js`、`Code.gs` 的 auth／oauthReturn_）跑 `node test/gas-login-test.js`。
 - 課程錄音轉筆記、教科書／論文／指引 PDF 轉筆記：讀 `notes/開發說明.md`；使用者要調整筆記內容時對照 `notes/筆記調整指南.md`（哪一步、改哪個 prompt／設定），改了 prompt 或設定名稱要同步更新那份指南。改完跑 `node notes/test.js` 與 `node notes/sim.js`。
 - 泌尿專科讀書系統（Anki、題庫、`study.html`）：規格在 `study/規格.md`，開發讀 `study/開發說明.md`（PR 3 建立）；改完跑 `node test/study-test.js`；考古題匯入工具（`study/import-exams.js`）跑 `node test/study-import-test.js`、`node test/study-bonus-test.js`（加分試算）、`node test/study-nb-test.js`（讀書室 NotebookLM 連結）、`node test/study-bank-test.js`（個人題庫上傳；新增讀題的地方要走 `studyQs_`，見 `study/開發說明.md`），`node test/study-cards-test.js`（單字卡分頁瀏覽器測試），**考題內容不能 commit**。
+- 外科讀書（外專＋ATLS，`surg.html`、`Surg.gs`）：說明在 `surg/說明.md`；改完跑 `node test/surg-test.js`、`node test/surg-page-test.js`（整頁瀏覽器測試）。題目由使用者自己上傳到私人試算表，**考題與 ATLS 教材內容不能 commit**。
 - 這個 repo 是公開的（GitHub Pages）：**不要 commit 病人姓名、病歷號、病情、刀表原始檔或討論會紀錄**，測試只用假資料。
 - 回覆與文件用繁體中文。

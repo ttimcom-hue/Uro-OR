@@ -49,7 +49,8 @@ var LIVE=[['index.html','icon-512.png?v=2','🗓️ 刀房調度板','匯入刀�
 var OFF=[['handoff','handoff-icon-512.png?v=2','📝 交班','主治住院病人交班、即將入院、出院、特殊個案；和 Google 文件交班單同步'],
  ['cancer','cancer-icon-512.png?v=2','🎗️ 癌症討論會','下次討論會名單、討論後注意事項、達文西術前資料、統計（Google 試算表）'],
  ['aplus','hub-icon-512.png?v=2','🧩 院內小工具','院內電子病歷的 Chrome 外掛與書籤：整理病人新資料寫入交班單、病歷匯出'],
- ['study','study-icon-512.png?v=2','📚 專科讀書','專科考試題庫、Anki、讀書計畫（題庫不公開）']];
+ ['study','study-icon-512.png?v=2','📚 專科讀書','專科考試題庫、Anki、讀書計畫（題庫不公開）'],
+ ['surg','surg-icon-512.png?v=1','🩺 外科讀書','外專、ATLS 考古題刷題與模考（題庫不公開）']];
 document.getElementById('live').innerHTML=LIVE.map(function(x){return '<a class="c" href="'+x[0]+'?demo=1"><img src="'+x[1]+'" alt=""><span><b>'+x[2]+'</b><p>'+x[3]+'</p><span class="go">打開試用 →</span></span></a>'}).join('');
 document.getElementById('off').innerHTML=OFF.map(function(x){return '<div class="c off" id="'+x[0]+'"><img src="'+x[1]+'" alt=""><span><b>'+x[2]+'</b><span class="tag">不開放</span><p>'+x[3]+'</p></span></div>'}).join('');
 var h=location.hash.slice(1),el=h&&document.getElementById(h);if(el){el.classList.add('hl');el.scrollIntoView({block:'center'})}
