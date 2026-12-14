@@ -87,6 +87,19 @@ ol{padding-left:22px;margin:6px 0}li{margin:3px 0}
 <h2 id="aplus" style="margin:26px 2px 10px">🧩 A+ 交班小幫手（Chrome 外掛）</h2>
 <p class="mut" style="margin:-4px 2px 10px">在院內 A+巡房大聯盟逐一用「A+我要問」整理病人，只列出黃部長交班單還沒有的新資料，確認後寫入。</p>
 
+<section id="hoxbm">
+ <h2>⚡ 臨時在別台電腦用（不用安裝，書籤版）</h2>
+ <p>在醫院臨時借一台電腦、不想下載安裝外掛時用。功能和外掛一樣（整理、黃底寫進交班單、比對重複），程式每次從網路載入最新版。</p>
+ <ol>
+  <li>在那台電腦的 Chrome 打開這一頁，按 <code>Ctrl+Shift+B</code> 讓書籤列出現。</li>
+  <li>用滑鼠把下面的按鈕<b>拖到書籤列放開</b>（不要用點的）：
+   <div class="row" style="margin:6px 0"><a class="btn" id="hoxLoader" href="hub.html" draggable="true" onclick="return eprDrag()">⚡ A+ 交班</a><button class="btn o" id="hoxCopy" style="padding:2px 10px">複製書籤網址</button><span class="mut" id="hoxMsg"></span></div></li>
+  <li>打開 A+巡房大聯盟，點書籤列的「⚡ A+ 交班」→ 右下角出現面板 → 輸入登入碼（科務入口「👤 我的帳號」產生）。</li>
+ </ol>
+ <p class="mut">Chrome 有登入你的 Google 帳號時，書籤會同步到你其他電腦（包括 Horizon 虛擬桌面），之後每台都能直接點。<br>
+ 和外掛的差別：重新整理 A+ 頁面後要再點一次書籤；登入只保留到關掉那個分頁（公用電腦比較安全）；沒有定時自動整理與手機遙控。點了沒反應或跳出「載入失敗」，表示那台電腦擋掉外部程式，只能用外掛。</p>
+</section>
+
 <section>
  <h2><span class="n">1</span>下載外掛</h2>
  <p>在<b>要使用外掛的院內電腦</b>按下載，會存成 <code>aplus-ext.zip</code>（內容就是 repo 裡最新的 <code>aplus-ext</code> 資料夾）。</p>
@@ -153,6 +166,12 @@ let eprLoaderHref='javascript:'+encodeURIComponent(eprLoaderSrc),eprFixedHref=''
 async function eprBuildFixed(){for(const b of EPR_SRC.concat(['epr/exporter.js'])){try{const r=await fetch(b+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)continue;const code=await r.text();if(code.indexOf('__eprBookmarklet')<0)continue;eprFixedHref='javascript:'+encodeURIComponent(code);const f=$('#eprFixed');if(f){f.setAttribute('href',eprFixedHref);f.style.display='';}return}catch(e){}}}
 eprBuildFixed();
 document.addEventListener('click',e=>{const t=e.target;if(t.id==='eprCopyL'||t.id==='eprCopyF'){e.preventDefault();const h=t.id==='eprCopyL'?eprLoaderHref:eprFixedHref;if(!h){$('#eprMsg').textContent='固定版還在準備中，請稍候再試';return}(navigator.clipboard?navigator.clipboard.writeText(h):Promise.reject()).then(()=>$('#eprMsg').textContent='✔ 已複製書籤網址',()=>prompt('請全選複製書籤網址：',h));}});
+/* ==A+ 書籤版== 依序從 raw.githubusercontent → jsDelivr → GitHub Pages 抓 aplus-ext/bookmarklet.js，它再從同一個地方抓外掛的程式在頁面裡跑 */
+const HOX_SRC=['https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/aplus-ext/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/','https://ttimcom-hue.github.io/Uro-OR/aplus-ext/'];
+const hoxLoaderSrc='(function(){var S='+JSON.stringify(HOX_SRC)+";function next(i){if(i>=S.length){alert('A+ \u4ea4\u73ed\u5c0f\u5e6b\u624b\uff1a\u9023\u4e0d\u5230\u7a0b\u5f0f\u4f86\u6e90\uff0c\u8acb\u6539\u7528\u5916\u639b\u3002');return}var x=new XMLHttpRequest();x.open('GET',S[i]+'bookmarklet.js?t='+Date.now(),true);x.timeout=10000;x.onload=function(){if(x.status===200&&x.responseText.indexOf('__hoxBM')>0){window.__hoxBase=S[i];try{(0,eval)(x.responseText)}catch(e){alert('A+ \u4ea4\u73ed\u5c0f\u5e6b\u624b\uff1a\u9019\u500b\u7db2\u9801\u4e0d\u5141\u8a31\u8f09\u5165\u5916\u90e8\u7a0b\u5f0f\uff0c\u8acb\u6539\u7528\u5916\u639b\u3002')}}else next(i+1)};x.onerror=x.ontimeout=function(){next(i+1)};x.send()}next(0)})();";
+const hoxHref='javascript:'+encodeURIComponent(hoxLoaderSrc);
+(function(){const a=$('#hoxLoader');if(a)a.setAttribute('href',hoxHref);})();
+document.addEventListener('click',e=>{if(e.target.id!=='hoxCopy')return;e.preventDefault();(navigator.clipboard?navigator.clipboard.writeText(hoxHref):Promise.reject()).then(()=>$('#hoxMsg').textContent='✔ 已複製：在書籤列按右鍵「新增網頁」，網址欄貼上',()=>prompt('請全選複製書籤網址：',hoxHref))});
 /* ==快速開啟病歷== 輸入病歷號，用使用者自己存的網址樣板（只替換 ipatient）開啟病歷彙總 */
 const EPR_TPL_KEY='epr:urlTemplate';
 const EPR_TPL_DEFAULT='https://ykmrs2.chimei.org.tw/EPR/#/index?ihosp=10&from=3000&ipatient=0';

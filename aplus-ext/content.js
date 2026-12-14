@@ -8,6 +8,7 @@
 (function () {
   if (window.top !== window || document.getElementById('hox-root')) return;
   const H = window.HOX;
+  const BM = !!window.__hoxBM; // 書籤版（bookmarklet.js）：沒有背景程式，登入只存在這個分頁
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const store = {
     get: k => new Promise(r => chrome.storage.local.get(k, v => r(v[k]))),
@@ -226,15 +227,16 @@
     if (!S.open) { root.innerHTML = `<style>${CSS}</style><button class="fab" data-open>🔄 交班</button>`; return; }
     let b = '';
     if (!S.auth) {
-      b += `<p><b>第一次使用設定（只要一次）</b>：寫入交班單要確認是黃部長交班單的共用對象。</p>
-        <ol class="mut"><li>在自己手機或電腦打開科務入口 →「👤 我的帳號」→ 產生登入碼</li><li>把 8 碼輸入下面。之後外掛會自動續期，不用再登入（超過 30 天都沒用才要重設）。</li></ol>
+      b += `<p><b>${BM ? '登入' : '第一次使用設定（只要一次）'}</b>：寫入交班單要確認是黃部長交班單的共用對象。</p>
+        <ol class="mut"><li>在自己手機或電腦打開科務入口 →「👤 我的帳號」→ 產生登入碼</li><li>${BM ? '把 8 碼輸入下面。書籤版只記到關掉這個分頁為止，下次在別台電腦要再產生一次。' : '把 8 碼輸入下面。之後外掛會自動續期，不用再登入（超過 30 天都沒用才要重設）。'}</li></ol>
         <div class="row"><input type="text" id="code" maxlength="9" placeholder="例：AB12CD34" style="text-transform:uppercase"><button class="p" data-claim>登入</button></div>`;
     } else {
       b += `<div class="row"><span class="mut">已登入：${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}</span>
         <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀交班單</button>
         <button data-tp>${S.showPrompt ? '收起 Prompt' : '⚙ Prompt'}</button>
-        <button data-ts>${S.showSched ? '收起定時' : '⏰ 定時'}</button>
-        <button data-logout title="清除這台電腦的設定">解除設定</button></div>`;
+        ${BM ? '' : `<button data-ts>${S.showSched ? '收起定時' : '⏰ 定時'}</button>`}
+        <button data-logout title="清除這台電腦的設定">${BM ? '登出' : '解除設定'}</button></div>`;
+      if (BM) b += '<div class="mut">⚡ 書籤版（臨時用）：關掉或重新整理這個分頁就要重新點書籤；登入只保留到關掉分頁。沒有定時整理與手機遙控。</div>';
       b += S.sched.on ? `<div class="mut">⏰ 每天 ${esc(H.parseTimes(S.sched.times).join('、'))} 自動整理（這個 A+ 頁面要一直開著）${S.sched.doc !== false ? '，跑完用黃底寫進交班單，在 Google 文件確認' : '，只產生建議，寫入仍要你在這裡確認'}</div>` : '';
       if (S.showSched) b += `<div class="card" style="margin-left:0"><label><input type="checkbox" id="son" ${S.sched.on ? 'checked' : ''}> 每天定時自動用 A+ 整理所有住院病人</label>
         <div><label><input type="checkbox" id="sdoc" ${S.sched.doc !== false ? 'checked' : ''}> 整理完自動用黃底寫進交班單（到 Google 文件側邊欄「A+ 建議」逐條接受／拒絕）</label></div>
@@ -281,7 +283,7 @@
     }
     if (t.hasAttribute('data-load')) { load(true); return; }
     if (t.hasAttribute('data-logout')) {
-      if (!confirm('清除這台電腦的設定？之後要重新輸入登入碼。')) return;
+      if (!confirm(BM ? '登出？之後要重新輸入登入碼。' : '清除這台電腦的設定？之後要重新輸入登入碼。')) return;
       const tok = S.auth && S.auth.token; S.auth = null; S.rows = []; S.res = {}; await store.del('auth');
       if (tok) gs({ action: 'logout', sess: tok }).catch(() => {});
       render(); return;

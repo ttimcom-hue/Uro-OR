@@ -184,6 +184,18 @@ assert.ok(zsrc.length > 500, '找不到 ZIP 區段');
 const zctx = { TextEncoder, Blob, Uint8Array, Uint32Array, DataView, ArrayBuffer, Date }; vm.createContext(zctx);
 vm.runInContext(zsrc + '\nthis.ZIP=ZIP;', zctx);
 assert.strictEqual(zctx.ZIP.crc(new TextEncoder().encode('123456789')), 0xCBF43926);
+// 書籤版：bookmarklet.js 帶 __hoxBM 標記（下載頁 loader 靠它確認抓到對的檔）、content.js 認得書籤模式
+const bmSrc = fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'bookmarklet.js'), 'utf8');
+assert.ok(bmSrc.indexOf('__hoxBM') > 0, 'bookmarklet.js 要有 __hoxBM');
+assert.ok(/sessionStorage/.test(bmSrc) && !/localStorage/.test(bmSrc), '書籤版登入只存 sessionStorage');
+new Function(bmSrc);
+assert.ok(/window\.__hoxBM/.test(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'content.js'), 'utf8')), 'content.js 要認得書籤模式');
+const ldm = ah.match(/const hoxLoaderSrc=(.*);\nconst hoxHref/);
+assert.ok(ldm, '找不到書籤 loader');
+const ldr = new Function('HOX_SRC', 'return ' + ldm[1])(['https://x/']);
+new Function(ldr);
+assert.ok(ldr.includes("'bookmarklet.js?t='") && ldr.includes("indexOf('__hoxBM')"), 'loader 抓 bookmarklet.js 並檢查標記');
+assert.ok(ldr.includes('連不到程式來源'), 'loader 中文提示解碼正確');
 (async () => {
   const buf = Buffer.from(await zctx.ZIP.build([{ name: 'aplus-ext/a.txt', data: new TextEncoder().encode('hi') }, { name: 'aplus-ext/安裝說明.md', data: new TextEncoder().encode('說明') }]).arrayBuffer());
   assert.strictEqual(buf.readUInt32LE(0), 0x04034b50);
