@@ -254,6 +254,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.14-14',d:'2026-12-14',t:'A+ 交班小幫手 v0.2.7：抗生素只更新天數、特殊藥物寫劑量、手術寫在 Treatment',s:['A+ 交班小幫手','交班網站'],i:['交班單已經有的抗生素（如 Cefuroxime D3）不再多寫一行：接受建議或直接寫入時只把原本那行改成新天數，位置和格式不動','一般術前預防性抗生素不寫；化療藥、Lasix、類固醇等特殊藥物寫在 Treatment，含劑量、不寫日期','手術（含已排定的）寫在 Treatment，不寫在 Plan；拔除的管路寫 removed（如 F removed）','Present illness 沒有改變就不寫；術前 EKG、CXR 正常不寫','這些規則改過 Prompt 的人也會套用']},
  {v:'2026.12.14-13',d:'2026-12-14',t:'📝 筆記：筆記分類可以自己新增（放到 Notion 哪個子頁面）',s:['科務入口'],i:['已經設好：VS lecture、Journal reading、Book reading、七院聯合討論會會自動放到科內 Notion 對應的子頁面','之後有新的例行會議：管理員在「📝 筆記 › 📂 筆記分類」新增一類（名稱、關鍵字、貼上 Notion 連結），上傳選單和 AI 判斷會跟著更新','控制台多一個「🔍 檢查 Notion 設定」']},
  {v:'2026.12.14-12',d:'2026-12-14',t:'📝 筆記：自動放到科內 Notion 對應的子頁面',s:['科務入口'],i:['上傳時多一個「課程類型」：VS lecture、Journal reading、Book reading、七院聯合討論會、其他','VS lecture 會直接寫進科內 Notion 的 VS lecture 資料庫（填好 VS、類別、日期），其他類型照設定放到對應頁面；不選就由標題和 AI 判斷']},
  {v:'2026.12.14-11',d:'2026-12-14',t:'專科讀書：AI 讀書室（科內共用 NotebookLM 筆記本）',s:['專科讀書'],i:['新分頁「讀書室」：把科內的 NotebookLM 筆記本（指引、教科書筆記）整理成卡片，點了直接開，可以問問題、做語音摘要、心智圖','登入後可新增筆記本連結；只收 NotebookLM 網址，存檔前要確認沒有病人資料','附建立與分享步驟，以及怎麼把錯題本匯出的複習包丟進自己的筆記本']},

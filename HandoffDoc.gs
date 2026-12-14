@@ -207,6 +207,13 @@ function hdSugScan() {
   return out;
 }
 // ok=true 接受、false 拒絕；list=[{tab,t,r,key,j,i,text}]。文字被改過或已不是黃底的略過
+// 抗生素等「藥名 D天數」（A+ 交班小幫手，同外掛 core.js 的 dayKey）：p＝剛接受或直接寫入的那一行；同一格已有同一種藥的舊行（不是黃底）
+// → 只把舊行的天數改成新的（保留原本格式、位置），刪掉 p。回傳 true＝合併了
+function hdDayKey_(s){s=String(s||'');const D=/\bD(\d{1,3})\b/;if(!D.test(s))return'';return s.replace(/^\s*\d{1,2}\/\d{1,2}\s*/,'').replace(D,'D#').replace(/[！-～]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/　/g,' ').replace(/\s+/g,'').toLowerCase()}
+function hdDayMerge_(cell,p){const s0=p.getText(),k=hdDayKey_(s0);if(!k||cell.getNumChildren()<2)return false;const nd=s0.match(/\bD(\d{1,3})\b/)[1],pi=cell.getChildIndex(p);
+  for(let i=0;i<cell.getNumChildren();i++){if(i===pi)continue;const q=hdPara_(cell.getChild(i));if(!q||hdIsHl_(q)||hdDayKey_(q.getText())!==k)continue;
+    const m=q.getText().match(/\bD(\d{1,3})\b/);if(+nd<=+m[1])return false;const t=q.editAsText(),at=m.index+1;t.insertText(at+m[1].length,nd);t.deleteText(at,at+m[1].length-1);p.removeFromParent();return true}
+  return false}
 function hdSugDo(list, ok) {
   const lock = LockService.getDocumentLock(); if (lock) lock.waitLock(10000);
   try {
@@ -218,7 +225,7 @@ function hdSugDo(list, ok) {
       const cell = row.getCell(j); if (x.i >= cell.getNumChildren()) { skip++; return; }
       const p = hdPara_(cell.getChild(x.i));
       if (!p || p.getText() !== x.text || !hdIsHl_(p)) { skip++; return; }
-      if (ok) p.editAsText().setBackgroundColor(0, x.text.length - 1, null);
+      if (ok) { p.editAsText().setBackgroundColor(0, x.text.length - 1, null); hdDayMerge_(cell, p); }
       else if (cell.getNumChildren() > 1) p.removeFromParent(); else p.setText('');
       n++;
     });

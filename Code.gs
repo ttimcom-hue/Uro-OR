@@ -795,6 +795,13 @@ function hoIsHl_(p){try{const t=p.editAsText(),s=t.getText();if(!s.trim())return
 function hoHlOf_(r){const o=[];for(let j=1;j<7&&j<r.getNumCells();j++){const cell=r.getCell(j);for(let i=0;i<cell.getNumChildren();i++){const p=hoPara_(cell.getChild(i));if(p&&hoIsHl_(p))o.push({j,i,text:p.getText()})}}return o}
 function hoHlMap_(t){const m={};if(!t)return m;for(let i=0;i<t.getNumRows();i++){const r=t.getRow(i);if(r.getNumCells()<7)continue;const h=hoHlOf_(r);if(h.length)m[JSON.stringify(hoCells_(r))]=h}return m}
 // 接受（ok：去黃底）或拒絕（刪掉那一段；格子只剩這段就清空）。用整列原文找列；文字被改過、已不是黃底的略過
+// 抗生素等「藥名 D天數」（A+ 交班小幫手，同外掛 core.js 的 dayKey）：p＝剛接受或直接寫入的那一行；同一格已有同一種藥的舊行（不是黃底）
+// → 只把舊行的天數改成新的（保留原本格式、位置），刪掉 p。回傳 true＝合併了
+function hoDayKey_(s){s=String(s||'');const D=/\bD(\d{1,3})\b/;if(!D.test(s))return'';return s.replace(/^\s*\d{1,2}\/\d{1,2}\s*/,'').replace(D,'D#').replace(/[！-～]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/　/g,' ').replace(/\s+/g,'').toLowerCase()}
+function hoDayMerge_(cell,p){const s0=p.getText(),k=hoDayKey_(s0);if(!k||cell.getNumChildren()<2)return false;const nd=s0.match(/\bD(\d{1,3})\b/)[1],pi=cell.getChildIndex(p);
+  for(let i=0;i<cell.getNumChildren();i++){if(i===pi)continue;const q=hoPara_(cell.getChild(i));if(!q||hoIsHl_(q)||hoDayKey_(q.getText())!==k)continue;
+    const m=q.getText().match(/\bD(\d{1,3})\b/);if(+nd<=+m[1])return false;const t=q.editAsText(),at=m.index+1;t.insertText(at+m[1].length,nd);t.deleteText(at,at+m[1].length-1);p.removeFromParent();return true}
+  return false}
 function hoSugOp_(b){const L=LockService.getScriptLock();L.waitLock(20000);let n=0,skip=0;try{
   const doc=DocumentApp.openById(hoDocId()),T=hoTabsOf_(doc),cur=hoCurTab_(T),up=hoUpTab_(T,cur),t=hoTbl_(((b.tab==='up'?up:cur)||{}).body);
   if(!t)throw new Error('交班單找不到 7 欄的表格');let r=null;
@@ -802,13 +809,13 @@ function hoSugOp_(b){const L=LockService.getScriptLock();L.waitLock(20000);let n
   if(!r)throw new Error('conflict');
   (b.items||[]).slice().sort((a,c)=>c.i-a.i).forEach(x=>{const j=+x.j,i=+x.i;if(!(j>=1&&j<=6&&j<r.getNumCells())){skip++;return}const cell=r.getCell(j);
     if(!(i>=0&&i<cell.getNumChildren())){skip++;return}const p=hoPara_(cell.getChild(i));if(!p||p.getText()!==String(x.text)||!hoIsHl_(p)){skip++;return}
-    if(b.ok)p.editAsText().setBackgroundColor(0,p.getText().length-1,null);else if(cell.getNumChildren()>1)p.removeFromParent();else p.setText('');n++});
+    if(b.ok){p.editAsText().setBackgroundColor(0,p.getText().length-1,null);hoDayMerge_(cell,p)}else if(cell.getNumChildren()>1)p.removeFromParent();else p.setText('');n++});
   doc.saveAndClose();CacheService.getScriptCache().removeAll(['hoSite','hoDc'])}finally{L.releaseLock()}
   const res=hoSiteLoad_(true);res.sug={n,skip};return res}
-function hoAddLines_(cell,lines,hl){const E=DocumentApp.ElementType;lines.forEach((l,i)=>{let p=null;
+function hoAddLines_(cell,lines,hl){const E=DocumentApp.ElementType,out=[];lines.forEach((l,i)=>{let p=null;
   if(i===0){const k=cell.getNumChildren(),last=k?cell.getChild(k-1):null;if(last&&last.getType()===E.PARAGRAPH&&last.asParagraph().getText()===''){p=last.asParagraph();p.setText(l)}}
-  if(!p)p=cell.appendParagraph(l);if(!l.length)return;
-  try{p.editAsText().setBackgroundColor(0,l.length-1,hl?HO_HL:null)}catch(e){}})}
+  if(!p)p=cell.appendParagraph(l);out.push(p);if(!l.length)return;
+  try{p.editAsText().setBackgroundColor(0,l.length-1,hl?HO_HL:null)}catch(e){}});return out}
 function hoCells_(r){const c=[];for(let j=0;j<7;j++)c.push(j<r.getNumCells()?r.getCell(j).getText():'');return c}
 function hoParas_(b){const o=[];if(!b)return o;const E=DocumentApp.ElementType;for(let i=0;i<b.getNumChildren();i++){const e=b.getChild(i),t=e.getType();if(t===E.PARAGRAPH||t===E.LIST_ITEM){const s=e.asText().getText().trim();if(s&&!/歡迎大家共同編輯/.test(s))o.push(s)}}return o}
 function hoCurTab_(T){return T.find(t=>/住院中/.test(t.title))||T[0]}
@@ -866,7 +873,7 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
     if(idx<0)throw new Error('conflict');const r=t.getRow(idx);
     if(b.op==='edit'){for(let j=0;j<7&&j<r.getNumCells();j++){const cell=r.getCell(j),o=cell.getText(),n=nx(j);if(o===n)continue;
       // 只是在最後加新行（A+ 交班小幫手、交班網站加一行）：用 appendParagraph，原本的粗體等格式不動；其他改法才整格 setText
-      const ad=hoAppendOnly_(o,n);if(ad)hoAddLines_(cell,ad,!!b.hl);else cell.setText(n)}}
+      const ad=hoAppendOnly_(o,n);if(ad){const ps=hoAddLines_(cell,ad,!!b.hl);if(!b.hl)ps.slice().reverse().forEach(p=>hoDayMerge_(cell,p))}else cell.setText(n)}}
     else if(b.op==='del')t.removeRow(idx);
     else if(b.op==='admit'){const ct=hoTbl_(cur.body);if(!ct||src===cur)throw new Error('bad op');ct.appendTableRow(r.copy());
       const nr=ct.getRow(ct.getNumRows()-1);if(b.bed){const l=nr.getCell(0).getText().split('\n');l[0]=String(b.bed);nr.getCell(0).setText(l.join('\n'))}t.removeRow(idx)}

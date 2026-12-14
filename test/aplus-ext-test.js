@@ -110,7 +110,7 @@ assert.strictEqual(ctx.f('a', 'ab'), null);
 // Code.gs：hoAddLines_ 新行加在最後、A+ 建議標黃底
 {
   const L = gs.split('\n'), i = L.findIndex(l => l.startsWith('function hoAddLines_('));
-  let src2 = ''; for (let k = i; k < L.length; k++) { src2 += L[k] + '\n'; if (/\}\)\}\s*$/.test(L[k])) break; }
+  let src2 = ''; for (let k = i; k < L.length; k++) { src2 += L[k] + '\n'; if (/(\}\)\}|return out\})\s*$/.test(L[k])) break; }
   const mkP = (t, cell) => { const p = { t, bg: [], getType: () => 'P', asParagraph: () => p, getText: () => p.t, setText(v) { p.t = v; return p; },
     editAsText: () => ({ setBackgroundColor: (a, b, c) => p.bg.push([a, b, c]) }) }; return p; };
   const mkC = t => { const c = { ps: [] }; t.split('\n').forEach(x => c.ps.push(mkP(x))); Object.assign(c, { getNumChildren: () => c.ps.length, getChild: k => c.ps[k], appendParagraph: v => { const p = mkP(v); c.ps.push(p); return p; } }); return c; };
@@ -121,7 +121,32 @@ assert.strictEqual(ctx.f('a', 'ab'), null);
   c = mkC('a\n'); c2.f(c, ['b'], false);
   assert.deepStrictEqual(c.ps.map(p => p.t), ['a', 'b']); assert.deepStrictEqual(c.ps[1].bg, [[0, 0, null]], '直接寫入不標黃');
   c = mkC('a'); c2.f(c, ['b'], true); assert.deepStrictEqual(c.ps.map(p => p.t), ['a', 'b']);
+  // 天數更新：同一種藥的舊行只改天數、刪掉新行；黃底的舊行、天數沒比較新的不動
+  const fsrc = n => { const j = L.findIndex(l => l.startsWith('function ' + n + '(')); let o = ''; for (let k = j; k < L.length; k++) { o += L[k] + '\n'; if (k > j && /^\S/.test(L[k + 1] || 'x')) break; } return o; };
+  const mkQ = (t, hl) => { const q = { t, hl, getType: () => 'P', asParagraph: () => q, getText: () => q.t,
+    editAsText: () => ({ insertText(at, v) { q.t = q.t.slice(0, at) + v + q.t.slice(at); }, deleteText(a, b) { q.t = q.t.slice(0, a) + q.t.slice(b + 1); } }) }; return q; };
+  const mkD = rows => { const c = { ps: rows.map(r => mkQ(r[0], r[1])) }; c.ps.forEach(q => { q.removeFromParent = () => c.ps.splice(c.ps.indexOf(q), 1); });
+    Object.assign(c, { getNumChildren: () => c.ps.length, getChild: k => c.ps[k], getChildIndex: q => c.ps.indexOf(q) }); return c; };
+  const c3 = { DocumentApp: { ElementType: { PARAGRAPH: 'P' } } }; vm.createContext(c3);
+  vm.runInContext(fsrc('hoPara_') + 'function hoIsHl_(p){return !!p.hl}\n' + fsrc('hoDayKey_') + fsrc('hoDayMerge_') + 'this.m=hoDayMerge_;this.k=hoDayKey_;', c3);
+  assert.strictEqual(c3.k('11/30 Cefuroxime D1'), c3.k('Cefuroxime  D12'), '日期、空白不影響');
+  assert.strictEqual(c3.k('Lasix 20mg'), '');
+  let d = mkD([['12/1 RIRS'], ['11/30 Cefuroxime D1'], ['Cefuroxime D5']]);
+  assert.strictEqual(c3.m(d, d.ps[2]), true); assert.deepStrictEqual(d.ps.map(q => q.t), ['12/1 RIRS', '11/30 Cefuroxime D5'], '改舊行天數');
+  d = mkD([['Cefuroxime D9'], ['Cefuroxime D10']]); c3.m(d, d.ps[1]); assert.deepStrictEqual(d.ps.map(q => q.t), ['Cefuroxime D10'], '位數變多');
+  d = mkD([['Cefuroxime D5'], ['Cefuroxime D3']]); assert.strictEqual(c3.m(d, d.ps[1]), false, '天數沒比較新不合併');
+  d = mkD([['Cefuroxime D3', 1], ['Cefuroxime D5']]); assert.strictEqual(c3.m(d, d.ps[1]), false, '黃底的舊行不動');
+  d = mkD([['Ceftriaxone D3'], ['Cefuroxime D5']]); assert.strictEqual(c3.m(d, d.ps[1]), false, '不同藥不合併');
+  const hd = fs.readFileSync(path.join(__dirname, '..', 'HandoffDoc.gs'), 'utf8');
+  assert.ok(/hdDayMerge_\(cell, p\)/.test(hd) && /function hdDayKey_/.test(hd), '交班單側邊欄接受時也合併天數');
 }
+// core：天數更新的比對
+assert.strictEqual(H.dayOld('Cefuroxime D5', ['12/1 RIRS', '11/30 Cefuroxime D1']), '11/30 Cefuroxime D1');
+assert.deepStrictEqual(H.merge('Cefuroxime D3', ['Cefuroxime D3', 'Cefuroxime D2']).add, [], '天數沒比較新算重複');
+assert.deepStrictEqual(H.merge('', ['Cefazolin D1', 'Cefazolin D2']).add, ['Cefazolin D2'], '同一種藥只留最新天數');
+assert.strictEqual(H.tidy(4, '12/2 Lasix 20mg IV Q12H'), 'Lasix 20mg IV Q12H', '有劑量的藥物去日期');
+assert.strictEqual(H.tidy(4, "12/3 R't RIRS"), "12/3 R't RIRS", '手術保留日期');
+assert.ok(/預防性抗生素/.test(H.question('', [], new Date())) && /removed/.test(H.question('自訂', [], new Date())), '自訂 prompt 也帶新規則');
 
 // manifest 指到的檔案都存在
 const man = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'manifest.json'), 'utf8'));
