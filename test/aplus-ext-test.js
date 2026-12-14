@@ -221,6 +221,13 @@ const ldr = new Function('HOX_SRC', 'return ' + ldm[1])(['https://x/']);
 new Function(ldr);
 assert.ok(ldr.includes("'bookmarklet.js?t='") && ldr.includes("indexOf('__hoxBM')"), 'loader 抓 bookmarklet.js 並檢查標記');
 assert.ok(ldr.includes('連不到程式來源'), 'loader 中文提示解碼正確');
+// 快速登入：面板只收 GitHub Pages 送來的登入碼；下載頁只送給院內網域（不能用 '*'）
+{
+  const cs = fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'content.js'), 'utf8');
+  assert.ok(/e\.origin !== QORIGIN/.test(cs) && /QORIGIN = 'https:\/\/ttimcom-hue\.github\.io'/.test(cs), '快速登入要檢查來源');
+  assert.ok(/HOXQ_ORIGINS=\['https:\/\/intranet\.chimei\.org\.tw','http:\/\/intranet\.chimei\.org\.tw'\]/.test(ah) && !/postMessage\([^)]*'\*'/.test(ah), '登入碼只送院內網域');
+  assert.ok(/id="qok"/.test(ah), '要按「允許」才送');
+}
 (async () => {
   const buf = Buffer.from(await zctx.ZIP.build([{ name: 'aplus-ext/a.txt', data: new TextEncoder().encode('hi') }, { name: 'aplus-ext/安裝說明.md', data: new TextEncoder().encode('說明') }]).arrayBuffer());
   assert.strictEqual(buf.readUInt32LE(0), 0x04034b50);

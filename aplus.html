@@ -222,8 +222,24 @@ function rc(){const el=$('#code');if(!window.AUTH){el.innerHTML='';return}
  el.innerHTML=`<div class="row"><span class="mut">已登入：${esc(me.email||AUTH.name())}${me.ok===false?'（⚠ 這個帳號沒有交班單權限）':''}</span></div>
   <div class="row"><button class="btn" id="mk">產生登入碼</button>${code?`<span class="code">${esc(code)}</span><span class="mut">10 分鐘內有效、只能用一次</span>`:''}</div>${cmsg?`<p class="mut">${esc(cmsg)}</p>`:''}`;
  $('#mk').onclick=async()=>{try{code=await AUTH.code();cmsg=''}catch(x){code='';cmsg='產生失敗，請重新登入'}rc()}}
-window.addEventListener('auth:change',rc);
-if(window.AUTH)AUTH.init(SYNC_URL,'').then(rc,rc);rc();
+// 快速登入：A+ 面板的「🔑 快速登入」開這一頁（#hoxlogin 小視窗）→ 已登入科務入口的人按「允許」→ 產生登入碼、postMessage 回院內 A+ 頁面（只送給 intranet.chimei.org.tw）
+const HOXQ_ORIGINS=['https://intranet.chimei.org.tw','http://intranet.chimei.org.tw'];
+const HOXQ=/hoxlogin/.test(location.hash)||sessionStorage.getItem('hoxq')==='1';
+if(HOXQ)try{sessionStorage.setItem('hoxq','1')}catch(e){}
+let qmsg='';
+function rq(){if(!HOXQ)return;let el=$('#hoxq');if(!el){el=document.createElement('div');el.id='hoxq';el.style.cssText='border:2px solid #0b5563;border-radius:12px;padding:14px 16px;margin:10px;background:#eef7f8';document.body.insertBefore(el,document.body.firstChild)}
+ let h='<b>🔑 A+ 交班小幫手快速登入</b>';
+ if(qmsg)h+=`<p>${esc(qmsg)}</p>`;
+ else if(!window.opener)h+='<p>找不到開這個視窗的 A+ 頁面。請關掉這個視窗，回 A+ 面板再按一次「快速登入」，或改用下面的登入碼。</p>';
+ else if(!window.AUTH)h+='<p>這一頁沒辦法登入，請改用登入碼。</p>';
+ else if(!AUTH.signedIn())h+='<p>先用 Google 帳號登入科務入口（登入一次，這台電腦之後就不用再登入）：</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button>';
+ else{const me=AUTH.me()||{};h+=`<p>用 <b>${esc(me.email||AUTH.name())}</b> 登入院內 A+巡房大聯盟 的 A+ 交班小幫手？${me.ok===false?'<br>⚠ 這個帳號沒有交班單權限。':''}</p><button class="btn" id="qok">✅ 允許登入</button> <button class="btn" id="qno" style="background:#888">取消</button>`}
+ el.innerHTML=h;const ok=$('#qok'),no=$('#qno');
+ if(no)no.onclick=()=>{sessionStorage.removeItem('hoxq');window.close()};
+ if(ok)ok.onclick=async()=>{ok.disabled=true;try{const c=await AUTH.code();HOXQ_ORIGINS.forEach(o=>{try{window.opener.postMessage({hoxCode:c},o)}catch(e){}});
+   sessionStorage.removeItem('hoxq');qmsg='✔ 已送出，A+ 面板會自動登入。這個視窗馬上關閉。';rq();setTimeout(()=>window.close(),1500)}catch(x){qmsg='產生失敗，請重新登入科務入口再試，或改用登入碼。';rq()}}}
+window.addEventListener('auth:change',()=>{rc();rq()});
+if(window.AUTH)AUTH.init(SYNC_URL,'').then(()=>{rc();rq()},()=>{rc();rq()});rc();rq();
 </script>
 </body>
 </html>

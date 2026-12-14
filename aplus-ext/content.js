@@ -226,13 +226,26 @@
     return h + '</div>';
   }
 
+  async function claim(code) {
+    code = String(code || '').trim().toUpperCase();
+    try { const v = await gs({ action: 'claim', code }); S.auth = { token: v.token, exp: v.exp, me: v.me }; await store.set('auth', S.auth); S.msg = ''; load(false); }
+    catch (x) { S.msg = /code/.test(x.message) ? '登入碼錯誤或已過期（10 分鐘內有效、只能用一次）' : '登入失敗：' + x.message; render(); }
+  }
+  // 快速登入：科務入口的下載頁（#hoxlogin 小視窗）按「允許」後把一次性登入碼 postMessage 回來；只收 GitHub Pages 那一頁送來的
+  const QORIGIN = 'https://ttimcom-hue.github.io', QLOGIN = QORIGIN + '/Uro-OR/aplus.html#hoxlogin';
+  window.addEventListener('message', e => {
+    if (e.origin !== QORIGIN || !e.data || typeof e.data.hoxCode !== 'string' || !/^[A-Za-z0-9]{6,9}$/.test(e.data.hoxCode) || S.auth) return;
+    S.open = true; claim(e.data.hoxCode);
+  });
   function render() {
     if (!S.open) { root.innerHTML = `<style>${CSS}</style><button class="fab" data-open>🔄 交班</button>`; return; }
     let b = '';
     if (!S.auth) {
       b += `<p><b>${BM ? '登入' : '第一次使用設定（只要一次）'}</b>：寫入交班單要確認是黃部長交班單的共用對象。</p>
         <ol class="mut"><li>在自己手機或電腦打開科務入口 →「👤 我的帳號」→ 產生登入碼</li><li>${BM ? '把 8 碼輸入下面。書籤版只記到關掉這個分頁為止，下次在別台電腦要再產生一次。' : '把 8 碼輸入下面。之後外掛會自動續期，不用再登入（超過 30 天都沒用才要重設）。'}</li></ol>
-        <div class="row"><input type="text" id="code" maxlength="9" placeholder="例：AB12CD34" style="text-transform:uppercase"><button class="p" data-claim>登入</button></div>`;
+        <div class="row"><input type="text" id="code" maxlength="9" placeholder="例：AB12CD34" style="text-transform:uppercase"><button class="p" data-claim>登入</button></div>
+        <div class="row"><button class="p" data-qlogin title="開一個小視窗到科務入口；這台電腦的 Chrome 已登入科務入口（Google 帳號）時，按「允許」就好，不用輸入登入碼">🔑 快速登入（不用輸入碼）</button></div>
+        <p class="mut">快速登入：這台電腦登入過科務入口就只要按「允許」；沒登入過會先請你用 Google 帳號登入。小視窗被擋時請允許彈出式視窗。</p>`;
     } else {
       b += `<div class="row"><span class="mut">已登入：${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}</span>
         <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀交班單</button>
@@ -274,15 +287,14 @@
   }
 
   root.addEventListener('click', async e => {
-    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow]');
+    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow]');
     if (!t) return;
     if (t.hasAttribute('data-open')) { S.open = true; render(); await renew(); if (S.auth && !S.rows.length) load(false); return; }
     if (t.hasAttribute('data-close')) { S.open = false; render(); return; }
-    if (t.hasAttribute('data-claim')) {
-      const code = (root.getElementById('code').value || '').trim().toUpperCase();
-      try { const v = await gs({ action: 'claim', code }); S.auth = { token: v.token, exp: v.exp, me: v.me }; await store.set('auth', S.auth); S.msg = ''; load(false); }
-      catch (x) { S.msg = /code/.test(x.message) ? '登入碼錯誤或已過期（10 分鐘內有效、只能用一次）' : '登入失敗：' + x.message; render(); }
-      return;
+    if (t.hasAttribute('data-claim')) { claim(root.getElementById('code').value); return; }
+    if (t.hasAttribute('data-qlogin')) {
+      const w = window.open(QLOGIN, 'hoxqlogin', 'width=480,height=640');
+      S.msg = w ? '請在跳出的小視窗按「允許登入」…' : '小視窗被擋住了：請在網址列右邊允許彈出式視窗，或改用登入碼。'; render(); return;
     }
     if (t.hasAttribute('data-load')) { load(true); return; }
     if (t.hasAttribute('data-logout')) {
