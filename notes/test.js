@@ -562,4 +562,22 @@ t('課程類型判斷與 Notion 選單對應', () => {
   assert.strictEqual(L.matchOption_('腫瘤', []), '');
 });
 
+t('自動偵測筆記分類：標題底下的頁面、挑資料庫、和手動分類合併', () => {
+  const items = [{ kind: 'h', level: 2, text: '一般性作業' }, { kind: 'page', id: 'p0', title: 'Clerk注意事項' },
+    { kind: 'h', level: 2, text: '教學相關事務' }, { kind: 'page', id: 'p1', title: 'VS lecture' }, { kind: 'page', id: 'p2', title: '🩺 南區月會' }, { kind: 'db', id: 'd3', title: 'Special Case' },
+    { kind: 'h', level: 3, text: '小標' }, { kind: 'page', id: 'p4', title: '總醫師教學' },
+    { kind: 'h', level: 1, text: '住院醫師工作規範' }, { kind: 'page', id: 'p5', title: '值班check list' }];
+  assert.deepStrictEqual(Array.from(L.pickUnderHeading_(items, '教學相關事務').map(x => x.id)), ['p1', 'p2', 'd3', 'p4'], '到下一個同級或更大的標題為止（小標不算）');
+  assert.strictEqual(L.pickUnderHeading_(items, '').length, 6, '沒填標題＝全部');
+  assert.strictEqual(L.chooseRouteDb_('VS lecture', [{ id: 'x', title: 'VS lecture' }]), 'x');
+  assert.strictEqual(L.chooseRouteDb_('Journal reading', [{ id: 'a', title: 'AUA videos' }, { id: 'j', title: 'Journal' }]), 'j');
+  assert.strictEqual(L.chooseRouteDb_('Book reading', [{ id: 'a', title: '' }, { id: 'b', title: '' }]), '');
+  assert.strictEqual(L.autoRouteKey_('🩺 南區月會'), L.autoRouteKey_('南區月會'), '代碼固定、不受表情符號影響');
+  const m = L.mergeRoutes_([{ key: 'vs', name: 'VS lecture', ids: { dept: 'db' } }],
+    [{ name: 'VS lecture', ids: { dept: 'p1' } }, { name: '🩺 南區月會', ids: { dept: 'p2' } }, { name: '泌尿醫學知識庫', ids: { dept: 'k' } }], ['泌尿醫學知識庫']);
+  assert.deepStrictEqual(Array.from(m.map(x => x.name)), ['VS lecture', '🩺 南區月會'], '同名以手動為準；關掉的不用');
+  assert.strictEqual(m[0].ids.dept, 'db');
+  assert.ok(m[1].auto && m[1].words === '南區月會' && /^a/.test(m[1].key), '自動分類：關鍵字＝頁面名稱');
+});
+
 console.log(`\n全部通過（${n} 項）`);

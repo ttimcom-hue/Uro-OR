@@ -544,7 +544,35 @@ if (opt.api) {
   assert.strictEqual(ctx.detectType_('Book reading AUA update'), '', '刪掉的分類不再使用');
   assert.ok(ctx.sessionsTypeText_().includes(nk.key + '＝南區月會') && ctx.sessionsSchema_().properties.sessions.items.properties.lecture_type.enum.includes(nk.key), 'AI 場次拆解也用新的分類清單');
   assert.strictEqual(post({ op: 'whoami', sess: 'staff' }).value.types.length, 4, '上傳選單跟著更新');
+  // 自動偵測：在 Notion「教學相關事務」底下新增頁面 → 變成分類
+  const ROOT = 'a'.repeat(32);
+  const H = (lv, t) => ({ type: 'heading_' + lv, ['heading_' + lv]: { rich_text: [{ plain_text: t }] } });
+  const CP = (id, t) => ({ id, type: 'child_page', child_page: { title: t } });
+  const CD = (id, t) => ({ id, type: 'child_database', child_database: { title: t } });
+  pages[ROOT] = { id: ROOT, db: 'db2', properties: { Name: { title: [{ plain_text: '奇美泌尿科' }] }, '上課日期': { date: null } } };
+  children[ROOT] = [{ id: 'cl', type: 'column_list', has_children: true }, H(1, '住院醫師工作規範'), CP('pduty', '值班check list')];
+  children.cl = [{ id: 'c1', type: 'column', has_children: true }];
+  children.c1 = [H(2, '一般性作業'), CP('pclerk', 'Clerk注意事項'), H(2, '教學相關事務'), CP('pkb', '泌尿醫學知識庫 💯'), CP('pvs', 'VS lecture'), CP('pnm', '南區月會'), CD('dsc', 'Special Case')];
+  children.pvs = [CD('dvs', 'VS lecture')];
+  children.pnm = [];
+  const cur = post({ op: 'routes', sess: 'admin' }).value;
+  const sv2 = post({ op: 'routes_save', sess: 'admin', types: cur.types.filter(x => x.name !== '南區月會').map(x => ({ key: x.key, name: x.name, words: x.words, links: x.ids })),
+    scan: { dept: { page: 'https://www.notion.so/' + ROOT, heading: '教學相關事務' } }, off: ['泌尿醫學知識庫 💯'] });
+  assert.ok(sv2.ok, JSON.stringify(sv2));
+  const auto = JSON.parse(JSON.stringify(sv2.value.auto));
+  assert.deepStrictEqual(auto.map(a => a.name).sort(), ['Special Case', 'VS lecture', '南區月會', '泌尿醫學知識庫 💯'].sort(), '只取「教學相關事務」底下（欄位裡也找得到），不含其他段落 ' + JSON.stringify(auto));
+  assert.ok(auto.find(a => a.name === 'VS lecture').dup, 'VS lecture 已有手動設定：以手動為準');
+  assert.ok(auto.find(a => a.name === '泌尿醫學知識庫 💯').off, '關掉的不用');
+  const types = ctx.routeTypes_();
+  const nm = types.find(x => x.name === '南區月會');
+  assert.ok(nm && nm.auto && nm.ids.dept === 'pnm', '新增的「南區月會」頁面自動變成分類（沒有資料庫：在頁面底下建子頁面）');
+  assert.ok(types.find(x => x.name === 'Special Case').ids.dept === 'dsc', '資料庫直接用');
+  assert.ok(!types.some(x => /知識庫/.test(x.name)), '知識庫不變成分類');
+  assert.strictEqual(types.filter(x => x.name === 'VS lecture').length, 1);
+  assert.strictEqual(ctx.detectType_('20261220 南區月會 BPH 新藥'), nm.key, '標題有頁面名稱就自動分過去');
+  assert.ok(post({ op: 'whoami', sess: 'staff' }).value.types.some(x => x.name === '南區月會'), '上傳選單也出現');
   delete props.NOTE_ROUTES_V1;
+  delete props.NOTE_ROUTES_AUTO_V1;
   fail({ op: 'upInit', sess: 'guest', name: 'a.m4a', size: 10 }, /沒有權限/, '非核可帳號不能上傳');
   fail({ op: 'upInit', sess: 'staff', name: 'virus.exe', size: 10 }, /不支援/, '只收錄音、投影片、PDF、逐字稿');
   // 上傳：錄音 9 MB（3 段）＋同一堂課的投影片

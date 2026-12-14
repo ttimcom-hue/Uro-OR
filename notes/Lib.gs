@@ -1751,3 +1751,61 @@ function notionIdFromLink_(s) {
   const all = path.match(/[0-9a-f]{32}/gi);
   return all ? all[all.length - 1].toLowerCase() : '';
 }
+
+// ---------- 自動偵測筆記分類：Notion 指定區塊裡的每個頁面／資料庫＝一類 ----------
+
+function routeNorm_(s) {
+  return String(s || '').replace(/[\u{1F000}-\u{1FAFF}☀-➿️]/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+// items：依頁面上的順序攤平 [{ kind: 'h', level, text } | { kind: 'page'|'db', id, title }]
+// heading 空白＝全部；有填＝只取標題含這幾個字的那一段（到下一個同級或更大的標題為止）
+function pickUnderHeading_(items, heading) {
+  const want = routeNorm_(heading);
+  if (!want) return (items || []).filter(x => x.kind !== 'h');
+  const out = [];
+  let on = false;
+  let lv = 0;
+  (items || []).forEach(x => {
+    if (x.kind === 'h') {
+      if (routeNorm_(x.text).indexOf(want) >= 0) { on = true; lv = x.level; }
+      else if (on && x.level <= lv) on = false;
+      return;
+    }
+    if (on) out.push(x);
+  });
+  return out;
+}
+
+// 頁面裡有內嵌資料庫：只有一個就用它；好幾個就挑名稱和頁面名稱對得上的；都對不上回傳 ''（在頁面底下建子頁面）
+function chooseRouteDb_(pageTitle, dbs) {
+  const list = (dbs || []).filter(d => d && d.id);
+  if (list.length === 1) return list[0].id;
+  const p = routeNorm_(pageTitle);
+  const hit = list.find(d => routeNorm_(d.title) && (routeNorm_(d.title) === p || p.indexOf(routeNorm_(d.title)) >= 0 || routeNorm_(d.title).indexOf(p) >= 0));
+  return hit ? hit.id : '';
+}
+
+// 名稱 → 固定的分類代碼（同一個頁面名稱每次都一樣）
+function autoRouteKey_(name) {
+  let h = 5381;
+  const s = routeNorm_(name);
+  for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+  return 'a' + h.toString(36);
+}
+
+// 手動設定的分類＋自動偵測到的（同名以手動為準；off＝不要使用的名稱）
+function mergeRoutes_(manual, auto, off) {
+  const offSet = {};
+  (off || []).forEach(n => { offSet[routeNorm_(n)] = 1; });
+  const have = {};
+  (manual || []).forEach(r => { have[routeNorm_(r.name)] = 1; });
+  const out = (manual || []).slice();
+  (auto || []).forEach(a => {
+    const n = routeNorm_(a.name);
+    if (!n || have[n] || offSet[n]) return;
+    have[n] = 1;
+    out.push({ key: autoRouteKey_(a.name), name: a.name, words: a.name.replace(/[\u{1F000}-\u{1FAFF}☀-➿️]/gu, '').trim(), ids: a.ids || {}, auto: true });
+  });
+  return out;
+}

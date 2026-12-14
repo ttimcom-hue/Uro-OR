@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<script src="demo.js?v=1"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta property="og:title" content="泌尿科網站 展示版"><meta property="og:description" content="刀房調度、科務入口、晨會、行事曆、排班：用假資料試用"><meta property="og:image" content="og-hub.png?v=2">
+<link rel="icon" type="image/png" href="hub-favicon.png?v=2">
+<title>泌尿科網站 展示版</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f7f7,#0b1315);--card:light-dark(#fff,#121e21);--ink:light-dark(#0f262b,#e2edee);--mut:light-dark(#587076,#8ea6aa);--line:light-dark(#d8e2e3,#24363a);--scrub:light-dark(#0b5563,#0e6474)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+header{background:var(--scrub);color:#fff;padding:28px max(4vw,16px) 24px}
+header .w,main{max-width:1000px;margin:auto}h1{margin:0;font-size:clamp(24px,4vw,34px)}header p{margin:6px 0 0;opacity:.9}
+main{padding:20px max(4vw,16px) 60px}h2{font-size:19px;margin:26px 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
+.c{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(15,38,43,.05);transition:box-shadow .15s,transform .15s}
+a.c:hover{box-shadow:0 6px 18px rgba(15,38,43,.1);transform:translateY(-1px)}
+.c img{width:56px;height:56px;border-radius:13px;flex:none}.c b{font-size:16.5px}.c p{margin:4px 0 0;color:var(--mut);font-size:13.5px}.c .go{color:var(--scrub);font-weight:700;font-size:13.5px;margin-top:6px;display:inline-block}
+.c.off{opacity:.8}.c.hl{outline:3px solid #f0b43c}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:light-dark(#fdecec,#3a1a1c);color:#c0392b;margin-left:6px;vertical-align:2px}
+.note{color:var(--mut);font-size:13.5px}ul{padding-left:20px}li{margin:4px 0}
+</style>
+</head>
+<body>
+<header><div class="w"><h1>泌尿科網站 展示版</h1><p>科內自己做的一套網站：刀房調度、科務、晨會、行事曆、住院醫師排班。<br>這裡的資料都是假的，可以隨便點、隨便改，修改只存在你這台裝置，不會影響任何醫院。</p></div></header>
+<main>
+<h2>可以試用的網站</h2>
+<div class="grid" id="live"></div>
+<h2>有病人資料或院內系統的功能（展示版不開放）</h2>
+<p class="note">以下功能在科內版本需要用 Google 帳號登入、或只能在醫院電腦使用，所以展示版只放說明。</p>
+<div class="grid" id="off"></div>
+<h2>怎麼做的</h2>
+<ul>
+<li>網頁放在 GitHub Pages（免費），每個網站可以各自「加到主畫面」，像 App 一樣。</li>
+<li>資料存在科內的 Google 試算表，透過 Google Apps Script 同步；不存病人姓名與病歷號。</li>
+<li>有病人資料的部分（交班、癌症討論會）要用 Google 帳號登入，而且只開放給交班單有共用的帳號。</li>
+<li>醫院電腦打不開 github.io 時，用 Apps Script 網址的「Google 網址版」。</li>
+</ul>
+<p class="note">想在自己的科使用，可以和我們聯絡：程式可以複製一份，接上你們自己的 Google 試算表；刀表格式、房間、主治規則需要依各院調整。</p>
+</main>
+<script>
+var LIVE=[['index.html','icon-512.png?v=2','🗓️ 刀房調度板','匯入刀表、刀房時間軸與接刀順序、住院醫師人力自動分派、急診刀、術前準備'],
+ ['hub.html','hub-icon-512.png?v=2','🏠 科務入口','今日總覽（刀房、急診刀、值班、休假）、人員名冊、常用連結、意見回饋與版本紀錄'],
+ ['meeting.html','meeting-icon-512.png?v=2','🕣 晨會','重要公告與規定、重要會議（加入日曆）、未來 12 週晨會時程'],
+ ['calendar.html','calendar-icon-512.png?v=3','📆 行事曆','晨會、討論會、Seminar、學會；月曆／週／時程表、出席回覆'],
+ ['roster.html','roster-icon-512.png?v=2','🧮 住院醫師排班','班表、統計、人員與規則、匯出公告；排好帶入刀房調度板']];
+var OFF=[['handoff','handoff-icon-512.png?v=2','📝 交班','主治住院病人交班、即將入院、出院、特殊個案；和 Google 文件交班單同步'],
+ ['cancer','cancer-icon-512.png?v=2','🎗️ 癌症討論會','下次討論會名單、討論後注意事項、達文西術前資料、統計（Google 試算表）'],
+ ['aplus','hub-icon-512.png?v=2','🧩 院內小工具','院內電子病歷的 Chrome 外掛與書籤：整理病人新資料寫入交班單、病歷匯出'],
+ ['study','study-icon-512.png?v=2','📚 專科讀書','專科考試題庫、Anki、讀書計畫（題庫不公開）']];
+document.getElementById('live').innerHTML=LIVE.map(function(x){return '<a class="c" href="'+x[0]+'?demo=1"><img src="'+x[1]+'" alt=""><span><b>'+x[2]+'</b><p>'+x[3]+'</p><span class="go">打開試用 →</span></span></a>'}).join('');
+document.getElementById('off').innerHTML=OFF.map(function(x){return '<div class="c off" id="'+x[0]+'"><img src="'+x[1]+'" alt=""><span><b>'+x[2]+'</b><span class="tag">不開放</span><p>'+x[3]+'</p></span></div>'}).join('');
+var h=location.hash.slice(1),el=h&&document.getElementById(h);if(el){el.classList.add('hl');el.scrollIntoView({block:'center'})}
+</script>
+</body>
+</html>

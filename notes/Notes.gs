@@ -637,6 +637,7 @@ function planSessions_(job, P) {
   const sameDayIds = {};
   sameDay.forEach(p => { sameDayIds[normalizeNotionId_(p.id)] = p.id; });
 
+  try { refreshAutoRoutes_(false); } catch (e) { Logger.log('自動偵測筆記分類略過：' + e); }
   const prompt = fill_(PROMPTS.SESSIONS, {
     LECTURE_TYPES: sessionsTypeText_(),
     SEG_COUNT: N,
@@ -886,12 +887,18 @@ function ensurePageFor_(job, s, c, primary) {
 
 const ROUTE_CACHE = {};
 const ROUTES_KEY = 'NOTE_ROUTES_V1';
+const ROUTES_AUTO_KEY = 'NOTE_ROUTES_AUTO_V1';
 
 // 筆記分類（課程類型 → Notion 子頁面）：存在指令碼屬性 NOTE_ROUTES_V1，科務入口「📝 筆記 › 筆記分類」可以新增、修改、刪除
 // 沒存過就用預設（VS lecture、Journal reading、Book reading、七院聯合討論會；位置來自 CONFIG.NOTION_ROUTES）
 // 每一類：{ key, name 名稱, words 關鍵字, ids: { 目標 key: 頁面或資料庫 ID } }
 function routeTypes_() {
   const saved = loadJson_(PropertiesService.getScriptProperties(), ROUTES_KEY, null);
+  return mergeRoutes_(manualRoutes_(saved), loadJson_(PropertiesService.getScriptProperties(), ROUTES_AUTO_KEY, {}).types || [], routeOff_(saved));
+}
+
+// 手動設定的分類（沒存過用預設：VS lecture、Journal reading、Book reading、七院聯合討論會）
+function manualRoutes_(saved) {
   if (saved && Array.isArray(saved.types)) return saved.types;
   const R = CONFIG.NOTION_ROUTES || {};
   return Object.keys(LECTURE_TYPES).filter(k => k !== 'other').map(k => {
@@ -899,6 +906,82 @@ function routeTypes_() {
     Object.keys(R).forEach(t => { if (R[t] && R[t][k]) ids[t] = R[t][k]; });
     return { key: k, name: LECTURE_TYPES[k], words: '', ids: ids };
   });
+}
+
+// 自動偵測的範圍：{ 目標 key: { page, heading } }（存過用存的，空物件＝關掉）
+function routeScan_(saved) {
+  return saved && saved.scan ? saved.scan : (CONFIG.NOTION_ROUTE_SCAN || {});
+}
+
+// 不要使用的自動分類名稱
+function routeOff_(saved) {
+  if (saved && Array.isArray(saved.off)) return saved.off;
+  const sc = CONFIG.NOTION_ROUTE_SCAN || {};
+  return [].concat.apply([], Object.keys(sc).map(k => sc[k].skip || []));
+}
+
+// 重新掃描 Notion（最多每小時一次；force＝馬上）。每個目標：指定頁面（標題底下）的分頁與資料庫 → 分類
+function refreshAutoRoutes_(force) {
+  const sp = PropertiesService.getScriptProperties();
+  const cur = loadJson_(sp, ROUTES_AUTO_KEY, {});
+  if (!force && cur.at && Date.now() - cur.at < 3600e3) return cur;
+  const scan = routeScan_(loadJson_(sp, ROUTES_KEY, null));
+  const byName = {};
+  const errors = [];
+  notionTargets_().forEach(t => {
+    const sc = scan[t.key];
+    if (!sc || !sc.page) return;
+    useTarget_(t);
+    try {
+      const items = pickUnderHeading_(flattenNotionPage_(notionIdFromLink_(sc.page) || sc.page, 0), sc.heading || '');
+      items.forEach(x => {
+        const name = String(x.title || '').trim();
+        if (!name) return;
+        let id = x.id;
+        if (x.kind === 'page') {
+          const dbs = [];
+          try {
+            const j = notion_('get', `/blocks/${x.id}/children?page_size=50`);
+            (j.results || []).forEach(b => { if (b.type === 'child_database') dbs.push({ id: b.id, title: (b.child_database && b.child_database.title) || '' }); });
+          } catch (e) {}
+          id = chooseRouteDb_(name, dbs) || x.id;
+        }
+        const k = routeNorm_(name);
+        byName[k] = byName[k] || { name: name, ids: {} };
+        byName[k].ids[t.key] = id.replace(/-/g, '');
+      });
+    } catch (e) {
+      errors.push(`「${t.label}」：${e.message}`);
+    }
+  });
+  if (notionTargets_()[0]) useTarget_(notionTargets_()[0]);
+  const out = { at: Date.now(), types: Object.keys(byName).map(k => byName[k]), errors: errors };
+  // 掃描失敗就保留上次的結果
+  if (errors.length && !out.types.length && cur.types) out.types = cur.types;
+  sp.setProperty(ROUTES_AUTO_KEY, JSON.stringify(out));
+  if (errors.length) Logger.log('自動偵測筆記分類失敗：' + errors.join('；'));
+  return out;
+}
+
+// 頁面內容依順序攤平：標題、分頁、內嵌資料庫（會進到欄位、toggle、標題 toggle 裡，最多 3 層）
+function flattenNotionPage_(id, depth) {
+  const out = [];
+  let cursor = '';
+  for (let n = 0; n < 10; n++) {
+    const j = notion_('get', `/blocks/${id}/children?page_size=100${cursor ? '&start_cursor=' + cursor : ''}`);
+    (j.results || []).forEach(b => {
+      const h = /^heading_([123])$/.exec(b.type);
+      if (h) out.push({ kind: 'h', level: +h[1], text: ((b[b.type] && b[b.type].rich_text) || []).map(r => r.plain_text || (r.text && r.text.content) || '').join('') });
+      if (b.type === 'child_page') out.push({ kind: 'page', id: b.id, title: (b.child_page && b.child_page.title) || '' });
+      else if (b.type === 'child_database') out.push({ kind: 'db', id: b.id, title: (b.child_database && b.child_database.title) || '' });
+      else if (b.has_children && depth < 3 && ['column_list', 'column', 'toggle', 'synced_block', 'callout', 'heading_1', 'heading_2', 'heading_3'].indexOf(b.type) >= 0) {
+        flattenNotionPage_(b.id, depth + 1).forEach(x => out.push(x));
+      }
+    });
+    if (!j.has_more || !j.next_cursor) break;
+    cursor = j.next_cursor;
+  }
+  return out;
 }
 
 function routeName_(k) {

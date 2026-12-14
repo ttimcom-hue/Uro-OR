@@ -13,6 +13,7 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
+<script src="demo.js?v=1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="泌尿科入口"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="hub.webmanifest"><link rel="apple-touch-icon" href="hub-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="hub-favicon.png?v=2"><meta name="theme-color" content="#2e346e"><meta property="og:title" content="泌尿科 科務入口"><meta property="og:description" content="今日總覽・人員名冊・交班・回饋"><meta property="og:image" content="og-hub.png?v=2"><meta property="og:type" content="website">
 <title>泌尿科 科務入口</title>
@@ -254,8 +255,10 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
- {v:'2026.12.14-16',d:'2026-12-14',t:'A+ 交班小幫手 v0.2.8：快速登入（不用輸入登入碼）',s:['A+ 交班小幫手'],i:['外掛與書籤版的登入畫面新增「🔑 快速登入」：跳出科務入口小視窗，這台電腦登入過科務入口（Google 帳號）就只要按「✅ 允許登入」','沒登入過會先請你用 Google 帳號登入；小視窗被擋時請允許彈出式視窗，或照舊用登入碼','登入碼只會送回院內 A+ 頁面']},
- {v:'2026.12.14-15',d:'2026-12-14',t:'A+ 交班小幫手 v0.2.7：抗生素只更新天數、特殊藥物寫劑量、手術寫在 Treatment',s:['A+ 交班小幫手','交班網站'],i:['交班單已經有的抗生素（如 Cefuroxime D3）不再多寫一行：接受建議或直接寫入時只把原本那行改成新天數，位置和格式不動','一般術前預防性抗生素不寫；化療藥、Lasix、類固醇等特殊藥物寫在 Treatment，含劑量、不寫日期','手術（含已排定的）寫在 Treatment，不寫在 Plan；拔除的管路寫 removed（如 F removed）','Present illness 沒有改變就不寫；術前 EKG、CXR 正常不寫','這些規則改過 Prompt 的人也會套用']},
+ {v:'2026.12.14-18',d:'2026-12-14',t:'A+ 交班小幫手 v0.2.8：快速登入（不用輸入登入碼）',s:['A+ 交班小幫手'],i:['外掛與書籤版的登入畫面新增「🔑 快速登入」：跳出科務入口小視窗，這台電腦登入過科務入口（Google 帳號）就只要按「✅ 允許登入」','沒登入過會先請你用 Google 帳號登入；小視窗被擋時請允許彈出式視窗，或照舊用登入碼','登入碼只會送回院內 A+ 頁面']},
+ {v:'2026.12.14-17',d:'2026-12-14',t:'A+ 交班小幫手 v0.2.7：抗生素只更新天數、特殊藥物寫劑量、手術寫在 Treatment',s:['A+ 交班小幫手','交班網站'],i:['交班單已經有的抗生素（如 Cefuroxime D3）不再多寫一行：接受建議或直接寫入時只把原本那行改成新天數，位置和格式不動','一般術前預防性抗生素不寫；化療藥、Lasix、類固醇等特殊藥物寫在 Treatment，含劑量、不寫日期','手術（含已排定的）寫在 Treatment，不寫在 Plan；拔除的管路寫 removed（如 F removed）','Present illness 沒有改變就不寫；術前 EKG、CXR 正常不寫','這些規則改過 Prompt 的人也會套用']},
+ {v:'2026.12.14-16',d:'2026-12-14',t:'展示版：給外院看的假資料網站',s:['所有網站'],i:['新增 demo.html：給外院醫師看的網站介紹與試用，資料全是假的、不連科內資料，修改只存在對方的裝置','畫面上的真實姓名、醫院名稱自動換成假的；交班、癌症討論會、院內小工具、讀書只放說明']},
+ {v:'2026.12.14-15',d:'2026-12-14',t:'📝 筆記：在 Notion 新增會議頁面就自動變成筆記分類',s:['科務入口'],i:['在科內 Notion 首頁「教學相關事務」底下新增一個會議頁面（或資料庫），筆記分類就會自動多一類，上傳選單和 AI 判斷也會用','管理員可以在「📂 筆記分類」改偵測的頁面和標題、取消不要的自動分類']},
  {v:'2026.12.14-14',d:'2026-12-14',t:'專科讀書：必背表補齊 12 類，加上記憶口訣',s:['專科讀書'],i:['必背表新增「主題」欄，12 類都有必背條目（AI 整理，標「待查證」）','易混淆、難記的地方做成 🧠 口訣，答錯看「📚 相關必背」時會一起出現','錯題分頁新增「🧠 看全部口訣」，依類別整理','相關必背比對變嚴格：同類別才優先，減少抓到不相干的條目']},
  {v:'2026.12.14-13',d:'2026-12-14',t:'📝 筆記：筆記分類可以自己新增（放到 Notion 哪個子頁面）',s:['科務入口'],i:['已經設好：VS lecture、Journal reading、Book reading、七院聯合討論會會自動放到科內 Notion 對應的子頁面','之後有新的例行會議：管理員在「📝 筆記 › 📂 筆記分類」新增一類（名稱、關鍵字、貼上 Notion 連結），上傳選單和 AI 判斷會跟著更新','控制台多一個「🔍 檢查 Notion 設定」']},
  {v:'2026.12.14-12',d:'2026-12-14',t:'📝 筆記：自動放到科內 Notion 對應的子頁面',s:['科務入口'],i:['上傳時多一個「課程類型」：VS lecture、Journal reading、Book reading、七院聯合討論會、其他','VS lecture 會直接寫進科內 Notion 的 VS lecture 資料庫（填好 VS、類別、日期），其他類型照設定放到對應頁面；不選就由標題和 AI 判斷']},
@@ -545,7 +548,7 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
    <button class="btn" data-nt="act" data-a="reset_pause">🔓 解除自動暫停</button><button class="btn" data-nt="act" data-a="update_now">⬇️ 立即更新程式</button><button class="btn" data-nt="act" data-a="check_notion">🔍 檢查 Notion 設定</button></div>
   <p id="nt-amsg" class="note" style="margin-top:8px;white-space:pre-wrap"></p></section>
  <section class="card" style="margin-top:14px"><h2>📂 筆記分類 <small>課程類型 → 放到 Notion 哪裡（管理員）</small><button class="btn s" data-nt="rt" style="margin-left:auto">✏️ 編輯</button></h2>
-  <p class="note">之後有新的例行會議（例如南區月會），在這裡新增一類：取名稱、填標題或檔名會出現的關鍵字、貼上 Notion 頁面或資料庫的連結。上傳時的「課程類型」選單和 AI 自動判斷會跟著更新。</p><div id="nt-rt"></div></section>
+  <p class="note">之後有新的例行會議（例如南區月會）：直接在科內 Notion 首頁「教學相關事務」底下新增一個頁面（或資料庫）就會自動變成一類；也可以在這裡手動新增（名稱、關鍵字、Notion 連結）。上傳時的「課程類型」選單和 AI 自動判斷會跟著更新。</p><div id="nt-rt"></div></section>
  <section class="card" style="margin-top:14px"><h2>🔁 重跑已處理的檔案 <small>管理員</small><button class="btn s" data-nt="rec" style="margin-left:auto">📋 載入清單</button></h2>
   <p class="note">不用去雲端硬碟搬檔案：選要重新整理的檔案。「🔁 重跑」照平常的規則（Notion 已有筆記時自動判斷補強或重做）；「♻️ 整章重做」會先把 Notion 舊內容完整備份到章節頁裡的「📦【備份】」子頁，再整章重寫。</p>
   <input id="nt-recq" placeholder="篩選檔名，例如 Chapter (15)" style="width:100%;max-width:320px;margin:4px 0 8px;display:none"><div id="nt-rec"></div></section>`:''}`)}
@@ -653,11 +656,18 @@ function ntRtRead(){document.querySelectorAll('#nt-rt tr[data-i]').forEach(tr=>{
 function ntRtDraw(report){const el=$('#nt-rt');if(!el||!ntRt)return;const T=ntRt.targets||[];
  el.innerHTML=`<div style="overflow-x:auto"><table class="nt-rt"><thead><tr><th>名稱</th><th>關鍵字（標題或檔名出現就算）</th>${T.map(t=>`<th>${esc(t.label)}：Notion 連結</th>`).join('')}<th></th></tr></thead>
   <tbody>${ntRt.types.map((x,i)=>`<tr data-i="${i}"><td><input data-f="name" value="${esc(x.name)}" placeholder="例：南區月會" style="width:140px"></td><td><input data-f="words" value="${esc(x.words||'')}" placeholder="例：南區月會、南區聯合" style="width:190px"></td>${T.map(t=>`<td><input data-f="l:${esc(t.key)}" value="${esc((x.ids||{})[t.key]||'')}" placeholder="空白＝放課程筆記資料庫" style="width:220px"></td>`).join('')}<td><button class="btn s" data-nt="rtdel" data-i="${i}">刪除</button></td></tr>`).join('')}</tbody></table></div>
+  <h3 style="margin:14px 0 4px">🔄 自動偵測 <small class="note" style="font-weight:400">在 Notion 這一頁（這個標題底下）新增頁面或資料庫，就自動變成一類；每小時重新掃描${ntRt.scannedAt?`，上次 ${esc(ntRt.scannedAt)}`:''}</small></h3>
+  ${T.map(t=>{const sc=(ntRt.scan||{})[t.key]||{};return `<div class="row" style="margin:4px 0"><b style="min-width:120px">${esc(t.label)}</b><input data-scan="${esc(t.key)}" data-sf="page" value="${esc(sc.page||'')}" placeholder="上層頁面的 Notion 連結（空白＝不偵測）" style="width:300px"><input data-scan="${esc(t.key)}" data-sf="heading" value="${esc(sc.heading||'')}" placeholder="只看這個標題底下（選填）" style="width:180px"></div>`}).join('')}
+  ${(ntRt.errors||[]).length?`<p class="note" style="color:var(--red)">${esc(ntRt.errors.join('；'))}</p>`:''}
+  ${(ntRt.auto||[]).length?`<div class="row" style="gap:6px 14px;margin:6px 0">${ntRt.auto.map((a,i)=>`<label class="note" style="font-size:13.5px"><input type="checkbox" data-auto="${i}" ${a.off||a.dup?'':'checked'} ${a.dup?'disabled':''}> ${esc(a.name)}${a.dup?'（已有上面的設定）':''}</label>`).join('')}</div><p class="note">取消勾選＝不要變成分類（例如知識庫、規範類的頁面）。</p>`:'<p class="note">還沒偵測到頁面。</p>'}
   <div class="row" style="margin-top:8px"><button class="btn" data-nt="rtadd">＋ 新增分類</button><button class="btn p" data-nt="rtsave">💾 儲存並檢查</button></div>
   <p class="note">連結：在 Notion 打開那個資料庫或頁面 →「分享」→「複製連結」貼上。資料庫＝每堂課建一筆（日期、講者、分類自動填）；頁面＝在底下建子頁面。選「其他」或沒有對應分類的，照常放「上課會議記錄總表」。</p>
   ${report?`<p class="note" style="white-space:pre-wrap;margin-top:6px">${esc(report.join('\n'))}</p>`:''}`}
-async function ntRtSave(b){ntRtRead();b.disabled=true;try{const v=await ntApi('routes_save',{types:ntRt.types.map(x=>({key:x.key,name:x.name,words:x.words,links:x.ids||{}}))});
-  ntRt.types=v.types;ntRtDraw(['✅ 已儲存。檢查結果：'].concat(v.report||[]));ntCfg=null;ntConf().then(w=>ntFillTypes(w.types)).catch(()=>{})}
+async function ntRtSave(b){ntRtRead();b.disabled=true;
+ const scan={};document.querySelectorAll('#nt-rt [data-scan]').forEach(i=>{(scan[i.dataset.scan]=scan[i.dataset.scan]||{})[i.dataset.sf]=i.value.trim()});
+ const off=(ntRt.auto||[]).filter((a,i)=>{const c=document.querySelector(`#nt-rt [data-auto="${i}"]`);return c&&!c.disabled&&!c.checked}).map(a=>a.name);
+ try{const v=await ntApi('routes_save',{types:ntRt.types.map(x=>({key:x.key,name:x.name,words:x.words,links:x.ids||{}})),scan,off});
+  Object.assign(ntRt,v);ntRtDraw(['✅ 已儲存。檢查結果：'].concat(v.report||[]));ntCfg=null;ntConf().then(w=>ntFillTypes(w.types)).catch(()=>{})}
  catch(x){ntRtDraw(['❌ '+x.message])}finally{b.disabled=false}}
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-nt]');if(!b||b.tagName==='INPUT')return;const k=b.dataset.nt;
  if(k==='rt')return ntRtLoad();

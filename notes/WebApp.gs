@@ -54,8 +54,8 @@ function hubApi_(b) {
   }
   if (b.op === 'routes' || b.op === 'routes_save') {
     if (!me.admin) throw new Error('只有管理員可以修改筆記分類');
-    if (b.op === 'routes') return { types: routeTypes_(), targets: notionTargets_().map(t => ({ key: t.key, label: t.label })) };
-    return saveRoutes_(b.types);
+    if (b.op === 'routes') return routesInfo_(true);
+    return saveRoutes_(b.types, b.scan, b.off);
   }
   if (b.op === 'action') {
     if (!me.admin) throw new Error('只有管理員可以操作控制台');
@@ -376,8 +376,29 @@ function upCommit_(b, me) {
 }
 
 // ---------- 筆記分類（科務入口控制台編輯） ----------
+// 編輯畫面要的資料：手動分類、自動偵測到的分類（含有沒有關掉）、偵測範圍
+function routesInfo_(rescan) {
+  let auto = {};
+  try { auto = refreshAutoRoutes_(!!rescan); } catch (e) { auto = { errors: [e.message] }; }
+  const saved = loadJson_(PropertiesService.getScriptProperties(), ROUTES_KEY, null);
+  const manual = manualRoutes_(saved);
+  const off = routeOff_(saved).map(routeNorm_);
+  const manualNames = manual.map(r => routeNorm_(r.name));
+  return {
+    types: manual,
+    auto: (auto.types || []).map(a => ({ name: a.name, ids: a.ids, off: off.indexOf(routeNorm_(a.name)) >= 0, dup: manualNames.indexOf(routeNorm_(a.name)) >= 0 })),
+    scan: routeScan_(saved),
+    scannedAt: auto.at ? fmtTime_(auto.at) : '',
+    errors: auto.errors || [],
+    targets: notionTargets_().map(t => ({ key: t.key, label: t.label }))
+  };
+}
+
 // types：[{ key（新的留空）, name, words, links: { 目標 key: Notion 連結或 ID } }]；存檔後馬上檢查每個位置能不能寫
-function saveRoutes_(types) {
+// scan：{ 目標 key: { page: 連結, heading } }；off：不要使用的自動分類名稱（沒傳就保留原本的）
+function saveRoutes_(types, scan, off) {
+  const sp = PropertiesService.getScriptProperties();
+  const prev = loadJson_(sp, ROUTES_KEY, null);
   const list = [].concat(types || []).slice(0, 30);
   const used = {};
   const out = list.map((x, i) => {
@@ -396,9 +417,22 @@ function saveRoutes_(types) {
     });
     return { key: key, name: name, words: String(x.words || '').trim().slice(0, 200), ids: ids };
   });
-  PropertiesService.getScriptProperties().setProperty(ROUTES_KEY, JSON.stringify({ types: out, at: Date.now() }));
+  let sc = routeScan_(prev);
+  if (scan) {
+    sc = {};
+    Object.keys(scan).forEach(t => {
+      const raw = String((scan[t] && scan[t].page) || '').trim();
+      if (!raw) return;
+      const id = notionIdFromLink_(raw);
+      if (!id) throw new Error('自動偵測的上層頁面連結看不懂：' + raw.slice(0, 60));
+      sc[t] = { page: id, heading: String(scan[t].heading || '').trim().slice(0, 40) };
+    });
+  }
+  const offList = Array.isArray(off) ? off.map(x => String(x).slice(0, 60)).slice(0, 50) : routeOff_(prev);
+  sp.setProperty(ROUTES_KEY, JSON.stringify({ types: out, scan: sc, off: offList, at: Date.now() }));
   Object.keys(ROUTE_CACHE).forEach(k => delete ROUTE_CACHE[k]);
-  return { types: out, report: routeReport_() };
+  const info = routesInfo_(true);
+  return Object.assign(info, { report: routeReport_() });
 }
 
 // ---------- 處理狀態、控制台 ----------

@@ -171,7 +171,7 @@ function planBook_(job) {
     book: String(o.book_title || '').slice(0, 80),
     cite: kind === 'paper' ? String(o.short_cite || '').slice(0, 120) : '',
     speaker: kind === 'slides' ? (job.meta.speaker || String(o.speaker || '').trim()).slice(0, 60) : '',
-    lt: kind === 'slides' ? (normType_(job.meta.ltype) || detectType_(`${job.meta.title || ''} ${job.fileName} ${docTitle} ${o.book_title || ''}`) || 'other') : '',
+    lt: kind === 'slides' ? ((() => { try { refreshAutoRoutes_(false); } catch (e) {} })(), normType_(job.meta.ltype) || detectType_(`${job.meta.title || ''} ${job.fileName} ${docTitle} ${o.book_title || ''}`) || 'other') : '',
     tags: userTags.length ? userTags : aiTags,
     merge: '',
     pages: {},

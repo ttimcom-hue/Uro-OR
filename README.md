@@ -2,6 +2,8 @@
 
 GitHub Pages 發布：<https://ttimcom-hue.github.io/Uro-OR/>。醫院電腦打不開 github.io，一律用 Apps Script 網址的「Google 網址版」（內容相同）。
 
+**給外院看**：分享 <https://ttimcom-hue.github.io/Uro-OR/demo.html>（假資料的展示版），不要分享真正的網址。
+
 ## 網站（每個都可以各自加到主畫面）
 | 檔案 | 網站 | 內容 |
 |---|---|---|
