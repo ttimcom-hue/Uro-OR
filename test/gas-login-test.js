@@ -64,4 +64,28 @@ assert.ok(T.GAS_PAGES.roster && T.GAS_PAGES.aplus);
 // 一般的 JSON POST 不受影響
 assert.ok(JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.stringify({ action: 'claim', code: 'NOPE0000' }) } }).t).ok === false);
 
+// 交班單側邊欄「⚡ A+ 交班書籤」（hdtok）：連線金鑰＋Google 身分 token → 12 小時登入憑證
+{
+  const hd = b => JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.stringify(Object.assign({ action: 'hdtok' }, b)) } }).t);
+  const idt = Object.assign({}, good, { aud: 'some-other-client.apps.googleusercontent.com' });   // 交班單專案的 client，和網頁登入不同
+  delete props.HD_LINK_KEY; tok = idt;
+  assert.strictEqual(hd({ key: '', id_token: 'x' }).err, 'key', '沒設定金鑰時不給');
+  props.HD_LINK_KEY = 'K'.repeat(64);
+  assert.strictEqual(hd({ key: 'wrong', id_token: 'x' }).err, 'key', '金鑰不對不給');
+  let r = hd({ key: props.HD_LINK_KEY, id_token: 'x' });
+  assert.ok(r.ok, JSON.stringify(r));
+  const hrs = (r.value.exp - Date.now()) / 3600e3;
+  assert.ok(hrs > 11.9 && hrs <= 12, '12 小時有效：' + hrs);
+  assert.strictEqual(T.sessEmail_(r.value.token), 'test.doctor@example.com', '憑證可以用');
+  assert.deepStrictEqual(Object.keys(r.value.me), ['name'], '書籤裡只放名字');
+  tok = Object.assign({}, idt, { email: 'stranger@example.com' });
+  assert.strictEqual(hd({ key: props.HD_LINK_KEY, id_token: 'x' }).err, 'auth', '沒有交班單權限不給');
+  tok = Object.assign({}, idt, { exp: String(Math.floor(Date.now() / 1000) - 10) });
+  assert.strictEqual(hd({ key: props.HD_LINK_KEY, id_token: 'x' }).err, 'token', '過期的身分 token 不給');
+  tok = Object.assign({}, idt, { iss: 'https://evil.example.com' });
+  assert.strictEqual(hd({ key: props.HD_LINK_KEY, id_token: 'x' }).err, 'token');
+  tok = null;
+  assert.strictEqual(hd({ key: props.HD_LINK_KEY, id_token: 'x' }).err, 'token', 'Google 驗證失敗不給');
+}
+
 console.log('Apps Script 版登入測試通過');

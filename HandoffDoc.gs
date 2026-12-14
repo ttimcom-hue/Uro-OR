@@ -6,6 +6,7 @@
 //       → 選單「🩺 交班工具 › 開啟病人紀錄小幫手」→ 第一次要授權。
 // 只能在電腦版瀏覽器用（Google 文件手機 App 不支援 Apps Script 選單）；手機請用交班網站的「新增病人」。
 // 側邊欄也可直接「🛏 入院」（即將入院→目前住院中）與「🏠 出院」（目前住院中→已出院名單的當月分頁）。
+// 「⚡ A+ 交班書籤」：做一個已含登入（12 小時）的書籤，在院內 A+巡房大聯盟按一下就能用 A+ 交班小幫手，不用輸入登入碼。
 // 另有「🟨 A+ 建議」：Chrome 外掛 A+ 交班小幫手用黃底寫進來的行，在側邊欄逐條接受（去黃底）或拒絕（刪掉）。
 // 病人資料只在這份文件與追蹤表之間讀寫，不會送到別的地方。
 const HD_CANCER_ID = '1OaCFv8mcIf8lKyyX__Tj_at4Y8KsX5q50r7F2F6riiI';  // 癌症討論會追蹤表（與 Code.gs 的 CANCER_ID 相同）
@@ -15,6 +16,7 @@ function onOpen() {
   DocumentApp.getUi().createMenu('🩺 交班工具')
     .addItem('開啟病人紀錄小幫手', 'hdShow')
     .addItem('重新讀取出院名單（剛搬過出院時）', 'hdReload')
+    .addItem('⚡ A+ 交班書籤（不用登入）', 'hdShowBm')
     .addToUi();
 }
 function onInstall() { onOpen(); }
@@ -247,6 +249,7 @@ function hdHtml_() {
   '.mv{background:#f0fdf4;border-color:#86efac}.row2{display:flex;gap:4px;margin-top:4px}.row2 input{flex:1;min-width:0}input{font:inherit;border:1px solid #d1d5db;border-radius:6px;padding:4px 6px;box-sizing:border-box}</style></head><body>' +
   '<div id="msg"></div><div id="sug"></div><div id="here"><p class="note">讀取中…</p></div><div id="res"></div>' +
   '<div class="card"><button class="btn" id="scan">🔍 掃描這個分頁的病人</button> <button class="btn" id="rl" title="剛把病人搬到出院名單時">↻</button><div id="scanres"></div></div>' +
+  '<div class="card"><button class="btn" id="bmk" title="做一個已含登入的書籤，拖到書籤列，在院內 A+巡房大聯盟按一下就能用">⚡ A+ 交班書籤（不用登入）</button></div>' +
   '<p class="note">游標放到病人那一列（第一格要有 7–9 碼病歷號），就會自動查「已出院名單」各月份與癌症討論會。帶入只會接在格子後面，不會蓋掉原本的字。</p>' +
   '<script>' + hdClient_.toString() + ';hdClient_();</script></body></html>';
 }
@@ -360,6 +363,7 @@ function hdClient_() {
       if (!cols.length) { msg('err', '請至少勾一個欄位'); return; }
       b.disabled = true; call('hdApply', [ref(), 'prev', { m: x.m, c: x.c, cols: cols }], applied, function (er) { b.disabled = false; msg('err', er.message || er); });
     }
+    else if (b.id === 'bmk') call('hdShowBm', []);
     else if (b.id === 'scan') { $('scanres').innerHTML = '<p class="note">掃描中…</p>'; call('hdScan', [], function (s) {
       $('scanres').innerHTML = (s.ccErr ? '<p class="note err">' + esc(s.ccErr) + '</p>' : '') + '<p class="note">' + esc(s.title) + '：' + s.list.length + ' 人有紀錄</p>' +
         s.list.map(function (x, k) { var nm = String(x.key).split('\n').map(function (y) { return y.trim(); }).filter(Boolean).join(' ');
@@ -370,4 +374,55 @@ function hdClient_() {
   });
   // 每 1.5 秒看游標在哪；同一列停很久就放慢到 5 秒
   (function tick() { poll(); setTimeout(tick, slow > 40 ? 5000 : 1500); })();
+}
+
+// ===== ⚡ A+ 交班書籤（不用登入）=====
+// 打得開這份交班單＝有權限：用這個人的 Google 身分（ScriptApp.getIdentityToken）＋連線金鑰（HD_LINK_KEY，科務入口 Updater
+// 放進這個專案的 HandoffLink 檔）跟科務入口（Code.gs 的 authHdTok_）換一個 12 小時的登入憑證，做成書籤：拖到書籤列，在院內 A+巡房大聯盟按一下就能用。
+// 書籤內含登入憑證：12 小時後失效；在 A+ 面板按「登出」也會立刻失效。
+const HD_SYNC_URL = 'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const HD_HOX_SRC = ['https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/aplus-ext/', 'https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/', 'https://ttimcom-hue.github.io/Uro-OR/aplus-ext/'];
+// 書籤網址：和科務入口下載頁（aplus.html 的 hoxLoaderSrc）同一個載入程式，前面多放登入憑證 window.__hoxTok
+function hdBmHref_(v) {
+  const src = '(function(){window.__hoxTok=' + JSON.stringify({ token: v.token, exp: v.exp, me: { name: (v.me && v.me.name) || '' } }) +
+    ';var S=' + JSON.stringify(HD_HOX_SRC) + ";function next(i){if(i>=S.length){alert('A+ \\u4ea4\\u73ed\\u5c0f\\u5e6b\\u624b\\uff1a\\u9023\\u4e0d\\u5230\\u7a0b\\u5f0f\\u4f86\\u6e90\\uff0c\\u8acb\\u6539\\u7528\\u5916\\u639b\\u3002');return}var x=new XMLHttpRequest();x.open('GET',S[i]+'bookmarklet.js?t='+Date.now(),true);x.timeout=10000;x.onload=function(){if(x.status===200&&x.responseText.indexOf('__hoxBM')>0){window.__hoxBase=S[i];try{(0,eval)(x.responseText)}catch(e){alert('A+ \\u4ea4\\u73ed\\u5c0f\\u5e6b\\u624b\\uff1a\\u9019\\u500b\\u7db2\\u9801\\u4e0d\\u5141\\u8a31\\u8f09\\u5165\\u5916\\u90e8\\u7a0b\\u5f0f\\uff0c\\u8acb\\u6539\\u7528\\u5916\\u639b\\u3002')}}else next(i+1)};x.onerror=x.ontimeout=function(){next(i+1)};x.send()}next(0)})();";
+  return 'javascript:' + encodeURIComponent(src);
+}
+function hdAplusBm() {
+  if (typeof HD_LINK_KEY === 'undefined' || !HD_LINK_KEY) throw new Error('還沒啟用：請管理者在科務入口試算表選單「🔄 程式更新 › 立即從 GitHub 更新」（會把連線金鑰放進交班單的 Apps Script），再重新整理交班單。');
+  const r = UrlFetchApp.fetch(HD_SYNC_URL, { method: 'post', contentType: 'text/plain;charset=utf-8', muteHttpExceptions: true,
+    payload: JSON.stringify({ action: 'hdtok', key: HD_LINK_KEY, id_token: ScriptApp.getIdentityToken() }) });
+  let j; try { j = JSON.parse(r.getContentText()); } catch (e) { throw new Error('科務入口沒有回應（' + r.getResponseCode() + '），請稍後再試'); }
+  if (!j.ok) throw new Error(j.err === 'auth' ? '這個 Google 帳號不在交班單的核可名單，請管理者在科務入口加入' : j.err === 'key' ? '連線金鑰不符：請管理者在科務入口跑「🔄 程式更新 › 立即從 GitHub 更新」' : j.err === 'token' ? 'Google 身分驗證失敗，請重新整理交班單再試' : '產生失敗：' + j.err);
+  return { href: hdBmHref_(j.value), exp: j.value.exp, name: (j.value.me && j.value.me.name) || '' };
+}
+function hdShowBm() { DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(hdBmHtml_()).setWidth(420).setHeight(380), '⚡ A+ 交班書籤'); }
+function hdBmHtml_() {
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
+  '.bm{display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 16px;font-size:16px;font-weight:700;text-decoration:none;cursor:grab}' +
+  '.note{color:#6b7280;font-size:12px}.err{color:#b91c1c}.btn{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}' +
+  'ol{padding-left:18px;margin:6px 0}textarea{width:100%;font-size:11px;display:none}</style></head><body><div id="out"><p class="note">產生中…（第一次用會請你授權）</p></div>' +
+  '<script>' + hdBmClient_.toString() + ';hdBmClient_();</script></body></html>';
+}
+// 對話框的瀏覽器端程式
+function hdBmClient_() {
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  function go() {
+    $('out').innerHTML = '<p class="note">產生中…</p>';
+    google.script.run.withSuccessHandler(function (v) {
+      var d = new Date(v.exp), t = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      $('out').innerHTML = '<p><a class="bm" id="bm">⚡ A+ 交班</a></p>' +
+        '<ol><li>把上面的按鈕<b>拖到 Chrome 書籤列</b>（沒看到書籤列按 Ctrl+Shift+B）</li><li>到院內 <b>A+巡房大聯盟</b> 按這個書籤 → 面板直接是登入好的' + (v.name ? '（' + esc(v.name) + '）' : '') + '</li></ol>' +
+        '<p class="note">已含你的登入，到 <b>' + esc(t) + '</b> 失效（之後回來重新產生，拖到書籤列取代舊的）。公用電腦用完在面板按「登出」，這個書籤就立刻失效。</p>' +
+        '<p><button class="btn" id="cp">複製書籤網址</button> <button class="btn" id="re">重新產生</button></p><textarea id="ta" rows="3" readonly></textarea>';
+      var a = $('bm'); a.setAttribute('href', v.href);
+      a.onclick = function (e) { e.preventDefault(); alert('請把按鈕拖到書籤列，到 A+巡房大聯盟 再按（在這裡按沒有作用）。'); };
+      $('re').onclick = go;
+      $('cp').onclick = function () { var ta = $('ta'); ta.value = v.href; ta.style.display = 'block'; ta.select();
+        var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
+        $('cp').textContent = ok ? '已複製：書籤列按右鍵「新增網頁」，網址貼上' : '請按 Ctrl+C 複製下面的網址'; };
+    }).withFailureHandler(function (e) { $('out').innerHTML = '<p class="err">' + esc(e.message || e) + '</p><button class="btn" id="re">再試一次</button>'; $('re').onclick = go; }).hdAplusBm();
+  }
+  go();
 }

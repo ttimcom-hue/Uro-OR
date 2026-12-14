@@ -114,6 +114,24 @@ assert.strictEqual(mv.to, '2026-11'); assert.strictEqual(curT.rows.length, 2);
 const last = m11.rows[m11.rows.length - 1]; assert.strictEqual(last.cells[0].getText(), '6050\n測試戊\n10000004'); assert.ok(last.cells[6].getText().endsWith('出院後：OPD 1 週'));
 assert.ok(!cache.hdDcN, '出院後清掉出院名單快取'); assert.strictEqual(ctx.hdLookup('10000004').prev.length, 1, '馬上查得到這次住院');
 assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' }, 'dc', { dcd: '2026-11-30' }), /變動/);
+/* ---- ⚡ A+ 交班書籤：連線金鑰＋身分 token 換登入憑證，做成書籤網址 ---- */
+{
+  let sent = null, reply = { ok: true, value: { token: 'TOK123', exp: Date.now() + 12 * 3600e3, me: { name: '測試醫師' } } };
+  Object.assign(ctx, { ScriptApp: { getIdentityToken: () => 'IDT' }, UrlFetchApp: { fetch: (u, o) => { sent = { u, b: JSON.parse(o.payload) }; return { getResponseCode: () => 200, getContentText: () => JSON.stringify(reply) }; } } });
+  assert.throws(() => ctx.hdAplusBm(), /還沒啟用/, '沒有連線金鑰時提示管理者');
+  vm.runInContext("var HD_LINK_KEY='KEY1';", ctx);
+  const v = ctx.hdAplusBm();
+  assert.ok(/script\.google\.com\/macros\/s\/.+\/exec$/.test(sent.u));
+  assert.deepStrictEqual(sent.b, { action: 'hdtok', key: 'KEY1', id_token: 'IDT' });
+  assert.ok(v.href.startsWith('javascript:') && v.name === '測試醫師');
+  const bsrc = decodeURIComponent(v.href.slice(11)); new Function(bsrc);
+  assert.ok(bsrc.includes('window.__hoxTok={"token":"TOK123"') && bsrc.includes("'bookmarklet.js?t='"), '書籤帶登入憑證並載入書籤版');
+  const ap = fs.readFileSync(path.join(__dirname, '..', 'aplus.html'), 'utf8');
+  reply = { ok: false, err: 'auth' }; assert.throws(() => ctx.hdAplusBm(), /核可名單/);
+  reply = { ok: false, err: 'key' }; assert.throws(() => ctx.hdAplusBm(), /連線金鑰不符/);
+  reply = { ok: true, value: { token: 'TOK123', exp: Date.now() + 12 * 3600e3, me: { name: '測試醫師' } } };
+  assert.ok(ctx.hdBmHtml_().includes('hdBmClient_') && /hdShowBm/.test(SRC) && /'⚡ A\+ 交班書籤（不用登入）', 'hdShowBm'/.test(SRC), '選單與對話框');
+}
 /* ---- 側邊欄 HTML 可以產生 ---- */
 const html = ctx.hdHtml_(); assert.ok(html.includes('hdClient_') && html.includes('🔍 掃描'));
 console.log('交班單小幫手伺服器測試：全部通過');
@@ -153,5 +171,13 @@ let pw; try { pw = require('playwright'); } catch (e) { console.log('（沒有 p
   await pg.waitForSelector('#mvdcd', { timeout: 5000 }); await pg.fill('#mvdcd', '2026-10-15'); await pg.click('button[data-mv="dc"]');
   await pg.waitForFunction(() => /已搬到「2026-10」/.test(document.body.innerText), null, { timeout: 5000 });
   assert.ok(m10.rows.some(r => r.cells[0].getText().startsWith('7001')), '側邊欄出院成功');
+  // ⚡ A+ 交班書籤對話框：產生後有可以拖的書籤（href 是 javascript: 書籤網址）
+  const pb = await br.newPage(); pb.on('pageerror', e => errs.push(e.message));
+  await pb.exposeFunction('__gas', (fn, args) => { try { return { ok: JSON.parse(JSON.stringify(ctx[fn].apply(null, args)) ?? 'null') }; } catch (e) { return { err: e.message }; } });
+  await pb.setContent(ctx.hdBmHtml_().replace('<head>', '<head>' + stub));
+  await pb.waitForSelector('#bm', { timeout: 5000 });
+  assert.ok((await pb.getAttribute('#bm', 'href')).startsWith('javascript:'), '書籤可以拖');
+  assert.ok(/拖到 Chrome 書籤列/.test(await pb.innerText('body')) && /測試醫師/.test(await pb.innerText('body')));
+  await pb.click('#cp'); assert.ok((await pb.inputValue('#ta')).startsWith('javascript:'), '複製書籤網址');
   assert.deepStrictEqual(errs, []); await br.close(); console.log('交班單小幫手側邊欄測試：全部通過');
 })().catch(e => { console.error(e); process.exit(1); });

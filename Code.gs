@@ -602,7 +602,7 @@ function authRequests_(sess,clear){if(!admin_(sessEmail_(sess)))throw new Error(
   if(clear){reqsPut_(reqsGet_().filter(x=>x.e!==em_(clear)))}
   return reqsGet_().slice().reverse().map(x=>Object.assign({},x,{ok:approved_(x.e)}))}
 function sessClean_(P){const all=P.getProperties(),now=Date.now();Object.keys(all).forEach(k=>{if(/^sess:/.test(k)){try{if(JSON.parse(all[k]).exp<now)P.deleteProperty(k)}catch(e){P.deleteProperty(k)}}})}
-function sessNew_(email){const tok=Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),s={e:email,exp:Date.now()+SESSION_DAYS*864e5};
+function sessNew_(email,ms){const tok=Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),s={e:email,exp:Date.now()+(ms||SESSION_DAYS*864e5)};
   const P=PropertiesService.getScriptProperties();sessClean_(P);P.setProperty('sess:'+sessHash_(tok),JSON.stringify(s));return{token:tok,exp:s.exp,me:meFor_(email)}}
 // 用 Google 登入回傳的 ID token 換一個 30 天的登入憑證
 function authVerify_(idToken,nonce){if(!authOn())throw new Error('off');
@@ -612,6 +612,15 @@ function authVerify_(idToken,nonce){if(!authOn())throw new Error('off');
   if(nonce&&t.nonce!==nonce)throw new Error('token');
   const email=String(t.email).toLowerCase(),u=userGet_(email);if(!u.name)u.name=t.name||'';u.gname=t.name||'';u.pic=t.picture||'';u.last=Date.now();userPut_(email,u);
   return email}
+// 交班單側邊欄「⚡ A+ 交班書籤」：交班單的 Apps Script（HandoffDoc.gs）送連線金鑰（Updater 放進那個專案的 HD_LINK_KEY，
+// 證明是交班單送來的）＋那個人的 Google 身分 token（ScriptApp.getIdentityToken，證明是誰）→ 有交班單權限就給一個 HD_BM_HOURS 小時的登入憑證，放進書籤
+const HD_BM_HOURS=12;
+function authHdTok_(b){const k=PropertiesService.getScriptProperties().getProperty('HD_LINK_KEY');if(!k||String(b.key||'')!==k)throw new Error('key');
+  const r=UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(String(b.id_token||'')),{muteHttpExceptions:true});
+  if(r.getResponseCode()!==200)throw new Error('token');const t=JSON.parse(r.getContentText());
+  if(!t.email||String(t.email_verified)!=='true'||+t.exp*1000<Date.now()||!/accounts\.google\.com$/.test(String(t.iss)))throw new Error('token');
+  const e=String(t.email).toLowerCase();if(authOn()&&!approved_(e))throw new Error('auth');
+  const s=sessNew_(e,HD_BM_HOURS*3600e3);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
 function authLogin_(idToken){return sessNew_(authVerify_(idToken))}
 function authLogout_(sess){if(!sess)return;const h=sessHash_(sess);PropertiesService.getScriptProperties().deleteProperty('sess:'+h);CacheService.getScriptCache().remove('s:'+h)}
 // 登入碼：已登入的瀏覽器產生 8 碼（10 分鐘、一次有效），在主畫面 App 等無法跳出 Google 登入的地方輸入
@@ -714,6 +723,7 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   const run=f=>{try{return out({ok:true,value:f()})}catch(x){return out({ok:false,err:String(x&&x.message||x)})}};
   if(b.action==='login')return run(()=>authLogin_(b.id_token));
   if(b.action==='claim')return run(()=>authClaim_(b.code));
+  if(b.action==='hdtok')return run(()=>authHdTok_(b));
   if(b.action==='logout')return run(()=>{authLogout_(b.sess);return true});
   if(b.action==='code')return run(()=>authCode_(b.sess));
   if(b.action==='prefs')return run(()=>authPrefs_(b.sess,b));

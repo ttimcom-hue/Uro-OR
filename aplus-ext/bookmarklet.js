@@ -32,6 +32,12 @@
       }
     }
   };
+  // 交班單側邊欄產生的書籤（已含登入）：把短效登入憑證放進這個分頁的登入狀態，不用再登入
+  const tk = window.__hoxTok; window.__hoxTok = null;
+  if (tk && tk.token) {
+    if (tk.exp > Date.now()) { try { SS.setItem(K + 'auth', JSON.stringify({ token: tk.token, exp: tk.exp, me: tk.me || null })); } catch (e) {} }
+    else alert('這個書籤的登入已經過期。\n請在交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」重新產生；這次可以先用「快速登入」或登入碼。');
+  }
   window.__hoxBM = 1;
   new Function(core + '\n;window.HOX = HOX;')();
   new Function('chrome', page)(undefined);   // 在頁面環境跑（不是外掛環境）

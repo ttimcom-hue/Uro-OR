@@ -48,7 +48,7 @@
   // 自動續期：剩不到 25 天就用目前的憑證換一組新的 30 天憑證（伺服器的登入碼 code → claim），使用者不用再登入
   async function renew() {
     const a = S.auth;
-    if (!a || a.exp - Date.now() > 25 * 864e5) return;
+    if (BM || !a || a.exp - Date.now() > 25 * 864e5) return;   // 書籤版不續期：登入只到關掉分頁，交班單書籤的短效憑證也不延長
     try {
       const code = await gs({ action: 'code', sess: a.token });
       const v = await gs({ action: 'claim', code });
@@ -298,7 +298,7 @@
     }
     if (t.hasAttribute('data-load')) { load(true); return; }
     if (t.hasAttribute('data-logout')) {
-      if (!confirm(BM ? '登出？之後要重新輸入登入碼。' : '清除這台電腦的設定？之後要重新輸入登入碼。')) return;
+      if (!confirm(BM ? '登出？之後要重新登入；從交班單產生的書籤也會失效。' : '清除這台電腦的設定？之後要重新輸入登入碼。')) return;
       const tok = S.auth && S.auth.token; S.auth = null; S.rows = []; S.res = {}; await store.del('auth');
       if (tok) gs({ action: 'logout', sess: tok }).catch(() => {});
       render(); return;

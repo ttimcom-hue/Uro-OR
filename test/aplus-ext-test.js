@@ -228,6 +228,17 @@ assert.ok(ldr.includes('連不到程式來源'), 'loader 中文提示解碼正�
   assert.ok(/HOXQ_ORIGINS=\['https:\/\/intranet\.chimei\.org\.tw','http:\/\/intranet\.chimei\.org\.tw'\]/.test(ah) && !/postMessage\([^)]*'\*'/.test(ah), '登入碼只送院內網域');
   assert.ok(/id="qok"/.test(ah), '要按「允許」才送');
 }
+// 交班單側邊欄做的書籤（HandoffDoc.gs 的 hdBmHref_）和下載頁用同一個載入程式
+{
+  const hdg = fs.readFileSync(path.join(__dirname, '..', 'HandoffDoc.gs'), 'utf8');
+  const a = ah.match(/const hoxLoaderSrc='\(function\(\)\{var S='\+JSON\.stringify\(HOX_SRC\)\+"(.*?)";\n/);
+  const b = hdg.match(/';var S=' \+ JSON\.stringify\(HD_HOX_SRC\) \+ (".*?");\n/);
+  assert.ok(a && b && JSON.parse(b[1]) === a[1], '兩邊書籤載入程式要一樣');
+  assert.ok(hdg.includes(JSON.stringify(['https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/aplus-ext/', 'https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/', 'https://ttimcom-hue.github.io/Uro-OR/aplus-ext/']).replace(/","/g, "', '").replace(/^\["/, "['").replace(/"\]$/, "']")), '來源一樣');
+  const bm = fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'bookmarklet.js'), 'utf8'), cs = fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'content.js'), 'utf8');
+  assert.ok(/window\.__hoxTok = null/.test(bm) && /tk\.exp > Date\.now\(\)/.test(bm), '書籤版收交班單書籤的登入憑證、過期不用');
+  assert.ok(/if \(BM \|\| !a/.test(cs), '書籤版不續期（不然會登出書籤的憑證）');
+}
 (async () => {
   const buf = Buffer.from(await zctx.ZIP.build([{ name: 'aplus-ext/a.txt', data: new TextEncoder().encode('hi') }, { name: 'aplus-ext/安裝說明.md', data: new TextEncoder().encode('說明') }]).arrayBuffer());
   assert.strictEqual(buf.readUInt32LE(0), 0x04034b50);

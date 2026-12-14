@@ -77,6 +77,18 @@ function ghAutoUpdate() {
 
 // 交班單小幫手（HandoffDoc.gs）裝在交班單 Google 文件自己的 Apps Script 專案；
 // 在指令碼屬性 HD_SCRIPT_ID 填那個專案的 ID（專案設定 › ID），就會跟著每小時一起從 GitHub 更新。
+// 交班單專案需要的權限：getIdentityToken（openid、email）與連科務入口（external_request）是「⚡ A+ 交班書籤」用的。
+// 原本沒列 oauthScopes（自動偵測）時要整份列出。加了權限後，下次開側邊欄要重新授權一次
+const HD_SCOPES_ADD = ['https://www.googleapis.com/auth/script.external_request', 'openid', 'https://www.googleapis.com/auth/userinfo.email'];
+const HD_SCOPES_ALL = ['https://www.googleapis.com/auth/documents.currentonly', 'https://www.googleapis.com/auth/spreadsheets',
+  'https://www.googleapis.com/auth/script.container.ui'].concat(HD_SCOPES_ADD);
+// 連線金鑰：交班單側邊欄跟科務入口換書籤登入憑證時，證明請求來自交班單的 Apps Script（Code.gs 的 authHdTok_ 檢查）。只存在兩邊的 Apps Script，不在 GitHub
+function ghLinkKey_() {
+  const P = PropertiesService.getScriptProperties();
+  let k = P.getProperty('HD_LINK_KEY');
+  if (!k) { k = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''); P.setProperty('HD_LINK_KEY', k); }
+  return k;
+}
 function ghDocScript_() {
   const id = PropertiesService.getScriptProperties().getProperty('HD_SCRIPT_ID');
   if (!id) return '';
@@ -84,14 +96,24 @@ function ghDocScript_() {
   if (r.getResponseCode() !== 200) return '';
   const src = r.getContentText(), sig = /^function hdHere\b/m;
   if (!sig.test(src)) return '';
-  const files = ghApi_('get', id + '/content').files;
+  const files = ghApi_('get', id + '/content').files, ch = [];
   let f = files.find(x => x.type === 'SERVER_JS' && ghName_(x.name) === 'handoffdoc') || files.find(x => x.type === 'SERVER_JS' && sig.test(x.source));
   if (!f) { f = { name: 'HandoffDoc', type: 'SERVER_JS', source: '' }; files.push(f); }
-  if (f.source.trim() === src.trim()) return '';
-  f.source = src;
+  if (f.source.trim() !== src.trim()) { f.source = src; ch.push('程式'); }
+  const ksrc = '// 科務入口 Updater 自動產生：交班單側邊欄「⚡ A+ 交班書籤」跟科務入口換登入憑證用的連線金鑰。不要分享、不要放到 GitHub。\n' +
+    "const HD_LINK_KEY = '" + ghLinkKey_() + "';\n";
+  let kf = files.find(x => x.type === 'SERVER_JS' && x.name === 'HandoffLink');
+  if (!kf) { kf = { name: 'HandoffLink', type: 'SERVER_JS', source: '' }; files.push(kf); }
+  if (kf.source.trim() !== ksrc.trim()) { kf.source = ksrc; ch.push('連線金鑰'); }
+  const m = files.find(x => x.type === 'JSON' && x.name === 'appsscript');
+  if (m) {
+    const j = JSON.parse(m.source), have = j.oauthScopes || [], add = (j.oauthScopes ? HD_SCOPES_ADD : HD_SCOPES_ALL).filter(x => have.indexOf(x) < 0);
+    if (add.length) { j.oauthScopes = have.concat(add); m.source = JSON.stringify(j, null, 2); ch.push('權限（開側邊欄時要重新授權一次）'); }
+  }
+  if (!ch.length) return '';
   ghApi_('put', id + '/content', { files });
-  ghLog_('已更新交班單小幫手');
-  return '已更新交班單小幫手';
+  ghLog_('已更新交班單小幫手：' + ch.join('、'));
+  return '已更新交班單小幫手：' + ch.join('、');
 }
 function ghDocScriptSetup() {
   const ui = SpreadsheetApp.getUi();
