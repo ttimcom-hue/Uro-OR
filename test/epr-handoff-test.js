@@ -135,6 +135,12 @@ ok(/^# high PSA\nBPH$/m.test(pd.cells[2]) && !/重覆處方/.test(pd.cells.join(
 ok(/12\/8 PSA 7\.29/.test(pd.cells[5]), 'PSA: ' + pd.cells[5]);
 ok(pd.cells[4] === '12/15 MR FUSION', '術式縮寫、台序不寫: ' + pd.cells[4]);
 ok(H.shortOp('(全)(廠)SP Davinci Radical Prostatectomy(器衛不減') === 'SP RARP' && H.shortOp('(廠)Sp Davinci Partial nephroectomy') === 'Sp RAPN' && H.shortOp('Herniorrhaphy adult') === 'Herniorrhaphy', '術式縮寫');
+// 手術紀錄點不到時，從門診病歷的 s/p 補過去手術
+const spr = H.row([{ title: '基本資料', body: ['病歷號：90000888'] },
+  { title: '就診1：2026-12-02 門診 泌尿外科 A 1 醫師甲 ◆膀胱惡性腫瘤', body: ['Major Problems and History：', 'PH of bladder UC, s/p TURBT+IVC in OTHERHOSP since 2019.', '鑑別診斷、病情及療效：', 'Bladder UC, T2. s/p CCRT', 'AUR s/p Foley---> high PSA', 'S/P 化療日期：09/18/2026 intravesical chemotherapy'] },
+  { title: '就診2：2026-11-04 門診 泌尿外科 A 1 醫師甲 ◆膀胱惡性腫瘤', body: ['Major Problems and History：', 'PH of bladder UC, s/p TURBT+IVC in OTHERHOSP since 2019.', 'left RCC, s/p partial;2017'] },
+  { title: '就診3：2026-09-10 手術 泌尿科 醫師甲 ◆膀胱惡性腫瘤', body: ['■ 手術紀錄', '手術名稱：TURBT'] }], { today: '2026-12-13' });
+ok(/^s\/p 2026-09 TURBT；TURBT\+IVC in OTHERHOSP since 2019；CCRT；partial$/m.test(spr.cells[1]) && !/Foley|化療日期|膀胱惡性腫瘤/.test(spr.cells[1]), '門診病歷的 s/p 補進 Past history: ' + spr.cells[1]);
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');

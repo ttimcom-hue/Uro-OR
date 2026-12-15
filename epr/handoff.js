@@ -448,6 +448,24 @@ const EPR_HANDOFF = (() => {
     for (const [re, v] of MAP) t = t.replace(re, v);
     return t.replace(/^(\+\s*)+|(\s*\+)+$/g, '').trim();
   }
+  // 門診病歷裡醫師寫的「s/p 術式」（手術紀錄常點不到，門診 Problem／診斷常會寫）：去重，最多 5 項
+  function spOf(visits) {
+    const out = [], nk = t => t.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff+]/g, '');
+    for (const v of visits) for (const raw of v.lines) {
+      const l = String(raw).replace(/^[・\s]+/, '');
+      if (/化療日期|重覆處方|雲端藥歷/.test(l)) continue;
+      const re = /\bs\/p\.?\s*([^;；。\n]+?)(?=\.\s|\.$|[;；。\n]|\s*-+>|$|\s+(?:for|with|now|and then|then|under)\b)/gi;
+      let m;
+      while ((m = re.exec(l))) {
+        const t = m[1].replace(/^[:：\s]+|[\s,，]+$/g, '').trim();
+        if (t.length < 2 || /^(化療|chemo\w*\s*日期|foley)/i.test(t)) continue;   // 導尿管不算手術史
+        const c = t.length > 60 ? t.slice(0, 60) + '…' : t;
+        if (!out.some(x => nk(x).includes(nk(c)) || nk(c).includes(nk(x)))) out.push(c);
+        else { const i = out.findIndex(x => nk(c).includes(nk(x)) && c.length > x.length); if (i >= 0) out[i] = c; }   // 留寫得比較完整的
+      }
+    }
+    return out.slice(0, 6);
+  }
   function row(sections, opts = {}) {
     const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
     const base = basicsOf(sections, today);
@@ -471,7 +489,14 @@ const EPR_HANDOFF = (() => {
     const sched = or[0];
     const c0 = [sched ? mmdd(sched.date) : '', `${base.name || ''} ${base.age || ''}${base.sex || ''}`.trim(), no].filter(Boolean).join('\n');
     const majorP = last ? denoise(fieldText(last.lines, /^Major Problems|^Problem list|^PMH/i)) : '';
-    const c1 = [icd.length ? icd.slice(0, 14).join(', ') + (icd.length > 14 ? ` 等 ${icd.length} 項` : '') : '', ops.length ? 's/p ' + ops.map(o => `${o.d ? o.d.slice(0, 7) : ''} ${o.name}`.trim()).join('；') : '',
+    const c1 = [icd.length ? icd.slice(0, 14).join(', ') + (icd.length > 14 ? ` 等 ${icd.length} 項` : '') : '', (() => {
+      // s/p：手術紀錄（有日期）＋門診病歷寫的 s/p（手術紀錄已有的不重複）
+      const nk = t => t.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff+]/g, '');
+      const fromRec = ops.map(o => `${o.d ? o.d.slice(0, 7) : ''} ${o.name}`.trim());
+      const fromOpd = spOf([...uro, ...opds.filter(v => !v.uro)].slice(0, 8)).filter(x => !ops.some(o => nk(o.name).includes(nk(x))));   // 門診寫的比較完整（多了醫院、年份）就留
+      const all = [...fromRec, ...fromOpd];
+      return all.length ? 's/p ' + all.join('；') : '';
+    })(),
       majorP ? '〔門診 Problem〕' + clip(majorP, 300) : ''].filter(Boolean).join('\n');
 
     const cc = last ? denoise(fieldText(last.lines, /^主[述訴]/)) : '';
@@ -503,6 +528,6 @@ const EPR_HANDOFF = (() => {
   const rowsHtml = rows => '<table border="1" style="border-collapse:collapse">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</td>`).join('') + '</tr>').join('') + '</table>';
   const rowsTsv = rows => rows.map(r => r.cells.map(c => '"' + String(c).replace(/"/g, '""') + '"').join('\t')).join('\n');
 
-  return { NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, DEFAULT_PROMPT };
+  return { NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
