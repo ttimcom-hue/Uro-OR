@@ -56,17 +56,27 @@
   }
   const send = (id, o) => window.postMessage(Object.assign({ src: 'hox-p', id }, o), location.origin);
 
+  async function loadPt(j, mrn) {
+    if (String(window.m_ipatient || '') !== mrn) j('#txt_輸入病歷號').val(mrn).trigger('keyup');
+    await waitFor(() => j('#div_基本資料').text().indexOf(mrn) >= 0, 60000, '病人資料（已出院或病歷號不對？）');
+    await settle(1500);
+  }
+  // 確認 A+ 還能讀病人（拿這輪讀得到的病人再載入一次）：讀不到的病人才能放心當作已出院
+  async function probe(mrn) {
+    const j = $();
+    if (!j || typeof window.S_處理AOAI資料_1 !== 'function') throw new Error('這個頁面不是 A+巡房大聯盟，或還沒載入完');
+    j('#div_基本資料').empty();   // 清掉畫面上的舊資料，一定要重新讀到才算數
+    j('#txt_輸入病歷號').val(mrn).trigger('keyup');
+    await waitFor(() => j('#div_基本資料').text().indexOf(mrn) >= 0, 60000, '病人資料（A+ 被登出？）');
+    await settle(1500);
+  }
   async function run(id, mrn, q) {
     const j = $();
     if (!j || typeof window.S_處理AOAI資料_1 !== 'function') throw new Error('這個頁面不是 A+巡房大聯盟，或還沒載入完');
     if (!j('#btn_A_plus我要問').length) throw new Error('找不到「A+我要問」按鈕（帳號沒有開放？）');
     // 1. 換病人
     send(id, { step: '載入病人資料' });
-    if (String(window.m_ipatient || '') !== mrn) {
-      j('#txt_輸入病歷號').val(mrn).trigger('keyup');
-    }
-    await waitFor(() => j('#div_基本資料').text().indexOf(mrn) >= 0, 60000, '病人資料（已出院或病歷號不對？）');
-    await settle(1500);
+    await loadPt(j, mrn);
     // 2. A+我要問：頁面會展開所有「more..」並整理資料，最後打開提問視窗
     send(id, { step: '整理病歷給 A+' });
     j('#dlg_我要問').empty();
@@ -93,11 +103,11 @@
     const d = e.data;
     if (e.source !== window || !d || d.src !== 'hox-c') return;
     if (d.cmd === 'ping') { send(d.id, { ok: true, mrn: String(window.m_ipatient || '') }); return; }
-    if (d.cmd !== 'run') return;
+    if (d.cmd !== 'run' && d.cmd !== 'probe') return;
     if (running) { send(d.id, { done: true, err: '上一位還在跑' }); return; }
     running = true;
     try {
-      const text = await run(d.id, String(d.mrn || ''), String(d.q || ''));
+      const text = d.cmd === 'probe' ? (await probe(String(d.mrn || '')), 'ok') : await run(d.id, String(d.mrn || ''), String(d.q || ''));
       send(d.id, { done: true, text });
     } catch (x) {
       try { window.jQuery('#dialog').dialog('close'); } catch (e2) { /* ignore */ }
