@@ -80,8 +80,10 @@
   }
 
   const allRows = () => S.rows.concat(S.extra);
-  // 新入院寫完整交班：自己勾過就照勾的；否則新病人、交班單 6 欄幾乎空白的預設打勾（即將入院名單已經準備好交班的不打勾，只補新資料）
-  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab === 'new' || H.isBlank(r.c));
+  // 新入院寫完整交班：自己勾過就照勾的；否則新病人、目前住院中只有病歷號後面空白的（急診新病人）預設打勾
+  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab === 'new' || (r.tab === 'cur' && H.isBlank(r.c)));
+  // 全選／定時自動整理只跑已經住院的（目前住院中＋手動加的新病人）；即將入院還沒住院 A+ 讀不到，要的話自己勾
+  const autoRows = () => allRows().filter(r => r.tab !== 'up');
   const rowOf = mrn => allRows().find(r => r.mrn === mrn);
   async function runAll() {
     const list = allRows().filter(r => S.sel[r.mrn]);
@@ -149,8 +151,8 @@
       S.open = true; S.res = {};
       await renew(); await load(true);
       if (!S.auth || !S.rows.length) { const m = S.msg || '交班單「目前住院中」沒有病人'; chrome.runtime.sendMessage({ type: 'notify', title: 'A+ 交班小幫手：自動整理失敗', message: m }); rep('err', m); return; }
-      allRows().forEach(r => { S.sel[r.mrn] = true; });
-      rep('run', '整理中：' + allRows().length + ' 位，一位約 30 秒到 1 分鐘');
+      autoRows().forEach(r => { S.sel[r.mrn] = true; });
+      rep('run', '整理中：' + autoRows().length + ' 位，一位約 30 秒到 1 分鐘');
       const c = await runAll();
       const tail = (c.none ? '、' + c.none + ' 位沒有新內容' : '') + (c.err ? '、' + c.err + ' 位失敗' : '') + extras(c);
       if (!c.ok) rep(c.err && !c.none ? 'err' : 'done', '沒有新內容可寫' + tail + (c.err ? '（失敗多半是 A+ 頁面被登出或 A+我要問連不上）' : ''));
@@ -371,14 +373,14 @@
         <div class="row"><button class="p" data-savep>儲存</button><button data-resetp>恢復預設</button></div>`;
       if (S.loading && !S.rows.length) b += '<p class="mut">讀取交班單…</p>';
       if (S.rows.length || S.extra.length) {
-        const rs = allRows(), cur = S.rows.filter(r => r.tab === 'cur'), up = S.rows.filter(r => r.tab === 'up');
-        const all = rs.every(r => S.sel[r.mrn]), pend = Object.keys(S.res).filter(k => S.res[k].st === 'ok' && (rowOf(k) || {}).tab === 'cur').length;
-        b += `<div class="row"><label><input type="checkbox" data-all ${all ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 全選（目前住院中 ${cur.length} 位${up.length ? '、即將入院 ' + up.length + ' 位' : ''}${S.extra.length ? '、新病人 ' + S.extra.length + ' 位' : ''}）</label>
+        const cur = S.rows.filter(r => r.tab === 'cur'), up = S.rows.filter(r => r.tab === 'up');
+        const all = autoRows().every(r => S.sel[r.mrn]), pend = Object.keys(S.res).filter(k => S.res[k].st === 'ok' && (rowOf(k) || {}).tab === 'cur').length;
+        b += `<div class="row"><label><input type="checkbox" data-all ${all ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 全選（目前住院中 ${cur.length} 位${S.extra.length ? '、新病人 ' + S.extra.length + ' 位' : ''}${up.length ? '；即將入院還沒住院不跑，要的話個別勾' : ''}）</label>
           ${S.running ? '<button data-stop>⏹ 停止</button>' : `<button class="p" data-run>${S.autoDoc ? '▶ 整理並黃底寫進交班單' : '▶ 逐一用 A+ 整理'}</button>`}
           ${!S.running && pend ? `<button class="y" data-hlall>🟨 ${pend} 位全部黃底寫進文件</button>` : ''}</div>`;
         b += `<div class="mut"><label><input type="checkbox" id="adoc" ${S.autoDoc ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 整理完直接全部黃底寫進交班單（之後在交班網站或交班單側邊欄接受／拒絕）</label></div>`;
         b += cur.map(patient).join('');
-        if (up.length) b += `<div class="grp">即將入院（${up.length} 位）</div><div class="mut">A+ 看到已經住進來的，會出現「🛏 搬到目前住院中」；還沒入院的會顯示失敗，不用理它。</div>` + up.map(patient).join('');
+        if (up.length) b += `<div class="grp">即將入院（${up.length} 位）</div><div class="mut">還沒住院 A+ 讀不到，全選和定時整理不會跑；要確認是否已住進來，個別勾選再按 ▶，住進來的會出現「🛏 搬到目前住院中」。（急診新病人：在交班單「目前住院中」加一列只寫病歷號，會自動寫完整交班。）</div>` + up.map(patient).join('');
         if (S.extra.length) b += `<div class="grp">新病人（交班單上還沒有）</div>` + S.extra.map(patient).join('');
       }
       if (S.auth && !S.loading) b += `<div class="row" style="margin-top:12px"><input type="text" id="newmrn" maxlength="8" placeholder="新病人病歷號（8 碼）" style="width:180px">
@@ -451,7 +453,7 @@
     const t = e.target;
     if (t.hasAttribute('data-sel')) { S.sel[t.getAttribute('data-sel')] = t.checked; render(); }
     else if (t.id === 'adoc') { S.autoDoc = t.checked; store.set('autoDoc', t.checked); render(); }
-    else if (t.hasAttribute('data-all')) { allRows().forEach(r => { S.sel[r.mrn] = t.checked; }); render(); }
+    else if (t.hasAttribute('data-all')) { autoRows().forEach(r => { S.sel[r.mrn] = t.checked; }); render(); }
     else if (t.hasAttribute('data-full')) { S.full[t.getAttribute('data-full')] = t.checked; }
     else if (t.hasAttribute('data-dcd')) { const x = S.res[t.getAttribute('data-dcd')]; if (x) x.dcd = t.value; }
     else if (t.hasAttribute('data-on')) { const [m, j] = t.getAttribute('data-on').split('|'); S.res[m].pick[j].on = t.checked; }

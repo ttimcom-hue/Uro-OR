@@ -1,5 +1,5 @@
 // A+ 交班小幫手面板整套流程（瀏覽器，書籤版跑在假的 A+ 頁面、假的 Apps Script，只用假資料）：
-// 交班單產生的書籤直接登入 → 目前住院中＋即將入院＋手動加的新病人一起整理 → ⚠ 培養／抗生素、🏠 已出院、🛏 已入院、➕ 新病人、🎗 惡性病理
+// 交班單產生的書籤直接登入 → 全選只選目前住院中＋手動加的新病人（即將入院個別勾）一起整理 → ⚠ 培養／抗生素、🏠 已出院、🛏 已入院、➕ 新病人、🎗 惡性病理
 // → 自動黃底只寫目前住院中 → 按鈕：加入癌症討論會、入院、加到交班單、出院
 // 執行：node test/aplus-flow-test.js（沒有 playwright 就略過）
 let chromium; try { ({ chromium } = require('playwright')); } catch (e) { console.log('（沒有 playwright，略過）'); process.exit(0); }
@@ -38,9 +38,12 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   await p.evaluate(src => (0, eval)(decodeURIComponent(src.slice(11))), href);
   const T = () => p.evaluate(() => document.getElementById('hox-root').shadowRoot.querySelector('.bd').innerText);
   const sh = s => p.locator('#hox-root').locator(s);
-  await p.waitForFunction(() => { const h = document.getElementById('hox-root'); return h && /即將入院 2 位/.test(h.shadowRoot.textContent); }, null, { timeout: 8000 }).catch(async e => { console.log('ERR', errs, await p.evaluate(() => document.body.innerHTML.slice(0, 300))); throw e; });
+  await p.waitForFunction(() => { const h = document.getElementById('hox-root'); return h && /即將入院（2 位）/.test(h.shadowRoot.textContent); }, null, { timeout: 8000 }).catch(async e => { console.log('ERR', errs, await p.evaluate(() => document.body.innerHTML.slice(0, 300))); throw e; });
   await sh('#newmrn').fill('10000003'); await sh('[data-newpt]').click();
-  await sh('[data-all]').check(); await sh('[data-run]').click();
+  // 全選只選已經住院的（目前住院中＋新病人）；即將入院要自己勾
+  await sh('[data-all]').check();
+  assert.deepStrictEqual(await p.evaluate(() => [...document.getElementById('hox-root').shadowRoot.querySelectorAll('[data-sel]')].filter(x => x.checked).map(x => x.dataset.sel).sort()), ['10000001', '10000003', '10000004'], '全選不含即將入院');
+  await sh('[data-sel="10000002"]').check(); await sh('[data-run]').click();
   await p.waitForFunction(() => /整理完：/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 15000 });
   let t = await T();
   const has = s => t.includes(s);
@@ -50,9 +53,9 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   assert.deepStrictEqual(await p.evaluate(() => window.__probes), ['10000001'], '先確認 A+ 還能讀病人');
   assert.deepStrictEqual(ops, ['dc:cur:' + today, 'edit:cur:hl'], '讀不到的自動出院；自動黃底只寫目前住院中');
   ops.length = 0;
-  // 新入院寫完整交班：新病人、即將入院、交班單空白的預設打勾；已經有內容的不用
+  // 新入院寫完整交班：新病人、目前住院中只有病歷號（急診新病人）預設打勾；已經有內容的、即將入院的不用
   const full = await p.evaluate(() => Object.fromEntries(Object.entries(window.__qs).map(([k, q]) => [k, q.includes('完整的初次交班')])));
-  assert.deepStrictEqual(full, { 10000001: false, 10000004: true, 10000002: true, 10000005: false, 10000003: true }, '已經準備好交班的即將入院病人不用完整交班：' + JSON.stringify(full));
+  assert.deepStrictEqual(full, { 10000001: false, 10000004: true, 10000002: false, 10000003: true }, '只有急診新病人寫完整交班、即將入院沒勾就不跑：' + JSON.stringify(full));
   await sh('[data-cc="10000001|0"]').click(); await p.waitForFunction(() => /已加入個案追蹤/.test(document.getElementById('hox-root').shadowRoot.textContent));
   await sh('[data-admit="10000002"]').click(); await p.waitForFunction(() => /已搬到「目前住院中」，建議已黃底寫入/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
   await sh('[data-bed="10000003"]').fill('6003A'); await sh('[data-addnew="10000003"]').click();
