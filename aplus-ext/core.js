@@ -36,8 +36,22 @@ var HOX = (function () {
     '不要寫：常規照護（Pain control、Monitor I/O、Check V/S、Ambulation）、正常 GCS 與生命徵象、沒有臨床意義的影像附帶發現、自己的推測或治療建議。數字照原始資料抄，找不到就不寫，不要寫「未提供」。'
   ].join('\n');
 
+  // 新入院（急診直接住院、交班單還沒寫）：寫完整的初次交班，不只新資料。question(…, full=true) 時附在最後，優先於「只寫新資料」
+  const FULL = [
+    '【這位病人是新入院，交班單幾乎空白：請寫完整的初次交班】以下優先於上面「只寫新資料」「Present illness 沒有改變寫無」等規則，交班單已經寫過的一樣不重複：',
+    '- Past history：重要共病一項一行（如 HTN、DM、CAD s/p PCI、CKD stage 3、ESRD under HD (W135)）；抗凝血／抗血小板藥寫藥名；過去重要手術（泌尿相關寫年份與術式）；藥物過敏。',
+    '- Present illness：第一行 # 主診斷（如 # R\'t obstructive ureteral stone with hydronephrosis, sepsis）；接著一到三行本次住院經過：主要症狀與天數、急診的重要發現與處置（如 Fever and R\'t flank pain for 3 days; ER: CT showed R\'t UVJ stone 8mm with hydronephrosis）；攝護腺問題有體積加 TPV=XXcc。',
+    '- Drain：目前所有管路（含急診或外院放的），格式同上。',
+    '- Treatment：急診與入院後做的處置、已做或已排定的手術（M/D 術式）、目前的抗生素（藥名 D天數）、特殊藥物與劑量（升壓劑、Lasix、類固醇、化療藥等）、Hold 的抗凝血藥。',
+    '- Exam, lab：入院抽血 M/D W Hb Cr K，再加上異常的 CRP、PCT、Lactate、Na、PLT、INR 等；UA 重點（如 UA: WBC >100/HPF, nitrite +）；送出的培養（沒結果寫 pending）；影像只寫 impression 重點（CT、KUB、腎臟超音波）。',
+    '- Plan：已排定的檢查、會診與時間，待決定的事（手術寫在 Treatment）。'
+  ].join('\n');
+  // 交班單這位病人的 6 欄幾乎都是空的（新入院）
+  const isBlank = row => (row || []).slice(1, 7).join('').replace(/\s+/g, '').length < 15;
+
   // 組「A+我要問」要送出的問題：prompt＋輸出格式＋這位病人目前的交班單（病人原始資料由 A+ 頁面自己放在問題前面）
-  function question(prompt, row, today) {
+  // full＝新入院寫完整交班（面板：新病人、即將入院、或交班單 6 欄幾乎空白時預設打勾）
+  function question(prompt, row, today, full) {
     const p = String(prompt || DEFAULT_PROMPT)
       .replace(/-?\s*以下是病患的原始文字資料[:：]?[\s\S]*$/, '')   // 舊版 prompt 的「請在此貼上 HIS 病歷」那段不需要：A+ 已經把資料放在前面
       .trim();
@@ -49,6 +63,7 @@ var HOX = (function () {
       '另外一定要遵守：Present illness 沒有改變寫「無」；一般術前預防性抗生素不寫；交班單已有的抗生素只寫 藥名 D今天天數；特殊藥物（化療藥、Lasix、類固醇等）寫在 Treatment 並寫劑量；手術（含已排定的）寫在 Treatment、不寫在 Plan；拔除的管路寫 管路 removed；術前 EKG、CXR 正常就不寫；會診（發出與回覆）簡短寫在 Plan。',
       '最後再多 3 個欄位（不寫進交班單，給外掛提醒用）：【Status】一行，住院中寫 住院中 床號 姓名 年齡性別（如 住院中 6001 王小明 70M），已出院寫 已出院 M/D；【Alert】培養菌對目前使用的抗生素有抗藥性（R）、沒有涵蓋或需要調整抗生素時，一項一行（如 Urine cx E. coli 對 Cefazolin R，目前用 Cefazolin），沒有寫「無」；【Pathology】只寫這次住院新的惡性（癌症）病理報告，一份一行 M/D 檢體: 診斷（grade、stage），良性或沒有寫「無」。',
       '【Past history】', '【Present illness】', '【Drain】', '【Treatment】', '【Exam, lab】', '【Plan】', '【Status】', '【Alert】', '【Pathology】',
+      full ? FULL : '',
       '目前交班單內容：', '<<<', cur, '>>>'
     ].join('\n');
   }
@@ -210,6 +225,6 @@ var HOX = (function () {
     return d.getTime();
   }
 
-  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm, isDup, tidy, dayKey, dayOld, status, ymdOf };
+  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm, isDup, tidy, dayKey, dayOld, status, ymdOf, isBlank, FULL };
 })();
 if (typeof module !== 'undefined') module.exports = HOX;

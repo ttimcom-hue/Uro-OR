@@ -166,6 +166,11 @@ assert.ok(/預防性抗生素/.test(H.question('', [], new Date())) && /removed/
   assert.strictEqual(H.ymdOf('1/2', new Date(2027, 0, 3)), '2027-01-02');
   assert.strictEqual(H.ymdOf('', new Date(2027, 0, 3)), '2027-01-03', '沒日期＝今天');
 }
+// 新入院完整交班：full 時才附上，改過 prompt 也有
+assert.ok(H.question('自訂', [], new Date(), true).includes(H.FULL) && !H.question('自訂', [], new Date()).includes('完整的初次交班'));
+assert.ok(/Present illness：第一行 # 主診斷/.test(H.FULL) && /入院抽血/.test(H.FULL));
+assert.strictEqual(H.isBlank(['6001\n測試', '', ' ', '', '', '', '']), true); assert.strictEqual(H.isBlank(['x', 'HTN, DM', '# BPH s/p TURP 12/1', '', '', '', '']), false);
+assert.ok(/data-full=/.test(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'content.js'), 'utf8')), '面板每位病人有「新入院：寫完整交班」');
 assert.ok(/會診/.test(H.question('自訂', [], new Date())) && /M\/D 會 科別/.test(H.DEFAULT_PROMPT), '會診寫在 Plan');
 
 // manifest 指到的檔案都存在

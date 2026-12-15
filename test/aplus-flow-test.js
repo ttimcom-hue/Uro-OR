@@ -10,12 +10,12 @@ const ANS = {
   '10000003': '【Exam, lab】\n12/3 W 9.1 Hb 12 Cr 1.0\n【Status】\n住院中 6003 測試丙 80F\n【Pathology】\n無',
 };
 // 假的 page.js：收到 run 就回固定的 A+ 回覆；10000004 模擬讀不到（已出院）
-const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.source!==window||!d||d.src!=='hox-c'||d.cmd!=='run')return;
+const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.source!==window||!d||d.src!=='hox-c'||d.cmd!=='run')return;(window.__qs=window.__qs||{})[d.mrn]=d.q;
   const A=${JSON.stringify(ANS)};setTimeout(()=>window.postMessage(A[d.mrn]?{src:'hox-p',id:d.id,done:true,text:A[d.mrn]}:{src:'hox-p',id:d.id,done:true,err:'等太久：病人資料（已出院或病歷號不對？）'},location.origin),50)});`;
 (async () => {
   const c = {}; vm.createContext(c); vm.runInContext(fs.readFileSync(R + 'HandoffDoc.gs', 'utf8') + ';this.f=hdBmHref_;', c);
   const href = c.f({ token: 'TOK', exp: Date.now() + 3600e3, me: { name: '測試醫師' } });
-  const doc = { cur: [['6001\n測試甲 70M\n10000001', 'HTN', '', '', '', '', ''], ['6004\n測試丁 60M\n10000004', '', '', '', '', '', '']], up: [['12/3\n測試乙 65M\n10000002', 'DM', '', '', '', '', '']] };
+  const doc = { cur: [['6001\n測試甲 70M\n10000001', 'HTN, DM', '# BPH s/p TURP 12/1', '', '', '', ''], ['6004\n測試丁 60M\n10000004', '', '', '', '', '', '']], up: [['12/3\n測試乙 65M\n10000002', 'DM', '', '', '', '', '']] };
   const ops = [];
   const b = await chromium.launch(), ctx = await b.newContext(), errs = [];
   await ctx.route('https://raw.githubusercontent.com/**', r => { const f = new URL(r.request().url()).pathname.replace('/ttimcom-hue/Uro-OR/main/', '');
@@ -44,6 +44,9 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   const has = s => t.includes(s);
   ['⚠ Urine cx E. coli 對 Cefazolin R', 'A+ 顯示已出院（12/3）', '如果已經出院', 'A+ 顯示已入院', 'A+ 顯示住院中', '惡性病理：12/2 Prostate bx'].forEach(k => assert.ok(has(k), '畫面要有：' + k));
   assert.deepStrictEqual(ops, ['edit:cur:hl'], '自動黃底只寫目前住院中');
+  // 新入院寫完整交班：新病人、即將入院、交班單空白的預設打勾；已經有內容的不用
+  const full = await p.evaluate(() => Object.fromEntries(Object.entries(window.__qs).map(([k, q]) => [k, q.includes('完整的初次交班')])));
+  assert.deepStrictEqual(full, { 10000001: false, 10000004: true, 10000002: true, 10000003: true }, JSON.stringify(full));
   await sh('[data-cc="10000001|0"]').click(); await p.waitForFunction(() => /已加入個案追蹤/.test(document.getElementById('hox-root').shadowRoot.textContent));
   await sh('[data-admit="10000002"]').click(); await p.waitForFunction(() => /已搬到「目前住院中」，建議已黃底寫入/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
   await sh('[data-bed="10000003"]').fill('6003A'); await sh('[data-addnew="10000003"]').click();

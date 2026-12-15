@@ -27,7 +27,7 @@
   // ---------- 狀態 ----------
   const S = {
     open: false, auth: null, prompt: '', showPrompt: false, msg: '', loading: false,
-    rows: [], extra: [], sel: {}, res: {}, running: false, stop: false,
+    rows: [], extra: [], sel: {}, full: {}, res: {}, running: false, stop: false,
     sched: { on: false, times: '06:30', doc: true }, showSched: false, autoDoc: true
   };
   const ho = (op, extra) => gs(Object.assign({ action: 'ho', op, sess: S.auth && S.auth.token }, extra || {}));
@@ -80,6 +80,8 @@
   }
 
   const allRows = () => S.rows.concat(S.extra);
+  // 新入院寫完整交班：自己勾過就照勾的；否則新病人、即將入院、交班單 6 欄幾乎空白的預設打勾
+  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab !== 'cur' || H.isBlank(r.c));
   const rowOf = mrn => allRows().find(r => r.mrn === mrn);
   async function runAll() {
     const list = allRows().filter(r => S.sel[r.mrn]);
@@ -90,7 +92,7 @@
       const x = S.res[r.mrn] = { st: 'run', step: '準備中' };
       render();
       try {
-        const text = await runPage(r.mrn, H.question(S.prompt, r.c, new Date()), s => { x.step = s; render(); });
+        const text = await runPage(r.mrn, H.question(S.prompt, r.c, new Date(), fullOf(r)), s => { x.step = s; render(); });
         x.text = text; x.sug = H.suggest(r.c, text); x.st = 'ok';
         x.pick = {}; x.sug.cols.forEach(c => { x.pick[c.j] = { on: true, v: c.add.join('\n') }; });
         if (!x.sug.cols.length) x.st = 'none';
@@ -261,6 +263,7 @@
   .alert{background:#fde8e6;border:1px solid #e9a29b;color:#8c1d13;border-radius:8px;padding:4px 8px;margin:4px 0;font-size:13px}
   .act{background:#e8f4ea;border:1px solid #9fd0a9;border-radius:8px;padding:6px 8px;margin:4px 0;font-size:13px}
   .act.cc{background:#f3ecfb;border-color:#c7b0e6}
+  .fl{display:block;margin:0 0 0 22px;font-size:11px;cursor:pointer}
   .grp{margin:12px 0 2px;font-weight:bold;color:#0b5563}
   input[type=date]{font:inherit;padding:3px 6px;border:1px solid #bbb;border-radius:8px}`;
 
@@ -269,7 +272,8 @@
     const x = S.res[r.mrn];
     let h = `<div class="pt"><label class="n"><input type="checkbox" data-sel="${esc(r.mrn)}" ${S.sel[r.mrn] ? 'checked' : ''} ${S.running ? 'disabled' : ''}>
       <span>${esc(r.label)} <span class="mut">${esc(r.mrn)}</span></span>
-      <span class="st ${x ? (x.st === 'err' ? 'err' : x.st === 'done' ? 'ok' : '') : ''}">${x ? esc(x.st === 'run' ? x.step : ST[x.st]) : ''}</span></label>`;
+      <span class="st ${x ? (x.st === 'err' ? 'err' : x.st === 'done' ? 'ok' : '') : ''}">${x ? esc(x.st === 'run' ? x.step : ST[x.st]) : ''}</span></label>
+      <label class="mut fl" title="新入院：寫完整的初次交班（Past history、Present illness、Treatment、入院檢驗與影像…），不只新資料"><input type="checkbox" data-full="${esc(r.mrn)}" ${fullOf(r) ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 新入院：寫完整交班</label>`;
     const m = esc(r.mrn);
     // 🏠 出院：A+ 顯示已出院，或讀不到這位病人
     const dcBox = () => `<div class="act">🏠 ${x.st === 'err' ? '如果已經出院' : 'A+ 顯示已出院（' + esc(x.sug.status.dc || '日期不明') + '）'}：出院日 <input type="date" data-dcd="${m}" value="${esc(x.dcd)}">
@@ -421,6 +425,7 @@
     if (t.hasAttribute('data-sel')) { S.sel[t.getAttribute('data-sel')] = t.checked; render(); }
     else if (t.id === 'adoc') { S.autoDoc = t.checked; store.set('autoDoc', t.checked); render(); }
     else if (t.hasAttribute('data-all')) { allRows().forEach(r => { S.sel[r.mrn] = t.checked; }); render(); }
+    else if (t.hasAttribute('data-full')) { S.full[t.getAttribute('data-full')] = t.checked; }
     else if (t.hasAttribute('data-dcd')) { const x = S.res[t.getAttribute('data-dcd')]; if (x) x.dcd = t.value; }
     else if (t.hasAttribute('data-on')) { const [m, j] = t.getAttribute('data-on').split('|'); S.res[m].pick[j].on = t.checked; }
   });
