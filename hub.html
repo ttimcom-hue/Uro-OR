@@ -256,7 +256,8 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
- {v:'2026.12.16-4',d:'2026-12-16',t:'病歷匯出交班單：認得更多病史寫法、列出外院治療',s:['院內小工具'],i:['過去手術除了 s/p，也認 status post、post-TURBT、「TURBT後」「攝護腺刮除術後」、開過刀、曾接受、做過、underwent、received','病史另列一行 Hx:（PH of、PMH、Hx of、history of、known case of）','提到外院、某某醫院／診所、Hospital、LMD、NCKUH 這類院名的句子另列一行「外院:」（奇美不算；已寫在 s/p 裡的不重複）','post-void、飯後、s/p Foley 這類不算']},
+ {v:'2026.12.16-5',d:'2026-12-16',t:'交班網站：一次貼上好幾位時也帶入癌症討論會資料',s:['泌尿科交班網站'],i:['「📋 貼上」貼病歷匯出書籤的結果、一次加入好幾位時，每位都會用病歷號查癌症討論會追蹤表，有資料就把討論會摘要寫進 Present illness、注意事項寫進 Plan（和單筆新增一樣）','加入完成的提示會寫幾位帶入了討論會資料']},
+{v:'2026.12.16-4',d:'2026-12-16',t:'病歷匯出交班單：認得更多病史寫法、列出外院治療',s:['院內小工具'],i:['過去手術除了 s/p，也認 status post、post-TURBT、「TURBT後」「攝護腺刮除術後」、開過刀、曾接受、做過、underwent、received','病史另列一行 Hx:（PH of、PMH、Hx of、history of、known case of）','提到外院、某某醫院／診所、Hospital、LMD、NCKUH 這類院名的句子另列一行「外院:」（奇美不算；已寫在 s/p 裡的不重複）','post-void、飯後、s/p Foley 這類不算']},
 {v:'2026.12.16-3',d:'2026-12-16',t:'專科讀書：Campbell 拆章放進指引庫，出處顯示章號與原書頁碼',s:['專科讀書'],i:['檔名照「Campbell 12e Ch045 p1234 標題.pdf」，AI 解析與出題的依據會寫「Campbell Ch.45 p.1240」，不是拆檔後的頁數']},
  {v:'2026.12.16-2',d:'2026-12-16',t:'Google 日曆改成真正的日曆（每小時同步）',s:['行事曆'],i:['Google 日曆抓不到 Apps Script 的訂閱網址，所以加了也是空的；現在改由 Apps Script 建立真正的 Google 日曆（全部活動、或各人只有自己參加的），每小時自動同步','行事曆「📅 Google 日曆」→「＋ 加到 Google 日曆」會打開 Google 日曆的新增畫面，按「新增」就完成','管理者要先在試算表「🔄 程式更新 › 立即從 GitHub 更新」，重新開啟試算表後按「授權 Google 日曆同步」一次','舊的網址訂閱收在「舊方式」，iPhone、Outlook 仍可用']},
  {v:'2026.12.16',d:'2026-12-16',t:'專科讀書：指引庫資料夾可以放捷徑',s:['專科讀書'],i:['別人分享給你的指引 PDF，在 Drive 按右鍵「整理 › 新增捷徑」放進指引資料夾就會同步，不用另外複製一份']},
