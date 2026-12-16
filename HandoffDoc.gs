@@ -17,6 +17,7 @@ function onOpen() {
     .addItem('開啟病人紀錄小幫手', 'hdShow')
     .addItem('重新讀取出院名單（剛搬過出院時）', 'hdReload')
     .addItem('⚡ A+ 交班書籤（不用登入）', 'hdShowBm')
+    .addItem('📋 病歷匯出書籤（做新病人交班單）', 'hdShowEpr')
     .addToUi();
 }
 function onInstall() { onOpen(); }
@@ -249,7 +250,7 @@ function hdHtml_() {
   '.mv{background:#f0fdf4;border-color:#86efac}.row2{display:flex;gap:4px;margin-top:4px}.row2 input{flex:1;min-width:0}input{font:inherit;border:1px solid #d1d5db;border-radius:6px;padding:4px 6px;box-sizing:border-box}</style></head><body>' +
   '<div id="msg"></div><div id="sug"></div><div id="here"><p class="note">讀取中…</p></div><div id="res"></div>' +
   '<div class="card"><button class="btn" id="scan">🔍 掃描這個分頁的病人</button> <button class="btn" id="rl" title="剛把病人搬到出院名單時">↻</button><div id="scanres"></div></div>' +
-  '<div class="card"><button class="btn" id="bmk" title="做一個已含登入的書籤，拖到書籤列，在院內 A+巡房大聯盟按一下就能用">⚡ A+ 交班書籤（不用登入）</button></div>' +
+  '<div class="card"><button class="btn" id="bmk" title="做一個已含登入的書籤，拖到書籤列，在院內 A+巡房大聯盟按一下就能用">⚡ A+ 交班書籤（不用登入）</button> <button class="btn" id="eprbm" title="病歷系統用的書籤：跑完新病人交班單直接貼進交班單">📋 病歷匯出書籤</button></div>' +
   '<p class="note">游標放到病人那一列（第一格要有 7–9 碼病歷號），就會自動查「已出院名單」各月份與癌症討論會。帶入只會接在格子後面，不會蓋掉原本的字。</p>' +
   '<script>' + hdClient_.toString() + ';hdClient_();</script></body></html>';
 }
@@ -364,6 +365,7 @@ function hdClient_() {
       b.disabled = true; call('hdApply', [ref(), 'prev', { m: x.m, c: x.c, cols: cols }], applied, function (er) { b.disabled = false; msg('err', er.message || er); });
     }
     else if (b.id === 'bmk') call('hdShowBm', []);
+    else if (b.id === 'eprbm') call('hdShowEpr', []);
     else if (b.id === 'scan') { $('scanres').innerHTML = '<p class="note">掃描中…</p>'; call('hdScan', [], function (s) {
       $('scanres').innerHTML = (s.ccErr ? '<p class="note err">' + esc(s.ccErr) + '</p>' : '') + '<p class="note">' + esc(s.title) + '：' + s.list.length + ' 人有紀錄</p>' +
         s.list.map(function (x, k) { var nm = String(x.key).split('\n').map(function (y) { return y.trim(); }).filter(Boolean).join(' ');
@@ -425,4 +427,27 @@ function hdBmClient_() {
     }).withFailureHandler(function (e) { $('out').innerHTML = '<p class="err">' + esc(e.message || e) + '</p><button class="btn" id="re">再試一次</button>'; $('re').onclick = go; }).hdAplusBm();
   }
   go();
+}
+
+// ===== 📋 病歷匯出書籤（做新病人交班單）=====
+// 和科務入口下載頁（aplus.html 的 eprLoaderSrc）同一個自動更新載入程式：每次從 GitHub 抓最新的 epr/exporter.js。
+// 不含登入（病歷匯出只讀院內病歷系統畫面、公開的刀房調度板），所以不用跟科務入口換憑證。
+const HD_EPR_SRC = ['https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/epr/exporter.js','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/epr/exporter.js','https://ttimcom-hue.github.io/Uro-OR/epr/exporter.js'];
+function hdEprHref_() {
+  const src = '(function(){if(window.__eprBookmarklet){window.__eprBookmarklet.show();return;}var S='+JSON.stringify(HD_EPR_SRC)+",K='epr:exporterJs';function go(c){try{(0,eval)(c)}catch(e){alert('\\u9019\\u500b\\u7cfb\\u7d71\\u7684\\u5b89\\u5168\\u8a2d\\u5b9a\\u4e0d\\u5141\\u8a31\\u8f09\\u5165\\u5916\\u90e8\\u7a0b\\u5f0f\\uff08'+((e&&e.message)||e)+'\\uff09\\u3002\\u8acb\\u6539\\u7528\\u300c\\u56fa\\u5b9a\\u7248\\u300d\\u66f8\\u7c64\\u3002')}}function next(i){if(i>=S.length){var c=null;try{c=localStorage.getItem(K)}catch(e){}if(c){go(c);return}alert('\\u9023\\u4e0d\\u5230\\u75c5\\u6b77\\u532f\\u51fa\\u5de5\\u5177\\u7684\\u4e0b\\u8f09\\u4f86\\u6e90\\u3002\\u8acb\\u6539\\u7528\\u500b\\u4eba\\u88dd\\u7f6e\\uff0c\\u6216\\u8acb\\u8cc7\\u8a0a\\u5ba4\\u958b\\u653e raw.githubusercontent.com / cdn.jsdelivr.net\\u3002');return}var x=new XMLHttpRequest();x.open('GET',S[i]+'?t='+Date.now(),true);x.timeout=10000;x.onload=function(){if(x.status===200&&x.responseText.indexOf('__eprBookmarklet')>0){try{localStorage.setItem(K,x.responseText)}catch(e){}go(x.responseText)}else next(i+1)};x.onerror=x.ontimeout=function(){next(i+1)};x.send()}next(0)})();";
+  return 'javascript:' + encodeURIComponent(src);
+}
+function hdShowEpr() {
+  const html = '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
+    '.bm{display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 16px;font-size:16px;font-weight:700;text-decoration:none;cursor:grab}' +
+    '.note{color:#6b7280;font-size:12px}.btn{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}ol{padding-left:18px;margin:6px 0}textarea{width:100%;font-size:11px;display:none}</style></head><body>' +
+    '<p><a class="bm" id="bm" href="' + hdEprHref_().replace(/"/g, '&quot;') + '">📋 匯出病歷</a></p>' +
+    '<ol><li>把上面的按鈕<b>拖到 Chrome 書籤列</b>（沒看到書籤列按 Ctrl+Shift+B）。已經拖過就不用再拖，它會自動更新到最新版。</li>' +
+    '<li>院內病歷系統打開病人（或在面板的「多位」貼病歷號／HIS 手術工作表）→ 按書籤 → 選「📝 新病人交班單（預住院）」→ 開始。</li>' +
+    '<li>跑完按「📋 複製成表格（貼 Google 文件）」→ 回交班單「即將入院名單」表格貼上；或按「📋 複製，貼到交班網站」貼到交班網站即將入院的「📋 貼上」。</li>' +
+    '<li>游標放到貼好的那一列，旁邊的小幫手會用病歷號查癌症討論會，按「↧ 帶入」就寫進去。</li></ol>' +
+    '<p><button class="btn" id="cp">複製書籤網址</button></p><textarea id="ta" rows="3" readonly></textarea>' +
+    '<script>var a=document.getElementById("bm");a.onclick=function(e){e.preventDefault();alert("請把按鈕拖到書籤列，到院內病歷系統再按（在這裡按沒有作用）。")};' +
+    'document.getElementById("cp").onclick=function(){var t=document.getElementById("ta");t.value=a.getAttribute("href");t.style.display="block";t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}this.textContent=ok?"已複製：書籤列按右鍵「新增網頁」，網址貼上":"請按 Ctrl+C 複製下面的網址"};</script></body></html>';
+  DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(html).setWidth(440).setHeight(420), '📋 病歷匯出書籤');
 }

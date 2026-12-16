@@ -132,6 +132,20 @@ assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' },
   reply = { ok: true, value: { token: 'TOK123', exp: Date.now() + 12 * 3600e3, me: { name: '測試醫師' } } };
   assert.ok(ctx.hdBmHtml_().includes('hdBmClient_') && /hdShowBm/.test(SRC) && /'⚡ A\+ 交班書籤（不用登入）', 'hdShowBm'/.test(SRC), '選單與對話框');
 }
+/* ---- 📋 病歷匯出書籤：和科務入口下載頁（aplus.html 的 eprLoaderSrc）同一個載入程式 ---- */
+{
+  const ap = fs.readFileSync(path.join(__dirname, '..', 'aplus.html'), 'utf8').split('\n');
+  const c2 = {}; vm.createContext(c2);
+  vm.runInContext(ap.find(x => x.startsWith('const EPR_SRC=')) + ';' + ap.find(x => x.startsWith('const eprLoaderSrc=')) + ';var H="javascript:"+encodeURIComponent(eprLoaderSrc)', c2);
+  assert.strictEqual(ctx.hdEprHref_(), c2.H, '交班單的病歷匯出書籤要和下載頁的一樣');
+  new Function(decodeURIComponent(ctx.hdEprHref_().slice(11)));
+  assert.ok(/'📋 病歷匯出書籤（做新病人交班單）', 'hdShowEpr'/.test(SRC) && /id="eprbm"/.test(SRC) && /call\('hdShowEpr'/.test(SRC), '選單與側邊欄按鈕');
+  const oldDA = ctx.DocumentApp, oldHS = ctx.HtmlService;
+  let shown = ''; ctx.DocumentApp = { getUi: () => ({ showModelessDialog: (h, t) => { shown = h.html + '|' + t; } }) };
+  ctx.HtmlService = { createHtmlOutput: h => ({ html: h, setWidth() { return this; }, setHeight() { return this; } }) };
+  ctx.hdShowEpr(); assert.ok(shown.includes('📋 匯出病歷') && shown.includes('href="javascript:') && shown.includes('新病人交班單'), '對話框');
+  ctx.DocumentApp = oldDA; ctx.HtmlService = oldHS;   // 後面的測試還要用原本的假文件
+}
 /* ---- 側邊欄 HTML 可以產生 ---- */
 const html = ctx.hdHtml_(); assert.ok(html.includes('hdClient_') && html.includes('🔍 掃描'));
 console.log('交班單小幫手伺服器測試：全部通過');
