@@ -141,6 +141,11 @@ const spr = H.row([{ title: '基本資料', body: ['病歷號：90000888'] },
   { title: '就診2：2026-11-04 門診 泌尿外科 A 1 醫師甲 ◆膀胱惡性腫瘤', body: ['Major Problems and History：', 'PH of bladder UC, s/p TURBT+IVC in OTHERHOSP since 2019.', 'left RCC, s/p partial;2017'] },
   { title: '就診3：2026-09-10 手術 泌尿科 醫師甲 ◆膀胱惡性腫瘤', body: ['■ 手術紀錄', '手術名稱：TURBT'] }], { today: '2026-12-13' });
 ok(/^s\/p 2026-09 TURBT；TURBT\+IVC in OTHERHOSP since 2019；CCRT；partial$/m.test(spr.cells[1]) && !/Foley|化療日期|膀胱惡性腫瘤/.test(spr.cells[1]), '門診病歷的 s/p 補進 Past history: ' + spr.cells[1]);
+// 各種病史寫法：post-、…後、開過刀、曾接受、underwent、PH/Hx/known case of、外院
+const hh = H.histOf([{ lines: ['Major Problems and History： ・PH of bladder UC, s/p TURBT+IVC in NcKUH since 2019.', 'post-RARP incontinence', '攝護腺刮除術後 小便順', '曾接受 ESWL x2', 'underwent PCNL at VGH 2020', 'known case of DM, HTN', 'Rt ureteral UC noted at Testville Hospital', 'post-void residual 50ml', '飯後 腹脹', 'AUR s/p Foley---> high PSA', '於奇美醫院追蹤', 'MR S/P MVR on 950911. with 31mm valve'] }]);
+ok(['TURBT+IVC in NcKUH since 2019', 'RARP', '攝護腺刮除術', 'ESWL x2', 'PCNL at VGH 2020', 'MVR on 950911'].every(x => hh.sp.includes(x)) && !hh.sp.some(x => /void|飯|Foley/i.test(x)), '做過的手術各種寫法: ' + JSON.stringify(hh.sp));
+ok(hh.hx.includes('bladder UC') && hh.hx.includes('DM, HTN'), '病史寫法: ' + JSON.stringify(hh.hx));
+ok(hh.ext.length === 1 && /Testville Hospital/.test(hh.ext[0]), '外院（奇美不算、s/p 已寫的不重複）: ' + JSON.stringify(hh.ext));
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');

@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.15 16:09#ce8757b7（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.16 13:07#db84ff99（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1160,23 +1160,40 @@ const EPR_HANDOFF = (() => {
     return t.replace(/^(\+\s*)+|(\s*\+)+$/g, '').trim();
   }
   // 門診病歷裡醫師寫的「s/p 術式」（手術紀錄常點不到，門診 Problem／診斷常會寫）：去重，最多 5 項
-  function spOf(visits) {
-    const out = [], nk = t => t.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff+]/g, '');
+  // 門診病歷裡醫師寫的各種病史寫法（手術紀錄常點不到）：
+  //  sp＝做過的手術／治療：s/p、S/P、status post、post-TURBT、TURBT後、攝護腺刮除術後、開過刀、曾接受、underwent、received
+  //  hx＝病史：PH of、PMH、Hx of、history of、known case of、K/C of
+  //  ext＝在外院的診斷或治療：外院、他院、某某醫院／診所、XX Hospital、LMD、NCKUH 這類院名縮寫
+  const HOSP = /外院|他院|[一-鿿]{1,8}(醫院|診所|醫學中心|分院)|\b[Hh]ospital\b|\b[Cc]linic\b|\bLMD\b|\b(?:N?[A-Z][A-Za-z]{0,3}(?:VGH|UH|MH|GH)|CGMH|NTUH|NCKUH|KMUH|CMUH|TVGH|KVGH|SKH|MMH)\b/;   // 大小寫要分（不然 with 的 h 也算）
+  const SP_RES = [
+    /\b(?:s\/p|status post)\.?\s*([^;；。\n]+?)(?=\.\s|\.$|[;；。\n]|\s*-+>|$|\s+(?:for|with|now|and then|then|under|due to)\b)/gi,
+    /\bpost[- ](?!void|voiding|op\b|operative|prandial|micturition|treatment\b)([A-Z][A-Za-z0-9+\-\/]*(?:\s*\+\s*[A-Z][A-Za-z0-9+\-\/]*)*)/g,
+    /([A-Z][A-Za-z0-9+\-\/]{1,}(?:\s*\+\s*[A-Z][A-Za-z0-9+\-\/]*)*|[一-鿿]{2,12}(?:術|切除|手術|移植|置換|放療|化療|電燒|碎石))\s*(?:術)?後(?![續來天面])/g,
+    /(?:開過刀|曾開刀|開刀史|手術史|曾接受|曾做過|做過|曾行|\bunderwent\b|\breceived\b|\bhad undergone\b)\s*[:：]?\s*([^;；。\n,，]{2,60})/gi
+  ];
+  const HX_RES = [/\b(?:PH|PMH|Hx|history|known case|K\/C)\s+of\s+([^;；。\n]+?)(?=\.\s|\.$|[;；。\n]|\s*-+>|$|,\s*s\/p\b)/gi];
+  function histOf(visits) {
+    const sp = [], hx = [], ext = [], nk = t => t.toLowerCase().replace(/[^a-z0-9一-鿿+]/g, '');
+    const cut = t => { t = t.replace(/^[:：\s,，]+|[\s,，.]+$/g, '').trim(); return t.length > 70 ? t.slice(0, 70) + '…' : t; };
+    const add = (list, t) => {
+      if (t.length < 2) return;
+      const k = nk(t); if (!k) return;
+      const all = [...sp, ...hx, ...ext];
+      if (all.some(x => nk(x).includes(k))) return;   // 已經有一樣或更完整的
+      const i = list.findIndex(x => k.includes(nk(x))); if (i >= 0) { list[i] = t; return; }   // 留寫得比較完整的
+      list.push(t);
+    };
     for (const v of visits) for (const raw of v.lines) {
-      const l = String(raw).replace(/^[・\s]+/, '');
-      if (/化療日期|重覆處方|雲端藥歷/.test(l)) continue;
-      const re = /\bs\/p\.?\s*([^;；。\n]+?)(?=\.\s|\.$|[;；。\n]|\s*-+>|$|\s+(?:for|with|now|and then|then|under)\b)/gi;
-      let m;
-      while ((m = re.exec(l))) {
-        const t = m[1].replace(/^[:：\s]+|[\s,，]+$/g, '').trim();
-        if (t.length < 2 || /^(化療|chemo\w*\s*日期|foley)/i.test(t)) continue;   // 導尿管不算手術史
-        const c = t.length > 60 ? t.slice(0, 60) + '…' : t;
-        if (!out.some(x => nk(x).includes(nk(c)) || nk(c).includes(nk(x)))) out.push(c);
-        else { const i = out.findIndex(x => nk(c).includes(nk(x)) && c.length > x.length); if (i >= 0) out[i] = c; }   // 留寫得比較完整的
-      }
+      const l = String(raw).replace(/^[・\s]+/, '').replace(/^[^：:]{1,40}[：:]\s*/, m => /s\/p|\bof\b/i.test(m) ? m : '').replace(/^[・\s]+/, '');
+      if (!l || /化療日期|重覆處方|雲端藥歷|^\(R\d{3}\)/.test(l)) continue;
+      for (const re of SP_RES) { re.lastIndex = 0; let m; while ((m = re.exec(l))) { const t = cut(m[1]); if (/^(化療|chemo\w*\s*日期|foley|cath|NG\b|飯|睡|藥)/i.test(t) || /^(術|手術|開刀)$/.test(t)) continue; add(sp, t); } }
+      for (const re of HX_RES) { re.lastIndex = 0; let m; while ((m = re.exec(l))) add(hx, cut(m[1])); }
+      // 外院：提到醫院的那一句（已經寫進 s/p、Hx 的不重複）
+      for (const f of l.split(/[;；。\n]|\.\s/)) if (HOSP.test(f) && !/奇美|chi ?mei|CMMC|重覆處方|預約|回診日|轉診單|refer back/i.test(f) && ![...sp, ...hx].some(x => HOSP.test(x) && nk(f).includes(nk(x)))) add(ext, cut(f));
     }
-    return out.slice(0, 6);
+    return { sp: sp.slice(0, 8), hx: hx.slice(0, 4), ext: ext.slice(0, 3) };
   }
+  const spOf = visits => histOf(visits).sp;
   function row(sections, opts = {}) {
     const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
     const base = basicsOf(sections, today);
@@ -1204,9 +1221,10 @@ const EPR_HANDOFF = (() => {
       // s/p：手術紀錄（有日期）＋門診病歷寫的 s/p（手術紀錄已有的不重複）
       const nk = t => t.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff+]/g, '');
       const fromRec = ops.map(o => `${o.d ? o.d.slice(0, 7) : ''} ${o.name}`.trim());
-      const fromOpd = spOf([...uro, ...opds.filter(v => !v.uro)].slice(0, 8)).filter(x => !ops.some(o => nk(o.name).includes(nk(x))));   // 門診寫的比較完整（多了醫院、年份）就留
+      const h = histOf([...uro, ...opds.filter(v => !v.uro)].slice(0, 8));
+      const fromOpd = h.sp.filter(x => !ops.some(o => nk(o.name).includes(nk(x))));   // 門診寫的比較完整（多了醫院、年份）就留
       const all = [...fromRec, ...fromOpd];
-      return all.length ? 's/p ' + all.join('；') : '';
+      return [all.length ? 's/p ' + all.join('；') : '', h.hx.length ? 'Hx: ' + h.hx.join('；') : '', h.ext.length ? '外院: ' + h.ext.join('；') : ''].filter(Boolean).join('\n');
     })(),
       majorP ? '〔門診 Problem〕' + clip(majorP, 300) : ''].filter(Boolean).join('\n');
 
@@ -1239,7 +1257,7 @@ const EPR_HANDOFF = (() => {
   const rowsHtml = rows => '<table border="1" style="border-collapse:collapse">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</td>`).join('') + '</tr>').join('') + '</table>';
   const rowsTsv = rows => rows.map(r => r.cells.map(c => '"' + String(c).replace(/"/g, '""') + '"').join('\t')).join('\n');
 
-  return { NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, DEFAULT_PROMPT };
+  return { NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
 
@@ -1250,7 +1268,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.15 16:09";
+  const EPR_BUILD = "2026.12.16 13:07";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
