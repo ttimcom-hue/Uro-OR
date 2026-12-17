@@ -261,6 +261,24 @@ function hdDayKey_(s) {
 }
 // p＝剛接受的那一行。同一格已有同一種藥的舊行（不是黃底）且天數比較舊 → 只把舊行的天數改成新的（保留格式、位置），刪掉 p。
 // 回傳 true＝合併了
+// 做完的手術補 op finding：p＝「M/D 術式: finding」，同一格已有只寫「M/D 術式」的舊行（不是黃底）→ 「: finding」接在舊行後面（保留格式、位置），刪掉 p
+function hdOpNorm_(s) {
+  return String(s || '').replace(/[！-～]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/　/g, ' ').replace(/\s+/g, '').toLowerCase();
+}
+function hdOpMerge_(cell, p) {
+  const s0 = p.getText(), m = s0.match(/^(\s*\d{1,2}\/\d{1,2}\s+[^:：]+?)\s*([:：]\s*\S[\s\S]*)$/);
+  if (!m || cell.getNumChildren() < 2) return false;
+  const k = hdOpNorm_(m[1]), pi = cell.getChildIndex(p);
+  for (let i = 0; i < cell.getNumChildren(); i++) {
+    if (i === pi) continue;
+    const q = hdPara_(cell.getChild(i));
+    if (!q || hdIsHl_(q) || hdOpNorm_(q.getText()) !== k) continue;
+    q.editAsText().insertText(q.getText().replace(/\s+$/, '').length, m[2].replace(/^[:：]\s*/, ': '));
+    p.removeFromParent();
+    return true;
+  }
+  return false;
+}
 function hdDayMerge_(cell, p) {
   const s0 = p.getText(), k = hdDayKey_(s0);
   if (!k || cell.getNumChildren() < 2) return false;
@@ -291,7 +309,7 @@ function hdSugDo(list, ok) {
       const cell = row.getCell(j); if (x.i >= cell.getNumChildren()) { skip++; return; }
       const p = hdPara_(cell.getChild(x.i));
       if (!p || p.getText() !== x.text || !hdIsHl_(p)) { skip++; return; }
-      if (ok) { p.editAsText().setBackgroundColor(0, x.text.length - 1, null); hdDayMerge_(cell, p); }
+      if (ok) { p.editAsText().setBackgroundColor(0, x.text.length - 1, null); hdDayMerge_(cell, p) || hdOpMerge_(cell, p); }
       else if (cell.getNumChildren() > 1) p.removeFromParent(); else p.setText('');
       n++;
     });

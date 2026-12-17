@@ -139,8 +139,29 @@ assert.strictEqual(ctx.f('a', 'ab'), null);
   d = mkD([['Ceftriaxone D3'], ['Cefuroxime D5']]); assert.strictEqual(c3.m(d, d.ps[1]), false, '不同藥不合併');
   const hd = fs.readFileSync(path.join(__dirname, '..', 'HandoffDoc.gs'), 'utf8');
   assert.ok(/hdDayMerge_\(cell, p\)/.test(hd) && /function hdDayKey_/.test(hd), '交班單側邊欄接受時也合併天數');
+  // 補 op finding：接在原本只寫術式的那一行後面
+  const c4 = { DocumentApp: { ElementType: { PARAGRAPH: 'P' } } }; vm.createContext(c4);
+  vm.runInContext(fsrc('hoPara_') + 'function hoIsHl_(p){return !!p.hl}\n' + fsrc('hoOpNorm_') + fsrc('hoOpMerge_') + 'this.m=hoOpMerge_;', c4);
+  d = mkD([['12/1 TURP'], ['Cefazolin D2'], ['12/1 TURP: specimen 35g, Foley 22Fr balloon 30cc, blood loss 100cc']]);
+  assert.strictEqual(c4.m(d, d.ps[2]), true); assert.deepStrictEqual(d.ps.map(q => q.t), ['12/1 TURP: specimen 35g, Foley 22Fr balloon 30cc, blood loss 100cc', 'Cefazolin D2'], 'op finding 接在原本那行');
+  d = mkD([['12/1  turp '], ['12/1 TURP：specimen 20g']]); c4.m(d, d.ps[1]); assert.deepStrictEqual(d.ps.map(q => q.t), ['12/1  turp: specimen 20g '], '空白大小寫、全形冒號');
+  d = mkD([['12/1 TURP', 1], ['12/1 TURP: specimen 35g']]); assert.strictEqual(c4.m(d, d.ps[1]), false, '黃底的舊行不動');
+  d = mkD([['12/2 TURP'], ['12/1 TURP: specimen 35g']]); assert.strictEqual(c4.m(d, d.ps[1]), false, '不同日期不合併');
+  d = mkD([['12/1 TURP: specimen 30g'], ['12/1 TURP: specimen 35g']]); assert.strictEqual(c4.m(d, d.ps[1]), false, '已經有 op finding 不合併');
+  assert.ok(/hoDayMerge_\(cell,p\)\|\|hoOpMerge_\(cell,p\)\}else/.test(gs) && /ps\.slice\(\)\.reverse\(\)\.forEach\(p=>hoDayMerge_\(cell,p\)\|\|hoOpMerge_\(cell,p\)\)/.test(gs), '接受與直接寫入都合併 op finding');
+  const c5 = { }; vm.createContext(c5);
+  const hsrc = n => { const j = hd.indexOf('function ' + n + '('); return hd.slice(j, hd.indexOf('\n}\n', j) + 3); };
+  vm.runInContext('function hdPara_(e){return e}\nfunction hdIsHl_(p){return !!p.hl}\n' + hsrc('hdOpNorm_') + hsrc('hdOpMerge_') + 'this.m=hdOpMerge_;', c5);
+  d = mkD([['12/1 TURP'], ['12/1 TURP: specimen 35g']]); assert.strictEqual(c5.m(d, d.ps[1]), true); assert.deepStrictEqual(d.ps.map(q => q.t), ['12/1 TURP: specimen 35g'], '側邊欄也接在原本那行');
+  assert.ok(/hdDayMerge_\(cell, p\) \|\| hdOpMerge_\(cell, p\)/.test(hd), '側邊欄接受時合併 op finding');
 }
 // core：天數更新的比對
+assert.strictEqual(H.opOld('12/1 TURP: specimen 35g', ['HTN', '12/1 TURP']), '12/1 TURP');
+assert.strictEqual(H.opOld('12/1 TURP: specimen 35g', ['12/1 TURP: specimen 30g']), '');
+assert.strictEqual(H.tidy(4, '12/1 TURP: specimen 35g, blood loss 100cc'), '12/1 TURP: specimen 35g, blood loss 100cc', '手術 op finding 有 g、cc 也保留日期');
+assert.strictEqual(H.tidy(4, '12/2 Lasix 20mg IV Q12H'), 'Lasix 20mg IV Q12H');
+assert.ok(/specimen 幾 g/.test(H.DEFAULT_PROMPT) && /balloon/.test(H.DEFAULT_PROMPT) && /blood loss 寫幾 cc/.test(H.DEFAULT_PROMPT), 'prompt 要寫 op finding');
+assert.ok(/op finding/.test(H.question('', ['', '', '', '', '', '', ''], new Date(), false)), '輸出規定也提醒 op finding');
 assert.strictEqual(H.dayOld('Cefuroxime D5', ['12/1 RIRS', '11/30 Cefuroxime D1']), '11/30 Cefuroxime D1');
 assert.deepStrictEqual(H.merge('Cefuroxime D3', ['Cefuroxime D3', 'Cefuroxime D2']).add, [], '天數沒比較新算重複');
 assert.deepStrictEqual(H.merge('', ['Cefazolin D1', 'Cefazolin D2']).add, ['Cefazolin D2'], '同一種藥只留最新天數');

@@ -326,7 +326,9 @@
           ${String(r.c[c.j] || '').trim() ? `<div class="old">${esc(String(r.c[c.j]).trim())}</div>` : ''}
           <textarea rows="${Math.min(8, Math.max(2, p.v.split('\n').length + 1))}" data-v="${esc(r.mrn)}|${c.j}">${esc(p.v)}</textarea>${(() => {
             const olds = String(r.c[c.j] || '').split('\n'), u = p.v.split('\n').map(l => [l, H.dayOld(l, olds)]).filter(a => a[1]);
-            return u.length && x.st !== 'done' ? `<div class="mut">↻ 只更新天數（接受後改交班單原本那行，不多一行）：${u.map(a => esc(a[1].trim()) + ' → ' + esc(a[0].trim())).join('、')}</div>` : '';
+            const o = p.v.split('\n').map(l => [l, H.opOld(l, olds)]).filter(a => a[1]);
+            return x.st === 'done' ? '' : (u.length ? `<div class="mut">↻ 只更新天數（接受後改交班單原本那行，不多一行）：${u.map(a => esc(a[1].trim()) + ' → ' + esc(a[0].trim())).join('、')}</div>` : '') +
+              (o.length ? `<div class="mut">↻ 補 op finding（接受後接在交班單原本那行後面，不多一行）：${o.map(a => esc(a[1].trim())).join('、')}</div>` : '');
           })()}</div>`;
       });
       if (x.sug.cols.length && x.st !== 'done' && r.tab !== 'new') h += `<div class="row"><button class="y" data-hl="${esc(r.mrn)}" ${x.st === 'saving' ? 'disabled' : ''} title="寫進交班單、標黃底，之後在 Google 文件逐條接受或拒絕">🟨 黃底寫進文件</button><button class="w" data-write="${esc(r.mrn)}" ${x.st === 'saving' ? 'disabled' : ''}>✅ 直接寫入</button><button data-skip="${esc(r.mrn)}">略過</button></div>`;

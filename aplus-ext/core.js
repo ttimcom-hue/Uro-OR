@@ -28,7 +28,8 @@ var HOX = (function () {
     '你是泌尿外科住院醫師，負責每天更新交班單。只寫新資料：交班單已經寫過、或沒有變化的，一律不寫。',
     '各欄只寫這些：',
     '- Drain：管路新放；拔除的管路一定要註明（管路(側別) removed，如 F removed、P(R) removed）；今天的引流量，一條管路一行，格式 管路(側別) 昨天->今天，不寫日期、不加冒號。只有 CWV 與 Pigtail 在最後加括號寫最近一個班（白班／小夜／大夜，看哪一班最新）的量，如 c 300->150(40)、p(R) 550->200(50)；Foley、PCN 不加，如 F 1200->900、P(L) 400->350。縮寫 Foley=F、PCN=P、CWV=c、Pigtail=p，雙側一定標 (R)/(L)。',
-    '- Treatment：新的手術或處置，包括已排定、還沒做的手術（M/D 術式，接續交班單的時間線，如 12/1 R\'t URS-SM）；治療用抗生素（藥名 D天數，不寫日期，如 Cefuroxime D3）：一般術前預防性抗生素不寫，交班單已經有的抗生素只寫今天的天數（同一行格式，系統會更新原本那行的天數）；特殊藥物寫藥名與劑量、不寫日期（化療藥、Lasix、Prednisolone 等類固醇、Albumin、Heparin 等，如 Lasix 20mg IV Q12H）；新 Hold 或恢復的抗凝血藥（不寫日期，如 Hold Plavix）。',
+    '- Treatment：新的手術或處置，包括已排定、還沒做的手術（M/D 術式，接續交班單的時間線，如 12/1 R\'t URS-SM）；治療用抗生素（藥名 D天數，不寫日期，如 Cefuroxime D3）：一般術前預防性抗生素不寫，交班單已經有的抗生素只寫今天的天數（同一行格式，系統會更新原本那行的天數）；特殊藥物寫藥名與劑量、不寫日期（化療藥、Lasix、Prednisolone 等類固醇、Albumin、Heparin 等，如 Lasix 20mg IV Q12H）；新 Hold 或恢復的抗凝血藥（不寫日期，如 Hold Plavix）。' +
+      '已經做完的手術要在術式後面加冒號，同一行簡述重要 op finding（看手術紀錄）：TURP、TUEP、ThuLEP 等寫 specimen 幾 g；有放 Foley 寫尺寸與 balloon 打多少（如 Foley 22Fr balloon 30cc）；有 blood loss 寫幾 cc；其他重要發現簡短寫（如腫瘤位置大小、結石大小與是否殘留、穿孔、放 D-J）。如 12/1 TURP: specimen 35g, Foley 22Fr 3-way balloon 30cc, blood loss 100cc。交班單已經有這個手術那一行但沒有 op finding 時，照同樣格式寫整行（系統會把 op finding 接在原本那行後面，不多一行）；已經寫過 op finding 就不寫。',
     '- Exam, lab：交班單最後一筆日期之後的新抽血，一天一行 M/D W Hb Cr K（只寫有做的項目；WBC/Leukocyte=W、Hgb/Hemoglobin=Hb、Creatinine/CREA=Cr、Potassium=K），其他檢驗只寫異常值；培養寫初步或最新結果，有藥物敏感性時加上目前使用抗生素的結果（如 12/1 Urine cx: E. coli, Cefuroxime R）；新的影像或病理報告只寫 impression 重點一行；術前 EKG、CXR 只有異常發現才寫。',
     '- Plan：醫囑或排程上看得到、還沒寫在交班單的未來安排（M/D HH:MM 項目，如 12/2 06:00 lab、12/2 15:00 Cystography、拔F、MBD），待決定的可寫 F ?、P(R) ?。手術不寫在 Plan（寫在 Treatment）。會診也寫在 Plan，一行簡短：新發出、還沒回覆的寫 M/D 會 科別 目的（如 12/2 會 CV: pre-op evaluation）；已回覆的寫 M/D 科別 回覆重點（如 12/3 CV: 可手術, Hold Plavix 5 天）。',
     '- Present illness：交班單已經寫過的診斷與問題不要再寫一次；只有診斷或主要問題改變才寫（# 主診斷, 目前問題）；不寫本次住院做的術式。攝護腺相關問題若有新影像量到體積，加 TPV=XXcc。',
@@ -42,7 +43,7 @@ var HOX = (function () {
     '- Past history：重要共病一項一行（如 HTN、DM、CAD s/p PCI、CKD stage 3、ESRD under HD (W135)）；抗凝血／抗血小板藥寫藥名；過去重要手術（泌尿相關寫年份與術式）；藥物過敏。',
     '- Present illness：第一行 # 主診斷（如 # R\'t obstructive ureteral stone with hydronephrosis, sepsis）；接著一到三行本次住院經過：主要症狀與天數、急診的重要發現與處置（如 Fever and R\'t flank pain for 3 days; ER: CT showed R\'t UVJ stone 8mm with hydronephrosis）；攝護腺問題有體積加 TPV=XXcc。',
     '- Drain：目前所有管路（含急診或外院放的），格式同上。',
-    '- Treatment：急診與入院後做的處置、已做或已排定的手術（M/D 術式）、目前的抗生素（藥名 D天數）、特殊藥物與劑量（升壓劑、Lasix、類固醇、化療藥等）、Hold 的抗凝血藥。',
+    '- Treatment：急診與入院後做的處置、已做或已排定的手術（M/D 術式；做完的照上面加冒號寫 op finding）、目前的抗生素（藥名 D天數）、特殊藥物與劑量（升壓劑、Lasix、類固醇、化療藥等）、Hold 的抗凝血藥。',
     '- Exam, lab：入院抽血 M/D W Hb Cr K，再加上異常的 CRP、PCT、Lactate、Na、PLT、INR 等；UA 重點（如 UA: WBC >100/HPF, nitrite +）；送出的培養（沒結果寫 pending）；影像只寫 impression 重點（CT、KUB、腎臟超音波）。',
     '- Plan：已排定的檢查、會診與時間，待決定的事（手術寫在 Treatment）。'
   ].join('\n');
@@ -60,7 +61,7 @@ var HOX = (function () {
     return p + '\n\n' + [
       '今天是 ' + md(today || new Date()) + '。上方是病患的原始資料；下方 <<< >>> 之間是交班單上這位病人目前的內容，用來判斷什麼是新的。',
       '輸出規定（優先於上面任何輸出格式）：依下列 6 個欄位輸出，每個欄位先單獨一行標題，下一行起每項一行；Drain 與藥物不寫日期（Drain 格式 管路(側別) 昨天->今天，不加冒號，只有 c、p 加(最近一班的量)），其他行首寫 M/D；沒有新資料的欄位寫「無」。不要其他說明，不要代碼區塊。',
-      '另外一定要遵守：Present illness 沒有改變寫「無」；一般術前預防性抗生素不寫；交班單已有的抗生素只寫 藥名 D今天天數；特殊藥物（化療藥、Lasix、類固醇等）寫在 Treatment 並寫劑量；手術（含已排定的）寫在 Treatment、不寫在 Plan；拔除的管路寫 管路 removed；術前 EKG、CXR 正常就不寫；會診（發出與回覆）簡短寫在 Plan。',
+      '另外一定要遵守：Present illness 沒有改變寫「無」；一般術前預防性抗生素不寫；交班單已有的抗生素只寫 藥名 D今天天數；特殊藥物（化療藥、Lasix、類固醇等）寫在 Treatment 並寫劑量；手術（含已排定的）寫在 Treatment、不寫在 Plan；做完的手術在同一行冒號後簡述 op finding（specimen 幾 g、Foley 尺寸與 balloon 幾 cc、blood loss 幾 cc、重要發現）；拔除的管路寫 管路 removed；術前 EKG、CXR 正常就不寫；會診（發出與回覆）簡短寫在 Plan。',
       '最後再多 3 個欄位（不寫進交班單，給外掛提醒用）：【Status】一行，住院中寫 住院中 床號 姓名 年齡性別（如 住院中 6001 王小明 70M），已出院寫 已出院 M/D；【Alert】培養菌對目前使用的抗生素有抗藥性（R）、沒有涵蓋或需要調整抗生素時，一項一行（如 Urine cx E. coli 對 Cefazolin R，目前用 Cefazolin），沒有寫「無」；【Pathology】只寫這次住院新的惡性（癌症）病理報告，一份一行 M/D 檢體: 診斷（grade、stage），良性或沒有寫「無」。',
       '【Past history】', '【Present illness】', '【Drain】', '【Treatment】', '【Exam, lab】', '【Plan】', '【Status】', '【Alert】', '【Pathology】',
       full ? FULL : '',
@@ -129,6 +130,11 @@ var HOX = (function () {
   // 新行是交班單某一行的「同一個藥、天數更新」→ 回傳那一行（交班單會改那一行的天數，不另加一行）
   function dayOld(line, olds) { const k = dayKey(line); return k ? (olds || []).find(o => dayKey(o) === k) || '' : ''; }
 
+  // 做完的手術補 op finding：新行「M/D 術式: finding」，交班單已經有只寫「M/D 術式」的那一行 → 回傳那一行（接受後 finding 接在那行後面，不多一行）
+  const OPL = /^(\s*\d{1,2}\/\d{1,2}\s+[^:：]+?)\s*[:：]\s*\S/;
+  const opKey = s => { const m = String(s || '').match(OPL); return m ? norm(m[1]) : ''; };
+  function opOld(line, olds) { const k = opKey(line); return k ? (olds || []).find(o => norm(o) === k) || '' : ''; }
+
   // 舊格子＋新行 → 只留交班單還沒有的行；next＝寫回交班單的整格文字（舊內容不動，新行加在最後）；dup＝略過幾行重複的
   function merge(old, lines) {
     old = String(old || '');
@@ -158,7 +164,7 @@ var HOX = (function () {
       if (/^(F|Foley)\b/.test(s)) s = s.replace(/\s*[(（]\s*\d+(\.\d+)?\s*[)）]\s*$/, '');
     } else if (j === 4) {
       const m = s.match(/^\d{1,2}\/\d{1,2}\s+(.+)$/);
-      if (m && (/\bD\d+\b/.test(m[1]) || /^(hold|resume|restart|keep|停用?|恢復)/i.test(m[1]) || DOSE.test(m[1]))) s = m[1];
+      if (m && (/\bD\d+\b/.test(m[1]) || /^(hold|resume|restart|keep|停用?|恢復)/i.test(m[1]) || (DOSE.test(m[1]) && !OPL.test(s)))) s = m[1];
     }
     return s;
   }
@@ -225,6 +231,6 @@ var HOX = (function () {
     return d.getTime();
   }
 
-  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm, isDup, tidy, dayKey, dayOld, status, ymdOf, isBlank, FULL };
+  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, mrnOf, labelOf, question, parse, merge, suggest, apply, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, FULL };
 })();
 if (typeof module !== 'undefined') module.exports = HOX;
