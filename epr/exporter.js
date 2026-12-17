@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.16 13:07#db84ff99（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.17 13:33#9b735caf（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1268,7 +1268,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.16 13:07";
+  const EPR_BUILD = "2026.12.17 13:33";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -2073,9 +2073,18 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     return false;
   }
   function savedUrl() { try { return localStorage.getItem(URL_KEY) || ''; } catch (e) { return ''; } }
+  // 內建的病歷網址（使用者提供；iuser 要換成自己的人事號）。記住的網址（含最新連線碼）優先，沒有才用內建的
+  const EPR_URL = (iuser, no) => `https://ykmrs2.chimei.org.tw/EPR/#/index?iuser=${encodeURIComponent(iuser)}&CC=Z0THzBXeMBg&ihosp=10&from=3000&ipatient=${encodeURIComponent(no)}`;
+  const IUSER_KEY = 'epr:iuser';
+  function myIuser() {
+    let u = patientInfo().user; try { u = u || localStorage.getItem(IUSER_KEY) || ''; } catch (e) {}
+    if (!u) { u = (prompt('第一次使用：請輸入你的人事號（例如 B12345），之後會記住') || '').trim().toUpperCase(); }
+    if (u) try { localStorage.setItem(IUSER_KEY, u); } catch (e) {}
+    return u;
+  }
   function openChart(no) {
-    const tpl = savedUrl() || (/[?&]ipatient=/.test(location.href) ? location.href : '');
-    if (!tpl) return '還沒記住網址：請先在病歷頁（有查到病人）打開這個面板一次';
+    let tpl = savedUrl() || (/[?&]ipatient=/.test(location.href) ? location.href : '');
+    if (!tpl) { const u = myIuser(); if (!u) return '要先輸入人事號才能開病歷'; tpl = EPR_URL(u, ''); }
     window.open(urlWithPatient(tpl, no), '_blank');
     return '';
   }

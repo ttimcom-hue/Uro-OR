@@ -24,7 +24,7 @@
 //   4. 帶入                hdApply
 //   5. 入院／出院          hdMove
 //   6. A+ 建議（黃底行）   hdSugScan、hdSugDo
-//   7. 側邊欄畫面          hdHtml_、hdClient_（瀏覽器端）
+//   7. 側邊欄畫面          hdHtml_、hdClient_（瀏覽器端）；🔗 開病歷 hdIuser、hdSetIuser
 //   8. ⚡ A+ 交班書籤       hdShowBm、hdAplusBm
 //   9. 📋 病歷匯出書籤      hdShowEpr
 // 對外（側邊欄 google.script.run 呼叫）的函式名稱沒有底線；結尾 _ 的是內部用。
@@ -366,7 +366,8 @@ function hdClient_() {
     $('mv').innerHTML = '';
     if (!h || h.none) { $('here').innerHTML = (h ? '<p class="note">游標不在病人表格裡。</p>' : '') + GUIDE; $('res').innerHTML = ''; return; }
     var name = String(h.c[0] || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).join(' ');
-    $('here').innerHTML = '<h3>' + esc(name || '（空白列）') + '</h3><div class="note">' + esc(h.title) + ' 第 ' + h.r + ' 列' + (h.mrn ? '' : '・第一格沒有病歷號') + '</div>';
+    $('here').innerHTML = '<h3>' + esc(name || '（空白列）') + '</h3><div class="note">' + esc(h.title) + ' 第 ' + h.r + ' 列' + (h.mrn ? '' : '・第一格沒有病歷號') + '</div>' +
+      (h.mrn ? '<button class="btn" data-epr="' + esc(h.mrn) + '" title="在病歷系統打開（院內電腦）；按住 Shift 再點可以改人事號">🔗 開病歷</button>' : '');
     $('mv').innerHTML = mvBox(h);
     if (!h.mrn) { $('res').innerHTML = ''; return; }
     if (LK[h.mrn]) draw(); else { $('res').innerHTML = '<p class="note">查詢 ' + esc(h.mrn) + ' 中…</p>'; var m = h.mrn; call('hdLookup', [m], function (v) { LK[m] = v; if (H && H.mrn === m) draw(); }); }
@@ -449,8 +450,17 @@ function hdClient_() {
     if (b.dataset.sgi) { var q = b.dataset.sgi.split('|'), pp = SG[+q[0]]; b.disabled = true; sgDo(sgItems(pp, [pp.items[+q[1]]]), b.dataset.ok === '1'); return; }
   });
   sgScan(); setInterval(function () { if (!document.hidden) sgScan(); }, 30000);
+  // 🔗 開病歷：內建網址，人事號存在這個人的 Apps Script 使用者屬性（第一次問；按住 Shift 再點可以改）
+  var IU = ''; call('hdIuser', [], function (u) { IU = u || ''; });
+  var EPR_URL = function (u, mrn) { return 'https://ykmrs2.chimei.org.tw/EPR/#/index?iuser=' + encodeURIComponent(u) + '&CC=Z0THzBXeMBg&ihosp=10&from=3000&ipatient=' + encodeURIComponent(mrn); };
+  function eprGo(mrn, reset) {
+    var u = reset ? '' : IU;
+    if (!u) { u = (prompt('開病歷要用你的人事號（例如 B12345），之後會記住。\n要換人事號：按住 Shift 再點「🔗 開病歷」', IU) || '').trim().toUpperCase(); if (!u) return; IU = u; call('hdSetIuser', [u]); }
+    window.open(EPR_URL(u, mrn), '_blank');
+  }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.epr) { eprGo(b.dataset.epr, e.shiftKey); return; }
     if (b.dataset.mv) { mvDo(b); return; }
     if (b.dataset.cc) { b.disabled = true; call('hdApply', [ref(), 'cc', {}], applied, function (er) { b.disabled = false; msg('err', er.message || er); }); }
     else if (b.dataset.prev != null) {
@@ -524,6 +534,10 @@ function hdBmClient_() {
   }
   go();
 }
+
+// 🔗 開病歷（側邊欄按鈕）：人事號存在使用者屬性（每個人自己的，不在文件裡）
+function hdIuser() { return PropertiesService.getUserProperties().getProperty('EPR_IUSER') || ''; }
+function hdSetIuser(u) { u = String(u || '').trim().toUpperCase(); if (!/^[A-Z0-9]{3,12}$/.test(u)) throw new Error('人事號格式不對'); PropertiesService.getUserProperties().setProperty('EPR_IUSER', u); return u; }
 
 // ═══ 9. 📋 病歷匯出書籤（做新病人交班單）═══════════════════════════════════
 // 和科務入口下載頁（aplus.html 的 eprLoaderSrc）同一個自動更新載入程式：每次從 GitHub 抓最新的 epr/exporter.js。

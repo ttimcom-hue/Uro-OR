@@ -216,6 +216,10 @@ const mdOf=s=>{const m=String(s||'').match(/^(\d{1,2})\/(\d{1,2})$/);return m?m[
 const nameOnly=n=>String(n||'').replace(/\s*\d{1,3}\s*[MF]\b.*$/i,'').trim();
 function hoForm(c,k){return `<div class="fgrid" data-form="${esc(k)}">${COLS.map((t,j)=>`<label class="f">${t}<textarea name="c${j}" rows="${j===0?3:j===4||j===5||j===2?5:3}">${esc(c[j]||'')}</textarea></label>`).join('')}</div>`}
 /* 癌症討論會（追蹤表的個案追蹤＋達文西術前，以病歷號對應） */
+/* 開病歷：內建的病歷系統網址（院內電腦才連得到），iuser 用自己的人事號（第一次問，存在這台電腦；按住 Shift 再點可以改） */
+const EPR_URL=(u,mrn)=>`https://ykmrs2.chimei.org.tw/EPR/#/index?iuser=${encodeURIComponent(u)}&CC=Z0THzBXeMBg&ihosp=10&from=3000&ipatient=${encodeURIComponent(mrn)}`;
+const eprBtn=mrn=>mrn?`<button class="btn s" data-act="epr" data-v="${esc(mrn)}" title="在病歷系統打開（院內電腦）；按住 Shift 再點可以改人事號">🔗 病歷</button>`:'';
+function eprOpen(mrn,reset){let u=reset?'':(LS.get('eprIuser')||'');if(!u){u=(prompt('開病歷要用你的人事號（例如 B12345），之後這台電腦會記住。\n要換人事號：按住 Shift 再點「🔗 病歷」',LS.get('eprIuser')||'')||'').trim().toUpperCase();if(!u)return;LS.set('eprIuser',u)}window.open(EPR_URL(u,mrn),'_blank','noopener')}
 const ccOf=mrn=>mrn&&S.doc&&S.doc.cancer?S.doc.cancer[mrn]:null;
 const ccNotes=mrn=>mrn?((S.doc&&S.doc.upNotes)||[]).filter(x=>x.includes(mrn)):[];
 function ccText(cc){if(!cc)return{pi:'',plan:''};const t=(cc.trk||[]).slice(-1)[0]||{},d=cc.dv||{};
@@ -251,7 +255,7 @@ function pcard(r,tab){const c=r.c,p=pid(c),k=ckey(tab,c),op=nextOp(r),w=warns(r.
   <div class="row" style="margin-top:8px"><button class="btn p" data-act="hosave" data-t="${tab}" data-k="${esc(k)}">儲存到交班單</button><button class="btn" data-act="hocancel" data-k="${esc(k)}">取消</button><span class="note">只會改有變動的欄位；該格原本的粗體等格式會清掉</span></div></div>`;
  const sec=(j,cls)=>String(c[j]||'').trim()?`<div class="sec ${cls||''}"><h4>${COLS[j]}</h4>${txt(c[j])}</div>`:'';
  const cc=ccOf(p.mrn);
- return `<div class="pc${w.length?' warn':''}" ${sbox(c.join(' '))}><div class="ph">${up&&mdOf(p.bed)?`<span class="chip b">預計 ${esc(p.bed)}</span>`:`<b class="bed">${esc(p.bed)}</b>`}<b>${esc(p.name)}</b>${p.mrn?`<span class="t note">${esc(p.mrn)}</span>`:''}${opc}${cc?'<span class="chip a">🎗 癌症討論會</span>':''}${(r.hl||[]).length?`<span class="chip a">🟨 A+ 建議 ${r.hl.length}</span>`:''}</div>
+ return `<div class="pc${w.length?' warn':''}" ${sbox(c.join(' '))}><div class="ph">${up&&mdOf(p.bed)?`<span class="chip b">預計 ${esc(p.bed)}</span>`:`<b class="bed">${esc(p.bed)}</b>`}<b>${esc(p.name)}</b>${p.mrn?`<span class="t note">${esc(p.mrn)}</span>${eprBtn(p.mrn)}`:''}${opc}${cc?'<span class="chip a">🎗 癌症討論會</span>':''}${(r.hl||[]).length?`<span class="chip a">🟨 A+ 建議 ${r.hl.length}</span>`:''}</div>
   ${w.length||v.length?`<div class="row" style="gap:4px;margin-top:6px">${w.map(x=>`<span class="chip r">⚠ ${esc(x)}</span>`).join('')}${v.map(x=>`<span class="chip">${esc(x)}</span>`).join('')}</div>`:''}
   ${open?[1,2,3,4,5].map(j=>sec(j)).join('')+sec(6,'plan'):(sec(6,'plan')||sec(4)||(up?sec(2):''))}
   ${open||up?ccBox(c,tab,k):''}
@@ -331,7 +335,7 @@ function dcAllRows(){const out=[];for(const x of (DC&&DC.rows)||[])out.push({m:x
 function dcCounts(rows){const n={};const add=c=>{const m=pid(c).mrn;if(m)n[m]=(n[m]||0)+1};rows.forEach(x=>add(x.c));return n}
 function dcCard(x,i,cnt){const it=x.it;if(it&&EDIT.has(it.id))return dcForm(it,'e'+it.id);const c=x.c,p=pid(c),k='dc:'+i+':'+key(c),open=OPEN.has(k),n=p.mrn?cnt[p.mrn]||0:0;
  const sec=(j,cls)=>String(c[j]||'').trim()?`<div class="sec ${cls||''}"><h4>${COLS[j]}</h4>${txt(c[j])}</div>`:'';
- return `<div class="pc"><div class="ph"><span class="chip b">${esc(it&&it.dcd?md(it.dcd):x.m||'—')}</span>${x.src&&x.src!=='交班單'?`<span class="chip">${esc(nm(x.src))}</span>`:''}<b class="bed">${esc(p.bed)}</b><b>${esc(p.name)}</b>${p.mrn?`<span class="t note">${esc(p.mrn)}</span>`:''}${n>1?`<span class="chip a">住院 ${n} 次</span>`:''}</div>
+ return `<div class="pc"><div class="ph"><span class="chip b">${esc(it&&it.dcd?md(it.dcd):x.m||'—')}</span>${x.src&&x.src!=='交班單'?`<span class="chip">${esc(nm(x.src))}</span>`:''}<b class="bed">${esc(p.bed)}</b><b>${esc(p.name)}</b>${p.mrn?`<span class="t note">${esc(p.mrn)}</span>${eprBtn(p.mrn)}`:''}${n>1?`<span class="chip a">住院 ${n} 次</span>`:''}</div>
  ${open?[1,2,3,4,5].map(j=>sec(j)).join('')+sec(6,'plan'):(sec(2)?`<div class="sec"><h4>${COLS[2]}</h4>${txt(L(c[2]).slice(0,3).join('\n'))}</div>`:'')+sec(6,'plan')}
  <div class="row pa"><span class="note">${it?esc((it.by||'')+' '+(it.ts?hm(it.ts):'')):'交班單 '+esc(x.m)}</span><span style="flex:1"></span><button class="btn s" data-act="hoopen" data-k="${esc(k)}">${open?'收合':'看全部'}</button>${p.mrn||p.name?`<button class="btn s p" data-act="reimp" data-i="${i}">📋 帶入即將入院</button>`:''}${it?`<button class="btn s" data-act="dcedit" data-id="${esc(it.id)}">✏️</button><button class="btn s" data-act="itdel" data-id="${esc(it.id)}">刪除</button>`:''}</div></div>`}
 function dcList(){if(!DC)return '<p class="note">讀取出院名單中…</p>';const all=dcAllRows(),cnt=dcCounts(all),q=dcQ.toLowerCase().trim();
@@ -374,7 +378,7 @@ function spForm(it,fk){return `<div class="blank" data-form="${esc(fk)}"><div cl
  <label class="f">為什麼有教學意義<textarea name="why" rows="3" placeholder="少見疾病、特殊影像、併發症處理、值得討論的決策…">${esc(it.why||'')}</textarea></label>
  <div class="row" style="margin-top:6px"><button class="btn p" data-act="spsave" data-id="${esc(it.id||'')}" data-f="${esc(fk)}">${it.id?'儲存':'＋ 收錄'}</button>${it.id?`<button class="btn" data-act="spcancel" data-id="${esc(it.id)}">取消</button>`:''}</div></div>`}
 function spItem(it){if(EDIT.has(it.id))return spForm(it,'e'+it.id);
- return `<div class="pc" ${sbox([it.mrn,it.pt,it.vs,it.dx,it.why].join(' '))}><div class="ph"><b class="bed t">${esc(it.mrn)}</b><button class="btn s" data-act="copy" data-v="${esc(it.mrn)}">複製</button><b>${esc(it.pt||'')}</b>${it.vs?`<span class="chip">${esc(nm(it.vs))}</span>`:''}<span class="note">${it.d?md(it.d):''}</span></div>
+ return `<div class="pc" ${sbox([it.mrn,it.pt,it.vs,it.dx,it.why].join(' '))}><div class="ph"><b class="bed t">${esc(it.mrn)}</b><button class="btn s" data-act="copy" data-v="${esc(it.mrn)}">複製</button>${eprBtn(it.mrn)}<b>${esc(it.pt||'')}</b>${it.vs?`<span class="chip">${esc(nm(it.vs))}</span>`:''}<span class="note">${it.d?md(it.d):''}</span></div>
  ${it.dx?`<div class="sec"><h4>診斷／手術</h4>${txt(it.dx)}</div>`:''}${it.why?`<div class="sec plan"><h4>教學重點</h4>${txt(it.why)}</div>`:''}
  <div class="row pa"><span class="note">${esc(it.by||'')}</span><span style="flex:1"></span><button class="btn s" data-act="spedit" data-id="${esc(it.id)}">✏️</button><button class="btn s" data-act="itdel" data-id="${esc(it.id)}">刪除</button></div></div>`}
 function spPage(){const all=its('sp').sort((a,b)=>String(b.d||'').localeCompare(String(a.d||''))||(b.ts||0)-(a.ts||0));
@@ -460,6 +464,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  if(a==='sugevery'){const ks=((S.doc&&S.doc.cur)||[]).filter(r=>(r.hl||[]).length).map(r=>ckey('cur',r.c));const tot=((S.doc&&S.doc.cur)||[]).reduce((n,r)=>n+(r.hl||[]).length,0);
   if(!ks.length||!confirm(`接受全部 ${ks.length} 位、${tot} 行 A+ 建議？`))return;b.disabled=true;let n=0;
   for(const kk of ks){const r=findRow(kk);if(!r||!(r.hl||[]).length)continue;const s=await sugOp('cur',r,r.hl,true,true);if(!s)break;n+=s.n}toast('已接受 '+n+' 行')}
+ if(a==='epr'){eprOpen(b.dataset.v,e.shiftKey);return}
  if(a==='lookup')doLookup(b.dataset.t);
  if(a==='lkuse'){const t=b.dataset.t,l=LK[t],x=l&&l.prev[+b.dataset.i];const box=document.querySelector(`[data-form="new_${t}"]`);if(!x||!box)return;
   const set=(n,v)=>{const el=box.querySelector(`[name="${n}"]`);if(el&&v)el.value=v};const p=pid(x.c);if(!box.querySelector('[name=nm]').value)set('nm',p.name);[1,2,3].forEach(j=>set('c'+j,String(x.c[j]||'').trim()));if(String(x.c[4]||'').trim())set('c4',`（前次 ${x.m} 住院）\n`+String(x.c[4]).trim());

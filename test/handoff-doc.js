@@ -153,6 +153,8 @@ const html = ctx.hdHtml_(); assert.ok(html.includes('hdClient_') && html.include
 console.log('交班單小幫手伺服器測試：全部通過');
 
 /* ---- 側邊欄畫面（有 playwright 才跑）：假的 google.script.run 接到上面的伺服器函式 ---- */
+const UP = {}; ctx.PropertiesService = { getUserProperties: () => ({ getProperty: k => UP[k] || null, setProperty: (k, v) => { UP[k] = v; } }) };
+assert.throws(() => ctx.hdSetIuser('x'), /格式/); assert.strictEqual(ctx.hdIuser(), '');
 let pw; try { pw = require('playwright'); } catch (e) { console.log('（沒有 playwright，略過畫面測試）'); process.exit(0); }
 (async () => {
   cursorEl = null;  // 一開始沒點任何列：顯示三步驟教學
@@ -168,6 +170,12 @@ let pw; try { pw = require('playwright'); } catch (e) { console.log('（沒有 p
   await pg.waitForFunction(() => /沒有以前住院/.test(document.body.innerText), null, { timeout: 5000 });
   active = tUp; cursorEl = up.rows[2].cells[3].paras[0];  // 測試丁：住院一次、沒討論會
   await pg.waitForFunction(() => /找到紀錄：以前住院 1 次/.test(document.body.innerText), null, { timeout: 5000 });
+  // 🔗 開病歷：第一次問人事號（存在使用者屬性），之後直接開內建網址
+  { const opened = []; await pg.exposeFunction('__open', u => opened.push(u)); await pg.evaluate(() => { window.open = u => { window.__open(u); }; });
+    pg.once('dialog', d => d.accept('b99999')); await pg.click('button[data-epr]'); await pg.waitForTimeout(300);
+    assert.ok(/^https:\/\/ykmrs2\.chimei\.org\.tw\/EPR\/#\/index\?iuser=B99999&CC=Z0THzBXeMBg&ihosp=10&from=3000&ipatient=\d{7,9}$/.test(opened[0] || ''), '開病歷網址: ' + opened[0]);
+    assert.strictEqual(UP.EPR_IUSER, 'B99999', '人事號存在使用者屬性');
+    await pg.click('button[data-epr]'); await pg.waitForTimeout(200); assert.strictEqual(opened.length, 2, '第二次不再問'); }
   await pg.click('button[data-prev="0"]');
   await pg.waitForFunction(() => /已帶入 1 格/.test(document.body.innerText), null, { timeout: 5000 });
   assert.strictEqual(up.rows[2].cells[2].getText(), 'Stone', '預設帶 PI'); assert.strictEqual(up.rows[2].cells[1].getText(), 'DM', 'PH 已有內容（舊住院 PH 空白）不動');
