@@ -7,6 +7,7 @@
 - 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試；自動紀錄（`csAutoGet_`／`csAutoSet_`）改完跑 `node test/cancer-auto-test.js`；A+ 加入病理（`ccPath_`）跑 `node test/cancer-path-test.js`。
 - 登入與「📨 申請存取權」（`auth.js`、`Code.gs` 的登入部分）：說明在 `開發說明.md`「登入與權限」。改完跑 `node test/access-request-test.js` 與 `node test/gas-login-test.js`。
 - 展示版（`demo.html`、`demo.js`，給外院看的假資料版本）：說明在 `開發說明.md`「展示版」。新增網站要在 `<head>` 載入 `demo.js`；程式裡加了真名要同步加進 `demo.js` 的 `NAMES`。改完跑 `node test/demo-test.js`。
+- Apps Script 自動更新（`Updater.gs`，含科務入口「🔄 立即更新」）：改完跑 `node test/gh-update-test.js`。
 - 每日備份（`Code.gs` 的 `dailyBackup`）：說明在 `開發說明.md`「每日備份」。改完跑 `node test/backup-test.js`。
 - 交班單小幫手（Google 文件側邊欄）：`HandoffDoc.gs`，改完跑 `node test/handoff-doc.js`；交班網站伺服器程式改完跑 `node test/handoff-server.js`；交班網站頁面（`handoff.html`）的貼上流程跑 `node test/handoff-split-test.js` 與 `node test/handoff-paste-test.js`。
 - 住院醫師排班：`roster.html`（說明在 `開發說明.md`「住院醫師排班」）。改完跑 `node test/roster-test.js`。

@@ -141,10 +141,12 @@ function ghRunCancerSetup() {
 function updateFromGitHub(withScopes) {
   const id = ScriptApp.getScriptId();
   const cur = ghApi_('get', id + '/content').files;
+  // 用 main 最新 commit 的固定網址抓，避免 raw.githubusercontent.com 的 CDN 快取（剛合併的幾分鐘內可能還是舊檔）
+  const sha = ghMainSha_(), base = sha ? GH_RAW.replace(/main\/$/, sha + '/') : GH_RAW;
 
   // 1) 抓 GitHub 上的新版，任何一個抓不到就整個放棄（避免把專案改壞）
   const fresh = GH_FILES.map(([path, name, type, sig]) => {
-    const r = UrlFetchApp.fetch(GH_RAW + path, { muteHttpExceptions: true });
+    const r = UrlFetchApp.fetch(base + path, { muteHttpExceptions: true });
     if (r.getResponseCode() !== 200) throw new Error('抓不到 GitHub 的 ' + path + '（' + r.getResponseCode() + '），請確認已合併到 main');
     const src = r.getContentText();
     if (sig && !sig.test(src)) throw new Error(path + ' 內容不對，已停止更新');
@@ -196,7 +198,7 @@ function updateFromGitHub(withScopes) {
       }
     }
   }
-  if (!changed.length) { ghLog_('已是最新'); return '已是最新，不用更新'; }
+  if (!changed.length) { ghLog_('已是最新', sha); return '已是最新，不用更新'; }
 
   // 3) 寫回專案、建新版本、更新網頁應用程式部署
   try { ghApi_('put', id + '/content', { files }); }
@@ -216,7 +218,7 @@ function updateFromGitHub(withScopes) {
   const msg = '已更新：' + changed.join('、') + '（版本 ' + ver + '，部署 ' + deps.length + ' 個）' +
     (cancerChanged ? '；1 分鐘後自動套用癌症討論會表格式' : '') +
     (needAuth ? '；⚠ 權限有變，請重新開啟試算表，按選單「🔄 程式更新 › 授權 Google 日曆同步」並允許授權（或在編輯器執行 cancerSync）' : '');
-  ghLog_(msg);
+  ghLog_(msg, sha);
   return msg;
 }
 
@@ -236,9 +238,54 @@ function ghApi_(method, path, body) {
 function ghName_(s) { return String(s || '').trim().replace(/\.(gs|html)$/i, '').toLowerCase(); }
 function ghList_(files) { return files.map(f => f.name + (f.type === 'HTML' ? '.html' : f.type === 'JSON' ? '.json' : '.gs')).join('、'); }
 function ghNow_() { return Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy/MM/dd HH:mm'); }
-function ghLog_(m) {
+function ghLog_(m, sha) {
   console.log(m);
-  PropertiesService.getScriptProperties().setProperty('ghLastUpdate', ghNow_() + ' ' + m);
+  const P = PropertiesService.getScriptProperties();
+  P.setProperty('ghLastUpdate', ghNow_() + ' ' + m);
+  if (sha) P.setProperty('ghSha', sha);
+}
+// GitHub main 目前的 commit（40 碼）；抓不到（例如 GitHub API 次數用完）回傳空字串，改用 main 網址
+function ghMainSha_() {
+  try {
+    const r = UrlFetchApp.fetch('https://api.github.com/repos/ttimcom-hue/Uro-OR/commits/main',
+      { muteHttpExceptions: true, headers: { Accept: 'application/vnd.github.sha' } });
+    const t = r.getResponseCode() === 200 ? r.getContentText().trim() : '';
+    return /^[0-9a-f]{40}$/.test(t) ? t : '';
+  } catch (e) { return ''; }
+}
+
+// ===== 科務入口「🔄 立即更新 Apps Script」（Code.gs doGet 的 ?action=ghStatus／ghUpdate）=====
+// 同事合併到 main 後不用等每小時的自動更新：按一下就從 GitHub main 更新 Apps Script，並清掉 Google 網址版網頁的快取。
+// 只會裝 main 上的程式（本來一小時內也會自動裝），不會改權限（withScopes=false）。
+// 要登入核可帳號（登入功能沒啟用時不用）；同一時間只跑一個，成功或失敗後 1 分鐘內再按只回傳上次結果。
+function ghStatus_() {
+  const P = PropertiesService.getScriptProperties();
+  const sha = P.getProperty('ghSha') || '', main = ghMainSha_();
+  return { last: P.getProperty('ghLastUpdate') || '', by: P.getProperty('ghWebBy') || '',
+    sha: sha.slice(0, 7), main: main.slice(0, 7), behind: !!(sha && main && sha !== main) };
+}
+function ghWebUpdate_(email) {
+  const P = PropertiesService.getScriptProperties(), lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return Object.assign(ghStatus_(), { busy: true, msg: '別人正在更新，請稍候 1 分鐘再看' });
+  try {
+    const t = +P.getProperty('ghWebTs') || 0;
+    if (Date.now() - t < 60 * 1000) return Object.assign(ghStatus_(), { msg: '1 分鐘內剛更新過：' + (P.getProperty('ghLastUpdate') || '') });
+    P.setProperty('ghWebTs', String(Date.now()));
+    let msg;
+    try { msg = updateFromGitHub(false); } catch (e) { msg = '更新失敗：' + e.message; ghLog_(msg); }
+    try { const d = ghDocScript_(); if (d) msg += '；' + d; } catch (e) { msg += '；交班單小幫手更新失敗：' + e.message; }
+    ghClearPageCache_();
+    P.setProperty('ghWebBy', (email || '（未登入）') + ' ' + ghNow_());
+    return Object.assign(ghStatus_(), { msg, ok: !/^更新失敗/.test(msg) });
+  } finally { lock.releaseLock(); }
+}
+// 清掉 Code.gs ghFile_ 的網頁快取（Google 網址版網頁下次打開就抓新的 HTML）
+function ghClearPageCache_() {
+  try {
+    const C = CacheService.getScriptCache();
+    const paths = (typeof GAS_PAGES === 'object' ? Object.keys(GAS_PAGES).map(k => GAS_PAGES[k][0]) : []).concat(['auth.js', 'site.js']);
+    C.removeAll(paths.map(p => 'gh:' + p + ':n'));
+  } catch (e) { console.log(e); }
 }
 function ghToast_(m) {
   try { SpreadsheetApp.getActiveSpreadsheet().toast(m, '程式更新', 10); } catch (e) { /* 從編輯器執行時沒有試算表畫面 */ }

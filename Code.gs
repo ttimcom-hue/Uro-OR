@@ -705,6 +705,9 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.action==='backup')return run(()=>backupInfo_(p.sess));
   if(p.action==='me')return run(()=>{const em=sessEmail_(p.sess);return em?meFor_(em):null});
   if(p.action==='cancerScan'){if(!canPHI_(p.sess))return deny();return run(cancerDriveScan)}
+  // 科務入口「🔄 立即更新 Apps Script」（Updater.gs）：狀態公開；更新要登入核可帳號
+  if(p.action==='ghStatus')return run(()=>ghStatus_());
+  if(p.action==='ghUpdate'){const em=sessEmail_(p.sess);if(authOn()&&!approved_(em))return deny();return run(()=>ghWebUpdate_(em))}
   if(p.action==='meetingScan')return run(meetingScan);
   if(p.action==='meetingCal')return run(meetingCal);
   if(p.action==='confRefresh'){if(authOn()&&!sessEmail_(p.sess))return deny();return run(()=>{if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');const log=confRefresh_(true);return{log,cal:meetingCalRead()}})}

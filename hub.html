@@ -256,6 +256,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
    版本號用合併當天的日期 v:'2026.12.10'（同一天第二筆 '2026.12.10-2'），不要用流水號（2.75 以前是流水號）。 */
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 const CHANGELOG=[
+ {v:'2026.12.17-8',d:'2026-12-17',t:'科務入口可以立即更新 Apps Script',s:['科務入口'],i:['「💬 回饋・更新」的「🛠️ 想自己動手加功能？」新增「🔄 立即更新」：合併到 main 後按一下，伺服器程式（資料同步、Google 網址版網頁、LINE 機器人）馬上換新版，不用等每小時的自動更新','顯示 Apps Script 目前的版本、GitHub 是否有新版與上次誰更新；要登入核可帳號才能按']},
  {v:'2026.12.17-7',d:'2026-12-17',t:'專科讀書：修正設定 Notion 後網站一直「載入中」',s:['專科讀書'],i:['讀 Notion 章節目錄最多花 8 秒，讀不到或讀不完也先記住 1 小時，不會每次打開都卡在重讀 Notion']},
  {v:'2026.12.17-6',d:'2026-12-17',t:'腹腔鏡疝氣的各種寫法都認得',s:['刀房調度板'],i:['刀表上的 Laparoscopic Herniaplasty、Lapa herniaplasty、LSC／Lap herniorrhaphy、TEP、TAPP、腹腔鏡疝氣修補，都算腹腔鏡疝氣（約 60 分），不再被當成小刀或傳統疝氣']},
  {v:'2026.12.17-5',d:'2026-12-17',t:'病歷匯出：每位病人先把院區切到「所有院區」',s:['院內小工具'],i:['抓就診清單前，自動把「院區選擇」切到所有院區（下拉選單或單選鈕都找），柳營、佳里等院區的就診也會抓到；已經是所有院區就不動','批量多位病人時每位都會檢查','找不到院區選擇時，抓不到資料的紅框會寫出來（只有選項文字）']},
@@ -462,6 +463,16 @@ const CHANGELOG=[
 const FBC=['刀房調度板','科務入口','晨會','行事曆','排班','癌症討論會','泌尿科交班','其他'];
 const FROM={or:'刀房調度板',meeting:'晨會',cal:'行事曆',roster:'排班',cc:'癌症討論會',ho:'泌尿科交班',hub:'科務入口'};
 let fbShow='open',fbMsg='',fbDraft='';
+/* 🔄 立即更新 Apps Script（Updater.gs 的 ghStatus_／ghWebUpdate_）：狀態打開回饋頁時讀一次；更新要登入核可帳號 */
+let ghSt=null,ghBusy=false,ghMsg='',ghLoading=false;
+function ghTxt(){if(!ghSt){if(!ghLoading)ghLoad();return '讀取目前版本中…'}if(ghSt.err)return '讀不到更新狀態（Apps Script 可能還是舊版，等下次每小時自動更新後就有這個功能）';
+ const v=ghSt.sha?`Apps Script 目前裝的是 <code>${esc(ghSt.sha)}</code>`:'Apps Script 版本未知';
+ const m=ghSt.main?(ghSt.behind?`，GitHub main 已有新版 <code>${esc(ghSt.main)}</code>，<b>可以更新</b>`:ghSt.sha&&ghSt.sha===ghSt.main?'，已是 GitHub main 最新版 ✅':`，GitHub main 是 <code>${esc(ghSt.main)}</code>`):'';
+ return v+m+(ghSt.last?`<br>上次：${esc(ghSt.last)}`:'')+(ghSt.by?`<br>上次手動更新：${esc(ghSt.by)}`:'')}
+async function ghCall(a){const r=await fetch(gs.url+(gs.url.includes('?')?'&':'?')+'action='+a+'&token='+encodeURIComponent(gs.token||'')+AQ());const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value}
+async function ghLoad(){ghLoading=true;try{ghSt=await ghCall('ghStatus')}catch(e){ghSt={err:1}}ghLoading=false;if(page()==='fb')render()}
+async function ghUpdate(){if(NEED()){ghMsg=window.AUTH&&AUTH.signedIn()?'這個帳號還沒核可，不能更新':'請先登入（右上「登入」或「👤 我的帳號」）再按更新';render();return}
+ ghBusy=true;ghMsg='';render();try{const v=await ghCall('ghUpdate');ghSt=v;ghMsg=v.msg||'完成'}catch(e){ghMsg=e.message==='auth'?'請先登入核可帳號再按更新':'更新失敗：'+e.message}ghBusy=false;render();if(/已更新/.test(ghMsg)&&window.toast)toast('Apps Script 已更新，重新整理網頁就看得到')}
 const fbItems=()=>((S.fb&&S.fb.items)||[]);
 async function fbSave(mut){if(S.fb&&S.fb.items)mut(S.fb.items);fbMsg='儲存中…';render();try{const fresh=(await get('feedback/list'))||{items:[]};fresh.items=fresh.items||[];mut(fresh.items);fresh.ts=Date.now();await set('feedback/list',fresh);S.fb=fresh;fbMsg='已儲存'}catch(e){fbMsg='儲存失敗，請稍後再試'}render()}
 function fbPage(){if(S.err==='nosync')return setupCard();
@@ -476,7 +487,11 @@ function fbPage(){if(S.err==='nosync')return setupCard();
   <div class="row"><button class="btn p" data-act="fbadd">送出回饋</button><span class="note">${esc(fbMsg)}</span></div></section>
  <section class="card" style="margin-top:14px"><h2>🛠️ 想自己動手加功能？ <small>用 AI 改網站，合併後直接上線</small></h2>
   <p class="note" style="margin:4px 0 8px">不會寫程式也可以：用 Claude Code、ChatGPT（Codex）、GitHub Copilot、Google Jules 等 AI 工具，白話描述你想要的功能，AI 會修改程式、送出修改申請（PR）並自己合併，不用等審核，幾分鐘後網站就更新。請先把 GitHub 帳號告訴管理者開權限；合併前請先看過截圖，改壞了可以還原。這個專案是公開的，<b>不要給 AI 任何病人資料</b>。</p>
-  <div class="row"><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="${GH_GUIDE}" target="_blank" rel="noopener">📖 看教學（協作說明）</a><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="https://github.com/ttimcom-hue/Uro-OR" target="_blank" rel="noopener">GitHub 專案</a></div></section>
+  <div class="row"><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="${GH_GUIDE}" target="_blank" rel="noopener">📖 看教學（協作說明）</a><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="https://github.com/ttimcom-hue/Uro-OR" target="_blank" rel="noopener">GitHub 專案</a></div>
+  <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b>🔄 立即更新 Apps Script</b>
+  <p class="note" style="margin:4px 0 6px">網頁（GitHub Pages）合併後 1–2 分鐘就更新；伺服器程式（<code>Code.gs</code> 等：資料同步、Google 網址版網頁、LINE 機器人、交班單小幫手）平常每小時才自動更新一次。合併後按這裡馬上更新，就能立刻看到成果。</p>
+  <p class="note" style="margin:0 0 6px">${ghTxt()}</p>
+  <div class="row"><button class="btn p" data-act="ghup" ${ghBusy?'disabled':''}>${ghBusy?'更新中…（約 30 秒）':'🔄 立即更新'}</button><button class="btn" data-act="ghst" ${ghBusy?'disabled':''}>重新檢查</button></div>${ghMsg?`<p class="note" style="margin-top:6px"><b>${esc(ghMsg)}</b></p>`:''}</div></section>
  <section class="card" style="margin-top:14px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><div class="seg"><button class="${fbShow==='open'?'on':''}" data-act="fbshow" data-v="open">待處理 ${open.length}</button><button class="${fbShow==='done'?'on':''}" data-act="fbshow" data-v="done">已解決 ${done.length}</button></div><span class="note">處理完把左邊打勾，就會移到「已解決」。</span></div>
   ${L.length?`<ul class="fbl">${L.map(item).join('')}</ul>`:`<p class="note">${fbShow==='done'?'還沒有已解決的回饋。':'沒有待處理的回饋。'}</p>`}</section>
  <section class="card" style="margin-top:14px"><h2>📋 版本紀錄 <small>目前 v${CHANGELOG[0].v}</small></h2>
@@ -741,6 +756,8 @@ async function saveLinks(){try{await set('common/links',S.links);const m=$('#lms
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const k=b.dataset.act;
  if(k==='filt'){filt=b.dataset.v;render()}
  if(k==='fbshow'){fbShow=b.dataset.v;render()}
+ if(k==='ghup'){ghUpdate();return}
+ if(k==='ghst'){ghSt=null;ghMsg='';render();return}
  if(k==='fbdel'){if(!confirm('刪除這則回饋？'))return;const id=b.dataset.id;fbSave(L=>{const i=L.findIndex(x=>x.id===id);if(i>=0)L.splice(i,1)})}
  if(k==='fbadd'){const t=$('#fbText').value.trim();if(!t){fbMsg='請先寫下內容';render();return}const name=$('#fbName').value.trim(),cat=$('#fbCat').value;LS.set('fbname',name);const n=new Date(),pad=x=>String(x).padStart(2,'0');
   const f={id:'f'+Date.now().toString(36),name,cat,text:t,at:`${n.getFullYear()}-${pad(n.getMonth()+1)}-${pad(n.getDate())}T${pad(n.getHours())}:${pad(n.getMinutes())}`,st:'new'};fbShow='open';fbDraft=t;fbSave(L=>L.push(f)).then(()=>{if(fbMsg==='已儲存'){fbDraft='';fbMsg='已送出，謝謝！';render()}})}
