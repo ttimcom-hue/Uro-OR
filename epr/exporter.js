@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.17 13:33#9b735caf（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.17 18:06#c288b460（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1268,7 +1268,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.17 13:33";
+  const EPR_BUILD = "2026.12.17 18:06";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -1289,6 +1289,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     contentSelector: '',
     excludeSelector: 'nav.navbar, #topMenu, footer', // 擷取時排除（頁首查詢列、選單列、頁尾）
     summaryOnly: true,                               // 預設只抓彙總並逐筆點入
+    allCampus: true,                                 // 每位病人先把「院區選擇」切到所有院區
     detailBtns: true,                                // 每一筆就診裡，自動點入明細按鈕
     trimRepeat: true,                                // 逐筆就診只保留與先前不同的文字（門診常是複製貼上）
     medSummary: true,                                // 跨就診合併用藥，做成「用藥彙整」表
@@ -2833,6 +2834,35 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     for (const d of allDocs()) { try { const el = d.querySelector(s.yearSelect); if (el && el.tagName === 'SELECT' && !el.closest('#' + OVERLAY_ID)) return el; } catch (e) {} }
     return null;
   }
+  // 「院區選擇」切到所有院區：下拉選單（option 有 所有院區／全部院區）或單選鈕。每位病人抓清單前做一次；
+  // 已經是所有院區就不動。state.campusDiag 記下做了什麼（只有選項文字，沒有病人資料）
+  const ALL_CAMPUS = /^\s*(所有|全部|全)\s*院區\s*$|^\s*(全部|全院|All)\s*$/i;
+  const campusNear = el => { let p = el; for (let i = 0; i < 4 && p; i++, p = p.parentElement) if (/院區/.test((p.textContent || '').slice(0, 300))) return true; return false; };
+  async function selectAllCampus(s) {
+    if (s.allCampus === false) return false;
+    for (const d of allDocs()) {
+      for (const el of d.querySelectorAll('select')) {
+        if (el.closest('#' + OVERLAY_ID) || !visible(el)) continue;
+        const opts = [...el.options], i = opts.findIndex(o => ALL_CAMPUS.test(o.text || ''));
+        if (i < 0 || !(opts.some(o => /院區/.test(o.text)) || campusNear(el))) continue;
+        if (el.selectedIndex === i) { state.campusDiag = '院區已是「' + opts[i].text.trim() + '」'; return false; }
+        el.selectedIndex = i; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+        state.campusDiag = '院區切到「' + opts[i].text.trim() + '」'; state.lastActivity = Date.now();
+        await waitIdle(s); await expandAll(s); return true;
+      }
+      for (const inp of d.querySelectorAll('input[type=radio],input[type=checkbox]')) {
+        if (inp.closest('#' + OVERLAY_ID)) continue;
+        const lab = (inp.id && d.querySelector('label[for="' + CSS.escape(inp.id) + '"]')) || inp.closest('label') || inp.parentElement;
+        const t = ((lab && lab.textContent) || inp.value || '').trim();
+        if (!/^(所有|全部|全)\s*院區$/.test(t)) continue;
+        if (inp.checked) { state.campusDiag = '院區已是「' + t + '」'; return false; }
+        clickEl(lab && lab.tagName === 'LABEL' ? lab : inp); state.campusDiag = '院區勾選「' + t + '」'; state.lastActivity = Date.now();
+        await waitIdle(s); await expandAll(s); return true;
+      }
+    }
+    state.campusDiag = state.campusDiag || '沒有找到院區選擇（或沒有「所有院區」選項）';
+    return false;
+  }
   async function setYearRange(s, idx) {
     const el = findYearSelect(s);
     if (!el || el.selectedIndex === idx) return !!el;
@@ -2907,7 +2937,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   async function collectSummary(s, prefix = '') {
     const sections = [], skipped = [];
     const px = prefix ? prefix + ' ' : '';
-    state.curTitle = '彙總';
+    state.curTitle = '彙總'; state.campusDiag = '';
     overlay(`${px}讀取彙總…`);
     const menuEls = menuItems(s).map(x => x.el);          // 擷取時把選單列本身排除
     const skipEls = [...menuEls];
@@ -2946,6 +2976,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       if (ri > 0 || rg.idx !== origIdx) { overlay(`${px}切換年份範圍：${esc(rg.label)}…`); await pace(s); await setYearRange(s, rg.idx); }
       overlay(`${px}載入完整就診清單${rg.label ? '（' + esc(rg.label) + '）' : ''}…`);
       await ensureList(s, getRows);                         // 看不到清單就點「彙總」分頁
+      if (await selectAllCampus(s)) await ensureList(s, getRows);   // 院區切到所有院區，清單重新載入
       await scrollLoadAll(s, getRows);
       const rowsNow = getRows();
       if (!rowsNow.length) {
@@ -2967,7 +2998,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       // 點入後若整頁換成明細（清單不見了），依序嘗試：直接改網址回彙總 → 關彈窗 → 按「返回」鈕 → 瀏覽器上一頁；
       // 回來後年份範圍可能被重設，要重新選回這個範圍
       const rebuild = async () => {
-        const ensure = async () => { if (ysel0) await setYearRange(s, rg.idx); await ensureList(s, getRows); };
+        const ensure = async () => { if (ysel0) await setYearRange(s, rg.idx); await ensureList(s, getRows); if (await selectAllCampus(s)) await ensureList(s, getRows); };
         if (await gotoSummary(s)) { await ensure(); if (getRows().length) return; }
         closeOverlayModals(); await sleep(200);
         if (getRows().length) return;
@@ -2988,7 +3019,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       skipped.push({ title: `略過不重要的就診 ${ctx.skipped.length} 筆（仍列在彙總清單，只是沒點進明細）`, reason: lines.join('；') });
     }
     if (ctx.btnSkipped && ctx.btnSkipped.size) skipped.push({ title: '沒反應的明細按鈕不再點', reason: [...ctx.btnSkipped].map(([l, n]) => `「${l}」略過 ${n} 次`).join('、') + '（前面已連續 2 次點了沒反應；批量時前面病人都沒反應過的按鈕，後面病人也不點）' });
-    if (!foundAny && !state.stop) skipped.push({ title: '逐筆明細', reason: '所有年份範圍都找不到就診列：已嘗試點「彙總」分頁（' + (state.sumDiag || '沒有嘗試') + '）。請先手動點開「彙總」、看到就診清單後再按開始；若畫面上其實有清單，請在面板按「設定每次就診列」點一筆範例' });
+    if (!foundAny && !state.stop) skipped.push({ title: '逐筆明細', reason: '所有年份範圍都找不到就診列：已嘗試點「彙總」分頁（' + (state.sumDiag || '沒有嘗試') + '；' + (state.campusDiag || '院區沒檢查') + '）。請先手動點開「彙總」、看到就診清單後再按開始；若畫面上其實有清單，請在面板按「設定每次就診列」點一筆範例' });
     if (state.stop) skipped.push({ title: '（未完成）', reason: '使用者手動停止' });
     // 還原使用者原本選的年份範圍
     if (ysel0 && ranges.length > 1) { try { await setYearRange(s, origIdx); } catch (e) {} }
