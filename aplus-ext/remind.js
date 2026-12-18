@@ -201,9 +201,73 @@ var HOXR = (function () {
     if (extra) notes.push({ text: extra, src: 'aplus' });
     return { notes, admit, ops: c[4] || '', today };
   }
+  // ---- 術後常規（postop）----
+  // 出處：科內 Notion「泌尿科病房守則」（奇美泌尿科，https://shengmin.notion.site/208297bd59bd80c19501d2bcf6820802 ，2026-12-18 讀取）。
+  // 只放那頁有寫的術式和天數，沒寫的（例如 cystography 時機、TURP 拔尿管天數、PCNL、radical nephrectomy）不加。
+  // POD＝今天 − 手術日（手術當天 POD0）；術後 0～maxPod 天內才顯示。全部是「請確認」的建議，不改病人資料。
+  const STONE = /\bURS\b|URS-?SM|URSL|RIRS|f-?URS|ureteroscop|輸尿管鏡|lithotripsy|碎石/i;
+  const POSTOP = [
+    { name: 'TURBT', re: /TUR-?\s?BT|TURBt|transurethral resection of (the )?bladder tumou?r|膀胱腫瘤刮除/i, max: 5, f: (p, at) => [
+      p <= 1 && 'T0–T1：術後 24 小時內膀胱灌藥（住院用 epirubicin 或 mitomycin；BCG 出院後、沒有傷口才灌）',
+      p <= 1 && 'POD1（' + at(1) + '）停 irrigation',
+      '拔 Foley：OP 沒刮到 muscle → POD2（' + at(2) + '）可拔；有刮到 muscle → 至少放 5 天（POD5＝' + at(5) + '）'] },
+    { name: 'TURP', re: /TUR-?\s?P\b|TURP|transurethral resection of (the )?prostate|攝護腺刮除/i, max: 3, f: (p, at) => [
+      p < 2 && '術後兩天內不能下床（怕腹部用力又出血），POD2＝' + at(2),
+      'Traction：尿清 → 水球鬆一半（看 OP note 水球共打多少，防 ischemia），order：Release Foley Traction'] },
+    { name: 'RIRS', re: /RIRS|f-?URS|flexible (uretero|URS)|軟式輸尿管鏡/i, max: 3, f: () => [
+      '小心 urosepsis（腎內壓高，shock 可以很快發生）：有任何 septic 徵兆就 follow data、升階抗生素（Fortum、Tazocin…）'] },
+    { name: 'URS', re: /\bURS\b|URS-?SM|URSL|semi-?rigid|ureteroscop|輸尿管鏡/i, not: /RIRS|f-?URS|flexible|軟式/i, max: 3, f: (p, at) => [
+      '拔 Foley：POD1（' + at(1) + '）起，尿透光、淡淡血色、術後沒發燒就可拔；衛教避免劇烈動作、腹部用力'] },
+    { name: 'TRUS 切片', re: /TRUS.{0,3}(bx|biopsy)|prostat\w* biopsy|MR ?FUSION|fusion biopsy|攝護腺切片/i, max: 3, f: () => ['小心血便'] },
+    { name: 'NU', re: /nephroureterectomy|\b(R|L|RA|LA)?NU\b|pyelonephrectomy|ureterectomy|腎輸尿管切除|輸尿管切除/i, max: 10, f: (p, at) => [
+      'CWV < 50 mL/day 才拔；Foley 通常 POD5–7（' + at(5) + '–' + at(7) + '）拔',
+      'CWV 變多：引流液驗 creatinine，比 plasma 高很多要想到漏尿，趕快 call；Foley 拔了才變多可放回 Foley'] },
+    { name: 'Partial nephrectomy', re: /partial nephrectomy|\bRAPN\b|\bLPN\b|\bPN\b|腎部分切除/i, max: 5, f: () => ['下床後通常就可以拔 Foley'] },
+    { name: 'Adrenalectomy', re: /adrenalectomy|adrenal|腎上腺/i, max: 14, f: () => [
+      '下床後通常就可以拔 Foley',
+      '小心 adrenal insufficiency：降血壓藥都停掉；出院帶 prednisolone、衛教量血壓'] },
+    { name: 'Radical prostatectomy', re: /prostatectomy|\bRARP\b|\bLRP\b|\bRRP\b|攝護腺根除/i, max: 21, f: () => [
+      '拔 Foley 後餘尿 300–400 mL（怕吻合處脹裂）或喊尿脹尿不出：要 re-on Foley 找學長用 guidewire 放，不要自己放'] },
+    { name: 'Neobladder／尿道重建', re: /neobladder|urethroplasty|urethra(l)? reconstruction|新膀胱|尿道重建/i, max: 21, f: () => [
+      '尿脹尿不出、腸黏液阻塞等 complaint：call 學長，不要自己處理'] }
+  ];
+  // ops：[{d:'YYYY-MM-DD', name}]；回傳 [{k:'postop', need:true, msg}]
+  function postop(input) {
+    input = input || {};
+    const today = input.today || today0(), out = [], seen = {};
+    let dj = false;
+    (input.ops || []).forEach(o => {
+      if (!o || !o.d || !o.name) return;
+      const pod = Math.round((D(today) - D(o.d)) / 864e5);
+      const name = half(o.name);
+      POSTOP.forEach(r => {
+        if (pod < 0 || pod > r.max || !r.re.test(name) || (r.not && r.not.test(name)) || seen[r.name]) return;
+        if (r.name === 'URS' && seen.RIRS) return;
+        seen[r.name] = 1;
+        const at = n => md(addDays(o.d, n));
+        r.f(pod, at).filter(Boolean).forEach(t => out.push({ k: 'postop', need: true, msg: r.name + '（' + md(o.d) + '，今天 POD' + pod + '）：' + t }));
+      });
+      if (pod >= 0 && pod <= 14 && (STONE.test(name) || /\bD-?J\b|double[- ]?J/i.test(name))) dj = true;
+    });
+    if (dj) out.push({ k: 'postop', need: true, msg: 'Double J：若有放，給說明書並提醒回門診拔（DJ 至少放一週以上）；Foley 上有黑絲線常是綁著 DJ，不要直接拔' });
+    return out;
+  }
+  // 交班單 Treatment 欄（第 5 格）「M/D 術式」→ [{d, name}]（今天以後的排程也列，postop 會略過）
+  function opsOfCells(cells, today) {
+    today = today || today0();
+    const out = [];
+    String((cells || [])[4] || '').split('\n').forEach(l => {
+      const m = half(l).match(/^\s*(?:(?:19|20)\d{2}[\/\-.])?\d{1,2}\/\d{1,2}\s+(.+)$/);
+      if (!m) return;
+      const d = dateIn(l, today, false);
+      if (d) out.push({ d, name: m[1].trim() });
+    });
+    return out;
+  }
+
   // 顯示／寫進 Plan 用的一行
   const line = r => (r.need ? '☐ ' : '• ') + r.msg;
 
-  return { remind, fromCells, line, dateIn, linesOf, AC };
+  return { remind, fromCells, line, dateIn, linesOf, AC, postop, opsOfCells, POSTOP };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = HOXR;

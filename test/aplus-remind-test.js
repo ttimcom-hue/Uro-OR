@@ -77,6 +77,37 @@ ok(!/⚑/.test(base.cells[6]), '原本的 row 不改');
 ok(!/【/.test(rm.row.cells[6].split('⚑').slice(1).join('')), '提醒行不用【】，交班網站拆欄不會被打亂');
 ok(H.remindOf({ no: 'x', cells: ['', '', '', '', '', '', 'keep'], or: [] }, [], { today: T }).row.cells[6] === 'keep', '沒有提醒 → Plan 不變');
 
+// 術後常規（postop，出處：科內 Notion「泌尿科病房守則」）：Treatment 欄「M/D 術式」→ 術後第幾天的建議
+const po = c4 => R.postop({ today: T, ops: R.opsOfCells(['', '', '', '', c4, '', ''], T) });
+ok(R.opsOfCells(['', '', '', '', '12/16 TURBT\nCefazolin D3\n12/20 TURP', '', ''], T).length === 2, 'Treatment 欄只取「M/D 術式」行');
+const bt = msgs(po('12/16 TURBT'));
+ok(/TURBT（12\/16，今天 POD2）：拔 Foley：OP 沒刮到 muscle → POD2（12\/18）可拔；有刮到 muscle → 至少放 5 天（POD5＝12\/21）/.test(bt), 'TURBT 拔 Foley: ' + bt);
+ok(!/24 小時內膀胱灌藥/.test(bt), 'POD2 不再提即刻灌藥');
+const bt0 = msgs(po('12/18 TURBT'));
+ok(/POD0）：T0–T1：術後 24 小時內膀胱灌藥/.test(bt0) && /POD1（12\/19）停 irrigation/.test(bt0), 'TURBT 當天：灌藥、POD1 停 irrigation: ' + bt0);
+ok(!po('12/10 TURBT').length, 'TURBT POD8 → 不再顯示');
+ok(!po('12/22 TURBT').length, '還沒開的刀 → 沒有術後常規');
+const us = msgs(po("12/17 R't URS + DJ"));
+ok(/URS（12\/17，今天 POD1）：拔 Foley：POD1（12\/18）起，尿透光/.test(us) && /Double J：若有放/.test(us), 'URS 隔天可拔 Foley、DJ 提醒: ' + us);
+const ri = msgs(po('12/17 RIRS'));
+ok(/RIRS.*urosepsis/.test(ri) && !/URS（/.test(ri) && /Double J/.test(ri), 'RIRS：注意 urosepsis，不套 URS-SM 的拔管: ' + ri);
+ok(/TURP（12\/17，今天 POD1）：術後兩天內不能下床/.test(msgs(po('12/17 TURP'))) && /Release Foley Traction/.test(msgs(po('12/17 TURP'))), 'TURP：兩天內不下床、traction');
+ok(!/下床/.test(msgs(po('12/16 TURP'))), 'TURP POD2 不再提不能下床');
+const nu = msgs(po('12/15 RANU'));
+ok(/NU（12\/15，今天 POD3）：CWV < 50 mL\/day 才拔；Foley 通常 POD5–7（12\/20–12\/22）拔/.test(nu), 'NU：CWV、Foley POD5–7: ' + nu);
+ok(/Partial nephrectomy.*下床後通常就可以拔 Foley/.test(msgs(po('12/17 RAPN'))), 'Partial nephrectomy');
+ok(/adrenal insufficiency/.test(msgs(po('12/15 Lap adrenalectomy'))), 'Adrenalectomy');
+ok(/re-on Foley 找學長用 guidewire/.test(msgs(po('12/10 RARP'))), 'RARP');
+ok(/TRUS 切片.*小心血便/.test(msgs(po('12/17 TRUS Bx'))), 'TRUS 切片');
+ok(!po('12/17 PCNL').length && !po('12/17 RARN').length, 'Notion 沒寫的術式不加');
+ok(!/cystograph/i.test(R.POSTOP.map(r => r.f(0, () => '').join('')).join('')), 'Notion 沒寫 cystography 時機，不自己加');
+ok(po('12/16 TURBT').every(x => x.k === 'postop' && x.need), '一律「請確認」');
+// 病歷匯出交班單：術後常規一起加在 Plan 欄最後（⚑ 開頭）
+const prow = { no: 'x', cells: ['', '', '', '', '12/16 TURBT', '', 'keep'], or: [] };
+const prm = H.remindOf(prow, [], { today: T });
+ok(prm.list.some(x => x.k === 'postop') && /^keep\n[\s\S]*\n⚑ TURBT（12\/16，今天 POD2）/.test(prm.row.cells[6]), '病歷匯出：術後常規加在 Plan 最後: ' + prm.row.cells[6]);
+ok(/postopBox\(r\)/.test(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext/content.js'), 'utf8')), 'A+ 面板顯示術後常規');
+
 // 接線：外掛 manifest 載入 remind.js（content.js 之前）、書籤版也抓、病歷匯出 build 打包進去
 const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const man = JSON.parse(read('aplus-ext/manifest.json'));

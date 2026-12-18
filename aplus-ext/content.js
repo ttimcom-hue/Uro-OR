@@ -341,6 +341,15 @@
     return r.tab === 'cur' ? `<details class="rm"><summary>${head}</summary>${items}</details>` : `<div class="rm"><b>${head}</b>${items}<div class="mut">程式從交班單內容找的，只是提醒，請自己確認；抗凝血藥天數參考 ACCP/CHEST 2022</div></div>`;
   }
 
+  // 術後常規（aplus-ext/remind.js 的 postop，出處：科內 Notion「泌尿科病房守則」）：Treatment 欄「M/D 術式」算術後第幾天，列出拔 Foley 等建議；只顯示，不寫進交班單
+  function postopBox(r) {
+    if (typeof HOXR === 'undefined' || !HOXR.postop) return '';
+    let list = [];
+    try { list = HOXR.postop({ ops: HOXR.opsOfCells(r.c) }); } catch (e) { return ''; }
+    if (!list.length) return '';
+    return `<div class="rm"><b>🩺 術後常規</b>${list.map(it => `<div class="rmn">☐ ${esc(it.msg)}</div>`).join('')}<div class="mut">依科內 Notion「泌尿科病房守則」，只是提醒；拔管時機請依病人狀況判斷</div></div>`;
+  }
+
   const ST = { run: '執行中', ok: '待確認', none: '沒有新內容', err: '失敗', saving: '寫入中…', done: '已寫入', gone: '已搬到出院' };
   function patient(r) {
     const x = S.res[r.mrn];
@@ -350,6 +359,7 @@
       <label class="mut fl" title="新入院：寫完整的初次交班（Past history、Present illness、Treatment、入院檢驗與影像…），不只新資料"><input type="checkbox" data-full="${esc(r.mrn)}" ${fullOf(r) ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 新入院：寫完整交班</label>`;
     const m = esc(r.mrn);
     h += remindBox(r, x);
+    h += postopBox(r);
     // 🏠 出院：A+ 顯示已出院，或讀不到這位病人
     const dcBox = () => `<div class="act">🏠 ${x.st === 'err' ? '如果已經出院' : 'A+ 顯示已出院（' + esc(x.sug.status.dc || '日期不明') + '）'}：出院日 <input type="date" data-dcd="${m}" value="${esc(x.dcd)}">
       <button data-dc="${m}">搬到已出院名單</button></div>`;

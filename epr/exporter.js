@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.18 17:48#8db218fc（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.18 18:57#71231629（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1078,10 +1078,74 @@ var HOXR = (function () {
     if (extra) notes.push({ text: extra, src: 'aplus' });
     return { notes, admit, ops: c[4] || '', today };
   }
+  // ---- 術後常規（postop）----
+  // 出處：科內 Notion「泌尿科病房守則」（奇美泌尿科，https://shengmin.notion.site/208297bd59bd80c19501d2bcf6820802 ，2026-12-18 讀取）。
+  // 只放那頁有寫的術式和天數，沒寫的（例如 cystography 時機、TURP 拔尿管天數、PCNL、radical nephrectomy）不加。
+  // POD＝今天 − 手術日（手術當天 POD0）；術後 0～maxPod 天內才顯示。全部是「請確認」的建議，不改病人資料。
+  const STONE = /\bURS\b|URS-?SM|URSL|RIRS|f-?URS|ureteroscop|輸尿管鏡|lithotripsy|碎石/i;
+  const POSTOP = [
+    { name: 'TURBT', re: /TUR-?\s?BT|TURBt|transurethral resection of (the )?bladder tumou?r|膀胱腫瘤刮除/i, max: 5, f: (p, at) => [
+      p <= 1 && 'T0–T1：術後 24 小時內膀胱灌藥（住院用 epirubicin 或 mitomycin；BCG 出院後、沒有傷口才灌）',
+      p <= 1 && 'POD1（' + at(1) + '）停 irrigation',
+      '拔 Foley：OP 沒刮到 muscle → POD2（' + at(2) + '）可拔；有刮到 muscle → 至少放 5 天（POD5＝' + at(5) + '）'] },
+    { name: 'TURP', re: /TUR-?\s?P\b|TURP|transurethral resection of (the )?prostate|攝護腺刮除/i, max: 3, f: (p, at) => [
+      p < 2 && '術後兩天內不能下床（怕腹部用力又出血），POD2＝' + at(2),
+      'Traction：尿清 → 水球鬆一半（看 OP note 水球共打多少，防 ischemia），order：Release Foley Traction'] },
+    { name: 'RIRS', re: /RIRS|f-?URS|flexible (uretero|URS)|軟式輸尿管鏡/i, max: 3, f: () => [
+      '小心 urosepsis（腎內壓高，shock 可以很快發生）：有任何 septic 徵兆就 follow data、升階抗生素（Fortum、Tazocin…）'] },
+    { name: 'URS', re: /\bURS\b|URS-?SM|URSL|semi-?rigid|ureteroscop|輸尿管鏡/i, not: /RIRS|f-?URS|flexible|軟式/i, max: 3, f: (p, at) => [
+      '拔 Foley：POD1（' + at(1) + '）起，尿透光、淡淡血色、術後沒發燒就可拔；衛教避免劇烈動作、腹部用力'] },
+    { name: 'TRUS 切片', re: /TRUS.{0,3}(bx|biopsy)|prostat\w* biopsy|MR ?FUSION|fusion biopsy|攝護腺切片/i, max: 3, f: () => ['小心血便'] },
+    { name: 'NU', re: /nephroureterectomy|\b(R|L|RA|LA)?NU\b|pyelonephrectomy|ureterectomy|腎輸尿管切除|輸尿管切除/i, max: 10, f: (p, at) => [
+      'CWV < 50 mL/day 才拔；Foley 通常 POD5–7（' + at(5) + '–' + at(7) + '）拔',
+      'CWV 變多：引流液驗 creatinine，比 plasma 高很多要想到漏尿，趕快 call；Foley 拔了才變多可放回 Foley'] },
+    { name: 'Partial nephrectomy', re: /partial nephrectomy|\bRAPN\b|\bLPN\b|\bPN\b|腎部分切除/i, max: 5, f: () => ['下床後通常就可以拔 Foley'] },
+    { name: 'Adrenalectomy', re: /adrenalectomy|adrenal|腎上腺/i, max: 14, f: () => [
+      '下床後通常就可以拔 Foley',
+      '小心 adrenal insufficiency：降血壓藥都停掉；出院帶 prednisolone、衛教量血壓'] },
+    { name: 'Radical prostatectomy', re: /prostatectomy|\bRARP\b|\bLRP\b|\bRRP\b|攝護腺根除/i, max: 21, f: () => [
+      '拔 Foley 後餘尿 300–400 mL（怕吻合處脹裂）或喊尿脹尿不出：要 re-on Foley 找學長用 guidewire 放，不要自己放'] },
+    { name: 'Neobladder／尿道重建', re: /neobladder|urethroplasty|urethra(l)? reconstruction|新膀胱|尿道重建/i, max: 21, f: () => [
+      '尿脹尿不出、腸黏液阻塞等 complaint：call 學長，不要自己處理'] }
+  ];
+  // ops：[{d:'YYYY-MM-DD', name}]；回傳 [{k:'postop', need:true, msg}]
+  function postop(input) {
+    input = input || {};
+    const today = input.today || today0(), out = [], seen = {};
+    let dj = false;
+    (input.ops || []).forEach(o => {
+      if (!o || !o.d || !o.name) return;
+      const pod = Math.round((D(today) - D(o.d)) / 864e5);
+      const name = half(o.name);
+      POSTOP.forEach(r => {
+        if (pod < 0 || pod > r.max || !r.re.test(name) || (r.not && r.not.test(name)) || seen[r.name]) return;
+        if (r.name === 'URS' && seen.RIRS) return;
+        seen[r.name] = 1;
+        const at = n => md(addDays(o.d, n));
+        r.f(pod, at).filter(Boolean).forEach(t => out.push({ k: 'postop', need: true, msg: r.name + '（' + md(o.d) + '，今天 POD' + pod + '）：' + t }));
+      });
+      if (pod >= 0 && pod <= 14 && (STONE.test(name) || /\bD-?J\b|double[- ]?J/i.test(name))) dj = true;
+    });
+    if (dj) out.push({ k: 'postop', need: true, msg: 'Double J：若有放，給說明書並提醒回門診拔（DJ 至少放一週以上）；Foley 上有黑絲線常是綁著 DJ，不要直接拔' });
+    return out;
+  }
+  // 交班單 Treatment 欄（第 5 格）「M/D 術式」→ [{d, name}]（今天以後的排程也列，postop 會略過）
+  function opsOfCells(cells, today) {
+    today = today || today0();
+    const out = [];
+    String((cells || [])[4] || '').split('\n').forEach(l => {
+      const m = half(l).match(/^\s*(?:(?:19|20)\d{2}[\/\-.])?\d{1,2}\/\d{1,2}\s+(.+)$/);
+      if (!m) return;
+      const d = dateIn(l, today, false);
+      if (d) out.push({ d, name: m[1].trim() });
+    });
+    return out;
+  }
+
   // 顯示／寫進 Plan 用的一行
   const line = r => (r.need ? '☐ ' : '• ') + r.msg;
 
-  return { remind, fromCells, line, dateIn, linesOf, AC };
+  return { remind, fromCells, line, dateIn, linesOf, AC, postop, opsOfCells, POSTOP };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = HOXR;
 
@@ -1627,7 +1691,8 @@ const EPR_HANDOFF = (() => {
     const c6 = plan ? clip(plan, 300) : '';
     return { no, cells: [c0, c1, c2, '', c4, c5, c6], or, base };
   }
-  // 入院提醒（aplus-ext/remind.js，build 時一起打包成 HOXR）：從這列 7 格＋近兩年的就診原文找抗凝血藥、影像、灌藥／化療 course…
+  // 入院提醒（aplus-ext/remind.js，build 時一起打包成 HOXR）：從這列 7 格＋近兩年的就診原文找抗凝血藥、影像、灌藥／化療 course…；
+  // 再加術後常規（k:'postop'，科內 Notion「泌尿科病房守則」：術後第幾天可拔 Foley 等）
   // 回傳 { list:[{k,need,msg}], row:Plan 欄後面加上「⚑」提醒行的新 row }；原本的 row 不改
   function remindOf(r, sections, opts = {}) {
     const R = typeof HOXR !== 'undefined' ? HOXR : (typeof require === 'function' ? require('../aplus-ext/remind.js') : null);
@@ -1639,7 +1704,10 @@ const EPR_HANDOFF = (() => {
     if (r.or && r.or[0] && r.or[0].date) inp.admit = r.or[0].date;
     inp.ops = [inp.ops, ...(r.or || []).map(o => (o.ops || []).join(' + '))].join('\n');
     visitsOf(sections).filter(v => !far(v.d)).forEach(v => inp.notes.push({ d: v.d, text: v.lines.join('\n'), old: old(v.d), src: v.kind }));
-    const list = R.remind(inp);
+    // 術後常規（科內 Notion「泌尿科病房守則」）：Treatment 欄「M/D 術式」、刀表、近兩週手術病摘的術式與日期
+    const ops = [...(R.opsOfCells ? R.opsOfCells(r.cells, today) : []), ...(r.or || []).filter(o => o.date).map(o => ({ d: o.date, name: (o.ops || []).join(' + ') })),
+      ...visitsOf(sections).filter(v => v.d && (Date.parse(today) - Date.parse(v.d)) / 864e5 <= 21).flatMap(opsOf).filter(o => o.d)];
+    const list = R.remind(inp).concat(R.postop ? R.postop({ today, ops }) : []);
     if (!list.length) return { list, row: r };
     const tail = list.map(x => '⚑ ' + x.msg).join('\n');
     const cells = r.cells.slice(); cells[6] = [cells[6], tail].filter(Boolean).join('\n');
@@ -1662,7 +1730,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.18 17:48";
+  const EPR_BUILD = "2026.12.18 18:57";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -3591,8 +3659,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       <tr>${EPR_HANDOFF.COLS.map(c => `<th style="${cell};color:#93c5fd">${esc(c)}</th>`).join('')}</tr>
       ${ok.map(x => `<tr>${x.row.cells.map(c => `<td style="${cell}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : '';
     const orNote = ok.map(x => `<div style="font-size:12px;color:${x.or && x.or.length ? '#86efac' : '#cbd5e1'}">${esc(x.no)}：${x.or && x.or.length ? '🗓 ' + x.or.map(r => esc(`${r.date} ${r.time} ${r.ops.join(' + ')}`) + (r.board ? '（調度板，請核對）' : '（刀表）')).join('；') : (state.board && !state.board.days ? '🗓 沒有帶入排的手術（讀不到刀房調度板）' : '🗓 刀房調度板未來 15 天沒有找到這位的刀')}</div>`).join('');
-    const rmNote = ok.filter(x => x.remind && x.remind.length).map(x => `<div style="font-size:12px;background:#1e3a5f;border-radius:4px;padding:4px 6px;margin-top:4px">📌 ${esc(x.no)} 入院提醒（已加在 Plan 欄最後，⚑ 開頭）：${x.remind.map(it => `<div>${it.need ? '☐' : '•'} ${esc(it.msg)}</div>`).join('')}</div>`).join('') +
-      (ok.some(x => x.remind && x.remind.length) ? '<div style="font-size:11px;color:#cbd5e1">提醒是程式從病歷文字找的，請自己確認；抗凝血藥天數參考 ACCP/CHEST 2022，停不停藥由主治決定。</div>' : '');
+    const rmBox = (no, head, l) => l.length ? `<div style="font-size:12px;background:#1e3a5f;border-radius:4px;padding:4px 6px;margin-top:4px">${head} ${esc(no)}（已加在 Plan 欄最後，⚑ 開頭）：${l.map(it => `<div>${it.need ? '☐' : '•'} ${esc(it.msg)}</div>`).join('')}</div>` : '';
+    const rmNote = ok.filter(x => x.remind && x.remind.length).map(x => rmBox(x.no, '📌 入院提醒', x.remind.filter(it => it.k !== 'postop')) + rmBox(x.no, '🩺 術後常規', x.remind.filter(it => it.k === 'postop'))).join('') +
+      (ok.some(x => x.remind && x.remind.length) ? '<div style="font-size:11px;color:#cbd5e1">提醒是程式從病歷文字找的，請自己確認；抗凝血藥天數參考 ACCP/CHEST 2022，停不停藥由主治決定；術後常規依科內 Notion「泌尿科病房守則」，拔管時機依病人狀況決定。</div>' : '');
     const errs = items.filter(x => x.error).map(x => `<div>❌ ${esc(x.no)}：${esc(x.error)}</div>`).join('') +
       ok.filter(x => x.warn).map(x => `<div style="background:#7f1d1d;padding:4px 6px;border-radius:4px;margin-top:4px">⚠ ${esc(x.no)}：沒抓到就診紀錄。${esc(x.warn)}<br><button class="hoDiag" data-t="${esc(x.warn)}" style="background:#e2e8f0;color:#000;border:0;border-radius:4px;padding:2px 6px;margin-top:3px;cursor:pointer">📋 複製這段給開發者</button></div>`).join('');
     overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${rmNote}${table}
