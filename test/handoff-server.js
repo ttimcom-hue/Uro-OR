@@ -24,7 +24,7 @@ const doc={tabs:[mkTab('目前住院中',mkBody([cur],['備註'])),mkTab('即將
  getTabs(){return this.tabs},saveAndClose(){}};
 /* ---- 假試算表 ---- */
 const mkSheet=vals=>({v:vals,getLastRow(){return this.v.length},getRange(r,c,nr,nc){const S=this;return{getValues:()=>S.v.slice(r-1,r-1+(nr||1)).map(x=>x.slice(c-1,c-1+(nc||1))),getDisplayValues(){return this.getValues().map(x=>x.map(String))},
-  setValues(a){a.forEach((row,i)=>{S.v[r-1+i]=S.v[r-1+i]||[];row.forEach((x,j)=>S.v[r-1+i][c-1+j]=x)})},setValue(x){this.setValues([[x]])},getValue(){return(S.v[r-1]||[])[c-1]}}},deleteRow(r){this.v.splice(r-1,1)},hideSheet(){}});
+  setValues(a){a.forEach((row,i)=>{S.v[r-1+i]=S.v[r-1+i]||[];row.forEach((x,j)=>S.v[r-1+i][c-1+j]=x)})},setValue(x){this.setValues([[x]])},clearContent(){for(let i=0;i<(nr||1);i++)if(S.v[r-1+i])for(let j=0;j<(nc||1);j++)S.v[r-1+i][c-1+j]='';S.v=S.v.filter((x,k)=>k<1||x.some(y=>y!==''))},getValue(){return(S.v[r-1]||[])[c-1]}}},deleteRow(r){this.v.splice(r-1,1)},hideSheet(){}});
 const trk=Array(17).fill('');Object.assign(trk,{0:'已排入',2:'10000002',4:'RaRP',5:'11/20',9:'PC GS4+3',10:'建議 RaRP',14:'術前停 Aspirin'});
 const dv=Array(19).fill('');Object.assign(dv,{3:'10000002',8:'9.8',12:'PI-RADS 5',17:'有疝氣補片'});
 const cancerSS={getSheetByName:n=>n==='個案追蹤'?mkSheet([['h'],trk]):n==='達文西術前'?mkSheet([['h'],dv]):null};
@@ -89,6 +89,17 @@ assert.strictEqual(ctx.hoParse([['1\n測\n10000001','','9/1 PSA 3','','11/24 RaR
  v=api({op:'row',row:{tab:'cur',op:'aplus',orig:r3r.c,drop:r3r.hl,add:{2:['# 第二輪']},hl:true}});r3r=v.doc.cur.find(x=>x.c[0]===r3.cells[0].t);
  assert.strictEqual(r3r.c[2],'# 第二輪','整格只有舊黃底：清空後填新的，不留空行');
  assert.throws(()=>api({op:'row',row:{tab:'cur',op:'aplus',orig:['不存在'],add:{}}}),/conflict/);}
+/* ---- A+ 記憶：刪掉／拒絕過的內容（load mem、memput） ---- */
+{let v=api({op:'load'});assert.strictEqual(v.mem,undefined,'沒要就不回');
+ v=api({op:'load',mem:true});assert.deepStrictEqual(JSON.parse(JSON.stringify(v.mem)),{});
+ const m1={snap:{5:['12/17 CXR: no active lesion']},gone:[{j:5,t:'12/16 KUB: no stone',at:Date.now()}]};
+ assert.strictEqual(api({op:'memput',mem:{'00001234':m1,'abc':m1,'99999999':{snap:{},gone:[]}}}).n,2,'病歷號不對的略過');
+ v=api({op:'load',mem:true});assert.deepStrictEqual(JSON.parse(JSON.stringify(v.mem['00001234'])),m1,'病歷號開頭的 0 留著');
+ api({op:'memput',mem:{'00001234':{snap:{},gone:[]}}});v=api({op:'load',mem:true});assert.strictEqual(v.mem['00001234'].gone.length,0,'同一位覆蓋，不會多一列');
+ assert.strictEqual(sheets['A+記憶'].v.length,3);
+ sheets['A+記憶'].v.find(x=>/99999999/.test(x[0]))[2]=new Date(Date.now()-31*864e5);api({op:'memput',mem:{'00001234':m1}});
+ assert.ok(!api({op:'load',mem:true}).mem['99999999'],'30 天沒更新的刪掉');
+ assert.throws(()=>api({op:'memput',mem:null}),/bad mem/);}
 /* ---- 手機遙控 A+ 交班小幫手 ---- */
 {let v=api({op:'load'});assert.deepStrictEqual(JSON.parse(JSON.stringify(v.agent)),{},'還沒連線過');
  v=api({op:'apoll',ver:'0.2.4'});assert.strictEqual(v.cmd,null,'沒有指令');v=api({op:'load'});assert.ok(v.agent.seen>0&&v.agent.ver==='0.2.4','網站看得到最後連線');

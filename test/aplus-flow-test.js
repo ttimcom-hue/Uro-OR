@@ -19,11 +19,13 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   const href = c.f({ token: 'TOK', exp: Date.now() + 3600e3, me: { name: '測試醫師' } });
   const doc = { cur: [['6001\n測試甲 70M\n10000001', 'HTN, DM', '# BPH s/p TURP 12/1', '', '', '', ''], ['6004\n測試丁 60M\n10000004', '', '', '', '', '', '']], up: [['12/3\n測試乙 65M\n10000002', 'DM', '', '', '', '', ''], ['12/5\n測試戊 55M\n10000005', 'HTN, DM, CAD s/p PCI on Plavix', '# R\'t renal tumor 4cm, for RANP 12/6', '', '', '', '']] };
   const ops = [];
+  const MEM = {};   // 假伺服器的 A+ 記憶
   const b = await chromium.launch(), ctx = await b.newContext(), errs = [];
   await ctx.route('https://raw.githubusercontent.com/**', r => { const f = new URL(r.request().url()).pathname.replace('/ttimcom-hue/Uro-OR/main/', '');
     r.fulfill({ body: f === 'aplus-ext/page.js' ? FAKE_PAGE : fs.readFileSync(R + f), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' } }); });
   await ctx.route('https://script.google.com/**', async r => { const bd = JSON.parse(r.request().postData() || '{}'); let v = {};
-    if (bd.action === 'ho' && bd.op === 'load') v = { doc: { cur: doc.cur.map(c => ({ c })), up: doc.up.map(c => ({ c })) }, me: { who: '測試醫師' } };
+    if (bd.action === 'ho' && bd.op === 'load') v = { doc: { cur: doc.cur.map(c => ({ c })), up: doc.up.map(c => ({ c })) }, me: { who: '測試醫師' }, mem: bd.mem ? MEM : undefined };
+    else if (bd.action === 'ho' && bd.op === 'memput') { Object.assign(MEM, bd.mem); v = { n: Object.keys(bd.mem).length }; }
     else if (bd.action === 'ho' && bd.op === 'row') { const w = bd.row; ops.push(w.op + ':' + w.tab + (w.hl ? ':hl' : '') + (w.bed ? ':' + w.bed : '') + (w.meta ? ':' + w.meta.dcd : ''));
       const T = doc[w.tab], i = w.orig ? T.findIndex(x => JSON.stringify(x) === JSON.stringify(w.orig)) : -1;
       if (w.op === 'edit') T[i] = w.next;
@@ -67,6 +69,7 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   assert.deepStrictEqual(doc.cur.map(r => r[0].replace(/\n/g, '/') + ' | ' + r.slice(1).filter(Boolean).join(' / ')),
     ['6002/測試乙 65M/10000002 | DM / Ceftriaxone D1', '6003A/測試丙 80F/10000003 | 12/3 W 9.1 Hb 12 Cr 1.0']);
   assert.strictEqual(doc.up.length, 1, '還沒入院的留在即將入院');
+  assert.ok(MEM['10000002'] && MEM['10000002'].snap[4], '讀交班單時記下每位病人目前的內容（不再重貼刪掉的用）');
   // A+ 被登出（確認讀不到）或這輪沒人讀得到：不自動出院，留給人按
   const again = async (mrns, fail, want) => {
     ops.length = 0; await p.evaluate(f => { window.__probeFail = f; }, fail);

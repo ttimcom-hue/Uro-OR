@@ -930,12 +930,26 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
     else throw new Error('bad op')}
   doc.saveAndClose();CacheService.getScriptCache().removeAll(['hoSite','hoDc'])}finally{L.releaseLock()}
   const r=hoSiteLoad_(true);r.note=note;return r}
+// A+ 交班小幫手的記憶：每位病人（病歷號）上次讀到的 6 欄每一行（snap）與之後被刪掉／拒絕的行（gone），外掛用來不再重貼刪掉的內容。
+// 存在試算表隱藏工作表「A+記憶」（病歷號、json、時間），和「交班資料」一樣只在科部帳號裡；30 天沒更新的病人自動刪掉
+const HO_MEM_DAYS=30;
+function hoMemSheet_(){const ss=SpreadsheetApp.getActiveSpreadsheet();let s=ss.getSheetByName('A+記憶');if(!s){s=ss.insertSheet('A+記憶');s.getRange(1,1,1,3).setValues([['mrn','json','ts']]);try{s.hideSheet()}catch(e){}}return s}
+function hoMemGet_(){const s=hoMemSheet_(),n=s.getLastRow(),o={};if(n<2)return o;
+  s.getRange(2,1,n-1,2).getValues().forEach(r=>{const m=String(r[0]).replace(/\D/g,'');if(!m)return;try{o[m]=JSON.parse(r[1])}catch(e){}});return o}
+function hoMemPut_(mem){if(!mem||typeof mem!=='object')throw new Error('bad mem');const L=LockService.getScriptLock();L.waitLock(15000);let k=0;try{
+  const s=hoMemSheet_(),n=s.getLastRow(),now=Date.now();let rows=n>1?s.getRange(2,1,n-1,3).getValues():[];
+  rows=rows.filter(r=>r[0]&&now-new Date(r[2]).getTime()<HO_MEM_DAYS*864e5);
+  Object.keys(mem).forEach(m0=>{const m=String(m0).replace(/\D/g,'');if(!/^\d{6,10}$/.test(m))return;const v=mem[m0];if(!v||typeof v!=='object')return;
+    const j=JSON.stringify({snap:v.snap||{},gone:Array.isArray(v.gone)?v.gone.slice(-80):[]});if(j.length>45000)return;
+    const i=rows.findIndex(r=>String(r[0]).replace(/\D/g,'')===m),row=["'"+m,j,new Date(now)];if(i<0)rows.push(row);else rows[i]=row;k++});
+  if(n>1)s.getRange(2,1,n-1,3).clearContent();if(rows.length)s.getRange(2,1,rows.length,3).setValues(rows)}finally{L.releaseLock()}return k}
 // 遙控 A+ 交班小幫手（院內電腦的 Chrome 外掛）：交班網站按「▶ 叫 A+ 現在整理」存 cmd → 外掛每分鐘 apoll（順便記 seen＝最後連線）
 // → 拿到新指令就整理全部住院病人、黃底寫進交班單 → astat 回報 run／done／err。只存指令、時間、人數，沒有病人資料
 function hoAgent_(){try{return JSON.parse(PropertiesService.getScriptProperties().getProperty('hoAgent')||'{}')||{}}catch(e){return{}}}
 function hoAgentSet_(o){const L=LockService.getScriptLock();L.waitLock(10000);try{const a=Object.assign(hoAgent_(),o);PropertiesService.getScriptProperties().setProperty('hoAgent',JSON.stringify(a));return a}finally{L.releaseLock()}}
 function hoApi_(b){if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()?sessEmail_(b.sess):'';const me=em?meFor_(em):null,who=me?(me.name||em.split('@')[0]):'';
-  if(b.op==='load'){const r=hoSiteLoad_(!!b.force);r.me={who,email:em};r.agent=hoAgent_();return r}
+  if(b.op==='load'){const r=hoSiteLoad_(!!b.force);r.me={who,email:em};r.agent=hoAgent_();if(b.mem)r.mem=hoMemGet_();return r}
+  if(b.op==='memput')return{n:hoMemPut_(b.mem)};
   if(b.op==='arun'){const a=hoAgent_(),c=a.cmd,s=a.st||{};if(c&&Date.now()-c.at<30*60e3&&(s.id!==c.id||s.st==='run'))return{agent:a};return{agent:hoAgentSet_({cmd:{id:Date.now(),by:who,at:Date.now()}})}}
   if(b.op==='apoll'){const a=hoAgentSet_({seen:Date.now(),ver:String(b.ver||'').slice(0,20)}),c=a.cmd,s=a.st||{};return{cmd:c&&Date.now()-c.at<30*60e3&&s.id!==c.id?c:null}}
   if(b.op==='astat'){if(!/^(run|done|err)$/.test(b.st))throw new Error('bad st');return{agent:hoAgentSet_({st:{id:+b.id||0,st:b.st,msg:String(b.msg||'').slice(0,200),at:Date.now()}})}}
