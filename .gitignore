@@ -1,0 +1,11 @@
+# 院內工具的「輸出／紀錄／金鑰」一律不進 repo（可能含病人資料）
+# 程式碼放 repo，資料不放。預設輸出路徑在 C:\cm_export（repo 之外）。
+his-tools/**/out/
+**/or-paste.txt
+**/or-last.sig
+**/or-structure.txt
+**/qrylab_batch*.csv
+**/*deid_*.csv
+**/query-audit.log
+**/deid_keys/
+**/target_ids.txt
