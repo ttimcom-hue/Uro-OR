@@ -70,6 +70,15 @@ const CL = [
   const iN = h.indexOf('🆕 這週新功能'), iF = h.indexOf('id="wish"'), iL = h.indexOf('data-act="fbshow"'), iT = h.indexOf('🛠️ 想自己動手'), iV = h.indexOf('id="vers"');
   assert(iN >= 0 && iN < iF && iF < iL && iL < iT && iT < iV, '順序：這週新功能 → 許願表單 → 待處理清單 → 自己動手 → 版本紀錄');
   console.log('✓ 「💡 許願／回報問題」表單與處理中狀態') }
+// 以前的版本紀錄平常收起來，只顯示一行；點開（或按「以前的版本紀錄 ↓」）才列出全部
+{ const { ctx, ev } = load('c'); ctx.CHANGELOG = CL;
+  let h = ev('fbPage()');
+  assert(/<details class="card" id="vers"[^>]*>\s*<summary>/.test(h) && !/<details class="card" id="vers"[^>]*open/.test(h), '預設收起來');
+  assert(/3 筆・目前 vc/.test(h), '收起來時只顯示筆數與目前版本');
+  assert(!/十天前的功能/.test(h) && !/class="ver /.test(h), '收起來時不列舊版本');
+  ev('fbVerOpen=true'); h = ev('fbPage()');
+  assert(/id="vers"[^>]*open/.test(h) && /十天前的功能/.test(h) && (h.match(/class="ver /g) || []).length === 3, '點開後列出全部');
+  console.log('✓ 以前的版本紀錄收成一行') }
 
 // 3) 病人資料防呆
 { const { ev } = load();
