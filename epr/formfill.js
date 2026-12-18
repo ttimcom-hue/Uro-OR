@@ -623,7 +623,15 @@
     return compare(manual, ai, opt);
   }
 
-  const F = { MISSING, DEFAULT_FORM, parseForm, parseType, deid, makeTask, ruleValue, ruleKnown, chunks, prompt, parseAnswer, check, merge, fillPatient, sample, workbook, xlsxFiles, zip, unzip, readXlsx, parseTable, compare, compareXlsx, normDate, datesIn, isMissing, canon, same, crc32 };
+  // ---------- 病歷頁 → 院內 AI 分頁直接傳（不用下載上傳檔案）----------
+  // 病歷頁按鈕 window.open(AI_PAGE)；使用者在那個分頁點「🤖 院內 AI」書籤，書籤送 {haiForm:'ready'} 給 opener，
+  // 病歷頁只在來源是 AI_ORIGIN、而且是自己開的那個分頁時，才用 postMessage(…, AI_ORIGIN) 把填表檔傳過去。
+  const AI_ORIGIN = 'https://intraportal.chimei.org.tw';
+  const AI_PAGE = AI_ORIGIN + '/aoaigenir/';
+  const isChimei = o => /^https?:\/\/([a-z0-9-]+\.)*chimei\.org\.tw(:\d+)?$/i.test(String(o || ''));
+  const isTask = t => !!(t && t.kind === 'epr-form-task' && Array.isArray(t.patients));
+
+  const F = { AI_ORIGIN, AI_PAGE, isChimei, isTask, MISSING, DEFAULT_FORM, parseForm, parseType, deid, makeTask, ruleValue, ruleKnown, chunks, prompt, parseAnswer, check, merge, fillPatient, sample, workbook, xlsxFiles, zip, unzip, readXlsx, parseTable, compare, compareXlsx, normDate, datesIn, isMissing, canon, same, crc32 };
   if (typeof module !== 'undefined' && module.exports) module.exports = F;
   root.EPR_FORM = F;
 })(typeof window !== 'undefined' ? window : globalThis);

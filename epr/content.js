@@ -1880,16 +1880,37 @@
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
     const wrap = document.createElement('div');
     wrap.style.cssText = 'margin-top:6px;font-size:12px;color:#cbd5e1';
-    wrap.innerHTML = `🤖 要用院內 AI 填研究表單：<br><button data-f="task">⬇ AI 填表檔（去識別）</button><button data-f="key">🔑 研究編號對照表</button><br>填表檔只有研究編號，帶到院內 AI 網頁的「🤖 院內 AI」書籤 › 📊 研究表單；對照表請和結果分開存。`;
+    wrap.innerHTML = `🤖 用院內 AI 填研究表單（${made.task.n} 位）：<br><button data-f="send">🤖 直接送院內 AI 填表</button><button data-f="key">🔑 研究編號對照表</button>
+      <div data-f="msg" style="margin-top:2px">按「直接送」會打開院內 AI 網頁，在那個分頁點一次「🤖 院內 AI」書籤，就會自動帶入、一位一位填，填完自動下載 Excel。送過去的只有研究編號和去識別的病歷文字；對照表請和結果分開存。</div>
+      <details style="margin-top:2px"><summary>改用檔案</summary><button data-f="task">⬇ AI 填表檔（去識別）</button><br>院內 AI 分頁不是從這裡打開的時候：下載這個檔，在書籤的「📊 研究表單」選檔。</details>`;
     box.appendChild(wrap);
     const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.documentElement.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000); };
+    const msg = wrap.querySelector('[data-f="msg"]');
     wrap.querySelectorAll('button').forEach(x => {
       x.style.cssText = btnCss;
-      x.onclick = () => x.dataset.f === 'task'
-        ? save(new Blob([JSON.stringify(made.task)], { type: 'application/json' }), `EPR_AI填表檔_${made.task.n}位_${stamp}.json`)
-        : save(new Blob([made.keyCsv], { type: 'text/csv;charset=utf-8' }), `EPR_研究編號對照表_${stamp}.csv`);
+      x.onclick = () => {
+        if (x.dataset.f === 'task') save(new Blob([JSON.stringify(made.task)], { type: 'application/json' }), `EPR_AI填表檔_${made.task.n}位_${stamp}.json`);
+        else if (x.dataset.f === 'key') save(new Blob([made.keyCsv], { type: 'text/csv;charset=utf-8' }), `EPR_研究編號對照表_${stamp}.csv`);
+        else sendToAi(made.task, msg);
+      };
     });
   }
+  // 病歷頁 → 院內 AI 分頁：開分頁，等那邊的書籤說 ready 再用 postMessage 傳（只傳給 AI_ORIGIN、而且是自己開的分頁）
+  function sendToAi(task, msg) {
+    state.formTask = task;
+    const live = state.aiWin && !state.aiWin.closed;
+    if (live) { try { state.aiWin.postMessage({ haiForm: 'ping' }, EPR_FORM.AI_ORIGIN); state.aiWin.focus(); } catch (e) {} }
+    else state.aiWin = window.open(EPR_FORM.AI_PAGE, 'epr_hai_form');
+    if (!state.aiWin) { msg.textContent = '⚠ 瀏覽器擋了新分頁：請允許這個網站開新視窗，或改用下面的「改用檔案」。'; return; }
+    msg.textContent = live ? '已送到剛剛的院內 AI 分頁（那邊的書籤還開著就會直接開始；沒反應就在那個分頁再點一次書籤）。' : '院內 AI 分頁打開了：請到那個分頁點「🤖 院內 AI」書籤（第一次要先在網頁上問一題，例如「22」）。之後會自動開始，填完自動下載 Excel。';
+    state.formMsg = msg;
+  }
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || d.haiForm !== 'ready' || !state.formTask || !state.aiWin || e.source !== state.aiWin || e.origin !== EPR_FORM.AI_ORIGIN) return;
+    try { state.aiWin.postMessage({ haiForm: 'task', task: state.formTask }, EPR_FORM.AI_ORIGIN); } catch (x) { return; }
+    if (state.formMsg) state.formMsg.textContent = `✔ 已把 ${state.formTask.n} 位送到院內 AI 分頁，進度和 Excel 在那個分頁。`;
+  });
 
   // ---------- 新病人（預住院）交班單 ----------
   // 只抓最近幾次門診與住院（不點明細按鈕），整理成「交班單 prompt＋程式已整理的欄位＋精簡原文」，貼到院內 A+我要問

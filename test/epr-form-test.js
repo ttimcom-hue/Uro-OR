@@ -203,5 +203,11 @@ const eq = (a, b, m) => { assert.deepStrictEqual(a, b, m); n++; };
   eq(F.normDate('112/3/5'), '2023-03-05', '民國年');
   eq(F.normDate('20230305'), '2023-03-05');
 
+  // 病歷頁 → 院內 AI 分頁
+  ok(F.isChimei('https://intraportal.chimei.org.tw') && F.isChimei('https://emr.chimei.org.tw:8443'), '院內來源');
+  ok(!F.isChimei('https://chimei.org.tw.evil.com') && !F.isChimei('https://evilchimei.org.tw') && !F.isChimei('null'), '假冒的來源擋掉');
+  ok(F.isTask(made.task) && !F.isTask({ patients: [] }), '只收填表檔');
+  ok(F.AI_PAGE.startsWith(F.AI_ORIGIN + '/'), 'AI 頁面在院內 AI 網站');
+
   console.log(`epr-form-test：${n} 項通過`);
 })().catch(e => { console.error(e); process.exit(1); });

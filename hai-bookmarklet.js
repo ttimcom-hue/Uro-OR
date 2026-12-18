@@ -7,6 +7,8 @@
    3. 「📋 複製設定碼」貼到科務入口院內小工具，讓網站的院內 AI 按鈕也用你的代號；「📋 AHK 設定」貼到 AHK 工具的 config.ini。
    4. 「📊 研究表單」：讀病歷匯出書籤下載的「AI 填表檔」（去識別、只有研究編號），規則欄位程式直接抓、文字欄位一位一位問院內 AI，
       每格附病歷原句，可疑的標黃，輸出研究表單 Excel（核心在 epr/formfill.js，同一個來源）。
+      從病歷匯出面板按「🤖 直接送院內 AI 填表」打開的分頁：書籤送 {haiForm:'ready'} 給 opener，收到院內來源（*.chimei.org.tw）傳來的填表檔
+      就自動開始（沒設定代號就等使用者問完「22」），填完自動下載 Excel，不用下載上傳檔案。
    病人資料只在這個頁面記憶體、只送到院內 AI；關掉分頁就清掉。核心在 hai-core.js（同一個來源 window.__haiBase）。 */
 (async function () {
   if (window.__haiBM) { window.__haiBM.show(); return; }
@@ -20,7 +22,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let hdrs = {};                     // 頁面請求的額外標頭（只在記憶體）
   const S = { cfg: H.load(), tpl: 'report', text: '', running: false, stop: false, res: [], msg: '', min: false,
-    mode: 'batch', task: null, taskName: '', form: '', fres: {}, fsig: '', fmsg: '', max: 12000 };   // 研究表單：填表檔與結果只在這個分頁記憶體
+    mode: 'batch', task: null, taskName: '', form: '', fres: {}, fsig: '', fmsg: '', max: 12000, auto: false };   // 研究表單：填表檔與結果只在這個分頁記憶體
   try { S.form = localStorage.getItem('hai:form') || ''; } catch (e) {}
   async function loadForm() {
     if (window.EPR_FORM && window.EPR_FORM.fillPatient) return true;
@@ -56,6 +58,7 @@
     S.cfg = { url: abs, imode: p.j.imode || 'User-Prompt', other: p.j.other == null ? 'special' : p.j.other, fmt: p.fmt, ct: ct ? h[ct] : '', obj: o };
     H.save(S.cfg, H.remembered());
     S.msg = '✔ 抓到你的設定了，可以開始。'; draw();
+    tryAuto();
   }
   const XO = XMLHttpRequest.prototype.open, XS = XMLHttpRequest.prototype.send, XH = XMLHttpRequest.prototype.setRequestHeader;
   XMLHttpRequest.prototype.open = function (m, u) { this.__haiU = u; this.__haiH = {}; return XO.apply(this, arguments); };
@@ -151,6 +154,30 @@
     S.fmsg = (S.stop ? '已停止，' : '') + '完成 ' + done + '／' + pts.length + ' 位。' + (done < pts.length ? '按「繼續」接著跑沒填的。' : '可以下載 Excel 了。');
     draw();
   }
+  // 病歷匯出直接送來的：設定好就自動開始，全部填完自動下載
+  function tryAuto() {
+    const F = window.EPR_FORM;
+    if (!S.auto || S.running || !F || !S.task) return;
+    const pf = F.parseForm(S.form);
+    if (pf.errors.length) { S.fmsg = '表單欄位有問題，修正後按開始。'; S.auto = false; draw(); return; }
+    if (pf.fields.some(f => f.how === 'ai') && (!S.cfg || H.problems(S.cfg))) { S.fmsg = '收到病歷匯出送來的 ' + S.task.patients.length + ' 位。請先照上面「第一次用」在網頁問一題（例如「22」），問完會自動開始。'; draw(); return; }
+    S.auto = false;
+    runForm().then(() => { if (S.task && S.task.patients.every(p => S.fres[p.id])) { formExcel(); S.fmsg += ' 已自動下載 Excel。'; draw(); } });
+  }
+  async function takeTask(t, from) {
+    if (S.running) { S.fmsg = '還在跑上一批，跑完再從病歷匯出送一次。'; draw(); return; }
+    if (!(await loadForm())) { draw(); return; }
+    if (!window.EPR_FORM.isTask(t)) return;
+    if (!S.task || S.task.made !== t.made) S.fres = {};
+    S.task = t; S.taskName = '病歷匯出直接送來（' + from.replace(/^https?:\/\//, '') + '）'; S.mode = 'form'; S.min = false; S.auto = true; S.fmsg = '';
+    draw(); tryAuto();
+  }
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || typeof d.haiForm !== 'string' || !window.opener || e.source !== window.opener || !/^https?:\/\/([a-z0-9-]+\.)*chimei\.org\.tw(:\d+)?$/i.test(e.origin)) return;
+    if (d.haiForm === 'ping') { try { e.source.postMessage({ haiForm: 'ready' }, e.origin); } catch (x) {} }
+    if (d.haiForm === 'task') takeTask(d.task, e.origin);
+  });
   function formExcel() {
     const F = window.EPR_FORM, pf = F.parseForm(S.fsig || S.form);
     const res = S.task.patients.map(p => S.fres[p.id]).filter(Boolean);
@@ -225,8 +252,10 @@
     if (a === 'code') { copy(H.toCode(S.cfg), b); S.msg = '設定碼只含你自己的代號：貼到科務入口「院內小工具 › 🤖 院內 AI › 設定」，不要傳給別人。'; draw(); return; }
     if (a === 'ini') { copy(H.iniObj(S.cfg), b); S.msg = '已複製 AHK 工具 config.ini 的 [obj] 區：打開 config.ini，把原本的 [obj] 那一段整段換掉。'; draw(); return; }
     if (a === 'forget') { H.clear(); S.cfg = null; hdrs = {}; S.msg = '已清除設定。'; draw(); return; }
-    if (a === 'man') { try { S.cfg = H.fromCode(sh.querySelector('[data-f="man"]').value); H.save(S.cfg, false); S.msg = '✔ 設定好了。'; } catch (x) { S.msg = '看不懂這段：' + x.message; } draw(); }
+    if (a === 'man') { try { S.cfg = H.fromCode(sh.querySelector('[data-f="man"]').value); H.save(S.cfg, false); S.msg = '✔ 設定好了。'; setTimeout(tryAuto, 0); } catch (x) { S.msg = '看不懂這段：' + x.message; } draw(); }
   });
-  window.__haiBM = { show() { S.min = false; draw(); } };
+  window.__haiBM = { show() { S.min = false; draw(); if (window.opener) try { window.opener.postMessage({ haiForm: 'ready' }, '*'); } catch (e) {} } };
   draw();
+  // 從病歷匯出打開的分頁：告訴病歷頁可以傳填表檔了（這則不含資料；資料只從院內來源收）
+  if (window.opener) { try { window.opener.postMessage({ haiForm: 'ready' }, '*'); } catch (e) {} }
 })();
