@@ -203,6 +203,30 @@ details>:not(summary){font-size:14px}
   <li><b>面板一直沒打勾</b>：照面板上的備用方法，F12 複製 payload 貼進去。</li>
   <li><b>AHK 測試連線失敗</b>：看資料夾裡的 README.txt「疑難排解」，截圖前遮掉代號。</li>
  </ul></details>
+ <h3><span class="n">4</span>📊 研究表單：院內 AI 幫忙填 Excel</h3>
+ <ol>
+  <li>病歷匯出書籤勾「研究擷取」跑完（可批次）→ 面板按「⬇ AI 填表檔（去識別）」和「🔑 研究編號對照表」。填表檔只有研究編號（R001…），病歷號、姓名、身分證、電話都拿掉；對照表請另外存。</li>
+  <li>打開院內 AI 網頁 → 書籤「🤖 院內 AI」→「📊 研究表單」→ 選填表檔 → 改成你要的欄位 → ▶ 開始。可以停下來，之後按「繼續」。</li>
+  <li>按「⬇ 下載研究表單 Excel」。只要看<b>黃格</b>：沒附原句、原句在病歷找不到、否定或疑似的寫法、不是選項、超出範圍、不同文件答案不同。每格的病歷原句在「出處」工作表。</li>
+  <li>對答案：Excel 裡「手填核對」是隨機抽的 20 位，自己看病歷填好存檔，在下面上傳，會算出每一欄的錯誤率。錯誤率超過 10% 的欄位建議改回人工收。</li>
+ </ol>
+ <details><summary>哪些欄位程式直接抓、哪些給 AI</summary><ul>
+  <li><b>程式直接抓（不經 AI）</b>：年齡、性別、身高體重 BMI、ADT／ARPI 開始日、追蹤起迄、癌登分期、死亡註記、檢驗值（PSA、Cr、Hb、ALP…；首次、最近、最低、最高、ADT／ARPI 前最近一次、之後第一次）、某個藥的開始日、病理 Gleason／ISUP／pT／pN／cT／cN／M。</li>
+  <li><b>給院內 AI</b>：只有要讀自由文字的欄位，例如診斷日期、骨轉移有沒有和數目、內臟轉移、ECOG、CRPC 日期、進展日期、停藥原因、放療、化療。AI 一定要附文件編號和病歷原句，找不到填「未記載」，不准猜。</li>
+  <li>欄位寫法：一行一欄 <code>欄位名 | AI | 要找什麼 | 選項 有/無/疑似/未記載</code>，或 <code>欄位名 | 規則:檢驗:PSA@ARPI前</code>。面板裡的預設範本有完整說明。</li>
+ </ul></details>
+ <div id="frmBox" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0">
+  <b>📏 對答案（AI vs 手填）</b>
+  <div class="row"><input type="file" id="frmFile" accept=".xlsx"><span class="mut">上傳填好「手填核對」的研究表單 Excel</span></div>
+  <details><summary>或貼上兩張表（從 Excel 複製，第一列是欄位名，要有「研究編號」欄）</summary>
+   <textarea id="frmMan" rows="4" placeholder="手填的表" style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
+   <textarea id="frmAi" rows="4" placeholder="AI 填的表" style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
+   <div class="row"><button class="btn o s" id="frmGo">對答案</button></div>
+  </details>
+  <div id="frmOut" class="mut"></div>
+  <p class="mut" style="margin:4px 0 0">檔案只在你的瀏覽器裡讀，不會上傳到任何地方。</p>
+ </div>
+ <p class="warn">⚠️ 用病歷做研究，資料收集要先通過 IRB。AI 填的表只是草稿，黃格一定要看，正式分析前請自己抽查。</p>
  <p class="warn">⚠️ 每個人用<b>自己的</b>代號，紀錄會記在那個代號下；設定只存在你那台電腦，不會存進這個網站。用程式呼叫院內 AI，建議先跟資訊室確認可以再大家一起用。AI 的回覆只是草稿，進病歷前一定自己核對。</p>
 </section>
 
@@ -211,6 +235,36 @@ details>:not(summary){font-size:14px}
 <script src="auth.js"></script>
 <script src="hai-core.js?v=1"></script>
 <script src="hai-ui.js?v=1"></script>
+<script src="epr/formfill.js?v=1"></script>
+<script>
+// 📊 研究表單對答案：手填 20 位 vs 院內 AI，算每欄錯誤率（epr/formfill.js 的 compare）
+(function () {
+  const out = document.getElementById('frmOut');
+  if (!out || !window.EPR_FORM) return;
+  const e = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function show(r) {
+    if (!r.ids.length) { out.innerHTML = '找不到可以對的病人：「手填核對」要至少填一位，研究編號要和 AI 的表對得上。' + (r.notFound.length ? '（AI 表裡沒有：' + e(r.notFound.join('、')) + '）' : ''); return; }
+    const pct = x => (x * 100).toFixed(0) + '%';
+    let h = '<p>對了 ' + r.ids.length + ' 位，整體錯誤率 <b>' + pct(r.overall) + '</b>。錯誤率超過 ' + pct(r.threshold) + ' 的欄位建議改回人工。</p>'
+      + '<table style="border-collapse:collapse;font-size:13px"><tr>' + ['欄位', '位數', '對', 'AI 漏抓', 'AI 多填', '值不同', '錯誤率', '建議'].map(x => '<th style="border:1px solid var(--line);padding:2px 6px">' + x + '</th>').join('') + '</tr>'
+      + r.fields.map(f => '<tr' + (f.rate > r.threshold ? ' style="background:#fff2a8;color:#1b1830"' : '') + '>' + [f.name, f.n, f.ok, f.miss, f.extra, f.diff, pct(f.rate), f.advice].map(x => '<td style="border:1px solid var(--line);padding:2px 6px">' + e(x) + '</td>').join('') + '</tr>').join('') + '</table>';
+    if (r.diffs.length) h += '<details><summary>不一樣的格子（' + r.diffs.length + '）</summary><table style="border-collapse:collapse;font-size:12.5px">' + '<tr>' + ['研究編號', '欄位', '手填', 'AI', '差在哪'].map(x => '<th style="border:1px solid var(--line);padding:2px 6px">' + x + '</th>').join('') + '</tr>'
+      + r.diffs.map(d => '<tr>' + [d.id, d.field, d.manual, d.ai, d.kind].map(x => '<td style="border:1px solid var(--line);padding:2px 6px">' + e(x) + '</td>').join('') + '</tr>').join('') + '</table></details>';
+    if (r.notFound.length) h += '<p>AI 表裡沒有：' + e(r.notFound.join('、')) + '</p>';
+    out.innerHTML = h;
+  }
+  document.getElementById('frmFile').addEventListener('change', async ev => {
+    const f = ev.target.files[0]; if (!f) return;
+    out.textContent = '讀取中…';
+    try { show(await EPR_FORM.compareXlsx(new Uint8Array(await f.arrayBuffer()))); } catch (x) { out.textContent = '讀不了：' + x.message; }
+  });
+  document.getElementById('frmGo').addEventListener('click', () => {
+    const m = EPR_FORM.parseTable(document.getElementById('frmMan').value), a = EPR_FORM.parseTable(document.getElementById('frmAi').value);
+    if (m.length < 2 || a.length < 2) { out.textContent = '兩張表都要貼，第一列是欄位名。'; return; }
+    show(EPR_FORM.compare(m, a));
+  });
+})();
+</script>
 <script>
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

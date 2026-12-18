@@ -5,6 +5,8 @@
       （勾「記在這台電腦」才存到這台電腦的院內 AI 網站）。頁面請求的標頭只放記憶體，不存、不匯出。
    2. 選範本、貼內容（多位病人用一行 === 隔開）→ ▶ 開始，一份一份送給院內 AI，結果一鍵複製。
    3. 「📋 複製設定碼」貼到科務入口院內小工具，讓網站的院內 AI 按鈕也用你的代號；「📋 AHK 設定」貼到 AHK 工具的 config.ini。
+   4. 「📊 研究表單」：讀病歷匯出書籤下載的「AI 填表檔」（去識別、只有研究編號），規則欄位程式直接抓、文字欄位一位一位問院內 AI，
+      每格附病歷原句，可疑的標黃，輸出研究表單 Excel（核心在 epr/formfill.js，同一個來源）。
    病人資料只在這個頁面記憶體、只送到院內 AI；關掉分頁就清掉。核心在 hai-core.js（同一個來源 window.__haiBase）。 */
 (async function () {
   if (window.__haiBM) { window.__haiBM.show(); return; }
@@ -17,7 +19,16 @@
   const H = window.HAI;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let hdrs = {};                     // 頁面請求的額外標頭（只在記憶體）
-  const S = { cfg: H.load(), tpl: 'report', text: '', running: false, stop: false, res: [], msg: '', min: false };
+  const S = { cfg: H.load(), tpl: 'report', text: '', running: false, stop: false, res: [], msg: '', min: false,
+    mode: 'batch', task: null, taskName: '', form: '', fres: {}, fsig: '', fmsg: '', max: 12000 };   // 研究表單：填表檔與結果只在這個分頁記憶體
+  try { S.form = localStorage.getItem('hai:form') || ''; } catch (e) {}
+  async function loadForm() {
+    if (window.EPR_FORM && window.EPR_FORM.fillPatient) return true;
+    try { const r = await fetch(base + 'epr/formfill.js?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) throw new Error(r.status); (0, eval)(await r.text()); }
+    catch (e) { S.fmsg = '研究表單程式載入失敗（' + (e.message || e) + '）'; return false; }
+    if (!S.form) S.form = window.EPR_FORM.DEFAULT_FORM;
+    return true;
+  }
 
   // ---------- 從頁面自己的請求抓設定 ----------
   function parseBody(b) {
@@ -70,12 +81,14 @@
   function draw() {
     if (S.min) { sh.innerHTML = '<style>' + CSS + '</style><button class="mini" data-a="max">🤖 院內 AI' + (S.running ? '（跑中）' : '') + '</button>'; return; }
     const c = S.cfg, ok = c && !H.problems(c);
-    let h = '<style>' + CSS + '</style><div class="p"><div class="h"><b>🤖 院內 AI 批次</b><button class="o" data-a="min">－</button><button class="o" data-a="x">✕</button></div>';
+    let h = '<style>' + CSS + '</style><div class="p"><div class="h"><b>🤖 院內 AI' + (S.mode === 'form' ? ' 研究表單' : ' 批次') + '</b><button class="o" data-a="min">－</button><button class="o" data-a="x">✕</button></div>'
+      + '<div class="r"><button ' + (S.mode === 'batch' ? '' : 'class="o" ') + 'data-a="mode" data-m="batch" ' + (S.running ? 'disabled' : '') + '>批次範本</button><button ' + (S.mode === 'form' ? '' : 'class="o" ') + 'data-a="mode" data-m="form" ' + (S.running ? 'disabled' : '') + '>📊 研究表單</button></div>';
     h += ok
       ? '<div class="r"><span class="ok">✔ 用你的代號 ' + esc(String(c.obj.iuser || '').slice(0, 2)) + '•••• 送出</span><button class="o" data-a="code">📋 複製設定碼</button><button class="o" data-a="ini">📋 AHK 設定</button><button class="o" data-a="forget">清除</button></div>'
         + '<label class="m"><input type="checkbox" data-a="rem" ' + (H.remembered() ? 'checked' : '') + '> 記在這台電腦（公用電腦不要勾；沒勾就只到關掉這個分頁）</label>'
       : '<p class="w"><b>第一次用：</b>在這個網頁照常問一題無害的問題（例如「22」），我會從那次請求記住<b>你自己的</b>代號。問完這裡會打勾。<br><span class="m">抓不到的話：按 F12 → Network → Controller.ashx → Payload，把整段 payload 複製貼到下面，按「用這段設定」。</span></p>'
         + '<textarea rows="2" data-f="man" placeholder="（備用）貼上 payload 或設定碼"></textarea><div class="r"><button class="o" data-a="man">用這段設定</button></div>';
+    if (S.mode === 'form') { sh.innerHTML = h + drawForm(ok) + '</div>'; return; }
     h += '<div class="r"><select data-f="tpl">' + H.TEMPLATES.map(t => '<option value="' + t.id + '"' + (t.id === S.tpl ? ' selected' : '') + '>' + esc(t.t) + '</option>').join('') + '</select></div>'
       + '<textarea rows="7" data-f="text" placeholder="貼上病歷／報告。多位病人：每位之間放一行 ===">' + esc(S.text) + '</textarea>'
       + '<div class="r"><button data-a="go" ' + (!ok || S.running ? 'disabled' : '') + '>▶ 開始（' + H.splitBatch(S.text).length + ' 份）</button>' + (S.running ? '<button class="o" data-a="stop">⏹ 停止</button>' : '')
@@ -87,6 +100,77 @@
     });
     h += '<p class="m">AI 回覆只是草稿，進病歷前請自己核對數值、日期、藥物。病人資料只在這個分頁、只送到院內 AI。</p></div>';
     sh.innerHTML = h;
+  }
+  // ---------- 📊 研究表單 ----------
+  function drawForm(ok) {
+    const F = window.EPR_FORM;
+    if (!F) return '<p class="m">' + esc(S.fmsg || '載入研究表單程式中…') + '</p>';
+    const pf = F.parseForm(S.form), nAi = pf.fields.filter(f => f.how === 'ai').length, nRule = pf.fields.length - nAi;
+    const pts = S.task ? S.task.patients : [], done = pts.filter(p => S.fres[p.id]).length;
+    let yel = 0, cells = 0; Object.values(S.fres).forEach(r => Object.values(r.cells).forEach(c => { cells++; if (c.flags.length) yel++; }));
+    let h = '<p class="m">1. 病歷匯出書籤跑「📊 研究用 Excel」後，按「⬇ AI 填表檔（去識別）」下載 .json（只有研究編號）。<br>2. 在這裡選那個檔，確認表單欄位，按開始。規則欄位程式直接抓；AI 欄位一位一位問院內 AI，每格要附病歷原句。</p>'
+      + '<div class="r"><input type="file" accept=".json,application/json" data-f="task"></div>'
+      + (S.task ? '<div class="r"><span class="ok">✔ ' + esc(S.taskName) + '：' + pts.length + ' 位</span></div>' : '')
+      + '<details class="c" data-d="form"' + (pf.errors.length || S.fopen ? ' open' : '') + '><summary>表單欄位（規則 ' + nRule + ' 欄、AI ' + nAi + ' 欄）</summary>'
+      + '<p class="m">一行一欄：<code>欄位名 | AI | 要找什麼 | 類型</code> 或 <code>欄位名 | 規則:來源</code>。類型：文字、日期、數字 0-4、選項 有/無/未記載。說明寫在 # 開頭的行。</p>'
+      + '<textarea rows="10" data-f="form"' + (S.running ? ' readonly' : '') + '>' + esc(S.form) + '</textarea>'
+      + '<div class="r"><button class="o" data-a="fdef">還原預設</button><span class="m">欄位存在這台電腦（不含病人資料）</span></div>'
+      + (pf.errors.length ? '<div class="er">' + pf.errors.map(esc).join('<br>') + '</div>' : '') + '</details>'
+      + '<div class="r"><span class="m">每次送給 AI 最多</span><input data-f="max" type="number" min="3000" max="60000" step="1000" value="' + S.max + '" style="width:90px"><span class="m">字（院內 AI 回「太長」就調小）</span></div>'
+      + (nAi && !ok ? '<p class="w">有 AI 欄位：請先照上面「第一次用」設定你的代號。</p>' : '')
+      + '<div class="r"><button data-a="fgo" ' + (!S.task || S.running || pf.errors.length || (nAi && !ok) ? 'disabled' : '') + '>▶ ' + (done && done < pts.length ? '繼續' : '開始') + '（' + done + '／' + pts.length + ' 位）</button>'
+      + (S.running ? '<button class="o" data-a="stop">⏹ 停止</button>' : '')
+      + (done ? '<button class="o" data-a="fxl">⬇ 下載研究表單 Excel</button><button class="o" data-a="fclr" ' + (S.running ? 'disabled' : '') + '>清空結果</button>' : '') + '</div>';
+    if (S.fmsg) h += '<p class="m">' + esc(S.fmsg) + '</p>';
+    if (cells) h += '<p class="m">已填 ' + done + ' 位，' + cells + ' 格裡有 <b>' + yel + '</b> 格標黃要人看。</p>';
+    h += '<p class="m">Excel 有「研究表單」（黃格要看）、「出處」（每格的病歷原句）、「手填核對」（隨機 20 位，自己填完到科務入口院內小工具對答案，算每欄錯誤率）。研究編號對照表請分開存。用病歷做研究要先通過 IRB；AI 結果是草稿，要自己核對。</p>';
+    return h;
+  }
+  async function runForm() {
+    const F = window.EPR_FORM, pf = F.parseForm(S.form);
+    if (pf.errors.length || !pf.fields.length) { S.fmsg = '表單欄位有問題，請先修正。'; draw(); return; }
+    if (S.fsig && S.fsig !== S.form && Object.keys(S.fres).length) {
+      if (!confirm('表單欄位改過了，已填的 ' + Object.keys(S.fres).length + ' 位要清掉重填嗎？（取消＝不開始）')) return;
+      S.fres = {};
+    }
+    S.fsig = S.form;
+    try { localStorage.setItem('hai:form', S.form); } catch (e) {}
+    const pts = S.task.patients, todo = pts.filter(p => !S.fres[p.id]);
+    S.running = true; S.stop = false; draw();
+    const ask = q => H.ask(q, { cfg: S.cfg, fetch: myFetch, credentials: 'same-origin', headers: hdrs, timeout: 180 });
+    for (const p of todo) {
+      if (S.stop) break;
+      const k = pts.indexOf(p) + 1;
+      S.fmsg = '第 ' + k + '／' + pts.length + ' 位（' + p.id + '）…'; draw();
+      const r = await F.fillPatient(p, pf.fields, ask, { max: S.max, stopped: () => S.stop, progress: (a, b) => { if (b > 1) { S.fmsg = '第 ' + k + '／' + pts.length + ' 位（' + p.id + '），第 ' + a + '／' + b + ' 段…'; draw(); } } });
+      if (r.errors.includes('已停止')) break;
+      S.fres[p.id] = r;
+    }
+    const done = pts.filter(p => S.fres[p.id]).length;
+    S.running = false;
+    S.fmsg = (S.stop ? '已停止，' : '') + '完成 ' + done + '／' + pts.length + ' 位。' + (done < pts.length ? '按「繼續」接著跑沒填的。' : '可以下載 Excel 了。');
+    draw();
+  }
+  function formExcel() {
+    const F = window.EPR_FORM, pf = F.parseForm(S.fsig || S.form);
+    const res = S.task.patients.map(p => S.fres[p.id]).filter(Boolean);
+    const blob = new Blob([F.zip(F.workbook(res, pf.fields, { seed: S.task.made }))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = '研究表單_AI_' + res.length + '位_' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.xlsx';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000);
+  }
+  function readTask(file) {
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const t = JSON.parse(rd.result);
+        if (!t || t.kind !== 'epr-form-task' || !Array.isArray(t.patients)) throw new Error('不是病歷匯出的 AI 填表檔');
+        if (S.task && S.task.made !== t.made) S.fres = {};
+        S.task = t; S.taskName = file.name; S.fmsg = '';
+      } catch (x) { S.fmsg = '讀不了這個檔：' + x.message; }
+      draw();
+    };
+    rd.readAsText(file);
   }
   async function copy(t, btn) {
     let ok = false;
@@ -112,9 +196,14 @@
     const f = e.target.dataset.f;
     if (f === 'text') { S.text = e.target.value; const b = sh.querySelector('[data-a="go"]'); if (b) b.textContent = '▶ 開始（' + H.splitBatch(S.text).length + ' 份）'; }
     if (f === 'ans') S.res[+e.target.dataset.i].ans = e.target.value;
+    if (f === 'form') S.form = e.target.value;
+    if (f === 'max') S.max = Math.max(3000, Math.min(60000, +e.target.value || 12000));
   });
+  sh.addEventListener('toggle', e => { if (e.target.dataset && e.target.dataset.d === 'form') S.fopen = e.target.open; }, true);
   sh.addEventListener('change', e => {
     if (e.target.dataset.f === 'tpl') S.tpl = e.target.value;
+    if (e.target.dataset.f === 'task' && e.target.files && e.target.files[0]) readTask(e.target.files[0]);
+    if (e.target.dataset.f === 'form') { try { localStorage.setItem('hai:form', S.form); } catch (x) {} draw(); }
     if (e.target.dataset.a === 'rem' && S.cfg) { H.save(S.cfg, e.target.checked); draw(); }
   });
   sh.addEventListener('click', async e => {
@@ -124,7 +213,12 @@
     if (a === 'min') { S.min = true; draw(); return; }
     if (a === 'max') { S.min = false; draw(); return; }
     if (a === 'go') { run(); return; }
-    if (a === 'stop') { S.stop = true; S.msg = '停止中（目前這份跑完就停）…'; draw(); return; }
+    if (a === 'mode') { S.mode = b.dataset.m; draw(); if (S.mode === 'form' && !window.EPR_FORM) { await loadForm(); draw(); } return; }
+    if (a === 'fgo') { runForm(); return; }
+    if (a === 'fxl') { formExcel(); return; }
+    if (a === 'fclr') { if (confirm('清掉已填的結果？')) { S.fres = {}; S.fmsg = ''; draw(); } return; }
+    if (a === 'fdef') { S.form = window.EPR_FORM.DEFAULT_FORM; try { localStorage.removeItem('hai:form'); } catch (x) {} draw(); return; }
+    if (a === 'stop') { S.stop = true; S.msg = '停止中（目前這份跑完就停）…'; if (S.mode === 'form') S.fmsg = '停止中（這一段問完就停）…'; draw(); return; }
     if (a === 'clr') { S.res = []; S.msg = ''; draw(); return; }
     if (a === 'cp') { copy(S.res[+b.dataset.i].ans, b); return; }
     if (a === 'all') { copy(S.res.filter(x => x.ans).map(x => x.ans).join(S.tpl === 'handoff7' ? '\n\n' : '\n\n=====\n\n'), b); return; }

@@ -1868,8 +1868,27 @@
     overlay(`${extra}✅ 研究擷取完成：共 ${rows.length} 份文件（${Object.entries(by).map(([k, v]) => `${esc(k)} ${v}`).join('、') || '無'}）<br>
       ${name ? `📊 已下載 <code>${esc(name)}</code>（「文件」工作表一份一列：病歷號、日期、文件類型、全文；「用藥」工作表同一種藥合成一段並自動分類；「基本資料」工作表有生日、BMI、追蹤起迄、PSA 趨勢、癌登分期、共病；「檢驗」工作表自動抓出 PSA／Cr／Hb／ALP 等數值時間軸；「說明」工作表列出每位的 ADT／ARPI 日期與注意事項）<br><button data-x>⬇ 再下載一次</button>` : '⚠️ 下載失敗'}
       ${per}<div style="color:#cbd5e1;font-size:12px;margin-top:4px">已去除姓名與身分證號，只留病歷號。可直接把「文件」工作表的列貼進 AI 擷取範本。</div>`, { done: true });
+    const btnCss = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;margin-right:4px;cursor:pointer;color:#000';
     const b = document.querySelector('#' + OVERLAY_ID + ' [data-x]');
-    if (b) { b.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
+    if (b) { b.style.cssText = btnCss; b.onclick = () => { if (state.lastXlsx) downloadZip(state.lastXlsx.files, state.lastXlsx.name); }; }
+    // 院內 AI 填研究表單：去識別的填表檔（研究編號，不含病歷號）＋分開存的對照表
+    if (typeof EPR_FORM === 'undefined' || !rows.length) return;
+    const box = document.querySelector('#' + OVERLAY_ID + ' .msg');
+    if (!box) return;
+    let made;
+    try { made = EPR_FORM.makeTask(rows, summaries); } catch (e) { return; }
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'margin-top:6px;font-size:12px;color:#cbd5e1';
+    wrap.innerHTML = `🤖 要用院內 AI 填研究表單：<br><button data-f="task">⬇ AI 填表檔（去識別）</button><button data-f="key">🔑 研究編號對照表</button><br>填表檔只有研究編號，帶到院內 AI 網頁的「🤖 院內 AI」書籤 › 📊 研究表單；對照表請和結果分開存。`;
+    box.appendChild(wrap);
+    const save = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.documentElement.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000); };
+    wrap.querySelectorAll('button').forEach(x => {
+      x.style.cssText = btnCss;
+      x.onclick = () => x.dataset.f === 'task'
+        ? save(new Blob([JSON.stringify(made.task)], { type: 'application/json' }), `EPR_AI填表檔_${made.task.n}位_${stamp}.json`)
+        : save(new Blob([made.keyCsv], { type: 'text/csv;charset=utf-8' }), `EPR_研究編號對照表_${stamp}.csv`);
+    });
   }
 
   // ---------- 新病人（預住院）交班單 ----------
