@@ -6,8 +6,10 @@ vm.runInContext(fs.readFileSync(path.join(__dirname,'..','Code.gs'),'utf8'),ctx)
 /* ---- 假 Google 文件 ---- */
 const mkCell=t=>{const c={t,bg:[],getText(){return this.t},setText(v){this.t=v;this.bg=[]},
   getNumChildren(){return c.t.split('\n').length},
-  getChild(i){const para={getType:()=>'P',asParagraph:()=>para,getText:()=>c.t.split('\n')[i],setText:v=>{const L=c.t.split('\n');L[i]=v;c.t=L.join('\n');return para},
-    editAsText:()=>({getText:()=>c.t.split('\n')[i],getBackgroundColor:()=>c.bg[i]||null,setBackgroundColor(x,y,col){c.bg[i]=col}}),
+  getChildIndex(p){return p._i},
+  getChild(i){const para={_i:i,getType:()=>'P',asParagraph:()=>para,getText:()=>c.t.split('\n')[i],setText:v=>{const L=c.t.split('\n');L[i]=v;c.t=L.join('\n');return para},
+    editAsText:()=>({getText:()=>c.t.split('\n')[i],getBackgroundColor:()=>c.bg[i]||null,setBackgroundColor(x,y,col){c.bg[i]=col},
+      insertText(at,v){const L=c.t.split('\n');L[i]=L[i].slice(0,at)+v+L[i].slice(at);c.t=L.join('\n')},deleteText(a,b){const L=c.t.split('\n');L[i]=L[i].slice(0,a)+L[i].slice(b+1);c.t=L.join('\n')}}),
     removeFromParent(){const L=c.t.split('\n');L.splice(i,1);c.bg.splice(i,1);c.t=L.join('\n')}};return para},
   appendParagraph(v){c.t+='\n'+v;return c.getChild(c.t.split('\n').length-1)}};return c};
 const mkRow=cells=>({cells:cells.map(mkCell),getNumCells(){return this.cells.length},getCell(j){return this.cells[j]},appendTableCell(t){this.cells.push(mkCell(t));return this},copy(){return mkRow(this.cells.map(c=>c.t))}});
@@ -65,6 +67,28 @@ assert.strictEqual(ctx.hoParse([['1\n測\n10000001','','9/1 PSA 3','','11/24 RaR
  v=api({op:'row',row:{tab:'cur',op:'edit',orig:rr.c,next:rr.c.map((x,j)=>j===5?x+'\n12/5 Cr1.0':x),hl:true}});rr=v.doc.cur.find(x=>x.c[0]===orig[0]);
  const stale=Object.assign({},rr.hl[0],{text:'被改過'});assert.strictEqual(api({op:'sug',tab:'cur',orig:rr.c,items:[stale],ok:true}).sug.skip,1,'文字對不上就略過');
  v=api({op:'row',row:{tab:'cur',op:'edit',orig:rr.c,next:rr.c.map((x,j)=>j===2?x+'\n直接寫入':x)}});rr=v.doc.cur.find(x=>x.c[0]===orig[0]);assert.strictEqual(rr.hl.length,1,'沒標 hl 的不算建議');}
+/* ---- A+ 再整理一次（op aplus）：同一欄的舊黃底建議換成新的，不會疊上去 ---- */
+{api({op:'row',row:{tab:'cur',op:'add',next:['6002\n測試辛 66F\n10000008','DM','# 測試','F','12/1 Cefazolin D1','12/1 Cr1.0','12/3 lab']}});
+ const row=cur.rows[cur.rows.length-1],find=v=>v.doc.cur.find(x=>x.c[0]===row.cells[0].t);
+ let v=api({op:'row',row:{tab:'cur',op:'edit',orig:row.cells.map(c=>c.t),next:row.cells.map((x,j)=>j===3?x.t+'\nF: 900->600(200)':j===6?x.t+'\n12/4 拔F\n12/5 MBD':x.t),hl:true}});
+ let rr=find(v);assert.strictEqual(rr.hl.length,3,'第一輪 3 行黃底');
+ const old6=rr.hl.filter(h=>h.j===6);
+ v=api({op:'row',row:{tab:'cur',op:'aplus',orig:rr.c,drop:old6.concat([{j:6,i:0,text:'12/3 lab'}]),add:{6:['12/4 拔 Foley','12/6 MBD']},hl:true}});rr=find(v);
+ assert.strictEqual(rr.c[6],'12/3 lab\n12/4 拔 Foley\n12/6 MBD','第二輪換掉同一欄的舊黃底，不疊上去；不是黃底的舊行不刪');
+ assert.deepStrictEqual(Array.from(rr.hl,h=>h.text),['F: 900->600(200)','12/4 拔 Foley','12/6 MBD'],'沒寫到的欄位舊黃底留著');
+ const stale=[{j:6,i:1,text:'被改過'}];
+ v=api({op:'row',row:{tab:'cur',op:'aplus',orig:rr.c,drop:stale,add:{6:['12/7 出院']},hl:true}});rr=find(v);
+ assert.ok(rr.c[6].includes('12/4 拔 Foley')&&rr.c[6].includes('12/7 出院'),'文字對不上的舊建議不刪');
+ v=api({op:'row',row:{tab:'cur',op:'aplus',orig:rr.c,drop:rr.hl.filter(h=>h.j===4),add:{4:['Cefazolin D3']},hl:false}});rr=find(v);
+ assert.strictEqual(rr.c[4],'12/1 Cefazolin D3','直接寫入：抗生素只更新天數');
+ v=api({op:'row',row:{tab:'cur',op:'aplus',orig:rr.c,drop:rr.hl.filter(h=>h.j===3),add:{3:['F: 600->400(150)']},hl:true}});rr=find(v);
+ assert.strictEqual(rr.c[3],'F\nF: 600->400(150)');assert.strictEqual(rr.hl.filter(h=>h.j===3).length,1,'Drain 只剩最新一行黃底');
+ api({op:'row',row:{tab:'cur',op:'add',next:['6003\n測試壬 50M\n10000010','','','','','','']}});
+ const r3=cur.rows[cur.rows.length-1];v=api({op:'row',row:{tab:'cur',op:'edit',orig:r3.cells.map(c=>c.t),next:r3.cells.map((x,j)=>j===2?'# 第一輪':x.t),hl:true}});
+ let r3r=v.doc.cur.find(x=>x.c[0]===r3.cells[0].t);assert.strictEqual(r3r.hl.length,1);
+ v=api({op:'row',row:{tab:'cur',op:'aplus',orig:r3r.c,drop:r3r.hl,add:{2:['# 第二輪']},hl:true}});r3r=v.doc.cur.find(x=>x.c[0]===r3.cells[0].t);
+ assert.strictEqual(r3r.c[2],'# 第二輪','整格只有舊黃底：清空後填新的，不留空行');
+ assert.throws(()=>api({op:'row',row:{tab:'cur',op:'aplus',orig:['不存在'],add:{}}}),/conflict/);}
 /* ---- 手機遙控 A+ 交班小幫手 ---- */
 {let v=api({op:'load'});assert.deepStrictEqual(JSON.parse(JSON.stringify(v.agent)),{},'還沒連線過');
  v=api({op:'apoll',ver:'0.2.4'});assert.strictEqual(v.cmd,null,'沒有指令');v=api({op:'load'});assert.ok(v.agent.seen>0&&v.agent.ver==='0.2.4','網站看得到最後連線');

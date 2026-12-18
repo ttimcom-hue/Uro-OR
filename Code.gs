@@ -902,7 +902,7 @@ function hoSiteLoad_(force){const C=CacheService.getScriptCache();let doc=null,e
   if(!doc){try{doc=hoDocRead_();try{C.put('hoSite',JSON.stringify(doc),60)}catch(e){}}catch(e){err=String(e.message||e)}}
   return{doc,docErr:err,items:hoItems_(),at:Date.now()}}
 // 改交班單：tab＝cur（目前住院中）／up（即將入院名單）。用整列原文找到那一列（別人先改過就回 conflict）。
-// edit／add／del／admit（即將入院→目前住院中，可改床號）／dc（出院：整列搬到「已出院名單」的當月子分頁；沒有那個月份分頁就存到網站出院名單）
+// edit／aplus（A+ 交班小幫手：換掉同一欄的舊黃底建議再加新行）／add／del／admit（即將入院→目前住院中，可改床號）／dc（出院：整列搬到「已出院名單」的當月子分頁；沒有那個月份分頁就存到網站出院名單）
 function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);let note='';try{
   const doc=DocumentApp.openById(hoDocId()),T=hoTabsOf_(doc),cur=hoCurTab_(T),up=hoUpTab_(T,cur),src=b.tab==='up'?up:cur;
   const t=hoTbl_(src&&src.body);if(!t)throw new Error(b.tab==='up'?'交班單找不到「即將入院名單」的表格':'交班單找不到 7 欄的表格');
@@ -913,6 +913,13 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
     if(b.op==='edit'){for(let j=0;j<7&&j<r.getNumCells();j++){const cell=r.getCell(j),o=cell.getText(),n=nx(j);if(o===n)continue;
       // 只是在最後加新行（A+ 交班小幫手、交班網站加一行）：用 appendParagraph，原本的粗體等格式不動；其他改法才整格 setText
       const ad=hoAppendOnly_(o,n);if(ad){const ps=hoAddLines_(cell,ad,!!b.hl);if(!b.hl)ps.slice().reverse().forEach(p=>hoDayMerge_(cell,p)||hoOpMerge_(cell,p))}else cell.setText(n)}}
+    // A+ 交班小幫手寫入：drop＝要換掉的舊 A+ 建議（仍是黃底、文字對得上才刪；格子只剩這段就清空），add＝{欄:[新行]} 加在格子最後。
+    // 同一欄的黃底建議每次換成最新一輪的，不會一輪一輪疊上去
+    else if(b.op==='aplus'){(b.drop||[]).slice().sort((a,c)=>c.j-a.j||c.i-a.i).forEach(x=>{const j=+x.j,i=+x.i;if(!(j>=1&&j<=6&&j<r.getNumCells()))return;const cell=r.getCell(j);
+        if(!(i>=0&&i<cell.getNumChildren()))return;const p=hoPara_(cell.getChild(i));if(!p||p.getText()!==String(x.text)||!hoIsHl_(p))return;
+        if(cell.getNumChildren()>1)p.removeFromParent();else p.setText('')});
+      const add=b.add||{};for(let j=1;j<7&&j<r.getNumCells();j++){const ls=(Array.isArray(add[j])?add[j]:[]).map(String).filter(l=>l.trim());if(!ls.length)continue;
+        const cell=r.getCell(j),ps=hoAddLines_(cell,ls,!!b.hl);if(!b.hl)ps.slice().reverse().forEach(p=>hoDayMerge_(cell,p)||hoOpMerge_(cell,p))}}
     else if(b.op==='del')t.removeRow(idx);
     else if(b.op==='admit'){const ct=hoTbl_(cur.body);if(!ct||src===cur)throw new Error('bad op');ct.appendTableRow(r.copy());
       const nr=ct.getRow(ct.getNumRows()-1);if(b.bed){const l=nr.getCell(0).getText().split('\n');l[0]=String(b.bed);nr.getCell(0).setText(l.join('\n'))}t.removeRow(idx)}

@@ -38,7 +38,8 @@
       const v = await ho('load', { force: !!force });
       if (!v.doc) throw new Error(v.docErr || '讀不到交班單');
       // 目前住院中＋即將入院（A+ 看到已入院就提示搬過去）；同一個病歷號只算一次（目前住院中優先）
-      const mk = (r, tab) => ({ c: r.c, mrn: H.mrnOf(r.c[0]), label: H.labelOf(r.c[0]), tab }), seen = {};
+      // hl＝這一列還沒接受／拒絕的 A+ 建議（黃底）：問 A+、比對重複都不算它，寫入時換成這次的新建議
+      const mk = (r, tab) => ({ c: r.c, hl: r.hl || [], mrn: H.mrnOf(r.c[0]), label: H.labelOf(r.c[0]), tab }), seen = {};
       S.rows = (v.doc.cur || []).map(r => mk(r, 'cur')).concat((v.doc.up || []).map(r => mk(r, 'up')))
         .filter(r => r.mrn && !seen[r.mrn] && (seen[r.mrn] = 1));
       S.extra = S.extra.filter(e => !seen[e.mrn]);   // 手動加的新病人已經在交班單上了
@@ -81,7 +82,7 @@
 
   const allRows = () => S.rows.concat(S.extra);
   // 新入院寫完整交班：自己勾過就照勾的；否則新病人、目前住院中只有病歷號後面空白的（急診新病人）預設打勾
-  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab === 'new' || (r.tab === 'cur' && H.isBlank(r.c)));
+  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab === 'new' || (r.tab === 'cur' && H.isBlank(H.strip(r.c, r.hl))));
   // 全選／定時自動整理只跑已經住院的（目前住院中＋手動加的新病人）；即將入院還沒住院 A+ 讀不到，要的話自己勾
   const autoRows = () => allRows().filter(r => r.tab !== 'up');
   const rowOf = mrn => allRows().find(r => r.mrn === mrn);
@@ -94,8 +95,8 @@
       const x = S.res[r.mrn] = { st: 'run', step: '準備中' };
       render();
       try {
-        const text = await runPage(r.mrn, H.question(S.prompt, r.c, new Date(), fullOf(r)), s => { x.step = s; render(); });
-        x.text = text; x.sug = H.suggest(r.c, text); x.st = 'ok';
+        const text = await runPage(r.mrn, H.question(S.prompt, H.strip(r.c, r.hl), new Date(), fullOf(r)), s => { x.step = s; render(); });
+        x.text = text; x.sug = H.suggest(r.c, text, r.hl); x.st = 'ok';
         x.pick = {}; x.sug.cols.forEach(c => { x.pick[c.j] = { on: true, v: c.add.join('\n') }; });
         if (!x.sug.cols.length) x.st = 'none';
         const s = x.sug.status;
@@ -188,10 +189,17 @@
     for (let tryN = 0; tryN < 2; tryN++) {
       const r = S.rows.find(y => y.mrn === mrn);
       if (!r) { x.st = 'ok'; x.note = rowOf(mrn) ? '先按「➕ 加到交班單」' : '交班單上找不到這位病人了（出院或被改掉？）'; render(); return; }
-      const next = H.apply(r.c, picked);
-      if (next.every((v, i) => v === String(r.c[i] || ''))) { x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
+      // 同一欄還沒處理的舊黃底建議換成這次的（伺服器確認仍是黃底才刪），不會一輪一輪疊上去
+      const p = H.plan(r.c, r.hl, picked);
+      if (!p.n && !p.drop.length) { x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
       try {
-        await ho('row', { row: { tab: r.tab, op: 'edit', orig: r.c, next, hl: !!hl } });
+        try { await ho('row', { row: { tab: r.tab, op: 'aplus', orig: r.c, drop: p.drop, add: p.add, hl: !!hl } }); }
+        catch (e) {   // 交班網站伺服器還沒更新到認得 aplus：照舊只在最後加新行
+          if (!/bad op/.test(e.message)) throw e;
+          const next = H.apply(r.c, picked);
+          if (next.every((v, i) => v === String(r.c[i] || ''))) { x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
+          await ho('row', { row: { tab: r.tab, op: 'edit', orig: r.c, next, hl: !!hl } });
+        }
         x.st = 'done'; x.note = hl ? '已用黃底寫進交班單，到交班網站（手機可用）或 Google 文件側邊欄「A+ 建議」接受或拒絕' : '已寫入'; await load(true); return;
       } catch (e) {
         if (/conflict/.test(e.message) && tryN === 0) { await load(true); continue; } // 別人剛改過：重讀後再比對一次（只加新行，不會蓋掉別人的字）
@@ -320,12 +328,14 @@
         h += `<div class="act cc">🎗 惡性病理：${esc(p)} ${d ? `<span class="mut">${esc(d)}</span>` : `<button data-cc="${m}|${i}">加入癌症討論會追蹤</button>`}</div>`; });
       if (!x.sug.cols.length) h += '<div class="mut">A+ 的回覆和交班單比對後，沒有新的內容。</div>';
       if (x.sug.dup) h += `<div class="mut">已略過 ${x.sug.dup} 行交班單已經有的內容</div>`;
+      const base = H.strip(r.c, r.hl);
       x.sug.cols.forEach(c => {
-        const p = x.pick[c.j];
+        const p = x.pick[c.j], nh = (r.hl || []).filter(h => +h.j === c.j).length;
         h += `<div class="col"><div class="h"><input type="checkbox" data-on="${esc(r.mrn)}|${c.j}" ${p.on ? 'checked' : ''}>${esc(c.name)}</div>
-          ${String(r.c[c.j] || '').trim() ? `<div class="old">${esc(String(r.c[c.j]).trim())}</div>` : ''}
+          ${String(base[c.j] || '').trim() ? `<div class="old">${esc(String(base[c.j]).trim())}</div>` : ''}
+          ${nh && x.st !== 'done' ? `<div class="mut">🟨 這欄原本有 ${nh} 行還沒接受的黃底建議，寫入時換成下面這些（不會重複疊上去）</div>` : ''}
           <textarea rows="${Math.min(8, Math.max(2, p.v.split('\n').length + 1))}" data-v="${esc(r.mrn)}|${c.j}">${esc(p.v)}</textarea>${(() => {
-            const olds = String(r.c[c.j] || '').split('\n'), u = p.v.split('\n').map(l => [l, H.dayOld(l, olds)]).filter(a => a[1]);
+            const olds = String(base[c.j] || '').split('\n'), u = p.v.split('\n').map(l => [l, H.dayOld(l, olds)]).filter(a => a[1]);
             const o = p.v.split('\n').map(l => [l, H.opOld(l, olds)]).filter(a => a[1]);
             return x.st === 'done' ? '' : (u.length ? `<div class="mut">↻ 只更新天數（接受後改交班單原本那行，不多一行）：${u.map(a => esc(a[1].trim()) + ' → ' + esc(a[0].trim())).join('、')}</div>` : '') +
               (o.length ? `<div class="mut">↻ 補 op finding（接受後接在交班單原本那行後面，不多一行）：${o.map(a => esc(a[1].trim())).join('、')}</div>` : '');

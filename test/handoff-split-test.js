@@ -29,4 +29,9 @@ const all = ctx.hoSplitAll(mk('00000001', '王小明 44M', '12/15') + '\n' + mk(
 ok(all.length === 2 && all[0].d === '12/15' && all[0].nm === '王小明 44M' && all[0].mrn === '00000001' && all[1].d === '12/16', '標記格式拆成兩位: ' + JSON.stringify(all.map(x => [x.d, x.nm, x.mrn])));
 ok(all[0].c1 === 'HTN、DM\ns/p 2024-05 URS' && all[0].c3 === '' && all[0].c4 === '12/15 TURP\nTF 1' && all[0].c6 === 'arrange TURP', '各欄照標記放');
 ok(ctx.hoSplit(mk('00000001', '王小明 44M', '12/15')).c2 === '# BPH TPV=48cc\n〔11/20 泌尿科〕weak stream', '單一位也認得標記格式');
+// 再按一次「拆到各欄」（或院內 AI 整理後又拆一次）：已經在欄位裡的行不再加
+ok(ctx.hoPutLines('', 'HTN\nDM') === 'HTN\nDM', '空欄直接填');
+ok(ctx.hoPutLines('HTN\nDM', 'HTN\nDM') === 'HTN\nDM', '同樣內容再拆一次不重複');
+ok(ctx.hoPutLines('HTN\nDM\n', 'ＨＴＮ\nDM  \nCKD\nCKD') === 'HTN\nDM\nCKD', '全形、空白不同也算同一行，只補新的');
+ok(ctx.hoPutLines('自己打的', '') === '自己打的', '沒有新內容不動');
 console.log('交班文字拆欄測試通過 ' + n + ' 項');
