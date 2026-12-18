@@ -100,7 +100,13 @@ ok(/adrenal insufficiency/.test(msgs(po('12/15 Lap adrenalectomy'))), 'Adrenalec
 ok(/re-on Foley 找學長用 guidewire/.test(msgs(po('12/10 RARP'))), 'RARP');
 ok(/TRUS 切片.*小心血便/.test(msgs(po('12/17 TRUS Bx'))), 'TRUS 切片');
 ok(!po('12/17 PCNL').length && !po('12/17 RARN').length, 'Notion 沒寫的術式不加');
-ok(!/cystograph/i.test(R.POSTOP.map(r => r.f(0, () => '').join('')).join('')), 'Notion 沒寫 cystography 時機，不自己加');
+// 科內常規（Tim 2026-12-18 口述）：TURP、TUEP POD1 停 irrigation、POD2 單沖拔尿管；RARP 週二開 → 週五、週四開 → 下週一 cystography
+ok(/TUEP（12\/17，今天 POD1）：POD1（12\/18）停 irrigation；POD2（12\/19）單沖、拔尿管〔科內常規〕/.test(msgs(po('12/17 TUEP'))), 'TUEP: ' + msgs(po('12/17 TUEP')));
+ok(/TURP（12\/16，今天 POD2）：POD2（12\/18）單沖、拔尿管/.test(msgs(po('12/16 TURP'))), 'TURP POD2 單沖拔尿管');
+ok(/Cystography：週二開刀 → 週五（12\/18，POD3）做〔科內常規〕/.test(msgs(po('12/15 RARP'))), '週二開 RARP → 週五 cystography');
+ok(/Cystography：週四開刀 → 下週一（12\/21，POD4）做/.test(msgs(po('12/17 RARP'))), '週四開 RARP → 下週一 cystography');
+ok(/這台不是週二或週四開，請確認日期/.test(msgs(po('12/16 RARP'))) && !/Cystography：週/.test(msgs(po('12/16 RARP'))), '其他開刀日不給日期，只請確認');
+ok(!/Cystography/.test(msgs(po('12/10 RARP'))), '週四開、已過 POD4 → 不再提 cystography');
 ok(po('12/16 TURBT').every(x => x.k === 'postop' && x.need), '一律「請確認」');
 // 病歷匯出交班單：術後常規一起加在 Plan 欄最後（⚑ 開頭）
 const prow = { no: 'x', cells: ['', '', '', '', '12/16 TURBT', '', 'keep'], or: [] };

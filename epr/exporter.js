@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.18 18:57#71231629（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.18 19:08#f72f3e85（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1080,9 +1080,19 @@ var HOXR = (function () {
   }
   // ---- 術後常規（postop）----
   // 出處：科內 Notion「泌尿科病房守則」（奇美泌尿科，https://shengmin.notion.site/208297bd59bd80c19501d2bcf6820802 ，2026-12-18 讀取）。
-  // 只放那頁有寫的術式和天數，沒寫的（例如 cystography 時機、TURP 拔尿管天數、PCNL、radical nephrectomy）不加。
+  // 只放那頁有寫的術式和天數，沒寫的（例如 PCNL、radical nephrectomy）不加。
+  // 另外加 Tim（總醫師）2026-12-18 口述的科內常規（訊息原文見 PR 說明），標「科內常規」：
+  //   TURP、TUEP：POD1 停 irrigation、POD2 單沖、拔尿管；RARP：週二開刀 → 週五 cystography，週四開刀 → 下週一（其他開刀日沒說，只提醒確認）。
   // POD＝今天 − 手術日（手術當天 POD0）；術後 0～maxPod 天內才顯示。全部是「請確認」的建議，不改病人資料。
   const STONE = /\bURS\b|URS-?SM|URSL|RIRS|f-?URS|ureteroscop|輸尿管鏡|lithotripsy|碎石/i;
+  // 科內常規（Tim 口述）：TURP、TUEP
+  const BPH_TIM = (p, at) => p <= 1 ? 'POD1（' + at(1) + '）停 irrigation；POD2（' + at(2) + '）單沖、拔尿管〔科內常規〕' : 'POD2（' + at(2) + '）單沖、拔尿管〔科內常規〕';
+  // 科內常規（Tim 口述）：RARP 週二開 → 週五 cystography（+3 天），週四開 → 下週一（+4 天）；其他天沒說
+  const CYSTO = (p, at, op) => {
+    const wd = D(op).getUTCDay(), n = wd === 2 ? 3 : wd === 4 ? 4 : 0;
+    if (n) return p <= n ? 'Cystography：' + (wd === 2 ? '週二開刀 → 週五' : '週四開刀 → 下週一') + '（' + at(n) + '，POD' + n + '）做〔科內常規〕' : '';
+    return p <= 7 ? 'Cystography：科內常規只講週二開（週五做）、週四開（下週一做），這台不是週二或週四開，請確認日期' : '';
+  };
   const POSTOP = [
     { name: 'TURBT', re: /TUR-?\s?BT|TURBt|transurethral resection of (the )?bladder tumou?r|膀胱腫瘤刮除/i, max: 5, f: (p, at) => [
       p <= 1 && 'T0–T1：術後 24 小時內膀胱灌藥（住院用 epirubicin 或 mitomycin；BCG 出院後、沒有傷口才灌）',
@@ -1090,7 +1100,9 @@ var HOXR = (function () {
       '拔 Foley：OP 沒刮到 muscle → POD2（' + at(2) + '）可拔；有刮到 muscle → 至少放 5 天（POD5＝' + at(5) + '）'] },
     { name: 'TURP', re: /TUR-?\s?P\b|TURP|transurethral resection of (the )?prostate|攝護腺刮除/i, max: 3, f: (p, at) => [
       p < 2 && '術後兩天內不能下床（怕腹部用力又出血），POD2＝' + at(2),
-      'Traction：尿清 → 水球鬆一半（看 OP note 水球共打多少，防 ischemia），order：Release Foley Traction'] },
+      'Traction：尿清 → 水球鬆一半（看 OP note 水球共打多少，防 ischemia），order：Release Foley Traction',
+      BPH_TIM(p, at)] },
+    { name: 'TUEP', re: /TUEP|transurethral enucleation|經尿道攝護腺剜除/i, max: 3, f: (p, at) => [BPH_TIM(p, at)] },
     { name: 'RIRS', re: /RIRS|f-?URS|flexible (uretero|URS)|軟式輸尿管鏡/i, max: 3, f: () => [
       '小心 urosepsis（腎內壓高，shock 可以很快發生）：有任何 septic 徵兆就 follow data、升階抗生素（Fortum、Tazocin…）'] },
     { name: 'URS', re: /\bURS\b|URS-?SM|URSL|semi-?rigid|ureteroscop|輸尿管鏡/i, not: /RIRS|f-?URS|flexible|軟式/i, max: 3, f: (p, at) => [
@@ -1103,8 +1115,9 @@ var HOXR = (function () {
     { name: 'Adrenalectomy', re: /adrenalectomy|adrenal|腎上腺/i, max: 14, f: () => [
       '下床後通常就可以拔 Foley',
       '小心 adrenal insufficiency：降血壓藥都停掉；出院帶 prednisolone、衛教量血壓'] },
-    { name: 'Radical prostatectomy', re: /prostatectomy|\bRARP\b|\bLRP\b|\bRRP\b|攝護腺根除/i, max: 21, f: () => [
-      '拔 Foley 後餘尿 300–400 mL（怕吻合處脹裂）或喊尿脹尿不出：要 re-on Foley 找學長用 guidewire 放，不要自己放'] },
+    { name: 'Radical prostatectomy', re: /prostatectomy|\bRARP\b|\bLRP\b|\bRRP\b|攝護腺根除/i, max: 21, f: (p, at, op) => [
+      '拔 Foley 後餘尿 300–400 mL（怕吻合處脹裂）或喊尿脹尿不出：要 re-on Foley 找學長用 guidewire 放，不要自己放',
+      CYSTO(p, at, op)] },
     { name: 'Neobladder／尿道重建', re: /neobladder|urethroplasty|urethra(l)? reconstruction|新膀胱|尿道重建/i, max: 21, f: () => [
       '尿脹尿不出、腸黏液阻塞等 complaint：call 學長，不要自己處理'] }
   ];
@@ -1122,7 +1135,7 @@ var HOXR = (function () {
         if (r.name === 'URS' && seen.RIRS) return;
         seen[r.name] = 1;
         const at = n => md(addDays(o.d, n));
-        r.f(pod, at).filter(Boolean).forEach(t => out.push({ k: 'postop', need: true, msg: r.name + '（' + md(o.d) + '，今天 POD' + pod + '）：' + t }));
+        r.f(pod, at, o.d).filter(Boolean).forEach(t => out.push({ k: 'postop', need: true, msg: r.name + '（' + md(o.d) + '，今天 POD' + pod + '）：' + t }));
       });
       if (pod >= 0 && pod <= 14 && (STONE.test(name) || /\bD-?J\b|double[- ]?J/i.test(name))) dj = true;
     });
@@ -1730,7 +1743,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.18 18:57";
+  const EPR_BUILD = "2026.12.18 19:08";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
