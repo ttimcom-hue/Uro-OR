@@ -540,12 +540,30 @@ const EPR_HANDOFF = (() => {
     const c6 = plan ? clip(plan, 300) : '';
     return { no, cells: [c0, c1, c2, '', c4, c5, c6], or, base };
   }
+  // 入院提醒（aplus-ext/remind.js，build 時一起打包成 HOXR）：從這列 7 格＋近兩年的就診原文找抗凝血藥、影像、灌藥／化療 course…
+  // 回傳 { list:[{k,need,msg}], row:Plan 欄後面加上「⚑」提醒行的新 row }；原本的 row 不改
+  function remindOf(r, sections, opts = {}) {
+    const R = typeof HOXR !== 'undefined' ? HOXR : (typeof require === 'function' ? require('../aplus-ext/remind.js') : null);
+    if (!R || !r) return { list: [], row: r };
+    const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    const old = d => !d || (Date.parse(today) - Date.parse(d)) / 864e5 > 183;
+    const far = d => d && (Date.parse(today) - Date.parse(d)) / 864e5 > 730;
+    const inp = R.fromCells(r.cells, today);
+    if (r.or && r.or[0] && r.or[0].date) inp.admit = r.or[0].date;
+    inp.ops = [inp.ops, ...(r.or || []).map(o => (o.ops || []).join(' + '))].join('\n');
+    visitsOf(sections).filter(v => !far(v.d)).forEach(v => inp.notes.push({ d: v.d, text: v.lines.join('\n'), old: old(v.d), src: v.kind }));
+    const list = R.remind(inp);
+    if (!list.length) return { list, row: r };
+    const tail = list.map(x => '⚑ ' + x.msg).join('\n');
+    const cells = r.cells.slice(); cells[6] = [cells[6], tail].filter(Boolean).join('\n');
+    return { list, row: { ...r, cells } };
+  }
   // 貼到交班網站「貼上整理好的交班文字」用：每欄一個【欄名】標記，網站照標記拆欄
   const rowText = r => r.cells.map((c, i) => `【${COLS[i]}】\n${c}`).join('\n');
   // 貼 Google 文件用：HTML 表格（一位一列，7 格）；格內換行用 <br>
   const rowsHtml = rows => '<table border="1" style="border-collapse:collapse">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</td>`).join('') + '</tr>').join('') + '</table>';
   const rowsTsv = rows => rows.map(r => r.cells.map(c => '"' + String(c).replace(/"/g, '""') + '"').join('\t')).join('\n');
 
-  return { NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
+  return { remindOf, NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
