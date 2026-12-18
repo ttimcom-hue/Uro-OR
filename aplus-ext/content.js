@@ -302,7 +302,23 @@
   .act.cc{background:#f3ecfb;border-color:#c7b0e6}
   .fl{display:block;margin:0 0 0 22px;font-size:11px;cursor:pointer}
   .grp{margin:12px 0 2px;font-weight:bold;color:#0b5563}
-  input[type=date]{font:inherit;padding:3px 6px;border:1px solid #bbb;border-radius:8px}`;
+  input[type=date]{font:inherit;padding:3px 6px;border:1px solid #bbb;border-radius:8px}
+  .rm{background:#eef4ff;border:1px solid #a9c1ee;border-radius:8px;padding:5px 8px;margin:4px 0 2px 22px;font-size:12.5px}
+  .rm summary{color:#2a4f8f;font-size:12.5px}.rm b{color:#2a4f8f}
+  .rmn{color:#5c2a00;margin-top:2px}.rmi{color:#2f4a52;margin-top:2px}`;
+
+  // 入院提醒（aplus-ext/remind.js）：從交班單這列（＋A+ 回覆）找抗凝血藥、影像、灌藥／化療 course 等；只顯示，不寫進交班單
+  // 即將入院、新病人直接展開；目前住院中的收在「入院提醒」裡
+  function remindBox(r, x) {
+    if (typeof HOXR === 'undefined') return '';
+    let list = [];
+    try { list = HOXR.remind(HOXR.fromCells(r.c, '', x && x.text ? x.text : '')); } catch (e) { return ''; }
+    if (!list.length) return '';
+    const items = list.map(it => `<div class="${it.need ? 'rmn' : 'rmi'}">${it.need ? '☐' : '•'} ${esc(it.msg)}</div>`).join('');
+    const n = list.filter(it => it.need).length;
+    const head = `📌 入院提醒${n ? `（${n} 項請確認）` : ''}`;
+    return r.tab === 'cur' ? `<details class="rm"><summary>${head}</summary>${items}</details>` : `<div class="rm"><b>${head}</b>${items}<div class="mut">程式從交班單內容找的，只是提醒，請自己確認；抗凝血藥天數參考 ACCP/CHEST 2022</div></div>`;
+  }
 
   const ST = { run: '執行中', ok: '待確認', none: '沒有新內容', err: '失敗', saving: '寫入中…', done: '已寫入', gone: '已搬到出院' };
   function patient(r) {
@@ -312,6 +328,7 @@
       <span class="st ${x ? (x.st === 'err' ? 'err' : x.st === 'done' ? 'ok' : '') : ''}">${x ? esc(x.st === 'run' ? x.step : ST[x.st]) : ''}</span></label>
       <label class="mut fl" title="新入院：寫完整的初次交班（Past history、Present illness、Treatment、入院檢驗與影像…），不只新資料"><input type="checkbox" data-full="${esc(r.mrn)}" ${fullOf(r) ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 新入院：寫完整交班</label>`;
     const m = esc(r.mrn);
+    h += remindBox(r, x);
     // 🏠 出院：A+ 顯示已出院，或讀不到這位病人
     const dcBox = () => `<div class="act">🏠 ${x.st === 'err' ? '如果已經出院' : 'A+ 顯示已出院（' + esc(x.sug.status.dc || '日期不明') + '）'}：出院日 <input type="date" data-dcd="${m}" value="${esc(x.dcd)}">
       <button data-dc="${m}">搬到已出院名單</button></div>`;

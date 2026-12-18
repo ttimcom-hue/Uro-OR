@@ -1934,9 +1934,11 @@
       <tr>${EPR_HANDOFF.COLS.map(c => `<th style="${cell};color:#93c5fd">${esc(c)}</th>`).join('')}</tr>
       ${ok.map(x => `<tr>${x.row.cells.map(c => `<td style="${cell}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : '';
     const orNote = ok.map(x => `<div style="font-size:12px;color:${x.or && x.or.length ? '#86efac' : '#cbd5e1'}">${esc(x.no)}：${x.or && x.or.length ? '🗓 ' + x.or.map(r => esc(`${r.date} ${r.time} ${r.ops.join(' + ')}`) + (r.board ? '（調度板，請核對）' : '（刀表）')).join('；') : (state.board && !state.board.days ? '🗓 沒有帶入排的手術（讀不到刀房調度板）' : '🗓 刀房調度板未來 15 天沒有找到這位的刀')}</div>`).join('');
+    const rmNote = ok.filter(x => x.remind && x.remind.length).map(x => `<div style="font-size:12px;background:#1e3a5f;border-radius:4px;padding:4px 6px;margin-top:4px">📌 ${esc(x.no)} 入院提醒（已加在 Plan 欄最後，⚑ 開頭）：${x.remind.map(it => `<div>${it.need ? '☐' : '•'} ${esc(it.msg)}</div>`).join('')}</div>`).join('') +
+      (ok.some(x => x.remind && x.remind.length) ? '<div style="font-size:11px;color:#cbd5e1">提醒是程式從病歷文字找的，請自己確認；抗凝血藥天數參考 ACCP/CHEST 2022，停不停藥由主治決定。</div>' : '');
     const errs = items.filter(x => x.error).map(x => `<div>❌ ${esc(x.no)}：${esc(x.error)}</div>`).join('') +
       ok.filter(x => x.warn).map(x => `<div style="background:#7f1d1d;padding:4px 6px;border-radius:4px;margin-top:4px">⚠ ${esc(x.no)}：沒抓到就診紀錄。${esc(x.warn)}<br><button class="hoDiag" data-t="${esc(x.warn)}" style="background:#e2e8f0;color:#000;border:0;border-radius:4px;padding:2px 6px;margin-top:3px;cursor:pointer">📋 複製這段給開發者</button></div>`).join('');
-    overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${table}
+    overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${rmNote}${table}
       ${ok.length ? `<div style="margin-top:4px"><button class="hoSite" style="${big}">📋 複製，貼到交班網站</button><button class="hoDoc" style="${btn}">📋 複製成表格（貼 Google 文件）</button></div>
       <div style="font-size:12px;color:#cbd5e1;margin-top:3px">交班網站 → 即將入院 → ＋ 新增即將入院 → 打開「📋 貼上…」貼上 → 按「↧ 拆到各欄」（好幾位會一次加入，依日期排進交班單）。<br>〔 〕裡是門診原文，請自己看過再改；姓名年齡、病歷號、抽血、TPV、診斷碼、排的手術是程式直接抓的。</div>
       <div style="font-size:12px;color:#fbbf24">內含姓名、病歷號：只貼到院內的交班網站或交班單。</div>` : ''}
@@ -1959,10 +1961,11 @@
   }
   function handoffItem(out, no, s, extra = '', or = []) {
     const r = handoffOf(out, no, s, extra, or);
-    const row = EPR_HANDOFF.row(out.sections, { no, extra, or });
+    const rm = EPR_HANDOFF.remindOf(EPR_HANDOFF.row(out.sections, { no, extra, or }), out.sections);   // 入院提醒加在 Plan 欄最後（⚑ 開頭）
+    const row = rm.row;
     const nv = out.sections.filter(x => /^就診\d+：/.test(x.title || '')).length;
     const warn = nv ? '' : (out.skipped.length ? out.skipped.map(x => `【${x.title}】${x.reason}`).join(' ／ ') : `（沒有略過紀錄；彙總分頁：${state.sumDiag || '沒有嘗試'}）`);
-    return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or, warn };
+    return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or, warn, remind: rm.list };
   }
 
   // 單一病人

@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.17 23:26#29a14832（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.18 17:48#8db218fc（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -875,6 +875,216 @@ const EPR_RESEARCH = (() => {
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_RESEARCH;
 
+/* 入院提醒（純函式，不改任何病人資料）：A+ 交班小幫手（aplus-ext/content.js）與病歷匯出的交班單（epr/handoff.js）共用。
+   從交班單各欄、門診原文、排的手術找「入院要提醒的事」：
+   - 抗凝／抗血小板藥：列出藥名，附 ACCP/CHEST 2022 的術前停藥天數，一律「請確認」（停不停由主治決定）
+   - 血尿、腫瘤、癌症病人：最近一次影像是哪天、多久以前；沒看到影像就提示確認
+   - 膀胱灌藥、化療／免疫治療、ADT 針劑：上次日期，入院是否順便做 course
+   - 洗腎、心律調節器、DVT／IVC filter、尿液培養有菌
+   回傳 [{k, need, msg}]：need＝true 是「請確認」（程式判斷不了），false 是程式從資料直接看到的。
+
+   抗凝血藥停藥天數出處（科內 Notion 與本 repo 沒有自己的規定，改用公開指引）：
+   Douketis JD, et al. Perioperative Management of Antithrombotic Therapy: An American College of Chest Physicians
+   Clinical Practice Guideline. Chest 2022;162(5):e207-e243. PMID 35964704
+   （AAFP 2023 摘要：https://www.aafp.org/pubs/afp/issues/2023/0800/practice-guidelines-perioperative-management-antithrombotic-medi.html）
+   - Warfarin：術前停 5 天
+   - Apixaban、Rivaroxaban、Edoxaban：高出血風險停 2 天（48 小時）、低／中出血風險停 1 天（eGFR ≥ 50）
+   - Dabigatran：同上；eGFR < 50 時高出血風險停 4 天、低／中停 3 天
+   - Clopidogrel：停 5 天；Ticagrelor：停 3–5 天；Prasugrel：停 7–10 天
+   - Aspirin：建議多數病人續用；若要停，停 ≤ 7 天
+   其他藥（Cilostazol、Dipyridamole、Ticlopidine…）指引沒有天數，只提示確認。
+   影像「超過 6 個月」、療程「上次日期」只是顯示用的門檻，不是指引；判斷交給醫師。 */
+var HOXR = (function () {
+  'use strict';
+  const pad = n => String(n).padStart(2, '0');
+  const ymdS = s => s ? s.slice(0, 4) + '/' + md(s) : '';
+  const ymd = d => d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  const D = s => new Date(s + 'T00:00:00Z');
+  const md = s => s ? (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)) : '';
+  const addDays = (s, n) => ymd(new Date(D(s).getTime() + n * 864e5));
+  const months = (a, b) => Math.floor((D(b) - D(a)) / (30.44 * 864e5));
+  const half = s => String(s || '').replace(/[\uff01-\uff5e]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, ' ');
+  const today0 = () => ymd(new Date(Date.now() + 8 * 3600e3));
+
+  // 一行裡的日期 → 'YYYY-MM-DD'；只有月/日時：past＝true（過去的紀錄）比今天晚就算去年，past＝false（排程）比今天晚一個月以上才算去年
+  function dateIn(line, today, past) {
+    const s = half(line);
+    let m = s.match(/(?:^|[^\d])((?:19|20)\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?!\d)/);
+    if (m) return ok(+m[1], +m[2], +m[3]);
+    m = s.match(/(?:^|[^\d])(1\d{2})[\/\-.](\d{1,2})[\/\-.](\d{1,2})(?!\d)/);   // 民國年
+    if (m) return ok(+m[1] + 1911, +m[2], +m[3]);
+    m = s.match(/(?:^|[^\d])((?:19|20)\d{2})[\/\-.](\d{1,2})(?![\d\/\-.])/);     // 年-月（手術史常見）
+    if (m) return ok(+m[1], +m[2], 1);
+    m = s.match(/(?:^|[^\d\/.])(\d{1,2})\/(\d{1,2})(?![\d\/])/);
+    if (m) {
+      const t = today || today0();
+      let y = +t.slice(0, 4);
+      const c = ok(y, +m[1], +m[2]);
+      if (!c) return '';
+      if (past ? c > t : c > addDays(t, 31)) y--;
+      return ok(y, +m[1], +m[2]);
+    }
+    return '';
+    function ok(y, mo, d) { if (mo < 1 || mo > 12 || d < 1 || d > 31) return ''; return y + '-' + pad(mo) + '-' + pad(d); }
+  }
+
+  // notes：[{d, text, src, old}]（old＝半年以前的就診：只用來找影像與診斷，不用來判斷現在吃的藥、療程）→ 每一行 {l, d, how}：how＝'line'（行內有日期）、'carry'（沿用上一行開頭的日期）、'note'（用那次門診的日期）
+  function linesOf(notes, today) {
+    const out = [];
+    (notes || []).forEach(n => {
+      let carry = '';
+      String(n.text || '').replace(/\r/g, '').split('\n').forEach(raw => {
+        const l = raw.trim(); if (!l) return;
+        const d = dateIn(l, today, true);
+        if (d && /^\W{0,3}(\d{1,4}[\/\-.]\d{1,2}([\/\-.]\d{1,2})?)\b/.test(half(l))) carry = d;
+        out.push({ l, d: d || carry || n.d || '', how: d ? 'line' : carry ? 'carry' : n.d ? 'note' : '', src: n.src || '', old: !!n.old });
+      });
+    });
+    return out;
+  }
+
+  // ---- 抗凝／抗血小板 ----
+  // stop：ACCP 2022 的術前停藥天數 [最少, 最多]；high/low：DOAC 依出血風險；null＝指引沒有天數
+  const AC = [
+    { re: /warfarin|coumadin|orfarin/i, name: 'Warfarin', stop: [5, 5] },
+    { re: /apixaban|eliquis/i, name: 'Apixaban', doac: true },
+    { re: /rivaroxaban|xarelto/i, name: 'Rivaroxaban', doac: true },
+    { re: /edoxaban|lixiana/i, name: 'Edoxaban', doac: true },
+    { re: /dabigatran|pradaxa/i, name: 'Dabigatran', doac: true, dabi: true },
+    { re: /clopidogrel|plavix|clopirel/i, name: 'Clopidogrel', stop: [5, 5] },
+    { re: /ticagrelor|brilinta/i, name: 'Ticagrelor', stop: [3, 5] },
+    { re: /prasugrel|efient/i, name: 'Prasugrel', stop: [7, 10] },
+    { re: /aspirin|bokey|\bASA\s*\d{2,3}\s*mg|asp\s*\d{2,3}\s*mg|cardiprin|astapin/i, name: 'Aspirin', asa: true },
+    { re: /cilostazol|pletaal/i, name: 'Cilostazol' },
+    { re: /dipyridamole|persantin|aggrenox/i, name: 'Dipyridamole' },
+    { re: /ticlopidine|ticlid/i, name: 'Ticlopidine' },
+    { re: /enoxaparin|clexane|heparin|fondaparinux|arixtra/i, name: '肝素類', inj: true }
+  ];
+  const NO_AC = /(無|沒有|denied?|denies|none|no|not on|without|\(-\))\s*(use\s*of\s*)?(anti-?coagul|anti-?platelet|抗凝|抗血小板)/i;
+  function acItems(lines, admit, today) {
+    const out = [], seen = {};
+    AC.forEach(a => {
+      const hit = lines.filter(x => !x.old && a.re.test(x.l));
+      if (!hit.length || seen[a.name]) return;
+      if (a.inj && hit.every(x => /flush|lock|heparin\s*cap|沖/i.test(x.l))) return;   // 管路沖洗用的 heparin 不算
+      seen[a.name] = 1;
+      let rule = '';
+      const fut = admit && admit > (today || '');
+      const last = n => md(addDays(admit, -(n + 1)));   // 停 n 天＝手術前 n 天起不吃，最後一劑在手術前 n+1 天
+      if (a.stop) {
+        const [lo, hi] = a.stop;
+        rule = 'ACCP 2022：術前停 ' + (lo === hi ? lo : lo + '–' + hi) + ' 天' + (fut ? '（手術 ' + md(admit) + '：' + (lo === hi ? '最後一劑 ' + last(lo) : '停 ' + lo + ' 天最後一劑 ' + last(lo) + '、停 ' + hi + ' 天最後一劑 ' + last(hi)) + '）' : '');
+      } else if (a.doac) rule = 'ACCP 2022：高出血風險術前停 2 天、低／中停 1 天' + (a.dabi ? '；eGFR < 50 改停 4 天／3 天' : '（eGFR ≥ 50）') + (fut ? '（手術 ' + md(admit) + '：高出血風險最後一劑 ' + last(2) + '）' : '');
+      else if (a.asa) rule = 'ACCP 2022：多數病人建議續用；若要停，停 ≤ 7 天';
+      else if (a.inj) rule = '確認是否為治療劑量與最後一劑時間';
+      else rule = '指引沒有停藥天數';
+      out.push({ k: 'ac', need: true, msg: '抗凝／抗血小板：' + a.name + '。' + rule + '，請確認是否停藥與停藥日期' });
+    });
+    if (!out.length) {
+      const g = lines.find(x => !x.old && /anti-?coagul|anti-?platelet|抗凝|抗血小板|\bNOAC\b|\bDOAC\b/i.test(x.l) && !NO_AC.test(x.l));
+      if (g) out.push({ k: 'ac', need: true, msg: '提到抗凝／抗血小板藥，但看不出是哪一種：確認抗凝血藥停藥' });
+    }
+    return out;
+  }
+
+  // ---- 影像 ----
+  const PLAN_W = /f\/u|follow|追蹤|安排|預約|arrange|schedule|next|下次|pending|待|order|排/i;
+  const IMG_CA = /(?:^|[^A-Za-z])(CT|CTU|CTA|MRI|mpMRI|PET|PSMA)(?![A-Za-z])|bone scan|WBBS|骨掃描|電腦斷層|核磁/;
+  const IMG_HU = /(?:^|[^A-Za-z])(CT|CTU|MRI|IVP|IVU|RGP)(?![A-Za-z])|電腦斷層|核磁|腎臟?超音波|renal (sono|echo|US)|kidney (sono|echo)|abd(ominal)?\.? (sono|echo)|sonography/i;
+  const IMG_NAME = l => (half(l).match(/CTU|CTA|CT|mpMRI|MRI|PSMA[- ]?PET|PET|bone scan|WBBS|IVP|IVU|RGP|骨掃描|電腦斷層|核磁|腎臟?超音波|renal (sono|echo|US)|kidney (sono|echo)|abd(ominal)?\.? (sono|echo)|sonography/i) || ['影像'])[0];
+  const CA = /\bC6[1-8](\.\d+)?\b|\bPCa\b|\bBCa\b|\bUTUC\b|\bRCC\b|\bTCC\b|urothelial carcinoma|renal cell carcinoma|prostate (cancer|adenocarcinoma|ca\b)|adenocarcinoma of (the )?prostate|bladder (cancer|ca\b)|carcinoma|malignan|攝護腺癌|前列腺癌|膀胱癌|腎細胞癌|泌尿上皮癌|腎盂癌|輸尿管癌|腎臟癌/i;
+  const TUMOR = /bladder (tumou?r|mass)|renal (tumou?r|mass)|kidney (tumou?r|mass)|ureteral (tumou?r|mass)|filling defect|腫瘤|腫塊/i;
+  const NOT_CA = /(no|r\/o|rule out|exclude|without|negative for|benign|不是|排除)\s*(evidence of\s*)?(malignan|carcinoma|cancer|tumou?r)/i;
+  const HU = /hematuria|haematuria|血尿|\bR31(\.\d+)?\b/i;
+  const TUMOR_OP = /TURBT|TUR-?BT|TUR-?Bt|nephrectomy|nephroureterectomy|\bRNU\b|\bLNU\b|\bNU\b|cystectomy|RARP|prostatectomy|URS.{0,12}(bx|biopsy)|ureteroscopic biopsy|renal tumou?r|bladder tumou?r/i;
+
+  function imgItems(lines, all, ops, admit, today) {
+    const ca = lines.some(x => CA.test(x.l) && !NOT_CA.test(x.l));
+    const hu = lines.some(x => HU.test(x.l));
+    const tumor = TUMOR_OP.test(ops || '') || lines.some(x => TUMOR.test(x.l));
+    if (!ca && !hu && !tumor) return [];
+    const re = ca ? IMG_CA : (hu ? IMG_HU : IMG_CA), what = ca ? '癌症追蹤影像' : '術前影像（' + (hu && tumor ? '血尿、腫瘤' : hu ? '血尿' : '腫瘤') + '）';
+    const plan = lines.filter(x => re.test(x.l) && PLAN_W.test(x.l) && !/s\/p|done|已做/i.test(x.l));
+    const done = lines.filter(x => re.test(x.l) && x.d && x.d <= today && !plan.includes(x)).sort((a, b) => (a.d < b.d ? 1 : -1));
+    const out = [];
+    const last = done[0];
+    if (last) {
+      const mo = months(last.d, today);
+      const when = last.how === 'note' ? md(last.d) + ' 門診記載 ' + IMG_NAME(last.l) : IMG_NAME(last.l) + ' ' + ymdS(last.d);
+      const ago = mo < 1 ? '不到 1 個月前' : mo + ' 個月前';
+      if (ca) out.push({ k: 'img', need: mo >= 3, msg: what + '：上次 ' + when + '（' + ago + '）' + (mo >= 3 ? '，入院是否順便安排追蹤影像（依疾病追蹤時程）？請確認' : '') });
+      else out.push({ k: 'img', need: mo >= 6, msg: what + '：最近 ' + when + '（' + ago + '）' + (mo >= 6 ? '，超過半年，請確認是否要更新' : '') });
+    } else out.push({ k: 'img', need: true, msg: what + '：資料裡沒看到 ' + (re === IMG_CA ? 'CT／MRI' + (ca ? '／骨掃描' : '') : 'CT／MRI／腎臟超音波') + ' 的日期，請確認' + (ca ? '上次追蹤影像' : '術前影像') });
+    if (plan.length) out.push({ k: 'img', need: false, msg: '門診寫過的影像安排：' + plan.slice(0, 2).map(x => x.l.length > 60 ? x.l.slice(0, 60) + '…' : x.l).join('；') });
+    if (hu && ca && !done.some(x => IMG_HU.test(x.l))) out[0].msg += '（另有血尿）';
+    return out;
+  }
+
+  // ---- 定期治療（入院是否順便做）----
+  const COURSE = [
+    { re: /\bBCG\b|tice|onco-?tice|mitomycin|\bMMC\b|epirubicin|膀胱灌|灌藥|intravesical|instillation|\bIVI\b|gemcitabine.{0,20}(intravesical|灌|bladder)/i, name: '膀胱灌藥' },
+    { re: /chemo(therapy)?|化療|\bC\d{1,2}D\d{1,2}\b|\bcycle\s*\d|cisplatin|carboplatin|\bgemcitabine\b|\bGC\b|\bddMVAC\b|docetaxel|cabazitaxel|enfortumab|padcev|sacituzumab/i, name: '化療' },
+    { re: /pembrolizumab|keytruda|nivolumab|opdivo|avelumab|bavencio|atezolizumab|tecentriq|durvalumab|imfinzi|免疫治療|immunotherapy/i, name: '免疫治療' },
+    { re: /lutetium|pluvicto|radium|xofigo|zoledronic|zometa|denosumab|xgeva|prolia/i, name: '定期針劑（骨轉移／核醫）' },
+    { re: /eligard|leupro|lupron|zoladex|goserelin|firmagon|degarelix|triptorelin|diphereline|\bLHRH\b|GnRH/i, name: 'ADT 針劑' }
+  ];
+  const NO_COURSE = /(無|沒有|no|none|denied?|拒絕|refused?|declined?|stop(ped)?|completed?|結束|停止)\s*(further\s*)?(chemo|化療|BCG|灌|immuno|免疫)/i;
+  function courseItems(lines, today) {
+    const out = [];
+    COURSE.forEach(c => {
+      const hit = lines.filter(x => !x.old && c.re.test(x.l) && !NO_COURSE.test(x.l));
+      if (!hit.length) return;
+      const past = hit.filter(x => x.d && x.d <= today && x.how !== 'note').sort((a, b) => (a.d < b.d ? 1 : -1))[0];
+      const drug = (half((past || hit[0]).l).match(c.re) || [''])[0];
+      out.push({ k: 'course', need: true, msg: c.name + (drug && drug.toLowerCase() !== c.name.toLowerCase() ? '（' + drug + '）' : '') + (past ? '：上次 ' + ymdS(past.d) : '') + '。入院期間是否順便做 course？請確認時程' });
+    });
+    return out;
+  }
+
+  // ---- 其他（和 cancer/CancerSheet.gs 的 CS_PLAN_RULES 同一類）----
+  const OTHER = [
+    [/ESRD|\bH\/D\b|hemodialysis|洗腎|血液透析|腹膜透析|\bCAPD\b/i, '洗腎：確認透析日，安排術前一天與術後透析'],
+    [/pacemaker|\bPPM\b|\bAICD\b|心律調節器|節律器/i, '心律調節器／去顫器：術前請會診調整設定'],
+    [/IVC filter|\bDVT\b|deep vein thrombosis|pulmonary embol|\bPE\b(?=\s*(hx|history|s\/p))/i, 'DVT／PE 病史：確認抗凝橋接與 IVC filter'],
+    [/(U\/C|urine culture|尿液培養|尿培養)\s*[:：]?\s*(?!.*(no growth|negative|\(-\)|無菌|沒長|contaminat))[^。；\n]*(E\.?\s*coli|klebsiella|proteus|pseudomonas|enterococcus|staph|candida|\d+\s*(k|x?10)|>?\s*10\^?5|growth|colon(y|ies)|\+)/i, '尿液培養有菌：術前確認抗生素治療']
+  ];
+  function otherItems(text) {
+    return OTHER.filter(([re]) => re.test(text)).map(([, msg]) => ({ k: 'other', need: true, msg }));
+  }
+
+  // input：{ notes:[{d, text, src}]（交班單各欄、門診原文、A+ 回覆…）, admit:'YYYY-MM-DD'（手術或入院日，可省略）, ops:'排的手術', today:'YYYY-MM-DD' }
+  function remind(input) {
+    input = input || {};
+    const today = input.today || today0();
+    const lines = linesOf(input.notes, today);
+    const all = lines.map(x => x.l).join('\n');
+    return [].concat(
+      acItems(lines, input.admit || '', today),
+      imgItems(lines, all, input.ops || '', input.admit || '', today),
+      courseItems(lines, today),
+      otherItems(lines.filter(x => !x.old).map(x => x.l).join('\n'))
+    );
+  }
+  // 交班單一列（7 格）→ remind 的 input；admit＝第 1 格（手術日／病人）或 Treatment 欄最早一個今天以後的日期
+  function fromCells(cells, today, extra) {
+    today = today || today0();
+    const c = (cells || []).map(x => String(x == null ? '' : x));
+    let admit = '';
+    const first = (c[0] || '').split('\n')[0];
+    const d0 = /^\s*\d{1,2}\/\d{1,2}/.test(first) ? dateIn(first, today, false) : '';
+    if (d0 && d0 >= addDays(today, -1)) admit = d0;
+    if (!admit) (c[4] || '').split('\n').forEach(l => { const d = /^\s*\d{1,2}\/\d{1,2}/.test(l) ? dateIn(l, today, false) : ''; if (d && d >= today && (!admit || d < admit)) admit = d; });
+    const notes = c.slice(1).map((t, i) => ({ text: t, src: i + 1 }));
+    if (extra) notes.push({ text: extra, src: 'aplus' });
+    return { notes, admit, ops: c[4] || '', today };
+  }
+  // 顯示／寫進 Plan 用的一行
+  const line = r => (r.need ? '☐ ' : '• ') + r.msg;
+
+  return { remind, fromCells, line, dateIn, linesOf, AC };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = HOXR;
+
 // 新病人（預住院）交班單：從最近幾次門診與過去住院整理出「程式能確定」的欄位（姓名年齡性別、病歷號、
 // 最近兩次抽血、攝護腺體積、過去手術），再接上交班單 prompt 與精簡後的原始病歷，給院內 A+我要問 補診斷與 Plan。
 // 純函式、不碰頁面，可在 node 測試：node test/epr-handoff-test.js
@@ -1417,13 +1627,31 @@ const EPR_HANDOFF = (() => {
     const c6 = plan ? clip(plan, 300) : '';
     return { no, cells: [c0, c1, c2, '', c4, c5, c6], or, base };
   }
+  // 入院提醒（aplus-ext/remind.js，build 時一起打包成 HOXR）：從這列 7 格＋近兩年的就診原文找抗凝血藥、影像、灌藥／化療 course…
+  // 回傳 { list:[{k,need,msg}], row:Plan 欄後面加上「⚑」提醒行的新 row }；原本的 row 不改
+  function remindOf(r, sections, opts = {}) {
+    const R = typeof HOXR !== 'undefined' ? HOXR : (typeof require === 'function' ? require('../aplus-ext/remind.js') : null);
+    if (!R || !r) return { list: [], row: r };
+    const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    const old = d => !d || (Date.parse(today) - Date.parse(d)) / 864e5 > 183;
+    const far = d => d && (Date.parse(today) - Date.parse(d)) / 864e5 > 730;
+    const inp = R.fromCells(r.cells, today);
+    if (r.or && r.or[0] && r.or[0].date) inp.admit = r.or[0].date;
+    inp.ops = [inp.ops, ...(r.or || []).map(o => (o.ops || []).join(' + '))].join('\n');
+    visitsOf(sections).filter(v => !far(v.d)).forEach(v => inp.notes.push({ d: v.d, text: v.lines.join('\n'), old: old(v.d), src: v.kind }));
+    const list = R.remind(inp);
+    if (!list.length) return { list, row: r };
+    const tail = list.map(x => '⚑ ' + x.msg).join('\n');
+    const cells = r.cells.slice(); cells[6] = [cells[6], tail].filter(Boolean).join('\n');
+    return { list, row: { ...r, cells } };
+  }
   // 貼到交班網站「貼上整理好的交班文字」用：每欄一個【欄名】標記，網站照標記拆欄
   const rowText = r => r.cells.map((c, i) => `【${COLS[i]}】\n${c}`).join('\n');
   // 貼 Google 文件用：HTML 表格（一位一列，7 格）；格內換行用 <br>
   const rowsHtml = rows => '<table border="1" style="border-collapse:collapse">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</td>`).join('') + '</tr>').join('') + '</table>';
   const rowsTsv = rows => rows.map(r => r.cells.map(c => '"' + String(c).replace(/"/g, '""') + '"').join('\t')).join('\n');
 
-  return { NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
+  return { remindOf, NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
 
@@ -1434,7 +1662,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.17 23:26";
+  const EPR_BUILD = "2026.12.18 17:48";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -3363,9 +3591,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       <tr>${EPR_HANDOFF.COLS.map(c => `<th style="${cell};color:#93c5fd">${esc(c)}</th>`).join('')}</tr>
       ${ok.map(x => `<tr>${x.row.cells.map(c => `<td style="${cell}">${esc(c)}</td>`).join('')}</tr>`).join('')}</table></div>` : '';
     const orNote = ok.map(x => `<div style="font-size:12px;color:${x.or && x.or.length ? '#86efac' : '#cbd5e1'}">${esc(x.no)}：${x.or && x.or.length ? '🗓 ' + x.or.map(r => esc(`${r.date} ${r.time} ${r.ops.join(' + ')}`) + (r.board ? '（調度板，請核對）' : '（刀表）')).join('；') : (state.board && !state.board.days ? '🗓 沒有帶入排的手術（讀不到刀房調度板）' : '🗓 刀房調度板未來 15 天沒有找到這位的刀')}</div>`).join('');
+    const rmNote = ok.filter(x => x.remind && x.remind.length).map(x => `<div style="font-size:12px;background:#1e3a5f;border-radius:4px;padding:4px 6px;margin-top:4px">📌 ${esc(x.no)} 入院提醒（已加在 Plan 欄最後，⚑ 開頭）：${x.remind.map(it => `<div>${it.need ? '☐' : '•'} ${esc(it.msg)}</div>`).join('')}</div>`).join('') +
+      (ok.some(x => x.remind && x.remind.length) ? '<div style="font-size:11px;color:#cbd5e1">提醒是程式從病歷文字找的，請自己確認；抗凝血藥天數參考 ACCP/CHEST 2022，停不停藥由主治決定。</div>' : '');
     const errs = items.filter(x => x.error).map(x => `<div>❌ ${esc(x.no)}：${esc(x.error)}</div>`).join('') +
       ok.filter(x => x.warn).map(x => `<div style="background:#7f1d1d;padding:4px 6px;border-radius:4px;margin-top:4px">⚠ ${esc(x.no)}：沒抓到就診紀錄。${esc(x.warn)}<br><button class="hoDiag" data-t="${esc(x.warn)}" style="background:#e2e8f0;color:#000;border:0;border-radius:4px;padding:2px 6px;margin-top:3px;cursor:pointer">📋 複製這段給開發者</button></div>`).join('');
-    overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${table}
+    overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${rmNote}${table}
       ${ok.length ? `<div style="margin-top:4px"><button class="hoSite" style="${big}">📋 複製，貼到交班網站</button><button class="hoDoc" style="${btn}">📋 複製成表格（貼 Google 文件）</button></div>
       <div style="font-size:12px;color:#cbd5e1;margin-top:3px">交班網站 → 即將入院 → ＋ 新增即將入院 → 打開「📋 貼上…」貼上 → 按「↧ 拆到各欄」（好幾位會一次加入，依日期排進交班單）。<br>〔 〕裡是門診原文，請自己看過再改；姓名年齡、病歷號、抽血、TPV、診斷碼、排的手術是程式直接抓的。</div>
       <div style="font-size:12px;color:#fbbf24">內含姓名、病歷號：只貼到院內的交班網站或交班單。</div>` : ''}
@@ -3388,10 +3618,11 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   }
   function handoffItem(out, no, s, extra = '', or = []) {
     const r = handoffOf(out, no, s, extra, or);
-    const row = EPR_HANDOFF.row(out.sections, { no, extra, or });
+    const rm = EPR_HANDOFF.remindOf(EPR_HANDOFF.row(out.sections, { no, extra, or }), out.sections);   // 入院提醒加在 Plan 欄最後（⚑ 開頭）
+    const row = rm.row;
     const nv = out.sections.filter(x => /^就診\d+：/.test(x.title || '')).length;
     const warn = nv ? '' : (out.skipped.length ? out.skipped.map(x => `【${x.title}】${x.reason}`).join(' ／ ') : `（沒有略過紀錄；彙總分頁：${state.sumDiag || '沒有嘗試'}）`);
-    return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or, warn };
+    return { no, row, text: r.text, draft: r.draft, counts: r.counts, or: row.or, warn, remind: rm.list };
   }
 
   // 單一病人
