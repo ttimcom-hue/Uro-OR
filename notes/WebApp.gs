@@ -32,6 +32,7 @@ function doPost(e) {
 
 function hubApi_(b) {
   if (b.op === 'upChunk') return upChunk_(b);            // 上傳中的每一段：用 upInit 拿到的一次性代碼，不再驗證登入（省時間）
+  if (b.op === 'hai_next' || b.op === 'hai_pdf' || b.op === 'hai_put') return haiNotesApi_(b);   // 院內電腦的「🤖 院內 AI」書籤：用連線碼，不用科務入口登入（見 Book.gs）
   const me = hubUser_(b.sess);
   if (!me) throw new Error('auth');
   const staff = !!(me.ok || me.admin || me.edit);
@@ -448,9 +449,11 @@ function statusObj_(admin) {
   if (job) {
     const s = job.sessions && job.sessions[job.cur];
     const STAGE = { prepare: '上傳到 Gemini', transcribe: '轉逐字稿', sessions: '拆解場次', outline: '結構導覽', dest: '決定寫入位置', notes: '整理筆記', finish: '收尾' };
+    const haiWait = !!(job.hai && !job.hai.off && job.hai.wait);
     out.current = {
       name: job.fileName,
-      stage: STAGE[job.stage] || job.stage,
+      stage: haiWait ? '等院內 AI（院內電腦打開院內 AI 網頁，點書籤「🤖 院內 AI」→「📚 筆記」）' : STAGE[job.stage] || job.stage,
+      hai: haiWait,
       progress: s ? `場次 ${job.cur + 1}/${job.sessions.length}，第 ${s.next}/${s.tasks.length} 段` : '',
       fails: job.fails || 0
     };
@@ -458,6 +461,7 @@ function statusObj_(admin) {
   try { out.queue = getSortedCandidateFiles_().slice(0, 30).map(x => ({ name: x.name, date: x.classDate })); } catch (e) {}
   if (admin) out.models = Object.keys(ms).filter(m => ms[m] > Date.now()).map(m => `${m}（${fmtTime_(ms[m])}）`);
   out.lastUpdate = sp.getProperty('notesLastUpdate') || '';
+  out.engine = bookEngine_();
   return out;
 }
 
@@ -477,6 +481,15 @@ function executeAction_(action, p) {
   if (action === 'reset_models') { resetModelState(); return '已清除模型額度紀錄：下次處理會重新試每個模型（被記成用完或找不到的也會再試一次）。'; }
   if (action === 'clear_job') { withLock_(() => clearJobAndResume()); return '已解除暫停並清除卡住的進度：那個檔案還在待整理資料夾，下次排程會從頭做。'; }
   if (action === 'check_setup') return setupReport_();
+  if (action === 'hai_on' || action === 'hai_off') {
+    PropertiesService.getScriptProperties().setProperty('BOOK_ENGINE', action === 'hai_on' ? 'hai' : 'gemini');
+    return action === 'hai_on'
+      ? '已切換成院內 AI 模式：之後開始的教科書、論文、指引，逐段整理會等院內電腦的書籤「🤖 院內 AI」→「📚 筆記」來做（Gemini 只做結構導覽、核心重點、考點卡）。已經在做的那一份照原本的方式做完。'
+      : '已切換回 Gemini：之後開始的 PDF 全部用 Gemini。正在等院內 AI 的那一份照舊等（超過 BOOK_HAI_FALLBACK_HOURS 小時會自動改用 Gemini）。';
+  }
+  if (action === 'hai_code' || action === 'hai_code_reset') {
+    return '院內 AI 連線碼（貼到院內 AI 網頁書籤「🤖 院內 AI」→「📚 筆記」，只要貼一次；外流的話按「換一組連線碼」）：\n' + haiNotesCode_(action === 'hai_code_reset');
+  }
   if (action === 'check_notion') {
     const lines = notionTargets_().map(t => {
       useTarget_(t);

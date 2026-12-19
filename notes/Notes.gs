@@ -89,7 +89,7 @@ function resetErrorPause() {
 function clearJobAndResume() {
   const sp = PropertiesService.getScriptProperties();
   const job = loadJson_(sp, JOB_KEY, null);
-  if (job) deleteGeminiFiles_(job);
+  if (job) { deleteGeminiFiles_(job); haiCleanup_(job); }
   sp.deleteProperty(BREAKER_KEY);
   sp.deleteProperty(JOB_KEY);
   Logger.log('已解除暫停並清除未完成進度。');
@@ -723,7 +723,15 @@ function writeNotes_(job, ctxs, sp) {
       if (elapsed_() > MAX_RUN_MS) { Logger.log(`${label} 時間到，已存進度（${s.next}/${s.tasks.length}），下次接續。`); return false; }
       const task = s.tasks[s.next];
       Logger.log(`${label} Task ${s.next + 1}/${s.tasks.length}：${task.t}（${book ? `p.${task.f}–${task.e}` : `S${task.f}–S${task.e}`}）`);
-      const res = book ? runBookDetail_(job, s, task) : runDetail_(job, s, task, segs);
+      let res;
+      if (book && job.hai && !job.hai.off) {
+        res = bookHaiTask_(job, s, task);
+        if (!res) {
+          Logger.log(`${label} 等院內 AI：院內電腦打開院內 AI 網頁，點書籤「🤖 院內 AI」→「📚 筆記」（已寫 ${s.next}/${s.tasks.length} 段）。`);
+          saveJob_(sp, job);
+          return false;
+        }
+      } else res = book ? runBookDetail_(job, s, task) : runDetail_(job, s, task, segs);
       if (res.split) {
         s.tasks.splice(s.next, 1, res.split[0], res.split[1]);
         Logger.log(`${label} 輸出太長，拆成兩半重做。`);
@@ -1121,6 +1129,7 @@ function appendAll_(s, ctxs, blocks) {
 
 function finishJob_(job, sp, ctxs) {
   deleteGeminiFiles_(job);
+  haiCleanup_(job);
   [job.imgFile, job.enhFile].forEach(id => { if (id) { try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {} } });
   const processed = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
   // 主檔：一般檔案移到已處理；捷徑只移捷徑；資料夾捷徑裡的原檔不動、記在已處理清單；移不動（沒有權限）也記下來，避免一直重做
