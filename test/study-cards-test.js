@@ -117,6 +117,20 @@ const ok = name => { n++; console.log('✓ ' + name); };
   assert.strictEqual(E.sheets['題目'].data.find(r => r[5] === '假一鍵題？')[12], '啟用');
   ok('題庫：一鍵出題 → 待審 → 採用');
 
+  // 遊戲化：今日頁有等級條與每日任務；答題跳 +XP；進度頁有成就
+  for (let i = 0; i < 25; i++) E.sheets['作答'].data.push(['2026-12-02 09:00:00', 'r3@example.com', 'old' + i, '每日', 'A', '對', 3]);
+  await page.goto('file://' + file + '#today'); await page.reload();
+  await page.waitForSelector('.gbar');
+  assert.ok(/Lv \d/.test(await page.textContent('.gbar')), '等級條');
+  await page.waitForSelector('text=每日任務');
+  if (await page.$('[data-opt]')) { await page.click('[data-opt]'); await page.waitForSelector('.gfx'); assert.ok(/\+\d+ XP/.test(await page.textContent('.gfx'))); }
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-today.png', fullPage: true });
+  await page.goto('file://' + file + '#prog'); await page.reload();
+  await page.waitForSelector('text=🏆 成就');
+  assert.ok(await page.isVisible('.gbadge:not(.lock) >> text=百題斬') === false && await page.isVisible('.gbadge:not(.lock) >> text=初試身手'), '已解鎖的成就亮起來');
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-prog.png', fullPage: true });
+  ok('遊戲化：等級條、每日任務、答題 +XP、進度頁成就');
+
   assert.deepStrictEqual(errs, [], '沒有 JS 錯誤');
   await browser.close();
   console.log(`\n全部通過（${n} 項）`);

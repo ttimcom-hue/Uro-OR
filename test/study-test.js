@@ -1261,4 +1261,43 @@ t('筆記考點卡的填空卡進單字卡；一鍵出題可指定章節（只�
   assert.throws(() => E.api('me', 'qgen', { ch: 999 }), /找不到第 999 章/);
 });
 
+t('遊戲化：經驗值（答對、連對加成、卡片、模考、口試、達標、連續天數）、等級稱號、每日任務、成就', () => {
+  const G = S.studyGameCalc_;
+  const row = (d, h, id, ok) => [d + ' ' + h + ':00:00', 'me', id, '每日', 'A', ok ? '對' : '錯', 5];
+  // 一天 3 題：對（2+8）、對（10）、對且連對 3（10+2）＝ 32；活躍第 1 天 +5 → 37
+  let g = G({ ans: [row('2026-12-01', '10', 'a', 1), row('2026-12-01', '10', 'b', 1), row('2026-12-01', '10', 'c', 1)], daily: 10, today: '2026-12-01' });
+  assert.strictEqual(g.xp, 37); assert.strictEqual(g.level, 1); assert.strictEqual(g.rank, '醫學生'); assert.strictEqual(g.next, 100); assert.strictEqual(g.streak, 1);
+  assert.deepStrictEqual(plain(g.quests.map(q => [q.id, q.cur, q.max])), [['goal', 3, 10], ['combo', 3, 5], ['cards', 0, 20]]);
+  assert.ok(g.ach.find(a => a.id === 'first').got && !g.ach.find(a => a.id === 'n100').got);
+  // 跨天連對歸零；錯題後答對算「錯題剋星」；半夜答題
+  g = G({ ans: [row('2026-12-01', '10', 'a', 1), row('2026-12-01', '10', 'b', 1), row('2026-12-02', '02', 'c', 1), row('2026-12-02', '02', 'd', 0), row('2026-12-03', '09', 'd', 1)], daily: 10, today: '2026-12-03' });
+  assert.strictEqual(g.stats.maxCombo, 2, '換天連對重算'); assert.strictEqual(g.stats.comeback, 1); assert.ok(g.stats.night);
+  assert.strictEqual(g.streak, 3); assert.strictEqual(g.maxStreak, 3);
+  // 達標 +30、卡片 20 張任務 +20、連對 5 任務 +20、模考 +40、口試 +60
+  const ans10 = []; for (let i = 0; i < 10; i++) ans10.push(row('2026-12-03', '20', 'q' + i, 1));
+  const cards = []; for (let i = 0; i < 20; i++) cards.push(['2026-12-03 21:00:00', 'me', 'k' + i, 3]);
+  g = G({ ans: ans10, cards: cards, mocks: [['2026-12-03 22:00:00', 'me', 50, 82]], orals: [['2026-12-03 23:00:00', 'me']], daily: 10, today: '2026-12-03' });
+  // 作答：10×10 ＋ 連對加成（第 3～9 題 7×2、第 10 題 4）＝ 118；卡片 20；模考 40；口試 60；活躍 5；達標 30；任務 20＋20
+  assert.strictEqual(g.xp, 118 + 20 + 40 + 60 + 5 + 30 + 40); assert.strictEqual(g.level, 3, '333 XP 是第 3 級（300 起）'); assert.strictEqual(g.rank, '實習醫師');
+  assert.ok(g.goalDone); assert.ok(g.quests.every(q => q.cur >= q.max));
+  assert.ok(['c10', 'mock1', 'mock80', 'oral1'].every(id => g.ach.find(a => a.id === id).got));
+  assert.strictEqual(g.today, g.xp); assert.strictEqual(g.hist.length, 14); assert.strictEqual(g.hist[13].d, '2026-12-03');
+  // 昨天之前斷掉：連續天數 0
+  assert.strictEqual(G({ ans: [row('2026-11-20', '10', 'a', 1)], daily: 10, today: '2026-12-03' }).streak, 0);
+  assert.strictEqual(S.studyLevel_(99), 1); assert.strictEqual(S.studyLevel_(100), 2); assert.strictEqual(S.studyLevel_(1000), 5); assert.strictEqual(S.studyRank_(5), 'R1'); assert.strictEqual(S.studyRank_(32), '主治醫師');
+});
+
+t('遊戲化 API：從試算表算、完成每日題數開寶箱（必背一條）', () => {
+  const E = makeEnv(); E.studySetup();
+  E.sheets['必背'].data.push([97, 'MET 首選', 'tamsulosin（假資料）', '', 'AI 整理', '結石']);
+  E.sheets['題目'].data.push(['g1', 'mcq', 97, '', '結石', '假題', JSON.stringify(['a', 'b']), 'A', '', '', '', '', '啟用']);
+  let g = E.api('me', 'game');
+  assert.strictEqual(g.xp, 0); assert.strictEqual(g.level, 1); assert.ok(!g.gift);
+  for (let i = 0; i < 10; i++) E.sheets['作答'].data.push(['2026-12-03 08:00:00', 'r3@example.com', 'g1', '每日', 'A', '對', 3]);
+  E.sheets['作答'].data.push(['2026-12-03 08:00:00', 'r1@example.com', 'g1', '每日', 'A', '對', 3]);
+  g = E.api('me', 'game');
+  assert.strictEqual(g.stats.n, 10, '只算自己的');
+  assert.ok(g.goalDone && g.gift && g.gift.title === 'MET 首選');
+});
+
 console.log(`\n全部通過（${n} 項）`);
