@@ -156,13 +156,22 @@ const act=p=>!DONE.includes(p.st)&&p.st!=='暫停';
    人員名冊 common/people（負責人、指導主治的選項）、行事曆的醫學會投稿截止 meeting/cal（Code.gs MTG_CONF＋AI 查到的）、
    泌尿科科會的投稿狀況 meeting/plan.subs（誰投了哪個醫學會、錄取了沒）。都是公開鍵、沒有病人資料，只放記憶體不存本機；讀不到就照舊。
    改這些資料請到原本的網站：名冊在科務入口、醫學會在行事曆、投稿狀況在泌尿科科會。 */
-let SH={people:[],mc:[],subs:[]},shBusy=false;
+let SH={people:[],mc:[],subs:[],rep:[]},shBusy=false;
+/* 晨會「論文進度」報告（meeting/drive 的議程標題與投影片內文、meeting/plan 的議程項目；公開鍵、唯讀）：每位報告人最近一次 */
+function paperReps(md,mp){const RE=/論文進度|論文進展|paper\s*progress/i,out={};const who=t=>{const m=String(t).match(/[-－–—：:]\s*([^-－–—：:]+)$/);return m?m[1].split(/[、,，\/]/).map(x=>x.replace(/醫師|主任|部長|\s/g,'')).filter(x=>/^[\u4e00-\u9fff]{2,4}$/.test(x)):[]};
+ const add=(d,t,lines)=>who(t).forEach(n=>{const o=out[n]=out[n]||{n,dates:[],last:'',lines:[]};if(!o.dates.includes(d))o.dates.push(d);if(d>o.last){o.last=d;o.lines=lines||[]}});
+ (((md||{}).weeks)||[]).forEach(w=>(w.outline||[]).forEach(t=>{if(!RE.test(t))return;const nr=s=>String(s).replace(/[\s\-–—:：]/g,''),n=(w.notes||[]).find(x=>nr(x.title)===nr(t)||RE.test(x.title));add(w.d,t,n?n.lines:[])}));
+ (((mp||{}).items)||[]).forEach(x=>{if(x&&!x.del&&x.d&&RE.test(x.title||''))add(x.d,x.title+(x.who?' - '+x.who:''),String(x.note||'').split(/\n+/).filter(Boolean))});
+ const today=new Date().toISOString().slice(0,10);return Object.values(out).map(o=>({...o,dates:o.dates.filter(d=>d<=today).sort().reverse()})).filter(o=>o.dates.length).sort((a,b)=>a.dates[0]<b.dates[0]?1:-1)}
+function repCard(){const R=SH.rep||[];if(!R.length)return'';const wk=d=>Math.round((Date.now()-new Date(d+'T00:00:00'))/6048e5);
+ return `<div class="card"><b>🕣 晨會論文進度報告</b> <span class="muted">來自泌尿科科會的議程（唯讀）；排程與紀錄在 <a href="meeting.html#paper">泌尿科科會 ↗</a></span>
+ <ul style="margin:6px 0 0;padding-left:20px">${R.map(o=>`<li style="margin:4px 0"><b>${esc(o.n)}</b> <span class="muted">最近 ${esc(o.dates[0].slice(5).replace('-','/'))}（${wk(o.dates[0])} 週前）・共 ${o.dates.length} 次</span>${o.lines.length?`<ul class="muted" style="margin:2px 0;padding-left:18px">${o.lines.slice(0,4).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}</li>`).join('')}</ul></div>`}
 async function loadShared(){if(shBusy)return;shBusy=true;
- try{const r=await fetch(SYNC_URL+'?keys='+encodeURIComponent('common/people,meeting/cal,meeting/plan'));const j=await r.json();
+ try{const r=await fetch(SYNC_URL+'?keys='+encodeURIComponent('common/people,meeting/cal,meeting/plan,meeting/drive'));const j=await r.json();
   if(j&&j.ok&&j.value){const v=j.value;
    SH={people:(((v['common/people']||{}).people)||[]).filter(p=>p&&p.on!==false&&(p.full||p.n)),
     mc:(((v['meeting/cal']||{}).items)||[]).filter(x=>x&&x.d&&x.title),
-    subs:(((v['meeting/plan']||{}).subs)||[]).filter(x=>x&&!x.del&&(x.title||x.who))};render()}}
+    subs:(((v['meeting/plan']||{}).subs)||[]).filter(x=>x&&!x.del&&(x.title||x.who)),rep:paperReps(v['meeting/drive'],v['meeting/plan'])};render()}}
  catch(e){}finally{shBusy=false}}
 /* PubMed 自動匯入（NCBI E-utilities，瀏覽器直接查，一天查一次，結果記在本機 rs:pm）：
    ① 我的論文在「投稿／修稿／接受」、發表資訊還沒有 PMID：用篇名查 PubMed，篇名完全相同就自動改成「發表」並填期刊、年份、PMID、DOI。
@@ -270,7 +279,7 @@ function paperItem(x){const ds=x.data&&L('data').find(d=>d.id===x.data);
 function papers(){let P=L('papers').slice();
  const F={act:['進行中',act],mine:['我的',mine],done:['已接受／發表',x=>DONE.includes(x.st)],hold:['暫停',x=>x.st==='暫停'],all:['全部',()=>true]};
  const du=x=>x.due||'9';P=P.filter(F[pf]?F[pf][1]:act).sort((a,b)=>du(a)<du(b)?-1:du(a)>du(b)?1:STAGES.indexOf(b.st)-STAGES.indexOf(a.st));
- return `${form&&form.kind==='papers'?formCard():''}${pmCard()}<div class="card"><div class="filters">${Object.keys(F).map(k=>`<button class="chip ${pf===k?'on':''}" data-pf="${k}">${F[k][0]}</button>`).join('')}<span style="flex:1"></span>${addBtn('papers')}</div>
+ return `${form&&form.kind==='papers'?formCard():''}${pmCard()}${repCard()}<div class="card"><div class="filters">${Object.keys(F).map(k=>`<button class="chip ${pf===k?'on':''}" data-pf="${k}">${F[k][0]}</button>`).join('')}<span style="flex:1"></span>${addBtn('papers')}</div>
  ${P.length?P.map(paperItem).join(''):'<p class="muted">這裡還沒有論文。'+(edit?'按「＋ 新增論文」登錄你正在做的題目。':'')+'</p>'}
  <div class="row">${editHint()}</div></div>
  <p class="muted">只登錄題目、階段、期限和 IRB 編號，方便大家知道誰在做什麼、不要撞題。不要寫病人資料。</p>`}

@@ -55,6 +55,31 @@ function meetingRules(){let P={};try{P=JSON.parse(dataGet_('meeting/plan')||'{}'
   (P.items||[]).filter(x=>x&&!x.del&&x.t==='notice'&&x.title).forEach(x=>{const k='p:'+x.id,p=pin(k);if(!p&&!(x.d>=cut))return;const lines=String(x.note||'').split(/\n+/).map(s=>s.trim()).filter(Boolean);
     out.push({k,d:x.d||today,title:x.title,lines,tags:tag(x.title+' '+lines.join(' ')),pin:!!p,until:p?p.until||'':''})});
   out.sort((a,b)=>(b.pin-a.pin)||(a.d<b.d?1:-1));return{ts:Date.now(),items:out.slice(0,40)}}
+/* 投稿狀況表自動同步（meeting/plan.subs）：最近 120 天科會簡報裡的「投稿狀況／投稿接受結果」表格（weeks[].notes 的表格列）
+   → 依投影片標題判斷醫學會（對 MTG_CONF）與狀態（口頭／討論式海報／非討論式海報／投稿狀況＝已投稿），一位報告人一筆。
+   已有的只補空白的題目、指導主治，狀態只往後推（準備中→已投稿→接受／未錄取），不會蓋掉手動改過更後面的狀態；題目空白的列（還沒投）不加。 */
+const SUB_RANK=s=>/^接受|未錄取|撤回/.test(s||'')?2:s==='已投稿'?1:0;
+function subConf_(t){const T=String(t||'');const k=/半年會/.test(T)?'tua_mid':/外科/.test(T)?'tsa':/UAA/i.test(T)?'uaa':/\bAUA\b/.test(T)?'aua':/EAU/.test(T)?'eau':/JUA|日本泌尿/.test(T)?'jua':/TUA|泌尿科醫學會/.test(T)&&/年會/.test(T)?'tua':'';
+  const c=MTG_CONF.find(x=>x.key===k);return{ck:k,conf:c?c.title:T.replace(/\s*[-－–].*$/,'').replace(/投稿.*$/,'').replace(/[（(].*?[)）]/g,'').trim().slice(0,40)}}
+function subsParse_(weeks,today){const cut=Utilities.formatDate(new Date(Date.now()-120*864e5),'Asia/Taipei','yyyy-MM-dd'),out=[];
+  (weeks||[]).filter(w=>w.d>=cut&&w.d<=today).sort((a,b)=>a.d<b.d?-1:1).forEach(w=>(w.notes||[]).forEach(n=>{const T=n.title||'';if(!/投稿|錄取|接受結果/.test(T))return;
+    const st=/非討論/.test(T)?'接受－非討論式海報':/討論式/.test(T)?'接受－討論式海報':/口頭|oral|podium/i.test(T)?'接受－口頭':/海報|壁報|poster/i.test(T)?'接受－壁報':/錄取|接受/.test(T)?'接受－壁報':'已投稿';
+    const C=subConf_(T);if(!C.ck&&!C.conf)return;const rows=(n.lines||[]).filter(l=>l.indexOf(' ｜ ')>0).map(l=>l.split(' ｜ ').map(x=>x.trim()));if(!rows.length)return;
+    let hi=rows.findIndex(r=>r.some(c=>/題目|topic|title/i.test(c))),H=hi>=0?rows[hi]:[];
+    const ci=re=>H.findIndex(c=>re.test(c)),iw=ci(/報告|醫師|人員|作者|姓名/),it=ci(/題目|topic|title/i),is=ci(/supervisor|指導|主治/i);
+    rows.forEach((r,i)=>{if(i===hi)return;const who=String(r[iw>=0?iw:0]||'').replace(/醫師|專師|護理師|[（(][^)）]*[)）]|\s/g,'');
+      const title=String(it>=0?r[it]:r.slice(1).sort((a,b)=>b.length-a.length)[0]||'').trim(),sup=is>=0?String(r[is]||'').replace(/醫師|主任|部長|\s/g,''):'';
+      if(!/^[\u4e00-\u9fff]{2,4}$/.test(who)||title.length<8||/(^|\D)\d{7,8}(\D|$)/.test(title))return;out.push({...C,who,title:title.slice(0,300),sup:sup.slice(0,10),st,d:w.d})})}));
+  return out}
+function subsAutoSync_(weeks){const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd'),got=subsParse_(weeks,today);if(!got.length)return 0;
+  {let P={};try{P=JSON.parse(dataGet_('meeting/plan')||'{}')||{}}catch(e){}
+    const subs=P.subs=P.subs||[];let n=0;const now=Date.now();
+    got.forEach(g=>{const x=subs.find(y=>y&&!y.del&&y.who===g.who&&(g.ck?y.ck===g.ck:y.conf===g.conf));
+      if(!x){subs.push({id:'sa'+now.toString(36)+n,ck:g.ck,conf:g.conf,who:g.who,title:g.title,sup:g.sup,st:g.st,src:'科會簡報 '+g.d,ts:now});n++;return}
+      let ch=false;if(!x.title&&g.title){x.title=g.title;ch=true}if(!x.sup&&g.sup){x.sup=g.sup;ch=true}
+      if(SUB_RANK(g.st)>SUB_RANK(x.st)||(x.st==='接受－壁報'&&/討論式海報$/.test(g.st))){x.st=g.st;ch=true}
+      if(ch){x.ts=now;x.src='科會簡報 '+g.d;n++}});
+    if(n){P.ts=now;dataSet_('meeting/plan',JSON.stringify(P))}return n}}
 function meetingRead(){const sh=mtgSheet_(),n=sh.getLastRow();let ts=0,left=0;const weeks=[];
   if(n)sh.getRange(1,1,n,2).getDisplayValues().forEach(r=>{if(r[0]==='ts')ts=+r[1]||0;else if(r[0]==='left')left=+r[1]||0;else if(r[1]){try{weeks.push(JSON.parse(r[1]))}catch(e){}}});
   weeks.sort((a,b)=>a.d<b.d?1:-1);return{ts,left,weeks}}
@@ -77,6 +102,7 @@ function meetingScan(){const t0=Date.now();
     try{const w=mtgWeek_(c,cache,yr);if(w.err)errs++;weeks.push(w)}catch(e){errs++;console.log(c.getName(),e)}});
   weeks.sort((a,b)=>a.d<b.d?1:-1);
   const res={ts:Date.now(),left,weeks};meetingWrite_(res);
+  try{const n=subsAutoSync_(weeks);if(n)console.log('投稿狀況表：自動更新 '+n+' 筆')}catch(e){console.log('投稿狀況表',e)}
   ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='meetingScan').forEach(t=>ScriptApp.deleteTrigger(t));
   if(left)ScriptApp.newTrigger('meetingScan').timeBased().after(60*1000).create();
   console.log('晨會：找到 '+folders.length+' 個週資料夾，讀到議程 '+weeks.filter(w=>w.outline&&w.outline.length).length+' 週'+(errs?'，'+errs+' 週讀取失敗':'')+(left?'，還有 '+left+' 週下次繼續':''));
@@ -92,8 +118,8 @@ function mtgWeek_(f,cache,yr){const mmdd=f.getName();const files=[];let main=nul
   if(main){w.mid=main.getId();w.mt=main.getLastUpdated().getTime();w.mn=main.getName();
     const c=cache[w.mid+'|'+w.mt];let blob=null;const B=()=>blob||(blob=mtgBlob_(main));
     // v2：多存公告／會議投影片的內文（notes）；舊快取沒有 notes 的重讀一次
-    if(c&&c.outline&&c.outline.length&&c.v===2){w.outline=c.outline;w.how=c.how;w.notes=c.notes||[];w.v=2;if(c.todos)w.todos=c.todos}
-    else{try{const r=mtgOutline_(B());w.outline=r.items;w.how=r.how;w.notes=r.notes;w.v=2}catch(e){w.err=String(e).slice(0,120)}}
+    if(c&&c.outline&&c.outline.length&&c.v===3){w.outline=c.outline;w.how=c.how;w.notes=c.notes||[];w.v=3;if(c.todos)w.todos=c.todos}
+    else{try{const r=mtgOutline_(B());w.outline=r.items;w.how=r.how;w.notes=r.notes;w.v=3;if(c&&c.todos)w.todos=c.todos}catch(e){w.err=String(e).slice(0,120)}}
     // 科會待辦：有 AI 金鑰時，最近 3 週～未來 5 週的簡報請 AI 從議程與公告內文挑出「要人去做的事」（晨會網站「事項追蹤」自動列出）
     if(!w.todos&&w.outline.length&&mtgRecent_(w.d)&&aiKey_()){try{w.todos=mtgTodoAI_(w)}catch(e){console.log('科會待辦',w.d,e)}}
     // 截圖辨識：只做最近 3 週～未來 5 週的晨會，簡報沒改過就沿用上次結果
@@ -522,7 +548,7 @@ function mtgOutline_(blob){
 /* 公告／規定、會議類投影片的內文（晨會網站「公告／規定」顯示細項）：
    標題要像公告或會議，而且不是 MM、預報、個案、影像；表格一列一行（儲存格用 ｜ 隔開）；
    含長串數字、病歷、床號、歲、病人等字眼的行一律丟掉。每週最多 12 張、每張最多 25 行。 */
-const MTG_NOTE_RE=/注意事項|須知|決議|規定|公告|排刀|人力|抽籤|值班|流程|政策|提醒|連假|業務|調整|改善|機制|評核|CCC|chart\s*run|book\s*reading|報名|投稿|會議|月會|年會|研討|課程|masterclass|meeting|congress/i;
+const MTG_NOTE_RE=/論文進度|論文|錄取|接受結果|注意事項|須知|決議|規定|公告|排刀|人力|抽籤|值班|流程|政策|提醒|連假|業務|調整|改善|機制|評核|CCC|chart\s*run|book\s*reading|報名|投稿|會議|月會|年會|研討|課程|masterclass|meeting|congress/i;
 function mtgNotes_(slides,dec){const out=[],bad=s=>/\d{6,}|病歷|床號|\d\s*歲|y\/o|病人|患者|身分證/i.test(s);
   const txt=x=>dec((x.match(/<a:t(?:\s[^>]*)?>[^<]*<\/a:t>/g)||[]).map(t=>t.replace(/<[^>]+>/g,'')).join('')).replace(/\s+/g,' ').trim();
   slides.forEach((b,i)=>{if(!i||out.length>=12)return;let x=b.getDataAsString('UTF-8');const rows=[];
