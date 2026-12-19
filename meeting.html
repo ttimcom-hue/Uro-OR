@@ -143,7 +143,9 @@ const names=s=>String(s||'').split(/[、,，\/]/).map(mcanon).filter(Boolean).jo
 const DEF_RULES=[{id:'r_mm',title:'MM 報告',t:'mm',freq:'last',on:true},
  {id:'r_new',title:'新進人員自我介紹（PGY、clerk）',t:'people',freq:'1',on:true},
  {id:'r_paper',title:'論文進度報告',t:'teach',who:'陳正宇',freq:'2w',from:'2026-12-01',on:true}];
-const SUB_ST=['準備中','已投稿','接受－口頭','接受－壁報','未錄取','撤回'],SUB_OK=s=>!/未錄取|撤回/.test(s||'');
+const SUB_ST=['準備中','已投稿','接受－口頭','接受－討論式海報','接受－非討論式海報','接受－壁報','未錄取','撤回'],SUB_OK=s=>!/未錄取|撤回/.test(s||'');
+/* 要預報的：口頭、討論式海報（舊的「接受－壁報」沒分種類，也先排）；非討論式海報不用預報 */
+const SUB_PRE=s=>/接受－(口頭|討論式海報|壁報)$/.test(s||''),SUB_DONE=s=>/^接受|未錄取|撤回/.test(s||'');
 const gnrm=t=>String(t||'').toLowerCase().replace(/^\s*\d{1,2}\/\d{1,2}\s*(\([^)]*\)|（[^）]*）)?\s*/,'').replace(/[\s\-–—+＋、,，.:：()（）]/g,''),gnear=(a,b)=>{const x=gnrm(a),y=gnrm(b);return!!(x&&y&&(x.includes(y)||y.includes(x)||(x.length>=4&&y.length>=4&&x.slice(0,4)===y.slice(0,4))))};
 const MP=()=>{const m=S.mp||{};m.items=m.items||[];m.ov=m.ov||{};m.pins=m.pins||{};m.events=m.events||[];m.hideAuto=m.hideAuto||{};if(!m.rules)m.rules=[];DEF_RULES.forEach(r=>{if(!m.rules.some(x=>x.id===r.id))m.rules.push({...r})});m.subs=m.subs||[];m.todos=m.todos||[];return m};
 
@@ -202,9 +204,12 @@ function allEvents(all){const M=MP(),man=M.events.filter(e=>!e.del&&e.date).conc
  const pres=all.filter(x=>x.t==='pre'&&x.d);
  man.forEach(e=>{e.preDone=pres.filter(x=>x.d<=e.date&&days(x.d,e.date)<=35&&(x.title.includes(e.title)||x.title.includes(`${+e.date.slice(5,7)}/${+e.date.slice(8)}`))).map(x=>({d:x.d,who:x.who}))});
  return man.concat(au).map(confPre).sort((a,b)=>a.date<b.date?-1:1)}
-/* 醫學會：投稿狀況表裡有人投稿（沒被拒）→ 排預報、報告人＝投稿的人；國內的年會／半年會／外科醫學會沒登記也先排預報 */
+/* 醫學會：投稿狀況表裡有人投稿 → 排預報（錄取後只排口頭、討論式海報；非討論式海報、未錄取不排）；國內的年會／半年會／外科醫學會沒登記也先排預報 */
 const subsOf=(ck,title)=>MP().subs.filter(x=>!x.del&&SUB_OK(x.st)&&(ck&&x.ck===ck||gnear(x.conf,title)));
-function confPre(e){if(e.kind!=='醫學會'||e.date<today)return e;const L=subsOf(e.ck,e.title);
+function confPre(e){if(e.kind!=='醫學會'||e.date<today)return e;const all=MP().subs.filter(x=>!x.del&&(e.ck&&x.ck===e.ck||gnear(x.conf,e.title)));
+ /* 錄取結果出來（任何一筆是接受／未錄取／撤回）→ 只排口頭與討論式海報；還沒出來 → 先排所有投稿的人 */
+ const L=all.some(x=>SUB_DONE(x.st))?all.filter(x=>SUB_PRE(x.st)):subsOf(e.ck,e.title);
+ if(all.length&&!L.length){e.pre=false;e.preWho='';return e}
  if(L.length){e.pre=true;e.preWho=[...new Set(L.map(x=>names(x.who)).filter(Boolean))].join('、')}
  else if(!e.pre&&/TUA|台灣|外科醫學會|半年會/.test(e.title)&&!/AUA|EAU|JUA|UAA/.test(e.title))e.pre=true;return e}
 /* 投稿截止（meeting/cal 的「投稿截止」）：截稿前 2–3 週的晨會統計科內投稿狀況 */
