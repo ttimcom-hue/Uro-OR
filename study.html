@@ -148,10 +148,88 @@ textarea{width:100%;min-height:110px;resize:vertical}
 .gchest{cursor:pointer;font-size:46px;display:inline-block;animation:gshake 1.6s ease-in-out infinite}@keyframes gshake{0%,80%,100%{transform:rotate(0)}85%{transform:rotate(-12deg)}90%{transform:rotate(12deg)}95%{transform:rotate(-6deg)}}
 .grank{display:flex;flex-wrap:wrap;gap:6px}.grank span{font-size:12px;padding:3px 8px;border-radius:10px;background:var(--bg,#f2f2f2)}.grank span.on{background:var(--acc);color:#fff}
 @media (prefers-reduced-motion:reduce){.gfx,.gconf,.gchest,.gmodal .gbox,.gach{animation:none}}
+/* ===== 美術：卡片、按鈕、分頁列、選項、等級徽章、成就勳章（放最後，覆蓋上面的基本樣式） ===== */
+:root{--sh:0 1px 2px light-dark(rgba(20,30,40,.05),rgba(0,0,0,.3)),0 6px 20px light-dark(rgba(20,30,40,.06),rgba(0,0,0,.25));--sh2:0 2px 6px light-dark(rgba(20,30,40,.08),rgba(0,0,0,.35)),0 12px 28px light-dark(rgba(20,30,40,.10),rgba(0,0,0,.3));--r:18px}
+body{background:var(--bg) radial-gradient(1200px 400px at 50% -120px,light-dark(rgba(76,107,120,.10),rgba(143,178,191,.08)),transparent 70%) no-repeat;-webkit-font-smoothing:antialiased}
+h1,h2,h3{letter-spacing:.01em}
+h2{font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+/* 頁首：深灰藍＋淡淡的斜紋，分頁改成底線式 */
+header{background-color:var(--hd);position:relative;padding-top:18px;box-shadow:0 1px 0 rgba(0,0,0,.06)}
+header::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(135deg,rgba(255,255,255,.035) 0 2px,transparent 2px 14px);pointer-events:none}
+header>*{position:relative}
+h1{display:flex;align-items:center;gap:10px;font-weight:800}
+.logo{width:34px;height:34px;flex:none;border-radius:10px;background:rgba(255,255,255,.12);box-shadow:inset 0 0 0 1px rgba(255,255,255,.18);display:inline-flex;align-items:center;justify-content:center}
+.sub{opacity:.75;margin-top:2px}
+.tabs{gap:4px;margin-top:14px;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs a{border-radius:0;padding:10px 12px 12px;opacity:.7;position:relative;transition:opacity .15s}
+.tabs a:hover{opacity:1}
+.tabs a[aria-current=page]{background:none;color:#fff;opacity:1}
+.tabs a[aria-current=page]::after{content:"";position:absolute;left:12px;right:12px;bottom:0;height:3px;border-radius:3px 3px 0 0;background:var(--gold)}
+.hbtn{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.22);transition:background .15s}.hbtn:hover{background:rgba(255,255,255,.2)}
+main{padding-top:18px}
+/* 卡片與數字方塊 */
+.card{border:0;border-radius:var(--r);padding:18px 18px 16px;box-shadow:var(--sh)}
+.stats{gap:10px}
+.stat{border:0;border-radius:16px;box-shadow:var(--sh);padding:12px 8px 10px;position:relative;overflow:hidden}
+.stat::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;background:var(--acc);opacity:.55}
+.stat b{font-size:26px;color:var(--ink)}
+.stat span{letter-spacing:.02em}
+.stat.anki.on{box-shadow:var(--sh),inset 0 0 0 1.5px var(--ok)}.stat.anki.on::before{background:var(--ok);opacity:1}
+.wk{border-radius:14px;padding:10px 14px;box-shadow:inset 0 0 0 1px light-dark(rgba(76,107,120,.15),rgba(143,178,191,.15))}
+/* 按鈕 */
+.btn{border:0;border-radius:12px;font-weight:600;background:linear-gradient(180deg,light-dark(#55788a,#9cc0cd),var(--acc));box-shadow:0 1px 2px rgba(0,0,0,.12),inset 0 1px 0 rgba(255,255,255,.15);transition:transform .12s,box-shadow .12s,filter .12s}
+.btn:hover:not([disabled]){transform:translateY(-1px);box-shadow:0 4px 12px light-dark(rgba(76,107,120,.3),rgba(0,0,0,.4))}
+.btn:active:not([disabled]){transform:none}
+.btn.ghost{background:var(--soft);color:var(--acc);box-shadow:none}
+.btn.ghost:hover:not([disabled]){box-shadow:inset 0 0 0 1px var(--acc)}
+@media(prefers-color-scheme:dark){.btn:not(.ghost){color:#10181c}}
+/* 題目選項 */
+.qtext{font-size:17.5px;line-height:1.7}
+.opt{border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;transition:border-color .15s,background .15s,transform .1s}
+.opt:hover:not([disabled]){background:var(--soft);border-color:var(--acc)}
+.opt:active:not([disabled]){transform:scale(.995)}
+.opt .k{width:28px;height:28px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+.opt.right .k,.opt.wrong .k,.opt.sel .k{box-shadow:none}
+.exp{border-radius:12px;border-left:3px solid var(--acc);padding:12px 14px}
+.bar{height:5px}
+input,textarea,select{border-radius:10px;transition:border-color .15s,box-shadow .15s}
+input:focus,textarea:focus,select:focus{outline:0;border-color:var(--acc);box-shadow:0 0 0 3px light-dark(rgba(76,107,120,.18),rgba(143,178,191,.2))}
+.tag{font-weight:600;letter-spacing:.02em}
+.chip{transition:background .15s,border-color .15s}
+/* 等級條：左邊圓形徽章（外圈是升級進度） */
+.gbar{padding:14px 16px;border-radius:20px;gap:14px;background:linear-gradient(150deg,light-dark(#3e505c,#25313a),var(--hd));box-shadow:var(--sh2);position:relative;overflow:hidden}
+.gbar::after{content:"";position:absolute;right:-40px;top:-60px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(217,178,97,.18),transparent 65%);pointer-events:none}
+.gemb{position:relative;width:62px;height:62px;flex:none}
+.gemb svg{position:absolute;inset:0;transform:rotate(-90deg)}
+.gemb .tr{stroke:rgba(255,255,255,.16)}.gemb .pr{stroke:var(--gold);stroke-linecap:round;transition:stroke-dashoffset .6s}
+.gemb b{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font:800 21px/1 Figtree,sans-serif}
+.gemb b small{font-size:9.5px;font-weight:700;letter-spacing:.12em;opacity:.7;margin-bottom:2px}
+.gbar .gx b{display:block;font-size:16px;font-weight:700;margin-bottom:6px}
+.gbar .gm{height:8px}
+.gbar .gs{background:rgba(255,255,255,.08);border-radius:12px;padding:6px 8px;font-size:17px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
+/* 每日任務與寶箱 */
+.gq{padding:8px 10px;border-radius:12px;background:var(--bg);margin:6px 0}
+.gq.done{opacity:1;background:var(--okbg)}.gq .gm2{height:6px}.gq.done .gm2 i{background:var(--ok)}
+/* 成就勳章 */
+.gbadges{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:12px}
+.gbadge{background:none!important;box-shadow:none!important;padding:6px 4px}
+.gbadge .gi{width:62px;height:62px;margin:0 auto;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:28px;
+ background:radial-gradient(circle at 35% 30%,light-dark(#fff8e6,#4a3d22),light-dark(#f1dcaa,#2f2715) 70%);box-shadow:0 0 0 3px light-dark(#e6c77d,#9c7d3c),0 0 0 6px light-dark(#f6ecd2,#2a2418),0 4px 12px light-dark(rgba(185,139,46,.35),rgba(0,0,0,.4))}
+.gbadge.lock{opacity:1;filter:none}
+.gbadge.lock .gi{background:var(--bg);box-shadow:0 0 0 2px var(--line);filter:grayscale(1);opacity:.4}
+.gbadge.lock b,.gbadge.lock span{opacity:.55}
+.gbadge b{margin-top:10px}
+.grank span{padding:4px 10px;border-radius:99px}
+.gmodal .gbox{border-radius:24px;box-shadow:var(--sh2)}
+.gach{border-radius:16px;background:light-dark(#26313a,#0e1317)}
+/* 圖表：SVG 會跟著卡片放大，限制寬度免得字太大 */
+.chart{max-width:540px;margin:4px auto 0}
+.chart[aria-label*=雷達]{max-width:420px}
+@media(prefers-reduced-motion:reduce){.btn,.opt{transition:none}.btn:hover:not([disabled]){transform:none}}
 </style>
 </head>
 <body>
-<header><div class="hrow"><div><h1>📚 專科讀書</h1><div class="sub" id="hsub">泌尿專科考試準備</div></div><div class="hside" id="tools"></div></div>
+<header><div class="hrow"><div><h1><span class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5v13"/><path d="M15.5 9.5h2M15.5 12.5h2" stroke="#e6c77d"/></svg></span>專科讀書</h1><div class="sub" id="hsub">泌尿專科考試準備</div></div><div class="hside" id="tools"></div></div>
 <nav class="tabs" id="tabs"></nav></header>
 <main id="main"><p class="muted">載入中…</p></main><div class="tip" id="tip" role="tooltip"></div>
 <script src="auth.js?v=1"></script>
@@ -266,8 +344,9 @@ function gAnswer(ok){if(!G||!G.rule)return;const R=G.rule;gCombo=ok?gCombo+1:0;
   const rk=G.ranks.filter(r=>r.lv<=L).pop();G.rank=rk?rk.t:G.rank;const nr=G.ranks.filter(r=>r.lv<=L+1).pop();G.nextRank=nr?nr.t:G.rank;setTimeout(gLevelUp,500)}
  gRefresh()}
 function gBar(){if(!G)return '';const span=Math.max(1,G.next-G.cur),pc=Math.max(0,Math.min(100,Math.round((G.xp-G.cur)/span*100)));
- return `<a class="gbar" href="#prog" style="text-decoration:none" aria-label="等級 ${G.level}，${esc(G.rank)}，經驗值 ${G.xp}"><div class="glv">Lv ${G.level}<small>${esc(G.rank)}</small></div>
- <div class="gx"><div class="gm"><i style="width:${pc}%"></i></div><span>${G.xp-G.cur} / ${span} XP${G.nextRank!==G.rank?'　下一級晉升 '+esc(G.nextRank):''}</span></div>
+ const C=2*Math.PI*27;
+ return `<a class="gbar" href="#prog" style="text-decoration:none" aria-label="等級 ${G.level}，${esc(G.rank)}，經驗值 ${G.xp}"><div class="gemb"><svg viewBox="0 0 62 62" width="62" height="62"><circle class="tr" cx="31" cy="31" r="27" fill="none" stroke-width="5"/><circle class="pr" cx="31" cy="31" r="27" fill="none" stroke-width="5" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-pc/100)}"/></svg><b><small>LV</small>${G.level}</b></div>
+ <div class="gx"><b>${esc(G.rank)}</b><div class="gm"><i style="width:${pc}%"></i></div><span>${G.xp-G.cur} / ${span} XP${G.nextRank!==G.rank?'　下一級晉升 '+esc(G.nextRank):''}</span></div>
  <div class="gs">🔥${G.streak}<small>連續天</small></div><div class="gs">⭐${G.today}<small>今日 XP</small></div></a>`}
 function gQuests(){if(!G)return '';const opened=localStorage.getItem(GCK)===G.hist[G.hist.length-1].d;
  const chest=G.goalDone&&G.gift?(opened?`<div style="margin-top:10px;padding:10px;border-radius:12px;background:var(--bg,#f6f6f6)"><b>🎁 今日寶箱：${esc(G.gift.title)}</b>${G.gift.topic?` <span class="tag">${esc(G.gift.topic)}</span>`:''}<div style="white-space:pre-wrap;margin-top:4px">${esc(G.gift.body)}</div></div>`

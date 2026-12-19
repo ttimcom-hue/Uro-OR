@@ -23,7 +23,7 @@ const ok = name => { n++; console.log('✓ ' + name); };
   const actions = [];
 
   const browser = await chromium.launch();
-  const page = await browser.newPage();
+  const page = await browser.newPage(process.env.DARK ? { colorScheme: 'dark' } : {});
   const errs = []; page.on('pageerror', e => errs.push(String(e)));
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
@@ -121,7 +121,7 @@ const ok = name => { n++; console.log('✓ ' + name); };
   for (let i = 0; i < 25; i++) E.sheets['作答'].data.push(['2026-12-02 09:00:00', 'r3@example.com', 'old' + i, '每日', 'A', '對', 3]);
   await page.goto('file://' + file + '#today'); await page.reload();
   await page.waitForSelector('.gbar');
-  assert.ok(/Lv \d/.test(await page.textContent('.gbar')), '等級條');
+  assert.ok(/LV\s*\d/.test(await page.textContent('.gbar')), '等級條');
   await page.waitForSelector('text=每日任務');
   if (await page.$('[data-opt]')) { await page.click('[data-opt]'); await page.waitForSelector('.gfx'); assert.ok(/\+\d+ XP/.test(await page.textContent('.gfx'))); }
   if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-today.png', fullPage: true });
