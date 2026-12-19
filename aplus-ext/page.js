@@ -26,9 +26,12 @@
     if (wk) { const id = ++wn; wcb[id] = fin; try { wk.postMessage({ id, ms }); } catch (e) { delete wcb[id]; } }
   });
   const $ = () => window.jQuery;
+  const hasBlock = () => [...document.querySelectorAll('.blockUI.blockOverlay')].some(el => {
+    try { return el.offsetParent !== null || getComputedStyle(el).display !== 'none'; } catch (e) { return true; }
+  });
   const busy = () => {
     const j = $();
-    return (j && j.active > 0) || !!document.querySelector('.blockUI.blockOverlay');
+    return (j && j.active > 0) || hasBlock();
   };
   // 頁面跳出的錯誤視窗（SweetAlert）：讀出訊息並關掉
   function swalErr() {
@@ -50,16 +53,31 @@
     }
     throw new Error('等太久：' + what);
   }
-  async function settle(ms) { // 連續 ms 毫秒都沒有載入中
+  async function settle(ms, maxMs, soft) { // 連續 ms 毫秒都沒有載入中；soft=true 時若只是背景 AJAX 沒歸零且無遮罩，超時仍繼續
     let ok = 0;
-    await waitFor(() => { ok = busy() ? 0 : ok + 300; return ok >= ms; }, 90000, '頁面載入');
+    const t0 = Date.now(), lim = maxMs || 90000;
+    while (Date.now() - t0 < lim) {
+      const e = swalErr();
+      if (e) throw new Error(e);
+      ok = busy() ? 0 : ok + 300;
+      if (ok >= ms) return;
+      await sleep(300);
+    }
+    if (soft && !hasBlock()) return;
+    const j = $();
+    throw new Error(`等太久：頁面載入（active=${j ? j.active : '?'}, block=${hasBlock() ? 1 : 0}）`);
   }
   const send = (id, o) => window.postMessage(Object.assign({ src: 'hox-p', id }, o), location.origin);
 
   async function loadPt(j, mrn) {
-    if (String(window.m_ipatient || '') !== mrn) j('#txt_輸入病歷號').val(mrn).trigger('keyup');
-    await waitFor(() => j('#div_基本資料').text().indexOf(mrn) >= 0, 60000, '病人資料（已出院或病歷號不對？）');
-    await settle(1500);
+    const same = String(window.m_ipatient || '') === mrn && j('#div_基本資料').text().indexOf(mrn) >= 0;
+    if (!same) {
+      if (String(window.m_ipatient || '') !== mrn) j('#txt_輸入病歷號').val(mrn).trigger('keyup');
+      await waitFor(() => j('#div_基本資料').text().indexOf(mrn) >= 0, 60000, '病人資料（已出院或病歷號不對？）');
+      await settle(1200, 15000, true);
+    } else {
+      await settle(500, 5000, true);
+    }
   }
   // 確認 A+ 還能讀病人（拿這輪讀得到的病人再載入一次）：讀不到的病人才能放心當作已出院
   async function probe(mrn) {
@@ -68,7 +86,7 @@
     j('#div_基本資料').empty();   // 清掉畫面上的舊資料，一定要重新讀到才算數
     j('#txt_輸入病歷號').val(mrn).trigger('keyup');
     await waitFor(() => j('#div_基本資料').text().indexOf(mrn) >= 0, 60000, '病人資料（A+ 被登出？）');
-    await settle(1500);
+    await settle(1500, 20000, true);
   }
   async function run(id, mrn, q) {
     const j = $();
@@ -93,7 +111,7 @@
       if (/^Error:/.test(last)) throw new Error('A+ 回覆失敗：' + last);
       return '';
     }, 240000, 'A+ 回覆');
-    await settle(600);
+    await settle(500, 5000, true);
     try { j('#dialog').dialog('close'); } catch (e) { /* 沒開就算了 */ }
     return text;
   }
