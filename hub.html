@@ -56,6 +56,7 @@ h2 small{font-weight:400;color:var(--mut);font-size:13px}h2 small a{color:var(--
 .kpi b{display:block;font:800 26px/1.1 Figtree,sans-serif}.kpi span{color:var(--mut);font-size:13px}
 .note{color:var(--mut);font-size:13px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.aiw details{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:6px 0;background:var(--card)}.aiw summary{cursor:pointer}.aiw ol{margin:6px 0 2px;padding-left:20px;line-height:1.7}
 .btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 14px;font:inherit;min-height:40px;cursor:pointer}
 .btn.p{background:var(--scrub);color:#fff;border-color:var(--scrub)}.btn.s{min-height:32px;padding:4px 10px;font-size:13.5px}
 input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:38px}
@@ -287,12 +288,13 @@ const FROM={or:'刀房調度板',meeting:'泌尿科科會',cal:'行事曆',roste
 let fbShow='open',fbMsg='',fbDraft='';
 /* 🔄 立即更新 Apps Script（Updater.gs 的 ghStatus_／ghWebUpdate_）：狀態打開回饋頁時讀一次；更新要登入核可帳號 */
 let ghSt=null,ghBusy=false,ghMsg='',ghLoading=false;
+const aiOpen={};document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.ai)aiOpen[d.dataset.ai]=d.open},true);  /* 展開的 AI 步驟在重畫後保持展開 */
 function ghTxt(){if(!ghSt){if(!ghLoading)ghLoad();return '讀取目前版本中…'}if(ghSt.err)return '讀不到更新狀態（Apps Script 可能還是舊版，等下次每小時自動更新後就有這個功能）';
  const v=ghSt.sha?`Apps Script 目前裝的是 <code>${esc(ghSt.sha)}</code>`:'Apps Script 版本未知';
  const m=ghSt.main?(ghSt.behind?`，GitHub main 已有新版 <code>${esc(ghSt.main)}</code>，<b>可以更新</b>`:ghSt.sha&&ghSt.sha===ghSt.main?'，已是 GitHub main 最新版 ✅':`，GitHub main 是 <code>${esc(ghSt.main)}</code>`):'';
  return v+m+(ghSt.last?`<br>上次：${esc(ghSt.last)}`:'')+(ghSt.by?`<br>上次手動更新：${esc(ghSt.by)}`:'')}
 async function ghCall(a){const r=await fetch(gs.url+(gs.url.includes('?')?'&':'?')+'action='+a+'&token='+encodeURIComponent(gs.token||'')+AQ());const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value}
-async function ghLoad(){ghLoading=true;try{ghSt=await ghCall('ghStatus')}catch(e){ghSt={err:1}}ghLoading=false;if(page()==='fb')render()}
+async function ghLoad(){ghLoading=true;try{ghSt=(await ghCall('ghStatus'))||{err:1}}catch(e){ghSt={err:1}}ghLoading=false;if(page()==='fb')render()}
 async function ghUpdate(){if(NEED()){ghMsg=window.AUTH&&AUTH.signedIn()?'這個帳號還沒核可，不能更新':'請先登入（右上「登入」或「👤 我的帳號」）再按更新';render();return}
  ghBusy=true;ghMsg='';render();try{const v=await ghCall('ghUpdate');ghSt=v;ghMsg=v.msg||'完成'}catch(e){ghMsg=e.message==='auth'?'請先登入核可帳號再按更新':'更新失敗：'+e.message}ghBusy=false;render();if(/已更新/.test(ghMsg)&&window.toast)toast('Apps Script 已更新，重新整理網頁就看得到')}
 const fbItems=()=>((S.fb&&S.fb.items)||[]);
@@ -314,6 +316,12 @@ function fbPage(){if(S.err==='nosync')return setupCard();
   ${L.length?`<ul class="fbl">${L.map(item).join('')}</ul>`:`<p class="note">${fbShow==='done'?'還沒有已解決的回饋。':'沒有待處理的回饋。'}</p>`}</section>
  <section class="card" style="margin-top:14px"><h2>🛠️ 想自己動手加功能？ <small>用 AI 改網站，合併後直接上線</small></h2>
   <p class="note" style="margin:4px 0 8px">不會寫程式也可以：用 Claude Code、ChatGPT（Codex）、GitHub Copilot、Google Jules 等 AI 工具，白話描述你想要的功能，AI 會修改程式、送出修改申請（PR）並自己合併，不用等審核，幾分鐘後網站就更新。請先把 GitHub 帳號告訴管理者開權限；合併前請先看過截圖，改壞了可以還原。這個專案是公開的，<b>不要給 AI 任何病人資料</b>。</p>
+  <div class="aiw">
+  <details data-ai="cc" ${aiOpen['cc']?'open':''}><summary><b>Claude Code</b>（Claude Pro 以上，推薦）</summary><ol><li>打開 <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>（手機 Claude App 也可以），連結 GitHub，選 <code>ttimcom-hue/Uro-OR</code></li><li>白話描述需求，請它「截圖給我看」確認</li><li>說「開 PR 並合併」，它會自己合併上線</li></ol></details>
+  <details data-ai="codex" ${aiOpen['codex']?'open':''}><summary><b>ChatGPT Codex</b>（ChatGPT Plus 以上）</summary><ol><li>打開 <a href="https://chatgpt.com/codex" target="_blank" rel="noopener">chatgpt.com/codex</a>，連結 GitHub，選 <code>ttimcom-hue/Uro-OR</code></li><li>白話描述需求，按「Code」（不是 Ask），它會在雲端改程式、跑測試</li><li>看過修改沒問題，按「Create PR」</li><li>到 GitHub 的 PR 頁面按綠色「Merge pull request」</li></ol></details>
+  <details data-ai="jules" ${aiOpen['jules']?'open':''}><summary><b>Google Jules（Gemini）</b>（有免費額度）</summary><ol><li>打開 <a href="https://jules.google" target="_blank" rel="noopener">jules.google</a>，用 Google 帳號登入、連結 GitHub，選 <code>ttimcom-hue/Uro-OR</code> 的 <code>main</code></li><li>描述需求，Jules 先列計畫，確認後開始做</li><li>做完按「Publish branch」旁的選單 →「Publish PR」</li><li>到 GitHub 的 PR 頁面按綠色「Merge pull request」</li></ol></details>
+  <details data-ai="ag" ${aiOpen['ag']?'open':''}><summary><b>Google Antigravity</b>（電腦版程式，個人有免費額度）</summary><ol><li>到 <a href="https://antigravity.google" target="_blank" rel="noopener">antigravity.google</a> 下載安裝，用 Google 帳號登入</li><li>開啟時選「Clone Repository」，貼上 <code>https://github.com/ttimcom-hue/Uro-OR</code>（要登入 GitHub）</li><li>在 Agent 視窗描述需求；做完跟它說「開新分支、commit、push 並建立 PR」</li><li>到 GitHub 的 PR 頁面按綠色「Merge pull request」</li></ol><p class="note">要在自己電腦裝程式，設定比上面幾個多；只想用 Gemini 的話，Jules 比較簡單。</p></details>
+  <p class="note" style="margin:6px 0 8px">專案裡的 <code>AGENTS.md</code>／<code>GEMINI.md</code> 已寫好規則，這些 AI 會自己知道隱私限制與要讀哪些說明。改到 <code>.gs</code> 檔，合併後再按下面的「🔄 立即更新」。</p></div>
   <div class="row"><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="${GH_GUIDE}" target="_blank" rel="noopener">📖 看教學（協作說明）</a><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="https://github.com/ttimcom-hue/Uro-OR" target="_blank" rel="noopener">GitHub 專案</a></div>
   <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b>🔄 立即更新 Apps Script</b>
   <p class="note" style="margin:4px 0 6px">網頁（GitHub Pages）合併後 1–2 分鐘就更新；伺服器程式（<code>Code.gs</code> 等：資料同步、Google 網址版網頁、LINE 機器人、交班單小幫手）平常每小時才自動更新一次。合併後按這裡馬上更新，就能立刻看到成果。</p>

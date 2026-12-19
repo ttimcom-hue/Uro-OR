@@ -438,6 +438,10 @@ function autoTodos(){const out=[],seen=new Set(),src=new Set(MP().todos.filter(x
   const due=atDue(t,d);if(due?days(due,today)>14:days(d,today)>42)return;
   out.push({id,auto:from,title:t,who:atWho(t),due,st:'todo',d,note:''})};
  ((S.md&&S.md.weeks)||[]).forEach(w=>(w.notes||[]).forEach(n=>(n.lines||[]).forEach(l=>add(l,w.d,'科會簡報'))));
+ /* Apps Script 用 AI 從簡報挑出的待辦（weeks[].todos，已有負責人、期限） */
+ ((S.md&&S.md.weeks)||[]).forEach(w=>(w.todos||[]).forEach(x=>{if(!x||!x.title||!w.d||w.d<cut)return;const id='a:'+w.d+':'+atHash(x.title),n=atNorm(x.title);
+  if(seen.has(n)||own.has(n)||src.has(id)||PHI_NUM.test(x.title))return;if(x.due?days(x.due,today)>14:days(w.d,today)>42)return;seen.add(n);
+  out.push({id,auto:'科會簡報（AI）',title:x.title,who:x.who||atWho(x.title),due:x.due||'',st:'todo',d:w.d,note:x.note||''})}));
  ((S.ln&&S.ln.items)||[]).forEach(x=>{if(!x||!x.text||!x.t)return;const d=new Date(x.t),ds=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   String(x.text).split(/\n+|。/).forEach(l=>add(l,ds,'LINE 公告'))});
  return out}
