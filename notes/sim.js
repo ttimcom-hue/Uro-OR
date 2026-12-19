@@ -292,6 +292,7 @@ let quizCalls = 0;
 let enhanceCalls = 0;
 const boldRanges = [];
 const detailPrompts = [];
+const haiGemDetail = [];   // 院內 AI 模式：哪個檔案還用了 Gemini 細節萃取
 const quizPrompts = [];
 let detailOk = 0;
 let kpCalls = 0;
@@ -334,6 +335,7 @@ function gemini(model, body) {
   if (text.includes('學術筆記整理專家') && text.includes('極度詳細的整理')) {
     assert.ok(hasPdf, '細節萃取要附 PDF');
     detailPrompts.push(text);
+    if (opt.hai) haiGemDetail.push((JSON.parse(props.NOTE_JOB_V3 || '{}').fileName) || '');
     const m = text.match(/PDF 第 (\d+)–(\d+) 頁/);
     if (m[1] === '5' && m[2] === '12') return ok('{"blocks":[{"t":"h1","x":"被截', 'MAX_TOKENS');
     return ok(JSON.stringify({ blocks: [
@@ -504,7 +506,7 @@ const ctx = vm.createContext({
   } },
   UrlFetchApp: { fetch: fetchMock },
   Utilities: { getUuid: () => 'uuid' + (++uuidN), computeDigest: (a, s) => Array.from(Buffer.from(String(s))), DigestAlgorithm: { SHA_256: 'sha' },
-    base64EncodeWebSafe: b => Buffer.from(b).toString('base64'), base64Decode: s => Array.from(Buffer.from(s, 'base64')),
+    base64EncodeWebSafe: b => Buffer.from(b).toString('base64'), base64Encode: b => Buffer.from(typeof b === 'string' ? b : b.map(x => x || 0)).toString('base64'), Charset: { UTF_8: 'utf8' }, base64Decode: s => Array.from(Buffer.from(s, 'base64')),
     sleep: () => {}, newBlob: (bytes, mime, name) => ({ bytes, mime, name, getName: () => name }), formatDate: (d) => new Date(d).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4}-\d{2}-\d{2}) 00:00$/, '$1') },
   Session: { getScriptTimeZone: () => 'Asia/Taipei', getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }), getActiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
   MailApp: { sendEmail: (to, subj, body) => sent.push({ to, subj, body }) },
@@ -518,6 +520,79 @@ ctx.Utilities.formatDate = (d, tz, fmt) => fmt === 'yyyy-MM-dd' ? '2026-11-28' :
 if (opt.shelf) vm.runInContext('CONFIG.BOOK_DETAIL_CHAPTERS = [11, 12, 16, 21];', ctx);   // 只有第 11、12 章做細節萃取
 if (opt.shelf || opt.bookDb) vm.runInContext('CONFIG.BOOK_PAGE_TAGS = true;', ctx);   // 這個情境測頁碼標記（預設關閉）
 if (opt.quizMode) vm.runInContext("CONFIG.BOOK_EXISTING_PAGE = 'quiz';", ctx);   // 已有筆記的章節只補考點卡
+// 院內 AI 模式：控制台切換、拿連線碼；書籤（haiSim）只回答 Campbell 那章，另一章等太久改回 Gemini
+const hai = { key: '', rounds: 0, prompts: [], waitSeen: false, fellBack: false };
+if (opt.hai) {
+  props.NOTES_API_URL = 'https://script.example/exec';
+  assert.ok(/院內 AI 模式/.test(ctx.executeAction_('hai_on')) && props.BOOK_ENGINE === 'hai', '控制台切換成院內 AI 模式');
+  const code = ctx.executeAction_('hai_code').split('\n').pop();
+  assert.ok(/^HAN1:/.test(code), '連線碼 ' + code);
+  const c = JSON.parse(Buffer.from(code.slice(5), 'base64').toString('utf8'));
+  assert.ok(c.u === 'https://script.example/exec' && c.k && c.k === props.HAI_NOTES_KEY, '連線碼含網址與金鑰');
+  assert.strictEqual(ctx.executeAction_('hai_code').split('\n').pop(), code, '再按一次是同一組');
+  hai.key = c.k;
+}
+function haiPost(body) { const o = ctx.doPost({ postData: { contents: JSON.stringify(body) } }); return JSON.parse(o.text); }
+function haiSim() {
+  const bad = haiPost({ op: 'hai_next', key: 'wrong' });
+  assert.ok(!bad.ok && /連線碼不對/.test(bad.err), '連線碼錯誤要擋');
+  const r = haiPost({ op: 'hai_next', key: hai.key });
+  assert.ok(r.ok, JSON.stringify(r));
+  const v = r.value;
+  if (v.none) return;
+  const st = ctx.statusObj_(true);
+  assert.ok(st.current.hai && /等院內 AI/.test(st.current.stage) && st.engine === 'hai', '處理狀態顯示等院內 AI ' + JSON.stringify(st.current));
+  hai.waitSeen = true;
+  if (!/Campbell/.test(v.file)) {
+    // 這一章書籤沒來：假裝已經等了 73 小時 → 下次排程剩下的段落改用 Gemini
+    const j = JSON.parse(props.NOTE_JOB_V3);
+    j.hai.at = Date.now() - 73 * 3600e3;
+    props.NOTE_JOB_V3 = JSON.stringify(j);
+    hai.fellBack = true;
+    return;
+  }
+  hai.rounds++;
+  assert.ok(v.tasks.length === 3 && v.max > 0 && v.size > 0, JSON.stringify(v).slice(0, 300));
+  const pdf = haiPost({ op: 'hai_pdf', key: hai.key, id: v.id, off: 0 });
+  assert.ok(pdf.ok && pdf.value.size === v.size && pdf.value.b64.length > 0, '分段下載 PDF');
+  const wrong = haiPost({ op: 'hai_put', key: hai.key, id: 'old', n: 0, parts: ['x'] });
+  assert.ok(!wrong.ok && /重新按「領取」/.test(wrong.err), '舊的章節不能寫入');
+  const todo = v.tasks.filter(t => !t.done);
+  todo.forEach(t => {
+    assert.ok(t.prompt.includes('{{TEXT}}') && t.prompt.includes('沒有附 PDF') && t.prompt.includes(`PDF 第 ${t.f}–${t.e} 頁`) && t.prompt.includes('**整理表：'), '院內 AI 的 prompt：同樣的筆記規則＋原文位置');
+    assert.ok(t.n === 0 ? t.prompt.includes('這是第一個 Task') : t.prompt.includes('就算和上一個 Task 相同也照寫'), '一次領全部 Task：h1 交給程式去重複');
+    hai.prompts.push(t.prompt);
+    const json = { blocks: [{ t: 'h1', x: 'Chapter 12 Evaluation' }, { t: 'h2', x: `第 ${t.f} 頁起（院內 AI）` }, { t: 'ul', x: '==**Hematuria**== 劑量 2 mg' }, { t: 'fig', x: `Figure 12-${t.f}：流程圖`, pg: t.f }] };
+    const parts = t.n === 1
+      ? ['好的，以下是整理好的筆記：\n```json\n' + JSON.stringify(json) + '\n```', JSON.stringify({ blocks: [{ t: 'h1', x: 'Chapter 12 Evaluation' }, { t: 'p', x: '第二部分（院內 AI）' }] })]   // 原文太長分兩次問；多了說明文字
+      : t.n === 2 ? ['## 第 13 頁起（院內 AI）\n- **Urinalysis** 很重要']   // 沒照格式、回 Markdown
+        : [JSON.stringify(json)];
+    const put = haiPost({ op: 'hai_put', key: hai.key, id: v.id, n: t.n, parts: parts });
+    assert.ok(put.ok, JSON.stringify(put));
+  });
+  if (todo.length) assert.strictEqual(haiPost({ op: 'hai_next', key: hai.key }).value.tasks.filter(t => !t.done).length, 0, '送完之後再領：全部標成已完成');
+}
+function checkHai(out) {
+  assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
+  assert.ok(hai.waitSeen && hai.rounds >= 1 && hai.fellBack, '有等院內 AI、書籤有來、另一章改回 Gemini');
+  const pg = Object.values(pages).filter(x => x.db === 'db1');
+  const camp = pg.find(p => children[p.id] && JSON.stringify(children[p.id]).includes('院內 AI'));
+  assert.ok(camp, 'Campbell 那章用院內 AI 的回答');
+  const blocks = children[camp.id];
+  const flat = JSON.stringify(blocks);
+  const h1 = blocks.filter(b => b.type === 'heading_1').map(b => b.heading_1.rich_text.map(r => r.text.content).join(''));
+  assert.deepStrictEqual(h1, ['Chapter 12 Evaluation', '核心重點 (Key Points)', '🧠 考點卡'], '院內 AI 每段都寫 h1，程式去掉重複 ' + JSON.stringify(h1));
+  assert.ok(flat.includes('第 1 頁起（院內 AI）') && flat.includes('第 5 頁起（院內 AI）') && flat.includes('第二部分（院內 AI）') && flat.includes('Urinalysis'), '三段都寫入：分兩次問的合併、Markdown 也轉換');
+  assert.ok(flat.includes('yellow_background') && blocks.some(b => b.type === 'callout' && b.callout.icon.emoji === '🖼️'), '螢光筆、圖像描述照常');
+  assert.ok(flat.includes('劑量 2 mg') && !flat.includes('Pneumaturia'), '院內 AI 模式不跑 Gemini 補漏檢查');
+  assert.ok(!haiGemDetail.some(f => /Campbell/.test(f)) && haiGemDetail.some(f => /Smith/.test(f)), 'Campbell 沒用 Gemini 細節萃取；另一章等太久改用 Gemini ' + JSON.stringify(haiGemDetail));
+  assert.ok(out.includes('等院內 AI') && out.includes('改用 Gemini'), '紀錄寫清楚');
+  assert.ok(!Object.values(files).some(f => /^hai_/.test(f.name) && !f.trashed), '做完刪掉院內 AI 暫存');
+  const after = haiPost({ op: 'hai_next', key: hai.key });
+  assert.ok(after.ok && after.value.none, '做完之後沒有要領的');
+  console.log(`✓ ${opt.name}：院內 AI 段落 ${hai.prompts.length}，Gemini 呼叫 ${calls.gen.length} 次（細節萃取只有改回 Gemini 的那章 ${haiGemDetail.length}）`);
+}
+
 
 if (opt.api) {
   // 科務入口「📝 筆記」：登入驗證、分段上傳、送出、狀態、控制台權限
@@ -710,7 +785,7 @@ if (opt.shelf) {
   }
 }
 
-for (let i = 0; i < 30 && (i === 0 || props.NOTE_JOB_V3 || ((opt.book || opt.slides) && i < 8) || (opt.shelf && i < 16) || (opt.drive && i < 14)); i++) ctx.processFilesToNotes();
+for (let i = 0; i < 30 && (i === 0 || props.NOTE_JOB_V3 || ((opt.book || opt.slides) && i < 8) || (opt.shelf && i < 16) || (opt.drive && i < 14)); i++) { ctx.processFilesToNotes(); if (opt.hai) haiSim(); }
 
 function checkSlides(out) {
   assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
@@ -957,6 +1032,7 @@ if (opt.drive) {
 if (opt.quizMode) return checkQuizMode(out);
 if (opt.shelf) return checkShelf(out);
 if (opt.slides) return checkSlides(out);
+if (opt.hai) return checkHai(out);
 if (opt.book) return checkBook(out);
 assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
 assert.ok(!props.NOTE_BREAKER_V3 || !JSON.parse(props.NOTE_BREAKER_V3).paused, '不應該暫停');
@@ -1032,6 +1108,7 @@ runScenario({ name: '依課程類型分到子頁面：科內 VS lecture 資料�
 runScenario({ name: '科內 workspace 中途失敗，主要照常完成', deptFailAt: 2 });
 runScenario({ name: '教科書 PDF（資料夾與 [書] 檔名）', book: true });
 runScenario({ name: '教科書 PDF 寫進另外的教科書資料庫', book: true, bookDb: true });
+runScenario({ name: '院內 AI 模式：逐段交給院內電腦的書籤、等太久改回 Gemini', book: true, hai: true });
 runScenario({ name: '投影片（PPT）轉筆記：只有投影片、表單上傳、錄音附同名簡報', slides: true });
 runScenario({ name: '科務入口「📝 筆記」API：登入、分段上傳、送出、狀態、控制台權限', api: true });
 runScenario({ name: '泌尿醫學知識庫：toggle 裡的章節分頁、論文分頁、圖片資料夾、已有筆記略過、科內只有頁面', shelf: true });
