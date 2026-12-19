@@ -92,8 +92,10 @@ function mtgWeek_(f,cache,yr){const mmdd=f.getName();const files=[];let main=nul
   if(main){w.mid=main.getId();w.mt=main.getLastUpdated().getTime();w.mn=main.getName();
     const c=cache[w.mid+'|'+w.mt];let blob=null;const B=()=>blob||(blob=mtgBlob_(main));
     // v2：多存公告／會議投影片的內文（notes）；舊快取沒有 notes 的重讀一次
-    if(c&&c.outline&&c.outline.length&&c.v===2){w.outline=c.outline;w.how=c.how;w.notes=c.notes||[];w.v=2}
+    if(c&&c.outline&&c.outline.length&&c.v===2){w.outline=c.outline;w.how=c.how;w.notes=c.notes||[];w.v=2;if(c.todos)w.todos=c.todos}
     else{try{const r=mtgOutline_(B());w.outline=r.items;w.how=r.how;w.notes=r.notes;w.v=2}catch(e){w.err=String(e).slice(0,120)}}
+    // 科會待辦：有 AI 金鑰時，最近 3 週～未來 5 週的簡報請 AI 從議程與公告內文挑出「要人去做的事」（晨會網站「事項追蹤」自動列出）
+    if(!w.todos&&w.outline.length&&mtgRecent_(w.d)&&aiKey_()){try{w.todos=mtgTodoAI_(w)}catch(e){console.log('科會待辦',w.d,e)}}
     // 截圖辨識：只做最近 3 週～未來 5 週的晨會，簡報沒改過就沿用上次結果
     // 有設定 CLAUDE_API_KEY 之後，舊的 OCR 結果會用 AI 重新辨識一次
     if(c&&c.img&&(c.imgBy==='ai'||!aiKey_())){w.img=c.img;w.imgBy=c.imgBy||'ocr'}
@@ -325,7 +327,7 @@ const MTG_CONF=[
  {key:'jua',title:'JUA 第114回日本泌尿器科学会総会',date:'2027-04-15',end:'2027-04-17',place:'神戶國際會議場',deadline:'',late:'',url:''},
  {key:'tsa',title:'台灣外科醫學會年會',date:'',end:'',place:'',deadline:'',late:'',url:'',note:'2026 年在 4/25–26，2027 日期待公布'},
  {key:'aua',title:'AUA2027 美國泌尿科醫學會年會',date:'2027-05-21',end:'2027-05-24',place:'San Diego Convention Center',deadline:'2026-11-02',late:'',url:'https://www.auanet.org/AUA2027'},
- {key:'tua',title:'TUA 年會',date:'',end:'',place:'',deadline:'',late:'',url:'https://www.tua.org.tw/',note:'2026 年在 8/22–23，2027 日期待公布'},
+ {key:'tua',title:'TUA 2027 年會',date:'2027-08-20',end:'2027-08-22',place:'8/20 台中榮總（Live Surgery）、8/21–22 臺中國際會展中心',deadline:'2027-03-31',late:'',url:'https://www.tua.org.tw/',note:'ISTUA 截稿 4/30（2026/12/22 科會公告）'},
  {key:'uaa',title:'UAA 亞洲泌尿科醫學會年會',date:'2027-09-08',end:'2027-09-11',place:'Bangkok（待官方確認）',deadline:'',late:'',url:''}];
 /* 醫學會最新資訊（網路搜尋）：日期、地點、投稿截止、錄取通知日／名單、報名開放／早鳥／截止 */
 function confAI_(){const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
@@ -491,6 +493,15 @@ function attSave_(bytes,mime,name){const h={Authorization:'Bearer '+ScriptApp.ge
   UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+id+'/permissions',{method:'post',contentType:'application/json',headers:h,muteHttpExceptions:true,payload:JSON.stringify({role:'reader',type:'anyone'})});
   return{id,name,mime,own:1}}
 function attTrash_(id){try{UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+id,{method:'delete',headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true})}catch(e){}}
+/* 科會待辦（AI）：只送議程標題與公告投影片內文（已濾掉病人字眼），回傳事項、負責人、期限 */
+const TODO_SCHEMA={type:'object',additionalProperties:false,required:['todos'],properties:{todos:{type:'array',items:{type:'object',additionalProperties:false,required:['title','who','due','note'],properties:{
+  title:{type:'string',description:'要做的事，一句話，含時間地點'},who:{type:'string',description:'負責人或對象：人名用「、」分隔，或 住院醫師／R1／總醫師／主治／全體；不明就空字串'},
+  due:{type:'string',description:'期限或活動日期 YYYY-MM-DD，沒有就空字串'},note:{type:'string',description:'補充，沒有就空字串'}}}}}};
+function mtgTodoAI_(w){const txt=['【議程】',...(w.outline||[]),...(w.notes||[]).flatMap(n=>['','【'+n.title+'】',...n.lines])].join('\n').slice(0,12000);
+  const r=aiCall_([{type:'text',text:'以下是泌尿科 '+w.d+' 科會（晨會）簡報的議程與公告內容。請列出科內同仁「需要去做、準備、參加或注意期限」的事項（例如：要預報、要投稿、要參加評核、要挑 case、要報名、某系統某天啟用要熟悉）。\n'
+    +'不要列：單純的規定說明、心得分享、已經結束的事、病人相關內容。年份沒寫時用 '+w.d+' 之後最近的日期。最多 10 項，沒有就回空陣列。\n\n'+txt}],{schema:TODO_SCHEMA});
+  const bad=/(^|\D)\d{7,8}(\D|$)|病歷號|床號|病人|患者/;
+  return((r&&r.todos)||[]).map(x=>({title:String(x.title||'').trim().slice(0,120),who:String(x.who||'').slice(0,60),due:aiD_(x.due),note:String(x.note||'').slice(0,120)})).filter(x=>x.title&&!bad.test(x.title+x.note)).slice(0,10)}
 function mtgBlob_(file){
   if(file.getMimeType()==='application/vnd.google-apps.presentation'){
     return UrlFetchApp.fetch('https://docs.google.com/presentation/d/'+file.getId()+'/export/pptx',{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()}}).getBlob()}
