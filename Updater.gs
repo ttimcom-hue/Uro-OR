@@ -1,12 +1,12 @@
 // 從 GitHub 自動更新本 Apps Script 專案（不用再手動貼程式）
-// 第一次：照「開發說明.md › 自動更新」設定好後，在編輯器執行 setupAutoUpdate() 一次並授權。
+// 第一次：照「docs/共用架構.md › Apps Script 自動更新」設定好後，在編輯器執行 setupAutoUpdate() 一次並授權。
 // 之後：每小時檢查 GitHub main 分支，有變更就自動
 //   1) 更新專案裡的 Code、CancerSheet、Line、Study、Surg、Push、Updater、index（其他檔案與 appsscript.json 不動）
 //   2) 建立新版本並更新現有的網頁應用程式部署（/exec 網址不變）
 //   3) CancerSheet 有變就在 1 分鐘後自動執行 setupCancerSheet()
 // 也可以在試算表選單「🔄 程式更新」手動立即更新。
 // 需要：script.google.com/home/usersettings 開啟「Google Apps Script API」，
-//       appsscript.json 列出 oauthScopes（見開發說明）。
+//       appsscript.json 列出 oauthScopes（見 docs/共用架構.md）。
 
 const GH_RAW = 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/';
 // [repo 路徑, 專案內檔名, 類型, 用來找舊檔的特徵（行首的函式宣告；用 ^ 避免比對到本檔這幾行字）]
