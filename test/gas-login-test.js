@@ -24,8 +24,8 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
 vm.runInContext(src + `
 dataGet_=k=>this.store[k]?JSON.stringify(this.store[k]):'';
 dataSet_=(k,v)=>{this.store[k]=JSON.parse(v)};
-shareList_=()=>({all:['test.doctor@example.com'],admins:[]});
-this.T={doPost,authOn,CID:GOOGLE_CLIENT_ID,GAS_PAGES,sessEmail_};`, Object.assign(ctx, { store }));
+shareList_=()=>({all:this.share||['test.doctor@example.com'],admins:[]});
+this.T={doPost,authOn,CID:GOOGLE_CLIENT_ID,GAS_PAGES,sessEmail_,canPHI_};`, Object.assign(ctx, { store }));
 const T = ctx.T;
 if (!T.authOn()) { console.log('GOOGLE_CLIENT_ID 沒設定，略過'); process.exit(0); }
 const post = p => T.doPost({ parameter: p, postData: { contents: new URLSearchParams(p).toString() } });
@@ -64,7 +64,7 @@ assert.ok(T.GAS_PAGES.roster && T.GAS_PAGES.aplus);
 // 一般的 JSON POST 不受影響
 assert.ok(JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.stringify({ action: 'claim', code: 'NOPE0000' }) } }).t).ok === false);
 
-// 交班單側邊欄「⚡ A+ 交班書籤」（hdtok）：連線金鑰＋Google 身分 token → 12 小時登入憑證
+// 交班單側邊欄「⚡ A+ 交班書籤」（hdtok）：連線金鑰＋Google 身分 token → 30 天書籤憑證；🚫 作廢我的 A+ 書籤（hdrevoke）
 {
   const hd = b => JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.stringify(Object.assign({ action: 'hdtok' }, b)) } }).t);
   const idt = Object.assign({}, good, { aud: 'some-other-client.apps.googleusercontent.com' });   // 交班單專案的 client，和網頁登入不同
@@ -74,10 +74,24 @@ assert.ok(JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.string
   assert.strictEqual(hd({ key: 'wrong', id_token: 'x' }).err, 'key', '金鑰不對不給');
   let r = hd({ key: props.HD_LINK_KEY, id_token: 'x' });
   assert.ok(r.ok, JSON.stringify(r));
-  const hrs = (r.value.exp - Date.now()) / 3600e3;
-  assert.ok(hrs > 11.9 && hrs <= 12, '12 小時有效：' + hrs);
+  const days = (r.value.exp - Date.now()) / 864e5;
+  assert.ok(days > 29.9 && days <= 30, '30 天有效：' + days);
   assert.strictEqual(T.sessEmail_(r.value.token), 'test.doctor@example.com', '憑證可以用');
   assert.deepStrictEqual(Object.keys(r.value.me), ['name'], '書籤裡只放名字');
+  // 每次使用都檢查交班單權限：被移出共用名單，書籤就讀不到病人資料
+  assert.strictEqual(T.canPHI_(r.value.token), true);
+  ctx.share = ['someone.else@example.com']; assert.strictEqual(T.canPHI_(r.value.token), false, '移出交班單共用名單後書籤不能讀資料'); ctx.share = null;
+  // 作廢：要連線金鑰＋本人身分；作廢後舊書籤全部失效，重新產生的可以用，其他人的書籤不受影響
+  const r2 = hd({ key: props.HD_LINK_KEY, id_token: 'x' }).value.token;
+  const rv = b => JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.stringify(Object.assign({ action: 'hdrevoke' }, b)) } }).t);
+  assert.strictEqual(rv({ key: 'wrong', id_token: 'x' }).err, 'key', '金鑰不對不能作廢');
+  const other = 'sess:otherhash'; props[other] = JSON.stringify({ e: 'other@example.com', exp: Date.now() + 864e5, bm: 1, g: 0 });
+  const v = rv({ key: props.HD_LINK_KEY, id_token: 'x' });
+  assert.ok(v.ok && v.value.n === 2, JSON.stringify(v));
+  assert.strictEqual(T.sessEmail_(r.value.token), '', '作廢後舊書籤失效'); assert.strictEqual(T.sessEmail_(r2), '', '作廢後舊書籤失效');
+  assert.ok(props[other], '別人的書籤不受影響');
+  const r3 = hd({ key: props.HD_LINK_KEY, id_token: 'x' }).value.token;
+  assert.strictEqual(T.sessEmail_(r3), 'test.doctor@example.com', '作廢後重新產生的可以用');
   tok = Object.assign({}, idt, { email: 'stranger@example.com' });
   assert.strictEqual(hd({ key: props.HD_LINK_KEY, id_token: 'x' }).err, 'auth', '沒有交班單權限不給');
   tok = Object.assign({}, idt, { exp: String(Math.floor(Date.now() / 1000) - 10) });

@@ -574,7 +574,9 @@ function authOn(){return !!GOOGLE_CLIENT_ID}
 function sessHash_(t){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(t)))}
 function sessEmail_(t){if(!t)return '';const h=sessHash_(t),C=CacheService.getScriptCache();let v=C.get('s:'+h);
   if(!v){v=PropertiesService.getScriptProperties().getProperty('sess:'+h);if(v)try{C.put('s:'+h,v,600)}catch(e){}}
-  if(!v)return '';const s=JSON.parse(v);return s.exp>Date.now()?s.e:''}
+  if(!v)return '';const s=JSON.parse(v);if(!(s.exp>Date.now()))return '';
+  if(s.bm&&(s.g||0)!==(+PropertiesService.getScriptProperties().getProperty('bmrev:'+s.e)||0))return '';   // 書籤憑證被「作廢我的 A+ 書籤」作廢了（作廢次數不同）
+  return s.e}
 const em_=e=>String(e||'').trim().toLowerCase();
 const emails_=s=>String(s||'').split(/[,;\s]+/).map(em_).filter(e=>/@/.test(e));
 // 交班單共用名單：{all:核可帳號, admins:管理員}，快取 10 分鐘
@@ -641,7 +643,7 @@ function authRequests_(sess,clear){if(!admin_(sessEmail_(sess)))throw new Error(
   if(clear){reqsPut_(reqsGet_().filter(x=>x.e!==em_(clear)))}
   return reqsGet_().slice().reverse().map(x=>Object.assign({},x,{ok:approved_(x.e)}))}
 function sessClean_(P){const all=P.getProperties(),now=Date.now();Object.keys(all).forEach(k=>{if(/^sess:/.test(k)){try{if(JSON.parse(all[k]).exp<now)P.deleteProperty(k)}catch(e){P.deleteProperty(k)}}})}
-function sessNew_(email,ms){const tok=Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),s={e:email,exp:Date.now()+(ms||SESSION_DAYS*864e5)};
+function sessNew_(email,ms,bm){const tok=Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),s={e:email,exp:Date.now()+(ms||SESSION_DAYS*864e5)};if(bm){s.bm=1;s.g=+PropertiesService.getScriptProperties().getProperty('bmrev:'+email)||0}
   const P=PropertiesService.getScriptProperties();sessClean_(P);P.setProperty('sess:'+sessHash_(tok),JSON.stringify(s));return{token:tok,exp:s.exp,me:meFor_(email)}}
 // 用 Google 登入回傳的 ID token 換一個 30 天的登入憑證
 function authVerify_(idToken,nonce){if(!authOn())throw new Error('off');
@@ -652,17 +654,27 @@ function authVerify_(idToken,nonce){if(!authOn())throw new Error('off');
   const email=String(t.email).toLowerCase(),u=userGet_(email);if(!u.name)u.name=t.name||'';u.gname=t.name||'';u.pic=t.picture||'';u.last=Date.now();userPut_(email,u);
   return email}
 // 交班單側邊欄「⚡ A+ 交班書籤」：交班單的 Apps Script（HandoffDoc.gs）送連線金鑰（Updater 放進那個專案的 HD_LINK_KEY，
-// 證明是交班單送來的）＋那個人的 Google 身分 token（ScriptApp.getIdentityToken，證明是誰）→ 有交班單權限就給一個 HD_BM_HOURS 小時的登入憑證，放進書籤
-const HD_BM_HOURS=12;
-function authHdTok_(b){const k=PropertiesService.getScriptProperties().getProperty('HD_LINK_KEY');if(!k||String(b.key||'')!==k)throw new Error('key');
+// 證明是交班單送來的）＋那個人的 Google 身分 token（ScriptApp.getIdentityToken，證明是誰）→ 有交班單權限就給一個 HD_BM_DAYS 天的書籤憑證（bm），放進書籤。
+// 書籤憑證每次使用仍檢查交班單權限（canPHI_→approved_），被移出共用名單就不能用；「作廢我的 A+ 書籤」（hdrevoke）讓這個人之前做的書籤全部失效
+const HD_BM_DAYS=30;
+function hdIdEmail_(b){const k=PropertiesService.getScriptProperties().getProperty('HD_LINK_KEY');if(!k||String(b.key||'')!==k)throw new Error('key');
   const r=UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(String(b.id_token||'')),{muteHttpExceptions:true});
   if(r.getResponseCode()!==200)throw new Error('token');const t=JSON.parse(r.getContentText());
   if(!t.email||String(t.email_verified)!=='true'||+t.exp*1000<Date.now()||!/accounts\.google\.com$/.test(String(t.iss)))throw new Error('token');
-  const e=String(t.email).toLowerCase();if(authOn()&&!approved_(e))throw new Error('auth');
-  const s=sessNew_(e,HD_BM_HOURS*3600e3);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
-// 院內小工具頁「⚡ 已登入的 A+ 交班書籤」：已登入科務入口的核可帳號，換一個 HD_BM_HOURS 小時的登入憑證放進書籤（和交班單選單那顆一樣，只是不用打開交班單）
+  return String(t.email).toLowerCase()}
+function authHdTok_(b){const e=hdIdEmail_(b);if(authOn()&&!approved_(e))throw new Error('auth');
+  const s=sessNew_(e,HD_BM_DAYS*864e5,true);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
+// 交班單選單「🚫 作廢我的 A+ 書籤」：這個人之前做的書籤憑證全部失效（交班單送連線金鑰＋身分 token，證明是本人）
+function authHdRevoke_(b){return bmRevoke_(hdIdEmail_(b))}
+// 院內小工具頁「🚫 作廢我的書籤」：已登入科務入口的人作廢自己做過的書籤
+function authBmRevoke_(sess){const e=sessEmail_(sess);if(!e)throw new Error('auth');return bmRevoke_(e)}
+function bmRevoke_(e){const P=PropertiesService.getScriptProperties(),all=P.getProperties();let n=0;
+  P.setProperty('bmrev:'+e,String((+P.getProperty('bmrev:'+e)||0)+1));
+  Object.keys(all).forEach(k=>{if(!/^sess:/.test(k))return;try{const s=JSON.parse(all[k]);if(s.bm&&s.e===e){P.deleteProperty(k);CacheService.getScriptCache().remove('s:'+k.slice(5));n++}}catch(x){}});
+  return{n}}
+// 院內小工具頁「⚡ 已登入的 A+ 交班書籤」：已登入科務入口的核可帳號（＝交班單共用名單），換一個 HD_BM_DAYS 天的書籤憑證（和交班單選單那顆一樣，只是不用打開交班單）
 function authBmTok_(sess){const e=sessEmail_(sess);if(!e)throw new Error('auth');if(authOn()&&!approved_(e))throw new Error('auth');
-  const s=sessNew_(e,HD_BM_HOURS*3600e3);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
+  const s=sessNew_(e,HD_BM_DAYS*864e5,true);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
 function authLogin_(idToken){return sessNew_(authVerify_(idToken))}
 function authLogout_(sess){if(!sess)return;const h=sessHash_(sess);PropertiesService.getScriptProperties().deleteProperty('sess:'+h);CacheService.getScriptCache().remove('s:'+h)}
 // 登入碼：已登入的瀏覽器產生 8 碼（10 分鐘、一次有效），在主畫面 App 等無法跳出 Google 登入的地方輸入
@@ -780,7 +792,9 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='login')return run(()=>authLogin_(b.id_token));
   if(b.action==='claim')return run(()=>authClaim_(b.code));
   if(b.action==='hdtok')return run(()=>authHdTok_(b));
+  if(b.action==='hdrevoke')return run(()=>authHdRevoke_(b));
   if(b.action==='bmtok')return run(()=>authBmTok_(b.sess));
+  if(b.action==='bmrevoke')return run(()=>authBmRevoke_(b.sess));
   if(b.action==='logout')return run(()=>{authLogout_(b.sess);return true});
   if(b.action==='code')return run(()=>authCode_(b.sess));
   if(b.action==='prefs')return run(()=>authPrefs_(b.sess,b));
