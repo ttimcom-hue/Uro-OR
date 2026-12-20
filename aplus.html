@@ -56,6 +56,7 @@ details>:not(summary){font-size:14px}
  <a href="#note"><b>📝 A+ 病歷</b><span>A+ 幫你寫 Progress／Discharge note</span></a>
  <a href="#aplus"><b>🧩 A+ 交班小幫手</b><span>A+ 整理病人，寫進黃部長交班單</span></a>
  <a href="#hai"><b>🤖 院內 AI</b><span>醫院自己的 AI 整理病歷、報告，資料不出院</span></a>
+ <a href="#or-sync"><b>🔄 刀表同步</b><span>HIS 匯出手術工作表後，自動複製到刀房調度板</span></a>
 </nav>
 <p class="tip">📌 <b>書籤怎麼放</b>：Chrome 按 <code>Ctrl+Shift+B</code> 叫出書籤列，用滑鼠把藍色按鈕<b>拖到書籤列放開</b>（不要用點的）。只要拖一次，之後工具更新會自動用最新版。</p>
 
@@ -238,6 +239,18 @@ details>:not(summary){font-size:14px}
  <p class="warn">⚠️ 每個人用<b>自己的</b>代號，紀錄會記在那個代號下；設定只存在你那台電腦，不會存進這個網站。用程式呼叫院內 AI，建議先跟資訊室確認可以再大家一起用。AI 的回覆只是草稿，進病歷前一定自己核對。</p>
 </section>
 
+<section id="or-sync">
+ <h2>🔄 刀表同步<span class="where">院內電腦</span></h2>
+ <p class="mut">在 HIS 按一次「匯出手術工作表」後，這支小工具會自動把刀表整理成調度板能吃的格式、去識別（只留房號／時段／術式／主治，拿掉病歷號和姓名）複製到剪貼簿，到<a href="index.html">刀房調度板</a>按 Ctrl+V 就匯入。固定間隔自動看檔案有沒有更新，不做隨機。</p>
+ <div class="row"><button class="btn o" id="orSync">⬇ 下載刀表同步小工具（ZIP）</button><span class="mut" id="orSyncMsg"></span></div>
+ <ol>
+  <li>解壓縮到固定資料夾（例如 <code>D:\tools\or-sync</code>），雙擊 <code>setup.bat</code>：會先跑自我測試（看到 PASS）、設開機自動監看、在桌面放「複製刀表到調度板」捷徑。</li>
+  <li>校正一次：在那個資料夾開 PowerShell 跑下面這行，把畫面或 <code>out\or-structure.txt</code> 貼回來（只有欄位結構，沒有病人資料）：<br><code>powershell -ExecutionPolicy Bypass -File or-sync.ps1 -Describe</code></li>
+  <li>日常：HIS 按「匯出手術工作表」→ 到調度板按 <kbd>Ctrl</kbd>+<kbd>V</kbd>。中文變亂碼就把 <code>or-sync-config.ini</code> 的 <code>Encoding</code> 改成 <code>big5</code>。</li>
+ </ol>
+ <p class="mut">跑在 Windows 電腦上：院內電腦，或家裡 24 小時開機、開著 Horizon 的 Windows 電腦；手機不行。不想自動監看了，雙擊 <code>uninstall-or-sync.bat</code>。</p>
+</section>
+
 <div class="warn">⚠️ 病歷屬敏感個資，請遵守院內資安與個資規範。這些工具只在你的瀏覽器內執行，病人資料不經第三方伺服器、不存進這個網站；A+ 的內容只在 A+ 頁面記憶體裡，關掉就清掉。公用電腦用完請在面板按「登出／解除設定」。</div>
 </main>
 <script src="auth.js"></script>
@@ -382,6 +395,14 @@ $('#haiAhk').onclick=async()=>{const b=$('#haiAhk'),m=$('#haiAhkMsg');b.disabled
  catch(e){m.textContent='下載失敗：'+(e.message||e)}
  b.disabled=false};
 /* ==/院內 AI== */
+/* ==刀表同步 or-sync ZIP（從 his-tools/or-sync 即時打包）== */
+const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.bat','watch-hidden.vbs','install-or-sync.bat','uninstall-or-sync.bat','copy-or.bat','README.txt'];
+(function(){const _b=$('#orSync');if(!_b)return;_b.onclick=async()=>{const b=$('#orSync'),m=$('#orSyncMsg');b.disabled=true;m.textContent='準備中…';
+ try{let files=null,last;for(const base of ['his-tools/or-sync/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/his-tools/or-sync/']){try{const out=[];for(const f of OR_SYNC)out.push({name:'or-sync/'+f,data:await grab(base,f)});files=out;break}catch(e){last=e}}
+  if(!files)throw last;const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='or-sync.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
+ catch(e){m.textContent='下載失敗：'+(e.message||e)}
+ b.disabled=false};})();
+/* ==/刀表同步== */
 
 // 外掛的檔案清單由 manifest.json 決定（背景、content scripts、圖示）＋安裝說明；先抓本站，抓不到改抓 jsDelivr
 const BASES=['aplus-ext/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/'];
