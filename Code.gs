@@ -55,6 +55,31 @@ function meetingRules(){let P={};try{P=JSON.parse(dataGet_('meeting/plan')||'{}'
   (P.items||[]).filter(x=>x&&!x.del&&x.t==='notice'&&x.title).forEach(x=>{const k='p:'+x.id,p=pin(k);if(!p&&!(x.d>=cut))return;const lines=String(x.note||'').split(/\n+/).map(s=>s.trim()).filter(Boolean);
     out.push({k,d:x.d||today,title:x.title,lines,tags:tag(x.title+' '+lines.join(' ')),pin:!!p,until:p?p.until||'':''})});
   out.sort((a,b)=>(b.pin-a.pin)||(a.d<b.d?1:-1));return{ts:Date.now(),items:out.slice(0,40)}}
+/* 投稿狀況表自動同步（meeting/plan.subs）：最近 120 天科會簡報裡的「投稿狀況／投稿接受結果」表格（weeks[].notes 的表格列）
+   → 依投影片標題判斷醫學會（對 MTG_CONF）與狀態（口頭／討論式海報／非討論式海報／投稿狀況＝已投稿），一位報告人一筆。
+   已有的只補空白的題目、指導主治，狀態只往後推（準備中→已投稿→接受／未錄取），不會蓋掉手動改過更後面的狀態；題目空白的列（還沒投）不加。 */
+const SUB_RANK=s=>/^接受|未錄取|撤回/.test(s||'')?2:s==='已投稿'?1:0;
+function subConf_(t){const T=String(t||'');const k=/半年會/.test(T)?'tua_mid':/外科/.test(T)?'tsa':/UAA/i.test(T)?'uaa':/\bAUA\b/.test(T)?'aua':/EAU/.test(T)?'eau':/JUA|日本泌尿/.test(T)?'jua':/TUA|泌尿科醫學會/.test(T)&&/年會/.test(T)?'tua':'';
+  const c=MTG_CONF.find(x=>x.key===k);return{ck:k,conf:c?c.title:T.replace(/\s*[-－–].*$/,'').replace(/投稿.*$/,'').replace(/[（(].*?[)）]/g,'').trim().slice(0,40)}}
+function subsParse_(weeks,today){const cut=Utilities.formatDate(new Date(Date.now()-120*864e5),'Asia/Taipei','yyyy-MM-dd'),out=[];
+  (weeks||[]).filter(w=>w.d>=cut&&w.d<=today).sort((a,b)=>a.d<b.d?-1:1).forEach(w=>(w.notes||[]).forEach(n=>{const T=n.title||'';if(!/投稿|錄取|接受結果/.test(T))return;
+    const st=/非討論/.test(T)?'接受－非討論式海報':/討論式/.test(T)?'接受－討論式海報':/口頭|oral|podium/i.test(T)?'接受－口頭':/海報|壁報|poster/i.test(T)?'接受－壁報':/錄取|接受/.test(T)?'接受－壁報':'已投稿';
+    const C=subConf_(T);if(!C.ck&&!C.conf)return;const rows=(n.lines||[]).filter(l=>l.indexOf(' ｜ ')>0).map(l=>l.split(' ｜ ').map(x=>x.trim()));if(!rows.length)return;
+    let hi=rows.findIndex(r=>r.some(c=>/題目|topic|title/i.test(c))),H=hi>=0?rows[hi]:[];
+    const ci=re=>H.findIndex(c=>re.test(c)),iw=ci(/報告|醫師|人員|作者|姓名/),it=ci(/題目|topic|title/i),is=ci(/supervisor|指導|主治/i);
+    rows.forEach((r,i)=>{if(i===hi)return;const who=String(r[iw>=0?iw:0]||'').replace(/醫師|專師|護理師|[（(][^)）]*[)）]|\s/g,'');
+      const title=String(it>=0?r[it]:r.slice(1).sort((a,b)=>b.length-a.length)[0]||'').trim(),sup=is>=0?String(r[is]||'').replace(/醫師|主任|部長|\s/g,''):'';
+      if(!/^[\u4e00-\u9fff]{2,4}$/.test(who)||title.length<8||/(^|\D)\d{7,8}(\D|$)/.test(title))return;out.push({...C,who,title:title.slice(0,300),sup:sup.slice(0,10),st,d:w.d})})}));
+  return out}
+function subsAutoSync_(weeks){const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd'),got=subsParse_(weeks,today);if(!got.length)return 0;
+  {let P={};try{P=JSON.parse(dataGet_('meeting/plan')||'{}')||{}}catch(e){}
+    const subs=P.subs=P.subs||[];let n=0;const now=Date.now();
+    got.forEach(g=>{const x=subs.find(y=>y&&!y.del&&y.who===g.who&&(g.ck?y.ck===g.ck:y.conf===g.conf));
+      if(!x){subs.push({id:'sa'+now.toString(36)+n,ck:g.ck,conf:g.conf,who:g.who,title:g.title,sup:g.sup,st:g.st,src:'科會簡報 '+g.d,ts:now});n++;return}
+      let ch=false;if(!x.title&&g.title){x.title=g.title;ch=true}if(!x.sup&&g.sup){x.sup=g.sup;ch=true}
+      if(SUB_RANK(g.st)>SUB_RANK(x.st)||(x.st==='接受－壁報'&&/討論式海報$/.test(g.st))){x.st=g.st;ch=true}
+      if(ch){x.ts=now;x.src='科會簡報 '+g.d;n++}});
+    if(n){P.ts=now;dataSet_('meeting/plan',JSON.stringify(P))}return n}}
 function meetingRead(){const sh=mtgSheet_(),n=sh.getLastRow();let ts=0,left=0;const weeks=[];
   if(n)sh.getRange(1,1,n,2).getDisplayValues().forEach(r=>{if(r[0]==='ts')ts=+r[1]||0;else if(r[0]==='left')left=+r[1]||0;else if(r[1]){try{weeks.push(JSON.parse(r[1]))}catch(e){}}});
   weeks.sort((a,b)=>a.d<b.d?1:-1);return{ts,left,weeks}}
@@ -77,6 +102,7 @@ function meetingScan(){const t0=Date.now();
     try{const w=mtgWeek_(c,cache,yr);if(w.err)errs++;weeks.push(w)}catch(e){errs++;console.log(c.getName(),e)}});
   weeks.sort((a,b)=>a.d<b.d?1:-1);
   const res={ts:Date.now(),left,weeks};meetingWrite_(res);
+  try{const n=subsAutoSync_(weeks);if(n)console.log('投稿狀況表：自動更新 '+n+' 筆')}catch(e){console.log('投稿狀況表',e)}
   ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='meetingScan').forEach(t=>ScriptApp.deleteTrigger(t));
   if(left)ScriptApp.newTrigger('meetingScan').timeBased().after(60*1000).create();
   console.log('晨會：找到 '+folders.length+' 個週資料夾，讀到議程 '+weeks.filter(w=>w.outline&&w.outline.length).length+' 週'+(errs?'，'+errs+' 週讀取失敗':'')+(left?'，還有 '+left+' 週下次繼續':''));
@@ -92,8 +118,10 @@ function mtgWeek_(f,cache,yr){const mmdd=f.getName();const files=[];let main=nul
   if(main){w.mid=main.getId();w.mt=main.getLastUpdated().getTime();w.mn=main.getName();
     const c=cache[w.mid+'|'+w.mt];let blob=null;const B=()=>blob||(blob=mtgBlob_(main));
     // v2：多存公告／會議投影片的內文（notes）；舊快取沒有 notes 的重讀一次
-    if(c&&c.outline&&c.outline.length&&c.v===2){w.outline=c.outline;w.how=c.how;w.notes=c.notes||[];w.v=2}
-    else{try{const r=mtgOutline_(B());w.outline=r.items;w.how=r.how;w.notes=r.notes;w.v=2}catch(e){w.err=String(e).slice(0,120)}}
+    if(c&&c.outline&&c.outline.length&&c.v===3){w.outline=c.outline;w.how=c.how;w.notes=c.notes||[];w.v=3;if(c.todos)w.todos=c.todos}
+    else{try{const r=mtgOutline_(B());w.outline=r.items;w.how=r.how;w.notes=r.notes;w.v=3;if(c&&c.todos)w.todos=c.todos}catch(e){w.err=String(e).slice(0,120)}}
+    // 科會待辦：有 AI 金鑰時，最近 3 週～未來 5 週的簡報請 AI 從議程與公告內文挑出「要人去做的事」（晨會網站「事項追蹤」自動列出）
+    if(!w.todos&&w.outline.length&&mtgRecent_(w.d)&&aiKey_()){try{w.todos=mtgTodoAI_(w)}catch(e){console.log('科會待辦',w.d,e)}}
     // 截圖辨識：只做最近 3 週～未來 5 週的晨會，簡報沒改過就沿用上次結果
     // 有設定 CLAUDE_API_KEY 之後，舊的 OCR 結果會用 AI 重新辨識一次
     if(c&&c.img&&(c.imgBy==='ai'||!aiKey_())){w.img=c.img;w.imgBy=c.imgBy||'ocr'}
@@ -325,7 +353,7 @@ const MTG_CONF=[
  {key:'jua',title:'JUA 第114回日本泌尿器科学会総会',date:'2027-04-15',end:'2027-04-17',place:'神戶國際會議場',deadline:'',late:'',url:''},
  {key:'tsa',title:'台灣外科醫學會年會',date:'',end:'',place:'',deadline:'',late:'',url:'',note:'2026 年在 4/25–26，2027 日期待公布'},
  {key:'aua',title:'AUA2027 美國泌尿科醫學會年會',date:'2027-05-21',end:'2027-05-24',place:'San Diego Convention Center',deadline:'2026-11-02',late:'',url:'https://www.auanet.org/AUA2027'},
- {key:'tua',title:'TUA 年會',date:'',end:'',place:'',deadline:'',late:'',url:'https://www.tua.org.tw/',note:'2026 年在 8/22–23，2027 日期待公布'},
+ {key:'tua',title:'TUA 2027 年會',date:'2027-08-20',end:'2027-08-22',place:'8/20 台中榮總（Live Surgery）、8/21–22 臺中國際會展中心',deadline:'2027-03-31',late:'',url:'https://www.tua.org.tw/',note:'ISTUA 截稿 4/30（2026/12/22 科會公告）'},
  {key:'uaa',title:'UAA 亞洲泌尿科醫學會年會',date:'2027-09-08',end:'2027-09-11',place:'Bangkok（待官方確認）',deadline:'',late:'',url:''}];
 /* 醫學會最新資訊（網路搜尋）：日期、地點、投稿截止、錄取通知日／名單、報名開放／早鳥／截止 */
 function confAI_(){const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd');
@@ -491,6 +519,15 @@ function attSave_(bytes,mime,name){const h={Authorization:'Bearer '+ScriptApp.ge
   UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+id+'/permissions',{method:'post',contentType:'application/json',headers:h,muteHttpExceptions:true,payload:JSON.stringify({role:'reader',type:'anyone'})});
   return{id,name,mime,own:1}}
 function attTrash_(id){try{UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+id,{method:'delete',headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true})}catch(e){}}
+/* 科會待辦（AI）：只送議程標題與公告投影片內文（已濾掉病人字眼），回傳事項、負責人、期限 */
+const TODO_SCHEMA={type:'object',additionalProperties:false,required:['todos'],properties:{todos:{type:'array',items:{type:'object',additionalProperties:false,required:['title','who','due','note'],properties:{
+  title:{type:'string',description:'要做的事，一句話，含時間地點'},who:{type:'string',description:'負責人或對象：人名用「、」分隔，或 住院醫師／R1／總醫師／主治／全體；不明就空字串'},
+  due:{type:'string',description:'期限或活動日期 YYYY-MM-DD，沒有就空字串'},note:{type:'string',description:'補充，沒有就空字串'}}}}}};
+function mtgTodoAI_(w){const txt=['【議程】',...(w.outline||[]),...(w.notes||[]).flatMap(n=>['','【'+n.title+'】',...n.lines])].join('\n').slice(0,12000);
+  const r=aiCall_([{type:'text',text:'以下是泌尿科 '+w.d+' 科會（晨會）簡報的議程與公告內容。請列出科內同仁「需要去做、準備、參加或注意期限」的事項（例如：要預報、要投稿、要參加評核、要挑 case、要報名、某系統某天啟用要熟悉）。\n'
+    +'不要列：單純的規定說明、心得分享、已經結束的事、病人相關內容。年份沒寫時用 '+w.d+' 之後最近的日期。最多 10 項，沒有就回空陣列。\n\n'+txt}],{schema:TODO_SCHEMA});
+  const bad=/(^|\D)\d{7,8}(\D|$)|病歷號|床號|病人|患者/;
+  return((r&&r.todos)||[]).map(x=>({title:String(x.title||'').trim().slice(0,120),who:String(x.who||'').slice(0,60),due:aiD_(x.due),note:String(x.note||'').slice(0,120)})).filter(x=>x.title&&!bad.test(x.title+x.note)).slice(0,10)}
 function mtgBlob_(file){
   if(file.getMimeType()==='application/vnd.google-apps.presentation'){
     return UrlFetchApp.fetch('https://docs.google.com/presentation/d/'+file.getId()+'/export/pptx',{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()}}).getBlob()}
@@ -511,7 +548,7 @@ function mtgOutline_(blob){
 /* 公告／規定、會議類投影片的內文（晨會網站「公告／規定」顯示細項）：
    標題要像公告或會議，而且不是 MM、預報、個案、影像；表格一列一行（儲存格用 ｜ 隔開）；
    含長串數字、病歷、床號、歲、病人等字眼的行一律丟掉。每週最多 12 張、每張最多 25 行。 */
-const MTG_NOTE_RE=/注意事項|須知|決議|規定|公告|排刀|人力|抽籤|值班|流程|政策|提醒|連假|業務|調整|改善|機制|評核|CCC|chart\s*run|book\s*reading|報名|投稿|會議|月會|年會|研討|課程|masterclass|meeting|congress/i;
+const MTG_NOTE_RE=/論文進度|論文|錄取|接受結果|注意事項|須知|決議|規定|公告|排刀|人力|抽籤|值班|流程|政策|提醒|連假|業務|調整|改善|機制|評核|CCC|chart\s*run|book\s*reading|報名|投稿|會議|月會|年會|研討|課程|masterclass|meeting|congress/i;
 function mtgNotes_(slides,dec){const out=[],bad=s=>/\d{6,}|病歷|床號|\d\s*歲|y\/o|病人|患者|身分證/i.test(s);
   const txt=x=>dec((x.match(/<a:t(?:\s[^>]*)?>[^<]*<\/a:t>/g)||[]).map(t=>t.replace(/<[^>]+>/g,'')).join('')).replace(/\s+/g,' ').trim();
   slides.forEach((b,i)=>{if(!i||out.length>=12)return;let x=b.getDataAsString('UTF-8');const rows=[];
@@ -528,7 +565,7 @@ function mtgNotes_(slides,dec){const out=[],bad=s=>/\d{6,}|病歷|床號|\d\s*�
 //    （保留 EDITORS／action=editors 刀表編輯者名單的伺服器功能，目前網頁沒有使用。）
 //    管理員＝交班單的擁有者與編輯者，加上指令碼屬性 AUTH_ADMIN（逗號分隔 email）。
 // GOOGLE_CLIENT_ID：Google Cloud「OAuth 用戶端 ID（網頁應用程式）」，已授權的 JavaScript 來源要加 GitHub Pages 網址。
-//   留空＝不啟用登入（資料維持原本開放）。設定步驟見 開發說明.md「登入與權限」。
+//   留空＝不啟用登入（資料維持原本開放）。設定步驟見 docs/登入與權限.md。
 const GOOGLE_CLIENT_ID='271644198276-u9n58etp9ie1mu0o6f0i59c3tu763p6f.apps.googleusercontent.com';
 const PRIVATE_KEY=/^(user\/|sess|push\/|research\/)/;    // 只能經由登入 API 存取（push/＝手機通知訂閱清單，見 Push.gs；research/＝研究論文頁的進度與資料集目錄，見 Research.gs）
 const SESSION_DAYS=30;
@@ -537,7 +574,9 @@ function authOn(){return !!GOOGLE_CLIENT_ID}
 function sessHash_(t){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(t)))}
 function sessEmail_(t){if(!t)return '';const h=sessHash_(t),C=CacheService.getScriptCache();let v=C.get('s:'+h);
   if(!v){v=PropertiesService.getScriptProperties().getProperty('sess:'+h);if(v)try{C.put('s:'+h,v,600)}catch(e){}}
-  if(!v)return '';const s=JSON.parse(v);return s.exp>Date.now()?s.e:''}
+  if(!v)return '';const s=JSON.parse(v);if(!(s.exp>Date.now()))return '';
+  if(s.bm&&(s.g||0)!==(+PropertiesService.getScriptProperties().getProperty('bmrev:'+s.e)||0))return '';   // 書籤憑證被「作廢我的 A+ 書籤」作廢了（作廢次數不同）
+  return s.e}
 const em_=e=>String(e||'').trim().toLowerCase();
 const emails_=s=>String(s||'').split(/[,;\s]+/).map(em_).filter(e=>/@/.test(e));
 // 交班單共用名單：{all:核可帳號, admins:管理員}，快取 10 分鐘
@@ -604,7 +643,7 @@ function authRequests_(sess,clear){if(!admin_(sessEmail_(sess)))throw new Error(
   if(clear){reqsPut_(reqsGet_().filter(x=>x.e!==em_(clear)))}
   return reqsGet_().slice().reverse().map(x=>Object.assign({},x,{ok:approved_(x.e)}))}
 function sessClean_(P){const all=P.getProperties(),now=Date.now();Object.keys(all).forEach(k=>{if(/^sess:/.test(k)){try{if(JSON.parse(all[k]).exp<now)P.deleteProperty(k)}catch(e){P.deleteProperty(k)}}})}
-function sessNew_(email,ms){const tok=Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),s={e:email,exp:Date.now()+(ms||SESSION_DAYS*864e5)};
+function sessNew_(email,ms,bm){const tok=Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),s={e:email,exp:Date.now()+(ms||SESSION_DAYS*864e5)};if(bm){s.bm=1;s.g=+PropertiesService.getScriptProperties().getProperty('bmrev:'+email)||0}
   const P=PropertiesService.getScriptProperties();sessClean_(P);P.setProperty('sess:'+sessHash_(tok),JSON.stringify(s));return{token:tok,exp:s.exp,me:meFor_(email)}}
 // 用 Google 登入回傳的 ID token 換一個 30 天的登入憑證
 function authVerify_(idToken,nonce){if(!authOn())throw new Error('off');
@@ -615,17 +654,27 @@ function authVerify_(idToken,nonce){if(!authOn())throw new Error('off');
   const email=String(t.email).toLowerCase(),u=userGet_(email);if(!u.name)u.name=t.name||'';u.gname=t.name||'';u.pic=t.picture||'';u.last=Date.now();userPut_(email,u);
   return email}
 // 交班單側邊欄「⚡ A+ 交班書籤」：交班單的 Apps Script（HandoffDoc.gs）送連線金鑰（Updater 放進那個專案的 HD_LINK_KEY，
-// 證明是交班單送來的）＋那個人的 Google 身分 token（ScriptApp.getIdentityToken，證明是誰）→ 有交班單權限就給一個 HD_BM_HOURS 小時的登入憑證，放進書籤
-const HD_BM_HOURS=12;
-function authHdTok_(b){const k=PropertiesService.getScriptProperties().getProperty('HD_LINK_KEY');if(!k||String(b.key||'')!==k)throw new Error('key');
+// 證明是交班單送來的）＋那個人的 Google 身分 token（ScriptApp.getIdentityToken，證明是誰）→ 有交班單權限就給一個 HD_BM_DAYS 天的書籤憑證（bm），放進書籤。
+// 書籤憑證每次使用仍檢查交班單權限（canPHI_→approved_），被移出共用名單就不能用；「作廢我的 A+ 書籤」（hdrevoke）讓這個人之前做的書籤全部失效
+const HD_BM_DAYS=30;
+function hdIdEmail_(b){const k=PropertiesService.getScriptProperties().getProperty('HD_LINK_KEY');if(!k||String(b.key||'')!==k)throw new Error('key');
   const r=UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token='+encodeURIComponent(String(b.id_token||'')),{muteHttpExceptions:true});
   if(r.getResponseCode()!==200)throw new Error('token');const t=JSON.parse(r.getContentText());
   if(!t.email||String(t.email_verified)!=='true'||+t.exp*1000<Date.now()||!/accounts\.google\.com$/.test(String(t.iss)))throw new Error('token');
-  const e=String(t.email).toLowerCase();if(authOn()&&!approved_(e))throw new Error('auth');
-  const s=sessNew_(e,HD_BM_HOURS*3600e3);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
-// 院內小工具頁「⚡ 已登入的 A+ 交班書籤」：已登入科務入口的核可帳號，換一個 HD_BM_HOURS 小時的登入憑證放進書籤（和交班單選單那顆一樣，只是不用打開交班單）
+  return String(t.email).toLowerCase()}
+function authHdTok_(b){const e=hdIdEmail_(b);if(authOn()&&!approved_(e))throw new Error('auth');
+  const s=sessNew_(e,HD_BM_DAYS*864e5,true);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
+// 交班單選單「🚫 作廢我的 A+ 書籤」：這個人之前做的書籤憑證全部失效（交班單送連線金鑰＋身分 token，證明是本人）
+function authHdRevoke_(b){return bmRevoke_(hdIdEmail_(b))}
+// 院內小工具頁「🚫 作廢我的書籤」：已登入科務入口的人作廢自己做過的書籤
+function authBmRevoke_(sess){const e=sessEmail_(sess);if(!e)throw new Error('auth');return bmRevoke_(e)}
+function bmRevoke_(e){const P=PropertiesService.getScriptProperties(),all=P.getProperties();let n=0;
+  P.setProperty('bmrev:'+e,String((+P.getProperty('bmrev:'+e)||0)+1));
+  Object.keys(all).forEach(k=>{if(!/^sess:/.test(k))return;try{const s=JSON.parse(all[k]);if(s.bm&&s.e===e){P.deleteProperty(k);CacheService.getScriptCache().remove('s:'+k.slice(5));n++}}catch(x){}});
+  return{n}}
+// 院內小工具頁「⚡ 已登入的 A+ 交班書籤」：已登入科務入口的核可帳號（＝交班單共用名單），換一個 HD_BM_DAYS 天的書籤憑證（和交班單選單那顆一樣，只是不用打開交班單）
 function authBmTok_(sess){const e=sessEmail_(sess);if(!e)throw new Error('auth');if(authOn()&&!approved_(e))throw new Error('auth');
-  const s=sessNew_(e,HD_BM_HOURS*3600e3);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
+  const s=sessNew_(e,HD_BM_DAYS*864e5,true);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
 function authLogin_(idToken){return sessNew_(authVerify_(idToken))}
 function authLogout_(sess){if(!sess)return;const h=sessHash_(sess);PropertiesService.getScriptProperties().deleteProperty('sess:'+h);CacheService.getScriptCache().remove('s:'+h)}
 // 登入碼：已登入的瀏覽器產生 8 碼（10 分鐘、一次有效），在主畫面 App 等無法跳出 Google 登入的地方輸入
@@ -685,7 +734,7 @@ function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().
 // Apps Script 版網頁在 googleusercontent.com 的 iframe 裡，Google 的彈出式登入會 origin_mismatch。
 // 改成整頁跳到 Google 登入（auth.js 的 gasLoginUrl：response_mode=form_post、redirect_uri＝這個 /exec），Google 把 id_token POST 回來，
 // 這裡驗證後發一組一次性登入碼（10 分鐘），帶回原本的頁面 ?lc=…，auth.js 用它換成正式的 30 天登入。
-// 一次性設定：Google Cloud Console 這個 OAuth 用戶端的「已授權的重新導向 URI」加上 /exec 網址（見開發說明「登入與權限」）。
+// 一次性設定：Google Cloud Console 這個 OAuth 用戶端的「已授權的重新導向 URI」加上 /exec 網址（見 docs/登入與權限.md「登入與權限」）。
 function oauthReturn_(p){const exec=ScriptApp.getService().getUrl(),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let st={};try{st=JSON.parse(String(p.state||'{}'))||{}}catch(e){}
   const pg=GAS_PAGES[st.pg]?st.pg:'hub';let url=exec+'?page='+pg+(st.h?'&h='+encodeURIComponent(String(st.h).slice(0,200)):''),msg='',ok=false;
@@ -743,7 +792,9 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='login')return run(()=>authLogin_(b.id_token));
   if(b.action==='claim')return run(()=>authClaim_(b.code));
   if(b.action==='hdtok')return run(()=>authHdTok_(b));
+  if(b.action==='hdrevoke')return run(()=>authHdRevoke_(b));
   if(b.action==='bmtok')return run(()=>authBmTok_(b.sess));
+  if(b.action==='bmrevoke')return run(()=>authBmRevoke_(b.sess));
   if(b.action==='logout')return run(()=>{authLogout_(b.sess);return true});
   if(b.action==='code')return run(()=>authCode_(b.sess));
   if(b.action==='prefs')return run(()=>authPrefs_(b.sess,b));

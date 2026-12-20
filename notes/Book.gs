@@ -191,6 +191,8 @@ function planBook_(job) {
   }
   job.totalPages = pages;
   job.cur = 0;
+  // 院內 AI 模式：逐段的細節萃取等院內電腦的書籤來做（投影片照舊用 Gemini：要看圖）
+  if (bookEngine_() === 'hai' && kind !== 'slides' && !job.sessions[0].lite) job.hai = { at: Date.now() };
   job.stage = 'dest';
   Logger.log(`結構導覽完成：${BOOK_KIND_LABEL[kind]}「${job.sessions[0].title}」${pages ? pages + ' 頁，' : ''}${tasks.length} 個 Task｜`
     + tasks.map((t, i) => `${i + 1}. ${t.t}（p.${t.f}–${t.e}）`).join('；').slice(0, 600));
@@ -482,10 +484,11 @@ function bookExtraRules_(start) {
   return list.map((r, i) => `${start + i}. ${r}`).join('\n');
 }
 
-function runBookDetail_(job, s, task) {
+// 細節萃取的 prompt（Gemini 與院內 AI 共用）：prevH1 傳 null＝院內 AI 一次領全部 Task，還不知道上一段的大標題
+function bookDetailPrompt_(s, task, prevH1) {
   const n = s.tasks.indexOf(task) + 1;
   const kr = kindRule_(s);
-  const prompt = fill_(PROMPTS.BOOK_DETAIL, {
+  return fill_(PROMPTS.BOOK_DETAIL, {
     KIND_NAME: kr.name,
     CHAPTER: s.docTitle || s.title,
     OUTLINE: s.tasks.map((t, i) => `Task ${i + 1}：${t.t}（p.${t.f}–${t.e}）${t.sec ? '：' + t.sec : ''}`).join('\n'),
@@ -493,24 +496,36 @@ function runBookDetail_(job, s, task) {
     FROM: task.f,
     TO: task.e,
     SECTIONS: task.sec || task.t,
-    PREV_H1: s.h1 ? `上一個 Task 的大標題（h1）是「${s.h1}」：本 Task 如果還在同一個大標題底下，第一個區塊照樣寫這個 h1（程式會自動去掉重複），接著從 h2 開始。` : '這是第一個 Task：第一個區塊是 h1。',
+    PREV_H1: prevH1 === null
+      ? (n === 1 ? '這是第一個 Task：第一個區塊是 h1。' : '第一個區塊寫本 Task 所屬的大標題（h1，就算和上一個 Task 相同也照寫，程式會自動去掉重複），接著從 h2 開始。')
+      : prevH1 ? `上一個 Task 的大標題（h1）是「${prevH1}」：本 Task 如果還在同一個大標題底下，第一個區塊照樣寫這個 h1（程式會自動去掉重複），接著從 h2 開始。` : '這是第一個 Task：第一個區塊是 h1。',
     STRUCTURE: kr.structure,
     KIND_RULES: kr.rules,
     LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文',
     EXTRA_RULES: bookExtraRules_(11)
   });
+}
+
+function runBookDetail_(job, s, task) {
+  const prompt = bookDetailPrompt_(s, task, s.h1 || '');
   const r = callGemini_([bookPdfPart_(job), { text: prompt }], { tier: 'bulk', schema: SCHEMAS.BLOCKS, temperature: 0.3, tag: '細節萃取' });
   if (r.finishReason === 'MAX_TOKENS') {
     const split = splitBookTask_(task);
     if (split) return { split: split };
     Logger.log('⚠️ 這個 Task 只有一頁一節，輸出仍被截斷，以目前內容繼續。');
   }
-  const d = dropRepeatedH1_(parseBlocks_(r.text), s.h1);
+  return bookDetailFinish_(job, s, task, parseBlocks_(r.text), CONFIG.BOOK_CHECK !== false);
+}
+
+// 細節萃取之後（Gemini 與院內 AI 共用）：去掉重複的 h1、頁碼標記、出處、補漏檢查（check＝要不要用 Gemini 對照 PDF 檢查）、插圖
+function bookDetailFinish_(job, s, task, raw, check) {
+  const n = s.tasks.indexOf(task) + 1;
+  const d = dropRepeatedH1_(raw, s.h1);
   let blocks = d.blocks;
   if (CONFIG.BOOK_PAGE_TAGS !== false) blocks = addPageTags_(blocks, task.f, task.e);   // h2 後面加（p.起–迄）
   if (n === 1 && s.cite) blocks.unshift({ t: 'p', x: '**出處**：' + s.cite });
 
-  if (CONFIG.BOOK_CHECK !== false && blocks.length) {
+  if (check && blocks.length) {
     try {
       const v = callGemini_([bookPdfPart_(job), { text: fill_(PROMPTS.BOOK_CHECK, {
         FROM: task.f, TO: task.e, SECTIONS: task.sec || task.t,
@@ -1009,4 +1024,163 @@ function attachSlidesFile_(job, s, ctxs) {
     }
   });
   useTarget_(ctxs[0].t);
+}
+
+// ---------- 院內 AI（BOOK_ENGINE: 'hai'）：細節萃取交給院內電腦上的「🤖 院內 AI」書籤 ----------
+// 院內 AI 只在院內網路、只收文字，Apps Script 連不到：
+//   1. 結構導覽、核心重點、考點卡照舊用 Gemini（每章 3 次）；逐段的細節萃取改成「等院內 AI」。
+//   2. 院內電腦打開院內 AI 網頁、點書籤「🤖 院內 AI」→「📚 筆記」：用連線碼（HAI_NOTES_KEY）呼叫 hai_next 領 Task 與 prompt、
+//      hai_pdf 分段下載 PDF（瀏覽器用 pdf.js 取出每頁文字與粗體），一段一段問院內 AI，hai_put 把回答送回來。
+//   3. 回答存成「已處理」資料夾裡「院內AI暫存」的檔案（一段一個檔，書籤和排程不會互相蓋掉），排程每 10 分鐘接著寫進 Notion。
+// 等太久（BOOK_HAI_FALLBACK_HOURS）沒有新的回答 → 剩下的段落改回 Gemini。
+
+const HAI_DIR = '院內AI暫存';
+
+// 指令碼屬性 BOOK_ENGINE（控制台切換）優先，其次 CONFIG.BOOK_ENGINE
+function bookEngine_() {
+  return (secretOrEmpty_('BOOK_ENGINE') || CONFIG.BOOK_ENGINE || 'gemini') === 'hai' ? 'hai' : 'gemini';
+}
+
+function haiJobId_(job) {
+  return `${job.createdAt}_${job.cur || 0}`;
+}
+
+function haiFolder_(create) {
+  const parent = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
+  const it = parent.getFoldersByName(HAI_DIR);
+  if (it.hasNext()) return it.next();
+  return create ? parent.createFolder(HAI_DIR) : null;
+}
+
+function haiFileName_(jobId, n) {
+  return `hai_${jobId}_${n}.json`;
+}
+
+function haiResultFile_(jobId, n, folder) {
+  const d = folder || haiFolder_(false);
+  if (!d) return null;
+  const it = d.getFilesByName(haiFileName_(jobId, n));
+  return it.hasNext() ? it.next() : null;
+}
+
+// 院內 AI 的回答 → 區塊：可能多段（原文太長，書籤分成好幾次問），每段可能是 JSON、包在 ``` 裡、前後多了說明文字，或直接是 Markdown
+function haiParseBlocks_(parts) {
+  const out = [];
+  (Array.isArray(parts) ? parts : [parts]).forEach(t => {
+    const s = String(t || '').trim();
+    if (!s) return;
+    let list = null;
+    try { const j = parseJsonLoose_(s); if (j && Array.isArray(j.blocks)) list = j.blocks; } catch (e) {}
+    if (!list) {
+      const a = s.indexOf('{'), b = s.lastIndexOf('}');
+      if (a >= 0 && b > a) { try { const j = JSON.parse(s.slice(a, b + 1)); if (j && Array.isArray(j.blocks)) list = j.blocks; } catch (e) {} }
+    }
+    if (!list) list = markdownToJsonBlocks_(s.replace(/^\s*```(?:json|markdown)?\s*/i, '').replace(/\s*```\s*$/, ''));
+    // 後面幾段開頭重複前一段的 h1：去掉
+    const lastH1 = out.filter(b => b && b.t === 'h1').map(b => b.x).pop();
+    out.push.apply(out, dropRepeatedH1_(list, lastH1 || '').blocks);
+  });
+  return out;
+}
+
+// 寫筆記時每個 Task：有院內 AI 的回答就用；還沒有 → null（等下次排程）；等太久 → 改回 Gemini
+function bookHaiTask_(job, s, task) {
+  const n = s.tasks.indexOf(task);
+  const f = haiResultFile_(haiJobId_(job), n);
+  if (!f) {
+    const h = CONFIG.BOOK_HAI_FALLBACK_HOURS;
+    if (h && Date.now() - (job.hai.last || job.hai.at) > h * 3600e3) {
+      job.hai.off = 1;
+      Logger.log(`院內 AI 超過 ${h} 小時沒有送回新的段落，剩下的段落改用 Gemini。`);
+      return runBookDetail_(job, s, task);
+    }
+    job.hai.wait = 1;
+    return null;
+  }
+  let j = {};
+  try { j = JSON.parse(f.getBlob().getDataAsString('UTF-8')) || {}; } catch (e) {}
+  job.hai.last = Date.now();
+  job.hai.wait = 0;
+  const blocks = haiParseBlocks_(j.parts || []);
+  if (!blocks.length) Logger.log(`⚠️ 院內 AI 送回的 Task ${n + 1} 是空的，這段略過。`);
+  return bookDetailFinish_(job, s, task, blocks, false);
+}
+
+// 院內 AI 的 prompt：和 Gemini 一樣的筆記規則，最後接上書籤取出的原文（{{TEXT}} 由書籤換掉）
+function bookHaiPrompt_(s, task) {
+  return bookDetailPrompt_(s, task, null) + '\n' + fill_(PROMPTS.BOOK_HAI_SUFFIX, { FROM: task.f, TO: task.e, TEXT: '{{TEXT}}' });
+}
+
+// 書籤用的 API（不用科務入口登入，用連線碼）：hai_next／hai_pdf／hai_put
+function haiNotesApi_(b) {
+  const key = secretOrEmpty_('HAI_NOTES_KEY');
+  if (!key || String(b.key || '') !== key) throw new Error('連線碼不對或已更換：請到科務入口「📝 筆記」控制台按「📋 院內 AI 連線碼」重新複製');
+  const sp = PropertiesService.getScriptProperties();
+  const job = loadJson_(sp, JOB_KEY, null);
+  const s = job && job.sessions && job.sessions[job.cur];
+  const waiting = !!(job && job.mode === 'book' && job.hai && !job.hai.off && job.stage === 'notes' && s && s.next < s.tasks.length);
+  if (b.op === 'hai_next') {
+    if (!waiting) {
+      return { none: true, msg: job ? `目前在處理「${job.fileName}」，不需要院內 AI。` : (bookEngine_() === 'hai' ? '目前沒有等院內 AI 的章節。' : '筆記目前用 Gemini（控制台可以切換成院內 AI）。') };
+    }
+    const id = haiJobId_(job);
+    const d = haiFolder_(false);
+    const f = DriveApp.getFileById(pdfIdOf_(job));
+    return {
+      id: id, file: job.fileName, title: s.title, kind: s.kind, size: f.getSize(),
+      max: CONFIG.BOOK_HAI_MAX_CHARS || 20000,
+      tasks: s.tasks.map((t, i) => {
+        const done = i < s.next || !!haiResultFile_(id, i, d);
+        return { n: i, t: t.t, f: t.f, e: t.e, done: done, prompt: done ? '' : bookHaiPrompt_(s, t) };
+      })
+    };
+  }
+  if (!waiting || String(b.id || '') !== haiJobId_(job)) throw new Error('這一章已經不在等院內 AI（可能已完成或改用 Gemini），請重新按「領取」');
+  if (b.op === 'hai_pdf') {
+    const size = DriveApp.getFileById(pdfIdOf_(job)).getSize();
+    const off = Math.max(0, Math.floor(+b.off || 0));
+    if (off >= size) return { size: size, b64: '' };
+    const len = Math.min(4 * 1024 * 1024, size - off);
+    return { size: size, b64: Utilities.base64Encode(driveBytes_(pdfIdOf_(job), off, len)) };
+  }
+  if (b.op === 'hai_put') {
+    const n = Math.floor(+b.n);
+    if (!(n >= 0 && n < s.tasks.length)) throw new Error('沒有這個 Task');
+    const parts = (Array.isArray(b.parts) ? b.parts : [b.text]).map(x => String(x || '')).filter(x => x.trim());
+    if (!parts.length) throw new Error('院內 AI 的回答是空的');
+    const body = JSON.stringify({ parts: parts, at: Date.now() });
+    if (body.length > 400000) throw new Error('回答太長');
+    const d = haiFolder_(true);
+    const old = haiResultFile_(haiJobId_(job), n, d);
+    if (old) old.setContent(body);
+    else d.createFile(haiFileName_(haiJobId_(job), n), body, 'application/json');
+    const left = s.tasks.filter((t, i) => i >= s.next && i !== n && !haiResultFile_(haiJobId_(job), i, d)).length;
+    return { ok: true, left: left };
+  }
+  throw new Error('未知的操作：' + b.op);
+}
+
+// 控制台「📋 院內 AI 連線碼」：HAN1:＋base64({u: 這個網頁應用程式的網址, k: 金鑰})；第一次自動產生金鑰，reset 換一組（舊的連線碼失效）
+function haiNotesCode_(reset) {
+  const sp = PropertiesService.getScriptProperties();
+  let key = secretOrEmpty_('HAI_NOTES_KEY');
+  if (!key || reset) {
+    key = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    sp.setProperty('HAI_NOTES_KEY', key);
+  }
+  const url = secretOrEmpty_('NOTES_API_URL') || ScriptApp.getService().getUrl();
+  if (!url) throw new Error('找不到這個 Apps Script 的網頁應用程式網址：請先部署成網頁應用程式，或在指令碼屬性設 NOTES_API_URL');
+  return 'HAN1:' + Utilities.base64Encode(JSON.stringify({ u: url, k: key }), Utilities.Charset.UTF_8);
+}
+
+// 做完（或清除進度）：刪掉這個檔案的院內 AI 暫存
+function haiCleanup_(job) {
+  if (!job || !job.hai) return;
+  try {
+    const d = haiFolder_(false);
+    if (!d) return;
+    const pre = `hai_${job.createdAt}_`;
+    const it = d.getFiles();
+    while (it.hasNext()) { const f = it.next(); if (f.getName().indexOf(pre) === 0) f.setTrashed(true); }
+  } catch (e) { Logger.log('清除院內 AI 暫存失敗：' + e); }
 }

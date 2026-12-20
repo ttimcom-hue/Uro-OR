@@ -102,6 +102,9 @@ const CONFIG = {
   BOOK_TASK_WORDS: 2000,           // 結構導覽：每個 Task 涵蓋的原文上限（字／英文單字）
   BOOK_LANGUAGE: '以繁體中文為主：句子、說明、條列與表格內容一律用中文寫，不要整句英文；專有名詞第一次出現寫成「中文 (English)」（例如「惡性 (Malignant)」「血管平滑肌脂肪瘤 (Angiomyolipoma, AML)」），之後用中文或常用英文縮寫（RCC、CT、eGFR）；藥名、基因、試驗名稱、分期分級系統保留英文原文',
   BOOK_SCAN_BOOKS: 15,             // 書名對應的那本書裡找不到章節時，最多再到幾本書（上層頁面底下的分頁）用章號＋章名找
+  BOOK_ENGINE: 'gemini',           // 'hai'＝逐段的細節萃取交給院內 AI（院內電腦點書籤「🤖 院內 AI」→「📚 筆記」），Gemini 只做結構導覽、核心重點、考點卡；控制台「🏥 院內 AI 模式」切換（存在指令碼屬性 BOOK_ENGINE，優先於這裡）
+  BOOK_HAI_FALLBACK_HOURS: 72,     // 院內 AI 模式：超過幾小時沒有送回新的段落，剩下的改用 Gemini（0＝一直等）
+  BOOK_HAI_MAX_CHARS: 20000,       // 院內 AI 模式：一次送給院內 AI 的原文最多幾個字，超過書籤自動分成幾次問
   BOOK_CHECK: true,                // 每個 Task 寫入前補漏檢查：數據比對、補上漏抓的原文粗體字、補做原文表格（多一次呼叫）
   BOOK_HIGHLIGHT_KEYPOINTS: true,  // 核心重點整段加螢光筆（原文粗體一律加螢光筆）
   BOOK_QUIZ: true,                 // ⑦ 考點卡：核心重點之後加「🧠 考點卡」（必背表、單選題、填空卡；答案收在 toggle），填空卡另存 Anki CSV

@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<script src="demo.js?v=1"></script>
+<script src="demo.js?v=2"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <link rel="icon" href="hub-favicon.png">
@@ -155,7 +155,7 @@ details>:not(summary){font-size:14px}
 
  <details id="hoxbm">
   <summary>⚡ 臨時在別台電腦用（不安裝，書籤版）</summary>
-  <p><b>最省事</b>：在這裡產生<b>已經登入好</b>的書籤（12 小時有效），拖到書籤列就能用（黃部長交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」拿到的是同一個）。</p>
+  <p><b>最省事</b>：在這裡產生<b>已經登入好</b>的書籤（30 天有效），拖到書籤列就能用（黃部長交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」拿到的是同一個）。</p>
   <div id="hoxTok"></div>
   <p class="mut" style="margin-top:10px">下面這個不含登入，要輸入登入碼：</p>
   <div class="row"><a class="btn" id="hoxLoader" href="hub.html" draggable="true" onclick="return eprDrag()">⚡ A+ 交班</a><button class="btn o s" id="hoxCopy">複製書籤網址</button><span class="mut" id="hoxMsg"></span></div>
@@ -228,6 +228,13 @@ details>:not(summary){font-size:14px}
   <div id="frmOut" class="mut"></div>
   <p class="mut" style="margin:4px 0 0">檔案只在你的瀏覽器裡讀，不會上傳到任何地方。</p>
  </div>
+ <h3><span class="n">5</span>📚 教科書筆記：院內 AI 幫忙整理（省 Gemini 額度）</h3>
+ <ol>
+  <li>管理員在科務入口「📝 筆記」控制台按「🏥 院內 AI 模式」，再按「📋 院內 AI 連線碼」複製。</li>
+  <li>院內電腦打開院內 AI 網頁，點書籤「🤖 院內 AI」→「📚 筆記」，第一次貼上連線碼（第一次也要先在網頁上問一題，例如「22」）。</li>
+  <li>按「▶ 領取並開始」：自動下載等院內 AI 的 PDF、取出文字，一段一段交給院內 AI 整理再送回；筆記系統每 10 分鐘寫進 Notion，核心重點和考點卡由 Gemini 做。勾「做完每 5 分鐘自動再領下一章」可以整批跑（分頁要開著）。</li>
+ </ol>
+ <p class="mut">送出去的是教科書、論文的文字，沒有病人資料。院內 AI 超過 3 天沒來領，筆記系統自動改回 Gemini。</p>
  <p class="warn">⚠️ 用病歷做研究，資料收集要先通過 IRB。AI 填的表只是草稿，黃格一定要看，正式分析前請自己抽查。</p>
  <p class="warn">⚠️ 每個人用<b>自己的</b>代號，紀錄會記在那個代號下；設定只存在你那台電腦，不會存進這個網站。用程式呼叫院內 AI，建議先跟資訊室確認可以再大家一起用。AI 的回覆只是草稿，進病歷前一定自己核對。</p>
 </section>
@@ -318,8 +325,8 @@ const hoxLoaderSrc='(function(){var S='+JSON.stringify(HOX_SRC)+";function next(
 const hoxHref='javascript:'+encodeURIComponent(hoxLoaderSrc);
 (function(){const a=$('#hoxLoader');if(a)a.setAttribute('href',hoxHref);})();
 document.addEventListener('click',e=>{if(e.target.id!=='hoxCopy')return;e.preventDefault();(navigator.clipboard?navigator.clipboard.writeText(hoxHref):Promise.reject()).then(()=>$('#hoxMsg').textContent='✔ 已複製：在書籤列按右鍵「新增網頁」，網址欄貼上',()=>prompt('請全選複製書籤網址：',hoxHref))});
-/* ==已登入的 A+ 交班書籤== 已登入的核可帳號向 Apps Script 換 12 小時的登入憑證（Code.gs authBmTok_，action=bmtok），放進書籤（同交班單選單 hdBmHref_）。
-   書籤裡的憑證能讀交班資料：公用電腦用完在 A+ 面板按「登出」，書籤就立刻失效 */
+/* ==已登入的 A+ 交班書籤== 已登入的核可帳號向 Apps Script 換 30 天的書籤憑證（Code.gs authBmTok_，action=bmtok），放進書籤（同交班單選單 hdBmHref_）。
+   書籤裡的憑證能讀交班資料：公用電腦用完在 A+ 面板按「登出」，書籤就立刻失效；「🚫 作廢我的書籤」（action=bmrevoke）讓自己做過的全部失效 */
 let hoxTok=null,hoxTokMsg='';
 const hoxTokHref=v=>'javascript:'+encodeURIComponent('(function(){window.__hoxTok='+JSON.stringify({token:v.token,exp:v.exp,me:{name:(v.me&&v.me.name)||''}})+';'+hoxLoaderSrc.slice('(function(){'.length));
 function rt(){const el=$('#hoxTok');if(!el)return;if(!window.AUTH){el.innerHTML='';return}
@@ -327,11 +334,15 @@ function rt(){const el=$('#hoxTok');if(!el)return;if(!window.AUTH){el.innerHTML=
  const me=AUTH.me()||{};if(me.ok===false&&AUTH.on()){el.innerHTML='<p class="mut">⚠ 這個帳號沒有交班單權限，不能產生已登入的書籤。</p>';return}
  if(!hoxTok){el.innerHTML='<div class="row"><button class="btn" id="hoxTokMk">⚡ 產生已登入的書籤</button><span class="mut">'+esc(hoxTokMsg)+'</span></div>';$('#hoxTokMk').onclick=hoxTokMake;return}
  const d=new Date(hoxTok.exp),t=(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
- el.innerHTML='<div class="row"><a class="btn" id="hoxTokBm" draggable="true">⚡ A+ 交班（已登入）</a><button class="btn o s" id="hoxTokCp">複製書籤網址</button><button class="btn o s" id="hoxTokRe">重新產生</button><span class="mut" id="hoxTokCm"></span></div>'
-  +'<p class="mut">把按鈕<b>拖到書籤列</b>，到院內 A+巡房大聯盟 按它，面板直接是登入好的'+(hoxTok.me&&hoxTok.me.name?'（'+esc(hoxTok.me.name)+'）':'')+'。到 <b>'+esc(t)+'</b> 失效，之後回來重新產生、取代舊的。公用電腦用完在面板按「登出」，這個書籤就立刻失效。</p>';
+ el.innerHTML='<div class="row"><a class="btn" id="hoxTokBm" draggable="true">⚡ A+ 交班（已登入）</a><button class="btn o s" id="hoxTokCp">複製書籤網址</button><button class="btn o s" id="hoxTokRe">重新產生</button><button class="btn o s" id="hoxTokRv">🚫 作廢我的書籤</button><span class="mut" id="hoxTokCm"></span></div>'
+  +'<p class="mut">把按鈕<b>拖到書籤列</b>，到院內 A+巡房大聯盟 按它，面板直接是登入好的'+(hoxTok.me&&hoxTok.me.name?'（'+esc(hoxTok.me.name)+'）':'')+'。到 <b>'+esc(t)+'</b> 失效，之後回來重新產生、取代舊的。公用電腦用完在面板按「登出」，這個書籤就立刻失效；書籤留在別台電腦時按「🚫 作廢我的書籤」，你做過的書籤全部失效。</p>';
  const a=$('#hoxTokBm'),h=hoxTokHref(hoxTok);a.setAttribute('href',h);a.onclick=eprDrag;
- $('#hoxTokRe').onclick=hoxTokMake;
+ $('#hoxTokRe').onclick=hoxTokMake;$('#hoxTokRv').onclick=hoxTokRevoke;
  $('#hoxTokCp').onclick=()=>{(navigator.clipboard?navigator.clipboard.writeText(h):Promise.reject()).then(()=>$('#hoxTokCm').textContent='✔ 已複製：在書籤列按右鍵「新增網頁」，網址欄貼上',()=>prompt('請全選複製書籤網址：',h))}}
+async function hoxTokRevoke(){if(!confirm('你做過的所有 A+ 交班書籤（包括留在別台電腦的）都會立刻失效。確定？'))return;
+ try{const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:'',action:'bmrevoke'}))});const j=await r.json();
+  hoxTok=null;hoxTokMsg=j.ok?'已作廢'+(j.value.n?' '+j.value.n+' 個':'')+'書籤':(j.err==='auth'?'登入過期，請重新登入':'作廢失敗：'+j.err)}
+ catch(e){hoxTokMsg='連不到科務入口，請稍後再試'}rt()}
 async function hoxTokMake(){hoxTokMsg='產生中…';hoxTok=null;rt();
  try{const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:'',action:'bmtok'}))});const j=await r.json();
   if(!j.ok){if(j.err==='auth'){hoxTokMsg='登入過期或沒有交班單權限，請重新登入';AUTH.expired()}else hoxTokMsg='產生失敗：'+j.err}else{hoxTok=j.value;hoxTokMsg=''}}

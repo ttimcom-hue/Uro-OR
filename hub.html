@@ -13,7 +13,7 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
-<script src="demo.js?v=1"></script>
+<script src="demo.js?v=2"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="泌尿科入口"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="hub.webmanifest"><link rel="apple-touch-icon" href="hub-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="hub-favicon.png?v=2"><meta name="theme-color" content="#2e346e"><meta property="og:title" content="泌尿科 科務入口"><meta property="og:description" content="今日總覽・人員名冊・交班・回饋"><meta property="og:image" content="og-hub.png?v=2"><meta property="og:type" content="website">
 <title>泌尿科 科務入口</title>
@@ -56,6 +56,7 @@ h2 small{font-weight:400;color:var(--mut);font-size:13px}h2 small a{color:var(--
 .kpi b{display:block;font:800 26px/1.1 Figtree,sans-serif}.kpi span{color:var(--mut);font-size:13px}
 .note{color:var(--mut);font-size:13px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.aiw details{border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:6px 0;background:var(--card)}.aiw summary{cursor:pointer}.aiw ol{margin:6px 0 2px;padding-left:20px;line-height:1.7}
 .btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 14px;font:inherit;min-height:40px;cursor:pointer}
 .btn.p{background:var(--scrub);color:#fff;border-color:var(--scrub)}.btn.s{min-height:32px;padding:4px 10px;font-size:13.5px}
 input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:38px}
@@ -287,12 +288,13 @@ const FROM={or:'刀房調度板',meeting:'泌尿科科會',cal:'行事曆',roste
 let fbShow='open',fbMsg='',fbDraft='';
 /* 🔄 立即更新 Apps Script（Updater.gs 的 ghStatus_／ghWebUpdate_）：狀態打開回饋頁時讀一次；更新要登入核可帳號 */
 let ghSt=null,ghBusy=false,ghMsg='',ghLoading=false;
+const aiOpen={};document.addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.ai)aiOpen[d.dataset.ai]=d.open},true);  /* 展開的 AI 步驟在重畫後保持展開 */
 function ghTxt(){if(!ghSt){if(!ghLoading)ghLoad();return '讀取目前版本中…'}if(ghSt.err)return '讀不到更新狀態（Apps Script 可能還是舊版，等下次每小時自動更新後就有這個功能）';
  const v=ghSt.sha?`Apps Script 目前裝的是 <code>${esc(ghSt.sha)}</code>`:'Apps Script 版本未知';
  const m=ghSt.main?(ghSt.behind?`，GitHub main 已有新版 <code>${esc(ghSt.main)}</code>，<b>可以更新</b>`:ghSt.sha&&ghSt.sha===ghSt.main?'，已是 GitHub main 最新版 ✅':`，GitHub main 是 <code>${esc(ghSt.main)}</code>`):'';
  return v+m+(ghSt.last?`<br>上次：${esc(ghSt.last)}`:'')+(ghSt.by?`<br>上次手動更新：${esc(ghSt.by)}`:'')}
 async function ghCall(a){const r=await fetch(gs.url+(gs.url.includes('?')?'&':'?')+'action='+a+'&token='+encodeURIComponent(gs.token||'')+AQ());const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value}
-async function ghLoad(){ghLoading=true;try{ghSt=await ghCall('ghStatus')}catch(e){ghSt={err:1}}ghLoading=false;if(page()==='fb')render()}
+async function ghLoad(){ghLoading=true;try{ghSt=(await ghCall('ghStatus'))||{err:1}}catch(e){ghSt={err:1}}ghLoading=false;if(page()==='fb')render()}
 async function ghUpdate(){if(NEED()){ghMsg=window.AUTH&&AUTH.signedIn()?'這個帳號還沒核可，不能更新':'請先登入（右上「登入」或「👤 我的帳號」）再按更新';render();return}
  ghBusy=true;ghMsg='';render();try{const v=await ghCall('ghUpdate');ghSt=v;ghMsg=v.msg||'完成'}catch(e){ghMsg=e.message==='auth'?'請先登入核可帳號再按更新':'更新失敗：'+e.message}ghBusy=false;render();if(/已更新/.test(ghMsg)&&window.toast)toast('Apps Script 已更新，重新整理網頁就看得到')}
 const fbItems=()=>((S.fb&&S.fb.items)||[]);
@@ -314,6 +316,12 @@ function fbPage(){if(S.err==='nosync')return setupCard();
   ${L.length?`<ul class="fbl">${L.map(item).join('')}</ul>`:`<p class="note">${fbShow==='done'?'還沒有已解決的回饋。':'沒有待處理的回饋。'}</p>`}</section>
  <section class="card" style="margin-top:14px"><h2>🛠️ 想自己動手加功能？ <small>用 AI 改網站，合併後直接上線</small></h2>
   <p class="note" style="margin:4px 0 8px">不會寫程式也可以：用 Claude Code、ChatGPT（Codex）、GitHub Copilot、Google Jules 等 AI 工具，白話描述你想要的功能，AI 會修改程式、送出修改申請（PR）並自己合併，不用等審核，幾分鐘後網站就更新。請先把 GitHub 帳號告訴管理者開權限；合併前請先看過截圖，改壞了可以還原。這個專案是公開的，<b>不要給 AI 任何病人資料</b>。</p>
+  <div class="aiw">
+  <details data-ai="cc" ${aiOpen['cc']?'open':''}><summary><b>Claude Code</b>（Claude Pro 以上，推薦）</summary><ol><li>打開 <a href="https://claude.ai/code" target="_blank" rel="noopener">claude.ai/code</a>（手機 Claude App 也可以），連結 GitHub，選 <code>ttimcom-hue/Uro-OR</code></li><li>白話描述需求，請它「截圖給我看」確認</li><li>說「開 PR 並合併」，它會自己合併上線</li></ol></details>
+  <details data-ai="codex" ${aiOpen['codex']?'open':''}><summary><b>ChatGPT Codex</b>（ChatGPT Plus 以上）</summary><ol><li>打開 <a href="https://chatgpt.com/codex" target="_blank" rel="noopener">chatgpt.com/codex</a>，連結 GitHub，選 <code>ttimcom-hue/Uro-OR</code></li><li>白話描述需求，按「Code」（不是 Ask），它會在雲端改程式、跑測試</li><li>看過修改沒問題，按「Create PR」</li><li>到 GitHub 的 PR 頁面按綠色「Merge pull request」</li></ol></details>
+  <details data-ai="jules" ${aiOpen['jules']?'open':''}><summary><b>Google Jules（Gemini）</b>（有免費額度）</summary><ol><li>打開 <a href="https://jules.google" target="_blank" rel="noopener">jules.google</a>，用 Google 帳號登入、連結 GitHub，選 <code>ttimcom-hue/Uro-OR</code> 的 <code>main</code></li><li>描述需求，Jules 先列計畫，確認後開始做</li><li>做完按「Publish branch」旁的選單 →「Publish PR」</li><li>到 GitHub 的 PR 頁面按綠色「Merge pull request」</li></ol></details>
+  <details data-ai="ag" ${aiOpen['ag']?'open':''}><summary><b>Google Antigravity</b>（電腦版程式，個人有免費額度）</summary><ol><li>到 <a href="https://antigravity.google" target="_blank" rel="noopener">antigravity.google</a> 下載安裝，用 Google 帳號登入</li><li>開啟時選「Clone Repository」，貼上 <code>https://github.com/ttimcom-hue/Uro-OR</code>（要登入 GitHub）</li><li>在 Agent 視窗描述需求；做完跟它說「開新分支、commit、push 並建立 PR」</li><li>到 GitHub 的 PR 頁面按綠色「Merge pull request」</li></ol><p class="note">要在自己電腦裝程式，設定比上面幾個多；只想用 Gemini 的話，Jules 比較簡單。</p></details>
+  <p class="note" style="margin:6px 0 8px">專案裡的 <code>AGENTS.md</code>／<code>GEMINI.md</code> 已寫好規則，這些 AI 會自己知道隱私限制與要讀哪些說明。改到 <code>.gs</code> 檔，合併後再按下面的「🔄 立即更新」。</p></div>
   <div class="row"><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="${GH_GUIDE}" target="_blank" rel="noopener">📖 看教學（協作說明）</a><a class="btn" style="text-decoration:none;display:inline-flex;align-items:center" href="https://github.com/ttimcom-hue/Uro-OR" target="_blank" rel="noopener">GitHub 專案</a></div>
   <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b>🔄 立即更新 Apps Script</b>
   <p class="note" style="margin:4px 0 6px">網頁（GitHub Pages）合併後 1–2 分鐘就更新；伺服器程式（<code>Code.gs</code> 等：資料同步、Google 網址版網頁、LINE 機器人、交班單小幫手）平常每小時才自動更新一次。合併後按這裡馬上更新，就能立刻看到成果。</p>
@@ -418,7 +426,7 @@ const GUIDE=[
  ['meeting.html','meeting-icon-192.png?v=2','🕣 泌尿科科會','下次晨會議程、重要公告與規定、重要會議。',['首頁看下次晨會','「公告／規定」看科內規定','「事項追蹤」看科會決定的事、誰負責、做到哪','重要會議可以一鍵加進行事曆']],
  ['handoff.html','handoff-icon-192.png?v=2','📝 交班','住院病人交班、即將入院、出院、特殊個案（要登入）。',['用 Google 帳號登入','沒權限就按「📨 申請存取權」','「📄 交班單」打開原本的 Google 文件']],
  ['cancer.html','cancer-icon-192.png?v=2','🎗️ 癌症討論會','下次討論會名單、注意事項、統計（要登入）。',['手機上用「📱 手機版」分頁','「下次討論會」看要討論的個案','「注意事項」看討論後要做的事']],
- ['study.html','study-icon-192.png?v=2','📚 專科讀書','題庫、單字卡、模考、讀書計畫（要登入）。',['「今日」照著做今天的題目','「錯題」複習答錯的','「進度」看自己的準備狀況','「加分」貼論文連結自動算分，按「產生附件4」下載填好的甄審表格']],
+ ['study.html','study-icon-192.png?v=2','📚 專科讀書','題庫、單字卡、模考、讀書計畫（要登入）。',['「今日」照著做今天的題目，答題賺經驗值升級、完成每日任務開寶箱','「錯題」複習答錯的','「進度」看自己的準備狀況與成就','「加分」貼論文連結自動算分，按「產生附件4」下載填好的甄審表格']],
  ['surg.html','surg-icon-192.png','🩺 外科讀書','外科專科考與 ATLS 題目練習（要登入，題目自己上傳）。',['先選考試：外專或 ATLS','「練習」一題一題做','「錯題」複習答錯的']],
  ['research.html','research-icon-192.png?v=1','📑 研究論文','IRB 申請、論文進度、資料集目錄、寫作教學（進度和資料集要登入）。',['「📝 IRB」看送審文件清單，用草稿產生器起草計畫書','「📋 論文進度」登錄你的題目和期限（先按 ✏️ 編輯）','收過院內資料就到「🗂 資料集」登錄目錄，不放檔案']],
  ['hub.html#notes','📝','📝 筆記','上傳課程錄音、投影片或教科書／論文／指引 PDF，AI 整理成科內 Notion 筆記（要登入）。',['先選類型：課程錄音、只有投影片、或 PDF','選檔案上傳，也可以從雲端硬碟選或貼雲端硬碟連結','約 10～30 分鐘完成會寄信通知，「📊 處理狀態」看進度；不要上傳含病人資料的檔案'],0],
@@ -486,7 +494,8 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
    <input type="date" id="nt-rdate" value="${today}"><button class="btn" data-nt="act" data-a="reconcile_date">統整這一天</button>
    <button class="btn" data-nt="act" data-a="reset_pause">🔓 解除自動暫停</button><button class="btn" data-nt="act" data-a="update_now">⬇️ 立即更新程式</button><button class="btn" data-nt="act" data-a="check_notion">🔍 檢查 Notion 設定</button></div>
   <div class="row" style="margin-top:6px"><button class="btn" data-nt="act" data-a="reset_models">🧹 清除模型額度紀錄</button><button class="btn" data-nt="act" data-a="check_setup">🩺 檢查設定與授權</button><button class="btn" data-nt="act" data-a="clear_job">🗑 清除卡住的進度</button></div>
-  <p class="note" style="margin-top:4px">🧹 某個 AI 模型被記成「用完」或「找不到」、你確定已經能用時按。🗑 某個檔案一直卡住時按：解除暫停並放棄那個檔案做到一半的進度，檔案留在待整理，下次從頭做。</p>
+  <div class="row" style="margin-top:6px"><button class="btn" data-nt="act" data-a="hai_on">🏥 院內 AI 模式</button><button class="btn" data-nt="act" data-a="hai_off">✨ 改回 Gemini</button><button class="btn" data-nt="act" data-a="hai_code">📋 院內 AI 連線碼</button><button class="btn" data-nt="act" data-a="hai_code_reset">🔑 換一組連線碼</button></div>
+  <p class="note" style="margin-top:4px">🧹 某個 AI 模型被記成「用完」或「找不到」、你確定已經能用時按。🗑 某個檔案一直卡住時按：解除暫停並放棄那個檔案做到一半的進度，檔案留在待整理，下次從頭做。<br>🏥 院內 AI 模式：Gemini 額度不夠時，PDF 的逐段整理改由院內 AI 做（Gemini 只做結構導覽、核心重點、考點卡）。院內電腦打開院內 AI 網頁，點書籤「🤖 院內 AI」→「📚 筆記」，第一次貼上「📋 院內 AI 連線碼」，按「領取並開始」。</p>
   <p id="nt-amsg" class="note" style="margin-top:8px;white-space:pre-wrap"></p></section>
  <section class="card" style="margin-top:14px"><h2>📂 筆記分類 <small>課程類型 → 放到 Notion 哪裡（管理員）</small><button class="btn s" data-nt="rt" style="margin-left:auto">✏️ 編輯</button></h2>
   <p class="note">之後有新的例行會議（例如南區月會）：直接在科內 Notion 首頁「教學相關事務」底下新增一個頁面（或資料庫）就會自動變成一類；也可以在這裡手動新增（名稱、關鍵字、Notion 連結）。上傳時的「課程類型」選單和 AI 自動判斷會跟著更新。</p><div id="nt-rt"></div></section>
@@ -555,7 +564,7 @@ async function ntStatus(){const el=$('#nt-st');if(!el)return;try{const s=await n
  el.innerHTML=(s.paused?`<p><span class="chip r">⛔ 自動暫停中（${esc(s.pausedAt)}）</span>${s.lastError?`<br><span class="note">${esc(s.lastError)}</span>`:''}</p>`:s.until?`<p><span class="chip a">⏸ AI 額度用完，${esc(s.until)} 後自動接續</span></p>`:'')
   +(s.current?`<p>⏳ 處理中：<b>${esc(s.current.name)}</b>　${esc(s.current.stage)}${s.current.progress?'・'+esc(s.current.progress):''}${s.current.fails?` <span class="chip a">失敗 ${s.current.fails} 次，會自動重試</span>`:''}</p>`:'<p class="note">目前沒有正在處理的檔案。</p>')
   +(s.queue.length?`<p style="margin-bottom:4px">排隊中（${s.queue.length}）：</p><ul style="margin:0">${s.queue.map(q=>`<li>${esc(q.name)} <span class="note">${esc(q.date)}</span></li>`).join('')}</ul>`:'')
-  +(s.models&&s.models.length?`<p class="note">暫停使用的模型：${esc(s.models.join('、'))}</p>`:'')+(s.lastUpdate&&AUTH.isAdmin()?`<p class="note">程式更新：${esc(s.lastUpdate)}</p>`:'')}
+  +(s.models&&s.models.length?`<p class="note">暫停使用的模型：${esc(s.models.join('、'))}</p>`:'')+(s.engine?`<p class="note">PDF 逐段整理：${s.engine==='hai'?'🏥 院內 AI（院內電腦點書籤「🤖 院內 AI」→「📚 筆記」）':'Gemini'}</p>`:'')+(s.lastUpdate&&AUTH.isAdmin()?`<p class="note">程式更新：${esc(s.lastUpdate)}</p>`:'')}
  catch(e){el.innerHTML=`<span class="chip r">${esc(e.message)}</span>`}}
 async function ntSubmit(){if(ntBusy)return;const t=document.querySelector('[name=nt-type]:checked').value,msg=$('#nt-msg'),prog=$('#nt-prog');
  const pick=id=>[...(($(id)||{}).files||[])];
@@ -626,9 +635,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  if(k==='ball'){document.querySelectorAll('#nt-br input[data-fresh="1"]').forEach(c=>{if(!c.checked&&ntPick.length<30){c.checked=true;ntPick.push({id:c.dataset.id,name:c.dataset.n})}});ntPickedRender();return}
  if(k==='unpick'){ntPick.splice(+b.dataset.i,1);ntPickedRender();const br=$('#nt-br');if(br&&br.style.display!=='none')ntBrowse(br.dataset.f);return}
  if(k==='up')return ntSubmit();if(k==='st'){$('#nt-st').innerHTML='<span class="note">讀取中…</span>';return ntStatus()}
- if(k==='act'){const a=b.dataset.a,m=$('#nt-amsg');if(a==='reset_pause'&&!confirm('確定已排除問題、要解除自動暫停？'))return;if(a==='clear_job'&&!confirm('確定要清除卡住的進度？做到一半的檔案會放棄目前進度，下次從頭重做（會再用一次 AI 額度）。'))return;
+ if(k==='act'){const a=b.dataset.a,m=$('#nt-amsg');if(a==='reset_pause'&&!confirm('確定已排除問題、要解除自動暫停？'))return;if(a==='hai_code_reset'&&!confirm('換一組之後，舊的連線碼就不能用，院內電腦要重新貼。確定？'))return;if(a==='clear_job'&&!confirm('確定要清除卡住的進度？做到一半的檔案會放棄目前進度，下次從頭重做（會再用一次 AI 額度）。'))return;
   b.disabled=true;m.textContent='⏳ 執行中…（可能要 1～3 分鐘）';
-  try{m.textContent='✅ '+(await ntApi('action',{action:a,date:($('#nt-rdate')||{}).value}))}catch(x){m.textContent='❌ '+x.message}finally{b.disabled=false;ntStatus()}}});
+  try{const r=await ntApi('action',{action:a,date:($('#nt-rdate')||{}).value});m.textContent='✅ '+r;if(/^hai_code/.test(a)){const c=String(r).split('\n').pop();if(/^HAN1:/.test(c))copyText(c).then(ok=>toast(ok?'✓ 已複製連線碼，到院內電腦的院內 AI 書籤「📚 筆記」貼上':'複製失敗，請手動選取下面的連線碼'))}}catch(x){m.textContent='❌ '+x.message}finally{b.disabled=false;ntStatus()}}});
 
 /* 「📋 以前的版本紀錄」平常收起來（2026-12-18 Tim：全部列出來太繁瑣）；點開才畫內容，之後重畫維持展開 */
 document.addEventListener('toggle',e=>{if(e.target.id!=='vers')return;const o=e.target.open;if(o===fbVerOpen)return;fbVerOpen=o;if(o)render()},true);

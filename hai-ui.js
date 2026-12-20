@@ -58,11 +58,11 @@
       box.querySelector('[data-cp]').onclick = e => copy(q, e.target);
       box.querySelector('[data-x]').onclick = close;
       const pb = box.querySelector('[data-paste]'); if (pb) pb.onclick = () => { box.querySelector('[data-pa]').style.display = ''; box.querySelector('[data-a]').focus(); };
-      const ub = box.querySelector('[data-use]'); if (ub) ub.onclick = () => { const t = H.plain(box.querySelector('[data-a]').value); if (t) { o.onUse(t); close(); } };
+      const ub = box.querySelector('[data-use]'); if (ub) ub.onclick = () => { const t = H.plain(box.querySelector('[data-a]').value, o.tpl === 'handoff7'); if (t) { o.onUse(t); close(); } };
       const rb = box.querySelector('[data-retry]'); if (rb) rb.onclick = () => { H.direct(''); go(); };
     }
     function show(ans) {
-      const t = H.plain(ans);
+      const t = H.plain(ans, o.tpl === 'handoff7');
       box.innerHTML = head + '<p class="m">回覆（可以先修改）：AI 只是草稿，數值、日期、藥物請自己核對。</p><textarea rows="12" data-a>' + esc(t) + '</textarea>'
         + '<div class="haiR">' + (o.onUse ? '<button data-use>' + esc(o.useLabel || '填入') + '</button>' : '') + '<button class="' + (o.onUse ? 'o' : '') + '" data-cp>📋 複製</button><button class="o" data-x>關閉</button></div>';
       box.querySelector('[data-cp]').onclick = e => copy(box.querySelector('[data-a]').value, e.target);

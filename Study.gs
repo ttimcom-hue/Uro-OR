@@ -2,7 +2,8 @@
 // 說明：study/開發說明.md；規格：study/規格.md。測試：node test/study-test.js
 // 題庫是一份 Google 試算表，ID 放指令碼屬性 STUDY_SHEET_ID（repo 是公開的，不寫進程式）。
 // 只放考試用的題目與作答紀錄，不放任何病人資料。使用者以登入的 email 區分。
-// 誰能用：核可帳號（黃部長交班單共用對象）、管理員，以及指令碼屬性 STUDY_USERS 列出的 email（逗號分隔）。
+// 誰能用：任何登入的 Google 帳號（外院也可以）。科內帳號＝核可帳號（黃部長交班單共用對象）、管理員、指令碼屬性 STUDY_USERS 列出的 email；
+// 其他帳號是「外院帳號」：公用題庫、自己上傳的私人題庫都能用，但不能改全科共用的資料（標待查、章節已讀、AI 出卡），AI 功能每天有上限（STUDY_OUT_AI，預設 30 次）。
 // 動作（POST action=study.*，Code.gs 的 doPost 轉過來）：
 //   study.today  今日題目、到期數、連續天數、考試倒數
 //   study.answer 寫入「作答」，更新「狀態」（Leitner 盒號）與「每日」
@@ -89,7 +90,7 @@ const STUDY_TABS = {
   '作答': ['時間', '使用者', '題目 id', '模式', '作答', '對錯', '用時秒'],
   '每日': ['日期', '使用者', '完成題數', '正確率', 'Anki 已完成', '讀書分鐘', '備註'],
   '模考': ['時間', '使用者', '題數', '分數', '各主題分數', '用時', '模式', '分區與信心'],
-  '計畫': ['使用者', '每週章數', '每週題數'],
+  '計畫': ['使用者', '每週章數', '每週題數', '已讀章節'],
   '口試': ['時間', '使用者', '主題', '病例摘要', '問答紀錄', '5 項分數', '總評', '病例id', '模式', '6 項分數'],
   '錯題筆記': ['使用者', '題目 id', '盲點', '更新日期'],
   '影像': ['id', '圖片連結', '類別', '影像種類', '題目', '答案', '出處', '建立者', '狀態', '建立日期'],
@@ -515,15 +516,42 @@ function studyNow_() { return Utilities.formatDate(new Date(), STUDY_TZ, 'yyyy-M
 function studyUser_(sess) {
   const e = sessEmail_(sess);
   if (!e) throw new Error('auth');
-  studyUser_ok_(e);
   return em_(e);
+}
+
+// ---------- 外院帳號（不是科內帳號）的限制 ----------
+// 科內＝核可帳號、管理員、STUDY_USERS；其他登入的帳號都能讀書，但不能動全科共用的資料
+let studyInMem_ = {};
+function studyInside_(email) {
+  const k = em_(email);
+  if (!(k in studyInMem_)) { try { studyUser_ok_(k); studyInMem_[k] = true; } catch (e) { studyInMem_[k] = false; } }
+  return studyInMem_[k];
+}
+// 外院帳號的章節「已讀」記在自己的「計畫」列第 4 欄（JSON {章號: 讀完日期}），不改全科共用的章節分頁
+function studyMyRead_(ss, email) {
+  const g = studyTab_(ss, '計畫').rows.find(r => em_(r[0]) === email) || [];
+  try { const m = JSON.parse(String(g[3] || '') || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; }
+}
+function studyMyChs_(ss, email, chs) {
+  if (studyInside_(email)) return chs;
+  const m = studyMyRead_(ss, email);
+  return chs.map(c => Object.assign({}, c, { read: !!m[c.ch], doneOn: m[c.ch] || '' }));
+}
+// 外院帳號的 AI 次數：每天 STUDY_OUT_AI 次（預設 30；AI 費用由管理者付）。科內帳號不限
+function studyAiTick_(email) {
+  if (studyInside_(email)) return;
+  const max = +(PropertiesService.getScriptProperties().getProperty('STUDY_OUT_AI') || 30);
+  const C = CacheService.getScriptCache(), k = 'study:ai:' + studyToday_() + ':' + em_(email);
+  const n = +(C.get(k) || 0);
+  if (n >= max) throw new Error('今天的 AI 次數用完了（外院帳號每天 ' + max + ' 次），明天再試');
+  C.put(k, String(n + 1), 21600);
 }
 
 // 讀出這個使用者算今日題目需要的資料
 function studyLoad_(ss, email, today) {
   const qs = studyQs_(ss, email);
   const chMap = {};
-  studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
+  studyMyChs_(ss, email, studyTab_(ss, '章節').rows.map(studyCh_)).forEach(c => { if (c.ch) chMap[c.ch] = c; });
   const st = {};
   studyTab_(ss, '狀態').rows.forEach(r => { if (em_(r[0]) === email) st[String(r[1])] = { box: +r[2] || 0, next: studyD_(r[3]), n: +r[4] || 0, ok: +r[5] || 0 }; });
   const setRows = studyTab_(ss, '設定').rows;
@@ -548,7 +576,10 @@ function studyItem_(q, chMap) {
 
 function studyApi_(b) {
   const op = String(b.action || '').replace(/^study\./, '');
+  studyInMem_ = {};
   const email = studyUser_(b.sess);
+  if ((op === 'cardGen' || op === 'cardChs') && !studyInside_(email)) throw new Error('AI 出卡會加進全科共用的卡片，只開放科內帳號');
+  if (op === 'oral' || op === 'caseGen' || op === 'qgen' || op === 'classify') studyAiTick_(email);
   if (op === 'today') return studyTodayApi_(email, b);
   if (op === 'answer') return studyAnswer_(email, b);
   if (op === 'flag') return studyFlag_(email, b);
@@ -588,6 +619,7 @@ function studyApi_(b) {
   if (op === 'cardReview') return studyCardReview_(email, b);
   if (op === 'cardChs') return studyCardChs_(email);
   if (op === 'cardGen') return studyCardGen_(email, b);
+  if (op === 'game') return studyGameApi_(email);
   throw new Error('未知的動作：' + op);
 }
 
@@ -606,7 +638,7 @@ function studyTodayApi_(email, b) {
   const items = plan.due.map(q => Object.assign(studyItem_(q, D.ch), { box: D.st[q.id].box }))
     .concat(plan.fresh.map(q => Object.assign(studyItem_(q, D.ch), { box: 0, isNew: 1 })));
   return {
-    today: today, email: email,
+    today: today, email: email, inside: studyInside_(email),
     exam: { date: D.set.examDate, days: studyDiff_(today, D.set.examDate) },
     streak: studyStreak_(D.days, today),
     anki: !!day.anki, minutes: day.min || 0, note: day.note || '',
@@ -680,7 +712,12 @@ function studyFlag_(email, b) {
     const T = studyTab_(ss, '題目');
     const i = T.rows.findIndex(r => String(r[0]) === id);
     if (i < 0 || (String(T.rows[i][19] || '').trim() && em_(T.rows[i][19]) !== em_(email))) throw new Error('找不到這題');
-    T.sh.getRange(i + 2, 13, 1, 2).setValues([['待查', `${studyToday_()} ${email.split('@')[0]}：${why || '（沒寫原因）'}`]]);
+    const note = `${studyToday_()} ${email.split('@')[0]}：${why || '（沒寫原因）'}`;
+    if (!String(T.rows[i][19] || '').trim() && !studyInside_(email)) {   // 外院帳號回報公用題：只記原因，不把題目停掉（管理者看「待查原因」決定）
+      T.sh.getRange(i + 2, 14, 1, 1).setValues([[(String(T.rows[i][13] || '') + '｜外院回報 ' + note).replace(/^｜/, '').slice(-500)]]);
+      return { reported: true };
+    }
+    T.sh.getRange(i + 2, 13, 1, 2).setValues([['待查', note]]);
     return true;
   });
 }
@@ -976,7 +1013,7 @@ function studyProgressApi_(email) {
   const ss = studySS_();
   const today = studyToday_();
   const D = studyLoad_(ss, email, today);
-  const chs = studyTab_(ss, '章節').rows.map(studyCh_);
+  const chs = studyMyChs_(ss, email, studyTab_(ss, '章節').rows.map(studyCh_));
   const all = studyTail_(ss, '作答', 20000);
   const mine = all.filter(r => em_(r[1]) === email);
   const mocks = studyTab_(ss, '模考').rows.filter(r => em_(r[1]) === email);
@@ -1625,7 +1662,7 @@ function studyWeekBrief_(P) {
 
 function studyPlanLoad_(ss, email, today, D) {
   const wk = studyWeekStart_(today);
-  const chs = studyTab_(ss, '章節').rows.map(studyCh_);
+  const chs = studyMyChs_(ss, email, studyTab_(ss, '章節').rows.map(studyCh_));
   const qDone = studyTail_(ss, '作答', 5000).filter(r => em_(r[1]) === email && studyD_(r[0]) >= wk).length;
   const g = studyTab_(ss, '計畫').rows.find(r => em_(r[0]) === email) || [];
   return studyPlanBuild_({ chs: chs, today: today, goalCh: +g[1] || 0, goalQ: +g[2] || 0, set: D ? D.set : studySettings_([]), qDone: qDone });
@@ -1648,8 +1685,15 @@ function studyReadApi_(email, b) {
     const i = T.rows.findIndex(r => +r[0] === ch);
     if (i < 0) throw new Error('找不到第 ' + ch + ' 章');
     const done = b.done !== false && b.done !== 'false' && b.done !== 0;
-    T.sh.getRange(i + 2, 5, 1, 1).setValues([[done]]);
-    T.sh.getRange(i + 2, 10, 1, 1).setValues([[done ? studyToday_() : '']]);
+    if (studyInside_(email)) {
+      T.sh.getRange(i + 2, 5, 1, 1).setValues([[done]]);
+      T.sh.getRange(i + 2, 10, 1, 1).setValues([[done ? studyToday_() : '']]);
+    } else {   // 外院帳號：只記在自己的「計畫」列
+      const m = studyMyRead_(ss, email);
+      if (done) m[ch] = studyToday_(); else delete m[ch];
+      const P = studyTab_(ss, '計畫'), j = P.rows.findIndex(r => em_(r[0]) === email);
+      if (j >= 0) P.sh.getRange(j + 2, 4, 1, 1).setValues([[JSON.stringify(m)]]); else P.sh.appendRow([email, 0, 0, JSON.stringify(m)]);
+    }
     const today = studyToday_();
     const set = studySettings_(studyTab_(ss, '設定').rows[0]);
     return studyPlanLoad_(ss, email, today, { set: set });
@@ -1680,6 +1724,7 @@ function studyExplain_(email, b) {
   const q = studyQ_(T.rows[i]);
   if (q.exp) return { exp: q.exp, cached: true };
   if (!studyUsable_(q)) throw new Error('這題的答案或選項不完整，不能產生解析');
+  studyAiTick_(email);
   const chMap = {};
   studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
   const topic = studyTopic_(q, chMap);
@@ -2827,4 +2872,120 @@ function studyQDecide_(email, b) {
     else T.sh.deleteRow(i + 2);
     return { ok: true };
   });
+}
+
+
+// ================= 遊戲化：經驗值、等級、連續天數、每日任務、成就、每日寶箱 =================
+// 全部從既有紀錄（作答、卡片紀錄、模考、口試、每日）算出來，不另外存分數：換手機、重新整理都一樣。
+// 前端答題當下先用 rule／next 自己加分跳動畫，背景再呼叫 study.game 校正、跳出新成就。
+const STUDY_XP = { ans: 2, ok: 8, combo3: 2, combo10: 4, card: 1, mock: 40, oral: 60, goal: 30, quest: 20, dayMax: 7, day: 5 };
+// 等級稱號（從這一級開始）
+const STUDY_RANKS = [[1, '醫學生'], [3, '實習醫師'], [5, 'R1'], [8, 'R2'], [12, 'R3'], [16, 'R4'], [20, '總醫師'], [25, '專科醫師'], [32, '主治醫師'], [40, '教授'], [50, '泌尿之神']];
+function studyLvXp_(L) { return 50 * (L - 1) * L; }        // 升到第 L 級要的累計經驗值：2 級 100、5 級 1000、10 級 4500、20 級 19000
+function studyLevel_(xp) { let L = 1; while (studyLvXp_(L + 1) <= xp) L++; return L; }
+function studyRank_(L) { let t = STUDY_RANKS[0][1]; STUDY_RANKS.forEach(r => { if (L >= r[0]) t = r[1]; }); return t; }
+// 成就：[id, 圖示, 名稱, 說明, 判斷(s)]
+const STUDY_ACH = [
+  ['first', '🌱', '初試身手', '答完第一題', s => s.n >= 1],
+  ['n100', '💯', '百題斬', '累計答 100 題', s => s.n >= 100],
+  ['n500', '📚', '五百題', '累計答 500 題', s => s.n >= 500],
+  ['n1000', '🏯', '千題達人', '累計答 1000 題', s => s.n >= 1000],
+  ['n3000', '🐉', '題海蛟龍', '累計答 3000 題', s => s.n >= 3000],
+  ['s3', '🔥', '三日不輟', '連續 3 天讀書', s => s.maxStreak >= 3],
+  ['s7', '🔥', '一週全勤', '連續 7 天讀書', s => s.maxStreak >= 7],
+  ['s30', '🌋', '月月不斷', '連續 30 天讀書', s => s.maxStreak >= 30],
+  ['s100', '☄️', '百日築基', '連續 100 天讀書', s => s.maxStreak >= 100],
+  ['c10', '⚡', '連對 10 題', '一口氣連續答對 10 題', s => s.maxCombo >= 10],
+  ['c25', '🌩️', '連對 25 題', '一口氣連續答對 25 題', s => s.maxCombo >= 25],
+  ['perfect', '🎯', '神準', '一天答 20 題以上、正確率 90% 以上', s => s.perfect],
+  ['big', '🏃', '衝刺日', '一天答 50 題', s => s.bigDay >= 50],
+  ['comeback', '🩹', '錯題剋星', '把 20 題曾經答錯的題目答對', s => s.comeback >= 20],
+  ['allcat', '🗺️', '全科制霸', '12 類都各答對 10 題', s => s.cats >= 12],
+  ['night', '🦉', '夜貓子', '半夜 0～4 點還在答題', s => s.night],
+  ['early', '🐓', '早起鳥', '清晨 5～7 點就在答題', s => s.early],
+  ['card100', '🃏', '卡片收藏家', '複習 100 張單字卡', s => s.cards >= 100],
+  ['card1000', '🗂️', '卡片大師', '複習 1000 張單字卡', s => s.cards >= 1000],
+  ['mock1', '📝', '模考首航', '完成第一次模考', s => s.mocks >= 1],
+  ['mock80', '🏅', '模考 80 分', '模考拿到 80 分以上', s => s.mockBest >= 80],
+  ['oral1', '🎤', '口試首站', '完成第一次口試模擬', s => s.orals >= 1],
+  ['oral10', '🎙️', '口試老手', '完成 10 次口試模擬', s => s.orals >= 10],
+  ['lv10', '🩺', 'R2 上任', '升到第 8 級（R2）', s => s.level >= 8],
+  ['lv20', '👑', '總醫師', '升到第 20 級', s => s.level >= 20]
+];
+function studyHour_(v) {
+  if (v instanceof Date || (v && typeof v.getTime === 'function')) return new Date(v.getTime() + 8 * 36e5).getUTCHours();
+  const m = String(v || '').match(/[ T](\d{1,2}):/); return m ? +m[1] : -1;
+}
+// 純計算（測試直接呼叫）：o = { ans: 作答列, cards: 卡片紀錄列, mocks: 模考列, orals: 口試列, days: 每日列, qTopic: id→12 類, daily: 每日題數, today }
+function studyGameCalc_(o) {
+  const X = STUDY_XP, today = o.today, byDay = {}, xpDay = {}, add = (d, v) => { xpDay[d] = (xpDay[d] || 0) + v; };
+  let n = 0, ok = 0, combo = 0, maxCombo = 0, lastDay = '', night = false, early = false, comeback = 0;
+  const wrongOnce = {}, fixed = {}, catOk = {};
+  (o.ans || []).forEach(r => {
+    const d = studyD_(r[0]); if (!d) return;
+    if (d !== lastDay) { combo = 0; lastDay = d; }
+    const good = String(r[5]) === '對', id = String(r[2]), h = studyHour_(r[0]);
+    n++; if (good) ok++;
+    const B = byDay[d] = byDay[d] || { n: 0, ok: 0, combo: 0, cards: 0 };
+    B.n++; if (good) B.ok++;
+    let v = X.ans;
+    if (good) { v += X.ok; combo++; if (combo >= 10) v += X.combo10; else if (combo >= 3) v += X.combo3; } else combo = 0;
+    maxCombo = Math.max(maxCombo, combo); B.combo = Math.max(B.combo, combo);
+    add(d, v);
+    if (h >= 0 && h < 4) night = true; if (h >= 5 && h < 7) early = true;
+    if (!good) wrongOnce[id] = 1; else if (wrongOnce[id] && !fixed[id]) { fixed[id] = 1; comeback++; }
+    if (good && o.qTopic && o.qTopic[id]) catOk[o.qTopic[id]] = (catOk[o.qTopic[id]] || 0) + 1;
+  });
+  (o.cards || []).forEach(r => { const d = studyD_(r[0]); if (!d) return; add(d, X.card); (byDay[d] = byDay[d] || { n: 0, ok: 0, combo: 0, cards: 0 }).cards++; });
+  let mockBest = 0;
+  (o.mocks || []).forEach(r => { const d = studyD_(r[0]); if (!d) return; add(d, X.mock); mockBest = Math.max(mockBest, +r[3] || 0); });
+  (o.orals || []).forEach(r => { const d = studyD_(r[0]); if (d) add(d, X.oral); });
+  const daily = Math.max(1, +o.daily || 10), goalDays = {};
+  (o.days || []).forEach(r => { const d = studyD_(r[0]); if (d && (+r[2] || 0) >= daily) goalDays[d] = 1; });
+  Object.keys(byDay).forEach(d => { if (byDay[d].n >= daily) goalDays[d] = 1; });
+  // 每日任務：達成每日題數、連對 5 題、單字卡 20 張
+  const quests = d => { const B = byDay[d] || { n: 0, combo: 0, cards: 0 };
+    return [{ id: 'goal', t: '完成今天的每日題數', cur: Math.min(B.n, daily), max: daily, xp: X.goal },
+      { id: 'combo', t: '連續答對 5 題', cur: Math.min(B.combo, 5), max: 5, xp: X.quest },
+      { id: 'cards', t: '複習 20 張單字卡', cur: Math.min(B.cards, 20), max: 20, xp: X.quest }]; };
+  // 活躍日（有作答、卡片、模考、口試）＋連續天數加成
+  const active = Object.keys(xpDay).sort();
+  let streak = 0, maxStreak = 0, prev = '';
+  active.forEach(d => {
+    streak = prev && studyAddDays_(prev, 1) === d ? streak + 1 : 1; prev = d; maxStreak = Math.max(maxStreak, streak);
+    add(d, X.day * Math.min(streak, X.dayMax));
+    if (goalDays[d]) add(d, X.goal);
+    quests(d).slice(1).forEach(q => { if (q.cur >= q.max) add(d, q.xp); });
+  });
+  const cur = active.length && (prev === today || prev === studyAddDays_(today, -1)) ? streak : 0;
+  let xp = 0; Object.keys(xpDay).forEach(d => { xp += xpDay[d]; });
+  const level = studyLevel_(xp);
+  let perfect = false, bigDay = 0;
+  Object.keys(byDay).forEach(d => { const B = byDay[d]; if (B.n >= 20 && B.ok / B.n >= 0.9) perfect = true; bigDay = Math.max(bigDay, B.n); });
+  const s = { n: n, ok: ok, maxCombo: maxCombo, maxStreak: maxStreak, perfect: perfect, bigDay: bigDay, comeback: comeback, night: night, early: early,
+    cards: (o.cards || []).length, mocks: (o.mocks || []).length, mockBest: mockBest, orals: (o.orals || []).length,
+    cats: Object.keys(catOk).filter(k => catOk[k] >= 10).length, level: level };
+  const hist = []; for (let i = 13; i >= 0; i--) { const d = studyAddDays_(today, -i); hist.push({ d: d, xp: xpDay[d] || 0 }); }
+  let week = 0; for (let i = 0; i < 7; i++) week += xpDay[studyAddDays_(today, -i)] || 0;
+  return { xp: xp, level: level, rank: studyRank_(level), cur: studyLvXp_(level), next: studyLvXp_(level + 1), nextRank: studyRank_(level + 1),
+    ranks: STUDY_RANKS.map(r => ({ lv: r[0], t: r[1] })), levels: [1, 2, 3, 4, 5, 6].map(k => studyLvXp_(level + k)),
+    streak: cur, maxStreak: maxStreak, today: xpDay[today] || 0, week: week, hist: hist, quests: quests(today),
+    goalDone: !!goalDays[today], stats: s, rule: X,
+    ach: STUDY_ACH.map(a => ({ id: a[0], icon: a[1], name: a[2], desc: a[3], got: !!a[4](s) })) };
+}
+function studyGameApi_(email) {
+  const ss = studySS_(), today = studyToday_(), mine = t => studyTail_(ss, t, 30000).filter(r => em_(r[1]) === email);
+  const qTopic = {}, chMap = {};
+  studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
+  studyQs_(ss, email).forEach(q => { qTopic[q.id] = studyTopic_(q, chMap); });
+  const set = studySettings_(studyTab_(ss, '設定').rows[0]);
+  const g = studyGameCalc_({ ans: mine('作答'), cards: mine('卡片紀錄'), mocks: mine('模考'), orals: mine('口試'), days: mine('每日'),
+    qTopic: qTopic, daily: set.daily, today: today });
+  // 每日寶箱：今天完成每日題數就開一個，裡面是一條隨機的必背或口訣（同一天同一個人固定同一條）
+  if (g.goalDone) {
+    const F = studyTab_(ss, '必背').rows.filter(r => String(r[1] || '').trim() && String(r[2] || '').trim());
+    if (F.length) { let h = 0; String(email + today).split('').forEach(c => { h = (h * 31 + c.charCodeAt(0)) >>> 0; });
+      const r = F[h % F.length]; g.gift = { title: String(r[1]), body: String(r[2]).slice(0, 400), topic: String(r[5] || '') }; }
+  }
+  return g;
 }

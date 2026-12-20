@@ -13,7 +13,7 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
-<script src="demo.js?v=1"></script>
+<script src="demo.js?v=2"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="泌尿科科會"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="meeting.webmanifest"><link rel="apple-touch-icon" href="meeting-apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="meeting-favicon.png?v=2"><meta name="theme-color" content="#0b5563"><meta property="og:title" content="泌尿科科會"><meta property="og:description" content="重要公告與規定・重要會議日曆・未來晨會時程"><meta property="og:image" content="og-meeting.png?v=3"><meta property="og:type" content="website">
 <title>泌尿科科會</title>
@@ -143,7 +143,9 @@ const names=s=>String(s||'').split(/[、,，\/]/).map(mcanon).filter(Boolean).jo
 const DEF_RULES=[{id:'r_mm',title:'MM 報告',t:'mm',freq:'last',on:true},
  {id:'r_new',title:'新進人員自我介紹（PGY、clerk）',t:'people',freq:'1',on:true},
  {id:'r_paper',title:'論文進度報告',t:'teach',who:'陳正宇',freq:'2w',from:'2026-12-01',on:true}];
-const SUB_ST=['準備中','已投稿','接受－口頭','接受－壁報','未錄取','撤回'],SUB_OK=s=>!/未錄取|撤回/.test(s||'');
+const SUB_ST=['準備中','已投稿','接受－口頭','接受－討論式海報','接受－非討論式海報','接受－壁報','未錄取','撤回'],SUB_OK=s=>!/未錄取|撤回/.test(s||'');
+/* 要預報的：口頭、討論式海報（舊的「接受－壁報」沒分種類，也先排）；非討論式海報不用預報 */
+const SUB_PRE=s=>/接受－(口頭|討論式海報|壁報)$/.test(s||''),SUB_DONE=s=>/^接受|未錄取|撤回/.test(s||'');
 const gnrm=t=>String(t||'').toLowerCase().replace(/^\s*\d{1,2}\/\d{1,2}\s*(\([^)]*\)|（[^）]*）)?\s*/,'').replace(/[\s\-–—+＋、,，.:：()（）]/g,''),gnear=(a,b)=>{const x=gnrm(a),y=gnrm(b);return!!(x&&y&&(x.includes(y)||y.includes(x)||(x.length>=4&&y.length>=4&&x.slice(0,4)===y.slice(0,4))))};
 const MP=()=>{const m=S.mp||{};m.items=m.items||[];m.ov=m.ov||{};m.pins=m.pins||{};m.events=m.events||[];m.hideAuto=m.hideAuto||{};if(!m.rules)m.rules=[];DEF_RULES.forEach(r=>{if(!m.rules.some(x=>x.id===r.id))m.rules.push({...r})});m.subs=m.subs||[];m.todos=m.todos||[];return m};
 
@@ -202,9 +204,12 @@ function allEvents(all){const M=MP(),man=M.events.filter(e=>!e.del&&e.date).conc
  const pres=all.filter(x=>x.t==='pre'&&x.d);
  man.forEach(e=>{e.preDone=pres.filter(x=>x.d<=e.date&&days(x.d,e.date)<=35&&(x.title.includes(e.title)||x.title.includes(`${+e.date.slice(5,7)}/${+e.date.slice(8)}`))).map(x=>({d:x.d,who:x.who}))});
  return man.concat(au).map(confPre).sort((a,b)=>a.date<b.date?-1:1)}
-/* 醫學會：投稿狀況表裡有人投稿（沒被拒）→ 排預報、報告人＝投稿的人；國內的年會／半年會／外科醫學會沒登記也先排預報 */
+/* 醫學會：投稿狀況表裡有人投稿 → 排預報（錄取後只排口頭、討論式海報；非討論式海報、未錄取不排）；國內的年會／半年會／外科醫學會沒登記也先排預報 */
 const subsOf=(ck,title)=>MP().subs.filter(x=>!x.del&&SUB_OK(x.st)&&(ck&&x.ck===ck||gnear(x.conf,title)));
-function confPre(e){if(e.kind!=='醫學會'||e.date<today)return e;const L=subsOf(e.ck,e.title);
+function confPre(e){if(e.kind!=='醫學會'||e.date<today)return e;const all=MP().subs.filter(x=>!x.del&&(e.ck&&x.ck===e.ck||gnear(x.conf,e.title)));
+ /* 錄取結果出來（任何一筆是接受／未錄取／撤回）→ 只排口頭與討論式海報；還沒出來 → 先排所有投稿的人 */
+ const L=all.some(x=>SUB_DONE(x.st))?all.filter(x=>SUB_PRE(x.st)):subsOf(e.ck,e.title);
+ if(all.length&&!L.length){e.pre=false;e.preWho='';return e}
  if(L.length){e.pre=true;e.preWho=[...new Set(L.map(x=>names(x.who)).filter(Boolean))].join('、')}
  else if(!e.pre&&/TUA|台灣|外科醫學會|半年會/.test(e.title)&&!/AUA|EAU|JUA|UAA/.test(e.title))e.pre=true;return e}
 /* 投稿截止（meeting/cal 的「投稿截止」）：截稿前 2–3 週的晨會統計科內投稿狀況 */
@@ -303,6 +308,20 @@ function noticePage(){const all=mItems(),M=MP(),q=nq.toLowerCase();
  <section class="card"><h2>📌 目前有效的規定 <small>${pins.length} 則</small></h2>${pins.length?`<ul class="nl">${pins.map(x=>item(x).replace('<li>',`<li><span class="note">${md(x.d)}</span> `)).join('')}</ul>`:'<p class="note">還沒有釘選的規定。</p>'}</section>
  ${ds.map(d=>`<section class="card"><h2>${md(d)} 晨會 <small>${d.slice(0,4)}</small></h2><ul class="nl">${L.filter(x=>x.d===d).map(item).join('')}</ul></section>`).join('')||'<p class="note">沒有符合的公告。</p>'}`}
 /* 投稿狀況表：每個醫學會一張表（報告醫師、職級、題目、指導主治、狀態） */
+/* 論文進度報告追蹤：科會議程裡「論文進度」的報告（Drive 議程＋網站填的）依報告人整理：報告過哪幾次、最近一次的投影片內容、下次排在哪天。
+   各篇論文的階段（構想、IRB、收案、投稿…）在研究論文網站（research.html，要登入）維護，這裡只連過去。 */
+const PAPER_RE=/論文進度|論文進展|paper\s*progress/i;
+function paperSection(){const all=mItems().filter(x=>x.d&&!x.dup&&!x.hide&&PAPER_RE.test(x.title)),M=MP(),tl=timeline(12,mItems());
+ const fixed=M.rules.filter(r=>!r.del&&r.on!==false&&PAPER_RE.test(r.title)).flatMap(r=>names(r.who).split('、')).filter(Boolean);
+ const who=[...new Set(all.flatMap(x=>(x.who||'').split('、')).concat(fixed).filter(Boolean))];
+ const next=n=>{for(const w of tl){const h=w.L.find(x=>PAPER_RE.test(x.title)&&((x.who||'').includes(n)||(x.sug&&x.sug.n===n)));if(h)return w.d}return''};
+ const rows=who.map(n=>{const H=all.filter(x=>(x.who||'').split('、').includes(n)).sort((a,b)=>a.d<b.d?1:-1),past=H.filter(x=>x.d<=today),last=past[0];
+  return{n,H,past,last,nx:next(n),gap:last?Math.round(days(last.d,today)/7):null,lines:last?noteLines(last):[]}}).sort((a,b)=>(a.last?a.last.d:'')<(b.last?b.last.d:'')?-1:1);
+ return `<section class="card" id="paper"><h2>📈 論文進度報告追蹤 <small>科會議程裡的「論文進度」報告；每篇論文的階段在 <a href="research.html#papers">研究論文網站 ↗</a> 維護</small></h2>
+ ${rows.length?`<table class="stack"><thead><tr><th>報告人</th><th>最近一次</th><th>報告過</th><th>下次</th></tr></thead><tbody>${rows.map(r=>`<tr><td data-l="報告人"><b>${esc(r.n)}</b>${fixed.includes(r.n)?' <span class="chip">每兩週</span>':''}</td>
+  <td data-l="最近一次">${r.last?`${md(r.last.d)} <span class="note">${r.gap} 週前</span>${r.gap>=4&&fixed.includes(r.n)?' <span class="chip r">超過一個月</span>':''}${linesHtml(r.lines,4)}`:'<span class="note">還沒有報告紀錄</span>'}</td>
+  <td data-l="報告過">${r.past.length} 次${r.past.length?`<div class="note">${r.past.slice(0,6).map(x=>md(x.d)).join('、')}</div>`:''}</td>
+  <td data-l="下次">${r.nx?md(r.nx):'<span class="note">未排</span>'}</td></tr>`).join('')}</tbody></table>`:'<p class="note">還沒有論文進度報告的紀錄。例行項目「論文進度報告」可以指定固定報告人與頻率。</p>'}</section>`}
 function subsSection(){const M=MP(),items=(S.mc&&S.mc.items)||[];
  const conf=items.filter(x=>x&&x.kind==='醫學會'&&x.d&&evEnd({date:x.d,end:x.end})>=today).map(x=>({ck:x.ck||'',title:x.title,d:x.d,dl:items.filter(y=>y.kind==='投稿截止'&&(x.ck&&y.ck===x.ck||gnear(y.title,x.title))).map(y=>y.d).sort()}));
  M.subs.filter(x=>!x.del&&!conf.some(c=>c.ck&&c.ck===x.ck||gnear(c.title,x.conf))).forEach(x=>{if(!conf.some(c=>c.title===x.conf))conf.push({ck:x.ck||'',title:x.conf,d:'',dl:[]})});
@@ -348,6 +367,7 @@ function planPage(){const all=mItems(),M=MP(),tl=timeline(12,all),EV=allEvents(a
  <section class="card"><h2>🔁 例行項目</h2>${edit?`<table class="stack"><thead><tr><th>名稱</th><th>類型</th><th>時間</th><th>固定報告人</th><th>起始日</th><th>啟用</th><th></th></tr></thead><tbody>${M.rules.filter(r=>!r.del).map(r=>`<tr><td data-l="名稱"><input data-ch="rule" data-id="${r.id}" data-f="title" value="${esc(r.title)}"></td><td data-l="類型">${typeSel(r.t,`data-ch="rule" data-id="${r.id}" data-f="t"`)}</td><td data-l="時間"><select data-ch="rule" data-id="${r.id}" data-f="freq">${FREQ.map(([k,v])=>`<option value="${k}" ${r.freq===k?'selected':''}>${v}</option>`).join('')}</select></td><td data-l="固定報告人"><input data-ch="rule" data-id="${r.id}" data-f="who" value="${esc(r.who||'')}" list="mppl" placeholder="空白＝自動建議" style="width:110px"></td><td data-l="起始日"><input type="date" data-ch="rule" data-id="${r.id}" data-f="from" value="${esc(r.from||'')}"></td><td data-l="啟用"><input type="checkbox" data-ch="rule" data-id="${r.id}" data-f="on" ${r.on!==false?'checked':''} style="min-height:0"></td><td><button class="btn s" data-act="rdel" data-id="${r.id}">✕</button></td></tr>`).join('')}</tbody></table><button class="btn s p" data-act="radd">＋ 新增例行項目</button>`
   :`<ul>${M.rules.filter(r=>!r.del&&r.on!==false).map(r=>`<li>${esc((FREQ.find(f=>f[0]===r.freq)||[,''])[1])}：${esc(r.title)}${r.who?'（'+esc(names(r.who))+'）':''}</li>`).join('')||'<li class="note">沒有</li>'}</ul>`}</section>
  ${subsSection()}
+ ${paperSection()}
  <section class="card"><h2>🗂 待排主題 <small>還沒決定日期的報告、要宣布的事</small></h2>${pend.length?(edit?`<table class="stack"><tbody>${pend.map(x=>prow(x,ds)).join('')}</tbody></table>`:`<ul>${pend.map(x=>`<li>${chip(x.t)} ${esc(x.title)} <span class="note">${esc(x.who)}</span></li>`).join('')}</ul>`):'<p class="note">目前沒有。</p>'}${edit?`<button class="btn s p" data-act="add" data-d="">＋ 新增待排主題</button>`:''}</section>
  ${evForm?evDialog():''}`}
 
@@ -438,6 +458,10 @@ function autoTodos(){const out=[],seen=new Set(),src=new Set(MP().todos.filter(x
   const due=atDue(t,d);if(due?days(due,today)>14:days(d,today)>42)return;
   out.push({id,auto:from,title:t,who:atWho(t),due,st:'todo',d,note:''})};
  ((S.md&&S.md.weeks)||[]).forEach(w=>(w.notes||[]).forEach(n=>(n.lines||[]).forEach(l=>add(l,w.d,'科會簡報'))));
+ /* Apps Script 用 AI 從簡報挑出的待辦（weeks[].todos，已有負責人、期限） */
+ ((S.md&&S.md.weeks)||[]).forEach(w=>(w.todos||[]).forEach(x=>{if(!x||!x.title||!w.d||w.d<cut)return;const id='a:'+w.d+':'+atHash(x.title),n=atNorm(x.title);
+  if(seen.has(n)||own.has(n)||src.has(id)||PHI_NUM.test(x.title))return;if(x.due?days(x.due,today)>14:days(w.d,today)>42)return;seen.add(n);
+  out.push({id,auto:'科會簡報（AI）',title:x.title,who:x.who||atWho(x.title),due:x.due||'',st:'todo',d:w.d,note:x.note||''})}));
  ((S.ln&&S.ln.items)||[]).forEach(x=>{if(!x||!x.text||!x.t)return;const d=new Date(x.t),ds=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   String(x.text).split(/\n+|。/).forEach(l=>add(l,ds,'LINE 公告'))});
  return out}

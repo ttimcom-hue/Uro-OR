@@ -156,6 +156,13 @@ const T = () => store['meeting/plan'].todos || [];
   await click('tf', { v: 'all' });
   assert.strictEqual((app().match(/教學評核表/g) || []).length, 1, '收進去的不會重複自動列');
   ok('自動事項：改狀態才存、按 ✕ 不再顯示、不會重複');
+  // ---- AI 從簡報挑出的待辦（weeks[].todos）----
+  store['meeting/drive'].weeks[0].todos = [{ title: 'CCC 住院醫師臨床能力評核（554 會議室）', who: '王小明', due: soon, note: '07:00' }, { title: '病人 12345678 追蹤', who: '', due: '', note: '' }];
+  await go('#home'); await go('#todo'); await click('tf', { v: 'open' });
+  const h3 = app();
+  assert.ok(h3.includes('CCC 住院醫師臨床能力評核') && h3.includes('自動・科會簡報（AI）') && h3.includes(md2(soon)), 'AI 待辦有列出、帶期限：' + h3.slice(0, 200));
+  assert.ok(!h3.includes('12345678'), '含病歷號的 AI 待辦不列');
+  ok('AI 從簡報挑出的待辦（負責人、期限）會列在事項追蹤');
   assert.strictEqual(store['meeting/plan'].items.length, 0, '沒動到議程項目');
   console.log('全部通過');
 })().catch(e => { console.error(e); process.exit(1); });
