@@ -1,28 +1,29 @@
 # 給 Claude Code 的說明
 
-- 先讀 `開發說明.md`（刀房調度板＋科務入口）。
-- 刀房調度板（`index.html`）：改完跑 `node test/or-test.js`（瀏覽器整頁測試：匯入假刀表、重新匯入、各分頁、名冊同步）。
+- 先讀 `開發說明.md`（短的總索引），**只再讀和這次修改有關的那一份 `docs/*.md`**，不要把 `docs/` 全部讀完。
+- 省額度：`index.html`、`Study.gs`、`study.html`、`Code.gs`、`hub.html`、`calendar.html` 等大檔不要整份讀，先 grep 找位置再讀附近幾十行；`changelog.js` 只看前 8 行，在 `window.CHANGELOG=[` 下一行插入新的一筆。
+- 刀房調度板（`index.html`，說明在 `docs/刀房調度板.md`）：改完跑 `node test/or-test.js`（瀏覽器整頁測試：匯入假刀表、重新匯入、各分頁、名冊同步）。
 - 版本紀錄（`changelog.js`，科務入口「💬 回饋・更新」用；2026-12-17 從 `hub.html` 拆出來）：版本號用日期 `v:'2026.12.10'`（同一天第二筆 `2026.12.10-2`），不要用流水號；合併前先合併 main，CHANGELOG 衝突時兩筆都保留。改完跑 `node test/changelog-test.js`。版本紀錄會出現在科務入口「💬 回饋・更新」頁最上面的「🆕 這週新功能」、傍晚也會推播標題，所以標題 `t` 和摘要 `i` 寫「同事會看到什麼」（可以直接用 PR 說明的「使用者會看到什麼」）。科務入口「💡 許願／回報問題」與「🆕 這週新功能」（都在 `hub.html#fb`，首頁只有一行入口）改完跑 `node test/hub-wish-test.js`。
 - 同事協作流程見 `協作說明.md`：不需管理者審核，改好開 PR 後自己合併即可（不要直接推 main，留 PR 紀錄方便還原）；合併前先同步最新 main，一個 PR 只做一件事，PR 說明用白話寫影響哪個網站。改 `.gs` 檔要特別小心：合併後會以管理者帳號自動執行。
 - 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試；自動紀錄（`csAutoGet_`／`csAutoSet_`）改完跑 `node test/cancer-auto-test.js`；A+ 加入病理（`ccPath_`）跑 `node test/cancer-path-test.js`；狀態自動更新（`csAdvance_`）與手機版分組（`ccItem_`）跑 `node test/cancer-advance-test.js`。
-- 登入與「📨 申請存取權」（`auth.js`、`Code.gs` 的登入部分）：說明在 `開發說明.md`「登入與權限」。改完跑 `node test/access-request-test.js` 與 `node test/gas-login-test.js`。Google 網址版網頁（`Code.gs` 的 `gasPage_`，`?page=study` 等）改完跑 `node test/gas-page-test.js`。
-- 展示版（`demo.html`、`demo.js`，給外院看的假資料版本）：說明在 `開發說明.md`「展示版」。新增網站要在 `<head>` 載入 `demo.js`；程式裡加了真名要同步加進 `demo.js` 的 `NAMES`。改完跑 `node test/demo-test.js`。
-- Apps Script 自動更新（`Updater.gs`，含科務入口「🔄 立即更新」）：改完跑 `node test/gh-update-test.js`。
-- 每日備份（`Code.gs` 的 `dailyBackup`）：說明在 `開發說明.md`「每日備份」。改完跑 `node test/backup-test.js`。
+- 登入與「📨 申請存取權」（`auth.js`、`Code.gs` 的登入部分）：說明在 `docs/登入與權限.md`。改完跑 `node test/access-request-test.js` 與 `node test/gas-login-test.js`。Google 網址版網頁（`Code.gs` 的 `gasPage_`，`?page=study` 等）改完跑 `node test/gas-page-test.js`。
+- 展示版（`demo.html`、`demo.js`，給外院看的假資料版本）：說明在 `docs/共用架構.md`「展示版」。新增網站要在 `<head>` 載入 `demo.js`；程式裡加了真名要同步加進 `demo.js` 的 `NAMES`。改完跑 `node test/demo-test.js`。
+- Apps Script 自動更新（`Updater.gs`，含科務入口「🔄 立即更新」，說明在 `docs/共用架構.md`）：改完跑 `node test/gh-update-test.js`。
+- 每日備份（`Code.gs` 的 `dailyBackup`）：說明在 `docs/共用架構.md`「每日備份」。改完跑 `node test/backup-test.js`。
 - 泌尿科科會網站（`meeting.html`）的事項追蹤：改完跑 `node test/meeting-todo-test.js`。
 - 交班單小幫手（Google 文件側邊欄）：`HandoffDoc.gs`，改完跑 `node test/handoff-doc.js`；交班網站伺服器程式改完跑 `node test/handoff-server.js`；交班網站頁面（`handoff.html`）的貼上流程跑 `node test/handoff-split-test.js` 與 `node test/handoff-paste-test.js`。
-- 住院醫師排班：`roster.html`（說明在 `開發說明.md`「住院醫師排班」）。改完跑 `node test/roster-test.js`。
-- A+ 交班小幫手（Chrome 外掛，`aplus-ext/`）：說明在 `開發說明.md`「A+ 交班小幫手」。改完跑 `node test/aplus-ext-test.js`、`node test/aplus-remind-test.js`（入院提醒 `remind.js`）、`node test/aplus-bg-test.js` 與 `node test/aplus-flow-test.js`（面板整套流程），並把 `aplus-ext/manifest.json` 的 version 加一（院內電腦靠版本號自動更新）。
-- 院內 AI（`hai-core.js`、`hai-ui.js`、`hai-bookmarklet.js`、`hai/ahk/`）：說明在 `開發說明.md`「院內 AI」。改完跑 `node test/hai-test.js`；AHK 的 `prompts/07–09` 要和 `hai-core.js` 範本一致；**不能 commit 任何人的院內 AI 代號（iuser 等）或病人資料**。
+- 住院醫師排班：`roster.html`（說明在 `docs/排班.md`）。改完跑 `node test/roster-test.js`。
+- A+ 交班小幫手（Chrome 外掛，`aplus-ext/`）：說明在 `docs/A+交班小幫手.md`。改完跑 `node test/aplus-ext-test.js`、`node test/aplus-remind-test.js`（入院提醒 `remind.js`）、`node test/aplus-bg-test.js` 與 `node test/aplus-flow-test.js`（面板整套流程），並把 `aplus-ext/manifest.json` 的 version 加一（院內電腦靠版本號自動更新）。
+- 院內 AI（`hai-core.js`、`hai-ui.js`、`hai-bookmarklet.js`、`hai/ahk/`）：說明在 `docs/院內AI.md`。改完跑 `node test/hai-test.js`；AHK 的 `prompts/07–09` 要和 `hai-core.js` 範本一致；**不能 commit 任何人的院內 AI 代號（iuser 等）或病人資料**。
 - 病歷匯出書籤（`epr/`）：說明在 `epr/開發說明.md`。改 `content.js`／`hook.js`／`research.js` 後跑 `node epr/build.js` 並一起 commit `epr/exporter.js`；研究擷取跑 `node test/epr-research-test.js`，交班單（`handoff.js`）跑 `node test/epr-handoff-test.js`，研究表單 AI 填寫（`formfill.js`，院內 AI 書籤的「📊 研究表單」也用它）跑 `node test/epr-form-test.js`。
 - 改了登入（`auth.js`、`Code.gs` 的 auth／oauthReturn_）跑 `node test/gas-login-test.js`。
 - 課程錄音轉筆記、教科書／論文／指引 PDF 轉筆記：讀 `notes/開發說明.md`；使用者要調整筆記內容時對照 `notes/筆記調整指南.md`（哪一步、改哪個 prompt／設定），改了 prompt 或設定名稱要同步更新那份指南。改完跑 `node notes/test.js` 與 `node notes/sim.js`。
 - 泌尿專科讀書系統（Anki、題庫、`study.html`）：規格在 `study/規格.md`，開發讀 `study/開發說明.md`（PR 3 建立）；改完跑 `node test/study-test.js`；考古題匯入工具（`study/import-exams.js`）跑 `node test/study-import-test.js`、`node test/study-bonus-test.js`（加分試算）、`node test/study-bonus-import-test.js`（加分帶入研究論文、科會投稿狀況）、`node test/study-bonus-doc-test.js`（貼論文自動算分、產生附件4 Word）、`node test/study-nb-test.js`（讀書室 NotebookLM 連結）、`node test/study-bank-test.js`（個人題庫上傳；新增讀題的地方要走 `studyQs_`，見 `study/開發說明.md`），`node test/study-cards-test.js`（單字卡分頁瀏覽器測試），**考題內容不能 commit**。
 - 外科讀書（外專＋ATLS，`surg.html`、`Surg.gs`）：說明在 `surg/說明.md`；改完跑 `node test/surg-test.js`、`node test/surg-page-test.js`（整頁瀏覽器測試）。題目由使用者自己上傳到私人試算表，**考題與 ATLS 教材內容不能 commit**。
-- 研究論文（`research.html`、`Research.gs`，科內 Notion 教學經過 `notes/WebApp.gs` 的 `research_doc`）：說明在 `開發說明.md`；改完跑 `node test/research-test.js`。只存目錄（題目、階段、IRB 編號、資料集放哪裡），**不存病人資料、不收檔案**。
-- 載入速度（專科讀書、研究論文、外科讀書先畫本機上次資料、不等登入設定）：說明在 `開發說明.md`「載入速度」；改了這三頁的載入或登入流程跑 `node test/load-speed-test.js`（要 jsdom：`npm i --no-save jsdom`，沒有就略過）。本機只能存讀書和論文目錄，**交班、癌症等病人資料不能存在手機**。
+- 研究論文（`research.html`、`Research.gs`，科內 Notion 教學經過 `notes/WebApp.gs` 的 `research_doc`）：說明在 `docs/研究論文.md`；改完跑 `node test/research-test.js`。只存目錄（題目、階段、IRB 編號、資料集放哪裡），**不存病人資料、不收檔案**。
+- 載入速度（專科讀書、研究論文、外科讀書先畫本機上次資料、不等登入設定）：說明在 `docs/共用架構.md`「載入速度」；改了這三頁的載入或登入流程跑 `node test/load-speed-test.js`（要 jsdom：`npm i --no-save jsdom`，沒有就略過）。本機只能存讀書和論文目錄，**交班、癌症等病人資料不能存在手機**。
 - 離線快取（`sw.js`，所有網站共用）：網頁和程式網路優先，圖片先用快取再背景更新。改完跑 `node test/sw-test.js`。
-- 手機通知（`Push.gs`、`sw.js` 的 push、科務入口「👤 我的帳號 › 🔔 手機通知」）：說明在 `開發說明.md`「🔔 手機通知」。改完跑 `node test/push-test.js` 與 `node test/sw-push-test.js`；新功能通知（`pushNewFeatures_`，每天傍晚最多一則，讀 `changelog.js`）跑 `node test/push-news-test.js`；通知文字不能含病人資料。
-- 使用教學（每個網站的導覽 `site.js` 的 `TOURS`、科務入口「📖 教學」`hub.html` 的 `GUIDE`）：說明在 `開發說明.md`「使用教學」。改了按鈕或新增網站要同步更新。
+- 手機通知（`Push.gs`、`sw.js` 的 push、科務入口「👤 我的帳號 › 🔔 手機通知」）：說明在 `docs/LINE與手機通知.md`。改完跑 `node test/push-test.js` 與 `node test/sw-push-test.js`；新功能通知（`pushNewFeatures_`，每天傍晚最多一則，讀 `changelog.js`）跑 `node test/push-news-test.js`；通知文字不能含病人資料。
+- 使用教學（每個網站的導覽 `site.js` 的 `TOURS`、科務入口「📖 教學」`hub.html` 的 `GUIDE`）：說明在 `docs/共用架構.md`「使用教學」。改了按鈕或新增網站要同步更新。
 - 這個 repo 是公開的（GitHub Pages）：**不要 commit 病人姓名、病歷號、病情、刀表原始檔或討論會紀錄**，測試只用假資料。
 - 回覆與文件用繁體中文。

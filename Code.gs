@@ -565,7 +565,7 @@ function mtgNotes_(slides,dec){const out=[],bad=s=>/\d{6,}|病歷|床號|\d\s*�
 //    （保留 EDITORS／action=editors 刀表編輯者名單的伺服器功能，目前網頁沒有使用。）
 //    管理員＝交班單的擁有者與編輯者，加上指令碼屬性 AUTH_ADMIN（逗號分隔 email）。
 // GOOGLE_CLIENT_ID：Google Cloud「OAuth 用戶端 ID（網頁應用程式）」，已授權的 JavaScript 來源要加 GitHub Pages 網址。
-//   留空＝不啟用登入（資料維持原本開放）。設定步驟見 開發說明.md「登入與權限」。
+//   留空＝不啟用登入（資料維持原本開放）。設定步驟見 docs/登入與權限.md。
 const GOOGLE_CLIENT_ID='271644198276-u9n58etp9ie1mu0o6f0i59c3tu763p6f.apps.googleusercontent.com';
 const PRIVATE_KEY=/^(user\/|sess|push\/|research\/)/;    // 只能經由登入 API 存取（push/＝手機通知訂閱清單，見 Push.gs；research/＝研究論文頁的進度與資料集目錄，見 Research.gs）
 const SESSION_DAYS=30;
@@ -722,7 +722,7 @@ function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().
 // Apps Script 版網頁在 googleusercontent.com 的 iframe 裡，Google 的彈出式登入會 origin_mismatch。
 // 改成整頁跳到 Google 登入（auth.js 的 gasLoginUrl：response_mode=form_post、redirect_uri＝這個 /exec），Google 把 id_token POST 回來，
 // 這裡驗證後發一組一次性登入碼（10 分鐘），帶回原本的頁面 ?lc=…，auth.js 用它換成正式的 30 天登入。
-// 一次性設定：Google Cloud Console 這個 OAuth 用戶端的「已授權的重新導向 URI」加上 /exec 網址（見開發說明「登入與權限」）。
+// 一次性設定：Google Cloud Console 這個 OAuth 用戶端的「已授權的重新導向 URI」加上 /exec 網址（見 docs/登入與權限.md「登入與權限」）。
 function oauthReturn_(p){const exec=ScriptApp.getService().getUrl(),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let st={};try{st=JSON.parse(String(p.state||'{}'))||{}}catch(e){}
   const pg=GAS_PAGES[st.pg]?st.pg:'hub';let url=exec+'?page='+pg+(st.h?'&h='+encodeURIComponent(String(st.h).slice(0,200)):''),msg='',ok=false;
