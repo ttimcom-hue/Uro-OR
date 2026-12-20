@@ -299,7 +299,7 @@
     S.running = true; S.stop = false; S.res = parts.map(p => ({ head: p.split('\n')[0].slice(0, 24), ans: '', err: '' })); S.msg = ''; draw();
     for (let i = 0; i < parts.length; i++) {
       if (S.stop) { S.res[i].err = '已停止'; continue; }
-      try { S.res[i].ans = H.plain(await H.ask(H.fill(S.tpl, parts[i]), { cfg: S.cfg, fetch: myFetch, credentials: 'same-origin', headers: hdrs })); }
+      try { S.res[i].ans = H.plain(await H.ask(H.fill(S.tpl, parts[i]), { cfg: S.cfg, fetch: myFetch, credentials: 'same-origin', headers: hdrs }), S.tpl === 'handoff7'); }
       catch (e) { S.res[i].err = e.message; }
       draw();
     }

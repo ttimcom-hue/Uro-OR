@@ -27,6 +27,7 @@ ok(H.extract({ d: '[{"vectors":[{"Summary":"包起來"}]}]' }) === '包起來', 
 assert.throws(() => H.extract('<html>login</html>'), /不是 JSON/); n++;
 assert.throws(() => H.extract('[{"x":1}]'), /找不到回答/); n++;
 ok(H.plain('## 標題\n**粗體** 文字\n* 項目') === '標題\n粗體 文字\n- 項目', '去 Markdown');
+ok(H.plain('# BPH\n**粗體**', true) === '# BPH\n粗體', '交班 7 欄保留「# 診斷」');
 ok(H.problems(null) && H.problems({ url: H.DEFAULT_URL, obj: {} }) && !H.problems(cfg) && H.problems({ url: 'https://evil.com', obj: { iuser: 'X' } }), '設定檢查');
 const code = H.toCode(Object.assign({ headers: { Authorization: 'secret' } }, cfg));
 ok(/^HAI1:/.test(code) && !/secret/.test(Buffer.from(code.slice(5), 'base64').toString()), '設定碼不含標頭');
@@ -135,15 +136,20 @@ ok(/^\[obj\]\nsn = \nihospital = 10[\s\S]*txts = json:\[\]$/.test(H.iniObj(cfg))
   // 2) 交班網站：院內 AI 整理 → 填入 → 拆到各欄；連得到時先送連線測試
   const HANDOFF_DOC = { cur: [], up: [], months: [], upNotes: [], cancer: {}, url: '' };
   async function handoffPage(cors) {
-    const p = await b.newPage(), errs = [], posts = [];
+    const p = await (await b.newContext()).newPage(), errs = [], posts = [];   // 每次新的 context：上一次記住的 hai:direct 不會帶過來
     p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
     await p.addInitScript(c => { try { sessionStorage.setItem('hai:cfg', c); } catch (e) {} }, JSON.stringify(cfg));
     await p.route('**/auth.js*', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: AUTH_STUB }));
-    await p.route('https://script.google.com/**', r => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, value: { doc: HANDOFF_DOC, me: { who: '測試' } } }) }));
+    await p.route('https://script.google.com/**', r => {
+      const lookup = /"op":"lookup"/.test(r.request().postData() || '');   // 填病歷號時查以前住院紀錄
+      r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, value: lookup ? { prev: [], cancer: null } : { doc: HANDOFF_DOC, me: { who: '測試' } } }) });
+    });
     await p.route('https://intraportal.chimei.org.tw/**', r => {
       const req = r.request();
       if (req.method() === 'OPTIONS') return cors ? r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'access-control-allow-methods': 'POST' } }) : r.abort();
       const j = JSON.parse(req.postData()); posts.push(j);
+      // 院內 AI 不接受跨網站呼叫：新版 Playwright 攔截的請求不做 preflight、也不檢查 CORS，所以直接讓請求失敗（網頁看到的和被 CORS 擋下一樣）
+      if (!cors) return r.abort();
       const out = /連線測試/.test(j.obj.user_ques) ? '連線測試成功' : '【床號／姓名／病歷號】\n測試甲 66M\n90000001\n【Past history】\nHTN\n【Present illness】\n# BPH\n【Drain】\n\n【Treatment】\n12/20 TURP\n【Exam, lab】\nCr 1.0\n【Plan】\nkeep';
       r.fulfill({ status: 200, contentType: 'application/json', headers: cors ? { 'access-control-allow-origin': '*' } : {}, body: answer(out) });
     });
