@@ -1,7 +1,7 @@
 // ===== 外科讀書（surg.html）：外科專科（外專）與 ATLS 的考古題刷題、模考、重點 =====
 // 和泌尿專科讀書（Study.gs）分開：題庫是另一份 Google 試算表，ID 放指令碼屬性 SURG_SHEET_ID（repo 是公開的，不寫進程式）。
-// 誰能用：和專科讀書一樣（核可帳號、管理員、指令碼屬性 STUDY_USERS），另外可以用 SURG_USERS 多開放幾個 email（逗號分隔）。
-// 題目一律由使用者自己在網站上傳（CSV），只有本人看得到、練得到；管理員上傳時可以勾「公用」給登入的核可帳號共用。
+// 誰能用：任何登入的 Google 帳號（外院也可以），題庫都是自己上傳的，只有本人看得到、練得到。
+// 「公用」題庫（管理員上傳時勾「公用」）只給科內帳號：核可帳號、管理員、指令碼屬性 STUDY_USERS 或 SURG_USERS（逗號分隔）列出的 email。
 // 考古題、ATLS 教材有著作權：題目內容不能 commit 到 GitHub，也不做「有連結就能看」的頁面。
 // 第一次設定：建一份空白試算表 → 指令碼屬性 SURG_SHEET_ID 填它的 ID → 在編輯器執行 surgSetup（之後會自動補分頁）。
 
@@ -131,12 +131,20 @@ function surgLock_(f) {
 function surgUser_(sess) {
   const e = sessEmail_(sess);
   if (!e) throw new Error('auth');
-  const P = PropertiesService.getScriptProperties();
-  const extra = emails_(P.getProperty('STUDY_USERS')).concat(emails_(P.getProperty('SURG_USERS')));
-  if (!(approved_(e) || admin_(e) || extra.indexOf(em_(e)) >= 0)) throw new Error('surg-denied');
   return em_(e);
 }
-function surgMine_(owner, email) { const o = em_(owner); return o === email || String(owner) === SURG_PUB; }
+// 科內帳號才看得到公用題庫（可能有 ATLS 教材等不公開的內容）；外院帳號只用自己上傳的
+let surgInMem_ = {};
+function surgInside_(email) {
+  const k = em_(email);
+  if (!(k in surgInMem_)) {
+    const P = PropertiesService.getScriptProperties();
+    const extra = emails_(P.getProperty('STUDY_USERS')).concat(emails_(P.getProperty('SURG_USERS')));
+    surgInMem_[k] = !!(approved_(k) || admin_(k) || extra.indexOf(k) >= 0);
+  }
+  return surgInMem_[k];
+}
+function surgMine_(owner, email) { const o = em_(owner); return o === email || (String(owner) === SURG_PUB && surgInside_(email)); }
 
 // 題目列 → 物件
 function surgQ_(r, i) {
@@ -167,6 +175,7 @@ function surgItem_(q, st) {
 // ---------- API ----------
 function surgApi_(b) {
   const op = String(b.action || '').replace(/^surg\./, '');
+  surgInMem_ = {};
   const email = surgUser_(b.sess);
   if (op === 'info') return surgInfo_(email, b);
   if (op === 'today') return surgTodayApi_(email, b);
@@ -199,7 +208,7 @@ function surgInfo_(email, b) {
   const mocks = surgTab_(ss, '模考').rows.filter(r => em_(r[1]) === email && String(r[2]) === exam).slice(-5)
     .map(r => ({ at: String(r[0]), n: +r[3], ok: +r[4], score: +r[5] }));
   return {
-    exam: exam, name: SURG_EXAMS[exam].name, cats: SURG_EXAMS[exam].cats, mockN: SURG_EXAMS[exam].mockN, pass: SURG_EXAMS[exam].pass,
+    exam: exam, inside: surgInside_(email), name: SURG_EXAMS[exam].name, cats: SURG_EXAMS[exam].cats, mockN: SURG_EXAMS[exam].mockN, pass: SURG_EXAMS[exam].pass,
     total: use.length, mine: qs.filter(q => em_(q.owner) === email).length, pub: qs.filter(q => q.owner === SURG_PUB).length,
     review: qs.filter(q => q.status === '待查').length,
     due: use.filter(q => st[q.id] && st[q.id].due && st[q.id].due <= today).length,
