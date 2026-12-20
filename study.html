@@ -269,8 +269,10 @@ const stale=x=>!x||!!x._c;
 // 今日題目：答過的從本機那份拿掉，下次打開從還沒做的開始（和伺服器排的一樣）
 const saveToday=()=>{if(D&&!topic&&D.items)cSet('today',Object.assign({},D,{items:D.items.filter(x=>!ans[x.id])}))};
 
-function tabsHtml(){return TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+'<span class="sep"></span><a href="hub.html">科務入口</a>'}
-function head(){$('#tabs').innerHTML=tabsHtml();$('#tools').innerHTML=(window.AUTH?AUTH.badge('hub.html#me'):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
+/* 外院帳號（伺服器回 inside:false）：不顯示科內網站的連結，帳號鈕改成登出；公用題庫與自己上傳的題庫照常用 */
+const OUT=()=>!!(D&&D.inside===false);
+function tabsHtml(){return TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(OUT()?'':'<span class="sep"></span><a href="hub.html">科務入口</a>')}
+function head(){$('#tabs').innerHTML=tabsHtml();$('#tools').innerHTML=(window.AUTH?(OUT()?AUTH.badge('#').replace('<a href="#"','<a href="#" data-outlogout title="登出"'):AUTH.badge('hub.html#me')):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  $('#hsub').textContent=D&&D.exam?`距離專科考試 ${D.exam.days} 天（${D.exam.date.replace(/-/g,'/')}）`:'泌尿專科考試準備'}
 
 async function load(){if(busy)return;busy=true;err='';
@@ -286,7 +288,6 @@ function gate(){
  if(!AUTH.known())return '<p class="muted">載入中…</p>';
  if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
  if(!AUTH.signedIn())return `<div class="card center"><div class="big">📚</div><h2>專科讀書要先登入</h2><p class="muted">用 Google 帳號登入後，每個人的作答紀錄、複習排程分開記。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button></div>`;
- if(err==='study-denied')return AUTH.lockCard('專科讀書只開放科內帳號');
  if(err)return `<div class="card"><p class="warn">讀不到題庫：${esc(err)}</p><p class="muted">${/STUDY_SHEET_ID/.test(err)?'管理者要先在 Apps Script 指令碼屬性設定 STUDY_SHEET_ID（題庫試算表 ID），見 study/開發說明.md。':'請稍後再試。'}</p><button class="btn ghost" data-act="reload">重新載入</button></div>`;
  if(!D)return '<p class="muted">載入中…</p>';
  return ''}
@@ -316,7 +317,7 @@ function question(){const N=D.items.length,it=D.items[cur],a=ans[it.id];
  <div class="bar"><i style="width:${Math.round(Object.keys(ans).length/N*100)}%"></i></div>
  <div class="qtext">${esc(it.q)}</div>${it.opts.map((o,k)=>optHtml(it,k,o)).join('')}
  ${a?`<div class="verdict ${a.ok?'ok':'no'}">${a.ok?'✓ 答對了':'✗ 答錯了，正確答案 '+esc(String(it.ans).split('/').join(' 或 '))+(/\//.test(it.ans)?'（更正後皆給分）':'')}</div>${expHtml(it)}${srcHtml(it)}${relHtml(it)}${a.ok?'':'<p class="muted" style="margin:4px 0">答錯的題目會自動收進「錯題」分頁，可以寫下自己的盲點、匯出到 Anki／NotebookLM。</p>'}
- <div class="row"><button class="btn" data-act="next">${cur+1<N?'下一題 →':'看今天的結果'}</button>${flagged[it.id]?'<span class="muted">已標記待查，會人工核對</span>':'<button class="btn ghost small" data-act="flag">⚠️ 這題有問題</button>'}</div>`:'<p class="muted" style="margin:8px 0 0">按選項作答（鍵盤 1–5 或 A–E）</p>'}</div>`}
+ <div class="row"><button class="btn" data-act="next">${cur+1<N?'下一題 →':'看今天的結果'}</button>${flagged[it.id]?`<span class="muted">${flagged[it.id]===2?'已回報，管理者會核對':'已標記待查，會人工核對'}</span>`:'<button class="btn ghost small" data-act="flag">⚠️ 這題有問題</button>'}</div>`:'<p class="muted" style="margin:8px 0 0">按選項作答（鍵盤 1–5 或 A–E）</p>'}</div>`}
 
 // ---------- 遊戲化（study.game：伺服器從紀錄算經驗值；答題當下先在本機加分）----------
 let G=null,gCombo=0,gTimer=null;const GK='study:ach',GCK='study:chest';
@@ -625,7 +626,7 @@ function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=isAns(
  api('study.answer',body).catch(e=>{if(e.message==='auth')return;qSet(qGet().concat([body]))})}
 
 async function flag(){const it=D.items[cur];const why=prompt('這題哪裡有問題？（一句話，例如：答案和原文不同）');if(why==null)return;
- try{await api('study.flag',{id:it.id,reason:why});flagged[it.id]=1;render()}catch(e){alert('送出失敗：'+e.message)}}
+ try{const r=await api('study.flag',{id:it.id,reason:why});flagged[it.id]=r&&r.reported?2:1;render()}catch(e){alert('送出失敗：'+e.message)}}
 
 // 今天第一次作答或勾 Anki：連續天數 +1（伺服器算的是到昨天為止）
 function markOn(){if(!D.on){D.on=true;D.streak=(D.streak||0)+1}}
@@ -776,8 +777,8 @@ function bonusView(){
   <button class="btn" data-b="doc" ${bDocBusy?'disabled':''}>${bDocBusy?'產生中…':'📄 產生附件4（Word）'}</button></div>
   <p class="muted" style="margin:6px 0 0">產生的是官方「論文發表清單及自評分數表」，每一筆自動填進對應表格、算好分項與總分；佐證資料頁碼可在每一筆填。範本：${localStorage.getItem(BTK)?'你上傳的新年度表格 <a href="#" data-b="tplreset">改回 115 年</a>':'115 年附件4'}　<label class="muted" style="cursor:pointer;text-decoration:underline">換成新年度的空白附件4<input type="file" id="btpl" accept=".docx" style="display:none"></label></p></div>
  ${noPts?'<div class="card warn">先到最下面的「各項分數與上限」，照 115 年甄審簡章填入每一類的分數，再開始記錄。</div>':''}
- <div class="card" style="padding:10px"><b>🔗 從研究論文、科會投稿狀況帶入</b> <span class="muted">研究論文裡「接受／發表」且負責人是你的論文，科會「投稿狀況」裡已錄取、報告醫師是你的會議報告，一次帶進來；已經在表上的不會重複。</span>
-  <div class="row" style="align-items:center;gap:8px;margin-top:6px"><button class="btn" data-b="imp" ${bImpBusy?'disabled':''}>${bImpBusy?'帶入中…':'帶入我的成果'}</button><span class="muted">${esc(bImpMsg)}</span></div></div>
+ ${OUT()?'':` <div class="card" style="padding:10px"><b>🔗 從研究論文、科會投稿狀況帶入</b> <span class="muted">研究論文裡「接受／發表」且負責人是你的論文，科會「投稿狀況」裡已錄取、報告醫師是你的會議報告，一次帶進來；已經在表上的不會重複。</span>
+  <div class="row" style="align-items:center;gap:8px;margin-top:6px"><button class="btn" data-b="imp" ${bImpBusy?'disabled':''}>${bImpBusy?'帶入中…':'帶入我的成果'}</button><span class="muted">${esc(bImpMsg)}</span></div></div>`}
  ${['journal','intl','other','local'].map(secBlock).join('')}
  <details class="card" ${noPts?'open':''}><summary><b>各項分數與上限（照簡章填）</b></summary>
   <p><b>期刊</b>（共同作者加分會除以人數）</p>
@@ -962,7 +963,7 @@ function candsCard(){const n=CD.stats.cand;
   +(CC.list.length&&!ccSkip?`<div class="row"><button class="btn small" data-cc="keepall">✓ 這 ${CC.list.length} 張全部保留</button><span class="muted">還有 ${Math.max(0,CC.total-CC.list.length)} 張</span></div>`:''):`<p class="muted">${ccSkip?'沒有按過「不要」的卡。':'這一類都挑完了 👍'}</p>`}
  return `<div class="card"><h2>📥 待挑的卡（${n}）</h2><p class="muted" style="margin:0 0 6px">保留的卡才會排進複習；按錯了可以在「按過不要的」找回來。${cdTopic?'目前只看「'+esc(cdTopic)+'」。':''}</p>
   ${CC?body:''}<div class="row"><button class="btn ${CC?'ghost':''} small" data-cd="cands">${CC?'重新整理':'開始挑卡'}</button><label class="muted"><input type="checkbox" data-cd="skip" ${ccSkip?'checked':''}> 看按過不要的</label></div></div>`}
-function genCard(){if(!CD.kb)return `<div class="card mini"><h2>🤖 從知識庫產生卡片</h2><p class="muted" style="margin:0">管理者在 Apps Script 設定 STUDY_NOTION_TOKEN（並把 Notion「泌尿醫學知識庫」分享給整合）後，AI 會每天從知識庫各章自動出卡，也可以在這裡指定章節產生。設定方法見 study/開發說明.md。</p></div>`;
+function genCard(){if(OUT())return '';if(!CD.kb)return `<div class="card mini"><h2>🤖 從知識庫產生卡片</h2><p class="muted" style="margin:0">管理者在 Apps Script 設定 STUDY_NOTION_TOKEN（並把 Notion「泌尿醫學知識庫」分享給整合）後，AI 會每天從知識庫各章自動出卡，也可以在這裡指定章節產生。設定方法見 study/開發說明.md。</p></div>`;
  const L=(CH&&CH.list)||[];
  return `<div class="card mini"><h2>🤖 從知識庫產生卡片</h2><p class="muted" style="margin:0 0 6px">AI 只讀 Notion 知識庫那一章的內容出卡（全科共用），出好的卡會出現在「待挑的卡」最前面。每天清晨也會自動替還沒有卡的章節出卡。</p>
   ${CH?(L.length?`<div class="row"><select id="cgch">${L.map(c=>`<option value="${c.ch}">Ch ${c.ch} ${esc(String(c.name).slice(0,40))}${c.cards?`（已有 ${c.cards} 張）`:''}${c.read?' ✓讀過':''}</option>`).join('')}</select><button class="btn small" data-cd="gen" ${cgBusy?'disabled':''}>${cgBusy?'產生中…（約 30 秒）':'產生這章的卡'}</button></div>`:'<p class="muted">知識庫裡還找不到章節頁（目錄頁的子頁要叫「Ch N : 章名」）。</p>'):'<p class="muted">讀取章節中…</p>'}</div>`}
@@ -1056,6 +1057,7 @@ document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.ta
 // 圖表的滑過提示
 document.addEventListener('pointerover',e=>{const g=e.target.closest&&e.target.closest('[data-tip]'),t=$('#tip');if(!t)return;if(!g){t.style.display='none';return}t.textContent=g.dataset.tip;t.style.display='block';const r=g.getBoundingClientRect();t.style.left=Math.min(innerWidth-t.offsetWidth-6,Math.max(6,r.left+r.width/2-t.offsetWidth/2))+'px';t.style.top=Math.max(6,r.top-t.offsetHeight-6)+'px'});
 window.addEventListener('hashchange',route);
+document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-outlogout]')){e.preventDefault();AUTH.logout()}});
 window.addEventListener('auth:change',()=>{if(!AUTH.signedIn())cClr();if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='prog')loadProg();if(tab==='cards')loadCards();if(tab==='plan')loadPlan();if(tab==='bank')loadBank()}else render()});
 // 本機上次的資料先放進來（只有同一個帳號的），route() 會在背景更新
 if(AUTH.signedIn()){P=cGet('prog');PL=cGet('plan');WR=cGet('wrong');CD=cGet('cards');const b=cGet('bank');if(b&&b.BI){BI=b.BI;BI._c=1;CL=b.CL||null;QD=b.QD||null}

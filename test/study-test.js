@@ -148,11 +148,13 @@ bank.push(['ch97-q2', 'mcq', 97, 'Ureteral', '結石', '97 第 2 題', JSON.stri
 bank.push(['ch97-c1', 'cloze', 97, 'Ureteral', '結石', '___', '', 'x', '', 3, 'Campbell', '2026-12-01', '啟用', '']);
 bank.forEach(r => E.sheets['題目'].data.push(r));
 
-t('沒登入、沒權限的帳號擋下', () => {
+t('沒登入擋下；外院帳號（不是科內）也能用，回傳 inside:false', () => {
   assert.throws(() => E.api('', 'today'), /auth/);
-  assert.throws(() => E.api('guest', 'today'), /study-denied/);
+  assert.strictEqual(E.api('me', 'today').inside, true);
+  const g = E.api('guest', 'today');
+  assert.ok(g.items && g.inside === false, '外院帳號可以讀書');
   E.props.STUDY_USERS = 'x@gmail.com';
-  assert.ok(E.api('guest', 'today').items, 'STUDY_USERS 列出的可以用');
+  assert.strictEqual(E.api('guest', 'today').inside, true, 'STUDY_USERS 列出的算科內');
   delete E.props.STUDY_USERS;
 });
 
@@ -1298,6 +1300,37 @@ t('遊戲化 API：從試算表算、完成每日題數開寶箱（必背一條�
   g = E.api('me', 'game');
   assert.strictEqual(g.stats.n, 10, '只算自己的');
   assert.ok(g.goalDone && g.gift && g.gift.title === 'MET 首選');
+});
+
+t('外院帳號：不能改全科共用的資料，AI 每天有上限', () => {
+  const E = makeEnv(); E.studySetup();
+  E.sheets['題目'].data.push(['p1', 'mcq', 97, '', '結石', '公用假題', JSON.stringify(['a', 'b', 'c', 'd', 'e']), 'A', '', '', '', '', '啟用', '']);
+  // 標待查：公用題只記原因、不停用；科內帳號照舊停用
+  assert.deepStrictEqual(E.api('guest', 'flag', { id: 'p1', reason: '答案怪' }), { reported: true });
+  let row = E.sheets['題目'].data.find(r => r[0] === 'p1');
+  assert.strictEqual(row[12], '啟用'); assert.ok(/外院回報.*答案怪/.test(row[13]));
+  E.api('me', 'flag', { id: 'p1', reason: '查' });
+  row = E.sheets['題目'].data.find(r => r[0] === 'p1');
+  assert.strictEqual(row[12], '待查');
+  // 章節已讀：外院記在自己的計畫列，不動章節分頁，也不影響科內
+  const chRow = () => E.sheets['章節'].data.find(r => +r[0] === 97);
+  const before = chRow()[4];
+  const P = E.api('guest', 'read', { ch: 97, done: true });
+  assert.strictEqual(chRow()[4], before, '章節分頁沒被改');
+  const mineRow = E.sheets['計畫'].data.find(r => r[0] === 'x@gmail.com');
+  assert.deepStrictEqual(Object.keys(JSON.parse(mineRow[3])), ['97']);
+  assert.ok(P && P.ch, '回傳計畫');
+  E.api('guest', 'planSet', { chapters: 3, questions: 50 });
+  assert.ok(JSON.parse(E.sheets['計畫'].data.find(r => r[0] === 'x@gmail.com')[3])['97'], '改每週目標不會洗掉已讀');
+  E.api('guest', 'read', { ch: 97, done: false });
+  assert.deepStrictEqual(JSON.parse(E.sheets['計畫'].data.find(r => r[0] === 'x@gmail.com')[3]), {});
+  // AI 出卡（全科共用）只開放科內
+  assert.throws(() => E.api('guest', 'cardGen', { ch: 97 }), /科內/);
+  // AI 次數上限
+  E.props.STUDY_OUT_AI = '2';
+  E.studyAiTick_('x@gmail.com'); E.studyAiTick_('x@gmail.com');
+  assert.throws(() => E.studyAiTick_('x@gmail.com'), /AI 次數用完/);
+  for (let i = 0; i < 5; i++) E.studyAiTick_('r3@example.com');   // 科內不限
 });
 
 console.log(`\n全部通過（${n} 項）`);
