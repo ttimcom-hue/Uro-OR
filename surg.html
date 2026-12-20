@@ -130,16 +130,18 @@ async function api(action,body){
 // 作答送不出去（離線）先存本機，下次再送
 async function flush(){const L=LS.get(QK)||[];if(!L.length)return;const left=[];for(const x of L){try{await api(x.op==='mark'?'surg.mark':'surg.answer',x)}catch(e){if(!/找不到|surg-denied/.test(e.message))left.push(x)}}LS.set(QK,left.slice(-200))}
 
+/* 外院帳號（surg.info 回 inside:false）：不顯示科內網站連結，帳號鈕改成登出 */
+const OUT=()=>!!(I&&I.inside===false);
+document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-outlogout]')){e.preventDefault();AUTH.logout()}});
 function head(){
  $('#ex').innerHTML=EXAMS.map(([k,n])=>`<button class="${exam===k?'on':''}" data-exam="${k}">${n}</button>`).join('');
- $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+'<span class="sep"></span><a href="hub.html">科務入口</a>';
- $('#tools').innerHTML=(window.AUTH?AUTH.badge('hub.html#me'):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
+ $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(OUT()?'':'<span class="sep"></span><a href="hub.html">科務入口</a>');
+ $('#tools').innerHTML=(window.AUTH?(OUT()?AUTH.badge('#').replace('<a href="#"','<a href="#" data-outlogout title="登出"'):AUTH.badge('hub.html#me')):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  $('#hsub').textContent=exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點'}
 function gate(){
  if(!AUTH.known())return '<p class="muted">載入中…</p>';
  if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
  if(!AUTH.signedIn())return `<div class="card center"><div class="big">🩺</div><h2>外科讀書要先登入</h2><p class="muted">用 Google 帳號登入後，每個人的題庫、作答紀錄、複習排程分開記。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button></div>`;
- if(err==='surg-denied')return AUTH.lockCard('外科讀書只開放科內帳號');
  if(err)return `<div class="card"><p class="warn">讀不到題庫：${esc(err)}</p><p class="muted">${/SURG_SHEET_ID/.test(err)?'管理者要先在 Apps Script 指令碼屬性設定 SURG_SHEET_ID（外科讀書的題庫試算表 ID），見 surg/說明.md。':'請稍後再試。'}</p><button class="btn ghost" data-act="reload">重新載入</button></div>`;
  if(!I)return '<p class="muted">載入中…</p>';
  return ''}

@@ -12,7 +12,7 @@ const csvN = '主題,重點,出處\n乳房,（假重點）甲乙丙,自己的筆
 
 (async () => {
   const E = makeEnv();
-  E.sessEmail_ = s => (s === 'sess1' ? 'r3@example.com' : '');
+  E.sessEmail_ = s => ({ sess1: 'r3@example.com', out1: 'someone@other-hospital.org' }[s] || '');
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errs = []; page.on('pageerror', e => errs.push(String(e)));
@@ -106,6 +106,27 @@ const csvN = '主題,重點,出處\n乳房,（假重點）甲乙丙,自己的筆
   assert.ok(!wide, '手機寬度沒有橫向捲動');
   assert.deepStrictEqual(errs, [], '沒有 JS 錯誤');
   assert.deepStrictEqual(await page.evaluate(() => window.__alerts), []);
+  assert.ok(await page.isVisible('#tabs >> text=科務入口'), '科內帳號有科務入口');
+
+  // 外院帳號（不是科內）：可以用，看不到科務入口，帳號鈕是登出
+  const p2 = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const e2 = []; p2.on('pageerror', e => e2.push(String(e)));
+  await p2.route('**/*', async route => {
+    const u = new URL(route.request().url());
+    if (u.protocol === 'file:') return route.continue();
+    if (u.hostname !== 'script.google.com') return route.abort();
+    const J = v => route.fulfill({ contentType: 'application/json', body: JSON.stringify(v) });
+    if (route.request().method() === 'POST') { const b = JSON.parse(route.request().postData()); try { return J({ ok: true, value: JSON.parse(JSON.stringify(E.surgApi_(b)) || 'null') }); } catch (e) { return J({ ok: false, err: e.message }); } }
+    if (u.searchParams.get('action') === 'authcfg') return J({ ok: true, value: { on: true, client: 'fake' } });
+    return J({ ok: false, err: 'fake' });
+  });
+  await p2.addInitScript(() => { localStorage.setItem('or:auth', JSON.stringify({ token: 'out1', me: { email: 'someone@other-hospital.org', name: '外院' }, exp: Date.now() + 864e5 })); });
+  await p2.goto('file://' + file + '#bank');
+  await p2.waitForSelector('text=上傳選擇題');
+  await p2.waitForSelector('#tools [data-outlogout]');
+  assert.ok(!(await p2.isVisible('#tabs >> text=科務入口')), '外院看不到科務入口');
+  assert.deepStrictEqual(e2, [], '外院頁面沒有 JS 錯誤');
+  ok('外院帳號：可以用（自己的題庫），看不到科內網站連結');
   await browser.close();
   console.log('外科讀書網頁測試全部通過');
 })().catch(e => { console.error(e); process.exit(1); });
