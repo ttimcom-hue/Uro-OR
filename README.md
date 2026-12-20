@@ -22,6 +22,6 @@ GitHub Pages 發布：<https://ttimcom-hue.github.io/Uro-OR/>。醫院電腦打�
 共用：`auth.js`（Google 登入、權限、個人偏好）、`site.js`（加到主畫面、分享、提示訊息）、`sw.js`（離線快取）。後台：`Code.gs`（同步儲存、登入、各網站 API）、`Updater.gs`（Apps Script 每小時從 main 自動更新）、`cancer/`、`notes/`、`Study.gs`、`Line.gs`。
 
 ## 給開發者
-- 先讀 `CLAUDE.md`、`開發說明.md`；同事協作流程見 `協作說明.md`。
+- 先讀 `CLAUDE.md`、`開發說明.md`（索引，各網站說明在 `docs/`）；同事協作流程見 `協作說明.md`。
 - 這個 repo 是公開的：**不要 commit 病人姓名、病歷號、病情、刀表原始檔或討論會紀錄**，測試只用假資料。
 - 雲端（Apps Script）只存人員姓名、術式、日期等，不存病人姓名與病歷號。
