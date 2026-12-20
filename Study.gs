@@ -2,7 +2,8 @@
 // 說明：study/開發說明.md；規格：study/規格.md。測試：node test/study-test.js
 // 題庫是一份 Google 試算表，ID 放指令碼屬性 STUDY_SHEET_ID（repo 是公開的，不寫進程式）。
 // 只放考試用的題目與作答紀錄，不放任何病人資料。使用者以登入的 email 區分。
-// 誰能用：核可帳號（黃部長交班單共用對象）、管理員，以及指令碼屬性 STUDY_USERS 列出的 email（逗號分隔）。
+// 誰能用：任何登入的 Google 帳號（外院也可以）。科內帳號＝核可帳號（黃部長交班單共用對象）、管理員、指令碼屬性 STUDY_USERS 列出的 email；
+// 其他帳號是「外院帳號」：公用題庫、自己上傳的私人題庫都能用，但不能改全科共用的資料（標待查、章節已讀、AI 出卡），AI 功能每天有上限（STUDY_OUT_AI，預設 30 次）。
 // 動作（POST action=study.*，Code.gs 的 doPost 轉過來）：
 //   study.today  今日題目、到期數、連續天數、考試倒數
 //   study.answer 寫入「作答」，更新「狀態」（Leitner 盒號）與「每日」
@@ -89,7 +90,7 @@ const STUDY_TABS = {
   '作答': ['時間', '使用者', '題目 id', '模式', '作答', '對錯', '用時秒'],
   '每日': ['日期', '使用者', '完成題數', '正確率', 'Anki 已完成', '讀書分鐘', '備註'],
   '模考': ['時間', '使用者', '題數', '分數', '各主題分數', '用時', '模式', '分區與信心'],
-  '計畫': ['使用者', '每週章數', '每週題數'],
+  '計畫': ['使用者', '每週章數', '每週題數', '已讀章節'],
   '口試': ['時間', '使用者', '主題', '病例摘要', '問答紀錄', '5 項分數', '總評', '病例id', '模式', '6 項分數'],
   '錯題筆記': ['使用者', '題目 id', '盲點', '更新日期'],
   '影像': ['id', '圖片連結', '類別', '影像種類', '題目', '答案', '出處', '建立者', '狀態', '建立日期'],
@@ -515,15 +516,42 @@ function studyNow_() { return Utilities.formatDate(new Date(), STUDY_TZ, 'yyyy-M
 function studyUser_(sess) {
   const e = sessEmail_(sess);
   if (!e) throw new Error('auth');
-  studyUser_ok_(e);
   return em_(e);
+}
+
+// ---------- 外院帳號（不是科內帳號）的限制 ----------
+// 科內＝核可帳號、管理員、STUDY_USERS；其他登入的帳號都能讀書，但不能動全科共用的資料
+let studyInMem_ = {};
+function studyInside_(email) {
+  const k = em_(email);
+  if (!(k in studyInMem_)) { try { studyUser_ok_(k); studyInMem_[k] = true; } catch (e) { studyInMem_[k] = false; } }
+  return studyInMem_[k];
+}
+// 外院帳號的章節「已讀」記在自己的「計畫」列第 4 欄（JSON {章號: 讀完日期}），不改全科共用的章節分頁
+function studyMyRead_(ss, email) {
+  const g = studyTab_(ss, '計畫').rows.find(r => em_(r[0]) === email) || [];
+  try { const m = JSON.parse(String(g[3] || '') || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; }
+}
+function studyMyChs_(ss, email, chs) {
+  if (studyInside_(email)) return chs;
+  const m = studyMyRead_(ss, email);
+  return chs.map(c => Object.assign({}, c, { read: !!m[c.ch], doneOn: m[c.ch] || '' }));
+}
+// 外院帳號的 AI 次數：每天 STUDY_OUT_AI 次（預設 30；AI 費用由管理者付）。科內帳號不限
+function studyAiTick_(email) {
+  if (studyInside_(email)) return;
+  const max = +(PropertiesService.getScriptProperties().getProperty('STUDY_OUT_AI') || 30);
+  const C = CacheService.getScriptCache(), k = 'study:ai:' + studyToday_() + ':' + em_(email);
+  const n = +(C.get(k) || 0);
+  if (n >= max) throw new Error('今天的 AI 次數用完了（外院帳號每天 ' + max + ' 次），明天再試');
+  C.put(k, String(n + 1), 21600);
 }
 
 // 讀出這個使用者算今日題目需要的資料
 function studyLoad_(ss, email, today) {
   const qs = studyQs_(ss, email);
   const chMap = {};
-  studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
+  studyMyChs_(ss, email, studyTab_(ss, '章節').rows.map(studyCh_)).forEach(c => { if (c.ch) chMap[c.ch] = c; });
   const st = {};
   studyTab_(ss, '狀態').rows.forEach(r => { if (em_(r[0]) === email) st[String(r[1])] = { box: +r[2] || 0, next: studyD_(r[3]), n: +r[4] || 0, ok: +r[5] || 0 }; });
   const setRows = studyTab_(ss, '設定').rows;
@@ -548,7 +576,10 @@ function studyItem_(q, chMap) {
 
 function studyApi_(b) {
   const op = String(b.action || '').replace(/^study\./, '');
+  studyInMem_ = {};
   const email = studyUser_(b.sess);
+  if ((op === 'cardGen' || op === 'cardChs') && !studyInside_(email)) throw new Error('AI 出卡會加進全科共用的卡片，只開放科內帳號');
+  if (op === 'oral' || op === 'caseGen' || op === 'qgen' || op === 'classify') studyAiTick_(email);
   if (op === 'today') return studyTodayApi_(email, b);
   if (op === 'answer') return studyAnswer_(email, b);
   if (op === 'flag') return studyFlag_(email, b);
@@ -607,7 +638,7 @@ function studyTodayApi_(email, b) {
   const items = plan.due.map(q => Object.assign(studyItem_(q, D.ch), { box: D.st[q.id].box }))
     .concat(plan.fresh.map(q => Object.assign(studyItem_(q, D.ch), { box: 0, isNew: 1 })));
   return {
-    today: today, email: email,
+    today: today, email: email, inside: studyInside_(email),
     exam: { date: D.set.examDate, days: studyDiff_(today, D.set.examDate) },
     streak: studyStreak_(D.days, today),
     anki: !!day.anki, minutes: day.min || 0, note: day.note || '',
@@ -681,7 +712,12 @@ function studyFlag_(email, b) {
     const T = studyTab_(ss, '題目');
     const i = T.rows.findIndex(r => String(r[0]) === id);
     if (i < 0 || (String(T.rows[i][19] || '').trim() && em_(T.rows[i][19]) !== em_(email))) throw new Error('找不到這題');
-    T.sh.getRange(i + 2, 13, 1, 2).setValues([['待查', `${studyToday_()} ${email.split('@')[0]}：${why || '（沒寫原因）'}`]]);
+    const note = `${studyToday_()} ${email.split('@')[0]}：${why || '（沒寫原因）'}`;
+    if (!String(T.rows[i][19] || '').trim() && !studyInside_(email)) {   // 外院帳號回報公用題：只記原因，不把題目停掉（管理者看「待查原因」決定）
+      T.sh.getRange(i + 2, 14, 1, 1).setValues([[(String(T.rows[i][13] || '') + '｜外院回報 ' + note).replace(/^｜/, '').slice(-500)]]);
+      return { reported: true };
+    }
+    T.sh.getRange(i + 2, 13, 1, 2).setValues([['待查', note]]);
     return true;
   });
 }
@@ -977,7 +1013,7 @@ function studyProgressApi_(email) {
   const ss = studySS_();
   const today = studyToday_();
   const D = studyLoad_(ss, email, today);
-  const chs = studyTab_(ss, '章節').rows.map(studyCh_);
+  const chs = studyMyChs_(ss, email, studyTab_(ss, '章節').rows.map(studyCh_));
   const all = studyTail_(ss, '作答', 20000);
   const mine = all.filter(r => em_(r[1]) === email);
   const mocks = studyTab_(ss, '模考').rows.filter(r => em_(r[1]) === email);
@@ -1626,7 +1662,7 @@ function studyWeekBrief_(P) {
 
 function studyPlanLoad_(ss, email, today, D) {
   const wk = studyWeekStart_(today);
-  const chs = studyTab_(ss, '章節').rows.map(studyCh_);
+  const chs = studyMyChs_(ss, email, studyTab_(ss, '章節').rows.map(studyCh_));
   const qDone = studyTail_(ss, '作答', 5000).filter(r => em_(r[1]) === email && studyD_(r[0]) >= wk).length;
   const g = studyTab_(ss, '計畫').rows.find(r => em_(r[0]) === email) || [];
   return studyPlanBuild_({ chs: chs, today: today, goalCh: +g[1] || 0, goalQ: +g[2] || 0, set: D ? D.set : studySettings_([]), qDone: qDone });
@@ -1649,8 +1685,15 @@ function studyReadApi_(email, b) {
     const i = T.rows.findIndex(r => +r[0] === ch);
     if (i < 0) throw new Error('找不到第 ' + ch + ' 章');
     const done = b.done !== false && b.done !== 'false' && b.done !== 0;
-    T.sh.getRange(i + 2, 5, 1, 1).setValues([[done]]);
-    T.sh.getRange(i + 2, 10, 1, 1).setValues([[done ? studyToday_() : '']]);
+    if (studyInside_(email)) {
+      T.sh.getRange(i + 2, 5, 1, 1).setValues([[done]]);
+      T.sh.getRange(i + 2, 10, 1, 1).setValues([[done ? studyToday_() : '']]);
+    } else {   // 外院帳號：只記在自己的「計畫」列
+      const m = studyMyRead_(ss, email);
+      if (done) m[ch] = studyToday_(); else delete m[ch];
+      const P = studyTab_(ss, '計畫'), j = P.rows.findIndex(r => em_(r[0]) === email);
+      if (j >= 0) P.sh.getRange(j + 2, 4, 1, 1).setValues([[JSON.stringify(m)]]); else P.sh.appendRow([email, 0, 0, JSON.stringify(m)]);
+    }
     const today = studyToday_();
     const set = studySettings_(studyTab_(ss, '設定').rows[0]);
     return studyPlanLoad_(ss, email, today, { set: set });
@@ -1681,6 +1724,7 @@ function studyExplain_(email, b) {
   const q = studyQ_(T.rows[i]);
   if (q.exp) return { exp: q.exp, cached: true };
   if (!studyUsable_(q)) throw new Error('這題的答案或選項不完整，不能產生解析');
+  studyAiTick_(email);
   const chMap = {};
   studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
   const topic = studyTopic_(q, chMap);
