@@ -72,13 +72,24 @@ assert.deepStrictEqual(L.map(x => x.e), ['third@example.com', 'new.resident@exam
 
 // 申請紀錄不經一般讀取外流
 assert.strictEqual(get({ key: 'user/new.resident@example.com' }).err, 'auth');
-// 院內小工具頁「⚡ 已登入的 A+ 交班書籤」（action=bmtok）：沒登入、沒交班單權限都不給；核可帳號拿到 12 小時、可用的新憑證
+// 院內小工具頁「⚡ 已登入的 A+ 交班書籤」（action=bmtok）：沒登入、沒交班單權限都不給；核可帳號拿到 30 天、可用的新憑證；🚫 作廢我的書籤（bmrevoke）只作廢自己的書籤
 assert.strictEqual(post({ action: 'bmtok' }).err, 'auth');
 assert.strictEqual(post({ action: 'bmtok', sess: sess('new.resident@example.com') }).err, 'auth');
 const bm = post({ action: 'bmtok', sess: sess('ok.doctor@example.com') });
 assert.ok(bm.ok && bm.value.token, JSON.stringify(bm));
-assert.ok(bm.value.exp - Date.now() <= 12 * 3600e3 + 1000 && bm.value.exp - Date.now() > 11 * 3600e3, '書籤憑證應為 12 小時');
+assert.ok(bm.value.exp - Date.now() <= 30 * 864e5 + 1000 && bm.value.exp - Date.now() > 29.9 * 864e5, '書籤憑證應為 30 天');
 assert.strictEqual(get({ action: 'me', sess: bm.value.token }).value.email, 'ok.doctor@example.com');
+{
+  const site = sess('ok.doctor@example.com'), bm2 = post({ action: 'bmtok', sess: site }).value.token;
+  assert.strictEqual(post({ action: 'bmrevoke' }).err, 'auth', '沒登入不能作廢');
+  const rv = post({ action: 'bmrevoke', sess: site });
+  assert.ok(rv.ok && rv.value.n >= 2, JSON.stringify(rv));
+  assert.ok(!(get({ action: 'me', sess: bm.value.token }).value || {}).email, '作廢後舊書籤不能用');
+  assert.ok(!(get({ action: 'me', sess: bm2 }).value || {}).email, '作廢後舊書籤不能用');
+  assert.strictEqual(get({ action: 'me', sess: site }).value.email, 'ok.doctor@example.com', '網站登入不受影響');
+  const bm3 = post({ action: 'bmtok', sess: site }).value.token;
+  assert.strictEqual(get({ action: 'me', sess: bm3 }).value.email, 'ok.doctor@example.com', '作廢後重新產生的可以用');
+}
 // 行事曆「掃描 Drive」（meetingScan）、「AI 更新行事曆」（meetingCal）：沒登入、沒交班單權限都不能觸發
 for (const [act, v] of [['meetingScan', 'SCANNED'], ['meetingCal', 'CAL']]) {
   assert.strictEqual(get({ action: act }).err, 'auth', act + ' 沒登入');

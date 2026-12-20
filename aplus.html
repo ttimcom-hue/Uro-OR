@@ -154,7 +154,7 @@ details>:not(summary){font-size:14px}
 
  <details id="hoxbm">
   <summary>⚡ 臨時在別台電腦用（不安裝，書籤版）</summary>
-  <p><b>最省事</b>：在這裡產生<b>已經登入好</b>的書籤（12 小時有效），拖到書籤列就能用（黃部長交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」拿到的是同一個）。</p>
+  <p><b>最省事</b>：在這裡產生<b>已經登入好</b>的書籤（30 天有效），拖到書籤列就能用（黃部長交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」拿到的是同一個）。</p>
   <div id="hoxTok"></div>
   <p class="mut" style="margin-top:10px">下面這個不含登入，要輸入登入碼：</p>
   <div class="row"><a class="btn" id="hoxLoader" href="hub.html" draggable="true" onclick="return eprDrag()">⚡ A+ 交班</a><button class="btn o s" id="hoxCopy">複製書籤網址</button><span class="mut" id="hoxMsg"></span></div>
@@ -312,8 +312,8 @@ const hoxLoaderSrc='(function(){var S='+JSON.stringify(HOX_SRC)+";function next(
 const hoxHref='javascript:'+encodeURIComponent(hoxLoaderSrc);
 (function(){const a=$('#hoxLoader');if(a)a.setAttribute('href',hoxHref);})();
 document.addEventListener('click',e=>{if(e.target.id!=='hoxCopy')return;e.preventDefault();(navigator.clipboard?navigator.clipboard.writeText(hoxHref):Promise.reject()).then(()=>$('#hoxMsg').textContent='✔ 已複製：在書籤列按右鍵「新增網頁」，網址欄貼上',()=>prompt('請全選複製書籤網址：',hoxHref))});
-/* ==已登入的 A+ 交班書籤== 已登入的核可帳號向 Apps Script 換 12 小時的登入憑證（Code.gs authBmTok_，action=bmtok），放進書籤（同交班單選單 hdBmHref_）。
-   書籤裡的憑證能讀交班資料：公用電腦用完在 A+ 面板按「登出」，書籤就立刻失效 */
+/* ==已登入的 A+ 交班書籤== 已登入的核可帳號向 Apps Script 換 30 天的書籤憑證（Code.gs authBmTok_，action=bmtok），放進書籤（同交班單選單 hdBmHref_）。
+   書籤裡的憑證能讀交班資料：公用電腦用完在 A+ 面板按「登出」，書籤就立刻失效；「🚫 作廢我的書籤」（action=bmrevoke）讓自己做過的全部失效 */
 let hoxTok=null,hoxTokMsg='';
 const hoxTokHref=v=>'javascript:'+encodeURIComponent('(function(){window.__hoxTok='+JSON.stringify({token:v.token,exp:v.exp,me:{name:(v.me&&v.me.name)||''}})+';'+hoxLoaderSrc.slice('(function(){'.length));
 function rt(){const el=$('#hoxTok');if(!el)return;if(!window.AUTH){el.innerHTML='';return}
@@ -321,11 +321,15 @@ function rt(){const el=$('#hoxTok');if(!el)return;if(!window.AUTH){el.innerHTML=
  const me=AUTH.me()||{};if(me.ok===false&&AUTH.on()){el.innerHTML='<p class="mut">⚠ 這個帳號沒有交班單權限，不能產生已登入的書籤。</p>';return}
  if(!hoxTok){el.innerHTML='<div class="row"><button class="btn" id="hoxTokMk">⚡ 產生已登入的書籤</button><span class="mut">'+esc(hoxTokMsg)+'</span></div>';$('#hoxTokMk').onclick=hoxTokMake;return}
  const d=new Date(hoxTok.exp),t=(d.getMonth()+1)+'/'+d.getDate()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
- el.innerHTML='<div class="row"><a class="btn" id="hoxTokBm" draggable="true">⚡ A+ 交班（已登入）</a><button class="btn o s" id="hoxTokCp">複製書籤網址</button><button class="btn o s" id="hoxTokRe">重新產生</button><span class="mut" id="hoxTokCm"></span></div>'
-  +'<p class="mut">把按鈕<b>拖到書籤列</b>，到院內 A+巡房大聯盟 按它，面板直接是登入好的'+(hoxTok.me&&hoxTok.me.name?'（'+esc(hoxTok.me.name)+'）':'')+'。到 <b>'+esc(t)+'</b> 失效，之後回來重新產生、取代舊的。公用電腦用完在面板按「登出」，這個書籤就立刻失效。</p>';
+ el.innerHTML='<div class="row"><a class="btn" id="hoxTokBm" draggable="true">⚡ A+ 交班（已登入）</a><button class="btn o s" id="hoxTokCp">複製書籤網址</button><button class="btn o s" id="hoxTokRe">重新產生</button><button class="btn o s" id="hoxTokRv">🚫 作廢我的書籤</button><span class="mut" id="hoxTokCm"></span></div>'
+  +'<p class="mut">把按鈕<b>拖到書籤列</b>，到院內 A+巡房大聯盟 按它，面板直接是登入好的'+(hoxTok.me&&hoxTok.me.name?'（'+esc(hoxTok.me.name)+'）':'')+'。到 <b>'+esc(t)+'</b> 失效，之後回來重新產生、取代舊的。公用電腦用完在面板按「登出」，這個書籤就立刻失效；書籤留在別台電腦時按「🚫 作廢我的書籤」，你做過的書籤全部失效。</p>';
  const a=$('#hoxTokBm'),h=hoxTokHref(hoxTok);a.setAttribute('href',h);a.onclick=eprDrag;
- $('#hoxTokRe').onclick=hoxTokMake;
+ $('#hoxTokRe').onclick=hoxTokMake;$('#hoxTokRv').onclick=hoxTokRevoke;
  $('#hoxTokCp').onclick=()=>{(navigator.clipboard?navigator.clipboard.writeText(h):Promise.reject()).then(()=>$('#hoxTokCm').textContent='✔ 已複製：在書籤列按右鍵「新增網頁」，網址欄貼上',()=>prompt('請全選複製書籤網址：',h))}}
+async function hoxTokRevoke(){if(!confirm('你做過的所有 A+ 交班書籤（包括留在別台電腦的）都會立刻失效。確定？'))return;
+ try{const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:'',action:'bmrevoke'}))});const j=await r.json();
+  hoxTok=null;hoxTokMsg=j.ok?'已作廢'+(j.value.n?' '+j.value.n+' 個':'')+'書籤':(j.err==='auth'?'登入過期，請重新登入':'作廢失敗：'+j.err)}
+ catch(e){hoxTokMsg='連不到科務入口，請稍後再試'}rt()}
 async function hoxTokMake(){hoxTokMsg='產生中…';hoxTok=null;rt();
  try{const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:'',action:'bmtok'}))});const j=await r.json();
   if(!j.ok){if(j.err==='auth'){hoxTokMsg='登入過期或沒有交班單權限，請重新登入';AUTH.expired()}else hoxTokMsg='產生失敗：'+j.err}else{hoxTok=j.value;hoxTokMsg=''}}
