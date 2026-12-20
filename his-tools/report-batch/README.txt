@@ -64,16 +64,7 @@
     report-batch.ps1 -Manual -Source exam-reports -Purpose "ICU晨會照護 12/18"
     （研究請填 IRB 編號，如 -Purpose "IRB 11109-E01"）
 或直接雙擊 run-report-batch.bat 用選單。
-
-定時自動批次（排程）
---------------------
-要固定時間自動跑（例如每 6 小時把清單裡的病歷號跑一遍）：
-1. 先完成下面「測試方法」，確認會動（-SelfTest PASS、院內 -Describe 校正好、手動試跑拿得到資料）。
-2. 在 report-batch-config.ini 的 [schedule] 填 ScheduledPurpose（照護說明或 IRB 編號）。沒填，排程會跳過不跑（稽核記 no_purpose_set）。
-3. 雙擊 install-report-batch-schedule.bat，輸入間隔分鐘數，建立 Windows 定時工作 UroReportBatch。
-   手動指令：powershell -ExecutionPolicy Bypass -File report-batch.ps1 -Scheduled
-4. 不想自動跑了：雙擊 uninstall-report-batch-schedule.bat。
-排程跑在 Windows 電腦上：院內電腦，或家裡一台 24 小時開機、開著 Horizon 的 Windows 電腦都可以；手機不行（背景會被關、也沒有 PowerShell）。那台電腦要維持登入、HIS／Horizon 畫面開著，排程跑時才查得到。間隔固定，不做隨機。
+（這支只做批次匯出：手動跑一次。要定時自動同步的是刀表 or-sync 和 A+ 交班，不是這支。）
 
 測試方法（先測，確認會動再決定上線）
 ------------------------------------
@@ -86,7 +77,7 @@
 3. 小規模手動試跑（查詢接好後）：挑 2～3 位你有照護的病人，用手動清單並填清楚用途：
      powershell -ExecutionPolicy Bypass -File report-batch.ps1 -Manual -Source exam-reports -Purpose "照護 12/20"
    檢查輸出 CSV（C:\cm_export\exam-reports_batch_with_id.csv）內容對不對、query-audit.log 有記到這一筆且不含病歷號。
-4. 都沒問題後，再決定要不要設定時自動批次（見上一節），以及要不要放上科部網站。
+4. 都沒問題後，再決定要不要放上科部網站。（這支只做批次匯出，不做定時自動。）
 
 還沒做的一塊（需要你院內實測）
 ------------------------------
