@@ -9,7 +9,7 @@ t('沒設定試算表、沒登入、沒核可的帳號都擋下', () => {
   assert.throws(() => makeEnv({ props: { SURG_SHEET_ID: '' } }).api('me', 'info', { exam: 'surg' }), /SURG_SHEET_ID/);
   const E = makeEnv();
   assert.throws(() => E.api('', 'info', { exam: 'surg' }), /auth/);
-  assert.throws(() => E.api('guest', 'info', { exam: 'surg' }), /surg-denied/);
+  assert.strictEqual(E.api('guest', 'info', { exam: 'surg' }).total, 0, '外院帳號也能用（只用自己上傳的）');
   assert.throws(() => E.api('me', 'info', { exam: 'xx' }), /不認得的考試/);
   assert.throws(() => E.api('me', 'nope', { exam: 'surg' }), /未知的動作/);
   const F = makeEnv({ props: { SURG_USERS: 'f@gmail.com' } });
@@ -61,6 +61,10 @@ t('公用題庫：只有管理員能放，核可帳號都練得到；刪除只�
   assert.deepStrictEqual([E.api('me', 'info', { exam: 'atls' }).total, E.api('other', 'info', { exam: 'atls' }).total], [3, 2]);
   assert.strictEqual(E.api('me', 'bankDelete', { exam: 'atls', kind: 'mcq' }).n, 1);
   assert.strictEqual(E.api('me', 'info', { exam: 'atls' }).total, 2, '公用的還在');
+  assert.strictEqual(E.api('guest', 'info', { exam: 'atls' }).total, 0, '外院帳號看不到公用題庫');
+  E.api('guest', 'upload', { exam: 'atls', kind: 'mcq', rows: [fake(5, '休克')] });
+  assert.strictEqual(E.api('guest', 'info', { exam: 'atls' }).total, 1, '外院只看到自己上傳的');
+  assert.strictEqual(E.api('me', 'info', { exam: 'atls' }).total, 2, '科內看不到外院的私人題');
   assert.throws(() => E.api('me', 'bankDelete', { exam: 'atls', kind: 'mcq', pub: true }), /只有管理員/);
   assert.strictEqual(E.api('boss', 'bankDelete', { exam: 'atls', kind: 'mcq', pub: true }).n, 2);
 });
