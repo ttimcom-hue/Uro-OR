@@ -73,7 +73,8 @@
   }
 
   // 去掉 Markdown 符號，方便貼進 HIS
-  const plain = s => String(s || '').replace(/\r/g, '').replace(/^#{1,6}\s+/gm, '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1').replace(/^\s*[-*]\s+/gm, '- ').trim();
+  // keepHash：交班單的「# 診斷」是內容不是標題（handoff7 範本），不要去掉
+  const plain = (s, keepHash) => String(s || '').replace(/\r/g, '').replace(keepHash ? /(?!)/g : /^#{1,6}\s+/gm, '').replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1').replace(/^\s*[-*]\s+/gm, '- ').trim();
 
   // ---------- 病歷匯出「新病人交班單」→ 院內 AI 補寫（2026-12-19）----------
   // row＝程式整理好的 7 欄（EPR_HANDOFF.rowText，【欄名】格式）；src＝精簡病歷原文。AI 只補診斷、Plan 和〔 〕原文那些地方。
