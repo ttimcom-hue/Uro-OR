@@ -2,7 +2,7 @@
    - 這一個分頁之後都在展示模式（sessionStorage 的 uroDemo），離開按標語上的「離開展示版」。
    - 不連科內的 Apps Script：所有 script.google.com 的請求由這裡的假伺服器回答，資料是假的，存在這台裝置（localStorage 的 demo: 區）。
    - 本機儲存整個換成 demo: 開頭的另一區，展示時的修改不會混進真正的調度板資料。
-   - 有病人資料或院內系統的網站（交班、癌症討論會、院內小工具、讀書）直接轉回 demo.html 的說明。
+   - 有病人資料或院內系統的網站（交班、癌症討論會、院內小工具、研究論文）直接轉回 demo.html 的說明；讀書（study、surg）對外開放，打開時直接離開展示版。
    - 畫面上的真實姓名、醫院名稱換成假的（程式裡的預設值仍有真名，只在畫面上替換）。
    每個網站 <head> 都要在主程式之前載入這個檔（不在展示模式時什麼都不做）。 */
 (function(){
@@ -13,7 +13,8 @@ var on=false;try{on=G.call(sessionStorage,FLAG)==='1'}catch(e){}
 if(!on)return;
 window.URO_DEMO=true;
 var page=location.pathname.split('/').pop()||'index.html';
-if(/^(handoff|cancer|aplus|study|surg|research)\.html$/.test(page)){location.replace('demo.html#'+page.replace('.html',''));return}
+if(/^(study|surg)\.html$/.test(page)){R.call(sessionStorage,FLAG);delete window.URO_DEMO;return}   // 讀書兩站對外開放：直接離開展示版，用真的網站
+if(/^(handoff|cancer|aplus|research)\.html$/.test(page)){location.replace('demo.html#'+page.replace('.html',''));return}
 
 /* ---- 本機儲存換成另一區 ---- */
 var PRE='demo:';

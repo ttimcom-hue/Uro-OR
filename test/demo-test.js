@@ -62,6 +62,18 @@ const server = http.createServer((req, res) => {
   await p.goto(B + 'hub.html');
   await p.waitForTimeout(1000);
   assert.ok(!await p.$('#demoBar') && real > 0, '離開後恢復正常');
+  await p.goto(B + 'hub.html?demo=1'); await p.waitForTimeout(300);
+  // 讀書兩站對外開放：展示模式下打開會直接離開展示版、不轉走
+  await p.goto(B + 'study.html');
+  await p.waitForTimeout(500);
+  assert.ok(/study\.html$/.test(p.url()) && !await p.$('#demoBar'), '專科讀書直接用真的網站：' + p.url());
+  assert.strictEqual(await p.evaluate(() => sessionStorage.getItem('uroDemo')), null, '打開讀書就離開展示模式');
+  // 外院入口：四段都在，讀書連結帶 ?demo=0
+  await p.goto(B + 'demo.html');
+  await p.waitForTimeout(300);
+  assert.ok(await p.$('#open a[href="study.html?demo=0"]') && await p.$('#open a[href="surg.html?demo=0"]'), '免費直接用：專科讀書、外科讀書');
+  assert.ok(await p.$('#live a[href="index.html?demo=1"]') && await p.$('#off #handoff') && !await p.$('#off #study'), '假資料試用與只放說明');
+  assert.ok(await p.$('a[href*="docs/%E5%A4%96%E9%99%A2%E8%87%AA%E5%BB%BA.md"]'), '連到外院自建說明');
   assert.deepStrictEqual(errs, [], '頁面錯誤：' + errs.join(' | '));
   await b.close();
   server.close();
