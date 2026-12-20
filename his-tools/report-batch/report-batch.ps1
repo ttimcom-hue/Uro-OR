@@ -24,7 +24,6 @@
     report-batch.ps1 -Deid  -Source exam-reports -Manual -Purpose "IRB 11109-E01"
     report-batch.ps1 -SelfTest                            # 離線自我測試（全假資料）
     report-batch.ps1 -Describe -Source exam-reports       # 院內校正：印出該來源的去識別化格式
-    report-batch.ps1 -Scheduled                           # 定時自動批次（讀自動清單；需先在 config 設 ScheduledPurpose）
 
   加一個新研究主題：複製 $Sources 裡的 'TEMPLATE'（或在 report-batch-sources.json 加一段），
   改名、填好四格，再在院內電腦跑 report-batch.ps1 -Describe -Source 你的主題名，把去識別化結果貼回來。
@@ -38,7 +37,6 @@ param(
   [string]$Purpose,
   [string]$List,
   [switch]$Deid,
-  [switch]$Scheduled,
   [switch]$ListSources,
   [switch]$SelfTest,
   [switch]$Describe,
@@ -55,8 +53,6 @@ $Cfg = @{
   KeyDir        = 'C:\cm_export\deid_keys'       # -Deid 的對照金鑰（只留本機）
   SourcesFile   = 'report-batch-sources.json'    # 外部來源設定檔（可選，放在腳本同資料夾）
   DefaultSource = 'exam-reports'                 # 沒帶 -Source 時用哪個主題
-  ScheduledSource = 'exam-reports'               # -Scheduled 定時自動跑哪個主題
-  ScheduledPurpose = ''                          # 定時自動跑的用途/IRB 編號；空白則不自動跑（無人在旁，用途要先寫好）
   MaxCount      = 20                             # 每次上限
   FixedWaitSec  = 6                              # 每筆間固定間隔（不做隨機抖動）
   FileWaitSec   = 12                             # 等報告檔出現的秒數
@@ -374,9 +370,6 @@ Whole fake discharge note. No real content. Line two.
   # 7) 手動清單必填用途
   $purposeOk = -not [string]::IsNullOrWhiteSpace('ward round')
   if ($purposeOk) { Write-Host '  OK  用途欄非空檢查' -ForegroundColor Green } else { Write-Host '  FAIL 用途欄' -ForegroundColor Red; $fail++ }
-  # 7b) 定時模式空用途要擋下
-  $schedBlocked = ([string]::IsNullOrWhiteSpace('') -or (''.Trim().Length -lt 3))
-  if ($schedBlocked) { Write-Host '  OK  定時模式空用途會擋下' -ForegroundColor Green } else { Write-Host '  FAIL 定時空用途未擋' -ForegroundColor Red; $fail++ }
   # 8) 稽核不含病歷號、但有主題欄
   Write-Audit @{ time='t'; runId='r'; topic='exam-reports'; mode='manual'; source='manual-input'; requested=2; purpose='"selftest"' }
   $al = Get-Content -LiteralPath $Cfg.AuditLog -Raw
@@ -427,23 +420,8 @@ if ($ListSources) { Show-Sources; return }
 if ($SelfTest)    { Invoke-SelfTest; return }
 if ($Describe)    { $src = Resolve-Source $Source; if ($src) { Invoke-Describe $src }; return }
 
-if ($Scheduled -and -not $Source) { $Source = $Cfg.ScheduledSource }
 $src = Resolve-Source $Source
 if (-not $src) { return }
-
-if ($Scheduled) {
-  # 定時自動跑：無人在旁，所以用途一定要先在 config 設好，否則不跑
-  if ([string]::IsNullOrWhiteSpace($Cfg.ScheduledPurpose) -or $Cfg.ScheduledPurpose.Trim().Length -lt 3) {
-    Write-Host '定時自動模式要先在 report-batch-config.ini 設 ScheduledPurpose（照護說明或 IRB 編號）才會跑。' -ForegroundColor Red
-    Write-Audit @{ time=(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId=(New-RunId); topic=$src.Name; mode='scheduled'; source='scheduled'; captured=0; note='no_purpose_set' }
-    return
-  }
-  $listPath = if ($List) { $List } else { $Cfg.AutoListPath }
-  if (-not (Test-Path $listPath)) { Write-Host ("找不到清單檔：{0}" -f $listPath) -ForegroundColor Yellow; return }
-  $ids = @(Get-Content -LiteralPath $listPath | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-  Run-Batch $ids 'scheduled' $listPath $Cfg.ScheduledPurpose.Trim() $src
-  return
-}
 
 if ($Manual) {
   if ([string]::IsNullOrWhiteSpace($Purpose) -or $Purpose.Trim().Length -lt 3) {
