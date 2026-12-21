@@ -398,7 +398,7 @@ $('#haiAhk').onclick=async()=>{const b=$('#haiAhk'),m=$('#haiAhkMsg');b.disabled
  b.disabled=false};
 /* ==/院內 AI== */
 /* ==刀表同步 or-sync ZIP（從 his-tools/or-sync 即時打包）== */
-const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.bat','watch-hidden.vbs','install-or-sync.bat','uninstall-or-sync.bat','copy-or.bat','README.txt'];
+const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.ps1','setup.bat','copy-or.ps1','copy-or.bat','install-or-sync.bat','uninstall-or-sync.bat','watch-hidden.vbs','README.txt'];
 (function(){const _b=$('#orSync');if(!_b)return;_b.onclick=async()=>{const b=$('#orSync'),m=$('#orSyncMsg');b.disabled=true;m.textContent='準備中…';
  try{let files=null,last;for(const base of ['his-tools/or-sync/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/his-tools/or-sync/']){try{const out=[];for(const f of OR_SYNC)out.push({name:'or-sync/'+f,data:await grab(base,f)});files=out;break}catch(e){last=e}}
   if(!files)throw last;const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='or-sync.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}

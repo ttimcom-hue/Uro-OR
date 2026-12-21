@@ -1,4 +1,4 @@
-{
+﻿{
   "_說明": "外部研究主題設定（可選）。要用就把這個檔複製成 report-batch-sources.json，放在 report-batch.ps1 同資料夾。這裡的主題會覆寫/擴充程式內建的主題。每個主題四格：QryDir=HIS這個查詢寫出的資料夾、FilePattern=檔名樣式、Mode=sections或full、Sections=要抓的段落標題(逗號分隔，full可空)。填好後在院內跑 report-batch.ps1 -Describe -Source 主題名 校正。",
 
   "lab-values": {
