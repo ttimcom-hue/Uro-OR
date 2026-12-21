@@ -69,7 +69,7 @@ $Sources = [ordered]@{
     QryDir      = 'C:\cm\dat\qrylab'
     FilePattern = 'qrylab_*.txt'
     Mode        = 'sections'
-    Sections    = 'Impression,Findings,結論,診斷'
+    Sections    = 'Impression,Findings,結論,診斷,Testis,Epididymis,Supratesticular regions,Other'   # 後四個：陰囊超音波（院內 -Describe 校正 2026-12-21）
   }
   'report-fulltext' = @{
     Desc        = '整份報告全文（不分段，先收起來之後再處理）'
@@ -179,11 +179,18 @@ function Extract-Fields([string]$Text, $Src) {
   $alt = ($heads | ForEach-Object { [regex]::Escape($_) }) -join '|'
   $out = [ordered]@{}
   foreach ($h in $heads) {
-    $pat = "(?ms)^\s*$([regex]::Escape($h))\s*[:：]\s*(.+?)(?=^\s*(?:$alt)\s*[:：]|^\s*-{5,}\s*$|\z)"
+    # 標題前可有編號（例如 1. Testis:）；遇到下一個要抓的標題、或一整行 ----- 就停
+    $pat = "(?ms)^\s*(?:\d+\.\s*)?$([regex]::Escape($h))\s*[:：][ \t]*(.+?)(?=^\s*(?:\d+\.\s*)?(?:$alt)\s*[:：]|^\s*-{5,}\s*$|\z)"
     $m = [regex]::Match($Text, $pat)
     if ($m.Success) { $out[$h] = ($m.Groups[1].Value.Trim() -replace '\s+', ' ') }
   }
   return $out
+}
+
+# 這個主題輸出 CSV 的固定欄位（每列欄位一致，Export-Csv 才不會丟欄）
+function Get-FieldNames($Src) {
+  if ($Src.Mode -eq 'full') { return @('ReportText') }
+  return @(($Src.Sections -split ',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 }
 
 function Is-Mrn([string]$s) { return ($s.Trim() -match "^\d{$($Cfg.MrnMinDigits),$($Cfg.MrnMaxDigits)}$") }
@@ -225,7 +232,10 @@ function Fetch-One([string]$id, $Src) {
         Sort-Object LastWriteTimeUtc -Descending
       foreach ($f in $cand) {
         $raw = Read-ReportText $f.FullName
-        if ($raw -and $raw.IndexOf($id, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        # 病歷號在檔名或內文裡都算對到（院內 qrylab 檔名本身是一串數字）
+        $hit = ($f.Name.IndexOf($id, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) -or
+               ($raw -and $raw.IndexOf($id, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+        if ($hit) {
           return @{ file = $f.Name; fields = (Extract-Fields $raw $Src) }
         }
       }
@@ -268,6 +278,7 @@ function Run-Batch([string[]]$ids, [string]$mode, [string]$listSource, [string]$
   }
 
   $rows = New-Object System.Collections.Generic.List[object]
+  $fieldNames = Get-FieldNames $Src
   $captured = 0
   for ($i = 0; $i -lt $ids.Count; $i++) {
     $id = $ids[$i]
@@ -275,11 +286,14 @@ function Run-Batch([string[]]$ids, [string]$mode, [string]$listSource, [string]$
     if ($r) {
       $captured++
       $obj = [ordered]@{ LoggedAt=(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId=$runId; Topic=$Src.Name; PatientId=$id; SourceFile=$r.file }
-      foreach ($k in $r.fields.Keys) { $obj[$k] = $r.fields[$k] }
+      foreach ($k in $fieldNames) { $obj[$k] = if ($r.fields.Contains($k)) { $r.fields[$k] } else { '' } }
       $obj['Status'] = if ($r.fields.Count) { 'OK' } else { 'NO_FIELD' }
       $rows.Add([PSCustomObject]$obj)
     } else {
-      $rows.Add([PSCustomObject]@{ LoggedAt=(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId=$runId; Topic=$Src.Name; PatientId=$id; SourceFile=''; Status='TIMEOUT_OR_MISMATCH' })
+      $obj = [ordered]@{ LoggedAt=(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId=$runId; Topic=$Src.Name; PatientId=$id; SourceFile='' }
+      foreach ($k in $fieldNames) { $obj[$k] = '' }
+      $obj['Status'] = 'TIMEOUT_OR_MISMATCH'
+      $rows.Add([PSCustomObject]$obj)
     }
     if ($i -lt ($ids.Count - 1)) { Start-Sleep -Seconds $Cfg.FixedWaitSec }   # 固定間隔，不做隨機
   }
@@ -287,6 +301,15 @@ function Run-Batch([string[]]$ids, [string]$mode, [string]$listSource, [string]$
   if ($rows.Count -gt 0) {
     $odir = Split-Path $outCsv
     if ($odir -and -not (Test-Path $odir)) { New-Item -ItemType Directory -Path $odir -Force | Out-Null }
+    if (Test-Path $outCsv) {
+      # 舊檔欄位和這次不同（例如改過 Sections）就另存新檔，避免 -Append 報錯或默默丟欄
+      $oldHead = (Get-Content -LiteralPath $outCsv -TotalCount 1 -Encoding UTF8) -replace '"', ''
+      $newHead = ($rows[0].PSObject.Properties.Name) -join ','
+      if ($oldHead -ne $newHead) {
+        $outCsv = $outCsv -replace '\.csv$', ('_' + $runId + '.csv')
+        Write-Host ("欄位和舊的輸出檔不同，這次另存：{0}" -f $outCsv) -ForegroundColor DarkYellow
+      }
+    }
     $rows | Export-Csv -Path $outCsv -NoTypeInformation -Encoding UTF8 -Append
     Write-Host ("完成（主題 {0}）：擷取 {1}/{2} 筆，已寫入（本機）{3}" -f $Src.Name, $captured, $ids.Count, $outCsv) -ForegroundColor Green
     if ($Deid) { Emit-Deid $rows $runId $Src.Name }
@@ -355,6 +378,18 @@ Whole fake discharge note. No real content. Line two.
   [IO.File]::WriteAllBytes($bomFile, [byte[]](0xEF,0xBB,0xBF) + [Text.Encoding]::UTF8.GetBytes("Impression:`r`n1. Fake BOM impression.`r`n-----`r`nPatient: 90000009`r`n"))
   $s1b = Extract-Fields (Read-ReportText $bomFile) $secSrc
   if ($s1b['Impression'] -match 'BOM impression') { Write-Host '  OK  sections: 開頭有 BOM 也抓得到 Impression' -ForegroundColor Green } else { Write-Host '  FAIL sections: 開頭有 BOM 抓不到 Impression' -ForegroundColor Red; $fail++ }
+  # 1c) 有編號的子標題（1. Testis:）、Impression 停在 ----- 線
+  $usFile = Join-Path $dirExam 'qrylab_0010.txt'
+  [IO.File]::WriteAllBytes($usFile, [byte[]](0xEF,0xBB,0xBF) + [Text.Encoding]::UTF8.GetBytes("Impression:`r`n1. Fake imp line.`r`n2. Fake imp two.`r`n`r`n-----------`r`nB-mode and Color Doppler Ultrasound of the Scrotum:`r`n`r`n1. Testis:`r`n   - Fake testis.`r`n`r`n2. Epididymis:`r`n   - Fake epi.`r`n`r`n3. Supratesticular regions:`r`n   - Fake supra.`r`n4. Other:`r`n   - Fake other.`r`n"))
+  $usSrc = @{ Name='exam-reports'; QryDir=$dirExam; FilePattern='qrylab_*.txt'; Mode='sections'; Sections='Impression,Findings,Testis,Epididymis,Supratesticular regions,Other' }
+  $s1c = Extract-Fields (Read-ReportText $usFile) $usSrc
+  $okUs = ($s1c['Impression'] -match 'imp two') -and ($s1c['Impression'] -notmatch 'B-mode|testis') -and
+          ($s1c['Testis'] -match 'Fake testis') -and ($s1c['Testis'] -notmatch 'epi') -and
+          ($s1c['Epididymis'] -match 'Fake epi') -and ($s1c['Supratesticular regions'] -match 'Fake supra') -and ($s1c['Other'] -match 'Fake other')
+  if ($okUs) { Write-Host '  OK  sections: 編號子標題（1. Testis: 等）各自分開' -ForegroundColor Green } else { Write-Host '  FAIL sections: 編號子標題' -ForegroundColor Red; $fail++ }
+  # 1d) 每列欄位固定（缺的段落留空）
+  $fn = Get-FieldNames $usSrc
+  if (($fn -join ',') -eq 'Impression,Findings,Testis,Epididymis,Supratesticular regions,Other') { Write-Host '  OK  輸出欄位固定' -ForegroundColor Green } else { Write-Host '  FAIL 輸出欄位固定' -ForegroundColor Red; $fail++ }
   # 2) full 模式抽取（整份收成一欄）
   $s2 = Extract-Fields (Read-ReportText (Join-Path $dirFull 'note_0003.txt')) $fullSrc
   if ($s2['ReportText'] -match 'discharge note' -and $s2['ReportText'] -match 'Line two') { Write-Host '  OK  full: 全文抽取' -ForegroundColor Green } else { Write-Host '  FAIL full: 全文抽取' -ForegroundColor Red; $fail++ }
@@ -400,6 +435,11 @@ function Invoke-Describe($Src) {
   $raw = Read-ReportText $f.FullName
   $enc = if ([System.Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($f.FullName)) -match "\uFFFD") { 'big5(950)' } else { 'utf8' }
   Write-Host ("編碼：{0}" -f $enc)
+  # 病歷號在哪裡（只印位數與次數，不印數字本身）：決定比對要看檔名還是內文
+  $fnDigits = @([regex]::Matches($f.BaseName, '\d+') | ForEach-Object { $_.Value.Length })
+  $mrnRe = "(?<!\d)\d{$($Cfg.MrnMinDigits),$($Cfg.MrnMaxDigits)}(?!\d)"
+  $inBody = [regex]::Matches($raw, $mrnRe).Count
+  Write-Host ("病歷號位置：檔名數字段長度 {0}；內文中 {1}–{2} 位的數字出現 {3} 次" -f (($fnDigits -join '+'), $Cfg.MrnMinDigits, $Cfg.MrnMaxDigits, $inBody))
   Write-Host ''
   Write-Host '— 段落標題（冒號結尾的行，判斷要抓哪些段）—' -ForegroundColor Yellow
   $seen = @{}
