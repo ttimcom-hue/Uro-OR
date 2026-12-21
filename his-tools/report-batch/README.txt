@@ -81,6 +81,12 @@
    雙擊 probe.bat，5 秒內點一下 HIS 視窗。它只讀控制項種類、位置與介面字（按鈕、時間範圍、院區、
    檢查種類等），不點、不打字、不登入；視窗標題、輸入框、清單內容、可能的人名都遮蔽。把結果貼回給 Claude。
    遮蔽規則可離線測：powershell -ExecutionPolicy Bypass -File his-probe.ps1 -SelfTest
+2c. 跟隨模式（陰囊超音波，所有院區、所有年份）：
+   先從醫囑系統打開「檢驗檢查結果查詢」（qrylab），雙擊 his-check.bat：只讀，確認找得到
+   檢查種類 ECHO、「所有院區已完成(2年內)」「(2年以上)」。都 OK 後雙擊 follow.bat，填用途，
+   然後在醫囑系統一位一位點病人：qrylab 換人時程式會自動選 ECHO、兩個時間範圍各查一次、
+   逐列點報告讓 qrylab 寫出報告檔，只收內容含 Scrotum／陰囊的報告。按 Q 結束；結束時還原原本的選擇。
+   輸出：C:\cm_export\scrotal-us_follow_with_id.csv（只留本機）。不登入、不打病歷號、不碰列印／結束。
 3. 小規模手動試跑（查詢接好後）：挑 2～3 位你有照護的病人，用手動清單並填清楚用途：
      powershell -ExecutionPolicy Bypass -File report-batch.ps1 -Manual -Source exam-reports -Purpose "照護 12/20"
    檢查輸出 CSV（C:\cm_export\exam-reports_batch_with_id.csv）內容對不對、query-audit.log 有記到這一筆且不含病歷號。
