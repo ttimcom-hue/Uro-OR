@@ -32,6 +32,36 @@ function Test-UiWord([string]$n) {
   return $false
 }
 
+# 逐詞遮蔽：病歷號這類英數長號碼整段遮；每一段中文若不像介面用語（可能是人名）遮成 ○；其餘數字遮成 #
+function Mask-Tokens([string]$n) {
+  $n = [regex]::Replace($n, '[A-Za-z]{0,2}\d{6,}', { param($m) '#' * $m.Value.Length })
+  $n = [regex]::Replace($n, '[\u4e00-\u9fff]+', {
+    param($m)
+    $v = $m.Value
+    $ui = 0; foreach ($ch in $v.ToCharArray()) { if ($UiChars.IndexOf($ch) -ge 0) { $ui++ } }
+    $keep = if ($v.Length -le 4) { $ui -ge 1 } else { ($ui / $v.Length) -ge 0.6 }
+    if ($keep) { $v } else { '○' * $v.Length }
+  })
+  return ($n -replace '\d', '#')
+}
+
+# 舊式 Win32／VB6 程式在 UI Automation 都顯示成 Pane，改用類別名稱判斷實際種類
+function Get-EffectiveType([string]$type, [string]$cls) {
+  if ($type -ne 'Pane' -and $type -ne 'Custom') { return $type }
+  switch -regex ($cls) {
+    'CommandButton|^Button$'      { return 'Button' }
+    'OptionButton'                { return 'RadioButton' }
+    'CheckBox'                    { return 'CheckBox' }
+    'Frame'                       { return 'Group' }
+    'ComboBox'                    { return 'ComboBox' }
+    'TextBox|^Edit$|RichText'     { return 'Edit' }
+    'ListView|ListBox'            { return 'List' }
+    'header'                      { return 'Header' }
+    'TabStrip|SSTab|TabCtl'       { return 'Tab' }
+  }
+  return $type
+}
+
 function Get-SafeName([string]$type, [string]$name, [bool]$inCombo, [bool]$isTop) {
   if ([string]::IsNullOrWhiteSpace($name)) { return '' }
   $n = ($name -replace '\s+', ' ').Trim()
@@ -39,12 +69,10 @@ function Get-SafeName([string]$type, [string]$name, [bool]$inCombo, [bool]$isTop
   $show = $false
   if ($LabelTypes -contains $type) { $show = $true }
   elseif ($type -eq 'ListItem' -and $inCombo) { $show = $true }
+  elseif ($type -eq 'ComboBox') { $show = $true }                            # 下拉選單目前選的項目（逐詞遮蔽）
   elseif ($type -eq 'Text' -and $n -match '[:：]\s*$') { $show = $true }      # 欄位標籤（冒號結尾）
-  if (-not $show -or $n.Length -gt 20) { return ('（已遮蔽，{0} 字）' -f $n.Length) }
-  $core = ($n -replace '[\s:：]', '')
-  if ($core -match '^[\u4e00-\u9fff]{2,4}$' -and -not (Test-UiWord $core)) { return ('（可能是人名，已遮蔽，{0} 字）' -f $n.Length) }
-  if ($n -match '[A-Za-z]' -and $n -match '\d{6,}') { return ('（已遮蔽，{0} 字）' -f $n.Length) }  # 英數混雜的長號碼（如病歷號 A123456789）
-  return ($n -replace '\d', '#')
+  if (-not $show -or $n.Length -gt 30) { return ('（已遮蔽，{0} 字）' -f $n.Length) }
+  return (Mask-Tokens $n)
 }
 
 function Get-SafeId([string]$id) {
@@ -66,20 +94,28 @@ if ($SelfTest) {
     @('RadioButton','6個月',                      $false, $false, '#個月'),
     @('CheckBox','所有院區',                      $false, $false, '所有院區'),
     @('Button','查詢',                            $false, $false, '查詢'),
-    @('TabItem','王小明',                         $false, $false, '（可能是人名，已遮蔽，3 字）'),
-    @('TabItem','陳美',                           $false, $false, '（可能是人名，已遮蔽，2 字）'),
+    @('TabItem','王小明',                         $false, $false, '○○○'),
+    @('TabItem','陳美',                           $false, $false, '○○'),
+    @('ComboBox','A123456789 王小明',             $false, $false, '########## ○○○'),
+    @('ComboBox','兩年以上',                      $false, $false, '兩年以上'),
+    @('ComboBox','所有院區',                      $false, $false, '所有院區'),
+    @('ListItem','陰囊超音波',                    $true,  $false, '陰囊超音波'),
+    @('Button','王小明的檢查報告',                $false, $false, '○○○○○○○○'),
     @('ListItem','Scrotal US',                    $true,  $false, 'Scrotal US'),
     @('ListItem','Scrotal US 2026/12/01',         $false, $false, '（已遮蔽，21 字）'),
     @('DataItem','2026/12/01 Impression',         $false, $false, '（已遮蔽，21 字）'),
-    @('Button','林秋月',                          $false, $false, '（可能是人名，已遮蔽，3 字）'),
+    @('Button','林秋月',                          $false, $false, '○○○'),
     @('RadioButton','一年',                       $false, $false, '一年'),
-    @('Button','A123456789',                      $false, $false, '（已遮蔽，10 字）')
+    @('Button','A123456789',                      $false, $false, '##########')
   )
   foreach ($c in $cases) {
     $got = Get-SafeName $c[0] $c[1] $c[2] $c[3]
     if ($got -eq $c[4]) { Write-Host ("  OK   [{0}] → {1}" -f $c[0], $got) -ForegroundColor Green }
     else { Write-Host ("  FAIL [{0}] 期望 {1}，實際 {2}" -f $c[0], $c[4], $got) -ForegroundColor Red; $fail++ }
   }
+  if ((Get-EffectiveType 'Pane' 'ThunderRT6CommandButton') -eq 'Button' -and (Get-EffectiveType 'Pane' 'ThunderRT6ComboBox') -eq 'ComboBox' -and
+      (Get-EffectiveType 'Pane' 'ThunderRT6TextBox') -eq 'Edit' -and (Get-EffectiveType 'Pane' 'RichTextWndClass') -eq 'Edit' -and (Get-EffectiveType 'Pane' 'ThunderRT6PictureBoxDC') -eq 'Pane') {
+    Write-Host '  OK   VB6 類別判斷' -ForegroundColor Green } else { Write-Host '  FAIL VB6 類別判斷' -ForegroundColor Red; $fail++ }
   if ((Get-SafeId '1001') -eq '1001' -and (Get-SafeId 'x9000000123') -eq '（已遮蔽）') { Write-Host '  OK   AutomationId 規則' -ForegroundColor Green } else { Write-Host '  FAIL AutomationId 規則' -ForegroundColor Red; $fail++ }
   Write-Host ''
   if ($fail -eq 0) { Write-Host '全部通過 PASS' -ForegroundColor Green } else { Write-Host ("有 $fail 項失敗 FAIL") -ForegroundColor Red }
@@ -90,7 +126,11 @@ if ($SelfTest) {
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-public static class RbProbeWin { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); }
+public static class RbProbeWin {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, System.Text.StringBuilder l);
+}
 '@
 
 Write-Host ("請在 {0} 秒內點一下 HIS「檢查報告查詢」視窗（不要查病人）…" -f $Delay) -ForegroundColor Cyan
@@ -112,13 +152,30 @@ Write-Host ("程式：{0}.exe   視窗類別：{1}   框架：{2}   大小：{3}
 Write-Host '格式：[種類] 介面字 | id=AutomationId | class=類別 | @相對位置 寬x高 | 可操作'
 Write-Host ''
 
+# 讀下拉選單（Win32 ComboBox）的全部選項，不用展開、不改選擇（CB_GETCOUNT / CB_GETLBTEXT 只讀）
+function Get-ComboItems([IntPtr]$hwnd) {
+  $items = @()
+  if ($hwnd -eq [IntPtr]::Zero) { return $items }
+  $cnt = [int][RbProbeWin]::SendMessage($hwnd, 0x146, [IntPtr]::Zero, [IntPtr]::Zero)
+  if ($cnt -le 0) { return $items }
+  for ($k = 0; $k -lt [Math]::Min($cnt, 80); $k++) {
+    $len = [int][RbProbeWin]::SendMessage($hwnd, 0x149, [IntPtr]$k, [IntPtr]::Zero)
+    if ($len -lt 0) { continue }
+    $sb = New-Object System.Text.StringBuilder ([Math]::Max(16, $len * 2 + 2))
+    [void][RbProbeWin]::SendMessage($hwnd, 0x148, [IntPtr]$k, $sb)
+    $items += $sb.ToString()
+  }
+  if ($cnt -gt 80) { $items += ('…另有 {0} 項' -f ($cnt - 80)) }
+  return $items
+}
+
 $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
 $script:count = 0
 function Walk($el, [int]$depth, [bool]$inCombo, [bool]$isTop) {
   if ($script:count -ge $MaxNodes -or $depth -gt $MaxDepth) { return }
   $script:count++
   try { $c = $el.Current } catch { return }
-  $type = $c.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+  $type = Get-EffectiveType ($c.ControlType.ProgrammaticName -replace '^ControlType\.', '') $c.ClassName
   $nm   = Get-SafeName $type $c.Name $inCombo $isTop
   $id   = Get-SafeId $c.AutomationId
   $b    = $c.BoundingRectangle
@@ -128,6 +185,11 @@ function Walk($el, [int]$depth, [bool]$inCombo, [bool]$isTop) {
   $flag = if (-not $c.IsEnabled) { ' (停用)' } else { '' }
   $line = ('  ' * $depth) + "[$type] $nm | id=$id | class=$($c.ClassName) | $pos | $pats$flag"
   Write-Host $line
+  if ($type -eq 'ComboBox') {
+    $opts = Get-ComboItems ([IntPtr]$c.NativeWindowHandle)
+    $j = 0
+    foreach ($o in $opts) { Write-Host (('  ' * ($depth + 1)) + ('  選項{0}: {1}' -f $j, (Get-SafeName 'ListItem' $o $true $false))); $j++ }
+  }
   $child = $walker.GetFirstChild($el)
   $nextCombo = $inCombo -or ($type -eq 'ComboBox')
   while ($child -ne $null -and $script:count -lt $MaxNodes) {
@@ -138,5 +200,5 @@ function Walk($el, [int]$depth, [bool]$inCombo, [bool]$isTop) {
 Walk $root 0 $false $true
 Write-Host ''
 if ($script:count -ge $MaxNodes) { Write-Host ("（只列前 {0} 個控制項）" -f $MaxNodes) -ForegroundColor DarkYellow }
-Write-Host '下拉選單的選項有些要展開才看得到：可以手動把「檢查種類」下拉選單點開，再跑一次 probe.bat。' -ForegroundColor DarkCyan
+Write-Host '下拉選單的選項已直接讀出（不用展開，也不會改到選擇）。' -ForegroundColor DarkCyan
 Write-Host '把上面整段貼回給 Claude（已去識別）；貼之前請掃一眼沒有人名或病歷號。' -ForegroundColor Green
