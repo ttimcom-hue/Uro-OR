@@ -25,7 +25,8 @@
   Sections     sections 模式要抓的段落標題（逗號分隔；full 可留空）
 
 內建主題：
-  exam-reports     檢查報告判讀段落（Impression/Findings/結論/診斷），預設主題
+  exam-reports     檢查報告判讀段落（Impression/Findings/結論/診斷；陰囊超音波另抓
+                   Testis/Epididymis/Supratesticular regions/Other），預設主題
   report-fulltext  整份報告全文（不分段，先收起來之後再處理）
   TEMPLATE         新主題範本（不能直接拿它跑）
 
@@ -75,7 +76,7 @@
      powershell -ExecutionPolicy Bypass -File report-batch.ps1 -Describe -Source exam-reports
      （最簡單：直接雙擊 describe.bat。它用 UTF-8 讀程式再執行，就算檔案存檔時掉了 BOM
        也不會出現「未預期的屬性 CmdletBinding」。輸出的檔名數字、內文英文都已遮蔽。）
-   它只印去識別後的格式（段落標題、檔名範例、數字→#、中文→○），不含內容。把「段落標題」那段和檔名範例貼回來給 Claude，才能把送出查詢那段接好。接好前真跑會顯示 TIMEOUT，是正常的。
+   它只印去識別後的格式（段落標題、檔名範例、數字→#、中文→○、內文英文→x，以及病歷號在檔名還是內文——只印位數和次數），不含內容。把「段落標題」那段和檔名範例貼回來給 Claude，才能把送出查詢那段接好。接好前真跑會顯示 TIMEOUT，是正常的。
 3. 小規模手動試跑（查詢接好後）：挑 2～3 位你有照護的病人，用手動清單並填清楚用途：
      powershell -ExecutionPolicy Bypass -File report-batch.ps1 -Manual -Source exam-reports -Purpose "照護 12/20"
    檢查輸出 CSV（C:\cm_export\exam-reports_batch_with_id.csv）內容對不對、query-audit.log 有記到這一筆且不含病歷號。
