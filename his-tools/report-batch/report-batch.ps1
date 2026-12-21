@@ -44,7 +44,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Root = if ($MyInvocation.MyCommand.Path) { Split-Path -Parent $MyInvocation.MyCommand.Path } else { (Get-Location).Path }   # describe.bat 以 UTF-8 讀入執行時沒有 Path，改用目前資料夾
 
 $Cfg = @{
   OutDir        = 'C:\cm_export'                 # 所有輸出的根資料夾（只留本機）
@@ -167,7 +167,7 @@ function Read-ReportText([string]$FilePath) {
   $bytes = [System.IO.File]::ReadAllBytes($FilePath)
   $text  = [System.Text.Encoding]::UTF8.GetString($bytes)
   if ($text -match "\uFFFD") { $text = [System.Text.Encoding]::GetEncoding(950).GetString($bytes) }
-  return $text
+  return $text.TrimStart([char]0xFEFF)   # 去掉檔案開頭的 BOM，否則第一個段落標題會比對不到
 }
 
 # 依主題模式抽取欄位：sections = 抓指定段落標題；full = 整份全文收成一欄
@@ -350,6 +350,11 @@ Whole fake discharge note. No real content. Line two.
   $s1 = Extract-Fields (Read-ReportText (Join-Path $dirExam 'qrylab_0001.txt')) $secSrc
   if ($s1['Impression'] -match 'impression A') { Write-Host '  OK  sections: Impression 抽取' -ForegroundColor Green } else { Write-Host '  FAIL sections: Impression 抽取' -ForegroundColor Red; $fail++ }
   if ($s1['Findings']   -match 'finding')      { Write-Host '  OK  sections: Findings 抽取'   -ForegroundColor Green } else { Write-Host '  FAIL sections: Findings 抽取' -ForegroundColor Red; $fail++ }
+  # 1b) 檔案開頭有 BOM、第一行就是 Impression:（院內超音波報告就是這樣）
+  $bomFile = Join-Path $dirExam 'qrylab_0009.txt'
+  [IO.File]::WriteAllBytes($bomFile, [byte[]](0xEF,0xBB,0xBF) + [Text.Encoding]::UTF8.GetBytes("Impression:`r`n1. Fake BOM impression.`r`n-----`r`nPatient: 90000009`r`n"))
+  $s1b = Extract-Fields (Read-ReportText $bomFile) $secSrc
+  if ($s1b['Impression'] -match 'BOM impression') { Write-Host '  OK  sections: 開頭有 BOM 也抓得到 Impression' -ForegroundColor Green } else { Write-Host '  FAIL sections: 開頭有 BOM 抓不到 Impression' -ForegroundColor Red; $fail++ }
   # 2) full 模式抽取（整份收成一欄）
   $s2 = Extract-Fields (Read-ReportText (Join-Path $dirFull 'note_0003.txt')) $fullSrc
   if ($s2['ReportText'] -match 'discharge note' -and $s2['ReportText'] -match 'Line two') { Write-Host '  OK  full: 全文抽取' -ForegroundColor Green } else { Write-Host '  FAIL full: 全文抽取' -ForegroundColor Red; $fail++ }
@@ -388,7 +393,8 @@ function Invoke-Describe($Src) {
   Write-Host ("資料夾：{0}" -f $Src.QryDir)
   if (-not (Test-Path $Src.QryDir)) { Write-Host '（找不到這個資料夾，確認 HIS 這個查詢的輸出路徑）' -ForegroundColor Yellow; return }
   $names = Get-ChildItem -Path $Src.QryDir -Filter $Src.FilePattern -ErrorAction SilentlyContinue | Select-Object -First 5 -ExpandProperty Name
-  Write-Host ("檔名範例：{0}" -f ($names -join ', '))
+  $namesMasked = @($names | ForEach-Object { $_ -replace '\d', '#' })   # 檔名裡的數字可能是病歷號/檢查序號，一律遮蔽
+  Write-Host ("檔名範例（數字已遮蔽）：{0}" -f ($namesMasked -join ', '))
   $f = Get-ChildItem -Path $Src.QryDir -Filter $Src.FilePattern -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
   if (-not $f) { Write-Host ('（資料夾裡還沒有符合 {0} 的檔，先在 HIS 查一份再跑一次）' -f $Src.FilePattern); return }
   $raw = Read-ReportText $f.FullName
@@ -396,17 +402,24 @@ function Invoke-Describe($Src) {
   Write-Host ("編碼：{0}" -f $enc)
   Write-Host ''
   Write-Host '— 段落標題（冒號結尾的行，判斷要抓哪些段）—' -ForegroundColor Yellow
+  $seen = @{}
   foreach ($ln in ($raw -split "`r?`n")) {
-    $h = [regex]::Match($ln, '^\s*([A-Za-z\u4e00-\u9fff][A-Za-z \u4e00-\u9fff/]{1,20})\s*[:：]')
-    if ($h.Success) { Write-Host ('   ' + $h.Groups[1].Value.Trim()) }
+    $h = [regex]::Match($ln, '^\s*(?:\d+\.\s*)?([A-Za-z\u4e00-\u9fff][A-Za-z0-9 \u4e00-\u9fff/&()\-]{1,80}?)\s*[:：]')
+    if ($h.Success) {
+      $t = $h.Groups[1].Value.Trim()
+      if (-not $seen.ContainsKey($t)) { $seen[$t] = $true; Write-Host ('   ' + $t) }
+    }
   }
   Write-Host ''
-  Write-Host '— 前 20 行結構示意（數字→#、中文→○，不含內容）—' -ForegroundColor Yellow
+  Write-Host '— 前 20 行結構示意（數字→#、中文→○、內文英文→x，標題保留）—' -ForegroundColor Yellow
   $i = 0
   foreach ($ln in ($raw -split "`r?`n")) {
     if ($i -ge 20) { break }
     $mask = [regex]::Replace($ln, '[\u4e00-\u9fff]{1,}', { param($m) ('○' * $m.Value.Length) })
     $mask = [regex]::Replace($mask, '\d', '#')
+    $hm = [regex]::Match($mask, '^(\s*(?:#\.\s*)?[A-Za-z][A-Za-z0-9 /&()\-]{1,80}?\s*[:：])(.*)$')
+    if ($hm.Success) { $mask = $hm.Groups[1].Value + [regex]::Replace($hm.Groups[2].Value, '[A-Za-z]', 'x') }
+    else { $mask = [regex]::Replace($mask, '[A-Za-z]', 'x') }   # 內文英文字母遮蔽（可能含人名/診斷），只留標題與版面
     Write-Host ('   ' + $mask); $i++
   }
   Write-Host ''
