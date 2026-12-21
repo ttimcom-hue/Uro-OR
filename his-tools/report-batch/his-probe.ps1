@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 $LabelTypes = @('Button','RadioButton','CheckBox','TabItem','Tab','MenuItem','Menu','MenuBar','Group',
                 'HeaderItem','Header','Hyperlink','SplitButton','ToolBar','StatusBar')
 # 人名幾乎不會用的介面字：2～4 個中文字的介面字含這些字才顯示，否則可能是人名，遮蔽（寧可多遮）
-$UiChars = '查詢匯關閉確取消院區檢報告期間個年內週近昨迄擇清除頁列表設離刪搜尋影超波攝掃描驗斷層磁振腎膀胱護腺陰囊睪丸腹盆診碼執儲複製貼歷號'
+$UiChars = '查詢匯關閉確取消院區檢報告期間個年內週近昨迄擇清除頁列表設離刪搜尋影超波攝掃描驗斷層磁振腎膀胱護腺陰囊睪丸腹盆診碼執儲複製貼歷號印以'
 function Test-UiWord([string]$n) {
   foreach ($ch in $n.ToCharArray()) { if ($UiChars.IndexOf($ch) -ge 0) { return $true } }
   return $false
@@ -39,7 +39,8 @@ function Mask-Tokens([string]$n) {
     param($m)
     $v = $m.Value
     $ui = 0; foreach ($ch in $v.ToCharArray()) { if ($UiChars.IndexOf($ch) -ge 0) { $ui++ } }
-    $keep = if ($v.Length -le 4) { $ui -ge 1 } else { ($ui / $v.Length) -ge 0.6 }
+    # 1～2 字要全是介面字；3～4 字至少 2 個；更長要六成以上（寧可多遮：人名常剛好含一個介面字）
+    $keep = if ($v.Length -le 2) { $ui -eq $v.Length } elseif ($v.Length -le 4) { $ui -ge 2 } else { ($ui / $v.Length) -ge 0.6 }
     if ($keep) { $v } else { '○' * $v.Length }
   })
   return ($n -replace '\d', '#')
@@ -89,9 +90,12 @@ if ($SelfTest) {
     @('Edit',  '9000000123',                     $false, $false, '（已遮蔽，10 字）'),
     @('Text',  '王小明',                          $false, $false, '（已遮蔽，3 字）'),
     @('Text',  '病歷號：',                        $false, $false, '病歷號：'),
-    @('RadioButton','三個月',                     $false, $false, '三個月'),
+    @('RadioButton','三個月',                     $false, $false, '○○○'),
     @('RadioButton','兩年以上',                   $false, $false, '兩年以上'),
-    @('RadioButton','6個月',                      $false, $false, '#個月'),
+    @('RadioButton','6個月內',                    $false, $false, '#個月內'),
+    @('ComboBox','000123 林建清',                 $false, $false, '###### ○○○'),
+    @('ComboBox','000124 王清',                   $false, $false, '###### ○○'),
+    @('ComboBox','99 所有院區(2年以上)',          $false, $false, '## 所有院區(#年以上)'),
     @('CheckBox','所有院區',                      $false, $false, '所有院區'),
     @('Button','查詢',                            $false, $false, '查詢'),
     @('TabItem','王小明',                         $false, $false, '○○○'),
@@ -105,7 +109,7 @@ if ($SelfTest) {
     @('ListItem','Scrotal US 2026/12/01',         $false, $false, '（已遮蔽，21 字）'),
     @('DataItem','2026/12/01 Impression',         $false, $false, '（已遮蔽，21 字）'),
     @('Button','林秋月',                          $false, $false, '○○○'),
-    @('RadioButton','一年',                       $false, $false, '一年'),
+    @('RadioButton','一年',                       $false, $false, '○○'),
     @('Button','A123456789',                      $false, $false, '##########')
   )
   foreach ($c in $cases) {
