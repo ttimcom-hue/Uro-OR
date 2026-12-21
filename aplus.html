@@ -249,6 +249,10 @@ details>:not(summary){font-size:14px}
   <li>日常：HIS 按「匯出手術工作表」→ 到調度板按 <kbd>Ctrl</kbd>+<kbd>V</kbd>。中文變亂碼就把 <code>or-sync-config.ini</code> 的 <code>Encoding</code> 改成 <code>big5</code>。</li>
  </ol>
  <p class="mut">跑在 Windows 電腦上：院內電腦，或家裡 24 小時開機、開著 Horizon 的 Windows 電腦；手機不行。不想自動監看了，雙擊 <code>uninstall-or-sync.bat</code>。</p>
+ <details>
+  <summary>醫院下載不了？</summary>
+  <p>醫院擋 github.io（放網站的主機）時，上面的下載鈕會失敗。改下載 <a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">整個 repo 的 ZIP</a>（從 github.com，通常不會被擋），解壓後裡面的 <code>his-tools/or-sync</code> 資料夾就是這個工具，一樣雙擊 <code>setup.bat</code>。</p>
+ </details>
 </section>
 
 <div class="warn">⚠️ 病歷屬敏感個資，請遵守院內資安與個資規範。這些工具只在你的瀏覽器內執行，病人資料不經第三方伺服器、不存進這個網站；A+ 的內容只在 A+ 頁面記憶體裡，關掉就清掉。公用電腦用完請在面板按「登出／解除設定」。</div>
