@@ -77,6 +77,10 @@
      （最簡單：直接雙擊 describe.bat。它用 UTF-8 讀程式再執行，就算檔案存檔時掉了 BOM
        也不會出現「未預期的屬性 CmdletBinding」。輸出的檔名數字、內文英文都已遮蔽。）
    它只印去識別後的格式（段落標題、檔名範例、數字→#、中文→○、內文英文→x，以及病歷號在檔名還是內文——只印位數和次數），不含內容。把「段落標題」那段和檔名範例貼回來給 Claude，才能把送出查詢那段接好。接好前真跑會顯示 TIMEOUT，是正常的。
+2b. HIS 查詢視窗偵測（接「送出查詢」用）：自己登入 HIS、打開檢查報告查詢頁（不要查病人），
+   雙擊 probe.bat，5 秒內點一下 HIS 視窗。它只讀控制項種類、位置與介面字（按鈕、時間範圍、院區、
+   檢查種類等），不點、不打字、不登入；視窗標題、輸入框、清單內容、可能的人名都遮蔽。把結果貼回給 Claude。
+   遮蔽規則可離線測：powershell -ExecutionPolicy Bypass -File his-probe.ps1 -SelfTest
 3. 小規模手動試跑（查詢接好後）：挑 2～3 位你有照護的病人，用手動清單並填清楚用途：
      powershell -ExecutionPolicy Bypass -File report-batch.ps1 -Manual -Source exam-reports -Purpose "照護 12/20"
    檢查輸出 CSV（C:\cm_export\exam-reports_batch_with_id.csv）內容對不對、query-audit.log 有記到這一筆且不含病歷號。
