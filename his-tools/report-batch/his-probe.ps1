@@ -159,19 +159,38 @@ public static class RbProbeWin {
 
 # ================= -Dom：IE 網頁（病歷查詢等）的欄位與按鈕（只讀、去識別）=================
 # 只讀 DOM：不點、不打字、不送出。輸入框的值一律遮蔽；網址只留主機與路徑（數字遮成 #、查詢參數只留名稱）。
+# 讀 COM 屬性：先用 PowerShell 原生方式，不行再用 InvokeMember（不同電腦的 mshtml 註冊情況不同）
 function Get-ComProp($o, [string]$name) {
+  if ($null -eq $o) { return $null }
+  $v = $null
+  try { $v = $o.$name } catch { }
+  if ($null -ne $v) { return $v }
   try { return [System.__ComObject].InvokeMember($name, [Reflection.BindingFlags]::GetProperty, $null, $o, $null) } catch { return $null }
 }
 function Invoke-ComMethod($o, [string]$name, [object[]]$a) {
+  if ($null -eq $o) { return $null }
   try { return [System.__ComObject].InvokeMember($name, [Reflection.BindingFlags]::InvokeMethod, $null, $o, $a) } catch { return $null }
+}
+# 取集合第 i 項：原生 .item(i) → 索引 → InvokeMember(item, i, 0)
+function Get-ComItem($coll, [int]$i) {
+  $e = $null
+  try { $e = $coll.item($i) } catch { }
+  if ($null -eq $e) { try { $e = $coll[$i] } catch { } }
+  if ($null -eq $e) { $e = Invoke-ComMethod $coll 'item' @($i, 0) }
+  if ($null -eq $e) { $e = Invoke-ComMethod $coll 'item' @($i) }
+  return $e
 }
 function Show-DomDoc($doc, [string]$indent, [ref]$count, $active) {
   $all = Get-ComProp $doc 'all'
-  if (-not $all) { return }
-  $n = [int](Get-ComProp $all 'length')
+  if (-not $all) { Write-Host "$indent（讀不到 document.all）" -ForegroundColor DarkYellow; return }
+  $n = 0; try { $n = [int](Get-ComProp $all 'length') } catch { }
+  $fr = Get-ComProp $doc 'frames'; $fn0 = 0; try { $fn0 = [int](Get-ComProp $fr 'length') } catch { }
+  Write-Host ("{0}（元素 {1} 個；框架 {2} 個）" -f $indent, $n, $fn0) -ForegroundColor DarkGray
+  $got = 0
   for ($i = 0; $i -lt $n -and $count.Value -lt 400; $i++) {
-    $e = Invoke-ComMethod $all 'item' @($i)
+    $e = Get-ComItem $all $i
     if (-not $e) { continue }
+    $got++
     $tag = [string](Get-ComProp $e 'tagName')
     $id = Get-SafeId ([string](Get-ComProp $e 'id')); $nm = Get-SafeId ([string](Get-ComProp $e 'name'))
     $onclick = $null; try { $onclick = Invoke-ComMethod $e 'getAttribute' @('onclick') } catch { }
@@ -207,6 +226,17 @@ function Show-DomDoc($doc, [string]$indent, [ref]$count, $active) {
       }
     }
     if ($line) { Write-Host ($indent + $line + $mark); $count.Value++ }
+  }
+  if ($n -gt 0 -and $got -eq 0) { Write-Host "$indent（元素一個都讀不到）" -ForegroundColor DarkYellow }
+  # 框架另外從 window.frames 走一次（FRAME 元素的 contentWindow 讀不到時）
+  for ($j = 0; $j -lt $fn0 -and $count.Value -lt 400; $j++) {
+    $fw = Get-ComItem $fr $j
+    $fd = $null; try { $fd = Get-ComProp $fw 'document' } catch { }
+    if ($fd -and -not $script:seenDocs.ContainsKey([string](Get-ComProp $fd 'URL') + "#$j")) {
+      $script:seenDocs[[string](Get-ComProp $fd 'URL') + "#$j"] = $true
+      Write-Host ("{0}[window.frames[{1}]] 網址 {2}" -f $indent, $j, (Get-SafeUrl ([string](Get-ComProp $fd 'URL'))))
+      Show-DomDoc $fd ($indent + '    ') $count (Get-ComProp $fd 'activeElement')
+    }
   }
 }
 
@@ -247,6 +277,7 @@ public static class RbIe {
 }
 '@
   $k = 0
+  $script:seenDocs = @{}
   foreach ($h in [RbIe]::Servers()) {
     $doc = $null; try { $doc = [RbIe]::Doc($h) } catch { }
     if (-not $doc -or -not (Get-ComProp $doc 'all')) { continue }
