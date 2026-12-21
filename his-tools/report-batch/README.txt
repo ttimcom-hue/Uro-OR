@@ -90,6 +90,9 @@
 2d. 指認刀表程式的控制項（之後自動換病人用）：雙擊 pick.bat，8 秒內在刀表程式點一下「病歷號」
    輸入框（不要打字），再把滑鼠停在「檢驗檢查」按鈕上（不要按）。它只回報這兩個控制項的種類、
    位置與按鈕字，輸入框內容一律遮蔽。
+2e. 病歷查詢網頁（IE／Edge IE 模式）的欄位偵測：打開病歷查詢、點一下病歷號輸入框，雙擊 dom.bat。
+   只讀網頁欄位的 id、名稱、按鈕字；輸入框的值、網址參數、人名都遮蔽。不點、不打字、不送出。
+   注意：「病歷借閱申請單」的調閱理由與確認由使用者本人勾選，程式不代填（病歷室會稽核理由）。
 3. 小規模手動試跑（查詢接好後）：挑 2～3 位你有照護的病人，用手動清單並填清楚用途：
      powershell -ExecutionPolicy Bypass -File report-batch.ps1 -Manual -Source exam-reports -Purpose "照護 12/20"
    檢查輸出 CSV（C:\cm_export\exam-reports_batch_with_id.csv）內容對不對、query-audit.log 有記到這一筆且不含病歷號。
