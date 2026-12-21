@@ -87,6 +87,7 @@ ok(/^\[obj\]\nsn = \nihospital = 10[\s\S]*txts = json:\[\]$/.test(H.iniObj(cfg))
     if (hs) { const L = x => String(x || '').split('\n').map(v => v.trim()).filter(Boolean); const fn = new Function('L', hs[0].replace(/\nfunction hoSplit\($/, '') + ';return hoSplitAll;')(L); const two = fn(m + '\n' + m); ok(two.length === 2 && two[0].mrn === '00000001' && two[0].d === '12/22', '兩位接在一起交班網站拆得開'); }
     const ec = fs.readFileSync(path.join(ROOT, 'epr', 'content.js'), 'utf8');
     ok(/haiForm: 'ho'/.test(ec) && /class="hoAi"/.test(ec), '病歷匯出交班單有「送院內 AI 整理」');
+    ok(/haiForm: 'batch', tpl: id, items/.test(ec) && /aiRow\(aiItems\)/.test(ec) && /appendChild\(aiRow\(\[/.test(ec), '病歷匯出跑完可以「🤖 直接送院內 AI 寫」（單人、批量）');
     ok(/d\.haiForm === 'ho' && window\.opener && e\.source === window\.opener/.test(fs.readFileSync(path.join(ROOT, 'hai-bookmarklet.js'), 'utf8')), '書籤只收 opener 送來的交班單');
   }
   // 瀏覽器相關檔案至少先確認語法沒錯（沒有瀏覽器時也會跑）
@@ -101,6 +102,8 @@ ok(/^\[obj\]\nsn = \nihospital = 10[\s\S]*txts = json:\[\]$/.test(H.iniObj(cfg))
   const src = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
   const AUTH_STUB = 'window.AUTH={init(){return Promise.resolve()},signedIn:()=>false,me:()=>({}),on:()=>false,name:()=>"",known:()=>true,need:()=>false,body:x=>x,ready:Promise.resolve(),expired(){},lockCard:()=>"",badge:()=>""};';
   const answer = s => JSON.stringify([{ vectors: [{ Summary: s }] }]);
+  // 假的院內 AI 網頁：一個輸入框＋送出鈕（一鍵設定會在這裡打「22」按送出）
+  const AI_PAGE_HTML = '<!DOCTYPE html><meta charset="utf-8"><body><textarea id="q" style="width:300px;height:60px"></textarea><button id="ask">送出</button><script>document.getElementById("ask").onclick=function(){var x=new XMLHttpRequest();x.open("POST","Controller.ashx");x.setRequestHeader("Content-Type","application/json; charset=utf-8");x.setRequestHeader("X-Requested-With","XMLHttpRequest");x.send(JSON.stringify({imode:"User-Prompt",obj:{sn:"",ihospital:"10",idept:"0000",iuser:"X00000",iposition:"R",user_ques:document.getElementById("q").value||"?",txts:[]},other:"special"}))}</script></body>';
 
   // 1) 書籤：在假的院內 AI 頁面抓設定、批次送出
   {
@@ -109,18 +112,19 @@ ok(/^\[obj\]\nsn = \nihospital = 10[\s\S]*txts = json:\[\]$/.test(H.iniObj(cfg))
     await p.route('https://intraportal.chimei.org.tw/**', async r => {
       const u = r.request().url();
       if (/Controller\.ashx/.test(u)) { const j = JSON.parse(r.request().postData()); posts.push(j); return r.fulfill({ status: 200, contentType: 'application/json', body: answer('回覆：' + j.obj.user_ques.slice(-6)) }); }
-      r.fulfill({ status: 200, contentType: 'text/html', body: '<!DOCTYPE html><meta charset="utf-8"><body><button id="ask">問</button><script>document.getElementById("ask").onclick=function(){var x=new XMLHttpRequest();x.open("POST","Controller.ashx");x.setRequestHeader("Content-Type","application/json; charset=utf-8");x.setRequestHeader("X-Requested-With","XMLHttpRequest");x.send(JSON.stringify({imode:"User-Prompt",obj:{sn:"",ihospital:"10",idept:"0000",iuser:"X00000",iposition:"R",user_ques:"22",txts:[]},other:"special"}))}</script></body>' });
+      r.fulfill({ status: 200, contentType: 'text/html', body: AI_PAGE_HTML });
     });
     await p.route('https://hai-test.local/**', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: src(new URL(r.request().url()).pathname.slice(1)) }));
     await p.goto('https://intraportal.chimei.org.tw/aoaigenir/index.aspx');
     await p.evaluate(async c => { window.__haiBase = 'https://hai-test.local/'; (0, eval)(c); await new Promise(r => setTimeout(r, 300)); }, src('hai-bookmarklet.js'));
     const sh = s => p.locator('#hai-root').locator(s);
-    ok(/第一次用/.test(await sh('.p').innerText()), '書籤先請使用者問一題');
-    await p.click('#ask'); await p.waitForTimeout(200);
+    ok(/第一次用/.test(await sh('.p').innerText()), '書籤先請使用者設定');
+    await sh('[data-a=auto22]').click(); await p.waitForTimeout(300);
+    ok(posts[0] && posts[0].obj.user_ques === '22', '一鍵設定：幫使用者在網頁問「22」');
     ok(/✔ 用你的代號 X0/.test(await sh('.p').innerText()), '抓到使用者自己的設定');
     ok(!/X00000/.test(await p.evaluate(() => sessionStorage.getItem('hai:cfg') ? '' : 'none')) && /X00000/.test(await p.evaluate(() => sessionStorage.getItem('hai:cfg'))), '設定只存在這個分頁');
     ok(!(await p.evaluate(() => localStorage.getItem('hai:cfg'))), '沒勾就不存到這台電腦');
-    await sh('select').selectOption('report');
+    await sh('[data-a=tpl][data-t=report]').click();
     await sh('textarea[data-f=text]').fill('CT 甲：left renal mass 3 cm\n===\nCT 乙：bladder wall thickening');
     await sh('[data-a=go]').click();
     await p.waitForFunction(() => document.getElementById('hai-root').shadowRoot.querySelectorAll('textarea[data-f=ans]').length === 2, null, { timeout: 5000 });
@@ -175,14 +179,70 @@ ok(/^\[obj\]\nsn = \nihospital = 10[\s\S]*txts = json:\[\]$/.test(H.iniObj(cfg))
   }
   {
     const { p, errs, posts } = await handoffPage(false);
-    await p.waitForSelector('.haiX [data-cp]', { timeout: 8000 });
+    await p.waitForSelector('.haiX [data-relay]', { timeout: 8000 });
     const txt = await p.locator('.haiX').innerText();
-    ok(/複製 prompt/.test(txt) && /連不到院內 AI/.test(txt), '連不到時自動改成複製 prompt');
+    ok(/開院內 AI 分頁自動跑/.test(txt) && /複製 prompt/.test(txt) && /連不到院內 AI/.test(txt), '連不到時改成「開院內 AI 分頁自動跑」，複製 prompt 收在其他方法');
     ok(posts.every(j => !/BPH/.test(j.obj.user_ques)), '連不到時病歷沒有送出');
     ok(await p.locator('.haiX textarea[data-p]').inputValue().then(v => /BPH s\/p TURP/.test(v) && /【Plan】/.test(v)), 'prompt 含範本和內容');
     ok(await p.evaluate(() => localStorage.getItem('hai:direct')) === 'blocked', '記住連不到，下次直接用複製');
     ok(!errs.length, '交班網站（連不到）沒有錯誤: ' + errs.join('; '));
     await p.close();
+  }
+
+  // 2b) 不用複製貼上：交班網站（github.io）→ 院內 AI 分頁跑 → 結果自動回來；院內 AI 結果 → 直接加進交班網站
+  {
+    const ctx = await b.newContext(), errs = [], posts = [], rows = [];
+    await ctx.addInitScript(c => { try { sessionStorage.setItem('hai:cfg', c); if (/github\.io/.test(location.host)) localStorage.setItem('hai:direct', 'blocked'); } catch (e) {} }, JSON.stringify(cfg));
+    await ctx.route('**/auth.js*', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: AUTH_STUB }));
+    await ctx.route('https://ttimcom-hue.github.io/Uro-OR/**', r => { const f = path.join(ROOT, decodeURIComponent(new URL(r.request().url()).pathname.replace(/^\/Uro-OR\//, ''))); fs.existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: '' }); });
+    await ctx.route('https://hai-test.local/**', r => r.fulfill({ status: 200, contentType: 'application/javascript', body: src(new URL(r.request().url()).pathname.slice(1)) }));
+    await ctx.route('https://script.google.com/**', r => {
+      const pd = r.request().postData() || ''; if (/"op":"row"/.test(pd)) rows.push(JSON.parse(pd).row);
+      r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, value: /"op":"lookup"/.test(pd) ? { prev: [], cancer: null } : { doc: HANDOFF_DOC, me: { who: '測試' } } }) });
+    });
+    const two = '【床號／姓名／病歷號】\n12/30\n測試甲 66M\n90000001\n【Past history】\nHTN\n【Present illness】\n# BPH\n【Drain】\n\n【Treatment】\n12/31 TURP\n【Exam, lab】\nCr 1.0\n【Plan】\nkeep';
+    await ctx.route('https://intraportal.chimei.org.tw/**', r => {
+      if (!/Controller\.ashx/.test(r.request().url())) return r.fulfill({ status: 200, contentType: 'text/html', body: AI_PAGE_HTML });
+      const j = JSON.parse(r.request().postData()); posts.push(j);
+      r.fulfill({ status: 200, contentType: 'application/json', body: answer(/22$/.test(j.obj.user_ques) ? '22' : two.replace('90000001', '9000000' + posts.length)) });
+    });
+    ctx.on('page', pg => { pg.on('pageerror', e => errs.push(pg.url().slice(0, 40) + ' ' + e.message)); pg.on('dialog', d => d.accept()); });
+    const bm = async pg => { await pg.waitForLoadState(); await pg.evaluate(async c => { window.__haiBase = 'https://hai-test.local/'; (0, eval)(c); await new Promise(r => setTimeout(r, 300)); }, src('hai-bookmarklet.js')); };
+    // (a) 交班網站 → 院內 AI 分頁 → 回來
+    const p = await ctx.newPage();
+    await p.goto('https://ttimcom-hue.github.io/Uro-OR/handoff.html');
+    await p.waitForSelector('[data-act=newopen][data-t=cur]');
+    await p.click('[data-act=newopen][data-t=cur]');
+    await p.click('[data-form="new_cur"] details summary');
+    await p.fill('[data-form="new_cur"] .hoPaste', '病歷原文：測試甲 66M BPH');
+    await p.click('[data-form="new_cur"] [data-act=hoai]');
+    await p.waitForSelector('.haiX [data-relay]');
+    const [ai] = await Promise.all([ctx.waitForEvent('page'), p.click('.haiX [data-relay]')]);
+    await bm(ai);
+    await p.waitForSelector('.haiX [data-use]', { timeout: 8000 });
+    ok(posts.length === 1 && /測試甲 66M BPH/.test(posts[0].obj.user_ques) && /【Plan】/.test(posts[0].obj.user_ques), '院內 AI 分頁收到交班網站送來的內容、自動跑（用 7 欄範本）');
+    ok(/已自動送回/.test(await ai.locator('#hai-root').locator('.p').innerText()), '院內 AI 分頁顯示已送回');
+    await p.click('.haiX [data-use]'); await p.waitForTimeout(300);
+    const form = await p.evaluate(() => [...document.querySelectorAll('[data-form="new_cur"] textarea, [data-form="new_cur"] input')].map(e => e.value).join('|'));
+    ok(/90000001/.test(form) && /# BPH/.test(form) && /keep/.test(form), '結果自動回到交班網站並拆到各欄');
+    // (b) 院內 AI 書籤自己跑 2 位 → ➡ 直接加進交班網站
+    const a2 = await ctx.newPage();
+    await a2.goto('https://intraportal.chimei.org.tw/aoaigenir/');
+    await bm(a2);
+    const sh = s => a2.locator('#hai-root').locator(s);
+    await sh('[data-a=tpl][data-t=handoff7]').click();
+    await sh('textarea[data-f=text]').fill('甲的病歷\n===\n乙的病歷');
+    await sh('[data-a=go]').click();
+    await a2.waitForSelector('#hai-root >> [data-a=toho]', { timeout: 8000 });
+    const [ho] = await Promise.all([ctx.waitForEvent('page'), sh('[data-a=toho]').click()]);
+    await ho.waitForSelector('#haiIn [data-hai=up]', { timeout: 8000 });
+    ok(/收到院內 AI 送來的 2 位/.test(await ho.locator('#haiIn').innerText()), '交班網站收到院內 AI 送來的 2 位');
+    await ho.click('#haiIn [data-hai=up]');
+    await ho.waitForTimeout(800);
+    ok(rows.length === 2 && rows.every(r => r.op === 'add' && r.tab === 'up') && /90000003/.test(JSON.stringify(rows)), '按一下就加進即將入院（2 位）');
+    ok(!(await ho.locator('#haiIn').count()), '加完提示消失');
+    ok(!errs.length, '不用複製貼上流程沒有錯誤: ' + errs.join('; '));
+    await ctx.close();
   }
 
   // 3) 院內小工具頁：載入、設定區、AHK 檔案清單
@@ -196,6 +256,7 @@ ok(/^\[obj\]\nsn = \nihospital = 10[\s\S]*txts = json:\[\]$/.test(H.iniObj(cfg))
     const lsrc = decodeURIComponent((await p.getAttribute('#haiLoader', 'href')).slice(11));
     ok(/hai-bookmarklet\.js/.test(lsrc) && /__haiBM/.test(lsrc), '書籤載入 hai-bookmarklet.js');
     new Function(lsrc); n++; // 書籤程式語法正確
+    await p.evaluate(() => { document.getElementById('haiSet').closest('details').open = true; });   // 設定區收在「在這裡直接問／設定碼」
     ok(/還沒設定/.test(await p.locator('#haiSet').innerText()), '設定區顯示還沒設定');
     await p.fill('#haiSet [data-code]', code);
     await p.click('#haiSet [data-save]');

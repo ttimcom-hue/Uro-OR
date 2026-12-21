@@ -10,9 +10,14 @@
       從病歷匯出面板按「🤖 直接送院內 AI 填表」打開的分頁：書籤送 {haiForm:'ready'} 給 opener，收到院內來源（*.chimei.org.tw）傳來的填表檔
       就自動開始（沒設定代號就等使用者問完「22」），填完自動下載 Excel，不用下載上傳檔案。
    5. 病歷匯出「新病人交班單」按「🤖 送院內 AI 整理」：同樣用 opener 傳來 {haiForm:'ho', items:[{no,row,src}]}，一位一位補寫（H.hoEpr），
-      再用 H.hoMerge 保留程式抓的姓名、病歷號、排刀和 ⚑ 提醒，「📋 複製全部」貼到交班網站「↧ 拆到各欄」。
+      再用 H.hoMerge 保留程式抓的姓名、病歷號、排刀和 ⚑ 提醒，「➡ 直接加進交班網站」（見 7.）。
    6. 「📚 筆記」：課程筆記開了「🏥 院內 AI 模式」時，貼上科務入口「📝 筆記」控制台的連線碼，按「領取並開始」：
       領等院內 AI 的教科書／論文／指引章節、下載 PDF 取文字，逐段問院內 AI 再送回課程筆記（核心在 hai-notes.js，同一個來源）。
+   7. 不用複製貼上（2026-12-21）：
+      - 「🔑 一鍵設定」：幫使用者在院內 AI 網頁的輸入框打「22」並送出，從那次請求記住代號（抓不到再自己問）。
+      - 交班單 7 欄的結果按「➡ 直接加進交班網站」：開交班網站（HO_SITE），那頁說 {hoImport:'ready'} 後送 {hoImport:'data', text}（只送給 HO_ORIGIN）。
+      - 其他網站（交班網站、癌症討論會、病歷匯出）可以把工作交給這個分頁：opener 送 {haiForm:'batch', tpl, items:[{head,text}], back}，
+        設定好就自動跑；back＝true 時跑完把 {haiForm:'result', res} 送回 opener（只送回送來的那個網域，SRC_OK 才收）。
    病人資料只在這個頁面記憶體、只送到院內 AI；關掉分頁就清掉。核心在 hai-core.js（同一個來源 window.__haiBase）。 */
 (async function () {
   if (window.__haiBM) { window.__haiBM.show(); return; }
@@ -23,11 +28,17 @@
     catch (e) { alert('院內 AI 書籤：載入失敗（' + (e.message || e) + '）'); return; }
   }
   const H = window.HAI;
+  const HO_ORIGIN = 'https://ttimcom-hue.github.io', HO_SITE = HO_ORIGIN + '/Uro-OR/handoff.html';
+  const IN_RE = /^https?:\/\/([a-z0-9-]+\.)*chimei\.org\.tw(:\d+)?$/i;
+  const SRC_OK = o => IN_RE.test(o) || o === HO_ORIGIN;      // 可以把工作交給這個分頁的網站（院內、科務入口）
+  // 常用範本當成按鈕，其他放「更多」
+  const CHIPS = [['handoff7', '📋 交班單 7 欄'], ['soap', '📝 SOAP'], ['discharge', '🏠 出院病摘'], ['report', '🩻 報告重點'], ['cancer', '🎗 癌症摘要'], ['handoff', '🔁 交班摘要']];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let hdrs = {};                     // 頁面請求的額外標頭（只在記憶體）
   const S = { cfg: H.load(), tpl: 'report', text: '', running: false, stop: false, res: [], msg: '', min: false,
     mode: 'batch', task: null, taskName: '', form: '', fres: {}, fsig: '', fmsg: '', max: 12000, auto: false, ho: null, hoAuto: false,
-    nres: null, nmsg: '', nAuto: false, nmax: 0, ntimer: 0 };   // 📚 筆記：領到的章節與每段狀態（教科書文字只在記憶體）   // ho：病歷匯出送來的新病人交班單（只在記憶體）   // 研究表單：填表檔與結果只在這個分頁記憶體
+    nres: null, nmsg: '', nAuto: false, nmax: 0, ntimer: 0,
+    parts: null, back: null, bAuto: false, hoSend: null };   // parts：別的網站送來的每一份；back：跑完要送回去的網頁 {w, origin, name}   // 📚 筆記：領到的章節與每段狀態（教科書文字只在記憶體）   // ho：病歷匯出送來的新病人交班單（只在記憶體）   // 研究表單：填表檔與結果只在這個分頁記憶體
   try { S.form = localStorage.getItem('hai:form') || ''; } catch (e) {}
   async function loadForm() {
     if (window.EPR_FORM && window.EPR_FORM.fillPatient) return true;
@@ -92,25 +103,38 @@
   const CSS = ':host{all:initial}*{box-sizing:border-box}.p{width:min(560px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;background:#fff;color:#1b1830;border:2px solid #0b5563;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.3);font:14px/1.55 "Microsoft JhengHei","Noto Sans TC",sans-serif;padding:10px 12px}'
     + '.h{display:flex;align-items:center;gap:6px;margin:-2px 0 6px}.h b{flex:1;font-size:15.5px}button{font:inherit;border:1px solid #0b5563;background:#0b5563;color:#fff;border-radius:8px;padding:4px 12px;cursor:pointer}button.o{background:#fff;color:#0b5563}button:disabled{opacity:.5}'
     + 'textarea,select{font:13.5px/1.5 Consolas,"Microsoft JhengHei",monospace;width:100%;border:1px solid #ccc;border-radius:8px;padding:6px}.r{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}.m{color:#625d7a;font-size:12.5px}'
-    + '.c{border:1px solid #dcdae6;border-radius:10px;padding:6px 8px;margin:6px 0}.ok{color:#1f8a5b}.er{color:#b3261e}.w{background:#fff6d6;border:1px solid #e8cf73;border-radius:8px;padding:6px 8px;font-size:13px}.mini{border-radius:999px;padding:8px 14px;box-shadow:0 4px 14px rgba(0,0,0,.3)}';
+    + '.c{border:1px solid #dcdae6;border-radius:10px;padding:6px 8px;margin:6px 0}.ok{color:#1f8a5b}.er{color:#b3261e}.w{background:#fff6d6;border:1px solid #e8cf73;border-radius:8px;padding:6px 8px;font-size:13px}.mini{border-radius:999px;padding:8px 14px;box-shadow:0 4px 14px rgba(0,0,0,.3)}'
+    + 'button.big{font-size:15.5px;padding:8px 16px;background:#0d9488;border-color:#0d9488}.chips button{padding:3px 10px}.chips select{width:auto;padding:3px 6px}summary{cursor:pointer;color:#0b5563}';
   function draw() {
     if (S.min) { sh.innerHTML = '<style>' + CSS + '</style><button class="mini" data-a="max">🤖 院內 AI' + (S.running ? '（跑中）' : '') + '</button>'; return; }
     const c = S.cfg, ok = c && !H.problems(c);
     let h = '<style>' + CSS + '</style><div class="p"><div class="h"><b>🤖 院內 AI' + (S.mode === 'form' ? ' 研究表單' : S.mode === 'notes' ? ' 筆記' : ' 批次') + '</b><button class="o" data-a="min">－</button><button class="o" data-a="x">✕</button></div>'
-      + '<div class="r"><button ' + (S.mode === 'batch' ? '' : 'class="o" ') + 'data-a="mode" data-m="batch" ' + (S.running ? 'disabled' : '') + '>批次範本</button><button ' + (S.mode === 'form' ? '' : 'class="o" ') + 'data-a="mode" data-m="form" ' + (S.running ? 'disabled' : '') + '>📊 研究表單</button><button ' + (S.mode === 'notes' ? '' : 'class="o" ') + 'data-a="mode" data-m="notes" ' + (S.running ? 'disabled' : '') + '>📚 筆記</button></div>';
+      + '<div class="r"><button ' + (S.mode === 'batch' ? '' : 'class="o" ') + 'data-a="mode" data-m="batch" ' + (S.running ? 'disabled' : '') + '>✍️ 整理病歷</button><button ' + (S.mode === 'form' ? '' : 'class="o" ') + 'data-a="mode" data-m="form" ' + (S.running ? 'disabled' : '') + '>📊 研究表單</button><button ' + (S.mode === 'notes' ? '' : 'class="o" ') + 'data-a="mode" data-m="notes" ' + (S.running ? 'disabled' : '') + '>📚 筆記</button></div>';
     h += ok
-      ? '<div class="r"><span class="ok">✔ 用你的代號 ' + esc(String(c.obj.iuser || '').slice(0, 2)) + '•••• 送出</span><button class="o" data-a="code">📋 複製設定碼</button><button class="o" data-a="ini">📋 AHK 設定</button><button class="o" data-a="forget">清除</button></div>'
-        + '<label class="m"><input type="checkbox" data-a="rem" ' + (H.remembered() ? 'checked' : '') + '> 記在這台電腦（公用電腦不要勾；沒勾就只到關掉這個分頁）</label>'
-      : '<p class="w"><b>第一次用：</b>在這個網頁照常問一題無害的問題（例如「22」），我會從那次請求記住<b>你自己的</b>代號。問完這裡會打勾。<br><span class="m">抓不到的話：按 F12 → Network → Controller.ashx → Payload，把整段 payload 複製貼到下面，按「用這段設定」。</span></p>'
-        + '<textarea rows="2" data-f="man" placeholder="（備用）貼上 payload 或設定碼"></textarea><div class="r"><button class="o" data-a="man">用這段設定</button></div>';
+      ? '<div class="r"><span class="ok">✔ 用你的代號 ' + esc(String(c.obj.iuser || '').slice(0, 2)) + '•••• 送出</span></div>'
+        + '<details class="m"><summary>⚙ 設定</summary><label><input type="checkbox" data-a="rem" ' + (H.remembered() ? 'checked' : '') + '> 記在這台電腦（公用電腦不要勾；沒勾就只到關掉這個分頁）</label>'
+        + '<div class="r"><button class="o" data-a="code">📋 複製設定碼</button><button class="o" data-a="ini">📋 AHK 設定</button><button class="o" data-a="forget">清除</button></div></details>'
+      : '<div class="w"><b>第一次用（只要一次）：</b>按下面的按鈕，我幫你在這個網頁問一題「22」，記住<b>你自己的</b>代號。'
+        + '<div class="r"><button class="big" data-a="auto22">🔑 一鍵設定</button></div>'
+        + '<details><summary>按了沒打勾？</summary><span class="m">自己在網頁上照常問一題（例如「22」）也可以。還是不行：F12 → Network → Controller.ashx → Payload，把整段複製貼到下面。</span>'
+        + '<textarea rows="2" data-f="man" placeholder="（備用）貼上 payload 或設定碼"></textarea><div class="r"><button class="o" data-a="man">用這段設定</button></div></details></div>';
     if (S.mode === 'form') { sh.innerHTML = h + drawForm(ok) + '</div>'; return; }
     if (S.mode === 'notes') { sh.innerHTML = h + drawNotes(ok) + '</div>'; return; }
     if (S.ho) h += '<div class="c"><b>📝 病歷匯出送來的新病人交班單（' + S.ho.length + ' 位）</b><div class="r"><button data-a="hogo" ' + (!ok || S.running ? 'disabled' : '') + '>▶ ' + (S.res.length ? '重新整理' : '開始') + '</button>'
-      + (S.res.some(x => x.ho && x.ans) ? '<button data-a="all">📋 複製全部，貼到交班網站</button>' : '') + '<button class="o" data-a="hox">改回一般批次</button></div></div>';
-    h += '<div class="r"><select data-f="tpl">' + H.TEMPLATES.map(t => '<option value="' + t.id + '"' + (t.id === S.tpl ? ' selected' : '') + '>' + esc(t.t) + '</option>').join('') + '</select></div>'
-      + '<textarea rows="7" data-f="text" placeholder="貼上病歷／報告。多位病人：每位之間放一行 ===">' + esc(S.text) + '</textarea>'
-      + '<div class="r"><button data-a="go" ' + (!ok || S.running ? 'disabled' : '') + '>▶ 開始（' + H.splitBatch(S.text).length + ' 份）</button>' + (S.running ? '<button class="o" data-a="stop">⏹ 停止</button>' : '')
-      + (S.res.length ? '<button class="o" data-a="all">📋 複製全部</button><button class="o" data-a="clr">清空結果</button>' : '') + '</div>';
+      + '<button class="o" data-a="hox">改回一般批次</button></div></div>';
+    if (S.parts) h += '<div class="c"><b>📥 ' + esc(S.back ? S.back.name + '送來的 ' : '送來的 ') + S.parts.length + ' 份（' + esc(H.tpl(S.tpl).t) + '）</b>'
+      + '<div class="r"><button data-a="go" ' + (!ok || S.running ? 'disabled' : '') + '>▶ ' + (S.res.length ? '重新跑' : '開始') + '</button>' + (S.running ? '<button class="o" data-a="stop">⏹ 停止</button>' : '') + '<button class="o" data-a="px">改成自己貼</button></div>'
+      + (S.back ? '<div class="m">跑完會自動送回' + esc(S.back.name) + '，不用複製。</div>' : '') + '</div>';
+    else if (!S.ho) {
+      const more = H.TEMPLATES.filter(t => !CHIPS.some(x => x[0] === t.id));
+      h += '<div class="r chips">' + CHIPS.map(x => '<button class="' + (S.tpl === x[0] ? '' : 'o') + '" data-a="tpl" data-t="' + x[0] + '">' + esc(x[1]) + '</button>').join('')
+        + '<select data-f="tpl" class="more"><option value="">更多…</option>' + more.map(t => '<option value="' + t.id + '"' + (t.id === S.tpl ? ' selected' : '') + '>' + esc(t.t) + '</option>').join('') + '</select></div>'
+        + '<textarea rows="6" data-f="text" placeholder="貼上病歷／報告。多位病人：每位之間放一行 ===\n（從病歷匯出按「🤖 直接送院內 AI 寫」就不用貼）">' + esc(S.text) + '</textarea>'
+        + '<div class="r"><button data-a="go" ' + (!ok || S.running ? 'disabled' : '') + '>▶ 開始（' + H.splitBatch(S.text).length + ' 份）</button>' + (S.running ? '<button class="o" data-a="stop">⏹ 停止</button>' : '') + '</div>';
+    }
+    const done = S.res.filter(x => x.ans), toHo = done.length && (S.res.some(x => x.ho) || S.tpl === 'handoff7');
+    if (done.length && !S.running && !S.back) h += '<div class="r">' + (toHo ? '<button class="big" data-a="toho">➡ 直接加進交班網站（' + done.length + ' 位）</button>' : '')
+      + '<button class="' + (toHo ? 'o' : '') + '" data-a="all">📋 複製全部</button><button class="o" data-a="txt">⬇ 存成文字檔</button><button class="o" data-a="clr">清空</button></div>';
     if (S.msg) h += '<p class="m">' + esc(S.msg) + '</p>';
     S.res.forEach((x, i) => {
       h += '<div class="c"><div class="r"><b>第 ' + (i + 1) + ' 份</b><span class="m">' + esc(x.head) + '</span>' + (x.ans ? '<button class="o" data-a="cp" data-i="' + i + '">📋 複製</button>' : '') + '</div>'
@@ -215,6 +239,10 @@
   }
   // 病歷匯出直接送來的：設定好就自動開始，全部填完自動下載
   function tryAuto() {
+    if (S.bAuto && S.parts && !S.running) {
+      if (!S.cfg || H.problems(S.cfg)) { S.msg = '收到 ' + S.parts.length + ' 份。請先按上面的「🔑 一鍵設定」，設定好會自動開始。'; draw(); return; }
+      S.bAuto = false; run(); return;
+    }
     if (S.hoAuto && S.ho && !S.running) {
       if (!S.cfg || H.problems(S.cfg)) { S.msg = '收到病歷匯出送來的 ' + S.ho.length + ' 位交班單。請先照上面「第一次用」在網頁問一題（例如「22」），問完會自動開始。'; draw(); return; }
       S.hoAuto = false; runHo(); return;
@@ -243,6 +271,55 @@
     S.mode = 'batch'; S.min = false; S.res = []; S.hoAuto = true; S.msg = '收到病歷匯出（' + from.replace(/^https?:\/\//, '') + '）送來的 ' + S.ho.length + ' 位新病人交班單。';
     draw(); tryAuto();
   }
+  // 別的網站送來的工作：items＝[{head, text}]；太長的只送前 S.max 字（標在標題）
+  function takeBatch(d, e) {
+    if (S.running) { S.msg = '還在跑上一批，跑完再送一次。'; draw(); return; }
+    const items = (Array.isArray(d.items) ? d.items : []).filter(x => x && typeof x.text === 'string' && x.text.trim()).slice(0, 50);
+    if (!items.length) return;
+    S.tpl = H.TEMPLATES.some(t => t.id === d.tpl) ? d.tpl : 'free';
+    S.parts = items.map(x => { const t = x.text.trim(), cut = t.length > S.max; return { head: String(x.head || t.split('\n')[0]).slice(0, 40) + (cut ? '（太長，只送前 ' + S.max + ' 字）' : ''), text: cut ? t.slice(0, S.max) : t }; });
+    const from = e.origin === HO_ORIGIN ? '科務入口' : e.origin.replace(/^https?:\/\//, '');
+    S.back = d.back ? { w: e.source, origin: e.origin, name: String(d.from || from).slice(0, 20) } : null;
+    S.mode = 'batch'; S.min = false; S.res = []; S.ho = null; S.hoAuto = false; S.bAuto = true; S.msg = '';
+    draw(); tryAuto();
+  }
+  // ➡ 直接加進交班網站：開交班網站分頁，等它說 ready 再送（只送給 HO_ORIGIN）
+  function toHandoff() {
+    const text = S.res.filter(x => x.ans).map(x => x.ans).join(S.res.some(x => x.ho) ? '\n' : '\n\n');
+    if (!text) return;
+    const w = window.open(HO_SITE + '#up', 'hai_handoff');
+    if (!w) { copy(text); S.msg = '瀏覽器擋了新分頁，已改成複製：到交班網站 ＋ 新增 → 📋 貼上 → ↧ 拆到各欄。'; draw(); return; }
+    S.hoSend = { w, text };
+    S.msg = '交班網站打開了：上面會出現「🤖 收到院內 AI 送來的交班單」，選「加到即將入院」或「加到目前住院中」就好（沒登入先登入）。'; draw();
+  }
+  function saveTxt() {
+    const t = S.res.filter(x => x.ans).map((x, i) => '===== ' + (x.head || '第 ' + (i + 1) + ' 份') + ' =====\n' + x.ans).join('\n\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + t], { type: 'text/plain;charset=utf-8' }));
+    a.download = '院內AI_' + H.tpl(S.tpl).t.replace(/[^\w\u4e00-\u9fff]+/g, '') + '_' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.txt';
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 8000);
+  }
+  // 一鍵設定：在頁面的輸入框打「22」並送出（找不到就請使用者自己問）
+  function autoAsk() {
+    const vis = el => el && el.getClientRects().length && !el.disabled && !el.readOnly && !host.contains(el);
+    const boxes = [...document.querySelectorAll('textarea, input[type=text], input:not([type]), [contenteditable="true"]')].filter(vis)
+      .sort((a, b) => b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight);
+    const box = boxes[0];
+    if (!box) return false;
+    box.focus();
+    if (box.isContentEditable) box.textContent = '22';
+    else Object.getOwnPropertyDescriptor(box.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(box, '22');
+    box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new Event('change', { bubbles: true }));
+    const btns = [...document.querySelectorAll('button, input[type=submit], input[type=button], [role=button]')].filter(vis);
+    const label = el => [el.textContent, el.value, el.title, el.getAttribute('aria-label'), el.id, el.getAttribute('class')].join(' ');
+    let btn = btns.find(el => /送出|傳送|發送|提問|詢問|send|submit/i.test(label(el)));
+    if (!btn) {   // 離輸入框最近的按鈕
+      const r = box.getBoundingClientRect(); let best = 400;
+      btns.forEach(el => { const q = el.getBoundingClientRect(), d = Math.hypot(q.left - r.right, q.top - r.top); if (d < best) { best = d; btn = el; } });
+    }
+    if (btn) btn.click();
+    else ['keydown', 'keypress', 'keyup'].forEach(t => box.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })));
+    return true;
+  }
   async function runHo() {
     const items = S.ho; if (!items || !items.length) return;
     S.running = true; S.stop = false; S.res = items.map(x => ({ head: '交班單 ' + x.no, ans: '', err: '', ho: true })); draw();
@@ -255,10 +332,13 @@
       } catch (e) { S.res[i].ans = items[i].row; S.res[i].err = e.message + '（先放程式整理的版本）'; }
       draw();
     }
-    S.running = false; S.msg = '完成 ' + S.res.filter(x => x.ans && !x.err).length + '／' + items.length + ' 位。按「📋 複製全部，貼到交班網站」→ 交班網站 ＋ 新增 → 📋 貼上 → ↧ 拆到各欄。'; draw();
+    S.running = false; S.msg = '完成 ' + S.res.filter(x => x.ans && !x.err).length + '／' + items.length + ' 位。按「➡ 直接加進交班網站」，到交班網站選要加到哪一區就好。'; draw();
   }
   window.addEventListener('message', e => {
     const d = e.data;
+    if (d && d.hoImport === 'ready' && S.hoSend && e.source === S.hoSend.w && e.origin === HO_ORIGIN) { try { e.source.postMessage({ hoImport: 'data', text: S.hoSend.text }, HO_ORIGIN); S.msg = '✔ 已送到交班網站，到那個分頁選要加到哪一區。'; } catch (x) {} S.hoSend = null; draw(); return; }
+    if (d && d.haiForm === 'batch' && window.opener && e.source === window.opener && SRC_OK(e.origin)) { takeBatch(d, e); return; }
+    if (d && d.haiForm === 'ping' && window.opener && e.source === window.opener && SRC_OK(e.origin)) { try { e.source.postMessage({ haiForm: 'ready' }, e.origin); } catch (x) {} return; }
     if (d && d.haiForm === 'ho' && window.opener && e.source === window.opener && /^https?:\/\/([a-z0-9-]+\.)*chimei\.org\.tw(:\d+)?$/i.test(e.origin)) { takeHo(d.items, e.origin); return; }
     if (!d || typeof d.haiForm !== 'string' || !window.opener || e.source !== window.opener || !/^https?:\/\/([a-z0-9-]+\.)*chimei\.org\.tw(:\d+)?$/i.test(e.origin)) return;
     if (d.haiForm === 'ping') { try { e.source.postMessage({ haiForm: 'ready' }, e.origin); } catch (x) {} }
@@ -295,15 +375,20 @@
     return ok;
   }
   async function run() {
-    const parts = H.splitBatch(S.text); if (!parts.length) return;
-    S.running = true; S.stop = false; S.res = parts.map(p => ({ head: p.split('\n')[0].slice(0, 24), ans: '', err: '' })); S.msg = ''; draw();
+    const parts = S.parts || H.splitBatch(S.text).map(p => ({ head: p.split('\n')[0].slice(0, 24), text: p })); if (!parts.length) return;
+    S.running = true; S.stop = false; S.res = parts.map(p => ({ head: p.head, ans: '', err: '' })); S.msg = ''; draw();
     for (let i = 0; i < parts.length; i++) {
       if (S.stop) { S.res[i].err = '已停止'; continue; }
-      try { S.res[i].ans = H.plain(await H.ask(H.fill(S.tpl, parts[i]), { cfg: S.cfg, fetch: myFetch, credentials: 'same-origin', headers: hdrs }), S.tpl === 'handoff7'); }
+      try { S.res[i].ans = H.plain(await H.ask(H.fill(S.tpl, parts[i].text), { cfg: S.cfg, fetch: myFetch, credentials: 'same-origin', headers: hdrs }), S.tpl === 'handoff7'); }
       catch (e) { S.res[i].err = e.message; }
       draw();
     }
-    S.running = false; S.msg = '完成 ' + S.res.filter(x => x.ans).length + '／' + parts.length + ' 份。'; draw();
+    S.running = false; S.msg = '完成 ' + S.res.filter(x => x.ans).length + '／' + parts.length + ' 份。';
+    if (S.back) {
+      try { S.back.w.postMessage({ haiForm: 'result', tpl: S.tpl, res: S.res.map(x => ({ head: x.head, ans: x.ans, err: x.err })) }, S.back.origin); S.msg += '✔ 已自動送回' + S.back.name + '，可以關掉這個分頁回去看。'; try { S.back.w.focus(); } catch (x) {} }
+      catch (e) { S.msg += '送回' + S.back.name + '失敗（那個網頁關掉了？），請用下面的複製。'; S.back = null; }
+    }
+    draw();
   }
   sh.addEventListener('input', e => {
     const f = e.target.dataset.f;
@@ -315,7 +400,7 @@
   });
   sh.addEventListener('toggle', e => { if (e.target.dataset && e.target.dataset.d === 'form') S.fopen = e.target.open; }, true);
   sh.addEventListener('change', e => {
-    if (e.target.dataset.f === 'tpl') S.tpl = e.target.value;
+    if (e.target.dataset.f === 'tpl' && e.target.value) { S.tpl = e.target.value; draw(); }
     if (e.target.dataset.f === 'task' && e.target.files && e.target.files[0]) readTask(e.target.files[0]);
     if (e.target.dataset.f === 'form') { try { localStorage.setItem('hai:form', S.form); } catch (x) {} draw(); }
     if (e.target.dataset.a === 'rem' && S.cfg) { H.save(S.cfg, e.target.checked); draw(); }
@@ -328,6 +413,11 @@
     if (a === 'min') { S.min = true; draw(); return; }
     if (a === 'max') { S.min = false; draw(); return; }
     if (a === 'go') { run(); return; }
+    if (a === 'tpl') { S.tpl = b.dataset.t; draw(); return; }
+    if (a === 'px') { S.text = S.parts.map(x => x.text).join('\n===\n'); S.parts = null; S.back = null; S.bAuto = false; S.res = []; draw(); return; }
+    if (a === 'toho') { toHandoff(); return; }
+    if (a === 'txt') { saveTxt(); return; }
+    if (a === 'auto22') { if (autoAsk()) { S.msg = '已幫你在網頁問「22」，等它回覆（幾秒）…'; setTimeout(() => { if (!S.cfg || H.problems(S.cfg)) { S.msg = '還沒抓到：請自己在網頁上問一題（例如「22」），問完這裡會打勾。'; draw(); } }, 8000); } else S.msg = '找不到網頁的輸入框：請自己在網頁上問一題（例如「22」）。'; draw(); return; }
     if (a === 'hogo') { runHo(); return; }
     if (a === 'hox') { S.ho = null; S.hoAuto = false; S.res = []; S.msg = ''; draw(); return; }
     if (a === 'mode') { S.mode = b.dataset.m; draw(); if (S.mode === 'form' && !window.EPR_FORM) { await loadForm(); draw(); } if (S.mode === 'notes' && !window.HAI_NOTES) { await loadNotes(); draw(); } return; }
@@ -339,7 +429,7 @@
     if (a === 'fclr') { if (confirm('清掉已填的結果？')) { S.fres = {}; S.fmsg = ''; draw(); } return; }
     if (a === 'fdef') { S.form = window.EPR_FORM.DEFAULT_FORM; try { localStorage.removeItem('hai:form'); } catch (x) {} draw(); return; }
     if (a === 'stop') { S.stop = true; S.msg = '停止中（目前這份跑完就停）…'; if (S.mode === 'form') S.fmsg = '停止中（這一段問完就停）…'; if (S.mode === 'notes') { S.nmsg = '停止中（這一段問完就停）…'; S.nAuto = false; clearTimeout(S.ntimer); } draw(); return; }
-    if (a === 'clr') { S.res = []; S.msg = ''; draw(); return; }
+    if (a === 'clr') { S.res = []; S.msg = ''; S.parts = null; S.back = null; draw(); return; }
     if (a === 'cp') { copy(S.res[+b.dataset.i].ans, b); return; }
     if (a === 'all') { const ho = S.res.some(x => x.ho); copy(S.res.filter(x => x.ans).map(x => x.ans).join(ho ? '\n' : S.tpl === 'handoff7' ? '\n\n' : '\n\n=====\n\n'), b); return; }
     if (a === 'code') { copy(H.toCode(S.cfg), b); S.msg = '設定碼只含你自己的代號：貼到科務入口「院內小工具 › 🤖 院內 AI › 設定」，不要傳給別人。'; draw(); return; }

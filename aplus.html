@@ -166,77 +166,75 @@ details>:not(summary){font-size:14px}
 
 <section id="hai">
  <h2>🤖 院內 AI<span class="where">院內 AI 網頁</span></h2>
- <p class="lead">用醫院自己的 AI 寫交班摘要、SOAP、出院病摘、報告重點、癌症討論會摘要，一次可以好幾位。資料只送到 chimei.org.tw，不出院。</p>
-
- <h3><span class="n">1</span>書籤（推薦，免安裝）</h3>
+ <p class="lead">用醫院自己的 AI 寫交班單、SOAP、出院病摘、報告重點，一次好幾位。資料只送到 chimei.org.tw，不出院。</p>
  <div class="row">
   <a class="btn" id="haiLoader" href="hub.html" draggable="true" onclick="return eprDrag()">🤖 院內 AI</a>
   <button class="btn o s" id="haiCopy">複製書籤網址</button>
   <span class="mut" id="haiMsg"></span>
  </div>
  <ol>
-  <li>打開院內 AI 網頁 → 點書籤「🤖 院內 AI」，右下角出現面板。</li>
-  <li>第一次：在網頁上照常問一題無害的問題（例如「22」），面板記住<b>你自己的</b>代號就會打勾。</li>
-  <li>選範本 → 貼病歷或報告（多位病人每位之間放一行 <code>===</code>）→ ▶ 開始 → 一份一份複製。</li>
+  <li>打開院內 AI 網頁 → 點書籤「🤖 院內 AI」→ 第一次按「<b>🔑 一鍵設定</b>」（會幫你問一題「22」記住你的代號）。</li>
+  <li>點範本（📋 交班單 7 欄、📝 SOAP、🏠 出院病摘…）→ 貼病歷 → ▶ 開始。</li>
+  <li>交班單按「<b>➡ 直接加進交班網站</b>」，選加到哪一區就好；其他一份一份複製或存成文字檔。</li>
  </ol>
- <p class="mut">「交班單 7 欄」的結果按「📋 複製全部」，貼到交班網站「📋 貼上…」→「↧ 拆到各欄」，好幾位會一次加入。</p>
- <p class="mut">病歷匯出選「📝 新病人交班單」整理好後，按「🤖 送院內 AI 整理」：會打開院內 AI 網頁，在那個分頁點這個書籤就自動一位一位補寫診斷和 Plan（姓名、病歷號、抽血、排刀照程式抓的），再「📋 複製全部，貼到交班網站」。</p>
+ <p class="mut"><b>不用複製貼上的路線</b>：病歷匯出跑完按「🤖 直接送院內 AI 寫」選範本；交班網站、癌症討論會的「🤖 院內 AI」按「開院內 AI 分頁自動跑」。都會打開院內 AI 網頁，點一次書籤就自動跑，結果自動回到原來的網頁或直接加進交班網站。</p>
 
- <h3><span class="n">2</span>科務入口的院內 AI 按鈕</h3>
- <p class="mut" style="margin:0">交班網站、癌症討論會和下面的小框都有「🤖 院內 AI」按鈕。院內 AI 不接受從別的網站呼叫時，按鈕會自動改成「複製 prompt」，貼到院內 AI 網頁或書籤就好。想試試能不能直接送出：在書籤面板按「📋 複製設定碼」，貼到這裡。</p>
- <div id="haiSet"></div>
  <details>
-  <summary>在這裡直接問</summary>
+  <summary>在這裡直接問／設定碼</summary>
   <div class="row"><select id="haiTpl" style="font:inherit;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)"></select></div>
   <textarea id="haiText" rows="5" placeholder="貼上病歷、報告或問題" style="width:100%;box-sizing:border-box;font:14px/1.5 Consolas,monospace"></textarea>
   <div class="row"><button class="btn" id="haiGo">🤖 送給院內 AI</button></div>
+  <p class="mut">網站直接呼叫院內 AI 多半會被擋，被擋時會改成「開院內 AI 分頁自動跑」。想試直接送出：書籤面板「⚙ 設定 › 📋 複製設定碼」貼到這裡。</p>
+  <div id="haiSet"></div>
  </details>
 
- <h3><span class="n">3</span>AHK 小工具（任何視窗選文字 → Ctrl+Alt+A）</h3>
- <div class="row"><button class="btn o" id="haiAhk">⬇ 下載 AHK 小工具（ZIP）</button><span class="mut" id="haiAhkMsg"></span></div>
- <ol>
-  <li>解壓縮到固定資料夾。到 autohotkey.com 下載 <b>v2</b> 的 zip 版，只要把 <code>AutoHotkey64.exe</code> 放進同一個資料夾（免安裝）。</li>
-  <li>書籤面板按「📋 AHK 設定」，用記事本打開 <code>config.ini</code>，把 <code>[obj]</code> 那一段整段換掉，存檔。</li>
-  <li>雙擊 <code>start.bat</code>，右下角出現綠色 H → 右鍵「離線自我測試」→「測試連線」都通過就能用。</li>
-  <li>在 HIS、Horizon 或任何視窗選取文字 → <code>Ctrl+Alt+A</code> 選範本；<code>Ctrl+Alt+Q</code> 直接打字問。</li>
- </ol>
- <details><summary>常見問題</summary><ul>
-  <li><b>書籤點了沒反應</b>：那台電腦擋外部程式，改用 AHK 小工具。</li>
-  <li><b>面板一直沒打勾</b>：照面板上的備用方法，F12 複製 payload 貼進去。</li>
-  <li><b>AHK 測試連線失敗</b>：看資料夾裡的 README.txt「疑難排解」，截圖前遮掉代號。</li>
- </ul></details>
- <h3><span class="n">4</span>📊 研究表單：院內 AI 幫忙填 Excel</h3>
- <ol>
-  <li>病歷匯出書籤勾「研究擷取」跑完（可批次）→ 面板按「🤖 直接送院內 AI 填表」，另外按「🔑 研究編號對照表」存起來。送過去的只有研究編號（R001…）和去識別的病歷文字，病歷號、姓名、身分證、電話都拿掉。</li>
-  <li>會自動打開院內 AI 網頁：在那個分頁點一次書籤「🤖 院內 AI」，就會自動帶入、一位一位填（第一次要先在網頁上問一題，例如「22」）。可以停下來，之後按「繼續」。欄位要改就在「📊 研究表單」的「表單欄位」改。</li>
-  <li>填完自動下載研究表單 Excel（沒填完也可以按「⬇ 下載研究表單 Excel」）。打不開新分頁時，面板的「改用檔案」可以下載填表檔，到書籤的「📊 研究表單」選檔。只要看<b>黃格</b>：沒附原句、原句在病歷找不到、否定或疑似的寫法、不是選項、超出範圍、不同文件答案不同。每格的病歷原句在「出處」工作表。</li>
-  <li>對答案：Excel 裡「手填核對」是隨機抽的 20 位，自己看病歷填好存檔，在下面上傳，會算出每一欄的錯誤率。錯誤率超過 10% 的欄位建議改回人工收。</li>
- </ol>
- <details><summary>哪些欄位程式直接抓、哪些給 AI</summary><ul>
-  <li><b>程式直接抓（不經 AI）</b>：年齡、性別、身高體重 BMI、ADT／ARPI 開始日、追蹤起迄、癌登分期、死亡註記、檢驗值（PSA、Cr、Hb、ALP…；首次、最近、最低、最高、ADT／ARPI 前最近一次、之後第一次）、某個藥的開始日、病理 Gleason／ISUP／pT／pN／cT／cN／M。</li>
-  <li><b>給院內 AI</b>：只有要讀自由文字的欄位，例如診斷日期、骨轉移有沒有和數目、內臟轉移、ECOG、CRPC 日期、進展日期、停藥原因、放療、化療。AI 一定要附文件編號和病歷原句，找不到填「未記載」，不准猜。</li>
-  <li>欄位寫法：一行一欄 <code>欄位名 | AI | 要找什麼 | 選項 有/無/疑似/未記載</code>，或 <code>欄位名 | 規則:檢驗:PSA@ARPI前</code>。面板裡的預設範本有完整說明。</li>
- </ul></details>
- <div id="frmBox" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0">
-  <b>📏 對答案（AI vs 手填）</b>
-  <div class="row"><input type="file" id="frmFile" accept=".xlsx"><span class="mut">上傳填好「手填核對」的研究表單 Excel</span></div>
-  <details><summary>或貼上兩張表（從 Excel 複製，第一列是欄位名，要有「研究編號」欄）</summary>
-   <textarea id="frmMan" rows="4" placeholder="手填的表" style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
-   <textarea id="frmAi" rows="4" placeholder="AI 填的表" style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
-   <div class="row"><button class="btn o s" id="frmGo">對答案</button></div>
-  </details>
-  <div id="frmOut" class="mut"></div>
-  <p class="mut" style="margin:4px 0 0">檔案只在你的瀏覽器裡讀，不會上傳到任何地方。</p>
- </div>
- <h3><span class="n">5</span>📚 教科書筆記：院內 AI 幫忙整理（省 Gemini 額度）</h3>
- <ol>
-  <li>管理員在科務入口「📝 筆記」控制台按「🏥 院內 AI 模式」，再按「📋 院內 AI 連線碼」複製。</li>
-  <li>院內電腦打開院內 AI 網頁，點書籤「🤖 院內 AI」→「📚 筆記」，第一次貼上連線碼（第一次也要先在網頁上問一題，例如「22」）。</li>
-  <li>按「▶ 領取並開始」：自動下載等院內 AI 的 PDF、取出文字，一段一段交給院內 AI 整理再送回；筆記系統每 10 分鐘寫進 Notion，核心重點和考點卡由 Gemini 做。勾「做完每 5 分鐘自動再領下一章」可以整批跑（分頁要開著）。</li>
- </ol>
- <p class="mut">送出去的是教科書、論文的文字，沒有病人資料。院內 AI 超過 3 天沒來領，筆記系統自動改回 Gemini。</p>
- <p class="warn">⚠️ 用病歷做研究，資料收集要先通過 IRB。AI 填的表只是草稿，黃格一定要看，正式分析前請自己抽查。</p>
- <p class="warn">⚠️ 每個人用<b>自己的</b>代號，紀錄會記在那個代號下；設定只存在你那台電腦，不會存進這個網站。用程式呼叫院內 AI，建議先跟資訊室確認可以再大家一起用。AI 的回覆只是草稿，進病歷前一定自己核對。</p>
+ <details>
+  <summary>⌨️ AHK 小工具（HIS 或任何視窗選文字 → Ctrl+Alt+A；書籤被擋的電腦用）</summary>
+  <div class="row"><button class="btn o" id="haiAhk">⬇ 下載 AHK 小工具（ZIP）</button><span class="mut" id="haiAhkMsg"></span></div>
+  <ol>
+   <li>解壓縮到固定資料夾，從 autohotkey.com 下載 <b>v2</b> zip 版，把 <code>AutoHotkey64.exe</code> 放進同一個資料夾。</li>
+   <li>書籤面板「⚙ 設定 › 📋 AHK 設定」，貼到 <code>config.ini</code> 的 <code>[obj]</code> 那一段，存檔。</li>
+   <li>雙擊 <code>start.bat</code> → 右下角綠色 H 右鍵「測試連線」通過就能用。選取文字 → <code>Ctrl+Alt+A</code> 選範本；<code>Ctrl+Alt+Q</code> 直接問。</li>
+  </ol>
+  <p class="mut">測試連線失敗：看資料夾裡的 README.txt「疑難排解」，截圖前遮掉代號。</p>
+ </details>
+
+ <details>
+  <summary>📊 研究表單：院內 AI 幫忙填 Excel</summary>
+  <ol>
+   <li>病歷匯出勾「研究擷取」跑完 → 按「🤖 直接送院內 AI 填表」（只送研究編號和去識別文字），另外存「🔑 研究編號對照表」。</li>
+   <li>在打開的院內 AI 分頁點一次書籤，就自動一位一位填，填完自動下載 Excel。只要看<b>黃格</b>；每格的病歷原句在「出處」工作表。</li>
+   <li>對答案：Excel 的「手填核對」是隨機 20 位，自己填好在下面上傳，算出每欄錯誤率（超過 10% 建議改回人工收）。</li>
+  </ol>
+  <details><summary>哪些欄位程式直接抓、哪些給 AI</summary><ul>
+   <li><b>程式直接抓（不經 AI）</b>：年齡、性別、身高體重 BMI、ADT／ARPI 開始日、追蹤起迄、癌登分期、死亡註記、檢驗值（PSA、Cr、Hb、ALP…；首次、最近、最低、最高、ADT／ARPI 前最近一次、之後第一次）、某個藥的開始日、病理 Gleason／ISUP／pT／pN／cT／cN／M。</li>
+   <li><b>給院內 AI</b>：只有要讀自由文字的欄位，例如診斷日期、骨轉移、內臟轉移、ECOG、CRPC 日期、進展日期、停藥原因、放療、化療。AI 一定要附文件編號和病歷原句，找不到填「未記載」。</li>
+   <li>欄位寫法：一行一欄 <code>欄位名 | AI | 要找什麼 | 選項 有/無/疑似/未記載</code>，或 <code>欄位名 | 規則:檢驗:PSA@ARPI前</code>。書籤「📊 研究表單」裡的預設範本有完整說明；打不開新分頁時可以用「改用檔案」。</li>
+  </ul></details>
+  <div id="frmBox" style="border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0">
+   <b>📏 對答案（AI vs 手填）</b>
+   <div class="row"><input type="file" id="frmFile" accept=".xlsx"><span class="mut">上傳填好「手填核對」的研究表單 Excel</span></div>
+   <details><summary>或貼上兩張表（從 Excel 複製，第一列是欄位名，要有「研究編號」欄）</summary>
+    <textarea id="frmMan" rows="4" placeholder="手填的表" style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
+    <textarea id="frmAi" rows="4" placeholder="AI 填的表" style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
+    <div class="row"><button class="btn o s" id="frmGo">對答案</button></div>
+   </details>
+   <div id="frmOut" class="mut"></div>
+   <p class="mut" style="margin:4px 0 0">檔案只在你的瀏覽器裡讀，不會上傳到任何地方。</p>
+  </div>
+  <p class="warn">⚠️ 用病歷做研究，資料收集要先通過 IRB。AI 填的表只是草稿，黃格一定要看，正式分析前請自己抽查。</p>
+ </details>
+
+ <details>
+  <summary>📚 教科書筆記：院內 AI 幫忙整理（省 Gemini 額度）</summary>
+  <ol>
+   <li>管理員在科務入口「📝 筆記」控制台按「🏥 院內 AI 模式」，再按「📋 院內 AI 連線碼」複製。</li>
+   <li>院內 AI 網頁點書籤 →「📚 筆記」，第一次貼上連線碼 →「▶ 領取並開始」，自動下載 PDF、逐段交給院內 AI 再送回筆記系統。勾「做完每 5 分鐘自動再領」可整批跑（分頁要開著）。</li>
+  </ol>
+  <p class="mut">送出去的是教科書、論文的文字，沒有病人資料。院內 AI 超過 3 天沒來領，筆記系統自動改回 Gemini。</p>
+ </details>
+
+ <p class="mut">⚠️ 每個人用<b>自己的</b>代號；設定只存在你那台電腦。AI 回覆只是草稿，進病歷前一定自己核對。用程式呼叫院內 AI，建議先跟資訊室確認。</p>
 </section>
 
 <section id="or-sync">
@@ -258,8 +256,8 @@ details>:not(summary){font-size:14px}
 <div class="warn">⚠️ 病歷屬敏感個資，請遵守院內資安與個資規範。這些工具只在你的瀏覽器內執行，病人資料不經第三方伺服器、不存進這個網站；A+ 的內容只在 A+ 頁面記憶體裡，關掉就清掉。公用電腦用完請在面板按「登出／解除設定」。</div>
 </main>
 <script src="auth.js"></script>
-<script src="hai-core.js?v=1"></script>
-<script src="hai-ui.js?v=1"></script>
+<script src="hai-core.js?v=2"></script>
+<script src="hai-ui.js?v=2"></script>
 <script src="epr/formfill.js?v=1"></script>
 <script>
 // 📊 研究表單對答案：手填 20 位 vs 院內 AI，算每欄錯誤率（epr/formfill.js 的 compare）
