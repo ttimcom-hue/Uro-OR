@@ -146,6 +146,17 @@ const hh = H.histOf([{ lines: ['Major Problems and History： ・PH of bladder U
 ok(['TURBT+IVC in NcKUH since 2019', 'RARP', '攝護腺刮除術', 'ESWL x2', 'PCNL at VGH 2020', 'MVR on 950911'].every(x => hh.sp.includes(x)) && !hh.sp.some(x => /void|飯|Foley/i.test(x)), '做過的手術各種寫法: ' + JSON.stringify(hh.sp));
 ok(hh.hx.includes('bladder UC') && hh.hx.includes('DM, HTN'), '病史寫法: ' + JSON.stringify(hh.hx));
 ok(hh.ext.length === 1 && /Testville Hospital/.test(hh.ext[0]), '外院（奇美不算、s/p 已寫的不重複）: ' + JSON.stringify(hh.ext));
+// Plan＝重點抓最後一次泌尿科門診的診療計劃
+{
+  const mkv = (d, plan, dept = '泌尿外科') => ({ title: `就診${d.replace(/-/g, '')}：${d} 門診 ${dept} A 1 醫師甲 ◆BPH`, body: ['鑑別診斷、病情及療效：', 'BPH', ...(plan === null ? [] : ['診療計劃：', ...plan])] });
+  const bs = { title: '基本資料', body: ['病歷號：90000999'] }, T = { today: '2026-12-20' };
+  ok(H.row([bs, mkv('2026-12-09', ['keep drug', 'MR fusion biopsy 12/15']), mkv('2026-11-11', ['keep drug'])], T).cells[6] === 'MR fusion biopsy 12/15', 'Plan：只放比上次新增的');
+  ok(H.row([bs, mkv('2026-12-09', ['keep drug']), mkv('2026-11-11', ['keep drug'])], T).cells[6] === 'keep drug', 'Plan：和上次一樣也要放，不留空白');
+  ok(H.row([bs, mkv('2026-12-09', null), mkv('2026-11-11', ['for TURP 12/20'])], T).cells[6] === '〔11/11 泌尿門診〕for TURP 12/20', 'Plan：最後一次沒寫就往前找並標日期');
+  ok(H.row([bs, mkv('2026-12-15', ['CARDIO plan'], '心臟血管科二診'), mkv('2026-12-09', ['uro plan'])], T).cells[6] === 'uro plan', 'Plan：用泌尿科門診的，不用他科的');
+  ok(H.row([bs, { title: '就診1：2026-12-09 門診 泌尿外科 A 1 醫師甲 ◆BPH', body: ['診療計畫：', 'TURP 12/20'] }], T).cells[6] === 'TURP 12/20', 'Plan：診療計畫（畫）也認得');
+  ok(/最後一次泌尿科門診（2026-12-09）的診療計劃[^\n]*uro plan/.test(H.build([bs, mkv('2026-12-15', ['CARDIO plan'], '心臟血管科二診'), mkv('2026-12-09', ['uro plan'])], T).text), 'AI 版也強調最後一次泌尿科門診的計劃');
+}
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');

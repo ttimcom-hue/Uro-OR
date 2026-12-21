@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.21 09:30#a77a5938（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.21 10:16#c8995866（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1519,6 +1519,7 @@ const EPR_HANDOFF = (() => {
       `姓名年齡性別：${base.name || '?'}${base.age || '?'}${base.sex || '?'}；病歷號：${base.no || opts.no || '?'}`,
       `最近兩次抽血（程式從病歷日期旁的數值抓出，請直接沿用）：${lastTwo(labs, today) || '病歷中沒有找到'}`,
       labs.length > 2 ? `更早的抽血：${labs.slice(-6, -2).map(x => labLine(x, today)).join('；')}` : '',
+      (() => { const lu = vs.find(v => v.kind === '門診' && v.uro); const t = lu ? planOfV(lu) : ''; return t ? `最後一次泌尿科門診（${lu.d || '日期不明'}）的診療計劃（Plan 行的主要依據，請忠實整理、不要漏掉預計術式與日期）：${t.replace(/\n/g, ' ／ ').slice(0, 800)}` : '最後一次泌尿科門診沒有找到診療計劃欄'; })(),
       tpv ? `攝護腺體積：${tpv.unit === 'g' ? 'Vol' : 'TPV'}=${tpv.v}${tpv.unit}（${tpv.d || '日期不明'} ${tpv.src}）` : '攝護腺體積：病歷中沒有找到',
       or.length ? `刀表排的手術（這次住院要做的，放在最後的 Plan 行，不要寫進 # 診斷列）：${or.map(r => `${r.date}${r.time ? ' ' + r.time : ''} ${r.ops.join(' + ')}（${[r.surgeon, r.room, r.board ? '' : r.source].filter(Boolean).join('、')}）`).join('；')}${or.some(r => r.board) ? '（來自刀房調度板，用病人代碼比對，少數可能對錯人，請核對）' : ''}` : '',
       bed ? `床號（刀表）：${bed}` : '',
@@ -1647,6 +1648,9 @@ const EPR_HANDOFF = (() => {
     return { sp: sp.slice(0, 8), hx: hx.slice(0, 4), ext: ext.slice(0, 3) };
   }
   const spOf = visits => histOf(visits).sp;
+  // 診療計劃欄（各種寫法）：診療計劃／診療計畫／治療計劃／Plan／處置／Treatment plan／P:
+  const PLAN_RE = /^(診療計[劃畫]|治療計[劃畫]|處置計[劃畫]|Treatment plan|Management plan|Plan|處置|P)\s*(?:[:：]|$)/i;
+  const planOfV = v => v ? denoise(fieldText(v.lines, PLAN_RE).replace(/◎回診日期[:：]\S*/g, '').replace(/[;；]\s*$/g, '')).trim() : '';
   function row(sections, opts = {}) {
     const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
     const base = basicsOf(sections, today);
@@ -1697,11 +1701,17 @@ const EPR_HANDOFF = (() => {
     const exam = last ? denoise(fieldText(last.lines, /^檢驗檢查結果|^檢查結果|^Lab/i)).split('\n').filter(x => !VITAL.test(x)).join('\n') : '';
     const psa = psaOf([...uro, ...opds].map(v => v.lines.join('\n')).concat(sp.rest || '').join('\n\n'), today);
     const c5 = [lastTwo(labs, today), psa ? `${mmdd(psa.d)} PSA ${psa.v}` : '', exam ? '〔門診檢查〕' + clip(exam, 200) : ''].filter(Boolean).join('\n');
-    const planOf = v => v ? denoise(fieldText(v.lines, /^診療計[劃畫]|^Plan|^處置/i).replace(/◎回診日期[:：]\S*/g, '').replace(/[;；]\s*$/g, '')).trim() : '';
-    // 真正的 plan＝最近一次泌尿門診比上一次「新增」的內容（上次就寫過的照抄句子不算）
-    const prevPlan = new Set(planOf(uro[1]).split(/\n|[;；]/).map(nk).filter(Boolean));
-    const plan = planOf(last).split('\n').filter(l => !l.split(/[;；]/).every(x => !nk(x) || prevPlan.has(nk(x)))).join('\n');
-    const c6 = plan ? clip(plan, 300) : '';
+    // Plan 是整張交班單最重要的一格：重點抓「最後一次泌尿科門診」的診療計劃
+    //  ①最後一次泌尿科門診有寫計劃 → 取它；比上一次泌尿門診「新增」的句子優先（上次照抄的不算新）；全部都和上次一樣時，整段照放（不留空白）
+    //  ②最後一次沒寫計劃 → 往前找最近一次有寫的泌尿科門診，前面標日期
+    const lastUro = uro[0] || null;
+    let planV = lastUro, plan0 = planOfV(lastUro);
+    if (!plan0) for (const v of uro.slice(1)) { const t = planOfV(v); if (t) { planV = v; plan0 = t; break; } }
+    const prevV = planV ? uro[uro.indexOf(planV) + 1] || null : null;
+    const prevPlan = new Set(planOfV(prevV).split(/\n|[;；]/).map(nk).filter(Boolean));
+    const fresh = plan0.split('\n').filter(l => !l.split(/[;；]/).every(x => !nk(x) || prevPlan.has(nk(x)))).join('\n');
+    const planTxt = fresh || plan0;
+    const c6 = planTxt ? (planV && planV !== lastUro ? `〔${mmdd(planV.d)} 泌尿門診〕` : '') + clip(planTxt, 600) : '';
     return { no, cells: [c0, c1, c2, '', c4, c5, c6], or, base };
   }
   // 入院提醒（aplus-ext/remind.js，build 時一起打包成 HOXR）：從這列 7 格＋近兩年的就診原文找抗凝血藥、影像、灌藥／化療 course…；
@@ -2381,7 +2391,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.21 09:30";
+  const EPR_BUILD = "2026.12.21 10:16";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
