@@ -118,8 +118,8 @@ details>summary{cursor:pointer;min-height:32px}
 <nav class="tabs" id="tabs"></nav></header>
 <main id="app"><p class="note">載入中…</p></main>
 <script src="auth.js?v=1"></script>
-<script src="hai-core.js?v=1"></script>
-<script src="hai-ui.js?v=1"></script>
+<script src="hai-core.js?v=2"></script>
+<script src="hai-ui.js?v=2"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 {
@@ -504,8 +504,20 @@ let arunT=null;function arunWatch(){clearInterval(arunT);const t0=Date.now();aru
  if(Date.now()-t0>40*6e4||(c&&st.id===c.id&&st.st!=='run')){clearInterval(arunT);if(c&&st.id===c.id&&st.st==='done')load(true);return}
  if(!document.hidden&&ok()&&!busy&&!EDIT.size&&!typing())load()},20000)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&ok()&&S.at&&Date.now()-S.at>60000&&!EDIT.size&&!typing())load()});
+/* 院內 AI 直接匯入：院內 AI 書籤（*.chimei.org.tw）按「➡ 直接加進交班網站」用 window.open 打開這頁 → 這頁對 opener 說 {hoImport:'ready'}（不含資料）
+   → 書籤送 {hoImport:'data',text}（只收 opener、院內網域）→ 上方出現「收到 N 位」→ 選加到哪一區，走原本的「↧ 拆到各欄」（好幾位會先列名單確認）。資料只在記憶體。 */
+let HAIIN=null;
+addEventListener('message',e=>{const d=e.data;if(!d||d.hoImport!=='data'||typeof d.text!=='string'||!window.opener||e.source!==window.opener||!/^https:\/\/([a-z0-9-]+\.)*chimei\.org\.tw$/i.test(e.origin))return;HAIIN=d.text.slice(0,300000);haiInBar()});
+function haiInBar(){let el=$('#haiIn');if(!HAIIN){if(el)el.remove();return}const n=(hoSplitAll(HAIIN)||[]).length||1;
+ if(!el){el=document.createElement('section');el.id='haiIn';el.className='card';el.style.cssText='border:2px solid #0d9488;margin:8px 0';$('#app').before(el);
+  el.onclick=ev=>{const b=ev.target.closest('[data-hai]');if(!b)return;if(b.dataset.hai==='x'){HAIIN=null;haiInBar();return}haiInGo(b.dataset.hai)}}
+ el.innerHTML=`<b>🤖 收到院內 AI 送來的 ${n} 位交班單</b>${ok()?'':'<div class="note">請先登入，登入後再按下面的按鈕。</div>'}<div class="row" style="margin-top:6px"><button class="btn s p" data-hai="up">＋ 加到即將入院</button><button class="btn s" data-hai="cur">＋ 加到目前住院中</button><button class="btn s" data-hai="x">不要了</button></div>`}
+function haiInGo(t){if(!ok()){alert('請先登入');return}if(!S.doc){alert('交班單還在讀取，請稍等幾秒再按');return}
+ history.replaceState(null,'',t==='up'?'#up':'#huang');addTab=t;render();const box=document.querySelector(`[data-form="new_${t}"]`);if(!box)return;
+ const pa=box.querySelector('.hoPaste'),dt=pa&&pa.closest('details');if(!pa)return;if(dt)dt.open=true;pa.value=HAIIN;HAIIN=null;haiInBar();box.querySelector('[data-act=hopaste]').click()}
+if(window.opener){try{window.opener.postMessage({hoImport:'ready'},'*')}catch(e){}}
 AUTH.init(gs.url,gs.token);let wasOk=false;
-addEventListener('auth:change',()=>{const o=ok();if(o&&!wasOk)load(true);if(!o){S.doc=null;S.items=[];S.at=0}wasOk=o;render()});
+addEventListener('auth:change',()=>{const o=ok();if(o&&!wasOk)load(true);if(!o){S.doc=null;S.items=[];S.at=0}wasOk=o;render();haiInBar()});
 AUTH.ready.then(()=>{wasOk=ok();if(wasOk)load();render()});render();loadVS();
 }
 </script>

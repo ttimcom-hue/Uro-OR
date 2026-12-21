@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.19 12:55#024691da（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.21 09:30#a77a5938（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -2381,7 +2381,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.19 12:55";
+  const EPR_BUILD = "2026.12.21 09:30";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -3328,6 +3328,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       <div style="color:#cbd5e1;font-size:12px">按「複製」後會開新的 Google 文件，在文件裡按 <b>Ctrl+V</b> 貼上。<br>
       若 Google 要求登入而無法登入：請按「下載」，再到可登入的電腦上傳到 Google 雲端硬碟。</div>`, { done: true });
     const o = document.getElementById(OVERLAY_ID);
+    const box = o.querySelector('.msg') || o;
+    if (docs.length) box.appendChild(aiRow([{ head: docs[0].name.replace(/\s*\(\d+-\d+\)$/, ''), text: docs.map(d => d.text).join('\n\n') }]));
     o.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
       const d = docs[+b.dataset.copy];
       const ok = await copyRich(d.html, d.text);
@@ -4280,8 +4282,26 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   }
   // 新病人交班單 → 院內 AI 補寫：items＝[{no, row(【欄名】7 欄), src(精簡原文)}]；只送一次（書籤再點一次不會重跑）
   function sendHoToAi(items, msg) {
-    state.aiSend = { data: { haiForm: 'ho', items }, done: `✔ 已把 ${items.length} 位交班單送到院內 AI 分頁，整理好在那個分頁按「📋 複製全部，貼到交班網站」。`, msg, once: true };
+    state.aiSend = { data: { haiForm: 'ho', items }, done: `✔ 已把 ${items.length} 位交班單送到院內 AI 分頁，整理好在那個分頁按「➡ 直接加進交班網站」。`, msg, once: true };
     openAi(msg, '之後會自動一位一位整理。');
+  }
+  // 病歷文字 → 院內 AI 書籤（選範本，一位一份，不用複製貼上）。items＝[{head, text}]；結果留在院內 AI 分頁（交班單 7 欄可以直接加進交班網站）
+  const AI_TPLS = [['discharge', '🏠 出院病摘'], ['soap', '📝 SOAP'], ['handoff7', '📋 交班單 7 欄'], ['report', '🩻 報告重點'], ['cancer', '🎗 癌症摘要'], ['handoff', '🔁 交班摘要']];
+  const htmlText = h => { const t = document.createElement('textarea'); t.innerHTML = String(h).replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div|tr|h\d|li)>/gi, '\n').replace(/<\/t[dh]>/gi, '\t').replace(/<[^>]+>/g, ''); return t.value.replace(/\n{3,}/g, '\n\n').trim(); };
+  function aiRow(items) {
+    const d = document.createElement('div');
+    d.style.cssText = 'margin-top:8px;font-size:12px;color:#cbd5e1';
+    d.innerHTML = `🤖 直接送院內 AI 寫（${items.length} 位，不用複製貼上）：<br>` + AI_TPLS.map(([id, t]) => `<button data-ai="${id}">${t}</button>`).join('') + '<div data-f="msg" style="margin-top:2px">按了會打開院內 AI 網頁，在那個分頁點一次「🤖 院內 AI」書籤就自動一位一位寫。</div>';
+    const msg = d.querySelector('[data-f="msg"]');
+    d.querySelectorAll('[data-ai]').forEach(b => {
+      b.style.cssText = 'background:#0d9488;color:#fff;border:0;border-radius:4px;padding:3px 8px;margin:3px 4px 0 0;cursor:pointer';
+      b.onclick = () => {
+        const id = b.dataset.ai;
+        state.aiSend = { data: { haiForm: 'batch', tpl: id, items }, done: `✔ 已把 ${items.length} 位送到院內 AI 分頁，結果在那個分頁${id === 'handoff7' ? '，按「➡ 直接加進交班網站」' : '（一份一份複製，或存成文字檔）'}。`, msg, once: true };
+        openAi(msg, '之後會自動開始。');
+      };
+    });
+    return d;
   }
   function openAi(msg, after) {
     const live = state.aiWin && !state.aiWin.closed;
@@ -4773,6 +4793,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
       `<div style="margin-top:6px">📦 全部病人已打包成<b>一個檔案</b>：<code>${esc(zipName)}</code>（只需按一次儲存）<br><button data-zip>⬇ 再下載一次</button></div>
        <div style="color:#cbd5e1;font-size:12px;margin-top:4px">解壓縮後每位病人一個檔（EPR_病歷號.txt）；要放進 Google 文件：上傳到雲端硬碟，右鍵「開啟方式 → Google 文件」。</div>`;
     overlay(`批量結束（成功 ${ok}/${results.length}）<br>${rows}${tip}`, { done: true });
+    // 每位病人的文字檔 → 「🤖 直接送院內 AI 寫」（同一位分成好幾檔就接起來）
+    const per = {};
+    ((state.lastZip && zipName && state.lastZip.all) || []).forEach(f => { const m = /^EPR_(\w+?)(?:_\d+)?\.(txt|html)$/.exec(f.name); if (!m) return; (per[m[1]] = per[m[1]] || []).push(m[2] === 'html' ? htmlText(f.text) : f.text); });
+    const aiItems = Object.keys(per).map(no => ({ head: '病歷號 ' + no, text: per[no].join('\n\n') }));
+    const ob = document.querySelector('#' + OVERLAY_ID + ' .msg');
+    if (aiItems.length && ob) ob.appendChild(aiRow(aiItems));
     const zb = document.querySelector('#' + OVERLAY_ID + ' [data-zip]');
     if (zb) { zb.style.cssText = 'background:#e2e8f0;border:0;border-radius:4px;padding:3px 8px;margin-top:3px;cursor:pointer;color:#000'; zb.onclick = () => { if (state.lastZip) downloadZip(state.lastZip.all, state.lastZip.zipName); }; }
   }

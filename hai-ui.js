@@ -1,7 +1,9 @@
 /* 院內 AI 對話框（科務入口網頁用，先載入 hai-core.js）。
    HAI.run({tpl, text, title, useLabel, onUse}) ：
    - 這台電腦有設定、而且這個網站連得到院內 AI → 直接送出，顯示回覆，可複製或「填入」（onUse）。
-   - 連不到（院外、或院內 AI 不接受別的網站呼叫）→ 自動改成「複製 prompt」：貼到院內 AI 網頁、🤖 院內 AI 書籤或 AHK 工具。
+   - 連不到（院外、或院內 AI 不接受別的網站呼叫）→ 「🤖 開院內 AI 分頁自動跑」（relay）：打開院內 AI 網頁，使用者在那個分頁點一次書籤，
+     書籤說 {haiForm:'ready'} 後這裡送 {haiForm:'batch', tpl, items, back:true}，跑完書籤送回 {haiForm:'result', res}，直接顯示在這裡（不用複製貼上）。
+     「複製 prompt」收在「其他方法」。
    第一次直接連線前先送一句無害的「連線測試」，確定連得到才送病人資料；結果記在這台電腦（hai:direct）。
    HAI.settingsUI(el)：院內小工具頁的設定區（貼設定碼、測試連線、清除）。 */
 (function () {
@@ -24,6 +26,21 @@
     return ok;
   }
   const TOOLS = '院內小工具頁（aplus.html）的「🤖 院內 AI」';
+  // ---------- relay：交給院內 AI 分頁跑，結果自動送回來 ----------
+  const AI_PAGE = 'https://intraportal.chimei.org.tw/aoaigenir/', AI_RE = /^https:\/\/([a-z0-9-]+\.)*chimei\.org\.tw$/i;
+  let RL = null;   // {w, msg, cb}
+  function relay(tpl, items, cb, from) {
+    const w = window.open(AI_PAGE, 'hai_relay');
+    if (!w) return false;
+    RL = { w, cb, sent: false, msg: { haiForm: 'batch', tpl, items, back: true, from: from || document.title.split(/[・|｜]/)[0].trim().slice(0, 12) } };
+    return true;
+  }
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!RL || !d || e.source !== RL.w || !AI_RE.test(e.origin)) return;
+    if (d.haiForm === 'ready' && !RL.sent) { try { RL.w.postMessage(RL.msg, e.origin); RL.sent = true; RL.cb({ st: 'sent' }); } catch (x) {} return; }
+    if (d.haiForm === 'result' && Array.isArray(d.res)) { const cb = RL.cb; RL = null; cb({ st: 'done', res: d.res }); }
+  });
 
   // 直接連線：還沒試過就先送無害的連線測試
   async function viaDirect(q) {
@@ -49,12 +66,27 @@
 
     function fallback(why) {
       box.innerHTML = head + (why ? '<p class="w">' + esc(why) + '</p>' : '')
-        + '<p class="m">改用複製的方式：按「📋 複製 prompt」，到院內電腦的 <b>院內 AI 網頁</b>貼上送出（或用 🤖 院內 AI 書籤、AHK 小工具），再把回覆貼回來。</p>'
+        + '<p>按下面的按鈕會打開<b>院內 AI 網頁</b>：在那個分頁點一次書籤「🤖 院內 AI」，跑完<b>自動回到這裡</b>，不用複製貼上。</p>'
+        + '<div class="haiR"><button data-relay>🤖 開院內 AI 分頁自動跑</button><button class="o" data-x>關閉</button></div>'
+        + '<details><summary class="m">其他方法：複製 prompt</summary>'
+        + '<p class="m">按「📋 複製 prompt」，到院內 AI 網頁貼上送出（或用 AHK 小工具），再把回覆貼回來。</p>'
         + '<textarea rows="8" readonly data-p>' + esc(q) + '</textarea>'
-        + '<div class="haiR"><button data-cp>📋 複製 prompt</button>' + (o.onUse ? '<button class="o" data-paste>貼上院內 AI 的回覆…</button>' : '') + '<button class="o" data-x>關閉</button></div>'
+        + '<div class="haiR"><button class="o" data-cp>📋 複製 prompt</button>' + (o.onUse ? '<button class="o" data-paste>貼上院內 AI 的回覆…</button>' : '') + '</div>'
         + (o.onUse ? '<div data-pa style="display:none"><textarea rows="6" placeholder="把院內 AI 的回覆貼在這裡" data-a></textarea><div class="haiR"><button data-use>' + esc(o.useLabel || '填入') + '</button></div></div>' : '')
-        + (H.load() ? '<div class="haiR"><button class="o" data-retry>↻ 再試一次直接連線</button></div>' : '<p class="m">想在院內電腦按一下就直接送出：先到' + TOOLS + '設定（用你自己的代號）。</p>')
-        + '<p class="m">prompt 裡有病人資料：只貼到院內系統，不要貼到院外的 AI。</p>';
+        + (H.load() ? '<div class="haiR"><button class="o" data-retry>↻ 再試一次直接連線</button></div>' : '')
+        + '</details>'
+        + '<p class="m">內容有病人資料：只送到院內 AI，不要貼到院外的 AI。</p>';
+      box.querySelector('[data-relay]').onclick = () => {
+        const ok = relay(o.tpl || 'free', [{ head: o.title || H.tpl(o.tpl).t, text: o.tpl === 'free' ? q : String(o.text || '') }], r => {
+          if (!wrap.isConnected) return;
+          if (r.st === 'sent') { box.innerHTML = head + '<p>⏳ 院內 AI 分頁正在整理，好了會自動回到這裡…</p><div class="haiR"><button class="o" data-x>取消</button></div>'; box.querySelector('[data-x]').onclick = close; return; }
+          const x = r.res[0] || {};
+          if (x.ans) show(x.ans); else fallback('院內 AI 分頁回報錯誤：' + (x.err || '沒有回覆'));
+        });
+        if (!ok) { fallback('瀏覽器擋了新分頁：請允許這個網站開新視窗再按一次。'); return; }
+        box.innerHTML = head + '<p class="w">院內 AI 分頁打開了：到那個分頁點書籤「🤖 院內 AI」（第一次按面板的「🔑 一鍵設定」）。</p><p class="m">還沒有這個書籤：到' + TOOLS + '把它拖到書籤列。</p><div class="haiR"><button class="o" data-x>取消</button></div>';
+        box.querySelector('[data-x]').onclick = close;
+      };
       box.querySelector('[data-cp]').onclick = e => copy(q, e.target);
       box.querySelector('[data-x]').onclick = close;
       const pb = box.querySelector('[data-paste]'); if (pb) pb.onclick = () => { box.querySelector('[data-pa]').style.display = ''; box.querySelector('[data-a]').focus(); };
@@ -117,5 +149,5 @@
     b.onclick = () => run(Object.assign({ tpl: tplId, text: getText() }, opt || {}));
     return b;
   }
-  H.run = run; H.settingsUI = settingsUI; H.button = button; H.copy = copy;
+  H.run = run; H.settingsUI = settingsUI; H.button = button; H.copy = copy; H.relay = relay;
 })();
