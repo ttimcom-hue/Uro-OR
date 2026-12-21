@@ -19,11 +19,12 @@ param(
   [int]$Delay = 5,
   [int]$MaxNodes = 600,
   [int]$MaxDepth = 15,
-  [switch]$SelfTest
+  [switch]$SelfTest,
+  [switch]$Pick
 )
 $ErrorActionPreference = 'Stop'
 
-$LabelTypes = @('Button','RadioButton','CheckBox','TabItem','Tab','MenuItem','Menu','MenuBar','Group',
+$LabelTypes = @('OcxCtl','Button','RadioButton','CheckBox','TabItem','Tab','MenuItem','Menu','MenuBar','Group',
                 'HeaderItem','Header','Hyperlink','SplitButton','ToolBar','StatusBar')
 # 人名幾乎不會用的介面字：2～4 個中文字的介面字含這些字才顯示，否則可能是人名，遮蔽（寧可多遮）
 $UiChars = '查詢匯關閉確取消院區檢報告期間個年內週近昨迄擇清除頁列表設離刪搜尋影超波攝掃描驗斷層磁振腎膀胱護腺陰囊睪丸腹盆診碼執儲複製貼歷號印以'
@@ -110,6 +111,7 @@ if ($SelfTest) {
     @('DataItem','2026/12/01 Impression',         $false, $false, '（已遮蔽，21 字）'),
     @('Button','林秋月',                          $false, $false, '○○○'),
     @('RadioButton','一年',                       $false, $false, '○○'),
+    @('OcxCtl','檢驗檢查',                         $false, $false, '檢驗檢查'),
     @('Button','A123456789',                      $false, $false, '##########')
   )
   foreach ($c in $cases) {
@@ -136,6 +138,60 @@ public static class RbProbeWin {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, System.Text.StringBuilder l);
 }
 '@
+
+# ================= -Pick：指認兩個控制項（病歷號輸入框、檢驗檢查按鈕）=================
+if ($Pick) {
+  Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class RbPick {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO { public int cbSize; public int flags; public IntPtr hwndActive; public IntPtr hwndFocus; public IntPtr hwndCapture; public IntPtr hwndMenuOwner; public IntPtr hwndMoveSize; public IntPtr hwndCaret; public RECT rcCaret; }
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint tid, ref GUITHREADINFO g);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
+  [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, StringBuilder l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  public static IntPtr Focused() {
+    uint pid; uint tid = GetWindowThreadProcessId(GetForegroundWindow(), out pid);
+    GUITHREADINFO g = new GUITHREADINFO(); g.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+    return GetGUIThreadInfo(tid, ref g) ? g.hwndFocus : IntPtr.Zero;
+  }
+  public static IntPtr UnderMouse() { POINT p; GetCursorPos(out p); return WindowFromPoint(p); }
+  public static string Cls(IntPtr h) { StringBuilder sb = new StringBuilder(128); GetClassName(h, sb, 128); return sb.ToString(); }
+  public static string Text(IntPtr h) { int n = (int)SendMessage(h, 0x000E, IntPtr.Zero, IntPtr.Zero); StringBuilder sb = new StringBuilder(n * 2 + 4); SendMessage(h, 0x000D, (IntPtr)sb.Capacity, sb); return sb.ToString(); }
+}
+'@
+  function Show-Picked([string]$label, [IntPtr]$h, [bool]$isInput) {
+    if ($h -eq [IntPtr]::Zero) { Write-Host ("{0}：沒有抓到" -f $label) -ForegroundColor Yellow; return }
+    $root = [RbPick]::GetAncestor($h, 2)
+    $r = New-Object RbPick+RECT; $rr = New-Object RbPick+RECT
+    [void][RbPick]::GetWindowRect($h, [ref]$r); [void][RbPick]::GetWindowRect($root, [ref]$rr)
+    $pid2 = [uint32]0; [void][RbPick]::GetWindowThreadProcessId($h, [ref]$pid2)
+    $proc = '?'; try { $proc = (Get-Process -Id $pid2).ProcessName } catch { }
+    $t = [RbPick]::Text($h)
+    $shown = if ($isInput) { '（內容已遮蔽，{0} 字）' -f $t.Length } else { Get-SafeName 'Button' $t $false $false }
+    Write-Host ("{0}：程式 {1}.exe | id={2} | class={3} | @{4},{5} {6}x{7} | 字：{8}" -f $label, $proc, [RbPick]::GetDlgCtrlID($h), [RbPick]::Cls($h), ($r.Left - $rr.Left), ($r.Top - $rr.Top), ($r.Right - $r.Left), ($r.Bottom - $r.Top), $shown)
+  }
+  $d = [Math]::Max($Delay, 8)
+  Write-Host ("請在 {0} 秒內：" -f $d) -ForegroundColor Cyan
+  Write-Host '  1) 在刀表程式點一下「病歷號」輸入框（不要打字）'
+  Write-Host '  2) 再把滑鼠移到「檢驗檢查」按鈕上停住（不要按），等倒數結束'
+  for ($i = $d; $i -gt 0; $i--) { Write-Host ("  {0}" -f $i); Start-Sleep -Seconds 1 }
+  Write-Host ''
+  Write-Host '=== 指認結果（去識別化，可安全貼回來給 Claude）===' -ForegroundColor Cyan
+  Show-Picked '病歷號輸入框' ([RbPick]::Focused()) $true
+  Show-Picked '滑鼠下的按鈕' ([RbPick]::UnderMouse()) $false
+  Write-Host ''
+  Write-Host '把上面兩行貼回給 Claude。' -ForegroundColor Green
+  return
+}
 
 Write-Host ("請在 {0} 秒內點一下 HIS「檢查報告查詢」視窗（不要查病人）…" -f $Delay) -ForegroundColor Cyan
 for ($i = $Delay; $i -gt 0; $i--) { Write-Host ("  {0}" -f $i); Start-Sleep -Seconds 1 }
@@ -180,6 +236,8 @@ function Walk($el, [int]$depth, [bool]$inCombo, [bool]$isTop) {
   $script:count++
   try { $c = $el.Current } catch { return }
   $type = Get-EffectiveType ($c.ControlType.ProgrammaticName -replace '^ControlType\.', '') $c.ClassName
+  $b0 = $c.BoundingRectangle
+  if ($type -eq 'Pane' -and $c.ClassName -match '^AfxWnd' -and -not $b0.IsEmpty -and $b0.Width -le 400 -and $b0.Height -le 80) { $type = 'OcxCtl' }   # OCX 按鈕／標籤（Threed 等）
   $nm   = Get-SafeName $type $c.Name $inCombo $isTop
   $id   = Get-SafeId $c.AutomationId
   $b    = $c.BoundingRectangle

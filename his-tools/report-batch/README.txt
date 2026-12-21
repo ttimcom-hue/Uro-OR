@@ -87,6 +87,9 @@
    然後在醫囑系統一位一位點病人：qrylab 換人時程式會自動選 ECHO、兩個時間範圍各查一次、
    逐列點報告讓 qrylab 寫出報告檔，只收內容含 Scrotum／陰囊的報告。按 Q 結束；結束時還原原本的選擇。
    輸出：C:\cm_export\scrotal-us_follow_with_id.csv（只留本機）。不登入、不打病歷號、不碰列印／結束。
+2d. 指認刀表程式的控制項（之後自動換病人用）：雙擊 pick.bat，8 秒內在刀表程式點一下「病歷號」
+   輸入框（不要打字），再把滑鼠停在「檢驗檢查」按鈕上（不要按）。它只回報這兩個控制項的種類、
+   位置與按鈕字，輸入框內容一律遮蔽。
 3. 小規模手動試跑（查詢接好後）：挑 2～3 位你有照護的病人，用手動清單並填清楚用途：
      powershell -ExecutionPolicy Bypass -File report-batch.ps1 -Manual -Source exam-reports -Purpose "照護 12/20"
    檢查輸出 CSV（C:\cm_export\exam-reports_batch_with_id.csv）內容對不對、query-audit.log 有記到這一筆且不含病歷號。
