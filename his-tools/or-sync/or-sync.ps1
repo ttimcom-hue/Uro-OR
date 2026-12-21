@@ -2,7 +2,7 @@
   or-sync.ps1  —  刀表被動定時同步（奇美泌尿科刀房調度板）
   ------------------------------------------------------------------
   原理：你在 HIS 內點一次「匯出手術工作表」，HIS 就會更新
-        C:\cm\dat\手術工作表.txt。這支程式用工作排程器每 20 分鐘跑一次，
+        C:\cm\bin\手術工作表.ods（試算表）。這支程式用工作排程器每 20 分鐘跑一次，
         檔案有變就：① 去識別化（拿掉病歷號和姓名）② 產出可「貼上就匯入」
         調度板的文字，存到 out\or-paste.txt，並盡量放到剪貼簿。
         沒有自動登入、不碰 HIS 畫面、不上傳任何東西到網路。
@@ -31,7 +31,7 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 # ---------- 設定（可在 or-sync-config.ini 覆寫）----------
 $Cfg = @{
-  TempFile     = 'C:\cm\dat\手術工作表.txt'   # HIS 匯出的刀表檔
+  TempFile     = 'C:\cm\bin\手術工作表.ods'   # HIS 匯出的刀表檔（.ods 試算表；也支援 .txt/.csv）
   OutDir       = (Join-Path $Root 'out')
   Encoding     = 'auto'        # auto / utf8 / big5 / default(系統 ANSI)
   MrnMinDigits = 8             # 病歷號位數下限（奇美樣本為 8 碼）
@@ -60,9 +60,63 @@ function Load-Config {
   }
 }
 
-# ---------- 讀檔（處理 Big5 / UTF-8）----------
+# ---------- 讀 .ods（OpenDocument 試算表；HIS 匯出手術工作表的格式）----------
+# .ods 其實是個 zip，裡面 content.xml 是表格。這裡把它讀成「Tab 分隔」的文字，
+# 後面的去識別化、輸出都和讀純文字一樣。用 .NET 內建解壓，不需要 LibreOffice。
+function Read-Ods([string]$path) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+  $NST = 'urn:oasis:names:tc:opendocument:xmlns:table:1.0'
+  $xmlText = $null
+  $zip = [System.IO.Compression.ZipFile]::OpenRead($path)
+  try {
+    $entry = $zip.Entries | Where-Object { $_.FullName -eq 'content.xml' } | Select-Object -First 1
+    if (-not $entry) { throw "這個 .ods 裡沒有 content.xml（檔案可能不是試算表或已損壞）" }
+    $sr = New-Object System.IO.StreamReader($entry.Open(), [System.Text.Encoding]::UTF8)
+    try { $xmlText = $sr.ReadToEnd() } finally { $sr.Dispose() }
+  } finally { $zip.Dispose() }
+
+  [xml]$doc = $xmlText
+  $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
+  $ns.AddNamespace('table', $NST)
+  $ns.AddNamespace('text',  'urn:oasis:names:tc:opendocument:xmlns:text:1.0')
+
+  $tbl = $doc.SelectSingleNode('//table:table[1]', $ns)
+  if (-not $tbl) { throw "這個 .ods 找不到表格" }
+
+  $out = New-Object System.Collections.Generic.List[string]
+  foreach ($row in $tbl.SelectNodes('table:table-row', $ns)) {
+    $rowRep = 1
+    $rr = $row.GetAttribute('number-rows-repeated', $NST)
+    if ($rr) { $nn = 0; if ([int]::TryParse($rr, [ref]$nn)) { $rowRep = $nn } }
+    if ($rowRep -gt 1) { $rowRep = 1 }   # 末尾大量重複的空列只當一列，避免爆量
+
+    $cells = New-Object System.Collections.Generic.List[string]
+    foreach ($cell in $row.SelectNodes('table:table-cell | table:covered-table-cell', $ns)) {
+      $rep = 1
+      $cr = $cell.GetAttribute('number-columns-repeated', $NST)
+      if ($cr) { $nn = 0; if ([int]::TryParse($cr, [ref]$nn)) { $rep = $nn } }
+      if ($rep -gt 64) { $rep = 1 }        # 末尾大量重複的空欄，避免爆量
+      $ps = $cell.SelectNodes('.//text:p', $ns)
+      $val = ''
+      if ($ps -and $ps.Count -gt 0) {
+        $parts = @(); foreach ($p in $ps) { $parts += $p.InnerText }
+        $val = (($parts -join ' ').Trim())
+      }
+      for ($k = 0; $k -lt $rep; $k++) { $cells.Add($val) }
+    }
+    while ($cells.Count -gt 0 -and $cells[$cells.Count - 1] -eq '') { $cells.RemoveAt($cells.Count - 1) }
+    $line = ($cells -join "`t")
+    for ($k = 0; $k -lt $rowRep; $k++) { $out.Add($line) }
+  }
+  while ($out.Count -gt 0 -and $out[$out.Count - 1].Trim() -eq '') { $out.RemoveAt($out.Count - 1) }
+  $txt = ($out -join "`r`n")
+  return $txt, 'ods'
+}
+
+# ---------- 讀檔（處理 Big5 / UTF-8；.ods 轉交 Read-Ods）----------
 function Read-Text([string]$path) {
   if (-not (Test-Path -LiteralPath $path)) { throw "找不到刀表檔：$path" }
+  if ($path -match '\.ods$') { return (Read-Ods $path) }
   $bytes = [System.IO.File]::ReadAllBytes($path)
   $enc = $Cfg.Encoding.ToLower()
   if ($enc -eq 'auto') {
@@ -227,6 +281,39 @@ Sp Davinci Partial nephrectomy
       else        { Write-Host ("  FAIL " + $ck.d) -ForegroundColor Red; $fail++ }
     }
   }
+
+  # 第三個案例：真的做一個 .ods（zip + content.xml），測 .ods 讀取與去識別化
+  try {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
+    $tmpOds = Join-Path ([IO.Path]::GetTempPath()) ('ortest-' + [Guid]::NewGuid().ToString('N') + '.ods')
+    $cx = '<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet><table:table table:name="s"><table:table-row><table:table-cell><text:p>病歷號</text:p></table:table-cell><table:table-cell><text:p>姓名</text:p></table:table-cell><table:table-cell><text:p>手術日</text:p></table:table-cell><table:table-cell><text:p>手術師</text:p></table:table-cell></table:table-row><table:table-row><table:table-cell><text:p>90000001</text:p></table:table-cell><table:table-cell><text:p>測試甲</text:p></table:table-cell><table:table-cell><text:p>1151208</text:p></table:table-cell><table:table-cell><text:p>黃冠華</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>'
+    $fs = [System.IO.File]::Open($tmpOds, [System.IO.FileMode]::Create)
+    $za = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create)
+    $en = $za.CreateEntry('content.xml')
+    $sw = New-Object System.IO.StreamWriter($en.Open(), (New-Object System.Text.UTF8Encoding($false)))
+    $sw.Write($cx); $sw.Dispose(); $za.Dispose(); $fs.Dispose()
+
+    $ro = Read-Ods $tmpOds
+    $odsTsv = $ro[0]
+    $rd = Deidentify $odsTsv
+    Write-Host ("[.ods 讀取] 格式={0}  去識別化病歷號={1} 姓名={2}" -f $ro[1], $rd.mrn, $rd.name)
+    $odsChecks = @(
+      @{d='.ods 讀到表頭 病歷號'; ok=($odsTsv -match '病歷號')},
+      @{d='.ods 病歷號 90000001 已移除'; ok=($rd.text -notmatch '90000001')},
+      @{d='.ods 姓名 測試甲 已移除'; ok=($rd.text -notmatch '測試甲')},
+      @{d='.ods 手術師 黃冠華 保留'; ok=($rd.text -match '黃冠華')},
+      @{d='.ods 手術日 1151208 保留'; ok=($rd.text -match '1151208')}
+    )
+    foreach ($ck in $odsChecks) {
+      if ($ck.ok) { Write-Host ("   OK  " + $ck.d) -ForegroundColor Green }
+      else        { Write-Host ("  FAIL " + $ck.d) -ForegroundColor Red; $fail++ }
+    }
+    Remove-Item -LiteralPath $tmpOds -Force -ErrorAction SilentlyContinue
+  } catch {
+    Write-Host ("  FAIL .ods 讀取測試出錯：{0}" -f $_.Exception.Message) -ForegroundColor Red; $fail++
+  }
+
   Write-Host ''
   if ($fail -eq 0) { Write-Host '全部通過 PASS' -ForegroundColor Green }
   else { Write-Host ("有 $fail 項失敗 FAIL") -ForegroundColor Red }
