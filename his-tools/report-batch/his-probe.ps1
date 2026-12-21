@@ -20,7 +20,8 @@ param(
   [int]$MaxNodes = 600,
   [int]$MaxDepth = 15,
   [switch]$SelfTest,
-  [switch]$Pick
+  [switch]$Pick,
+  [switch]$Dom
 )
 $ErrorActionPreference = 'Stop'
 
@@ -83,6 +84,21 @@ function Get-SafeId([string]$id) {
   return $id
 }
 
+# 網址只留主機與路徑（數字遮成 #、查詢參數只留名稱）；onclick 只留函式名
+function Get-SafeUrl([string]$u) {
+  if (-not $u) { return '' }
+  $m = [regex]::Match($u, '^(\w+://[^/?#]+)([^?#]*)(\?[^#]*)?')
+  if (-not $m.Success) { return '（網址已遮蔽）' }
+  $q = ''
+  if ($m.Groups[3].Success) { $q = '?' + ((($m.Groups[3].Value.TrimStart('?') -split '&') | ForEach-Object { ($_ -split '=', 2)[0] + '=…' }) -join '&') }
+  return (($m.Groups[1].Value + $m.Groups[2].Value) -replace '\d', '#') + $q
+}
+function Get-FnName([string]$js) {
+  if (-not $js) { return '' }
+  $m = [regex]::Match($js, '([A-Za-z_$][\w$\.]*)\s*\(')
+  if ($m.Success) { return $m.Groups[1].Value + '(…)' } else { return '（有）' }
+}
+
 # ================= -SelfTest（離線，只測遮蔽規則）=================
 if ($SelfTest) {
   $fail = 0
@@ -122,6 +138,8 @@ if ($SelfTest) {
   if ((Get-EffectiveType 'Pane' 'ThunderRT6CommandButton') -eq 'Button' -and (Get-EffectiveType 'Pane' 'ThunderRT6ComboBox') -eq 'ComboBox' -and
       (Get-EffectiveType 'Pane' 'ThunderRT6TextBox') -eq 'Edit' -and (Get-EffectiveType 'Pane' 'RichTextWndClass') -eq 'Edit' -and (Get-EffectiveType 'Pane' 'ThunderRT6PictureBoxDC') -eq 'Pane') {
     Write-Host '  OK   VB6 類別判斷' -ForegroundColor Green } else { Write-Host '  FAIL VB6 類別判斷' -ForegroundColor Red; $fail++ }
+  if ((Get-SafeUrl 'http://his.example/emr/q123.aspx?chartNo=0012345678&x=1') -eq 'http://his.example/emr/q###.aspx?chartNo=…&x=…' -and (Get-FnName "openLab('0012345678')") -eq 'openLab(…)') {
+    Write-Host '  OK   網址與 onclick 去識別' -ForegroundColor Green } else { Write-Host '  FAIL 網址與 onclick 去識別' -ForegroundColor Red; $fail++ }
   if ((Get-SafeId '1001') -eq '1001' -and (Get-SafeId 'x9000000123') -eq '（已遮蔽）') { Write-Host '  OK   AutomationId 規則' -ForegroundColor Green } else { Write-Host '  FAIL AutomationId 規則' -ForegroundColor Red; $fail++ }
   Write-Host ''
   if ($fail -eq 0) { Write-Host '全部通過 PASS' -ForegroundColor Green } else { Write-Host ("有 $fail 項失敗 FAIL") -ForegroundColor Red }
@@ -138,6 +156,111 @@ public static class RbProbeWin {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, System.Text.StringBuilder l);
 }
 '@
+
+# ================= -Dom：IE 網頁（病歷查詢等）的欄位與按鈕（只讀、去識別）=================
+# 只讀 DOM：不點、不打字、不送出。輸入框的值一律遮蔽；網址只留主機與路徑（數字遮成 #、查詢參數只留名稱）。
+function Get-ComProp($o, [string]$name) {
+  try { return [System.__ComObject].InvokeMember($name, [Reflection.BindingFlags]::GetProperty, $null, $o, $null) } catch { return $null }
+}
+function Invoke-ComMethod($o, [string]$name, [object[]]$a) {
+  try { return [System.__ComObject].InvokeMember($name, [Reflection.BindingFlags]::InvokeMethod, $null, $o, $a) } catch { return $null }
+}
+function Show-DomDoc($doc, [string]$indent, [ref]$count, $active) {
+  $all = Get-ComProp $doc 'all'
+  if (-not $all) { return }
+  $n = [int](Get-ComProp $all 'length')
+  for ($i = 0; $i -lt $n -and $count.Value -lt 400; $i++) {
+    $e = Invoke-ComMethod $all 'item' @($i)
+    if (-not $e) { continue }
+    $tag = [string](Get-ComProp $e 'tagName')
+    $id = Get-SafeId ([string](Get-ComProp $e 'id')); $nm = Get-SafeId ([string](Get-ComProp $e 'name'))
+    $onclick = $null; try { $onclick = Invoke-ComMethod $e 'getAttribute' @('onclick') } catch { }
+    $fn = Get-FnName ([string]$onclick)
+    $mark = if ($active -and [object]::ReferenceEquals($e, $active)) { '   ← 游標在這裡' } else { '' }
+    $line = $null
+    switch ($tag) {
+      'INPUT' {
+        $tp = ([string](Get-ComProp $e 'type')).ToLower()
+        $v = [string](Get-ComProp $e 'value')
+        $shown = if ($tp -in @('button','submit','reset','image')) { Get-SafeName 'Button' $v $false $false } elseif ($tp -in @('radio','checkbox')) { '' } else { '（值已遮蔽，{0} 字）' -f $v.Length }
+        $line = "[INPUT type=$tp] id=$id name=$nm | $shown"
+      }
+      'BUTTON' { $line = "[BUTTON] id=$id name=$nm | " + (Get-SafeName 'Button' ([string](Get-ComProp $e 'innerText')) $false $false) }
+      'SELECT' {
+        $line = "[SELECT] id=$id name=$nm"
+        $opts = Get-ComProp $e 'options'; $on = [int](Get-ComProp $opts 'length')
+        $ol = @(); for ($k = 0; $k -lt [Math]::Min($on, 40); $k++) { $op = Invoke-ComMethod $opts 'item' @($k); $ol += (Get-SafeName 'ListItem' ([string](Get-ComProp $op 'text')) $true $false) }
+        if ($ol.Count) { $line += ' | 選項：' + ($ol -join '／') }
+      }
+      'TEXTAREA' { $line = "[TEXTAREA] id=$id name=$nm | （值已遮蔽）" }
+      'A' { $line = "[A] id=$id | " + (Get-SafeName 'Button' ([string](Get-ComProp $e 'innerText')) $false $false) + $(if ($fn) { " | onclick=$fn" } else { '' }) + ' | href=' + (Get-SafeUrl ([string](Get-ComProp $e 'href'))) }
+      { $_ -in @('IFRAME','FRAME') } {
+        Write-Host ("$indent[$tag] id=$id name=$nm | src=" + (Get-SafeUrl ([string](Get-ComProp $e 'src')))); $count.Value++
+        $sub = $null; try { $sub = Get-ComProp (Get-ComProp $e 'contentWindow') 'document' } catch { }
+        if ($sub) { $sa = Get-ComProp $sub 'activeElement'; Show-DomDoc $sub ($indent + '    ') $count $sa } else { Write-Host "$indent    （讀不到框架內容）" }
+        continue
+      }
+      default {
+        if ($fn -and $tag -in @('TD','DIV','SPAN','IMG','LI','TH','FONT','B','P','LABEL')) {
+          $line = "[$tag onclick=$fn] id=$id | " + (Get-SafeName 'Button' ([string](Get-ComProp $e 'innerText')) $false $false)
+        }
+      }
+    }
+    if ($line) { Write-Host ($indent + $line + $mark); $count.Value++ }
+  }
+}
+
+if ($Dom) {
+  $d = [Math]::Max($Delay, 8)
+  Write-Host ("請在 {0} 秒內：在病歷查詢網頁點一下「病歷號」輸入框（不要打字），然後不要動。" -f $d) -ForegroundColor Cyan
+  for ($i = $d; $i -gt 0; $i--) { Write-Host ("  {0}" -f $i); Start-Sleep -Seconds 1 }
+  Write-Host ''
+  Write-Host '=== IE 網頁欄位偵測（去識別化，可安全貼回來給 Claude）===' -ForegroundColor Cyan
+  # 從每個 Internet Explorer_Server 視窗直接取網頁（IE 與 Edge 的 IE 模式都適用）
+  Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices; using System.Collections.Generic;
+public static class RbIe {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("oleacc.dll")] static extern int ObjectFromLresult(IntPtr l, ref Guid riid, IntPtr w, [MarshalAs(UnmanagedType.IDispatch)] out object o);
+  public static List<IntPtr> Servers() {
+    List<IntPtr> list = new List<IntPtr>();
+    EnumWindows(delegate(IntPtr top, IntPtr l1) {
+      EnumChildWindows(top, delegate(IntPtr h, IntPtr l2) {
+        StringBuilder sb = new StringBuilder(64); GetClassName(h, sb, 64);
+        if (sb.ToString() == "Internet Explorer_Server") list.Add(h);
+        return true; }, IntPtr.Zero);
+      return true; }, IntPtr.Zero);
+    return list;
+  }
+  public static object Doc(IntPtr h) {
+    uint msg = RegisterWindowMessage("WM_HTML_GETOBJECT"); IntPtr r;
+    SendMessageTimeout(h, msg, IntPtr.Zero, IntPtr.Zero, 2, 2000, out r);
+    if (r == IntPtr.Zero) return null;
+    Guid iid = new Guid("626FC520-A41E-11CF-A731-00A0C9082637"); object o;
+    return ObjectFromLresult(r, ref iid, IntPtr.Zero, out o) == 0 ? o : null;
+  }
+}
+'@
+  $k = 0
+  foreach ($h in [RbIe]::Servers()) {
+    $doc = $null; try { $doc = [RbIe]::Doc($h) } catch { }
+    if (-not $doc -or -not (Get-ComProp $doc 'all')) { continue }
+    $k++
+    Write-Host ("--- IE 網頁 {0}：網址 {1}（標題已遮蔽）" -f $k, (Get-SafeUrl ([string](Get-ComProp $doc 'URL')))) -ForegroundColor Yellow
+    $cnt = 0
+    Show-DomDoc $doc '  ' ([ref]$cnt) (Get-ComProp $doc 'activeElement')
+    if ($cnt -ge 400) { Write-Host '  （只列前 400 項）' -ForegroundColor DarkYellow }
+  }
+  if ($k -eq 0) { Write-Host '找不到開著的 IE 網頁。請先在 IE 打開病歷查詢。' -ForegroundColor Yellow }
+  Write-Host ''
+  Write-Host '把上面整段貼回給 Claude；貼之前請掃一眼沒有人名或病歷號。' -ForegroundColor Green
+  return
+}
 
 # ================= -Pick：指認兩個控制項（病歷號輸入框、檢驗檢查按鈕）=================
 if ($Pick) {
