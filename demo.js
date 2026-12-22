@@ -50,7 +50,7 @@ function seed(){var db={},M=addD(T,1),duty={},rot=['zy','hw','wy','yw','wj','jia
  db.__seed=T;return db}
 var DBK='__demodb',db=null;
 try{db=JSON.parse(localStorage.getItem(DBK)||'null')}catch(e){}
-if(!db||db.__ver!==1){db=seed();db.__ver=1}
+if(!db||db.__ver!==1){db=seed();db.__ver=1;try{localStorage.setItem('or:calMe','"zy"')}catch(e){}}   // 科務入口「我的今天」先選好一位假住院醫師
 else if(!db['days/'+T]){var s=seed();db['days/'+T]=s['days/'+T];db['days/'+addD(T,1)]=db['days/'+addD(T,1)]||s['days/'+addD(T,1)];db['config/main']=db['config/main']||s['config/main']}
 function save(){try{localStorage.setItem(DBK,JSON.stringify(db))}catch(e){}}
 save();

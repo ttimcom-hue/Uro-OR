@@ -61,6 +61,13 @@ try{new MutationObserver(()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,60)})
 /* 提示訊息與複製（頁面直接呼叫 toast()、copyText()） */
 window.toast=function(t){const d=document.createElement('div');d.textContent=t;d.setAttribute('role','status');d.style.cssText='position:fixed;left:50%;bottom:'+(matchMedia('(max-width:700px)').matches?'calc(80px + env(safe-area-inset-bottom))':'24px')+';transform:translateX(-50%);background:#0f262b;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;z-index:10000;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)};
 window.copyText=async function(t){try{await navigator.clipboard.writeText(t);return true}catch(e){const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}a.remove();return ok}};
+/* 刀房分配的指紋：調度板存刀表時算好每位住院醫師的刀房（days/日期.out={sig,r}），科務入口「我的今天」用同一個算法比對；
+   刀表、名單、值班、休假或設定之後又改過就對不上，入口改寫「請看調度板」，不會顯示過期的分配。 */
+window.daySig=function(d,c){const ad=n=>{const x=new Date(d.date+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)},k={},cov=l=>l&&l.from<=ad(1)&&(l.to||l.from)>=ad(-1);
+ for(const f in c)if(!/^(duty|leaves|vsLeaves|dutyRoster|exRes)$/.test(f))k[f]=c[f];
+ const o={cases:d.cases,st:d.st,cfg:k,duty:[-1,0,1].map(n=>(c.duty||{})[ad(n)]||[]),lv:(c.leaves||[]).filter(cov),vl:(c.vsLeaves||[]).filter(cov)};
+ const s=JSON.stringify(o,(q,v)=>q[0]==='_'?undefined:v&&typeof v==='object'&&!Array.isArray(v)?Object.keys(v).sort().reduce((a,z)=>(a[z]=v[z],a),{}):v);
+ let h=5381;for(let i=0;i<s.length;i++)h=(h*33^s.charCodeAt(i))>>>0;return h.toString(36)+s.length.toString(36)};
 /* ===== 📲 加到主畫面 ===== */
 let bip=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();bip=e});
 try{if('serviceWorker' in navigator&&/^https:/.test(location.protocol)&&!/claude|googleusercontent/.test(location.host))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
@@ -101,6 +108,7 @@ const TOURS={
   {s:'[data-edmode]',t:'✏️ 排刀模式（總醫師）',d:'要調整刀序、房間、人力時才按；按「✓ 完成排刀」回到看刀表的畫面。'}],
  'hub.html':[
   {t:'👋 這是科務入口',d:'全科共用的首頁：今天的刀房、值班、休假、公告，和所有網站的入口。'},
+  {s:'#mine',t:'👤 我的今天',d:'選一次自己的名字，之後打開就看到自己今天和明天的刀、值班、要報告的會議和科會待辦。'},
   {s:'.kpis',t:'今日總覽',d:'今天和明天的刀房、急診刀、晨會、癌症討論會。點卡片就會打開那個網站。'},
   {s:'.tabs a.ext',t:'其他網站',d:'分隔線後面是其他網站：刀房調度板、行事曆、排班、癌症討論會、交班、晨會。每個都可以各自加到主畫面。'},
   {s:'#tabs a[href="#people"]',t:'人員名冊',d:'全科的名字、級別、在職都在這裡改，所有網站會一起更新。'},
