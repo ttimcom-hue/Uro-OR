@@ -106,8 +106,9 @@ function page(opt) {
       try { return { json: async () => ({ ok: true, value: plain(ctx.rsApi_(Object.assign(b, { sess: opt.admin ? 'vs' : 'r1' }))) }) }; } catch (e) { return { json: async () => ({ ok: false, err: e.message }) }; } }
   };
   w.window = w;
+  if (opt.past) w.RSPAST = opt.past;
   vm.createContext(w);
-  vm.runInContext(main + '\nthis.__={render,load,pmAuto,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},near,topicsOf,R:()=>R};', w, { filename: 'research.html' });
+  vm.runInContext(main + '\nthis.__={render,load,pmAuto,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},near,topicsOf,topDone,topAct,R:()=>R};', w, { filename: 'research.html' });
   return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
 }
 const tick = () => new Promise(r => setImmediate(r));
@@ -204,6 +205,43 @@ const tick = () => new Promise(r => setImmediate(r));
       S.X.setTab('irb'); S.X.render();
       assert.ok(/不用付費/.test(S.main()) && /院內課程免費/.test(S.main()) && /建議寫同一個人/.test(S.main()));
       S.X.setTab('papers'); S.X.render();
+    });
+    const T = '（假）Alpha Beta Gamma Delta Outcome', U = '（假）Kidney Stone Laser Trial';
+    const past = { src: { '（假）TUA 年會 2024': 'https://example.com/tua' }, items: [
+      { id: 'past-1', who: '（假）住院醫師甲', title: T, at: [['（假）TUA 年會 2024', '口頭 PD01'], ['（假）UAA 2024', '已投稿，是否報告待確認']], note: '（假）備註' },
+      { id: 'past-2', who: '（假）住院醫師甲', title: U, at: [['（假）UAA 2023', '海報']], pub: { t: '（假）Laser for Kidney Stone', cite: 'Fake J 2023;1:1. doi:10.1234/fake.1', doi: '10.1234/fake.1', au: ['（假）別人', '（假）住院醫師甲'] } },
+      { id: 'past-3', who: '（假）住院醫師甲', title: '（假）TURBT 摘要', at: [['（假）JUA 2023', '口頭']] },
+      { id: 'past-4', who: '（假）離開的人', title: '（假）Bladder Rupture Rare Event Story', at: [['（假）TUA 年會 2024', '海報']] }] };
+    const Z = page({ hash: '#papers', signed: 1, shared, past });
+    await Z.X.load(); await tick(); await tick();
+    t('過去的學會題目：沒刊登的進行中、有刊登的成就，和已登記的同題合併', () => {
+      const { topicsOf, topDone, topAct, R } = Z.X, who = { full: '（假）住院醫師甲', n: '甲' }, f = x => topicsOf(who).find(t => t.subs.some(s => s.id === x));
+      assert.ok(topAct(f('past-1')) && !topDone(f('past-1')) && f('past-1').subs.length === 2);
+      assert.ok(topDone(f('past-2')) && !topAct(f('past-2')));
+      assert.ok(f('past-3').subs.some(s => s.id === 's1'), '和科會登記的同一題合併');
+      const A1 = 'Longitudinal Testosterone Dynamics, Castration Depth, and the Prognostic Impact of Testosterone Recovery in High-Risk Metastatic Hormone-Sensitive Prostate Cancer', A2 = 'Predictive Factors for Treatment Outcomes in Metastatic Hormone-Sensitive Prostate Cancer';
+      assert.ok(!Z.X.near(A1, A2, .7), '同一種癌症的不同研究不能合併');
+      Z.X.setEdit(true); Z.X.render();
+      assert.ok(/報告過，沒查到刊登/.test(Z.main()) && /href="https:\/\/example\.com\/tua"/.test(Z.main()) && /（假）備註/.test(Z.main()) && /（假）離開的人/.test(Z.main()) && /data-id="past-1"/.test(Z.main()));
+      Z.X.setTab('wins'); Z.X.render();
+      assert.ok(/（假）Laser for Kidney Stone/.test(Z.main()) && /doi\.org\/10\.1234\/fake\.1/.test(Z.main()) && /第一作者 （假）別人/.test(Z.main()) && /2023（1）/.test(Z.main()));
+      const keep = R().papers;
+      R().papers = keep.concat({ id: 'pz', title: '（假）中文', cite: 'doi:10.1234/FAKE.1', who: '（假）住院醫師甲', st: '發表' }); Z.X.render();
+      assert.ok(!/（假）Laser for Kidney Stone/.test(Z.main()), '目錄已有同一篇就不重複列');
+      assert.strictEqual(f('past-2').p.id, 'pz');
+      R().papers = keep.concat({ id: 'py', title: T, who: '（假）住院醫師甲', st: '暫停' });
+      assert.ok(!topAct(f('past-1')), '登錄成暫停就不算進行中');
+      R().papers = keep;
+    });
+    t('research-past.js：欄位齊全、id 不重複、沒有像病人資料的數字', () => {
+      const w = { window: {} }; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'research-past.js'), 'utf8'), w);
+      const { src, items } = w.window.RSPAST; assert.ok(items.length > 50);
+      assert.strictEqual(new Set(items.map(x => x.id)).size, items.length);
+      for (const x of items) {
+        assert.ok(x.who && x.title && !/@@/.test(x.title) && x.at.length && x.at.every(a => a.length === 2 && (!/^TUA/.test(a[0]) || src[a[0]])), x.id);
+        if (x.pub) assert.ok(x.pub.t && /^10\.\d+\//.test(x.pub.doi) && x.pub.cite.includes(x.pub.doi) && x.pub.au.length && /\b20\d\d\b/.test(x.pub.cite), x.id);
+        assert.ok(!Z.X.phi(x.title) && !Z.X.phi(x.note || ''), x.id);
+      }
     });
     t('表單：負責人從名冊選（只列在職）、指導主治只列主治', () => {
       S.X.setForm({ kind: 'papers', x: { id: '', st: '構想' } }); S.X.render();
