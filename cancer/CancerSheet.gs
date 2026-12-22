@@ -1446,7 +1446,18 @@ function ccLoad_() {
   v.forEach(r => { const x = ccItem_(r, dvBy, t0, nx); if (x) out.push(x); });
   const key = x => (x.g === 'mtg' ? x.f : '') + (x.d || '9999');
   out.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
-  return { at: Date.now(), today: t0, next: ymd(csNextMtg_()), list: out, status: CS_STATUS };
+  return { at: Date.now(), today: t0, next: nx, list: out, status: CS_STATUS, edit: Object.keys(CC_COL) };   // edit：網頁可以改的欄位（網頁看到才顯示，舊版伺服器沒有）
+}
+// 網頁可以改的欄位 → 個案追蹤第幾欄（日期欄存日期，其他存文字）
+const CC_COL = { st: 1, d: 4, op: 5, f: 6, dx: 10, k: 11, rep: 13, o: 15 }, CC_DATE = ['d', 'f'];
+// 達文西術前資料 [項目, 值]，空白＝還缺；攝護腺相關項目只在攝護腺手術才列
+function ccPre_(dv) {
+  if (!dv || !dv.length) return [];
+  const T = x => x instanceof Date ? Utilities.formatDate(x, 'Asia/Taipei', 'yyyy/M/d') : String(x == null ? '' : x).trim();
+  const pro = /prostat|RARP/i.test(T(dv[4]));
+  const bx = [T(dv[9]), T(dv[10])].filter(Boolean).join('・');
+  return (pro ? [['PSA', T(dv[8])], ['切片', bx], ['MRI', T(dv[12])], ['攝護腺體積', T(dv[13]) && T(dv[13]) + (/^[\d.]+$/.test(T(dv[13])) ? ' cc' : '')], ['ADT', T(dv[14])], ['手術史', T(dv[15])], ['IIEF-5', T(dv[16])]]
+    : [['影像', T(dv[12])], ['手術史', T(dv[15])]]).concat(T(dv[17]) ? [['備註', T(dv[17])]] : []);
 }
 // 個案追蹤一列 → 手機版卡片資料；不屬於四組（本週討論／討論後待手術／狀態要更新／待討論）的回傳 null
 function ccItem_(r, dvBy, t0, nx) {
@@ -1464,7 +1475,7 @@ function ccItem_(r, dvBy, t0, nx) {
   const bx = [T(dv[9]), dv[10] instanceof Date ? Utilities.formatDate(dv[10], 'Asia/Taipei', 'M/d') : T(dv[10])].filter(Boolean).join(' ');
   return { g, st, name: T(r[1]), mrn, d, op: T(r[4]), f, vs: T(r[8]), dx: T(r[9]), k: T(r[10]), rep: T(r[12]), note: T(r[13]), o: T(r[14]),
     ex: [dv[8] && 'PSA ' + T(dv[8]), bx && 'Bx ' + bx, dv[12] && 'MRI ' + T(dv[12]), dv[13] && 'Prostate ' + T(dv[13]), dv[14] && 'ADT ' + T(dv[14]), dv[15] && 'Hx ' + T(dv[15]), dv[16] && 'IIEF-5 ' + T(dv[16])].filter(Boolean),
-    plan: T(r[14]) ? '' : csAutoPlan_(r, dvBy.get(mrn)) };
+    pre: ccPre_(dvBy.get(mrn)), ld, plan: T(r[14]) ? '' : csAutoPlan_(r, dvBy.get(mrn)) };
 }
 // 下次討論會日期：下一個週四；週四 10:00 以後就是下週四
 function csNextMtg_() {
@@ -1477,12 +1488,13 @@ function ccSave_(b, who) {
   const mrn = String(b.mrn || '').replace(/\D/g, '');
   if (!/^\d{8}$/.test(mrn)) throw new Error('mrn');
   const set = b.set || {}, prev = b.prev || {};
-  const col = { st: 1, f: 6, k: 11, o: 15 };
+  const col = CC_COL, ymdOk = x => !x || /^\d{4}-\d\d-\d\d$/.test(x);
+  if (CC_DATE.some(k => k in set && !ymdOk(String(set[k] == null ? '' : set[k]).trim()))) throw new Error('date');
   const ss = SpreadsheetApp.openById(CANCER_ID), trk = ss.getSheetByName(CS.TRK), n = trk.getLastRow();
   const v = n > 1 ? trk.getRange(2, 1, n - 1, 17).getValues() : [];
   const i = v.findIndex(r => String(r[2]).trim().replace(/^'/, '') === mrn);
   if (i < 0) throw new Error('notfound');
-  const cur = k => { const x = v[i][col[k] - 1]; return x instanceof Date ? Utilities.formatDate(x, 'Asia/Taipei', 'yyyy-MM-dd') : String(x == null ? '' : x).trim(); };
+  const cur = k => { const x = v[i][col[k] - 1]; return x instanceof Date ? Utilities.formatDate(x, 'Asia/Taipei', 'yyyy-MM-dd') : CC_DATE.includes(k) ? '' : String(x == null ? '' : x).trim().replace(/^'/, ''); };
   // 打開後被別人改過 → 不覆蓋，回傳目前的值
   const clash = Object.keys(set).filter(k => col[k] && k in prev && cur(k) !== String(prev[k] == null ? '' : prev[k]).trim());
   if (clash.length) { const now = {}; Object.keys(col).forEach(k => now[k] = cur(k)); return { conflict: clash, now }; }
@@ -1491,10 +1503,13 @@ function ccSave_(b, who) {
     if (!col[k]) return;
     let val = String(set[k] == null ? '' : set[k]).trim();
     if (k === 'st' && !CS_STATUS.includes(val)) return;
-    if (k === 'f') val = /^\d{4}-\d\d-\d\d$/.test(val) ? csYmd_(...val.split('-')) : '';
+    if (CC_DATE.includes(k)) val = val ? csYmd_(...val.split('-')) : '';
+    else val = val.replace(/^=+/, '');   // 不讓打的字變成公式
     if ((val instanceof Date ? Utilities.formatDate(val, 'Asia/Taipei', 'yyyy-MM-dd') : val) === cur(k)) return;
     trk.getRange(i + 2, col[k]).setValue(val); v[i][col[k] - 1] = val; changed++;
   });
+  // 手術日改了，G 欄「最晚討論日」是公式，重讀才知道屬於哪一組
+  if (changed && 'd' in set) { SpreadsheetApp.flush(); v[i][6] = trk.getRange(i + 2, 7).getValue(); }
   if (changed && who) { const nt = String(v[i][13] || ''), tag = '手機 ' + who + ' ' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'M/d'); if (nt.indexOf(tag) < 0) { v[i][13] = (nt ? nt + '；' : '') + tag; trk.getRange(i + 2, 14).setValue(v[i][13]); } }
   if (changed) csSyncSoon_();
   const dvs = ss.getSheetByName(CS.DV), mrnOf = r => String(r[3]).trim().replace(/^'/, '');
