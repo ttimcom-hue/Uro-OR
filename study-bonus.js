@@ -5,12 +5,12 @@
 var SEC={
  journal:{name:'壹、期刊投稿',kinds:['JCR 前 34%（含 Urological Science）','JCR 34%～67%','JCR 後 33%'],cats:['原著論文','文獻回顧','病例分析','致編輯函','病例報告','短評'],grp:[0,1,1,2,2,2],grpNames:['原著論文','文獻回顧／病例分析','致編輯函／病例報告／短評']},
  intl:{name:'貳、國際（AUA、EAU）會議',modes:['AUA 口頭報告／影片','AUA 討論式海報','EAU 討論式海報（含 EPT）','EAU 口頭報告／影片（簡章未列）']},
- other:{name:'參、其它國際會議',modes:['口頭報告','上台發表之討論式海報','影片發表']},
+ other:{name:'參、其它國際會議',modes:['口頭報告','上台發表之討論式海報','影片發表','非討論式海報（不計分）']},
  local:{name:'肆、國內會議',modes:['口頭報告','討論式海報','非討論式海報','Senior Resident Debate 辯士','治療指引住院醫師擂台賽']}
 };
 function defaults(){return{
  // 預設值＝115 年甄審簡章第七點；簡章改版時在畫面上改
- pts:{journal:[[3,2,1],[2,1.33,0.67],[1,0.67,0.33]],intl:[2,1.5,2,0],other:[0.5,0.5,0.5],local:[0.3,0.2,0.1,0.3,0.3],cite:0.3},
+ pts:{journal:[[3,2,1],[2,1.33,0.67],[1,0.67,0.33]],intl:[2,1.5,2,0],other:[0.5,0.5,0.5,0],local:[0.3,0.2,0.1,0.3,0.3],cite:0.3},
  caps:{total:10,ol:3,otherMeeting:0.5,localMeeting:0.4,cite:1},  // 0＝沒有上限；ol＝其它國際＋國內合計
  items:[]}}
 var num=function(x){x=parseFloat(x);return isFinite(x)&&x>0?x:0};
@@ -44,11 +44,11 @@ function calc(st){
  for(var s2 in secs){secs[s2].raw=r2(secs[s2].raw);secs[s2].capped=r2(secs[s2].capped)}
  return{secs:secs,rows:rows,raw:r2(raw),total:r2(total)}}
 // 會議名稱＋錄取結果 → 加分表的哪一類、哪一種（AUA／EAU 國際、TUA 與國內學會、其它國際），之後要自己確認
-function meetSec(conf,st){var c=String(conf||''),oral=/口頭|oral|podium/i.test(String(st||''));
+function meetSec(conf,st){var c=String(conf||''),oral=/口頭|oral|podium/i.test(String(st||'')),nd=/非討論/.test(String(st||''));
  if(/(^|[^a-z])AUA(?![a-z])|American Urological/i.test(c))return{sec:'intl',mode:oral?0:1};
  if(/(^|[^a-z])EAU(?![a-z])|European Association of Urology/i.test(c))return{sec:'intl',mode:oral?3:2};
- if(/TUA|台灣|臺灣|中華民國|泌尿科醫學會|半年會/.test(c)&&!/International|World|Asia|國際/i.test(c))return{sec:'local',mode:oral?0:1};
- return{sec:'other',mode:oral?0:1}}
+ if(/TUA|台灣|臺灣|中華民國|泌尿科醫學會|半年會/.test(c)&&!/International|World|Asia|國際/i.test(c))return{sec:'local',mode:oral?0:nd?2:1};
+ return{sec:'other',mode:oral?0:nd?3:1}}
 // 從研究論文（已接受／發表）與科會投稿狀況（已錄取）挑出自己的，轉成加分項目；已經在表上的不重複帶
 // o={papers,subs,names,email,items}；回傳 {papers:[{title,journal,cite}], meets:[加分項目]}
 function fromShared(o){o=o||{};
@@ -66,6 +66,47 @@ function fromShared(o){o=o||{};
   var m=meetSec(x.conf,x.st),y=String(x.conf||'').match(/(20\d\d)/);
   meets.push({sec:m.sec,mode:m.mode,title:String(x.title||''),meet:String(x.conf||''),year:y?y[1]:'',place:'',src:'科會投稿狀況'})});
  return{papers:papers,meets:meets}}
-var api={SEC:SEC,defaults:defaults,calc:calc,itemPts:itemPts,meetSec:meetSec,fromShared:fromShared};
+/* ---- 大家目前的加分（估算）：從過去學會題目與刊登（research-past.js 的 RSPAST）、研究論文目錄、科會投稿狀況整理每個人的項目 ---- */
+// 期刊 JCR 分級（JIF 排名百分位，2026-12 查公開網頁：Life Biology 26/109、J Endourol 34/134、Front Nutr Nutrition Q1、BMC Urol 約 45%、Int Arch Allergy Immunol Allergy 24/40、
+// Int Urol Nephrol 只查到約中段）；沒列到的先當最低一級。都要本人用當年 JCR 確認（ju），Urological Science 依簡章固定前 34%
+var JCR=[[/^urol(ogical)?\.? sci/i,0,1],[/^life\b/i,0],[/^j(ournal of)? endourol/i,0],[/^front(iers in)? nutr/i,0],[/^bmc urol/i,1],[/^int(ernational)? arch(ives of)? allergy/i,1],[/^int(ernational)? urol(ogy and)? nephrol/i,1]];
+function jcrOf(j){j=String(j||'').trim();for(var i=0;i<JCR.length;i++)if(JCR[i][0].test(j))return{kind:JCR[i][1],ju:!JCR[i][2]};return{kind:2,ju:true}}
+function catByTitle(t){t=String(t||'');return/systematic review|scoping review|meta-analysis|literature review|文獻回顧/i.test(t)?1:/case report|a case of|a rare case|病例報告/i.test(t)?4:0}
+var SW=/^(the|and|for|with|from|after|case|report|series|review|literature|study|rare|patients|patient|our|during|following|using|initial|early|experience|clinical|outcomes)$/;
+function kw(t){var o={};(String(t||'').toLowerCase().match(/[a-z0-9]{3,}|[\u4e00-\u9fff]{2}/g)||[]).forEach(function(w){if(!SW.test(w))o[w]=1});return Object.keys(o)}
+function same(a,b){if(!a||!b)return false;var A=kw(a),B=kw(b),m=Math.min(A.length,B.length),c=A.filter(function(w){return B.indexOf(w)>=0}).length;
+ return String(a).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g,'')===String(b).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g,'')||m>=3&&c>=3&&c/m>=.7}
+// 學會場次 [會議, 形式] → 加分項目；待確認的回 null，只寫「海報」「已報告」看不出有沒有上台的不計分並註明
+function meetItem(conf,how,title){how=String(how||'');if(/待確認|已投稿/.test(how))return null;
+ var m=meetSec(conf,how),y=(String(conf).match(/20\d\d/)||[])[0]||'',amb=!/口頭|影片|討論|壁報|oral|poster|podium|video/i.test(how);
+ if(/影片/.test(how))m.mode=m.sec==='other'?2:0;
+ if(amb&&m.sec==='other')m.mode=3;if(amb&&m.sec==='local')m.mode=2;
+ return{sec:m.sec,mode:m.mode,title:title,meet:String(conf).replace(/（.*$/,''),year:y,place:'',note:amb?'報告形式不清楚，先算最低，請本人確認':''}}
+/* o={past:RSPAST, papers:rs.load 的論文, subs:meeting/plan.subs, who:{full,n}, now:毫秒, pts}
+   規則（甄審簡章）：論文要第一或通訊作者；同一篇在不同會議只算最高的一場；和自己計分的論文同一篇，會議折半；只算近 5 年。
+   回傳加分項目，soon＝已錄取但還沒報告 */
+function records(o){var P=o.past||{},now=o.now||Date.now(),Y=new Date(now).getFullYear(),nn=[o.who.full,o.who.n].map(function(x){return String(x||'').replace(/悦/g,'悅').replace(/醫師|\s/g,'')}).filter(function(x){return x.length>1});
+ var me=function(s){s=String(s||'').replace(/悦/g,'悅').replace(/醫師|\s/g,'');return!!s&&nn.some(function(n){return s.indexOf(n)>=0})},pts=o.pts||defaults().pts,old=function(y){return y&&+y<Y-5};
+ var J=[],M=[],keyOf=function(c){return[(String(c).match(/PMID:?\s*(\d+)/i)||[])[1]||'',((String(c).match(/10\.\d{4,}\/[^\s，。；]+/)||[])[0]||'').toLowerCase().replace(/\.$/,'')]};
+ var paper=function(t,cite,jn,first,own,extra){var k=keyOf(cite),corr=(P.corr||{})[k[0]]||(P.corr||{})[k[1]]||[],c=corr.some(me);if(!first&&!c)return false;
+  var y=(String(cite).match(/\b20\d\d\b/)||[])[0]||'';if(old(y))return false;if(J.some(function(x){return x.k[1]&&x.k[1]===k[1]||same(x.title,t)}))return true;
+  var g=jcrOf(jn),n=first?1:((P.co||{})[k[0]]||1);
+  J.push(Object.assign({sec:'journal',kind:g.kind,cat:catByTitle(own||t),authors:n,title:t,jname:jn,year:y,k:k,cite:cite,role:first?'第一作者':'通訊作者',note:[g.ju?'JCR 分級待確認':'',n>1?n+' 位共同通訊，除以人數':''].filter(Boolean).join('；')},extra||{}));return true};
+ var add=function(list,half){var b=null;list.forEach(function(x){if(!x||old(x.year))return;var p=itemPts(x,pts);if(!b||p>b.p)b={p:p,x:x}});if(b){if(half)b.x.half=true;if(list.filter(Boolean).length>1)b.x.note=[b.x.note,'同一題報告多場，只算最高的一場'].filter(Boolean).join('；');M.push(b.x)}};
+ var past=(P.items||[]).slice(),subs=(o.subs||[]).filter(function(s){return s&&!s.del&&/^接受/.test(s.st||'')&&me(s.who)}),used={};
+ past.forEach(function(x){var u=x.pub,got=false;if(u)got=paper(u.t,u.cite,String(u.cite).replace(/\s+20\d\d.*$/,'').trim(),me((u.au||[])[0]),u.t);
+  if(!me(x.who))return;var L=(x.at||[]).map(function(a){return meetItem(a[0],a[1],x.title)});
+  subs.forEach(function(s,i){if(!used[i]&&same(s.title,x.title)){used[i]=1;L.push(subItem(s))}});add(L,got)});
+ function subItem(s){var m=meetItem(s.conf,s.st,s.title),y=(String(s.conf).match(/20\d\d/)||[])[0];if(m&&(y?+y>=Y:now-(+s.ts||0)<270*864e5))m.soon=true;return m}
+ (o.papers||[]).forEach(function(p){if(!p||p.del||!/^(接受|發表)$/.test(p.st||'')||!me(p.who))return;
+  var k=keyOf(p.cite),u=past.filter(function(x){return x.pub&&(k[1]&&x.pub.doi.toLowerCase()===k[1]||same(x.pub.t,p.title))})[0];if(u)return;
+  paper(p.title,p.cite||'',p.journal||String(p.cite||'').replace(/\s*20\d\d.*$/,''),true,p.title+' '+(p.type||''),p.st==='接受'?{acc:1}:null);
+  M.forEach(function(m){if(same(m.title,p.title)||same(m.title,p.abs))m.half=true})});
+ subs.forEach(function(s,i){if(used[i])return;var t=s.title,h=J.some(function(j){return same(j.title,t)})||(o.papers||[]).some(function(p){return p&&/^(接受|發表)$/.test(p.st||'')&&me(p.who)&&(same(p.title,t)||same(p.abs,t))});add([subItem(s)],h)});
+ return J.concat(M)}
+// 每個人的總分：now＝已報告、已刊登的；all＝再加上已錄取還沒報告的
+function board(o){return(o.people||[]).map(function(p){var it=records(Object.assign({},o,{who:p})),d=defaults(),c=function(L){return calc({pts:d.pts,caps:d.caps,items:L})};
+ return{p:p,items:it,now:c(it.filter(function(x){return!x.soon})),all:c(it)}})}
+var api={records:records,board:board,jcrOf:jcrOf,SEC:SEC,defaults:defaults,calc:calc,itemPts:itemPts,meetSec:meetSec,fromShared:fromShared};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.BONUS=api;
 })(typeof window!=='undefined'?window:this);
