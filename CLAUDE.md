@@ -6,6 +6,7 @@
 - 刀房調度板（`index.html`，說明在 `docs/刀房調度板.md`）：改完跑 `node test/or-test.js`（瀏覽器整頁測試：匯入假刀表、重新匯入、各分頁、名冊同步）。
 - 版本紀錄（`changelog.js`，科務入口「💬 回饋・更新」用；2026-12-17 從 `hub.html` 拆出來）：版本號用日期 `v:'2026.12.10'`（同一天第二筆 `2026.12.10-2`），不要用流水號；合併前先合併 main，CHANGELOG 衝突時兩筆都保留。較舊的在 `changelog-old.js`（點開才載入）；`changelog.js` 超過約 150 筆時把最舊的幾天移過去。改完跑 `node test/changelog-test.js`。版本紀錄會出現在科務入口「💬 回饋・更新」頁最上面的「🆕 這週新功能」、傍晚也會推播標題，所以標題 `t` 和摘要 `i` 寫「同事會看到什麼」（可以直接用 PR 說明的「使用者會看到什麼」）。科務入口「💡 許願／回報問題」與「🆕 這週新功能」（都在 `hub.html#fb`，首頁只有一行入口）改完跑 `node test/hub-wish-test.js`。
 - 同事協作流程見 `協作說明.md`：不需管理者審核，改好開 PR 後自己合併即可（不要直接推 main，留 PR 紀錄方便還原）；合併前先同步最新 main，一個 PR 只做一件事，PR 說明用白話寫影響哪個網站。改 `.gs` 檔要特別小心：合併後會以管理者帳號自動執行。
+- 科務入口首頁（`hub.html` 的 `home`）：同一件事只放一個地方，新功能先併進現有的卡；改完跑 `node test/hub-home-test.js`。
 - 科務入口「👤 我的今天」（`hub.html` 的 `myCard`；住院醫師刀房來自調度板存檔時寫的 `days/….out`，指紋算法 `site.js` 的 `daySig`）：改完跑 `node test/hub-my-test.js`。
 - 科務入口「🔎 全站搜尋」（`hub.html` 的 `qItems`）：改完跑 `node test/hub-search-test.js`；**不能把刀表、急診刀、交班、癌症討論會放進搜尋**。
 - 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試；自動紀錄（`csAutoGet_`／`csAutoSet_`）改完跑 `node test/cancer-auto-test.js`；A+ 加入病理（`ccPath_`）跑 `node test/cancer-path-test.js`；狀態自動更新（`csAdvance_`）與手機版分組（`ccItem_`）跑 `node test/cancer-advance-test.js`。
