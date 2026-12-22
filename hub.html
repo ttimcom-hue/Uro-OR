@@ -468,7 +468,7 @@ function mePage(){if(!window.AUTH)return '<section class="card"><p>登入元件�
   </dl><p class="note">${esc(meMsg)}</p></section>
  <section class="card" style="margin-top:14px"><h2>在主畫面 App 登入 <small>iPhone 主畫面 App 若跳不出 Google 登入</small></h2>
   <p class="note">按下面產生 8 碼登入碼（10 分鐘內有效、只能用一次），在 App 的登入視窗選「用登入碼」輸入即可。</p>
-  <div class="row"><button class="btn" data-act="mecode">產生登入碼</button>${meCode?`<b class="t" style="font-size:24px;letter-spacing:3px">${esc(meCode)}</b>`:''}</div></section>${pushPanel()}${m.admin?reqPanel()+bkPanel():''}`}
+  <div class="row"><button class="btn" data-act="mecode">產生登入碼</button>${meCode?`<b class="t" style="font-size:24px;letter-spacing:3px">${esc(meCode)}</b>`:''}</div></section>${pushPanel()}${m.admin?reqPanel()+bkPanel()+'<section class="card" style="margin-top:14px"><h2>🤖 LINE 機器人</h2><p class="note">在 LINE 群組查值班、行程、出席，發公告。</p><a class="btn" href="#line" style="display:inline-block;text-decoration:none">打開設定</a></section>':''}`}
 /* 🔔 手機通知（Push.gs、sw.js）：科務公告時推播到這台裝置（急診刀通知先關閉，見 Push.gs）。通知只有一般文字（例如「科務入口有 1 則新公告」），沒有病人資料。
    每台裝置各自開關；訂閱存在伺服器 push/subs（私密鍵，網頁讀不到）。iPhone 要先「加入主畫面」再從主畫面打開才收得到（iOS 16.4 以上）。 */
 let PU={st:'',msg:'',busy:0};
@@ -504,6 +504,49 @@ function bkPanel(){if(!BK){BK={loading:1};fetch(gs.url+(gs.url.includes('?')?'&'
  const t=BK.last?new Date(BK.last):null;
  return `<section class="card" style="margin-top:14px"><h2>🗄 每日備份 <small>網站資料每天自動備份一次，保留 ${BK.days||30} 天</small></h2>
   ${BK.loading?'<p class="note">讀取中…</p>':BK.err?'<p class="note">讀不到備份狀態（Apps Script 可能還沒更新）</p>':t?`<p>最後備份：<b>${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}</b>　${BK.url?`<a href="${esc(BK.url)}" target="_blank" rel="noopener">打開備份試算表 ↗</a>`:''}</p><p class="note">救回資料：備份試算表裡找那一天的分頁，複製要救回的那一列（A 欄是資料鍵，例如 days/2026-12-10），貼回網站試算表「data」工作表同一個鍵的那一列。</p>`:'<p class="note">還沒有備份（Apps Script 更新後的下一次每小時排程會開始）。</p>'}</section>`}
+/* 🤖 LINE 機器人設定（#line，限管理員；Line.gs 的 lineAdmin_）：貼一次 Channel ID 和 Channel secret，程式確認金鑰、產生秘密字串、把 Webhook 網址填進 LINE。
+   金鑰只送到 Apps Script 存成指令碼屬性，網頁讀不回來，也不存在這台裝置。 */
+let LN=null,LNB=0,LNM='',LNF={},LNT=false;
+const LN_OA='https://manager.line.biz/',LN_DEV='https://developers.line.biz/console/';
+async function lnGo(op,extra,msg){LNB=1;LNM='';render();
+ try{LN=await pushApi('line.'+op,extra);LNM=msg||''}catch(x){const e=x.message;if(!LN)LN={err:1};LNM=e==='admin'?'這個帳號不是管理員，請換成管理員的 Google 帳號。':e==='key'?'伺服器還沒更新到新版，請過一小時再打開，或到「💬 回饋・更新」按「🔄 立即更新」。':e==='請先登入'?'請重新登入。':/fetch|JSON|Network/i.test(e)?'連不上伺服器，請再試一次。':e}
+ LNB=0;render()}
+const lnT=x=>{if(!x)return '';const d=new Date(x.t);return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`};
+function linePage(){if(!window.AUTH||!AUTH.on()||!AUTH.me())return '<section class="card" style="text-align:center"><h2 style="justify-content:center">🤖 LINE 機器人設定</h2><p>請先用管理員的 Google 帳號登入。</p><button class="btn p" data-alogin>🔑 用 Google 帳號登入</button></section>';
+ if(!AUTH.isAdmin())return '<section class="card"><h2>🤖 LINE 機器人設定</h2><p>這一頁只有管理員能用。請按右上角換成管理員的 Google 帳號。</p></section>';
+ if(!LN&&!LNB&&!LNM)setTimeout(()=>lnGo('state'),0);
+ const s=LN||{},ok=s.set&&!s.bad&&s.url,ck=(v,t,f)=>`<li>${v?'<span class="chip g">✓ 好了</span>':'<span class="chip a">還沒</span>'} ${v?t:f}</li>`,A=(u,t)=>`<a href="${u}" target="_blank" rel="noopener">${t} ↗</a>`;
+ const st=!LN?'<p class="note">讀取中…</p>':s.err?'':`<ul class="fbl">
+  ${ck(ok,`金鑰和 Webhook 網址${s.name?`：<b>${esc(s.name)}</b> ${esc(s.bid||'')}`:''}`,s.bad?'LINE 不接受存著的金鑰，請重做第 2 步':s.set?'Webhook 網址不對，請重做第 2 步':'金鑰：做第 1、2 步')}
+  ${s.set&&!s.bad?ck(s.active,'Webhook 開關','Webhook 開關：做第 3 步')+(s.test?ck(s.test.ok,'LINE 連得到網站',`LINE 連不到網站（代碼 ${esc(String(s.test.code||'')+' '+(s.test.why||''))}）`):'')+ck(!!s.msg,`最近收到訊息：${lnT(s.msg)}${s.reply?s.reply.v<300?'，回覆成功':`，但回覆失敗（代碼 ${esc(String(s.reply.v))}）`:''}`,'6 小時內沒有收到訊息：做第 4 步'):''}</ul>
+  <p class="note">已綁定名字 ${+s.users||0} 人，去過 ${+s.groups||0} 個群組。主動推播：${s.push?'開（會用掉 LINE 每月免費則數）':'關（只回覆，不用錢）'}。</p>`;
+ setTimeout(()=>['lnid','lnsec','lntk'].forEach(k=>{const e=$('#'+k);if(e&&LNF[k]&&!e.value)e.value=LNF[k]}),0);
+ const inp=(k,ph,pw)=>`<input id="${k}" data-ln="${k}" ${pw?'type="password"':'inputmode="numeric"'} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ph}" aria-label="${ph}" style="flex:1;min-width:220px">`;
+ return `<section class="card"><h2>🤖 LINE 機器人設定 <small>管理員</small><button class="btn s" data-act="lntest" style="margin-left:auto" ${LNB?'disabled':''}>重新檢查</button></h2>
+  ${st}${LNM?`<p role="status"><b>${esc(LNM)}</b></p>`:''}${LNB&&LN?'<p class="note">處理中…</p>':''}</section>
+ <section class="card" style="margin-top:14px"><h2>1. 在 LINE 開好機器人 <small>用電腦比較好按</small></h2><ol>
+  <li>打開 ${A(LN_OA,'LINE 官方帳號後台')}，登入。沒有官方帳號就按「建立」，填名稱（例如：泌尿科小幫手）。</li>
+  <li>點進那個帳號，右上角「設定」→ 左邊「Messaging API」→「啟用 Messaging API」。提供者選「建立」，填「奇美泌尿科」。</li>
+  <li>畫面會出現 <b>Channel ID</b> 和 <b>Channel secret</b>。</li></ol></section>
+ <section class="card" style="margin-top:14px"><h2>2. 把兩個值貼到這裡</h2>
+  <div class="row">${LNT?inp('lntk','Channel access token（長期）',1):inp('lnid','Channel ID')+inp('lnsec','Channel secret',1)}<button class="btn p" data-act="lnsave" ${LNB?'disabled':''}>儲存並自動設定</button></div>
+  <p class="note">只存在科部的 Apps Script，存完網頁就看不到，也不要貼到 LINE 或聊天裡。Webhook 網址會自動填好。<button class="btn s" data-act="lnmode">${LNT?'改貼 Channel ID 和 secret':'我只有 access token'}</button></p></section>
+ <section class="card" style="margin-top:14px"><h2>3. 在 LINE 後台按四個開關</h2><ol>
+  <li>「設定」→「回應設定」：<b>Webhook</b> 打開。</li><li>同一頁：<b>自動回應訊息</b>關掉。</li><li>同一頁：<b>加入好友的歡迎訊息</b>關掉（機器人會自己打招呼）。</li>
+  <li>「設定」→「帳號設定」：<b>加入群組或多人聊天室</b>改成接受。</li></ol>
+  <p class="note">按完回來按最上面的「重新檢查」。Webhook 還是顯示「還沒」的話，到 ${A(LN_DEV,'LINE Developers')} 點進機器人的「Messaging API」分頁，打開「Use webhook」。</p></section>
+ <section class="card" style="margin-top:14px"><h2>4. 用手機試一次，再加進群組</h2><ol>
+  <li>${s.bid?`手機打開 ${A('https://line.me/R/ti/p/'+encodeURIComponent(s.bid),'加機器人好友')}`:'加機器人好友（第 2 步做完這裡會出現連結）'}，私訊它「說明」，再打「值班」。</li>
+  <li>有回覆，就在科內群組按「邀請」，選機器人。一個群組只能有一個官方帳號。</li><li>大家在群組各打一次「我是 自己的名字」。</li></ol></section>
+ ${s.set?'<p style="margin-top:14px"><button class="btn s" data-act="lnoff">停用機器人（刪掉金鑰）</button></p>':''}`}
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.ln;if(k)LNF[k]=e.target.value});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act^=ln]');if(!b||!/^ln(test|save|mode|off)$/.test(b.dataset.act))return;e.stopPropagation();const k=b.dataset.act;if(LNB)return;
+ if(k==='lnmode'){LNT=!LNT;LNF={};render();return}
+ if(k==='lntest')return lnGo('test',{},'檢查完了。');
+ if(k==='lnoff'){if(confirm('刪掉存著的 LINE 金鑰，機器人就不會再回覆。確定嗎？'))lnGo('off',{},'已停用。');return}
+ const v=LNT?{token:(LNF.lntk||'').trim()}:{id:(LNF.lnid||'').trim(),secret:(LNF.lnsec||'').trim()};
+ if(Object.values(v).some(x=>!x)){LNM='請先把上面的格子填好。';render();return}
+ LNF={};lnGo('save',v,'存好了，Webhook 網址也填好了。接著做第 3 步。')},true);
 /* 管理員：存取權申請（auth.js AUTH.requests；伺服器指令碼屬性 ACCESS_REQS）。同意＝把黃部長交班單共用給對方 */
 let RQ=null;
 function reqPanel(){if(!RQ){RQ={loading:1};AUTH.requests().then(v=>{RQ={list:v};render()},x=>{RQ={err:x.message};render()})}
@@ -814,7 +857,7 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  $('#inst').innerHTML=(window.AUTH?AUTH.badge('#me')+' ':'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a> '+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
  if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntF={f:'',q:'',more:false,old:''};ntDraw();ntStatus();ntNotes();ntConf().then(w=>{ntFillTypes(w.types);const bb=$('#nt-brbtn');if(bb)bb.hidden=!w.browse;const e=$('#nt-owner');if(e&&w.owner)e.innerHTML=`別人的檔案要先共用給 <b>${esc(w.owner)}</b>`}).catch(()=>{})}return}
- $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():home();
+ $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():pg==='line'?linePage():home();
  if(pg==='fb'&&fbFocus){const f=fbFocus;fbFocus='';const el=f==='vers'?$('#vers'):$('#fbText');if(el){el.scrollIntoView({block:'start'});if(f==='wish')el.focus({preventScroll:true})}}
  if($('#q')&&$('#q').value)qDraw()}
 

@@ -802,6 +802,7 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='requests')return run(()=>authRequests_(b.sess,b.clear));
   if(b.action==='editors')return run(()=>authEditors_(b.sess,b.list));
   if(b.action==='ho')return run(()=>hoApi_(b));
+  if(/^line\./.test(String(b.action||'')))return run(()=>{if(typeof lineAdmin_!=='function')throw new Error('LINE 的伺服器程式還沒裝好，請管理者按「🔄 立即更新」再更新一次');return lineAdmin_(b)});  // 🤖 LINE 機器人設定（Line.gs，限管理員）
   if(/^study\./.test(String(b.action||'')))return run(()=>studyApi_(b));  // 專科讀書（Study.gs）
   if(/^surg\./.test(String(b.action||'')))return run(()=>surgApi_(b));
   if(/^push\./.test(String(b.action||''))&&typeof pushApi_==='function')return run(()=>pushApi_(b));  // 🔔 手機通知（Push.gs）  // 外科讀書：外專＋ATLS（Surg.gs）
