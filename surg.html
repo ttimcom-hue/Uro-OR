@@ -70,6 +70,7 @@ mark{background:light-dark(#ffe98a,#6b5a12);color:inherit;border-radius:3px;padd
 .muted{color:var(--mut);font-size:14px}
 .warn{color:var(--bad);font-size:14px}
 input,textarea,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:7px 10px}
+select{max-width:100%}
 .center{text-align:center}
 h2{font-size:18px;margin:0 0 8px}
 .big{font-size:42px}
@@ -101,7 +102,7 @@ details.tp summary{cursor:pointer;font-weight:700;display:flex;justify-content:s
 <script>window.AUTH_NOTE="任何 Google 帳號都可以。登入後會分開記每個人的題庫、作答紀錄和複習進度。"</script>
 <script src="auth.js?v=1"></script>
 <script src="study-bank.js?v=2" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/study-bank.js';document.head.appendChild(s)"></script>
-<script src="surg-bank.js?v=2" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/surg-bank.js';document.head.appendChild(s)"></script>
+<script src="surg-bank.js?v=3" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/surg-bank.js';document.head.appendChild(s)"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
 /* 外科讀書（surg.html）：外科專科（外專）與 ATLS 的考古題刷題、模考、錯題、重點。說明在 surg/說明.md，後端在 Surg.gs（POST action=surg.*）。
@@ -115,16 +116,16 @@ const LET='ABCDE';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('surg:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('surg:'+k,JSON.stringify(v))}catch(e){}}};
 let exam=LS.get('exam')==='atls'?'atls':'surg',tab='flash',err='';
 let I=null,D=null,cur=0,picked={},topic='',dN=20,busy=false;   // I 總覽、D 今日或錯題的題目
-let W=null,M=LS.get('mock:'+exam),MR=null,mTimer=0,NT=null,ntQ='',bMsg='',bBusy=false,bPub=false,bGive=false,RV=null;
+let W=null,M=LS.get('mock:'+exam),MR=null,mTimer=0,NT=null,ntQ='',bMsg='',bBusy=false,bPub=false,bGive=false,bYear='',pT='',pTopic='',pType='',RV=null;
 const QK='queue';
 // 上次讀到的總覽與背題卡存在本機（綁登入帳號＋外專/ATLS），再打開先顯示，背景再更新；登出就清掉
 const CK=()=>'c:'+exam+':',stale=x=>!x||!!x._c;
 const cGet=k=>{const c=LS.get(CK()+k),me=AUTH.me();if(!c||!me||c.e!==me.email||!c.v||typeof c.v!=='object')return null;c.v._c=1;return c.v};
 const cSet=(k,v)=>{const me=AUTH.me();if(!me||!v)return;LS.set(CK()+k,{e:me.email,v:Object.assign({},v,{_c:0})})};
 const cClr=()=>{try{Object.keys(localStorage).filter(k=>k.startsWith('surg:c:')).forEach(k=>localStorage.removeItem(k))}catch(e){}};
-const saveF=()=>{if(F&&!topic&&!fOnly)cSet('flash',{list:F.list.slice(F.i),left:F.left,n:fN,o:fOrd})};
-const useCache=()=>{I=cGet('info');const c=cGet('flash');F=c&&c.n===fN&&c.o===fOrd&&Array.isArray(c.list)&&c.list.length?{list:c.list,i:0,known:0,unk:0,left:c.left,_c:1}:null};
-let msel={},F=null,fN=LS.get('fN')||30,fOrd=LS.get('fOrd')||'pattern',fOnly='',fHide=!!LS.get('fHide'),fShow=false,fBusy=false;   // 背題：F={list,i,known,unk,left}
+const saveF=()=>{if(F&&!topic&&!fOnly&&!year)cSet('flash',{list:F.list.slice(F.i),left:F.left,n:fN,o:fOrd})};
+const useCache=()=>{I=cGet('info');const c=year?null:cGet('flash');F=c&&c.n===fN&&c.o===fOrd&&Array.isArray(c.list)&&c.list.length?{list:c.list,i:0,known:0,unk:0,left:c.left,_c:1}:null};
+let year=LS.get('year:'+exam)||'',msel={},F=null,fN=LS.get('fN')||30,fOrd=LS.get('fOrd')||'pattern',fOnly='',fHide=!!LS.get('fHide'),fShow=false,fBusy=false;   // 背題：F={list,i,known,unk,left}
 
 async function api(action,body){
  const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action,exam},body||{})))});
@@ -153,6 +154,11 @@ const empty=()=>`<div class="card center"><div class="big">📥</div><h2>${ename
 const AS=a=>SBANK.ansSet(a);
 // 把 ranges（[起,迄]，不重疊）包成 <mark>，其餘照常跳脫
 function hl(t,R,cls){t=String(t??'');R=(R||[]).slice().sort((a,b)=>a[0]-b[0]);let o='',p=0;R.forEach(([a,b])=>{if(a<p||b<=a)return;o+=esc(t.slice(p,a))+`<mark${cls?` class="${cls}"`:''}>${esc(t.slice(a,b))}</mark>`;p=b});return o+esc(t.slice(p))}
+// 年度選單（背題、刷題、模考、錯題共用）：選了就只出那一年的題目，外專／ATLS 分開記
+const yname=y=>y==='-'?'沒標年度':/^\d+$/.test(y)?y+' 年':y;
+const yearSel=()=>I.years&&I.years.length?`<select id="fyear" aria-label="選年度"><option value="">全部年度</option>${I.years.map(y=>`<option value="${esc(y.year)}" ${y.year===year?'selected':''}>${esc(yname(y.year))}（${y.n} 題，會 ${y.known}）</option>`).join('')}</select>`:'';
+function setYear(y){if(y===year)return;year=y;LS.set('year:'+exam,y||null);D=F=W=null;cur=0;picked={};msel={}}
+const loadTab=()=>{if(tab==='flash')loadFlash();else if(tab==='today')loadToday();else if(tab==='wrong')loadWrong();else render()};
 const mtag=q=>q.multi?' <span class="tag">複選</span>':'';
 
 // ---------- 題目卡（今日、錯題共用） ----------
@@ -171,14 +177,14 @@ async function pick(L,list,mode){const q=list[cur];if(!q||picked[q.id])return;pi
 
 function viewToday(){if(!I.total)return empty();
  const s=`<div class="stats"><div class="stat"><b>${I.due}</b><span>今天到期複習</span></div><div class="stat"><b>${I.fresh}</b><span>還沒做過</span></div><div class="stat"><b>${I.total}</b><span>可練習題數</span></div><div class="stat"><b>${I.notes}</b><span>重點條目</span></div></div>`;
- const opt=`<div class="row" style="margin:0 0 12px"><select id="topic" aria-label="只練某個主題"><option value="">全部主題</option>${I.topics.map(t=>`<option ${t.topic===topic?'selected':''}>${esc(t.topic)}</option>`).join('')}</select>
+ const opt=`<div class="row" style="margin:0 0 12px">${yearSel()}<select id="topic" aria-label="只練某個主題"><option value="">全部主題</option>${I.topics.map(t=>`<option ${t.topic===topic?'selected':''}>${esc(t.topic)}</option>`).join('')}</select>
   <select id="dn" aria-label="一組題數">${[10,20,30,50].map(n=>`<option value="${n}" ${n===dN?'selected':''}>一組 ${n} 題</option>`).join('')}</select></div>`;
  if(busy||!D)return s+opt+'<p class="muted">載入題目中…</p>';
  if(!D.list.length)return s+opt+'<div class="card center"><div class="big">🎉</div><h2>這個範圍都做完了</h2><p class="muted">到期的複習題會在之後的日子再出現。</p></div>';
  return s+opt+qCard(D.list[cur],cur,D.list.length,'today')}
-function viewWrong(){if(!W)return '<p class="muted">載入中…</p>';
- if(!W.list.length)return '<div class="card center"><div class="big">👍</div><h2>目前沒有錯題</h2><p class="muted">答錯的題目會放在這裡，連續答對升到第 3 盒就會離開錯題本。</p></div>';
- return `<p class="muted">答錯過、還沒穩定答對的題目（${W.list.length} 題，錯最多次的在前面）。</p>`+qCard(W.list[cur],cur,W.list.length,'wrong')}
+function viewWrong(){const ys=yearSel()?`<div class="row" style="margin:0 0 12px">${yearSel()}</div>`:'';if(!W)return ys+'<p class="muted">載入中…</p>';
+ if(!W.list.length)return ys+'<div class="card center"><div class="big">👍</div><h2>目前沒有錯題</h2><p class="muted">答錯的題目會放在這裡，連續答對升到第 3 盒就會離開錯題本。</p></div>';
+ return ys+`<p class="muted">答錯過、還沒穩定答對的題目（${W.list.length} 題，錯最多次的在前面）。</p>`+qCard(W.list[cur],cur,W.list.length,'wrong')}
 
 // ---------- 背題（看答案、標會不會，以及格為目標） ----------
 function examDays(){const d=LS.get('date:'+exam);if(!d)return null;const t=new Date(d+'T00:00:00+08:00')-Date.now();return Math.max(0,Math.ceil(t/864e5))}
@@ -189,7 +195,7 @@ function readyCard(){const r=I.ready||{total:I.total,known:0,seen:0,unknown:0,sc
   <p class="muted" style="margin:6px 0 0">會了 ${r.known} / ${r.total} 題・看過 ${r.seen}・還不會 ${r.unknown}${r.need?`・<b>再背會 ${r.need} 題就到及格線</b>`:'・<b>已過及格線，繼續把不會的背起來</b>'}</p>
   <div class="row" style="margin-top:8px"><label class="muted">考試日 <input type="date" id="fdate" value="${esc(LS.get('date:'+exam)||'')}"></label>${days!=null?`<span class="muted">還有 ${days} 天${rest&&days?`，每天背會 ${per} 題就能整份背完`:''}</span>`:''}</div></div>`}
 function viewFlash(){if(!I.total)return empty();
- const opt=`<div class="row" style="margin:0 0 12px"><select id="topic" aria-label="只背某個主題"><option value="">全部主題</option>${I.topics.map(t=>`<option ${t.topic===topic?'selected':''}>${esc(t.topic)}</option>`).join('')}</select>
+ const opt=`<div class="row" style="margin:0 0 12px">${yearSel()}<select id="topic" aria-label="只背某個主題"><option value="">全部主題</option>${I.topics.map(t=>`<option ${t.topic===topic?'selected':''}>${esc(t.topic)}</option>`).join('')}</select>
   <select id="fn2" aria-label="一組題數">${[20,30,50,100].map(n=>`<option value="${n}" ${n===fN?'selected':''}>一組 ${n} 題</option>`).join('')}</select>
   <select id="ford" aria-label="新題順序"><option value="pattern" ${fOrd==='pattern'?'selected':''}>好背的先（單一答案、全選、只少一個）</option><option value="upload" ${fOrd==='upload'?'selected':''}>照上傳順序</option></select>
   <label class="chip"><input type="checkbox" id="fonly" ${fOnly?'checked':''}> 只背不會的</label><label class="chip"><input type="checkbox" id="fhide" ${fHide?'checked':''}> 先遮答案</label></div>`;
@@ -223,9 +229,9 @@ function viewMock(){
  if(MR)return mockResult();
  if(M&&M.list)return mockRun();
  if(!I.total)return empty();
- const def=Math.min(I.mockN,I.total);
- return `<div class="card"><h2>${ename()}模考</h2><p class="muted">從你的題庫隨機抽題，限時作答，交卷後才看答案。${exam==='atls'?'ATLS 預設 40 題、80% 參考線。美國外科醫學會只寫明後測 75% 以上才給 CME，台灣課程的題數與及格線請以當期課程說明為準。':'外專筆試是中文命題的選擇題，百分制、60 分及格（外科醫學會甄審原則）。學會沒公告題數和有沒有倒扣，預設 100 題只是練習用。通過 ATLS 筆試可加 1 分（加分最多 8 分）。'}</p>
-  <div class="row"><label>題數 <input id="mn" type="number" min="5" max="${Math.min(200,I.total)}" value="${def}" style="width:80px"></label><label>每題秒數 <input id="ms" type="number" min="20" max="180" value="60" style="width:70px"></label><button class="btn" data-act="mstart">開始模考</button></div>
+ const Y=year&&(I.years||[]).find(y=>y.year===year),tot=Y?Y.n:I.total,def=Y?Math.min(200,tot):Math.min(I.mockN,tot);   // 選了年度就預設整份考
+ return `<div class="card"><h2>${ename()}模考</h2><p class="muted">從你的題庫隨機抽題（選年度就只抽那一年，預設整份），限時作答，交卷後才看答案。${exam==='atls'?'ATLS 預設 40 題、80% 參考線。美國外科醫學會只寫明後測 75% 以上才給 CME，台灣課程的題數與及格線請以當期課程說明為準。':'外專筆試是中文命題的選擇題，百分制、60 分及格（外科醫學會甄審原則）。學會沒公告題數和有沒有倒扣，預設 100 題只是練習用。通過 ATLS 筆試可加 1 分（加分最多 8 分）。'}</p>
+  <div class="row">${yearSel()}<label>題數 <input id="mn" type="number" min="5" max="${Math.min(200,tot)}" value="${def}" style="width:80px"></label><label>每題秒數 <input id="ms" type="number" min="20" max="180" value="60" style="width:70px"></label><button class="btn" data-act="mstart">開始模考</button></div>
   ${I.mocks.length?`<h2 style="margin-top:16px">最近成績</h2><table class="tbl">${I.mocks.slice().reverse().map(m=>`<tr><td>${esc(m.at.slice(0,16))}</td><td class="n">${m.ok} / ${m.n}</td><td class="n ${m.score<I.pass*100?'low':''}">${m.score} 分</td></tr>`).join('')}</table>`:''}</div>`}
 function mockLeft(){return Math.max(0,Math.round((M.deadline-Date.now())/1000))}
 function mockRun(){const q=M.list[M.i],a=M.ans;const left=mockLeft();
@@ -257,13 +263,17 @@ function viewNotes(){if(!NT)return '<p class="muted">載入中…</p>';
  const k=ntQ.trim().toLowerCase(),L=NT.list.filter(n=>!k||(n.topic+' '+n.text).toLowerCase().includes(k));const by={};L.forEach(n=>{(by[n.topic]=by[n.topic]||[]).push(n)});
  return `<div class="row" style="margin:0 0 12px"><input id="ntq" placeholder="搜尋重點" value="${esc(ntQ)}" style="flex:1"></div><div class="card">${Object.keys(by).map(t=>`<details class="tp" ${k?'open':''}><summary><span>${esc(t)}</span><span class="muted">${by[t].length}</span></summary>${by[t].map(n=>`<div class="note">${esc(n.text)}${n.src||n.pub?`<small>${esc(n.src)}${n.pub?'（公用）':''}</small>`:''}</div>`).join('')}</details>`).join('')||'<p class="muted">沒有符合的重點。</p>'}</div>`}
 function viewProg(){if(!I.total)return empty();
- return `<div class="card"><h2>各主題正確率</h2><p class="muted">正確率低、題數多的主題排前面，點主題名稱直接練那一類。</p><table class="tbl"><tr><th>主題</th><th>題數</th><th>做過</th><th>正確率</th></tr>${I.topics.map(t=>`<tr><td><a href="#today" data-topic="${esc(t.topic)}">${esc(t.topic)}</a></td><td class="n">${t.n}</td><td class="n">${t.seen}</td><td class="n ${t.acc!=null&&t.acc<60?'low':''}">${t.acc==null?'—':t.acc+'%'}</td></tr>`).join('')}</table></div>
+ return `${I.years&&I.years.length?`<div class="card"><h2>各年度進度</h2><p class="muted">點年度只背那一年的考古題。</p><table class="tbl"><tr><th>年度</th><th>題數</th><th>會了</th><th>正確率</th></tr>${I.years.map(y=>`<tr><td><a href="#flash" data-year="${esc(y.year)}">${esc(yname(y.year))}</a></td><td class="n">${y.n}</td><td class="n">${y.known}</td><td class="n ${y.acc!=null&&y.acc<60?'low':''}">${y.acc==null?'—':y.acc+'%'}</td></tr>`).join('')}</table></div>`:''}<div class="card"><h2>各主題正確率</h2><p class="muted">正確率低、題數多的主題排前面，點主題名稱直接練那一類。</p><table class="tbl"><tr><th>主題</th><th>題數</th><th>做過</th><th>正確率</th></tr>${I.topics.map(t=>`<tr><td><a href="#today" data-topic="${esc(t.topic)}">${esc(t.topic)}</a></td><td class="n">${t.n}</td><td class="n">${t.seen}</td><td class="n ${t.acc!=null&&t.acc<60?'low':''}">${t.acc==null?'—':t.acc+'%'}</td></tr>`).join('')}</table></div>
   ${I.mocks.length?`<div class="card"><h2>模考紀錄</h2><table class="tbl">${I.mocks.slice().reverse().map(m=>`<tr><td>${esc(m.at.slice(0,16))}</td><td class="n">${m.ok} / ${m.n}</td><td class="n">${m.score} 分</td></tr>`).join('')}</table></div>`:''}`}
 function viewBank(){
  return `<div class="notice">📌 考古題、ATLS 手冊和補習班講義都有著作權：只上傳<b>自己整理、自己使用</b>的內容。題目存在私人的 Google 試算表，<b>沒有投稿的只有你自己看得到</b>，GitHub 公開網站上沒有任何題目。請勿放病人資料（病歷號、身分證號、電話會被擋下）。</div>
  <div class="card"><h2>${ename()}題庫</h2><p class="muted">你上傳的 ${I.mine} 題${I.pub?`・公用 ${I.pub} 題`:''}${I.give&&I.give.wait?`・投稿待審 ${I.give.wait} 題`:''}${I.give&&I.give.ok?`・投稿已公開 ${I.give.ok} 題`:''}${I.review?`・<b>待查 ${I.review} 題</b>（沒有答案，補上後重傳同一題就會更新）`:''}</p>
-  <h2 style="margin-top:14px">上傳選擇題</h2><p class="muted">CSV 欄位：題目、A～E、答案、主題、年度、題號、解析、來源（和泌尿專科讀書同一種格式）。同一題重傳會更新，不會重複。</p>
+  <h2 style="margin-top:14px">上傳選擇題</h2><p class="muted">CSV 欄位：題目、A～E、答案、主題、年度、題號、解析、來源（和泌尿專科讀書同一種格式）。同一題重傳會更新，不會重複；好幾年都考過的題目，年度會合併。「主題」空白的會用關鍵字自動分類，分錯的改好重傳就會更新。</p>
+  <div class="row"><label>檔案沒寫年度時，算 <input id="byear" type="number" min="80" max="159" placeholder="例如 114" value="${esc(bYear)}" style="width:110px"> 年的考題</label></div>
   <div class="row"><button class="btn ghost small" data-act="tpl" data-k="mcq">⬇️ 下載範本</button><input type="file" id="fq" accept=".csv,.txt,.tsv"><button class="btn small" data-act="up" data-k="mcq" ${bBusy?'disabled':''}>上傳</button></div>
+  <details class="tp" ${pT?'open':''}><summary><span>📋 從 Quizlet 貼上匯入</span></summary><p class="muted">在 Quizlet 打開學習集 →「⋯」→ 匯出 → 複製文字，貼到下面（不能匯出的，選取整段題目複製也可以）。年度填上面那格，一次貼一科，選好主題和題型。</p>
+   <div class="row"><select id="ptopic" aria-label="貼上題目的主題"><option value="">主題：自動分類</option>${I.cats.map(c=>`<option ${c===pTopic?'selected':''}>${esc(c)}</option>`).join('')}</select><select id="ptype" aria-label="貼上題目的題型"><option value="">題型：看答案（兩個以上＝複選）</option><option value="單選" ${pType==='單選'?'selected':''}>單選</option><option value="複選" ${pType==='複選'?'selected':''}>複選</option></select></div>
+   <textarea id="ptext" rows="7" style="width:100%;margin-top:8px" placeholder="（假題）下列何者正確？ A. 甲 B. 乙 C. 丙 D. 丁 E. 戊	B">${esc(pT)}</textarea><div class="row"><button class="btn small" data-act="paste" ${bBusy?'disabled':''}>讀取並匯入</button></div></details>
   <h2 style="margin-top:18px">上傳重點</h2><p class="muted">CSV 欄位：主題、重點、出處。一列一條，會出現在「重點」分頁，可以搜尋。</p>
   <div class="row"><button class="btn ghost small" data-act="tpl" data-k="note">⬇️ 下載範本</button><input type="file" id="fn" accept=".csv,.txt,.tsv"><button class="btn small" data-act="up" data-k="note" ${bBusy?'disabled':''}>上傳</button></div>
   ${I.admin?`<div class="row"><label class="chip"><input type="checkbox" id="bpub" ${bPub?'checked':''}> 放進公用題庫（管理員；${I.open?'所有登入的帳號，包含外院，':'登入的科內帳號'}都練得到）</label></div>`:''}
@@ -276,33 +286,41 @@ function viewReview(){return `<div class="card" id="rv"><h2>待審投稿 ${RV.n}
 async function upload(k){const f=$(k==='note'?'#fn':'#fq').files[0];if(!f){alert('先選一個 CSV 檔');return}
  const text=await f.text();const P=k==='note'?SBANK.noteFromCsv(text):BANK.mcqFromCsv(text);if(P.err){bMsg=esc(P.err);render();return}
  if(k!=='note'){const T=SBANK.mcqTypes(BANK.parseCsv(text));P.rows.forEach((r,i)=>{r.type=T[i]||''})}
+ return sendRows(k,P.rows)}
+// 貼上匯入（Quizlet 匯出或整頁複製）：先說讀到幾題、哪些看不懂，按確定才送
+async function pasteUp(){const P=SBANK.mcqFromPaste(pT);if(!P.rows.length){alert('讀不到題目。每題要有 A～E 選項，答案放在題目後面（Tab 或下一行）。');return}
+ const no=P.bad.length?`\n\n有 ${P.bad.length} 段看不懂，不會匯入：\n`+P.bad.slice(0,5).map(x=>'・'+x.replace(/\s+/g,' ').slice(0,40)).join('\n'):'';
+ if(!confirm(`讀到 ${P.rows.length} 題（${bYear?bYear+' 年':'沒填年度'}・${pTopic||'自動分類'}），匯入？\n\n第一題：${P.rows[0].q.slice(0,50)}\n答案 ${P.rows[0].ans}`+no))return;
+ P.rows.forEach(r=>{r.topic=pTopic;r.type=pType});if(await sendRows('mcq',P.rows)){pT='';render()}}
+async function sendRows(k,rows){let au=0,done=false;if(k!=='note')rows.forEach(r=>{if(!r.year)r.year=bYear;if(!r.topic&&(r.topic=SBANK.guessTopic(exam,r)))au++});
  bBusy=true;bMsg='上傳中…';render();let add=0,upd=0,rev=0,bad=0,notes=[],gv=0;
- try{for(let i=0;i<P.rows.length;i+=1500){const r=await api('surg.upload',{kind:k,rows:P.rows.slice(i,i+1500),pub:bPub,give:bGive&&!bPub});gv+=r.give||0;add+=r.add;upd+=r.upd;rev+=r.rev||0;bad+=r.bad;notes=notes.concat(r.notes||[])}
-  bMsg=`上傳完成：新增 ${add}、更新 ${upd}${gv?`、投稿待審 ${gv}`:''}${rev?`、待查 ${rev}（沒有答案）`:''}${bad?`、擋下 ${bad}`:''}。${notes.length?'<br>'+notes.slice(0,10).map(esc).join('<br>'):''}`;I=null;D=null;W=null;NT=null;loadInfo()}
- catch(e){bMsg='上傳失敗：'+esc(e.message)}bBusy=false;render()}
+ try{for(let i=0;i<rows.length;i+=1500){const r=await api('surg.upload',{kind:k,rows:rows.slice(i,i+1500),pub:bPub,give:bGive&&!bPub});gv+=r.give||0;add+=r.add;upd+=r.upd;rev+=r.rev||0;bad+=r.bad;notes=notes.concat(r.notes||[])}
+  bMsg=`上傳完成：新增 ${add}、更新 ${upd}${gv?`、投稿待審 ${gv}`:''}${rev?`、待查 ${rev}（沒有答案）`:''}${bad?`、擋下 ${bad}`:''}${au?`、自動分類 ${au} 題`:''}。${notes.length?'<br>'+notes.slice(0,10).map(esc).join('<br>'):''}`;I=null;D=null;W=null;F=null;NT=null;done=true;loadInfo()}
+ catch(e){bMsg='上傳失敗：'+esc(e.message)}bBusy=false;render();return done}
 function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 
 // ---------- 載入與畫面 ----------
 let iP=null;
-function loadInfo(){return iP||(iP=(async()=>{err='';try{await flush();I=await api('surg.info');cSet('info',I)}catch(e){err=e.message;if(I&&I._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render();if(I&&tab==='today'&&!D)loadToday();if(I&&tab==='flash'&&stale(F))loadFlash()})().finally(()=>{iP=null}))}
-async function loadToday(){if(busy)return;busy=true;render();try{D=await api('surg.today',{n:dN,topic});cur=0;picked={};msel={}}catch(e){err=e.message}busy=false;render()}
-async function loadFlash(){if(fBusy)return;fBusy=true;const bg=F&&F._c,q={n:fN,topic,only:fOnly,order:fOrd};if(!bg)render();
+function loadInfo(){return iP||(iP=(async()=>{err='';try{await flush();I=await api('surg.info');cSet('info',I);if(year&&!(I.years||[]).some(y=>y.year===year)){setYear('');if(tab==='wrong')loadWrong()}}catch(e){err=e.message;if(I&&I._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render();if(I&&tab==='today'&&!D)loadToday();if(I&&tab==='flash'&&stale(F))loadFlash()})().finally(()=>{iP=null}))}
+async function loadToday(){if(busy)return;busy=true;render();const q={n:dN,topic,year};try{const r=await api('surg.today',q);if(q.n!==dN||q.topic!==topic||q.year!==year){busy=false;return loadToday()}D=r;cur=0;picked={};msel={}}catch(e){err=e.message}busy=false;render()}
+async function loadFlash(){if(fBusy)return;fBusy=true;const bg=F&&F._c,q={n:fN,topic,year,only:fOnly,order:fOrd};if(!bg)render();
  try{const r=await api('surg.flash',q);
-  if(q.n!==fN||q.topic!==topic||q.only!==fOnly||q.order!==fOrd){fBusy=false;return loadFlash()}   // 載入中改了範圍，照新的再讀一次
+  if(q.n!==fN||q.topic!==topic||q.year!==year||q.only!==fOnly||q.order!==fOrd){fBusy=false;return loadFlash()}   // 載入中改了範圍，照新的再讀一次
   if(bg&&F&&F._c&&(F.i>0||fShow)){F._c=0;F.left=r.left}   // 已經開始背上次的卡，就不打斷
   else{F={list:r.list,i:0,known:0,unk:0,left:r.left};fShow=false}
   saveF()}
  catch(e){if(!(F&&F._c&&!/denied|auth/.test(e.message)))err=e.message}fBusy=false;render()}
-async function loadWrong(){W=null;render();try{W=await api('surg.wrong');cur=0;picked={}}catch(e){err=e.message}render()}
+async function loadWrong(){W=null;render();const y=year;try{const r=await api('surg.wrong',{year:y});if(y!==year)return;W=r;cur=0;picked={}}catch(e){err=e.message}render()}
 async function loadNotes(){try{NT=await api('surg.notes')}catch(e){err=e.message}render()}
 function render(){head();const g=gate();if(g){$('#main').innerHTML=g;return}
  $('#main').innerHTML=({flash:viewFlash,today:viewToday,mock:viewMock,wrong:viewWrong,notes:viewNotes,prog:viewProg,bank:viewBank}[tab])()}
 function route(){const h=location.hash.slice(1);const was=tab;tab=TABS.some(x=>x[0]===h)?h:'flash';if(was!==tab){cur=0;picked={}}render();
  if(!AUTH.signedIn()||!I)return;if(tab==='today'&&!D)loadToday();if(tab==='flash'&&!F)loadFlash();if(tab==='wrong')loadWrong();if(tab==='notes'&&!NT)loadNotes()}
-function setExam(k){if(k===exam)return;exam=k;LS.set('exam',k);I=D=W=NT=MR=F=null;if(AUTH.signedIn())useCache();M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
+function setExam(k){if(k===exam)return;exam=k;LS.set('exam',k);year=LS.get('year:'+k)||'';I=D=W=NT=MR=F=null;if(AUTH.signedIn())useCache();M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
 
-document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-exam],[data-act],[data-tog],[data-pick],[data-mpick],[data-mgo],[data-rgo],[data-topic]');if(!t)return;
+document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-exam],[data-act],[data-tog],[data-pick],[data-mpick],[data-mgo],[data-rgo],[data-topic],[data-year]');if(!t)return;
  if(t.dataset.exam)return setExam(t.dataset.exam);
+ if(t.dataset.year!=null){topic='';setYear(t.dataset.year);return}   // 連結會換到背題分頁，route() 再讀題目
  if(t.dataset.topic!=null){topic=t.dataset.topic;D=null;F=null;return}
  if(t.dataset.tog){const q=(tab==='wrong'?W:D).list[cur];if(!q||picked[q.id])return;const L=t.dataset.tog,c=msel[q.id]||'';msel[q.id]=c.includes(L)?c.replace(L,''):(c+L).split('').sort().join('');render();return}
  if(t.dataset.pick)return pick(t.dataset.pick,(tab==='wrong'?W:D).list,tab==='wrong'?'wrong':'today');
@@ -319,7 +337,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  else if(a==='freload'){F=null;loadFlash()}
  else if(a==='reload'){D=null;loadToday()}
  else if(a==='wreload')loadWrong();
- else if(a==='mstart'){const n=+$('#mn').value||I.mockN,s=+$('#ms').value||60;try{const r=await api('surg.mock',{n});M={list:r.list,ans:{},i:0,start:Date.now(),deadline:Date.now()+r.list.length*s*1000};LS.set('mock:'+exam,M);tick();render()}catch(x){alert('出題失敗：'+x.message)}}
+ else if(a==='mstart'){const n=+$('#mn').value||I.mockN,s=+$('#ms').value||60;try{const r=await api('surg.mock',{n,year});M={list:r.list,ans:{},i:0,start:Date.now(),deadline:Date.now()+r.list.length*s*1000};LS.set('mock:'+exam,M);tick();render()}catch(x){alert('出題失敗：'+x.message)}}
  else if(a==='mprev'){M.i--;LS.set('mock:'+exam,M);render()}
  else if(a==='mnext'){M.i++;LS.set('mock:'+exam,M);render()}
  else if(a==='msubmit')submitMock(false);
@@ -327,14 +345,15 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  else if(a==='mdone'){MR=null;render()}
  else if(a==='tpl')dl((exam==='atls'?'ATLS':'外專')+(k==='note'?'重點':'選擇題')+'範本.csv',k==='note'?SBANK.noteTemplate(exam):SBANK.mcqTemplate(exam));
  else if(a==='up')upload(k);
+ else if(a==='paste')pasteUp();
  else if(a==='rv'){try{RV=RV?null:await api('surg.review');render()}catch(x){alert('讀不到：'+x.message)}}
  else if(a==='rvok'||a==='rvno'){const ids=[...document.querySelectorAll('[data-rv]:checked')].map(x=>x.dataset.rv);if(!ids.length)return;try{const r=await api('surg.reviewDo',{ids,ok:a==='rvok'});bMsg=a==='rvok'?`已放進公用 ${r.ok} 題${r.dup?`，重複略過 ${r.dup} 題`:''}`:`已退回 ${r.no} 題`;RV=null;I=D=W=NT=null;loadInfo()}catch(x){alert('沒有成功：'+x.message)}}
  else if(a==='del'){if(!confirm('刪除你上傳的所有'+ename()+(k==='note'?'重點':'選擇題')+'？'+(bPub?'（公用題庫）':'公用的不受影響。')))return;try{const r=await api('surg.bankDelete',{kind:k,pub:bPub});bMsg='已刪除 '+r.n+' 筆';I=D=W=NT=null;loadInfo()}catch(x){alert('刪不掉：'+x.message)}}
  else if(a==='reload'){err='';loadInfo()}});
-document.addEventListener('change',e=>{const id=e.target.id;if(id==='topic'){topic=e.target.value;D=null;F=null;tab==='flash'?loadFlash():loadToday()}
+document.addEventListener('change',e=>{const id=e.target.id;if(id==='fyear'){setYear(e.target.value);loadTab()}else if(id==='byear')bYear=e.target.value;else if(id==='ptopic')pTopic=e.target.value;else if(id==='ptype')pType=e.target.value;else if(id==='topic'){topic=e.target.value;D=null;F=null;tab==='flash'?loadFlash():loadToday()}
  else if(id==='fn2'){fN=+e.target.value;LS.set('fN',fN);F=null;loadFlash()}else if(id==='ford'){fOrd=e.target.value;LS.set('fOrd',fOrd);F=null;loadFlash()}else if(id==='fonly'){fOnly=e.target.checked?'unknown':'';F=null;loadFlash()}
  else if(id==='fhide'){fHide=e.target.checked;LS.set('fHide',fHide);render()}else if(id==='fdate'){LS.set('date:'+exam,e.target.value||null);render()}else if(id==='dn'){dN=+e.target.value;D=null;loadToday()}else if(id==='bpub')bPub=e.target.checked;else if(id==='bgive')bGive=e.target.checked});
-document.addEventListener('input',e=>{if(e.target.id==='ntq'){ntQ=e.target.value;const p=e.target.selectionStart;render();const el=$('#ntq');el.focus();el.setSelectionRange(p,p)}});
+document.addEventListener('input',e=>{if(e.target.id==='ptext')pT=e.target.value;if(e.target.id==='ntq'){ntQ=e.target.value;const p=e.target.selectionStart;render();const el=$('#ntq');el.focus();el.setSelectionRange(p,p)}});
 // 背題鍵盤：1/J 會了、2/K 還不會、空白鍵看答案
 document.addEventListener('keydown',e=>{if(tab!=='flash'||!F||F.i>=F.list.length||e.ctrlKey||e.metaKey||e.altKey)return;if(/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||''))return;
  const show=!fHide||fShow,k=e.key.toLowerCase();if(!show&&(k===' '||k==='enter')){e.preventDefault();fShow=true;render();return}
