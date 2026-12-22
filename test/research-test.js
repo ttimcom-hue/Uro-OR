@@ -108,7 +108,7 @@ function page(opt) {
   w.window = w;
   if (opt.past) w.RSPAST = opt.past;
   vm.createContext(w);
-  vm.runInContext(main + '\nthis.__={render,load,pmAuto,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},near,topicsOf,topDone,topAct,residents,others,parseImp,R:()=>R};', w, { filename: 'research.html' });
+  vm.runInContext(main + '\nthis.__={render,load,pmAuto,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},near,topicsOf,topDone,topAct,STAGES,PHASES,stName,stCode,phase,residents,others,parseImp,R:()=>R};', w, { filename: 'research.html' });
   return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
 }
 const tick = () => new Promise(r => setImmediate(r));
@@ -253,10 +253,19 @@ const tick = () => new Promise(r => setImmediate(r));
         assert.ok(!v.items[1].old && v.items[1].x.type === '病例報告' && v.items[1].x.abs === 'Kidney Abstract' && !v.items[1].x.journal);
         const m = parseImp('負責人｜甲甲\n撰寫｜（假）一\n負責人｜乙乙\n分析｜（假）二'); assert.deepStrictEqual(plain(m.items.map(i => i.x.who)), ['甲甲', '乙乙']);
         assert.strictEqual(parseImp('撰寫｜（假）一\n負責人｜乙乙\n分析｜（假）二').bad.length, 1);
+        assert.deepStrictEqual(plain(parseImp('負責人｜甲甲\n有題目｜（假）一\n開始收案｜（假）二\n統計中｜（假）三\n撰寫中｜（假）四\n投稿中｜（假）五').items.map(i => i.x.st)), ['構想', '收案中', '分析', '撰寫', '投稿']);
         assert.strictEqual(parseImp('撰寫｜x').bad.length, 1); assert.strictEqual(parseImp('負責人｜甲甲\n亂寫｜x').bad.length, 1);
         assert.ok(/病歷號/.test(parseImp('負責人｜甲甲\n撰寫｜病人 12345678').bad[0]));
         R().papers = keep;
       });
+    t('階段：每個存的值都有顯示名稱、換得回來，依階段分組', () => {
+      const { STAGES, PHASES, stName, stCode, phase, R } = Y.X;
+      assert.deepStrictEqual(plain(PHASES.flatMap(p => p.slice(1)).concat('暫停')), plain(STAGES));
+      STAGES.forEach(s => assert.strictEqual(stCode(stName(s)), s));
+      assert.ok(phase('IRB 送審') === 'IRB 申請中' && phase('分析') === '統計中' && phase('') === '還沒填階段' && stCode('亂寫') === '');
+      const keep = R().papers; R().papers = [{ id: 'g1', title: '（假）分組用題目', who: '（假）住院醫師甲', st: '分析' }];
+      Y.X.setTab('papers'); Y.X.render(); assert.ok(/<h3>統計中（1）/.test(Y.main()) && /data-pf="g:統計中"/.test(Y.main())); R().papers = keep;
+    });
     }
     t('research-past.js：欄位齊全、id 不重複、沒有像病人資料的數字', () => {
       const w = { window: {} }; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'research-past.js'), 'utf8'), w);
