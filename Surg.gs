@@ -192,10 +192,39 @@ function surgUsable_(q) { return q.opts.length >= 2 && /^([A-E](\/[A-E]){0,3}|[A
 // 這個人在這個考試看得到的題目（自己的＋公用的）
 function surgQs_(ss, email, exam) {
   const pub = surgPubOk_(email, exam);
-  return surgTab_(ss, '題目').rows.map(surgQ_).filter(q => {
+  return surgGroups_(surgTab_(ss, '題目').rows.map(surgQ_).filter(q => {
     q.mine = em_(q.owner) === email;
     return q.exam === exam && (q.mine || (pub && (q.owner === SURG_PUB || q.give === '通過')));
+  }));
+}
+// 組合題（題幹寫「【組合題15-18】」、「題組 15~18」）：同一組的題目 q.grp 指到同一個陣列，出題時排在一起。
+// 不同科的題號會重複，所以要同擁有者、同年度、同來源（「｜」前面那段），而且題號要一路遞增才算同一組。
+function surgGroups_(qs) {
+  const open = {};
+  qs.forEach(q => {
+    const m = q.q.slice(0, 40).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 65248)).match(/(?:組合題|題組)\D{0,4}(\d{1,3})\s*[-－–—~～至到]\s*(\d{1,3})/);
+    if (!m) return;
+    const a = +m[1], z = +m[2], no = parseInt(q.no, 10);
+    if (!(no >= a && no <= z) || z - a > 9) return;
+    const src = /｜/.test(q.src) ? q.src.split('｜')[0].replace(/\d+\s*$/, '') : '';
+    const k = [q.owner, q.year, src, a, z].join('|');
+    let g = open[k];
+    if (!g || no <= parseInt(g[g.length - 1].no, 10)) g = open[k] = [];
+    g.push(q); q.grp = g;
   });
+  return qs;
+}
+// 清單裡同一組的題目移到一起（照題號），放在這組第一次出現的位置；不加題也不少題
+function surgTogether_(list) {
+  const inn = {}, done = {}, out = [];
+  list.forEach(q => { inn[q.id] = 1; });
+  list.forEach(q => (q.grp || [q]).forEach(x => { if (inn[x.id] && !done[x.id]) { done[x.id] = 1; out.push(x); } }));
+  return out;
+}
+// 取前 n 題；剛好切在一組中間時，把那一組拿完
+function surgTake_(list, n) {
+  while (n > 0 && n < list.length && list[n].grp && list[n].grp === list[n - 1].grp) n++;
+  return list.slice(0, n);
 }
 function surgStates_(ss, email) {
   const m = {};
@@ -206,7 +235,9 @@ function surgStates_(ss, email) {
   return m;
 }
 function surgItem_(q, st) {
-  return { id: q.id, topic: q.topic, q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, src: q.src || (q.mine ? '個人題庫' : '公用題庫'),
+  const g = q.grp && q.grp.length > 1 ? q.grp : null, gi = g ? g.indexOf(q) : 0;
+  return { grp: g ? g[0].id : undefined, pre: gi > 0 ? g.slice(0, gi).map(x => ({ no: x.no, q: x.q })) : undefined,   // pre：同一組前面幾題的題幹（「承上題」要看）
+    id: q.id, topic: q.topic, q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, src: q.src || (q.mine ? '個人題庫' : '公用題庫'),
     year: q.year, no: q.no, box: st ? st.box : null, seen: st ? st.n : 0, multi: surgMulti_(q) };
 }
 
@@ -291,16 +322,19 @@ function surgTodayApi_(email, b) {
 function surgPick_(use, st, today, n, rand) {
   const due = use.filter(q => st[q.id] && st[q.id].due && st[q.id].due <= today)
     .sort((a, c) => st[a.id].box - st[c.id].box || (st[a.id].due < st[c.id].due ? -1 : st[a.id].due > st[c.id].due ? 1 : 0));
-  const out = due.slice(0, n);
+  const out = surgTogether_(due.slice(0, n));
   const room = n - out.length;
   if (room > 0) {
-    const by = {};
-    surgShuffle_(use.filter(q => !st[q.id]), rand).forEach(q => { (by[q.topic] = by[q.topic] || []).push(q); });
+    const by = {}, inn = {}, used = {};
+    surgShuffle_(use.filter(q => !st[q.id]), rand).forEach(q => { inn[q.id] = 1; (by[q.topic] = by[q.topic] || []).push(q); });
     const ks = Object.keys(by);
     let k = 0, added = 0;
     while (added < room && ks.some(t => by[t].length)) {
       const t = ks[k++ % ks.length];
-      if (by[t].length) { out.push(by[t].shift()); added++; }
+      const q = by[t].shift();
+      if (!q || used[q.id]) continue;
+      // 組合題整組一起出（還沒做過的），題數可能多一兩題
+      (q.grp || [q]).forEach(x => { if (inn[x.id] && !used[x.id]) { used[x.id] = 1; out.push(x); added++; } });
     }
   }
   return out;
@@ -318,9 +352,9 @@ function surgFlash_(email, b) {
     .sort((a, c) => st[a.id].box - st[c.id].box || (st[a.id].due < st[c.id].due ? -1 : st[a.id].due > st[c.id].due ? 1 : 0));
   let fresh = use.filter(q => !st[q.id]);
   if (b.order !== 'upload') fresh = fresh.map((q, i) => [surgPattern_(q), i, q]).sort((a, c) => a[0] - c[0] || a[1] - c[1]).map(x => x[2]);
-  const order = only === 'unknown' ? unk : only === 'fresh' ? fresh : unk.concat(due, fresh);
+  const order = (only === 'unknown' ? [unk] : only === 'fresh' ? [fresh] : [unk, due, fresh]).map(surgTogether_).reduce((a, c) => a.concat(c), []);
   const keys = surgKeys_(ss, email);
-  return { list: order.slice(0, n).map(q => Object.assign(surgItem_(q, st[q.id]), { pat: surgPattern_(q), key: keys[q.id] ? keys[q.id].text : '' })), left: { unknown: unk.length, due: due.length, fresh: fresh.length } };
+  return { list: surgTake_(order, n).map(q => Object.assign(surgItem_(q, st[q.id]), { pat: surgPattern_(q), key: keys[q.id] ? keys[q.id].text : '' })), left: { unknown: unk.length, due: due.length, fresh: fresh.length } };
 }
 // 標記會／不會：會＝升一盒（隔 1、3、7… 天再看）；不會＝回第 0 盒、今天就再出現
 function surgMark_(email, b) {
@@ -382,7 +416,15 @@ function surgMock_(email, b) {
   const exam = surgExam_(b.exam), ss = surgSS_(), year = String(b.year || '');
   const use = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => surgInYear_(q, year));
   const n = Math.max(5, Math.min(200, +b.n || SURG_EXAMS[exam].mockN));
-  return { list: surgShuffle_(use.slice()).slice(0, n).map(q => surgItem_(q, null)).map(x => Object.assign(x, { ans: undefined, exp: undefined })), sec: 60 };
+  // 抽題：組合題整組抽、照題號連續；放不下的組就跳過
+  const inn = {}, done = {}, out = [];
+  use.forEach(q => { inn[q.id] = 1; });
+  surgShuffle_(use.slice()).forEach(q => {
+    const g = (q.grp || [q]).filter(x => inn[x.id] && !done[x.id]);
+    if (!g.length || out.length + g.length > n) return;
+    g.forEach(x => { done[x.id] = 1; out.push(x); });
+  });
+  return { list: out.map(q => surgItem_(q, null)).map(x => Object.assign(x, { ans: undefined, exp: undefined })), sec: 60 };
 }
 function surgMockSubmit_(email, b) {
   const exam = surgExam_(b.exam);
@@ -424,7 +466,7 @@ function surgWrong_(email, b) {
   const st = surgStates_(ss, email);
   const list = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => st[q.id] && st[q.id].n > st[q.id].ok && st[q.id].box < 3 && surgInYear_(q, year))
     .sort((a, c) => (st[c.id].n - st[c.id].ok) - (st[a.id].n - st[a.id].ok)).slice(0, 100);
-  return { list: list.map(q => surgItem_(q, st[q.id])) };
+  return { list: surgTogether_(list).map(q => surgItem_(q, st[q.id])) };
 }
 
 function surgNoteRows_(ss, email, exam) {
