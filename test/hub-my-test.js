@@ -1,22 +1,7 @@
 // 科務入口「👤 我的今天」整頁測試：真的調度板存刀表 → 入口顯示同一個刀房；名單改過就不顯示過期的分配；
 // 值班、休假、要報告的、科會待辦、選人；病人資料不出現。假資料、不連網。用法：node test/hub-my-test.js
-const http = require('http'), fs = require('fs'), path = require('path'), assert = require('assert');
-let chromium; try { ({ chromium } = require('playwright')); } catch (e) { console.log('沒有 Playwright，略過'); process.exit(0); }
-const ROOT = path.join(__dirname, '..'), db = {};
-const api = (m, q, body) => { if (m === 'POST') { const b = JSON.parse(body || '{}'); if (b.action === 'setMany') b.items.forEach(x => { db[x.key] = x.value }); else if (!b.action) db[b.key] = b.value; return { ok: true, value: null } }
-  if (q.get('action') === 'authcfg') return { ok: true, value: { on: false } };
-  if (q.get('keys')) return { ok: true, value: Object.fromEntries(q.get('keys').split(',').map(k => [k, db[k] ?? null])) };
-  return { ok: true, value: q.get('key') ? db[q.get('key')] ?? null : null } };
-const server = http.createServer((req, res) => { const f = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'index.html');
-  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end() }
-  res.writeHead(200, { 'Content-Type': /\.html$/.test(f) ? 'text/html; charset=utf-8' : 'text/javascript' }); fs.createReadStream(f).pipe(res) });
-(async () => {
-  await new Promise(r => server.listen(0, r)); const B = 'http://localhost:' + server.address().port + '/', b = await chromium.launch();
-  try {
-    const ctx = await b.newContext({ viewport: { width: 1200, height: 900 }, serviceWorkers: 'block' }), errs = [];
-    await ctx.route(/^https:/, r => r.abort());
-    await ctx.route(/script\.google/, async r => { const q = r.request(), u = new URL(q.url()); r.fulfill({ contentType: 'application/json', body: JSON.stringify(api(q.method(), u.searchParams, q.postData())) }) });
-    const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
+const assert = require('assert'), hub = require('./hub-env.js');
+hub(async ({ p, B, db, errs }) => {
     await p.goto(B + 'hub.html');
     const [T, M] = await p.evaluate(() => { const f = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') }; return [f(0), f(1)] }), D = n => { const d = new Date(T + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) };
     const cs = (d, L) => L.map(([room, surgeon, proc], i) => ({ id: d + i, date: d, room, hisRoom: room, pt: '', surgeon, procs: [proc], spec: [], time: '', md: null, anes: 'GA', order: i + 1 }));
@@ -45,5 +30,4 @@ const server = http.createServer((req, res) => { const f = path.join(ROOT, decod
     db['config/main'].cfg.leaves.push({ r: 'a', from: T, to: T, type: '病假', half: 'pm' }); t = await mine('a'); assert(/請看調度板/.test(t) && !/上午 R23/.test(t), '改過就請看調度板');
     t = await mine('-'); assert(/選一次就好/.test(t), '可以取消'); assert.deepStrictEqual(errs, []);
     console.log('我的今天測試通過');
-  } finally { await b.close(); server.close() }
-})().catch(e => { console.error(e); process.exit(1) });
+});
