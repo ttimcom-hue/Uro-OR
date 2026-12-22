@@ -152,7 +152,7 @@ const mmd=s=>s?md(s):'';
 const dv=(id,f,v)=>id+f in M.draft?M.draft[id+f]:v;
 function mCard(x){const id=x.mrn,ms=M.msg[id]||'',open=M.open[id],stv=dv(id,'st',x.st);
  const sel=`<select data-f="st" data-id="${id}">${(M.status||[]).map(s=>`<option ${s===stv?'selected':''}>${esc(s)}</option>`).join('')}</select>`;
- const quick=x.g==='fix'?(x.d&&M.today&&x.d<M.today?`<button class="btn s" data-act="mop" data-id="${id}">✔ 已開刀</button>`:`<button class="btn s" data-act="mdone" data-id="${id}">✔ 討論完</button>`):x.g==='mtg'?`<button class="btn s" data-act="mdone" data-id="${id}">✔ 討論完</button>`:x.g==='pend'&&M.next?`<button class="btn s" data-act="msched" data-id="${id}">排入 ${mmd(M.next)} 討論</button>`:'';
+ const quick=x.g==='fix'?(x.d&&M.today&&x.d<M.today?`<button class="btn s" data-act="mop" data-id="${id}">✔ 已開刀</button>`:`<button class="btn s" data-act="mdone" data-id="${id}">✔ 討論完</button>`):x.g==='mtg'?`<button class="btn s" data-act="mdone" data-id="${id}">✔ 討論完</button>`:(x.g==='pend'||x.g==='late')&&M.next?`<button class="btn s" data-act="msched" data-id="${id}">排入 ${mmd(M.next)} 討論</button>`:'';
  return `<article class="card mcard" data-id="${id}">
   <div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:17px">${esc(x.name)}</b><span class="note t">${esc(x.mrn)}</span></div>
   <div class="note" style="margin:2px 0 6px">${x.d?`🔪 ${mmd(x.d)} `:''}${esc(x.op||'手術未定')}${x.vs?`・${esc(x.vs)}`:''}${x.f?`・討論 ${mmd(x.f)}${x.rep?`（${esc(x.rep)}）`:''}`:''}</div>
@@ -165,7 +165,7 @@ function mCard(x){const id=x.mrn,ms=M.msg[id]||'',open=M.open[id],stv=dv(id,'st'
   ${ms?`<p class="note" style="margin:6px 0 0">${esc(ms)}</p>`:''}</article>`}
 function mobile(){if(M.busy&&!M.list)return '<p class="note">讀取名單中…</p>';if(M.err)return `<section class="card"><p>${esc(M.err)}</p><button class="btn" data-act="mre">重新讀取</button></section>`;
  if(!M.list)return '<p class="note">讀取名單中…</p>';
- const G=[['mtg',`🗓 本週討論${M.next?` ${mmd(M.next)}`:''}`,1],['todo','✅ 討論後、待手術',1],['fix','⚠ 狀態要更新（討論會或手術日已過）',1],['pend','⏳ 還沒討論（可挑）',0]];
+ const G=[['late',`⚠ 還沒排、這次${M.next?` ${mmd(M.next)}`:''}不討論就來不及`,1],['mtg',`🗓 本週討論${M.next?` ${mmd(M.next)}`:''}`,1],['todo','✅ 討論後、待手術',1],['fix','⚠ 狀態要更新（討論會或手術日已過）',1],['pend','⏳ 還沒討論（可挑）',0]];
  return `<p class="note" style="margin:0 0 10px">直接在這裡填「討論結論／Plan」、改狀態，按「儲存」寫回追蹤表並同步交班單。<button class="btn s" data-act="mre" style="margin-left:6px">重新讀取</button></p>`+
   G.map(([g,t,o])=>{const L=M.list.filter(x=>x.g===g);if(g==='fix'&&!L.length)return '';return `<details class="mgrp" ${o?'open':''}><summary><h2 style="display:inline">${t} <small>${L.length} 人</small></h2></summary>${L.length?L.map(mCard).join(''):'<p class="note">（沒有）</p>'}</details>`}).join('')}
 function mVals(id){const v={};document.querySelectorAll(`[data-id="${id}"][data-f]`).forEach(el=>v[el.dataset.f]=el.value.trim());return v}

@@ -64,7 +64,7 @@ function csNextFormula_() {
 function csTodoFormula_() {
   const T = q_(CS.TRK);
   const cond = CS_OPEN.map(s => `(st="${s}")`).join('+');
-  return `=IFERROR(LET(t,${T}!A2:Q,st,INDEX(t,,1),od,INDEX(t,,4),mt,INDEX(t,,6),f,SORT(FILTER(t,(${cond})*ISNUMBER(od)*(od>=TODAY())+(st="已排入")*ISNUMBER(mt)*(mt>=TODAY())),4,TRUE),d,INDEX(f,,4),` +
+  return `=IFERROR(LET(t,${T}!A2:Q,st,INDEX(t,,1),od,INDEX(t,,4),mt,INDEX(t,,6),f,SORT(FILTER(t,(${cond})*ISNUMBER(od)*(od>=TODAY())+(st="已排入")*ISNUMBER(mt)*(mt>=TODAY())+(st="待討論")*ISNUMBER(od)*(od>=TODAY())*ISNUMBER(INDEX(t,,7))*(INDEX(t,,7)<=${q_(CS.NEXT)}!$B$1)),4,TRUE),d,INDEX(f,,4),` +
     `HSTACK(INDEX(f,,1),d,ARRAYFORMULA(IF(d="","",d-TODAY())),INDEX(f,,2),INDEX(f,,3),INDEX(f,,5),INDEX(f,,11),INDEX(f,,15),` +
     `ARRAYFORMULA(TRIM(INDEX(f,,16)&IF(INDEX(f,,17)="",""," "&TEXT(INDEX(f,,17),"m/d")))))),"（目前沒有）")`;
 }
@@ -425,7 +425,7 @@ function csTracker_(sh) {
 function csTodo_(sh) {
   csReset_(sh);
   sh.getRange('A1').setValue('已討論、還沒開刀：注意事項').setFontWeight('bold').setFontSize(13);
-  sh.getRange('A2').setValue('自動產生：本週要討論（已排入）＋已討論、手術日在今天以後的病人（會同步到交班單）。注意事項可在「個案追蹤」O 欄或交班單裡修改，兩邊會互相同步；手術日過了就會消失。')
+  sh.getRange('A2').setValue('自動產生：本週要討論（已排入）＋已討論、手術日在今天以後的病人＋還沒排、這次不討論就來不及的病人（會同步到交班單）。注意事項可在「個案追蹤」O 欄或交班單裡修改，兩邊會互相同步；手術日過了就會消失。')
     .setFontColor('#888888');
   const head = ['狀態', '手術日', '剩幾天', '姓名', '病歷號', '預定手術', '討論結論', '注意事項 / 會後待辦', '負責 / 期限'];
   sh.getRange(3, 1, 1, head.length).setValues([head]);
@@ -648,8 +648,9 @@ function cancerSync() {
 // ---------- 狀態自動往前推（每次 cancerSync：每小時、編輯後、匯入刀表時）----------
 // 討論會開完、手術開完後狀態常常沒人改，病人就從「注意事項」和交班單消失（2026-12-18 只剩 1 位）。
 // 1) 開刀證據：刀表候選裡已在追蹤表的病人，刀表日期 ≤ 今天（當天的刀表還有他）→ 記在自動紀錄 or:[yyyy-MM-dd]
-// 2) 已排入、討論會日期已過 → 已討論-待手術；手術日也過了：有那天的開刀證據＝已開刀，沒有＝待確認
-// 3) 已討論-待手術／待確認／暫緩/改期、手術日已過、有那天的開刀證據 → 已開刀
+// 2) 已排入、討論會日期已過 → 已討論-待手術；手術日也過了 → 已開刀
+// 3) 已討論-待手術、手術日已過 → 已開刀（使用者 2026-12-22 決定：手術日過了就算開完，確保週四討論會前名單正確）
+// 4) 待確認／暫緩/改期（手術日常不準）、手術日已過、有那天的開刀證據 → 已開刀
 // 改過的在 N 欄加一行「M/D 自動：舊→新」。沒有證據的不動，H 欄提醒「手術日已過，請更新」，手機版「⚠ 狀態要更新」那組會列出來。
 function csAdvance_(ss) {
   const trk = ss.getSheetByName(CS.TRK), n = trk.getLastRow();
@@ -682,7 +683,8 @@ function csAdvance_(ss) {
     if (!mrn && !T(r[1])) return;
     const d = ymd(r[3]), f = ymd(r[5]);
     let to = '';
-    if (st === '已排入' && f && f < t0) to = d && d < t0 ? (done(mrn, d) ? '已開刀' : '待確認') : '已討論-待手術';
+    if (st === '已排入' && f && f < t0) to = d && d < t0 ? '已開刀' : '已討論-待手術';
+    else if (st === '已討論-待手術' && d && d < t0) to = '已開刀';
     else if (CS_OPEN.includes(st) && d && d < t0 && done(mrn, d)) to = '已開刀';
     if (!to || to === st) return;
     trk.getRange(i + 2, 1).setValue(to);
@@ -772,7 +774,7 @@ function csDocRow_(r, dv) {
     lines([csDateStr_(r[3]) + (slot ? ' ' + slot.replace(/\s/g, '').toUpperCase() : ''), r[1], r[2], r[8] ? r[8] + ' VS' : '']),
     lines([dv[15], pmh && pmh !== T(dv[15]) ? pmh : '']),
     lines([r[9]]),
-    lines([md(r[5]) ? md(r[5]) + (r[5] > csToday_() ? ' 將討論' : ' 討論') + (T(r[12]) ? '（' + T(r[12]) + '）' : '') : '', r[10]]),
+    lines([md(r[5]) ? md(r[5]) + (r[5] > csToday_() ? ' 將討論' : ' 討論') + (T(r[12]) ? '（' + T(r[12]) + '）' : '') : String(r[0]) === '待討論' && r[6] instanceof Date ? '⚠ 還沒排討論會（最晚 ' + md(r[6]) + '）' : '', r[10]]),
     lines([md(r[3]) + ' ' + T(r[4]).replace(/\(全\)/, '').trim(), dv[14] ? 'ADT：' + T(dv[14]) : '', r[0] !== '已討論-待手術' ? '【' + r[0] + '】' : '']),
     lines([dv[8] ? 'PSA ' + T(dv[8]) : '', bx.length ? 'Bx ' + bx.reverse().join(' ') : '', dv[12] ? 'MRI ' + T(dv[12]) : '',
       dv[13] ? 'Prostate ' + T(dv[13]) + (/cc|ml/i.test(T(dv[13])) ? '' : ' cc') : '', dv[16] ? 'IIEF-5 ' + T(dv[16]) : '']),
@@ -854,9 +856,11 @@ function csSyncDoc_(ss, st) {
   const ymd = d => Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd'), t0 = ymd(today);
   const sched = r => String(r[0]) === '已排入' && r[5] instanceof Date && ymd(r[5]) >= t0;   // 排入今天或之後的討論會
   const open = r => CS_OPEN.includes(String(r[0])) && r[3] instanceof Date && ymd(r[3]) >= t0;
+  const nxm = ymd(csNextMtg_());
+  const late = r => String(r[0]) === '待討論' && r[3] instanceof Date && ymd(r[3]) >= t0 && r[6] instanceof Date && ymd(r[6]) <= nxm;   // 這次不討論就來不及
   const tm = d => d instanceof Date ? d.getTime() : 9e15;
-  const list = v.filter(r => (sched(r) || open(r)) && (String(r[1]).trim() || String(r[2]).trim()))
-    .sort((a, b) => sched(b) - sched(a) || (sched(a) ? tm(a[5]) - tm(b[5]) : 0) || tm(a[3]) - tm(b[3]));
+  const list = v.filter(r => (sched(r) || open(r) || late(r)) && (String(r[1]).trim() || String(r[2]).trim()))
+    .sort((a, b) => late(b) - late(a) || sched(b) - sched(a) || (sched(a) ? tm(a[5]) - tm(b[5]) : 0) || tm(a[3]) - tm(b[3]));
   const rows = list.map(r => csDocRow_(r, dvBy.get(String(r[2]).trim().replace(/^'/, ''))));
   const sig = JSON.stringify([st.docUrl, st.docTab, rows, 'v5']);
   if (!back && props.getProperty('csDocSig') === sig) return '交班單已是最新';
@@ -1438,20 +1442,23 @@ function ccLoad_() {
   const dvBy = new Map((dvs && dvs.getLastRow() > 1 ? dvs.getRange(2, 1, dvs.getLastRow() - 1, CS_DV_N).getValues() : []).map(r => [String(r[3]).trim().replace(/^'/, ''), r]));
   const ymd = d => d instanceof Date ? Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd') : '';
   const t0 = ymd(csToday_()), out = [];
-  v.forEach(r => { const x = ccItem_(r, dvBy, t0); if (x) out.push(x); });
+  const nx = ymd(csNextMtg_());
+  v.forEach(r => { const x = ccItem_(r, dvBy, t0, nx); if (x) out.push(x); });
   const key = x => (x.g === 'mtg' ? x.f : '') + (x.d || '9999');
   out.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
   return { at: Date.now(), today: t0, next: ymd(csNextMtg_()), list: out, status: CS_STATUS };
 }
 // 個案追蹤一列 → 手機版卡片資料；不屬於四組（本週討論／討論後待手術／狀態要更新／待討論）的回傳 null
-function ccItem_(r, dvBy, t0) {
+function ccItem_(r, dvBy, t0, nx) {
   const ymd = d => d instanceof Date ? Utilities.formatDate(d, 'Asia/Taipei', 'yyyy-MM-dd') : '';
   const T = x => String(x == null ? '' : x).trim().replace(/^'/, '');
   const st = T(r[0]), mrn = T(r[2]);
   if (!mrn && !T(r[1])) return null;
   const d = ymd(r[3]), f = ymd(r[5]);
   // fix：討論會或手術日已過、狀態還沒改（每小時會自動更新看得出來的；剩下的要人確認）
-  const g = st === '已排入' && f >= t0 ? 'mtg' : st === '已排入' || (CS_OPEN.includes(st) && d && d < t0) ? 'fix' : CS_OPEN.includes(st) ? 'todo' : st === '待討論' ? 'pend' : '';
+  // late：還沒排討論會、還沒開刀，但最晚討論日（手術日前一個週四，G 欄）≤ 下次討論會＝這次不討論就來不及
+  const ld = ymd(r[6]), late = st === '待討論' && d && d >= t0 && ld && nx && ld <= nx;
+  const g = st === '已排入' && f >= t0 ? 'mtg' : st === '已排入' || (CS_OPEN.includes(st) && d && d < t0) ? 'fix' : CS_OPEN.includes(st) ? 'todo' : late ? 'late' : st === '待討論' ? 'pend' : '';
   if (!g) return null;
   const dv = dvBy.get(mrn) || [];
   const bx = [T(dv[9]), dv[10] instanceof Date ? Utilities.formatDate(dv[10], 'Asia/Taipei', 'M/d') : T(dv[10])].filter(Boolean).join(' ');
@@ -1492,7 +1499,7 @@ function ccSave_(b, who) {
   if (changed) csSyncSoon_();
   const dvs = ss.getSheetByName(CS.DV), mrnOf = r => String(r[3]).trim().replace(/^'/, '');
   const dvRow = dvs && dvs.getLastRow() > 1 ? dvs.getRange(2, 1, dvs.getLastRow() - 1, CS_DV_N).getValues().find(r => mrnOf(r) === mrn) : null;
-  const item = ccItem_(v[i], new Map(dvRow ? [[mrn, dvRow]] : []), Utilities.formatDate(csToday_(), 'Asia/Taipei', 'yyyy-MM-dd'));
+  const item = ccItem_(v[i], new Map(dvRow ? [[mrn, dvRow]] : []), Utilities.formatDate(csToday_(), 'Asia/Taipei', 'yyyy-MM-dd'), Utilities.formatDate(csNextMtg_(), 'Asia/Taipei', 'yyyy-MM-dd'));
   return { ok: true, changed, item: item || { mrn, gone: true }, sync: changed ? '交班單約 1 分鐘後同步' : '' };
 }
 // 約 1 分鐘後在背景同步交班單（同一段時間只排一次）
