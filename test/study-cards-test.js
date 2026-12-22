@@ -131,6 +131,29 @@ const ok = name => { n++; console.log('✓ ' + name); };
   if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-prog.png', fullPage: true });
   ok('遊戲化：等級條、每日任務、答題 +XP、進度頁成就');
 
+  // 猜的＋答錯再練
+  E.sheets['題目'].data.length = 1; E.sheets['狀態'].data.length = 1; E.sheets['作答'].data.length = 1;
+  for (let i = 1; i <= 3; i++) E.sheets['題目'].data.push(['rw' + i, 'mcq', 97, '', '結石', '再練假題 ' + i, JSON.stringify(['甲', '乙', '丙']), 'A', '假解析', '', '', '', '啟用']);
+  await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('study:c:')).forEach(k => localStorage.removeItem(k)));
+  await page.goto('file://' + file + '#today'); await page.reload();
+  await page.waitForSelector('text=第 1 / 3 題');
+  await page.keyboard.press('a'); await page.click('[data-act=guess]'); await page.waitForSelector('text=猜的，明天再出一次');
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-guess.png', fullPage: true });
+  await page.click('[data-act=next]'); await page.keyboard.press('b');
+  assert.strictEqual(await page.$('[data-act=guess]'), null, '答錯沒有「猜的」');
+  await page.click('[data-act=next]'); await page.keyboard.press('a'); await page.click('[data-act=next]');
+  await page.click('text=答錯和猜的 2 題再練一次');
+  const logged = E.sheets['作答'].data.length;
+  await page.click('[data-rw=B]'); await page.waitForSelector('text=還不熟'); await page.click('[data-act=rwnext]');
+  await page.click('[data-rw=A]'); await page.click('[data-act=rwnext]');
+  await page.waitForSelector('text=還剩 1 題'); await page.keyboard.press('1'); await page.keyboard.press('Enter');
+  await page.waitForSelector('text=2 題都做對了');
+  await page.click('[data-act=rwend]'); await page.waitForSelector('text=這一輪完成 3 題');
+  await page.waitForTimeout(300);
+  assert.strictEqual(E.sheets['作答'].data.length, logged, '再練不寫作答紀錄');
+  assert.strictEqual(E.sheets['狀態'].data.slice(1).filter(r => r[2] === 1).length, 3);
+  ok('今日：標記猜的、答錯再練到會（不寫紀錄）');
+
   assert.deepStrictEqual(errs, [], '沒有 JS 錯誤');
   await browser.close();
   console.log(`\n全部通過（${n} 項）`);

@@ -1263,6 +1263,22 @@ t('筆記考點卡的填空卡進單字卡；一鍵出題可指定章節（只�
   assert.throws(() => E.api('me', 'qgen', { ch: 999 }), /找不到第 999 章/);
 });
 
+t('「其實是猜的」：答對但猜的改回盒 1、明天再出；作答紀錄照算答對；離線補送也認得', () => {
+  const E = makeEnv(); E.studySetup();
+  E.sheets['題目'].data.push(['g1', 'mcq', 97, '', '結石', '假題', JSON.stringify(['a', 'b']), 'A', '', '', '', '', '啟用'], ['g2', 'mcq', 97, '', '結石', '假題二', JSON.stringify(['a', 'b']), 'A', '', '', '', '', '啟用']);
+  assert.throws(() => E.api('me', 'guess', { id: 'g1' }), /今天沒有答對/);
+  const today = E.studyToday_(), tmr = E.studyAddDays_(today, 1);
+  E.sheets['狀態'].data.push(['r3@example.com', 'g1', 3, today, 4, 3]);
+  assert.strictEqual(E.api('me', 'answer', { id: 'g1', choice: 'A' }).box, 4);
+  assert.deepStrictEqual(plain(E.api('me', 'guess', { id: 'g1' })), { box: 1, next: tmr });
+  const st = id => E.sheets['狀態'].data.find(r => r[1] === id && r[0] === 'r3@example.com');
+  assert.deepStrictEqual([st('g1')[2], E.studyD_(st('g1')[3]), st('g1')[4], st('g1')[5]], [1, tmr, 5, 4], '只改盒號和日期');
+  assert.strictEqual(E.sheets['作答'].data.slice(-1)[0][5], '對');
+  E.sheets['狀態'].data.push(['r3@example.com', 'g2', 3, today, 4, 3]);
+  assert.strictEqual(E.api('me', 'answer', { id: 'g2', choice: 'A', guess: true }).box, 1, '離線補送');
+  assert.throws(() => { E.api('me', 'answer', { id: 'g2', choice: 'B' }); E.api('me', 'guess', { id: 'g2' }); }, /今天沒有答對/);
+});
+
 t('遊戲化：經驗值（答對、連對加成、卡片、模考、口試、達標、連續天數）、等級稱號、每日任務、成就', () => {
   const G = S.studyGameCalc_;
   const row = (d, h, id, ok) => [d + ' ' + h + ':00:00', 'me', id, '每日', 'A', ok ? '對' : '錯', 5];

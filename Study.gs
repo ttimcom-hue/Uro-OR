@@ -582,6 +582,7 @@ function studyApi_(b) {
   if (op === 'oral' || op === 'caseGen' || op === 'qgen' || op === 'classify') studyAiTick_(email);
   if (op === 'today') return studyTodayApi_(email, b);
   if (op === 'answer') return studyAnswer_(email, b);
+  if (op === 'guess') return studyGuess_(email, b);
   if (op === 'flag') return studyFlag_(email, b);
   if (op === 'anki') return studyAnki_(email, b);
   if (op === 'progress') return studyProgressApi_(email);
@@ -669,17 +670,34 @@ function studyAnswer_(email, b) {
     if (!q) throw new Error('找不到這題（可能已被刪除）');
     const correct = studyRight_(choice, q.ans);
     ss.getSheetByName('作答').appendRow([studyNow_(), email, id, mode, choice, correct ? '對' : '錯', sec]);
-    const st = studySaveState_(ss, email, id, correct, today);
+    const st = studySaveState_(ss, email, id, correct, today, correct && b.guess === true);
     if (mode === '每日') studyDayRecount_(ss, email, today);
     return { correct: correct, ans: q.ans, box: st.box, next: st.next };
   });
 }
 
-function studySaveState_(ss, email, id, correct, today) {
+// 「其實是猜的」：今天答對的題目改成盒 1、明天再出（作答紀錄照樣算答對，只改複習排程）
+function studyGuess_(email, b) {
+  const id = String(b.id || '');
+  if (!id) throw new Error('沒有題目 id');
+  return studyLock_(() => {
+    const ss = studySS_(), today = studyToday_();
+    const last = studyTail_(ss, '作答', 2000).filter(r => em_(r[1]) === email && String(r[2]) === id && studyD_(r[0]) === today).pop();
+    if (!last || String(last[5]) !== '對') throw new Error('今天沒有答對這題的紀錄');
+    const T = studyTab_(ss, '狀態'), i = T.rows.findIndex(r => em_(r[0]) === email && String(r[1]) === id);
+    if (i < 0) throw new Error('找不到這題的複習狀態');
+    const next = studyAddDays_(today, 1);
+    T.sh.getRange(i + 2, 3, 1, 2).setValues([[1, next]]);
+    return { box: 1, next: next };
+  });
+}
+
+function studySaveState_(ss, email, id, correct, today, guess) {
   const T = studyTab_(ss, '狀態');
   const i = T.rows.findIndex(r => em_(r[0]) === email && String(r[1]) === id);
   const old = i >= 0 ? { box: +T.rows[i][2] || 0, n: +T.rows[i][4] || 0, ok: +T.rows[i][5] || 0 } : null;
   const s = studyNext_(old, correct, today);
+  if (guess) { s.box = 1; s.next = studyAddDays_(today, 1); }   // 猜對的不算會：明天再出
   const row = [email, id, s.box, s.next, s.n, s.ok];
   if (i >= 0) T.sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
   else T.sh.appendRow(row);
