@@ -538,7 +538,7 @@ async function gAdd(){if(gBusy)return;const w=window.open('about:blank','_blank'
   if(!j.ok)throw new Error(j.err);gCal[gKey()]={id:j.value.id,ical:j.value.ical};LS.set('gcal',gCal);
   const url='https://calendar.google.com/calendar/u/0/r?cid='+gCid(j.value.id);if(w)w.location=url;else location.href=url;
   gMsg=`✓ 已開啟 Google 日曆，按「新增」就完成${j.value.sync?`（目前 ${j.value.sync.n} 場）`:''}。沒有跳出畫面的話 <a href="${esc(url)}" target="_blank" rel="noopener">點這裡</a>。`}
- catch(e){if(w)w.close();const m=String(e.message||e);gMsg=m==='GCAL_SETUP'?'⚠ 管理者還沒開啟 Google 日曆同步：在試算表選單「🔄 程式更新 › 立即從 GitHub 更新」，重新開啟試算表後按「授權 Google 日曆同步」並允許。完成前可先用下方「⬇ 下載 .ics」或舊的網址訂閱。':'⚠ 建立失敗：'+esc(m.slice(0,120))}
+ catch(e){if(w)w.close();const m=String(e.message||e);gMsg=m==='GCAL_API_OFF'?'⚠ 科部的 Google Cloud 專案還沒開啟「Google Calendar API」，所以建不出日曆。管理者用科部帳號到 Google Cloud 主控台（和登入用的 OAuth 同一個專案）→「API 和服務」→「程式庫」→ 搜尋 Google Calendar API → 按「啟用」，等幾分鐘再按一次。完成前可先用下方「⬇ 下載 .ics」。':m==='GCAL_SETUP'?'⚠ 管理者還沒開啟 Google 日曆同步：在試算表選單「🔄 程式更新 › 立即從 GitHub 更新」，重新開啟試算表後按「授權 Google 日曆同步」並允許。完成前可先用下方「⬇ 下載 .ics」或舊的網址訂閱。':'⚠ 建立失敗：'+esc(m.slice(0,120))}
  gBusy=false;render()}
 function gLoad(){if(!me&&!gAll)return;const u=feedUrl();if(gPrev.u===u&&gPrev.st)return;gPrev={u,st:'load',items:[],text:''};
  fetch(u).then(r=>r.text()).then(t=>{if(!/BEGIN:VCALENDAR/.test(t))throw new Error(/"err"/.test(t)?t.slice(0,80):'不是日曆格式');
@@ -562,7 +562,7 @@ function gsyncDialog(){gLoad();const p=meP(),ok=me||gAll,u=ok?feedUrl():'',wc=u.
  ${(()=>{const g=gCal[gKey()]||{};return `<div class="row" style="margin:10px 0"><button class="btn p" data-act="gadd">${gBusy?'建立中…（第一次約 30 秒）':'＋ 加到 Google 日曆'}</button>${g.id?`<a class="btn" href="${esc(g.ical.replace(/^https:/,'webcal:'))}">iPhone／Mac 行事曆</a>`:''}${gPrev.st==='ok'&&gPrev.u===u&&gPrev.items.length?'<button class="btn" data-act="gdl">⬇ 下載 .ics（一次匯入）</button>':''}</div>
  ${gMsg?`<p class="note" style="${/⚠/.test(gMsg)?'color:var(--red)':''}">${gMsg}</p>`:''}`})()}
  ${gPreview()}
- <ol class="note" style="padding-left:20px;margin:10px 0 0"><li>按「加到 Google 日曆」會開 Google 日曆的「新增日曆」畫面，按「新增」就完成（用電腦或手機瀏覽器開；Google 日曆 App 不能直接新增，但加好後手機 App 會自動出現）。</li>
+ <ol class="note" style="padding-left:20px;margin:10px 0 0"><li>按「加到 Google 日曆」會開 Google 日曆的「新增日曆」畫面，按「新增」就完成。<b>Google 只讓電腦版網頁新增訂閱</b>：手機的 Google 日曆 App 不能新增，請用電腦開這頁按（手機 Chrome 可在右上 ⋮ 勾「電腦版網站」再按）；加好後手機 App 會自動出現。</li>
  <li>這是 Apps Script 建立的真正 Google 日曆，<b>每小時自動同步</b>，新增、修改、刪除都會跟著變。</li>
  <li>手機 Google 日曆 App 若沒看到：設定 → 點「泌尿科行事曆」→ 打開「同步處理」；電腦版左邊「其他日曆」裡要打勾。</li>
  <li>改了「全部／只有我參加的」或「也放每週晨會」是另一個日曆，要再按一次「加到 Google 日曆」（舊的可以在 Google 日曆取消訂閱）。</li>
