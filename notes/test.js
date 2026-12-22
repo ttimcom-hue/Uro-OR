@@ -650,4 +650,23 @@ t('研究論文頁：Notion 區塊轉成網頁用的 JSON', () => {
   assert.deepStrictEqual(JSON.parse(JSON.stringify(out[7].rows)), [['文件', '簽名'], ['聲明書', '要']]);
 });
 
+t('筆記清單：兩個 workspace 合成一筆、處理紀錄補上教科書、失敗只給本人與管理員', () => {
+  const A = 'a'.repeat(32), B = 'b'.repeat(32), C = 'c'.repeat(32), D = 'd'.repeat(32);
+  const rows = [{ id: A, k: 'main', title: 'BPH 新藥', date: '2026-12-05', made: '2026-12-05T10:00', speaker: '甲', tags: '', type: '', url: 'https://n.so/x-' + A },
+    { id: B, k: 'dept', title: 'BPH  新藥', date: '2026-12-05', made: '2026-12-05T10:01', speaker: '', tags: '功能泌尿', type: 'VS lecture', url: 'https://n.so/x-' + B }];
+  const hist = [{ at: Date.UTC(2026, 11, 6), m: 'me@x', n: 'ch12.pdf', t: 'Ch 12', k: 'textbook', d: '', u: { main: 'https://n.so/' + C, dept: 'https://n.so/' + D } },
+    { at: 3, m: 'me@x', n: 'bph.m4a', t: '改過的標題', k: 'audio', d: '2026-12-05', u: { dept: 'https://n.so/x-' + B } },
+    { at: 2, m: 'other@x', n: 'bad.m4a', f: 1 }, { at: 1, m: 'me@x', n: 'ch12.pdf', f: 1 }];
+  const run = o => JSON.parse(JSON.stringify(L.mergeNotes_(rows.filter(r => o.admin || r.k === 'dept'), hist, o)));
+  const me = run({ email: 'me@x', admin: false, see: k => k === 'dept' });
+  assert.deepStrictEqual(me.items.map(x => x.title), ['Ch 12', 'BPH  新藥'], '新的在前；標題改過的用頁面 ID 對到同一筆');
+  assert.ok(me.items.every(x => !x.links.main) && me.items[1].mine && me.items[1].kind === 'audio', '一般人看不到 main 的連結');
+  assert.deepStrictEqual(me.failed, [], '別人的失敗不給看；重跑成功的不再列失敗');
+  const ad = run({ email: 'boss@x', admin: true, see: () => true });
+  assert.strictEqual(ad.items.length, 2);
+  assert.ok(ad.items[1].links.main && ad.items[1].links.dept && ad.items[1].speaker === '甲' && ad.items[1].type === 'VS lecture', '兩邊合成一筆、欄位互補');
+  assert.deepStrictEqual(ad.failed.map(x => x.name), ['bad.m4a']);
+  assert.deepStrictEqual(run({ email: 'me@x', admin: false, see: k => k === 'dept', q: 'bph' }).items.map(x => x.title), ['BPH  新藥'], '搜尋時處理紀錄也要符合');
+});
+
 console.log(`\n全部通過（${n} 項）`);
