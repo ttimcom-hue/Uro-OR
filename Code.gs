@@ -1081,12 +1081,14 @@ function icsFeed_(me,withR,all,raw){
     (C.rules||ICS_DEF_RULES).filter(r=>r&&!r.del&&r.on!==false&&((r.cat==='mtg'||r.cat==='cc')?withR:all)).forEach(r=>{for(let d=add(today,-14);d<=add(today,120);d=add(d,1))if(hit(r,d)&&!C2[r.id+'@'+d]&&!out.some(o=>o.uid==='r:'+r.id+'@'+d))out.push({title:r.title,date:d,time:r.time,tend:r.tend,place:r.place,uid:'r:'+r.id+'@'+d})})}
   /* all＝全部活動（不只自己參加的）：行事曆單次活動、晨會網站重要會議、開會行程表／學會（不顯示的略過；跟例行會議同一天、時間差 40 分鐘內的併掉；同一天名稱相近的不重複） */
   if(all){const hideO=C.hideO||{},hideM=C.hideM||{},hideA=M.hideAuto||{},inR=(o)=>o.date>=from&&o.date<=to;
-    const nrm=t=>String(t||'').toLowerCase().replace(/[\s\-–+＋、,，.()（）🎤]/g,''),near=(a,b)=>{const x=nrm(a),y=nrm(b);return x&&y&&(x.includes(y)||y.includes(x)||(x.length>=4&&y.length>=4&&x.slice(0,4)===y.slice(0,4)))};
+    const nrm=t=>String(t||'').toLowerCase().replace(/[（(][^）)]*[）)]/g,'').replace(/(^|\D)20\d\d(?=\D|$)/g,'$1').replace(/[\s\-–+＋、,，.()（）🎤]/g,''),near=(a,b)=>{const x=nrm(a),y=nrm(b);return x&&y&&(x.includes(y)||y.includes(x)||(x.length>=4&&y.length>=4&&x.slice(0,4)===y.slice(0,4)))};
     const mins=t=>{const m=String(t||'').match(/^(\d\d):(\d\d)/);return m?+m[1]*60+ +m[2]:null};
-    const add1=(uid,o)=>{if(!o.title||!o.date||!inR(o)||out.some(x=>x.uid===uid||(x.date===o.date&&!/^r:/.test(x.uid)&&near(x.title,o.title))))return;out.push(Object.assign(o,{uid}))};
+    const add1=(uid,o)=>{if(!o.title||!o.date||!inR(o))return;const dup=out.find(x=>x.uid===uid||(x.date===o.date&&!/^r:/.test(x.uid)&&near(x.title,o.title)));if(dup){if(!dup.place&&o.place)dup.place=o.place;if(!dup.end&&o.end)dup.end=o.end;return}out.push(Object.assign(o,{uid}))};
     (C.events||[]).forEach(x=>{if(x&&!x.del&&x.cat!=='leave')add1('e:'+x.id+'@'+x.date,{title:x.title,date:x.date,end:x.end,time:x.time,tend:x.tend,place:x.place,note:x.note})});
     (M.events||[]).forEach(x=>{if(x&&!x.del&&!hideM[x.id])add1('m:'+x.id+'@'+x.date,{title:x.title,date:x.date,end:x.end,time:x.time,place:x.place,note:x.note})});
     (MC.items||[]).forEach(x=>{if(!x||!x.d||!x.title)return;const k='a:'+k30(x.title)+'@'+x.d;if(hideO[k]||hideA[x.d+'|'+x.title])return;
+      /* 人力表上有時間的科內會議＝每週晨會那幾場（新知、Combined conference、Chart run…）：只有勾「也放每週晨會」才放 */
+      if(!withR&&x.t&&x.kind==='科內會議')return;
       const r=x.t&&!/院際會議|醫學會|課程/.test(x.kind||'')&&out.find(o=>/^r:/.test(o.uid)&&o.date===x.d&&mins(o.time)!=null&&Math.abs(mins(o.time)-mins(x.t))<=40);
       if(r){if(!near(r.title,x.title))r.title+=(r.title.includes('：')?'、':'：')+x.title;if(x.who)r.note=(r.note?r.note+'；':'')+x.title+'：'+x.who;return}
       add1(k,{title:x.title,date:x.d,end:x.end,time:x.t,tend:x.tend,place:x.place,note:x.who?'報告：'+x.who:''})})}
