@@ -33,7 +33,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC"
 header{background:var(--scrub);color:#fff;padding:16px max(4vw,14px) 0}
 .hrow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;max-width:820px;margin:auto}
 h1{font:800 clamp(22px,5vw,30px)/1.15 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;margin:0}
-.sub{opacity:.88;font-size:14px}
+.sub{opacity:.88;font-size:14px}.sub a{color:inherit;text-decoration:underline;text-underline-offset:2px}
 .ex{display:inline-flex;background:rgba(255,255,255,.16);border-radius:99px;padding:3px;margin-top:8px}
 .ex button{font:inherit;font-size:14px;border:0;background:transparent;color:#fff;border-radius:99px;padding:4px 14px;cursor:pointer;min-height:34px}
 .ex button.on{background:#fff;color:#17616e;font-weight:700}
@@ -127,6 +127,8 @@ const SX=window.SEXAM||null;   // 從外專或 ATLS 的入口進來：固定那�
 const EXAMS=QS?QS.exams.map(e=>[e.id,e.name]):[['surg','外專'],['atls','ATLS']].filter(e=>!SX||e[0]===SX.id),XK='exam'+(QS?':'+QS.code:'');
 const TABS=[['fast','⚡ 速背'],['flash','背題'],['today','刷題'],['mock','模考'],['wrong','錯題'],['notes','重點'],['prog','進度'],['bank','題庫']];
 const DEF=SX&&SX.id==='surg'?'fast':'flash';   // 外專入口打開就是速背
+// 外專詳解與重點的作者網站（頁首致謝）
+const CREDIT=[['題庫','https://surgical-board-2026.golden-scout-2473.chatgpt.site/'],['詳解記憶版','https://surgical-board-2026-explained.golden-scout-2473.chatgpt.site/']];
 const LET='ABCDE';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('surg:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('surg:'+k,JSON.stringify(v))}catch(e){}}};
 let exam=EXAMS.some(x=>x[0]===LS.get(XK))?LS.get(XK):EXAMS[0][0],tab=DEF,err='';
@@ -138,9 +140,16 @@ const CK=()=>'c:'+exam+':',stale=x=>!x||!!x._c;
 const cGet=k=>{const c=LS.get(CK()+k),me=AUTH.me();if(!c||!me||c.e!==me.email||!c.v||typeof c.v!=='object')return null;c.v._c=1;return c.v};
 const cSet=(k,v)=>{const me=AUTH.me();if(!me||!v)return;LS.set(CK()+k,{e:me.email,v:Object.assign({},v,{_c:0})})};
 const cClr=()=>{try{Object.keys(localStorage).filter(k=>k.startsWith('surg:c:')).forEach(k=>localStorage.removeItem(k))}catch(e){}};
-const saveF=()=>{if(F&&!topic&&!fOnly&&!year)cSet('flash',{list:F.list.slice(F.i),left:F.left,n:fN,o:fOrd})};
-const useCache=()=>{I=cGet('info');const c=year?null:cGet('flash');F=c&&c.n===fN&&c.o===fOrd&&Array.isArray(c.list)&&c.list.length?{list:c.list,i:0,known:0,unk:0,left:c.left,_c:1}:null};
-let year=LS.get('year:'+exam)||'',msel={},F=null,fN=LS.get('fN')||30,fOrd=LS.get('fOrd')||'pattern',fOnly='',fHide=!!LS.get('fHide'),fShow=false,fBusy=false;   // 背題：F={list,i,known,unk,left}
+const saveF=()=>{if(F&&!topic&&!fOnly)cSet('flash',{y:year,list:F.list.slice(F.i),left:F.left,n:fN,o:fOrd})};
+const useCache=()=>{I=cGet('info');const c=cGet('flash');F=c&&(c.y||'')===year&&c.n===fN&&c.o===fOrd&&Array.isArray(c.list)&&c.list.length?{list:c.list,i:0,known:0,unk:0,left:c.left,_c:1}:null};
+// 年度：存 'all'＝自己選了全部、數字＝自己選的；沒選過（yAuto）外專預設題庫裡最新的那一年，明年上傳新題庫會自動換過去
+let yAuto=false;const yInit=()=>{const s=LS.get('year:'+exam);yAuto=!s;return s==='all'?'':s||(!QS&&exam==='surg'?LS.get('ny:'+exam)||'':'')};
+const yNew=()=>((I&&I.years||[]).find(y=>/^\d+$/.test(y.year))||{}).year||'';
+function yPick(){if(!yAuto&&year&&!(I.years||[]).some(y=>y.year===year)){LS.set('year:'+exam,null);yAuto=true}   // 選的年度已經沒有題目
+ if(!yAuto)return;const n=!QS&&exam==='surg'?yNew():'';LS.set('ny:'+exam,n||null);if(n===year)return;year=n;
+ if(I.years.length===1&&n)return;   // 題庫只有這一年，已經讀到的題目一樣能用
+ D=F=W=X=null;cur=0;picked={};msel={};if(tab==='wrong')loadWrong()}
+let year=yInit(),msel={},F=null,fN=LS.get('fN')||30,fOrd=LS.get('fOrd')||'pattern',fOnly='',fHide=!!LS.get('fHide'),fShow=false,fBusy=false;   // 背題：F={list,i,known,unk,left}
 
 async function api(action,body){
  const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action,exam},body||{})))});
@@ -155,7 +164,7 @@ function head(){
  $('#ex').hidden=EXAMS.length<2;$('#ex').style.display=EXAMS.length<2?'none':'';$('#ex').innerHTML=EXAMS.map(([k,n])=>`<button class="${exam===k?'on':''}" data-exam="${k}">${n}</button>`).join('');
  $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(QS?'<span class="sep"></span><a href="open.html#study">其他讀書網站</a>':(SX?`<span class="sep"></span><a href="surg.html?exam=${SX.other[0]}">換到${SX.other[0]==="atls"?" ":""}${SX.other[1]}</a>`:'')+(OUT()?'':(SX?'':'<span class="sep"></span>')+'<a href="hub.html">科務入口</a>'));
  $('#tools').innerHTML=(window.AUTH?(OUT()?AUTH.badge('#').replace('<a href="#"','<a href="#" data-outlogout title="登出"'):AUTH.badge('hub.html#me')):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
- $('#hsub').textContent=QS?(QS.d||[QS.by,'背題・刷題・模考・錯題本'].filter(Boolean).join('｜')):exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點｜詳解與重點整理：神經外科 黃國勛醫師'}
+ $('#hsub').innerHTML=QS?esc(QS.d||[QS.by,'背題・刷題・模考・錯題本'].filter(Boolean).join('｜')):exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點｜詳解與重點整理：神經外科 黃國勛醫師（他的網站：'+CREDIT.map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener">${n}</a>`).join('、')+'）'}
 function gate(){
  if(!AUTH.known())return '<p class="muted">載入中…</p>';
  if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
@@ -172,7 +181,7 @@ function hl(t,R,cls){t=String(t??'');R=(R||[]).slice().sort((a,b)=>a[0]-b[0]);le
 // 年度選單（背題、刷題、模考、錯題共用）：選了就只出那一年的題目，外專／ATLS 分開記
 const yname=y=>y==='-'?'沒標年度':/^\d+$/.test(y)?y+' 年':y;
 const yearSel=()=>I.years&&I.years.length?`<select id="fyear" aria-label="選年度"><option value="">全部年度</option>${I.years.map(y=>`<option value="${esc(y.year)}" ${y.year===year?'selected':''}>${esc(yname(y.year))}（${y.n} 題，會 ${y.known}）</option>`).join('')}</select>`:'';
-function setYear(y){if(y===year)return;year=y;LS.set('year:'+exam,y||null);D=F=W=X=null;cur=0;picked={};msel={}}
+function setYear(y){if(y===year&&!yAuto)return;yAuto=false;LS.set('year:'+exam,y||'all');if(y===year)return;year=y;D=F=W=X=null;cur=0;picked={};msel={}}
 const loadTab=()=>{if(tab==='fast')loadX();else if(tab==='flash')loadFlash();else if(tab==='today')loadToday();else if(tab==='wrong')loadWrong();else render()};
 // 組合題：前面幾題的題幹。上一張卡就是同一組時先收起來，否則打開
 const pre=(q,prev)=>q.pre&&q.pre.length?`<details class="pre" ${prev&&prev.grp===q.grp?'':'open'}><summary>🔗 組合題：前面 ${q.pre.length} 題的題目</summary>${q.pre.map(x=>`<div>${x.no?`<b>第 ${esc(x.no)} 題</b> `:''}${esc(x.q)}</div>`).join('')}</details>`:'';
@@ -205,9 +214,11 @@ function viewWrong(){const ys=yearSel()?`<div class="row" style="margin:0 0 12px
 
 // ---------- 背題（看答案、標會不會，以及格為目標） ----------
 function examDays(){const d=LS.get('date:'+exam);if(!d)return null;const t=new Date(d+'T00:00:00+08:00')-Date.now();return Math.max(0,Math.ceil(t/864e5))}
-function readyCard(){const r=I.ready||{total:I.total,known:0,seen:0,unknown:0,score:0,need:0};const line=Math.round(I.pass*100);
+function readyCard(){let r=I.ready||{total:I.total,known:0,seen:0,unknown:0,score:0,need:0};const Y=year&&(I.years||[]).find(y=>y.year===year);
+ if(Y&&Y.n)r={total:Y.n,known:Y.known,seen:Y.seen,unknown:Y.seen-Y.known,score:Math.round(Y.known/Y.n*1000)/10,need:Math.max(0,Math.ceil(I.pass*Y.n)-Y.known)};
+ const line=Math.round(I.pass*100);
  const days=examDays(),rest=r.total-r.known,per=days?Math.ceil(rest/days):null;
- return `<div class="card"><div class="qmeta"><span><b>及格預估</b>（假設考題都從這份題庫出）</span><span>${line} 分及格</span></div>
+ return `<div class="card"><div class="qmeta"><span><b>及格預估</b>（假設考題都從${Y?' '+esc(yname(year))+'':'這份'}題庫出）</span><span>${line} 分及格</span></div>
   <div class="ready"><b class="${r.score>=line?'okc':''}">${r.score}</b><span>分</span><div class="rbar"><i style="width:${Math.min(100,r.score)}%"></i><s style="left:${line}%"></s></div></div>
   <p class="muted" style="margin:6px 0 0">會了 ${r.known} / ${r.total} 題・看過 ${r.seen}・還不會 ${r.unknown}${r.need?`・<b>再背會 ${r.need} 題就到及格線</b>`:'・<b>已過及格線，繼續把不會的背起來</b>'}</p>
   <div class="row" style="margin-top:8px"><label class="muted">考試日 <input type="date" id="fdate" value="${esc(LS.get('date:'+exam)||'')}"></label>${days!=null?`<span class="muted">還有 ${days} 天${rest&&days?`，每天背會 ${per} 題就能整份背完`:''}</span>`:''}</div></div>`}
@@ -283,7 +294,7 @@ function xLine(q){const A=AS(q.ans),n=q.opts.length,H=SBANK.hints(q),tx=k=>{cons
  return `選 ${A.join('')}<br><span class="xno">${no.map(k=>`<b>${k}</b> 不選：${esc(q.opts[LET.indexOf(k)])}`).join('<br>')}</span>`}
 function xHead(){const K=I.kinds&&(I.kinds[year]||I.kinds['']),line=Math.round(I.pass*100);if(!K)return readyCard();
  const sum=f=>XK3.reduce((a,[k])=>a+f(K[k],k),0),T=sum(x=>x[0]),kn=sum(x=>x[1]),mine=sum((x,k)=>xK.includes(k)?x[0]:0),rest=sum((x,k)=>xK.includes(k)?x[0]-x[1]:0),pc=n=>T?Math.round(n/T*1000)/10:0,days=examDays(),sc=pc(kn),full=pc(mine);
- const ys=(I.years||[]).filter(y=>/^\d+$/.test(y.year)),nw=ys.length>1&&!year?ys[0]:null;
+ const ys=(I.years||[]).filter(y=>/^\d+$/.test(y.year)),nw=ys.length>1&&year!==ys[0].year?ys[0]:null;
  return `<div class="card"><div class="qmeta"><span><b>目前預估</b>${year?'（'+esc(yname(year))+'）':''}</span><span>${line} 分及格</span></div>
   <div class="ready"><b class="${sc>=line?'okc':''}">${sc}</b><span>分</span><div class="rbar"><i style="width:${Math.min(100,sc)}%"></i><s style="left:${line}%"></s></div></div>
   <div class="row">${XK3.map(([k,n])=>`<button class="chip xk ${xK.includes(k)?'on':''}" aria-pressed="${xK.includes(k)}" data-xk="${k}">${xK.includes(k)?'✓ ':''}${n} <small>${K[k][1]}/${K[k][0]}</small></button>`).join('')}</div>
@@ -317,7 +328,7 @@ function viewMock(){
  if(MR)return mockResult();
  if(M&&M.list)return mockRun();
  if(!I.total)return empty();
- const Y=year&&(I.years||[]).find(y=>y.year===year),tot=Y?Y.n:I.total,def=Y?Math.min(200,tot):Math.min(I.mockN,tot);   // 選了年度就預設整份考
+ const Y=year&&(I.years||[]).find(y=>y.year===year),tot=Y?Y.n:I.total,def=Y&&!yAuto?Math.min(200,tot):Math.min(I.mockN,tot);   // 自己選了年度就預設整份考
  return `<div class="card"><h2>${ename()}模考</h2><p class="muted">從你的題庫隨機抽題（選年度就只抽那一年，預設整份），限時作答，交卷後才看答案。${QS?`預設 ${I.mockN} 題、${Math.round(I.pass*100)} 分及格。`:exam==='atls'?'ATLS 預設 40 題、80% 參考線。美國外科醫學會只寫明後測 75% 以上才給 CME，台灣課程的題數與及格線請以當期課程說明為準。':'外專筆試是中文命題的選擇題，百分制、60 分及格（外科醫學會甄審原則）。學會沒公告題數和有沒有倒扣，預設 100 題只是練習用。通過 ATLS 筆試可加 1 分（加分最多 8 分）。'}</p>
   <div class="row">${yearSel()}<label>題數 <input id="mn" type="number" min="5" max="${Math.min(200,tot)}" value="${def}" style="width:80px"></label><label>每題秒數 <input id="ms" type="number" min="20" max="180" value="60" style="width:70px"></label><button class="btn" data-act="mstart">開始模考</button></div>
   ${I.mocks.length?`<h2 style="margin-top:16px">最近成績</h2><table class="tbl">${I.mocks.slice().reverse().map(m=>`<tr><td>${esc(m.at.slice(0,16))}</td><td class="n">${m.ok} / ${m.n}</td><td class="n ${m.score<I.pass*100?'low':''}">${m.score} 分</td></tr>`).join('')}</table>`:''}</div>`}
@@ -403,7 +414,7 @@ function dl(name,text){const a=document.createElement('a');a.href=URL.createObje
 
 // ---------- 載入與畫面 ----------
 let iP=null;
-function loadInfo(){return iP||(iP=(async()=>{err='';try{await flush();I=await api('surg.info');cSet('info',I);if(year&&!(I.years||[]).some(y=>y.year===year)){setYear('');if(tab==='wrong')loadWrong()}}catch(e){err=e.message;if(I&&I._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render();if(I&&tab==='today'&&!D)loadToday();if(I&&tab==='flash'&&stale(F))loadFlash();if(I&&tab==='fast'&&!X)loadX()})().finally(()=>{iP=null}))}
+function loadInfo(){return iP||(iP=(async()=>{err='';try{await flush();I=await api('surg.info');cSet('info',I);yPick()}catch(e){err=e.message;if(I&&I._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render();if(I&&tab==='today'&&!D)loadToday();if(I&&tab==='flash'&&stale(F))loadFlash();if(I&&tab==='fast'&&!X)loadX()})().finally(()=>{iP=null}))}
 async function loadToday(){if(busy)return;busy=true;render();const q={n:dN,topic,year};try{const r=await api('surg.today',q);if(q.n!==dN||q.topic!==topic||q.year!==year){busy=false;return loadToday()}D=r;cur=0;picked={};msel={}}catch(e){err=e.message}busy=false;render()}
 async function loadFlash(){if(fBusy)return;fBusy=true;const bg=F&&F._c,q={n:fN,topic,year,only:fOnly,order:fOrd};if(!bg)render();
  try{const r=await api('surg.flash',q);
@@ -418,7 +429,7 @@ function render(){head();const g=gate();if(g){$('#main').innerHTML=g;return}
  $('#main').innerHTML=({fast:viewFast,flash:viewFlash,today:viewToday,mock:viewMock,wrong:viewWrong,notes:viewNotes,prog:viewProg,bank:viewBank}[tab])()}
 function route(){const h=location.hash.slice(1);const was=tab;tab=TABS.some(x=>x[0]===h)?h:DEF;if(was!==tab){cur=0;picked={}}render();
  if(!AUTH.signedIn()||!I)return;if(tab==='today'&&!D)loadToday();if(tab==='flash'&&!F)loadFlash();if(tab==='fast'&&!X)loadX();if(tab==='wrong')loadWrong();if(tab==='notes'&&!NT)loadNotes()}
-function setExam(k){if(k===exam)return;exam=k;LS.set(XK,k);year=LS.get('year:'+k)||'';xK=LS.get('xk:'+k)||['1','2'];I=D=W=NT=MR=F=X=null;if(AUTH.signedIn())useCache();M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
+function setExam(k){if(k===exam)return;exam=k;LS.set(XK,k);year=yInit();xK=LS.get('xk:'+k)||['1','2'];I=D=W=NT=MR=F=X=null;if(AUTH.signedIn())useCache();M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
 
 document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-exam],[data-act],[data-xo],[data-xp],[data-xk],[data-tog],[data-pick],[data-mpick],[data-mgo],[data-rgo],[data-topic],[data-year]');if(!t)return;
  if(t.dataset.xo){if(X){X.open[t.dataset.xo]=!X.open[t.dataset.xo];render()}return}

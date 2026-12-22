@@ -49,17 +49,19 @@ try { ({ chromium } = require('playwright')); } catch (e) { console.log('沒有 
   const b = await chromium.launch(), page = await b.newPage({ viewport: { width: 390, height: 844 } }), errs = [], calls = []; let down = false;
   page.on('pageerror', e => errs.push(String(e)));
   await page.route('**/*', async route => {
-    const u = new URL(route.request().url()); if (u.protocol === 'file:') return route.continue(); if (u.hostname !== 'script.google.com') return route.abort();
+    const u = new URL(route.request().url()); if (u.hostname === 'site.test') { const fp = path.join(__dirname, '..', decodeURIComponent(u.pathname)); return require('fs').existsSync(fp) ? route.fulfill({ path: fp }) : route.abort(); }   // 用 http 開頁：file:// 重新整理時偶爾整個 localStorage 變空 if (u.hostname !== 'script.google.com') return route.abort();
     const J = v => route.fulfill({ contentType: 'application/json', body: JSON.stringify(v) });
     if (route.request().method() === 'POST') { const x = JSON.parse(route.request().postData()); calls.push(x.action); if (down && x.action === 'surg.marks') return route.abort(); try { return J({ ok: true, value: E.surgApi_(x) }); } catch (e) { return J({ ok: false, err: e.message }); } }
     return J({ ok: true, value: { on: true, client: 'fake', email: 'r3@example.com' } });
   });
   await page.addInitScript(() => localStorage.setItem('or:auth', JSON.stringify({ token: 'sess1', me: { email: 'r3@example.com', name: '測試' }, exp: Date.now() + 864e5 })));
-  const U = 'file://' + path.join(__dirname, '..', 'surg.html') + '?exam=surg';
-  await page.goto(U); await page.waitForSelector('text=先看答案（7 題）');
+  const U = 'http://site.test/surg.html?exam=surg';
+  await page.goto(U); await page.waitForFunction(() => X && year === '115' && X.phase === 'look');
   const T = await page.textContent('#main');
-  assert.ok(/全選/.test(T) && /只有 C 不選：丙2/.test(T) && /勾選的 7 題全部背會＝87.5 分/.test(T), T.slice(0, 400));
-  assert.ok(await page.isVisible('text=只背今年題庫：115 年（7 題'), '有兩年題庫時提示只背今年');
+  assert.ok(/先看答案（6 題）/.test(T) && /全選/.test(T) && /只有 C 不選：丙2/.test(T) && /勾選的 6 題全部背會＝85.7 分/.test(T), T.slice(0, 400));
+  assert.ok(!(await page.isVisible('[data-act=xyear]'))); ok('預設背最新年度（115 年 6 題），114 年的不出');
+  await page.selectOption('#fyear', ''); await page.waitForSelector('text=先看答案（7 題）'); assert.ok(await page.isVisible('text=只背今年題庫：115 年（7 題'), '選全部年度時可以一鍵回到今年');
+  await page.reload(); await page.waitForSelector('text=先看答案（7 題）'); assert.strictEqual(await page.inputValue('#fyear'), '', '自己選的全部年度會記住');
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '1.png', fullPage: true });
   await page.click('.xq >> nth=0'); await page.waitForSelector('.xi .exp'); ok('外專入口打開就是速背：只有題目和答案，點開看詳解');
   await page.click('[data-act=xgo]');
@@ -91,5 +93,10 @@ try { ({ chromium } = require('playwright')); } catch (e) { console.log('沒有 
   ok('補送成績、分數更新、背完可以加其他複選；鍵盤可用');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)); assert.deepStrictEqual(errs, []);
   await page.goto(U.replace('exam=surg', 'exam=atls')); await page.waitForSelector('text=ATLS題庫還是空的'); assert.strictEqual(await page.evaluate(() => tab), 'flash', 'ATLS 入口照舊打開背題');
+  // 明年上傳 116 年：沒自己選過年度的人自動換過去
+  await page.evaluate(() => { localStorage.removeItem('surg:year:surg'); localStorage.removeItem('surg:xk:surg'); localStorage.setItem('surg:ny:surg', '"115"'); });
+  E.surgApi_({ sess: 'sess1', action: 'surg.upload', exam: 'surg', kind: 'mcq', rows: [f(5, 'B', { year: '116' }), f(21, 'A', { year: '116' })] });
+  await page.goto(U); await page.waitForFunction(() => year === '116' && X && X.phase === 'look'); assert.ok(await page.isVisible('text=第 21 題')); ok('上傳 116 年後自動改背 116 年，115 年背過的仍算會');
+  assert.deepStrictEqual(errs, []);
   await b.close(); console.log('速背測試全部通過');
 })().catch(e => { console.error(e); process.exit(1); });
