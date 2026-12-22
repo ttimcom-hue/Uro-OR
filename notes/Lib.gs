@@ -1903,3 +1903,48 @@ function notionToDoc_(blocks) {
   });
   return out;
 }
+
+// ---------- 筆記清單：Notion 讀到的＋處理紀錄 → 一堂課一筆 ----------
+// rows：[{ id, k 目標, title, date, made, speaker, tags, type, url }]；hist：recordHistory_ 存的 [{ at, m, n, t, s, d, k, u } 或 { at, m, n, f:1 }]
+// o：{ email, admin, see(目標 key), q }。兩個 workspace 同標題同日期算同一堂；失敗的只給上傳者與管理員看，之後重跑成功就不列
+function mergeNotes_(rows, hist, o) {
+  const idOf = u => { const m = String(u || '').split('?')[0].replace(/-/g, '').match(/[0-9a-f]{32}(?=$|[^0-9a-f])/gi); return m ? m[m.length - 1].toLowerCase() : String(u || ''); };
+  const by = {};
+  const byId = {};
+  const out = [];
+  const put = r => {
+    const k = `${String(r.title).replace(/\s+/g, '').toLowerCase()}|${r.date || ''}`;
+    let x = by[k];
+    if (!x) { x = by[k] = { title: r.title, date: r.date || '', made: r.made || '', speaker: '', tags: '', type: '', kind: '', links: {}, mine: false }; out.push(x); }
+    ['speaker', 'tags', 'type', 'kind'].forEach(f => { if (!x[f] && r[f]) x[f] = r[f]; });
+    if (r.made && r.made > x.made) x.made = r.made;
+    return x;
+  };
+  (rows || []).forEach(r => {
+    const x = put(r);
+    if (r.url && !x.links[r.k]) x.links[r.k] = r.url;
+    byId[r.id] = x;
+  });
+  const ok = {};
+  const failed = [];
+  (Array.isArray(hist) ? hist : []).forEach(h => {      // 新的在前
+    const mine = !!(o.email && h.m === o.email);
+    if (h.f) {
+      if ((mine || o.admin) && !ok[h.n]) failed.push({ name: h.n, at: h.at, mine: mine });
+      ok[h.n] = 1;
+      return;
+    }
+    ok[h.n] = 1;
+    if (o.q && String(h.t || '').toLowerCase().indexOf(o.q.toLowerCase()) < 0) return;
+    const ks = Object.keys(h.u || {});
+    const hit = ks.map(k => byId[idOf(h.u[k])]).find(Boolean);
+    const x = hit || put({ title: h.t || h.n, date: h.d, speaker: h.s, made: new Date(h.at).toISOString().slice(0, 16) });
+    ks.filter(o.see).forEach(k => { if (!x.links[k]) x.links[k] = h.u[k]; });
+    x.kind = x.kind || h.k || '';
+    x.mine = x.mine || mine;
+  });
+  const at = x => (x.date && x.date > x.made.slice(0, 10) ? x.date : x.made || x.date);
+  out.sort((a, b) => String(at(b)).localeCompare(String(at(a))));
+  // 沒有看得到的連結就不列（自己上傳的照列，才知道做完了）
+  return { items: out.filter(x => x.mine || Object.keys(x.links).length), failed: failed };
+}

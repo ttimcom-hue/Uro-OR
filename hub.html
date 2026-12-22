@@ -55,7 +55,22 @@ h2 small{font-weight:400;color:var(--mut);font-size:13px}h2 small a{color:var(--
 .btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 14px;font:inherit;min-height:40px;cursor:pointer}
 .btn.p{background:var(--scrub);color:#fff;border-color:var(--scrub)}.btn.s{min-height:32px;padding:4px 10px;font-size:13.5px}
 input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:38px}
-#nt-root input[type=radio],#nt-root input[type=checkbox]{min-height:0;vertical-align:middle;margin:0 3px 0 0}
+#nt-root [hidden]{display:none!important}#nt-root input[type=radio],#nt-root input[type=checkbox]{min-height:0;vertical-align:middle;margin:0 3px 0 0}#nt-root section{margin-bottom:14px}#nt-root p{margin:0 0 8px}
+.nt-in{text-align:center;padding:36px 16px}.nt-in h2{justify-content:center}.nt-seg{margin-bottom:14px}
+.nt-g{display:grid;gap:0 14px;align-items:start}@media (min-width:900px){.nt-g{grid-template-columns:minmax(0,1.75fr) minmax(0,1fr)}}
+.nt-drop{border:2px dashed var(--line);border-radius:12px;padding:26px 16px;text-align:center;transition:background .15s,border-color .15s}.nt-drop .row{justify-content:center}.nt-drop.has{padding:12px}.nt-drop.has .nt-dt{display:none}.nt-drop.on{border-color:var(--scrub);background:var(--soft)}
+.nt-dt b{display:block;font-size:17px}.nt-pick{display:inline-flex;align-items:center;position:relative;overflow:hidden}.nt-pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}.nt-pick:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+#nt-linkbox{margin-top:10px}#nt-linkbox textarea{display:block;width:100%;margin:4px 0 8px}#nt-br{margin-top:10px;max-height:340px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 12px}#nt-br a{color:var(--lnk)}#nt-br label,#nt-br>div{display:block;padding:5px 0;overflow-wrap:anywhere}
+#nt-files{list-style:none;margin:10px 0 0;padding:0}#nt-files:empty{margin:0}#nt-files li{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.nt-n{flex:1;overflow-wrap:anywhere}.nt-n small{display:block;color:var(--mut);font-size:13px}
+.nt-k{flex:none;width:52px;text-align:center;font-size:12.5px;border-radius:6px;padding:3px 0;background:var(--soft)}.nt-x{border:0;background:none;color:var(--mut);width:40px;height:40px;font-size:15px;cursor:pointer;border-radius:8px}.nt-x:hover{background:var(--soft)}
+.nt-bar{display:block;height:6px;border-radius:99px;background:var(--soft);overflow:hidden;margin:6px 0}.nt-bar i{display:block;height:100%;background:var(--scrub);transition:width .3s}
+#nt-form{margin-top:12px}.nt-f{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px 14px;margin-bottom:10px}.nt-f label{font-size:13.5px;color:var(--mut)}.nt-f input,.nt-f select{display:block;width:100%;margin-top:3px;font-size:15px}
+#nt-form summary{cursor:pointer;padding:4px 0}.nt-cats{display:flex;flex-wrap:wrap;gap:8px 16px;padding:6px 0}#nt-root .nt-warn{margin:10px 0}#nt-root #nt-msg{margin:10px 0 0}#nt-root #nt-msg:empty{margin:0}
+#nt-root .nt-qh{margin:14px 0 2px;font-weight:700}.nt-cur{overflow-wrap:anywhere}.nt-ql{list-style:none;margin:0;padding:0}.nt-ql li{padding:5px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.nt-ql li:last-child{border:0}
+.nt-lh{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:10px}.nt-lh h2{margin:0}.nt-lh input{flex:0 1 300px}@media (max-width:700px){.nt-lh input{flex:1 1 100%}}
+.nt-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.nt-chips button{border:1px solid var(--line);background:none;color:var(--ink);border-radius:99px;padding:4px 12px;min-height:34px;font:inherit;font-size:14px;cursor:pointer}.nt-chips span{color:var(--mut)}.nt-chips [aria-pressed=true]{background:var(--scrub);border-color:var(--scrub);color:#fff}.nt-chips [aria-pressed=true] span{color:inherit}
+.nt-nl{list-style:none;margin:0 0 10px;padding:0}.nt-nl li{display:flex;gap:4px 14px;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--line)}.nt-nl time{flex:none;width:92px;color:var(--mut);font-size:14px;font-variant-numeric:tabular-nums}.nt-nl li>div{flex:1;overflow-wrap:anywhere}.nt-nl li>div>a{color:var(--lnk);font-weight:700;text-decoration:none}.nt-nl li>div>a:hover{text-decoration:underline}.nt-nl small{display:block;color:var(--mut);font-size:13px}.nt-ls{flex:none;display:flex;gap:12px;font-size:13.5px}.nt-ls a{color:var(--lnk)}@media (max-width:700px){.nt-nl li{flex-wrap:wrap}.nt-nl li>div{flex-basis:100%}.nt-nl time{order:-1;width:auto}.nt-ls{order:-1;margin-left:auto}}
+.nt-op{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}h2+.nt-op{border-top:0;padding-top:0}#nt-root .nt-op p{margin:0}.nt-out{grid-column:1/-1;margin:0;padding:10px 12px;border-radius:10px;background:var(--soft);font:inherit;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:360px;overflow:auto}.nt-al{border:0;background:var(--redbg);border-radius:10px;padding:10px 12px;margin-bottom:10px}@media (max-width:700px){.nt-op{grid-template-columns:1fr}}
 .nt-rt th,.nt-rt td{padding:4px 6px;text-align:left;font-size:13.5px;vertical-align:middle}.nt-rt th{color:var(--mut);font-weight:500;white-space:nowrap}
 table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{font-size:13px;color:var(--mut);font-weight:500}
 tr.off td{opacity:.5}
@@ -565,7 +580,7 @@ const GUIDE=[
  ['surg.html','surg-icon-192.png','🩺 外科讀書','外科專科考與 ATLS 題目練習（要登入；外專有公用題庫，也可以自己上傳）。',['先選考試：外專或 ATLS','「背題」「刷題」「模考」上方可以選年度，只練那一年的考古題','「錯題」複習答錯的']],
  ['open.html','🏥','🏥 醫院共用工具站','給各醫院一起用：讀書網站、刀房與排班、小工具（看不用登入，建立和修改要登入）。',['「讀書網站」選考試、貼上考古題，就有自己專科或國考的讀書網站，網址給同學就能一起用','「刀房與排班」填醫院、刀房和人員，建立自己的調度板和排班','「小工具」打開就能用，也可以改程式碼變成自己的版本；公開的要管理員看過','外院同事問起時，直接給這個網址']],
  ['research.html','research-icon-192.png?v=1','📑 研究論文','IRB 申請、論文進度、資料集目錄、寫作教學（進度和資料集要登入）。',['「📝 IRB」看送審文件清單，用草稿產生器起草計畫書','「📋 論文進度」看每位住院醫師手上的題目；先按 ✏️ 編輯，學會報告過的可以直接「登錄成論文」','收過院內資料就到「🗂 資料集」登錄目錄，不放檔案']],
- ['hub.html#notes','📝','📝 筆記','上傳課程錄音、投影片或教科書／論文／指引 PDF，AI 整理成科內 Notion 筆記（要登入）。',['先選類型：課程錄音、只有投影片、或 PDF','選檔案上傳，也可以從雲端硬碟選或貼雲端硬碟連結','約 10～30 分鐘完成會寄信通知，「📊 處理狀態」看進度；不要上傳含病人資料的檔案'],0],
+ ['hub.html#notes','📝','📝 筆記','上傳課程錄音、投影片或教科書／論文／指引 PDF，AI 整理成科內 Notion 筆記（要登入）。',['把錄音、投影片或 PDF 拖進來（也可以從雲端硬碟選、貼連結），類型會自動判斷','約 10～30 分鐘完成會寄信通知，「處理進度」看做到哪裡；不要上傳含病人資料的檔案','「做好的筆記」可以找標題、講者、分類，點標題打開 Notion'],0],
  ['hub.html#people','👥','👥 人員名冊','全科主治、Fellow、住院醫師、專科護理師名單，所有網站共用這一份。',['直接改簡稱、全名、級別，刀房調度板會一起更新','「＋住院醫師」「＋主治醫師」等按鈕新增成員','有人離開就取消「在職」，不要刪除，舊排班才對得起來'],0],
  ['aplus.html','🧰','🧰 院內小工具','院內電腦用的書籤和外掛：快速開病歷、病歷匯出、A+ 病歷、A+ 交班小幫手、院內 AI。',['Chrome 按 Ctrl+Shift+B 叫出書籤列，把藍色按鈕「拖」上去（不要用點的）','EPR 查病人後點「📋 匯出病歷」，存成文字檔、Excel 或新病人交班單','A+巡房大聯盟點「📝 A+ 病歷」寫 Progress／Discharge note；「🧩 A+ 交班小幫手」要先裝外掛','院內 AI 網頁點「🤖 院內 AI」書籤，先問一次「22」，之後多位病人用 === 隔開一次整理'],0]];
 /* 宣導用 QR：img/hub-qr.png（離線產生，內容是科務入口正式網址 https://ttimcom-hue.github.io/Uro-OR/hub.html）。網址變了要重做這張圖。 */
@@ -601,48 +616,81 @@ async function ntUpload(f,onp){const init=await ntApi('upInit',{name:f.name,size
   for(let t=1;;t++){try{v=await ntApi('upChunk',{token:init.token,offset:off,data});break}catch(e){if(t>=3)throw e;await new Promise(r=>setTimeout(r,2000*t))}}
   off=end;onp(off/f.size);if(v.fileId)id=v.fileId}
  return id}
+/* 版面：上傳（先放檔案，類型自動判斷，再出現要填的欄位）｜處理進度（30 秒更新）｜筆記清單（伺服器 notes）；管理員多一頁「管理」 */
+let ntFiles=[],ntView='main',ntN=null,ntF={f:'',q:'',more:false,old:''},ntS=null;
+const NT_K={audio:'錄音',text:'逐字稿',slides:'投影片',pdf:'PDF','':'連結'};
+const NT_TYPE={textbook:'教科書',paper:'論文',guideline:'指引',slides:'投影片'};
+const ntKind=(n,m)=>/\.(txt|srt|vtt)$/i.test(n)?'text':/\.pdf$/i.test(n)||m==='application/pdf'?'pdf':/\.(pptx?|ppsx?|odp)$/i.test(n)||/presentation|powerpoint/.test(m||'')?'slides':/\.(m4a|mp3|wav|aac|ogg|flac|webm|mp4)$/i.test(n)||/^audio\//.test(m||'')?'audio':'';
+const ntSize=b=>b?b>=1048576?(b/1048576).toFixed(b<1e7?1:0)+' MB':Math.ceil(b/1024)+' KB':'';
+/* 整份要做成什麼：有錄音（或逐字稿）＝課程錄音，投影片與 PDF 當參考；沒有錄音有簡報＝投影片筆記；只有 PDF＝PDF 筆記（可改成課程投影片） */
+function ntPlan(){const k=ntFiles.flatMap(f=>f.rids?f.rids.map(r=>r.kind):[f.kind]),has=x=>k.includes(x);
+ return has('audio')||has('text')?'rec':has('slides')?'slides':has('pdf')?(($('#nt-kind')||{}).value==='slides'?'slides':'pdf'):''}
+const ntRole=(kind,plan)=>kind==='audio'||kind==='text'?'audio':plan==='pdf'?'pdf':'slides';
+function ntAdd(list){const bad=[];if(ntBusy)return;list.forEach(f=>{if(f.src!=='link'&&!f.kind){bad.push(f.name);return}
+  if(!ntFiles.some(x=>f.id?x.id===f.id:x.name===f.name&&x.size===f.size&&x.src===f.src&&x.url===f.url))ntFiles.push(f)});
+ $('#nt-msg').innerHTML=bad.length?`<span class="chip a">不支援：${esc(bad.join('、'))}</span>`:'';ntDraw()}
+function ntDraw(){const el=$('#nt-files');if(!el)return;const plan=ntPlan(),n=ntFiles.length;
+ el.innerHTML=ntFiles.map((f,i)=>`<li><span class="nt-k ${f.kind}">${NT_K[f.kind]}</span><span class="nt-n">${esc(f.name)}<small>${f.st?esc(f.st):esc([ntSize(f.size),{user:'我的雲端硬碟',room:'科內共用資料夾',link:'送出時自動判斷類型'}[f.src]].filter(Boolean).join('・'))}</small>${ntBusy?`<i class="nt-bar"><i style="width:${Math.round((f.rids?1:f.p||0)*100)}%"></i></i>`:''}</span>${ntBusy?'':`<button class="nt-x" data-nt="unpick" data-i="${i}" aria-label="移除 ${esc(f.name)}">✕</button>`}</li>`).join('');
+ $('#nt-form').hidden=!n;$('#nt-drop').classList.toggle('has',!!n);
+ const refs=ntFiles.filter(f=>f.kind==='slides'||f.kind==='pdf').length,recs=ntFiles.filter(f=>f.kind==='audio'||f.kind==='text').length;
+ $('#nt-plan').textContent=plan==='rec'?'會做成課程筆記'+(recs>1?`（${recs} 段錄音合成同一堂課）`:'')+(refs?`，${refs} 份投影片當參考`:'。有投影片的話一起加進來，專有名詞和數據會更準')
+  :plan==='slides'?'會做成投影片筆記，簡報檔附在 Notion 頁面最後':plan==='pdf'?'會整理進泌尿醫學知識庫的對應章節':'';
+ document.querySelectorAll('[data-ntx]').forEach(e=>{e.hidden=!e.dataset.ntx.split(' ').includes(plan||'rec')});
+ const kr=$('#nt-kindrow');if(kr)kr.hidden=!(n&&ntFiles.every(f=>f.kind==='pdf'));
+ document.querySelectorAll('#nt-up button,#nt-up input,#nt-up select,#nt-up textarea').forEach(e=>{e.disabled=ntBusy})}
+function ntOp(t,d,btns,extra){return `<div class="nt-op"><div><b>${t}</b><p class="note">${d}</p></div><div class="row">${extra||''}${btns.map(([a,l,c])=>`<button class="btn s ${c||''}" data-nt="act" data-a="${a}">${l}</button>`).join('')}</div><pre class="nt-out" hidden></pre></div>`}
 function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):''}">${h}</div>`;
  const formAlt=NOTE_FORM_URL?`也可以用 <a href="${esc(NOTE_FORM_URL)}" target="_blank" rel="noopener">Google 表單</a> 上傳。`:'';
- if(!NOTES_API_URL)return wrap(`<section class="card"><h2>📝 筆記</h2><p class="note">管理員還沒設定直接上傳。${formAlt}</p></section>`);
- if(!window.AUTH||!AUTH.on())return wrap(`<section class="card"><h2>📝 筆記</h2><p class="note">登入功能尚未啟用，暫時不能上傳。${formAlt}</p></section>`);
- if(!AUTH.signedIn())return wrap(`<section class="card" style="text-align:center"><h2 style="justify-content:center">📝 錄音・投影片・PDF 轉筆記</h2><p>上傳課程錄音、PPT 或教科書 PDF，AI 會整理成 Notion 筆記，完成後寄信給你。</p><p class="note">請用科內核可的 Google 帳號登入（黃部長交班單的共用對象）。</p><button class="btn p" data-alogin>🔑 用 Google 帳號登入</button></section>`);
- const today=iso(new Date());
- return wrap(`<section class="card"><h2>📤 上傳 <small>檔案直接存到雲端硬碟「待整理」資料夾，約 10～30 分鐘完成，完成後寄信到 ${esc((AUTH.me()||{}).email||'你的信箱')}</small></h2>
-  <div class="row" style="gap:14px;margin:4px 0 10px">${[['rec','🎙️ 課程錄音（可附投影片）'],['slides','📊 只有投影片'],['pdf','📖 教科書／論文／指引 PDF']].map(([k,v],i)=>`<label><input type="radio" name="nt-type" value="${k}" ${i?'':'checked'} data-nt="type"> ${v}</label>`).join('')}</div>
-  <dl class="dl" style="row-gap:10px;align-items:center">
-   <dt>課程名稱</dt><dd><input id="nt-title" placeholder="空白就由 AI 取名" style="width:100%;max-width:420px"></dd>
-   <dt data-ntx="rec slides">講者</dt><dd data-ntx="rec slides"><input id="nt-sp" placeholder="例：黃冠華醫師（選填）" style="width:100%;max-width:300px"></dd>
-   <dt data-ntx="rec slides">課程類型</dt><dd data-ntx="rec slides"><select id="nt-lt"><option value="">自動判斷</option><option value="vs">VS lecture</option><option value="journal">Journal reading</option><option value="book">Book reading</option><option value="seven">七院聯合討論會</option><option value="other">其他課程／演講</option></select> <span class="note">決定筆記放到科內 Notion 哪個子頁面</span></dd>
-   <dt data-ntx="rec slides">上課日期</dt><dd data-ntx="rec slides"><input id="nt-date" type="date" value="${today}"></dd>
-   <dt>分類</dt><dd class="row" style="gap:4px 12px">${NT_CATS.map(c=>`<label style="font-size:14px"><input type="checkbox" class="nt-cat" value="${c}"> ${c}</label>`).join('')}<span class="note">（不勾就由 AI 判斷）</span></dd>
-   <dt data-ntx="rec">錄音檔</dt><dd data-ntx="rec"><input id="nt-audio" type="file" multiple accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm"><textarea id="nt-audio-link" rows="2" placeholder="或貼上 Google 雲端硬碟的檔案／資料夾連結（一行一個）" style="display:block;width:100%;max-width:520px;margin-top:6px;font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px"></textarea><div class="note">分成好幾段的錄音一起選，會合併成同一堂課</div></dd>
-   <dt data-ntx="rec slides">投影片</dt><dd data-ntx="rec slides"><input id="nt-slides" type="file" multiple accept=".ppt,.pptx,.pdf,.odp"><textarea id="nt-slides-link" rows="2" placeholder="或貼上 Google 雲端硬碟的檔案／資料夾連結（一行一個）" style="display:block;width:100%;max-width:520px;margin-top:6px;font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px"></textarea><div class="note" data-ntx="rec">選填：附上投影片，專有名詞和數據會更準</div><div class="note" data-ntx="slides">原始簡報檔會附在 Notion 頁面最後</div></dd>
-   <dt data-ntx="pdf">PDF</dt><dd data-ntx="pdf"><input id="nt-pdf" type="file" multiple accept=".pdf"> <select id="nt-kind"><option value="">自動判斷類型</option><option value="textbook">教科書章節</option><option value="paper">論文</option><option value="guideline">指引</option></select><textarea id="nt-pdf-link" rows="2" placeholder="或貼上 Google 雲端硬碟的檔案／資料夾連結（一行一個）" style="display:block;width:100%;max-width:520px;margin-top:6px;font:inherit;font-size:13.5px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px"></textarea></dd>
-   <dt>雲端硬碟</dt><dd><button class="btn s" data-nt="gp">📂 從我的雲端硬碟選</button> <button class="btn s" data-nt="br" id="nt-brbtn" style="display:none">📁 科內共用資料夾</button> <span id="nt-picked"></span><div class="note" style="margin-top:4px">打開你自己的 Google 雲端硬碟（也看得到別人共用給你的），點選要整理的檔案，可以一次選很多個；選的檔案當作上面所選類型的主要檔案。程式只能讀你選的那幾個檔案。</div>
-    <div id="nt-br" style="display:none;margin-top:8px;max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card)"></div></dd>
-   <dt></dt><dd class="note" id="nt-owner">📁 從雲端硬碟貼連結：檔案在 Google 雲端硬碟裡直接複製過去，不用下載再上傳（大檔案也很快）。</dd>
-  </dl>
-  <p class="note" style="margin:10px 0">⚠️ 請勿上傳含病人姓名、病歷號的錄音或投影片。${formAlt}</p>
-  <button class="btn p" data-nt="up">📤 上傳</button> <span id="nt-msg"></span><div id="nt-prog" style="margin-top:8px"></div></section>
- <section class="card" style="margin-top:14px"><h2>📊 處理狀態 <button class="btn s" data-nt="st" style="margin-left:auto">🔄 重新整理</button></h2><div id="nt-st"><span class="note">讀取中…</span></div></section>
- ${AUTH.isAdmin()?`<section class="card" style="margin-top:14px"><h2>🛠 控制台 <small>管理員</small></h2>
-  <div class="row"><button class="btn" data-nt="act" data-a="process_now">🚀 立即處理新檔</button><button class="btn" data-nt="act" data-a="reconcile_latest">🎯 統整最近上課日</button>
-   <input type="date" id="nt-rdate" value="${today}"><button class="btn" data-nt="act" data-a="reconcile_date">統整這一天</button>
-   <button class="btn" data-nt="act" data-a="reset_pause">🔓 解除自動暫停</button><button class="btn" data-nt="act" data-a="update_now">⬇️ 立即更新程式</button><button class="btn" data-nt="act" data-a="check_notion">🔍 檢查 Notion 設定</button></div>
-  <div class="row" style="margin-top:6px"><button class="btn" data-nt="act" data-a="reset_models">🧹 清除模型額度紀錄</button><button class="btn" data-nt="act" data-a="check_setup">🩺 檢查設定與授權</button><button class="btn" data-nt="act" data-a="clear_job">🗑 清除卡住的進度</button></div>
-  <div class="row" style="margin-top:6px"><button class="btn" data-nt="act" data-a="hai_on">🏥 院內 AI 模式</button><button class="btn" data-nt="act" data-a="hai_off">✨ 改回 Gemini</button><button class="btn" data-nt="act" data-a="hai_code">📋 院內 AI 連線碼</button><button class="btn" data-nt="act" data-a="hai_code_reset">🔑 換一組連線碼</button></div>
-  <p class="note" style="margin-top:4px">🧹 某個 AI 模型被記成「用完」或「找不到」、你確定已經能用時按。🗑 某個檔案一直卡住時按：解除暫停並放棄那個檔案做到一半的進度，檔案留在待整理，下次從頭做。<br>🏥 院內 AI 模式：Gemini 額度不夠時，PDF 的逐段整理改由院內 AI 做（Gemini 只做結構導覽、核心重點、考點卡）。院內電腦打開院內 AI 網頁，點書籤「🤖 院內 AI」→「📚 筆記」，第一次貼上「📋 院內 AI 連線碼」，按「領取並開始」。</p>
-  <p id="nt-amsg" class="note" style="margin-top:8px;white-space:pre-wrap"></p></section>
- <section class="card" style="margin-top:14px"><h2>📂 筆記分類 <small>課程類型 → 放到 Notion 哪裡（管理員）</small><button class="btn s" data-nt="rt" style="margin-left:auto">✏️ 編輯</button></h2>
-  <p class="note">之後有新的例行會議（例如南區月會）：直接在科內 Notion 首頁「教學相關事務」底下新增一個頁面（或資料庫）就會自動變成一類；也可以在這裡手動新增（名稱、關鍵字、Notion 連結）。上傳時的「課程類型」選單和 AI 自動判斷會跟著更新。</p><div id="nt-rt"></div></section>
- <section class="card" style="margin-top:14px"><h2>🔁 重跑已處理的檔案 <small>管理員</small><button class="btn s" data-nt="rec" style="margin-left:auto">📋 載入清單</button></h2>
-  <p class="note">不用去雲端硬碟搬檔案：選要重新整理的檔案。「🔁 重跑」照平常的規則（Notion 已有筆記時自動判斷補強或重做）；「♻️ 整章重做」會先把 Notion 舊內容完整備份到章節頁裡的「📦【備份】」子頁，再整章重寫。</p>
-  <input id="nt-recq" placeholder="篩選檔名，例如 Chapter (15)" style="width:100%;max-width:320px;margin:4px 0 8px;display:none"><div id="nt-rec"></div></section>`:''}`)}
+ if(!NOTES_API_URL)return wrap(`<section class="card"><h2>筆記</h2><p class="note">管理員還沒設定直接上傳。${formAlt}</p></section>`);
+ if(!window.AUTH||!AUTH.on())return wrap(`<section class="card"><h2>筆記</h2><p class="note">登入功能尚未啟用，暫時不能上傳。${formAlt}</p></section>`);
+ if(!AUTH.signedIn())return wrap(`<section class="card nt-in"><h2>課程錄音、投影片、PDF 轉 Notion 筆記</h2><p>登入後可以上傳檔案、看處理進度，也可以找科內已經做好的筆記。</p><button class="btn p" data-alogin>用 Google 帳號登入</button><p class="note">要用黃部長交班單有共用的帳號。</p></section>`);
+ const today=iso(new Date()),adm=AUTH.isAdmin();ntView='main';
+ return wrap(`${adm?`<div class="seg nt-seg" role="group" aria-label="切換"><button class="on" data-nt="view" data-v="main">筆記</button><button data-nt="view" data-v="admin">管理</button></div>`:''}
+ <div data-view="main"><div class="nt-g">
+ <section class="card" id="nt-up"><h2>上傳</h2>
+  <div class="nt-drop" id="nt-drop"><p class="nt-dt"><b>放上課程錄音、投影片或 PDF</b><span class="note">可以一次放很多個，類型會自動判斷</span></p>
+   <div class="row"><label class="btn p nt-pick">選擇檔案<input type="file" id="nt-file" multiple accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm,.mp4,.ppt,.pptx,.odp,.pdf,.txt,.srt,.vtt"></label>
+    <button class="btn" data-nt="gp">我的雲端硬碟</button><button class="btn" data-nt="br" id="nt-brbtn" hidden>科內共用資料夾</button><button class="btn" data-nt="lk">貼連結</button></div></div>
+  <div id="nt-linkbox" hidden><label for="nt-link" class="note">Google 雲端硬碟的檔案或資料夾連結，一行一個</label><textarea id="nt-link" rows="3"></textarea><div class="row"><button class="btn s" data-nt="lkadd">加入</button><span class="note" id="nt-owner"></span></div></div>
+  <div id="nt-br" hidden></div>
+  <ul id="nt-files"></ul>
+  <div id="nt-form" hidden><p id="nt-plan"></p>
+   <div class="nt-f">
+    <label id="nt-kindrow" hidden>這份 PDF 是<select id="nt-kind"><option value="">自動判斷</option><option value="textbook">教科書章節</option><option value="paper">論文</option><option value="guideline">指引</option><option value="slides">課程投影片</option></select></label>
+    <label>名稱<input id="nt-title" placeholder="空白就由 AI 取名"></label>
+    <label data-ntx="rec slides">講者<input id="nt-sp" placeholder="空白就由 AI 判斷"></label>
+    <label data-ntx="rec slides">上課日期<input id="nt-date" type="date" value="${today}"></label>
+    <label data-ntx="rec slides">課程類型<select id="nt-lt"><option value="">自動判斷</option></select></label></div>
+   <details><summary class="note">指定分類（不選就由 AI 判斷）</summary><div class="nt-cats">${NT_CATS.map(c=>`<label><input type="checkbox" class="nt-cat" value="${c}"> ${c}</label>`).join('')}</div></details>
+   <p class="note nt-warn">不要上傳有病人姓名或病歷號的內容。</p>
+   <button class="btn p" data-nt="up">開始整理</button></div>
+  <p id="nt-msg" role="status"></p></section>
+ <section class="card"><h2>處理進度</h2><div id="nt-st"><p class="note">讀取中…</p></div></section></div>
+ <section class="card" id="nt-list"><div class="nt-lh"><h2>做好的筆記</h2><input type="search" id="nt-q" placeholder="找標題、講者、分類" aria-label="找筆記"></div><div id="nt-ns"><p class="note">讀取中…</p></div></section></div>
+ ${adm?`<div data-view="admin" hidden>
+ <section class="card"><h2>處理</h2>
+  ${ntOp('立即處理','平常每 10 分鐘自動跑一次，等不及時按。一次最多約 3 分鐘，沒做完的會自動接續。',[['process_now','立即處理']])}
+  ${ntOp('重新統整某一天','同一天的筆記重新拆場、去掉重複，講者介紹和 Q&A 歸位。',[['reconcile_date','統整']],`<input type="date" id="nt-rdate" value="${today}" aria-label="要統整的日期">`)}</section>
+ <section class="card"><h2>重跑已處理的檔案 <button class="btn s" data-nt="rec">載入清單</button></h2>
+  <p class="note">「重跑」照平常的規則，Notion 已有筆記時自動判斷補強或重做。「整章重做」先把舊內容備份到章節頁的子頁，再整章重寫。</p>
+  <input id="nt-recq" placeholder="篩選檔名，例如 Chapter (15)" hidden><div id="nt-rec"></div></section>
+ <section class="card"><h2>筆記分類 <button class="btn s" data-nt="rt">編輯</button></h2>
+  <p class="note">決定每種課程放到 Notion 哪裡。有新的例行會議時，在科內 Notion 首頁「教學相關事務」底下新增一個頁面就會自動多一類，也可以在這裡手動加。</p><div id="nt-rt"></div></section>
+ <section class="card"><h2>PDF 用哪個 AI 整理</h2>
+  <div class="nt-op"><div><b id="nt-eng">讀取中…</b><p class="note">Gemini 額度不夠時改用院內 AI：在院內電腦打開院內 AI 網頁，點書籤「🤖 院內 AI」→「📚 筆記」→「領取並開始」。第一次要先貼連線碼。</p></div>
+   <div class="row"><button class="btn s" data-nt="act" data-a="hai_off">用 Gemini</button><button class="btn s" data-nt="act" data-a="hai_on">用院內 AI</button></div><pre class="nt-out" hidden></pre></div>
+  ${ntOp('院內 AI 連線碼','按下去就複製。外流時換一組，舊的會失效。',[['hai_code','複製連線碼'],['hai_code_reset','換一組']])}</section>
+ <section class="card"><h2>檢查與排除問題</h2>
+  ${ntOp('檢查設定','檢查資料夾、Notion 位置、AI 模型和授權是不是都正常。',[['check_setup','檢查']])}
+  ${ntOp('更新程式','平常每小時自動更新，剛改完程式想馬上用時按。',[['update_now','立即更新']])}
+  ${ntOp('解除自動暫停','連續出錯會自動暫停。排除問題之後按。',[['reset_pause','解除暫停']])}
+  ${ntOp('放棄卡住的檔案','某個檔案一直卡住時按。檔案留在待整理，下次從頭做。',[['clear_job','放棄進度']])}
+  ${ntOp('重試所有 AI 模型','某個模型被記成「用完」，但你確定已經能用時按。',[['reset_models','重試模型']])}<p class="note" id="nt-ver"></p></section></div>`:''}`)}
 /* 📂 從我的雲端硬碟選：Google Picker 開使用者自己的雲端硬碟（drive.file：程式只能讀使用者選的檔案）
    選好之後：① 程式帳號本來就讀得到 → 伺服器直接複製；② 暫時共用給程式帳號（不寄通知）→ 複製 → 立刻取消共用；
    ③ 不能共用（例如機構限制）→ 瀏覽器下載再上傳。需要課程筆記 Apps Script 的指令碼屬性 PICKER_API_KEY（專案編號預設取 OAuth client ID 開頭的數字，不同時才設 PICKER_APP_ID）
    📁 科內共用資料夾：只能瀏覽管理員開放的資料夾（NOTE_BROWSE_ROOTS） */
-let ntPick=[],ntCfg=null,ntTok='',ntTokExp=0;
+let ntCfg=null,ntTok='',ntTokExp=0;
 const ntLoad=src=>new Promise((ok,no)=>{if(document.querySelector(`script[src="${src}"]`)&&(src.includes('gsi')?window.google&&google.accounts&&google.accounts.oauth2:window.gapi))return ok();const x=document.createElement('script');x.src=src;x.async=true;x.onload=ok;x.onerror=()=>no(new Error('無法載入 Google 元件，請檢查網路'));document.head.appendChild(x)});
 async function ntConf(){return ntCfg||(ntCfg=await ntApi('whoami'))}
 async function ntToken(){if(ntTok&&Date.now()<ntTokExp)return ntTok;
@@ -653,13 +701,12 @@ async function ntToken(){if(ntTok&&Date.now()<ntTokExp)return ntTok;
   error_callback:e=>no(new Error(e&&e.type==='popup_closed'?'已取消':'沒有取得雲端硬碟權限（'+((e&&e.type)||'')+'）'))});c.requestAccessToken({prompt:''})})}
 async function ntPicker(){const msg=$('#nt-msg');try{const cf=await ntConf();if(!cf.pickerKey)throw new Error('管理員還沒設定 Google Picker（課程筆記 Apps Script 的指令碼屬性 PICKER_API_KEY）');
  const tok=await ntToken();if(!window.gapi)await ntLoad('https://apis.google.com/js/api.js');await new Promise(ok=>gapi.load('picker',ok));
- const P=google.picker,want=ntWant();
- const mimes={pdf:'application/pdf',audio:'audio/mpeg,audio/mp4,audio/x-m4a,audio/m4a,audio/wav,audio/x-wav,audio/aac,audio/ogg,audio/flac,audio/webm,video/mp4',
-  slides:'application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/vnd.google-apps.presentation,application/pdf,application/vnd.oasis.opendocument.presentation'}[want];
+ const P=google.picker;
+ const mimes='audio/mpeg,audio/mp4,audio/x-m4a,audio/m4a,audio/wav,audio/x-wav,audio/aac,audio/ogg,audio/flac,audio/webm,video/mp4,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/vnd.google-apps.presentation,application/vnd.oasis.opendocument.presentation';
  const view=own=>new P.DocsView(P.ViewId.DOCS).setMimeTypes(mimes).setIncludeFolders(true).setOwnedByMe(own);
  new P.PickerBuilder().setOAuthToken(tok).setDeveloperKey(cf.pickerKey).setAppId(cf.pickerApp||AUTH.clientId().split('-')[0]).setLocale('zh-TW').setTitle('選擇要整理的檔案')
   .addView(view(true)).addView(view(false)).addView(new P.DocsView(P.ViewId.RECENTLY_PICKED)).enableFeature(P.Feature.MULTISELECT_ENABLED)
-  .setCallback(d=>{if(d.action!==P.Action.PICKED)return;(d.docs||[]).forEach(x=>{if(!ntPick.some(p=>p.id===x.id))ntPick.push({id:x.id,name:x.name,src:'user',mime:x.mimeType||'',size:+x.sizeBytes||0})});ntPickedRender()})
+  .setCallback(d=>{if(d.action!==P.Action.PICKED)return;ntAdd((d.docs||[]).map(x=>({id:x.id,name:x.name,src:'user',mime:x.mimeType||'',size:+x.sizeBytes||0,kind:ntKind(x.name,x.mimeType)||(x.mimeType==='video/mp4'?'audio':'')})))})
   .build().setVisible(true)}
  catch(e){if(e.message!=='已取消')msg.innerHTML=`<span class="chip r">${esc(e.message)}</span>`}}
 // 使用者自己的檔案 → 待整理資料夾裡的檔案 ID（給 upCommit）
@@ -677,61 +724,76 @@ async function ntFromUser(f,line){const cf=await ntConf();
  if(!r.ok)throw new Error('讀不到「'+f.name+'」（'+r.status+'）');
  const blob=await r.blob();
  return ntUpload(new File([blob],gdoc?f.name+'.pdf':f.name,{type:blob.type||f.mime||''}),p=>{line.textContent='📂 '+f.name+'：上傳 '+Math.floor(p*100)+'%'})}
-const ntWant=()=>{const t=(document.querySelector('[name=nt-type]:checked')||{}).value||'rec';return t==='rec'?'audio':t==='slides'?'slides':'pdf'};
-function ntPickedRender(){const e=$('#nt-picked');if(e)e.innerHTML=ntPick.length?'已選 '+ntPick.length+' 個：'+ntPick.map((f,i)=>`<span class="chip">${esc(f.name)} <a href="#" data-nt="unpick" data-i="${i}" title="移除">✕</a></span>`).join(' '):''}
-async function ntBrowse(folder){const el=$('#nt-br');if(!el)return;el.style.display='';el.innerHTML='<span class="note">讀取中…</span>';
- try{const v=await ntApi('driveBrowse',{folder:folder||''}),want=ntWant();el.dataset.f=folder||'';
-  const crumbs=[`<a href="#" data-nt="bf" data-f="">📂 雲端硬碟</a>`].concat(v.path.map(x=>`<a href="#" data-nt="bf" data-f="${esc(x.id)}">${esc(x.name)}</a>`)).join(' › ');
-  const can=v.files.filter(f=>(f.kind===want||(want==='slides'&&f.kind==='pdf'))&&!f.done&&!f.queued).length;
-  el.innerHTML=`<div class="note" style="margin-bottom:6px">${crumbs}${can>1?`　<a href="#" data-nt="ball">☑ 全選還沒做過的（${can}）</a>`:''}</div>`
-   +v.folders.map(d=>`<div style="padding:2px 0"><a href="#" data-nt="bf" data-f="${esc(d.id)}">📁 ${esc(d.name)}</a></div>`).join('')
-   +v.files.map(f=>{const ok=f.kind===want||(want==='slides'&&f.kind==='pdf'),on=ntPick.some(x=>x.id===f.id);
-     return `<label style="display:block;padding:2px 0;${ok?'':'opacity:.45'}"><input type="checkbox" data-nt="pick" data-id="${esc(f.id)}" data-n="${esc(f.name)}" data-fresh="${ok&&!f.done&&!f.queued?1:''}" ${on?'checked':''} ${ok?'':'disabled'}> ${esc(f.name)} <span class="note">${(f.size/1048576).toFixed(1)} MB</span>${f.queued?' <span class="chip a">排隊中</span>':f.done?' <span class="chip g">✓ 做過</span>':''}</label>`}).join('')
+async function ntBrowse(folder){const el=$('#nt-br');if(!el)return;el.hidden=false;el.innerHTML='<span class="note">讀取中…</span>';
+ try{const v=await ntApi('driveBrowse',{folder:folder||''});el.dataset.f=folder||'';
+  const crumbs=[`<a href="#" data-nt="bf" data-f="">共用資料夾</a>`].concat(v.path.map(x=>`<a href="#" data-nt="bf" data-f="${esc(x.id)}">${esc(x.name)}</a>`)).join(' › ');
+  const can=v.files.filter(f=>!f.done&&!f.queued).length;
+  el.innerHTML=`<div class="note" style="margin-bottom:6px">${crumbs}${can>1?`　<a href="#" data-nt="ball">選還沒做過的 ${can} 個</a>`:''}</div>`
+   +v.folders.map(d=>`<div><a href="#" data-nt="bf" data-f="${esc(d.id)}">📁 ${esc(d.name)}</a></div>`).join('')
+   +v.files.map(f=>`<label><input type="checkbox" data-nt="pick" data-id="${esc(f.id)}" data-n="${esc(f.name)}" data-kind="${esc(f.kind)}" data-size="${+f.size||0}" data-fresh="${!f.done&&!f.queued?1:''}" ${ntFiles.some(x=>x.id===f.id)?'checked':''}> ${esc(f.name)} <span class="note">${ntSize(f.size)}</span>${f.queued?' <span class="chip a">排隊中</span>':f.done?' <span class="chip g">做過</span>':''}</label>`).join('')
    +(!v.folders.length&&!v.files.length?'<p class="note">這個資料夾是空的。</p>':'')}
  catch(e){el.innerHTML=`<span class="chip r">${esc(e.message)}</span>`}}
+const ntRoomPick=c=>({src:'room',id:c.dataset.id,name:c.dataset.n,kind:c.dataset.kind,size:+c.dataset.size||0});
+/* 處理進度：這一頁開著時每 30 秒更新；做完一份就重讀筆記清單 */
+async function ntStatus(){const el=$('#nt-st');if(!el||!AUTH.signedIn())return;let s;try{s=await ntApi('status')}catch(e){el.innerHTML=`<p><span class="chip r">${esc(e.message)}</span></p>`;return}
+ const was=ntS&&ntS.current&&ntS.current.name,adm=AUTH.isAdmin();ntS=s;const c=s.current,me=x=>x.mine?' <span class="chip g">我的</span>':'';
+ el.innerHTML=(s.paused?`<div class="nt-op nt-al"><div><b>自動暫停中</b><p class="note">${adm?esc(s.lastError||'連續出錯，排除問題後解除。'):'管理者已收到通知，檔案會保留。'}</p></div>${adm?'<div class="row"><button class="btn s" data-nt="act" data-a="reset_pause">解除暫停</button></div><pre class="nt-out" hidden></pre>':''}</div>`:s.until?`<p><span class="chip a">AI 額度用完，${esc(s.until)} 後自動接續</span></p>`:'')
+  +(c?`<p class="nt-cur"><b>${esc(c.name)}</b>${me(c)}<br><span class="note">${esc(c.stage)}${c.progress?'・'+esc(c.progress):''}</span></p>${c.pct!=null?`<div class="nt-bar" role="progressbar" aria-valuenow="${+c.pct}" aria-valuemin="0" aria-valuemax="100" aria-label="處理進度"><i style="width:${+c.pct}%"></i></div>`:''}${c.fails?`<p class="note">失敗 ${+c.fails} 次，會自動重試</p>`:''}`:s.queue.length?'':'<p class="note">目前沒有在處理的檔案。上傳後大約 10～30 分鐘做好，完成會寄信通知。</p>')
+  +(s.queue.length?`<p class="nt-qh">排隊中 ${s.queue.length} 個</p><ul class="nt-ql">${s.queue.slice(0,6).map(q=>`<li>${esc(q.name)}${me(q)}</li>`).join('')}${s.queue.length>6?`<li class="note">還有 ${s.queue.length-6} 個</li>`:''}</ul>`:'')
+  +(adm&&s.models&&s.models.length?`<p class="note">暫停使用的模型：${esc(s.models.join('、'))}</p>`:'')+'<div id="nt-fail"></div>';
+ ntFail();const g=$('#nt-eng');if(g)g.textContent='現在用'+(s.engine==='hai'?'院內 AI':' Gemini');const v=$('#nt-ver');if(v)v.textContent=s.lastUpdate?'上次更新：'+s.lastUpdate:'';
+ if(was&&was!==(c&&c.name)&&!ntF.old)ntNotes()}
+setInterval(()=>{if(!document.hidden&&page()==='notes'&&$('#nt-st')&&!ntBusy&&window.AUTH&&AUTH.signedIn()&&!document.querySelector('#nt-st .nt-out:not([hidden])'))ntStatus()},30000);
+function ntFail(){const e=$('#nt-fail');if(e)e.innerHTML=ntN&&(ntN.failed||[]).length?`<p class="nt-qh">沒有整理成功</p><ul class="nt-ql">${ntN.failed.map(f=>`<li>${esc(f.name)}${f.mine?' <span class="chip g">我的</span>':''}</li>`).join('')}</ul><p class="note">可能是格式、音質或長度問題，管理者已收到通知。</p>`:''}
+/* 筆記清單：q 有值＝在 Notion 找更早的 */
+async function ntNotes(q){const el=$('#nt-ns');if(!el)return;if(q||!ntN)el.innerHTML='<p class="note">讀取中…</p>';
+ try{const v=await ntApi('notes',q?{q}:{});if(q)ntN={...v,failed:(ntN||{}).failed||[]};else ntN=v;ntF.old=q||'';ntF.more=false;if(q)ntF.f='';ntList();ntFail()}
+ catch(e){el.innerHTML=/未知的操作/.test(e.message)?'<p class="note">伺服器程式還在更新，大約一小時內就會出現筆記清單。</p>':`<p><span class="chip r">${esc(e.message)}</span></p>`}}
+const ntTypeOf=x=>x.type||NT_TYPE[x.kind]||'其他課程';
+function ntList(){const el=$('#nt-ns');if(!el||!ntN)return;const all=ntN.items||[],q=ntF.old?'':ntF.q.trim().toLowerCase(),cnt={};all.forEach(x=>{const t=ntTypeOf(x);cnt[t]=(cnt[t]||0)+1});
+ const mine=all.filter(x=>x.mine).length,types=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]),lab=Object.fromEntries((ntN.labels||[]).map(l=>[l.key,l.label.replace(/\s*workspace/i,'')]));
+ const list=all.filter(x=>(!ntF.f||(ntF.f==='*'?x.mine:ntTypeOf(x)===ntF.f))&&(!q||[x.title,x.speaker,x.tags,ntTypeOf(x)].join(' ').toLowerCase().includes(q))),show=ntF.more?list:list.slice(0,12),yr=String(new Date().getFullYear());
+ const day=x=>{const d=x.date||String(x.made||'').slice(0,10);return !d?'':d.startsWith(yr)?md(d):d.replace(/-/g,'/')};
+ const more=q=>`<button class="btn s" data-nt="old">到 Notion 找更早的「${esc(q)}」</button>`;
+ el.innerHTML=(ntF.old?`<p class="row"><span>標題有「${esc(ntF.old)}」的筆記</span><button class="btn s" data-nt="oldx">回到最新的筆記</button></p>`:'')
+  +(types.length>1||mine?`<div class="nt-chips" role="group" aria-label="篩選">${[['','全部',all.length]].concat(mine?[['*','我上傳的',mine]]:[],types.map(t=>[t,t,cnt[t]])).map(([k,l,n])=>`<button data-nt="nf" data-f="${esc(k)}" aria-pressed="${ntF.f===k}">${esc(l)} <span>${n}</span></button>`).join('')}</div>`:'')
+  +(show.length?`<ul class="nt-nl">${show.map(x=>{const ks=Object.keys(x.links).sort((a,b)=>(a==='dept'?0:1)-(b==='dept'?0:1)),u=ks.length?x.links[ks[0]]:'';
+    return `<li><time>${esc(day(x))}</time><div>${u?`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(x.title)}</a>`:`<b>${esc(x.title)}</b>`}<small>${esc([x.speaker,ntTypeOf(x),x.tags].filter(Boolean).join('・'))}${u?'':'・做好了，但沒有放到科內 Notion'}</small></div>${ks.length>1?`<span class="nt-ls">${ks.map(k=>`<a href="${esc(x.links[k])}" target="_blank" rel="noopener">${esc(lab[k]||k)}</a>`).join('')}</span>`:''}</li>`}).join('')}</ul>`
+   :`<p class="note">${q?`最新的筆記裡沒有「${esc(ntF.q.trim())}」。`:ntF.old?'Notion 裡也沒有找到。':'還沒有筆記。'}</p>`)
+  +`<div class="row">${list.length>show.length?`<button class="btn s" data-nt="more">再看 ${list.length-show.length} 筆</button>`:''}${q?more(ntF.q.trim()):''}</div>`
+  +((ntN.errors||[]).length?`<p class="note">有些位置讀不到：${esc(ntN.errors.join('；'))}</p>`:'')}
+/* 送出：連結先複製（才知道類型）→ 其他檔案依角色上傳 → 登記。傳到一半失敗時，已經傳好的留著，再按一次只傳剩下的 */
+async function ntSubmit(){if(ntBusy||!ntFiles.length)return;const msg=$('#nt-msg'),line=f=>({set textContent(t){f.st=t.replace(/^📂 .*?：/,'');ntDraw()}});
+ ntBusy=true;msg.textContent='上傳中，先不要關掉這一頁。';onbeforeunload=()=>'上傳中';ntDraw();
+ try{for(const f of ntFiles.filter(f=>f.src==='link'&&!f.rids)){f.st='在雲端硬碟複製中';ntDraw();const r=await ntApi('driveCopy',{links:[f.url]});
+   f.rids=r.files.map(x=>({id:x.id,kind:x.kind||ntKind(x.name)||'audio'}));f.st=r.files.map(x=>x.name).join('、');ntDraw()}
+  const plan=ntPlan();
+  for(const role of ['audio','slides','pdf']){const g=ntFiles.filter(f=>f.src==='room'&&!f.rids&&ntRole(f.kind,plan)===role);if(!g.length)continue;
+   const r=await ntApi('drivePick',{type:role,ids:g.map(f=>f.id)});g.forEach((f,i)=>{f.rids=[{id:r.files[i].id,kind:f.kind}];f.st='已加入'});ntDraw()}
+  for(const f of ntFiles.filter(f=>!f.rids)){const id=f.src==='user'?await ntFromUser(f,line(f)):await ntUpload(f.file,p=>{f.p=p;f.st=Math.floor(p*100)+'%';ntDraw()});f.rids=[{id,kind:f.kind}];f.st='已上傳';ntDraw()}
+  const ids={audio:[],slides:[],pdf:[]};ntFiles.forEach(f=>f.rids.forEach(r=>ids[ntRole(r.kind,plan)].push(r.id)));
+  const pk=$('#nt-kind').value,cls=plan!=='pdf';
+  await ntApi('upCommit',{files:ids,pdfKind:pk==='slides'?'':pk,meta:{title:$('#nt-title').value,speaker:cls?$('#nt-sp').value:'',date:cls?$('#nt-date').value:'',ltype:cls?$('#nt-lt').value:'',tags:[...document.querySelectorAll('.nt-cat:checked')].map(c=>c.value)}});
+  ntBusy=false;ntFiles=[];['#nt-title','#nt-sp','#nt-kind','#nt-lt'].forEach(s=>{$(s).value=''});document.querySelectorAll('.nt-cat').forEach(c=>c.checked=false);$('#nt-br').hidden=true;$('#nt-linkbox').hidden=true;
+  msg.innerHTML=`<span class="chip g">已經排進處理</span> 做好會寄信到 ${esc((AUTH.me()||{}).email||'你的信箱')}，可以關掉這一頁了。`;ntStatus()}
+ catch(e){ntFiles.forEach(f=>{if(!f.rids){f.st='';f.p=0}});msg.innerHTML=`<span class="chip r">沒有傳完：${esc(e.message)}</span>${ntFiles.some(f=>f.rids)?' 傳好的檔案會保留，再按一次只傳剩下的。':''}`}
+ finally{ntBusy=false;onbeforeunload=null;ntDraw()}}
 let ntRecent=[];
 function ntRecRender(){const el=$('#nt-rec');if(!el)return;const q=(($('#nt-recq')||{}).value||'').trim().toLowerCase();
  const list=ntRecent.filter(f=>!q||f.name.toLowerCase().includes(q));
  el.innerHTML=list.length?`<table style="width:100%;border-collapse:collapse">${list.map(f=>`<tr style="border-top:1px solid var(--line)"><td style="padding:6px 4px">${{pdf:'📖',audio:'🎙️',slides:'📊'}[f.kind]||'📄'} ${esc(f.name)} <span class="note">${f.where==='done'?'（資料夾捷徑，原檔在原處）':esc(f.at)}</span></td>
   <td style="white-space:nowrap;text-align:right;padding:6px 4px">${f.queued?'<span class="chip g">✓ 已排進處理</span>':`<button class="btn s" data-nt="rr" data-id="${esc(f.id)}" data-m="auto">🔁 重跑</button>${f.kind==='pdf'?` <button class="btn s" data-nt="rr" data-id="${esc(f.id)}" data-m="redo">♻️ 整章重做</button>`:''}`}</td></tr>`).join('')}</table>`
   :`<p class="note">${ntRecent.length?'沒有符合的檔案。':'「已處理」資料夾裡沒有檔案。'}</p>`}
-function ntToggle(){const t=(document.querySelector('[name=nt-type]:checked')||{}).value||'rec';document.querySelectorAll('[data-ntx]').forEach(e=>{e.style.display=e.dataset.ntx.split(' ').includes(t)?'':'none'})}
-async function ntStatus(){const el=$('#nt-st');if(!el)return;try{const s=await ntApi('status');
- el.innerHTML=(s.paused?`<p><span class="chip r">⛔ 自動暫停中（${esc(s.pausedAt)}）</span>${s.lastError?`<br><span class="note">${esc(s.lastError)}</span>`:''}</p>`:s.until?`<p><span class="chip a">⏸ AI 額度用完，${esc(s.until)} 後自動接續</span></p>`:'')
-  +(s.current?`<p>⏳ 處理中：<b>${esc(s.current.name)}</b>　${esc(s.current.stage)}${s.current.progress?'・'+esc(s.current.progress):''}${s.current.fails?` <span class="chip a">失敗 ${s.current.fails} 次，會自動重試</span>`:''}</p>`:'<p class="note">目前沒有正在處理的檔案。</p>')
-  +(s.queue.length?`<p style="margin-bottom:4px">排隊中（${s.queue.length}）：</p><ul style="margin:0">${s.queue.map(q=>`<li>${esc(q.name)} <span class="note">${esc(q.date)}</span></li>`).join('')}</ul>`:'')
-  +(s.models&&s.models.length?`<p class="note">暫停使用的模型：${esc(s.models.join('、'))}</p>`:'')+(s.engine?`<p class="note">PDF 逐段整理：${s.engine==='hai'?'🏥 院內 AI（院內電腦點書籤「🤖 院內 AI」→「📚 筆記」）':'Gemini'}</p>`:'')+(s.lastUpdate&&AUTH.isAdmin()?`<p class="note">程式更新：${esc(s.lastUpdate)}</p>`:'')}
- catch(e){el.innerHTML=`<span class="chip r">${esc(e.message)}</span>`}}
-async function ntSubmit(){if(ntBusy)return;const t=document.querySelector('[name=nt-type]:checked').value,msg=$('#nt-msg'),prog=$('#nt-prog');
- const pick=id=>[...(($(id)||{}).files||[])];
- const groups={audio:t==='rec'?pick('#nt-audio'):[],slides:t!=='pdf'?pick('#nt-slides'):[],pdf:t==='pdf'?pick('#nt-pdf'):[]};
- const lines=id=>(($(id)||{}).value||'').split(/[\s,]+/).map(x=>x.trim()).filter(Boolean);
- const links={audio:t==='rec'?lines('#nt-audio-link'):[],slides:t!=='pdf'?lines('#nt-slides-link'):[],pdf:t==='pdf'?lines('#nt-pdf-link'):[]};
- const main=t==='rec'?'audio':t==='slides'?'slides':'pdf';
- if(!groups[main].length&&!links[main].length&&!ntPick.length){msg.innerHTML=`<span class="chip a">請先選${t==='rec'?'錄音檔':t==='slides'?'投影片':'PDF'}，或從雲端硬碟選檔案、貼上雲端硬碟連結</span>`;return}
- const all=[].concat(...Object.entries(groups).map(([k,l])=>l.map(f=>({k,f}))));
- ntBusy=true;msg.textContent='上傳中，請不要關閉這一頁…';onbeforeunload=()=>'上傳中';
- prog.innerHTML=all.map((x,i)=>`<div class="note">${esc(x.f.name)}　<b id="nt-p${i}">0%</b></div>`).join('');
- const ids={audio:[],slides:[],pdf:[]};
- try{const room=ntPick.filter(x=>x.src!=='user'),mine=ntPick.filter(x=>x.src==='user');
-  if(room.length){const line=document.createElement('div');line.className='note';line.textContent='📁 從科內共用資料夾加入 '+room.length+' 個檔案…';prog.appendChild(line);
-   const r=await ntApi('drivePick',{type:main,ids:room.map(x=>x.id)});r.files.forEach(f=>ids[main].push(f.id));line.textContent='📁 已加入：'+r.files.map(f=>f.name).join('、')}
-  for(const f of mine){const line=document.createElement('div');line.className='note';line.textContent='📂 '+f.name+'：處理中…';prog.appendChild(line);
-   ids[main].push(await ntFromUser(f,line));line.textContent='📂 '+f.name+'：✓'}
-  for(const k of Object.keys(links)){if(!links[k].length)continue;const line=document.createElement('div');line.className='note';line.textContent='📁 從雲端硬碟複製 '+links[k].length+' 個連結…';prog.appendChild(line);
-   const r=await ntApi('driveCopy',{links:links[k]});r.files.forEach(f=>ids[k].push(f.id));line.textContent='📁 已從雲端硬碟複製：'+r.files.map(f=>f.name).join('、')}
-  for(let i=0;i<all.length;i++){const id=await ntUpload(all[i].f,p=>{$('#nt-p'+i).textContent=Math.floor(p*100)+'%'});ids[all[i].k].push(id)}
-  await ntApi('upCommit',{files:ids,pdfKind:($('#nt-kind')||{}).value||'',meta:{title:$('#nt-title').value,speaker:($('#nt-sp')||{}).value||'',date:t==='pdf'?'':$('#nt-date').value,ltype:t==='pdf'?'':(($('#nt-lt')||{}).value||''),tags:[...document.querySelectorAll('.nt-cat:checked')].map(c=>c.value)}});
-  msg.innerHTML='<span class="chip g">✓ 上傳完成，已排進處理；完成後會寄信通知</span>';
-  ntPick=[];ntPickedRender();{const br=$('#nt-br');if(br)br.style.display='none'}
-  ['#nt-audio','#nt-slides','#nt-pdf','#nt-audio-link','#nt-slides-link','#nt-pdf-link','#nt-title','#nt-sp'].forEach(s=>{const e=$(s);if(e)e.value=''});document.querySelectorAll('.nt-cat').forEach(c=>c.checked=false);
-  ntStatus()}
- catch(e){msg.innerHTML=`<span class="chip r">上傳失敗：${esc(e.message)}</span>`}
- finally{ntBusy=false;onbeforeunload=null}}
-document.addEventListener('input',e=>{if(e.target.id==='nt-recq')ntRecRender()});
-document.addEventListener('change',e=>{const d=e.target.dataset||{};
- if(d.nt==='type'){ntToggle();ntPick=[];ntPickedRender();const br=$('#nt-br');if(br&&br.style.display!=='none')ntBrowse(br.dataset.f)}
- if(d.nt==='pick'){ntPick=ntPick.filter(x=>x.id!==d.id);if(e.target.checked)ntPick.push({id:d.id,name:d.n});ntPickedRender()}});
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='nt-recq')ntRecRender();if(t.id==='nt-q'){ntF.q=t.value;ntF.more=false;if(ntF.old){if(!t.value.trim())ntNotes()}else ntList()}});
+document.addEventListener('keydown',e=>{if(e.target.id==='nt-q'&&e.key==='Enter'&&!e.isComposing&&e.target.value.trim())ntNotes(e.target.value.trim())});
+document.addEventListener('change',e=>{const t=e.target,d=t.dataset||{};
+ if(t.id==='nt-file'){ntAdd([...t.files].map(f=>({src:'pc',file:f,name:f.name,size:f.size,kind:ntKind(f.name,f.type)})));t.value=''}
+ if(t.id==='nt-kind')ntDraw();
+ if(d.nt==='pick'){ntFiles=ntFiles.filter(x=>x.id!==d.id);if(t.checked)ntAdd([ntRoomPick(t)]);else ntDraw()}});
+/* 拖放：放在筆記頁任何地方都可以 */
+['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const z=$('#nt-drop');if(!z||page()!=='notes'||ntView!=='main'||![...(e.dataTransfer||{types:[]}).types].includes('Files'))return;
+ if(ev!=='dragleave')e.preventDefault();z.classList.toggle('on',ev==='dragover'||(ev==='dragleave'&&!!e.relatedTarget));
+ if(ev==='drop')ntAdd([...e.dataTransfer.files].map(f=>({src:'pc',file:f,name:f.name,size:f.size,kind:ntKind(f.name,f.type)})))}));
 /* 📂 筆記分類：課程類型 → Notion 子頁面（課程筆記 Apps Script 的 NOTE_ROUTES_V1） */
 let ntRt=null;
 function ntFillTypes(types){const sel=$('#nt-lt');if(!sel||!Array.isArray(types))return;const v=sel.value;
@@ -762,18 +824,26 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  if(k==='rtsave')return ntRtSave(b);
  if(b.tagName==='A')e.preventDefault();
  if(k==='gp')return ntPicker();
- if(k==='rec'){const el=$('#nt-rec');el.innerHTML='<span class="note">讀取中…</span>';try{ntRecent=(await ntApi('recent')).files;const q=$('#nt-recq');if(q)q.style.display='';ntRecRender()}catch(x){el.innerHTML=`<span class="chip r">${esc(x.message)}</span>`}return}
+ if(k==='rec'){const el=$('#nt-rec');el.innerHTML='<span class="note">讀取中…</span>';try{ntRecent=(await ntApi('recent')).files;const q=$('#nt-recq');if(q)q.hidden=false;ntRecRender()}catch(x){el.innerHTML=`<span class="chip r">${esc(x.message)}</span>`}return}
  if(k==='rr'){const f=ntRecent.find(x=>x.id===b.dataset.id),redo=b.dataset.m==='redo';if(!f)return;
   if(redo&&!confirm(`「${f.name}」整章重做：Notion 上這章的舊內容會先備份到章節頁裡的「📦【備份】」子頁，再整章重寫。確定？`))return;
   b.disabled=true;try{await ntApi('rerun',{id:f.id,mode:redo?'redo':'auto'});f.queued=true;ntRecRender();ntStatus()}catch(x){b.disabled=false;alert('重跑失敗：'+x.message)}return}
- if(k==='br'){const br=$('#nt-br');if(br.style.display==='none')ntBrowse(br.dataset.f||'');else br.style.display='none';return}
+ if(k==='view'){ntView=b.dataset.v;document.querySelectorAll('.nt-seg button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('#nt-root [data-view]').forEach(x=>{x.hidden=x.dataset.view!==ntView});return}
+ if(k==='br'){const br=$('#nt-br');if(br.hidden)ntBrowse(br.dataset.f||'');else br.hidden=true;return}
  if(k==='bf')return ntBrowse(b.dataset.f);
- if(k==='ball'){document.querySelectorAll('#nt-br input[data-fresh="1"]').forEach(c=>{if(!c.checked&&ntPick.length<30){c.checked=true;ntPick.push({id:c.dataset.id,name:c.dataset.n})}});ntPickedRender();return}
- if(k==='unpick'){ntPick.splice(+b.dataset.i,1);ntPickedRender();const br=$('#nt-br');if(br&&br.style.display!=='none')ntBrowse(br.dataset.f);return}
- if(k==='up')return ntSubmit();if(k==='st'){$('#nt-st').innerHTML='<span class="note">讀取中…</span>';return ntStatus()}
- if(k==='act'){const a=b.dataset.a,m=$('#nt-amsg');if(a==='reset_pause'&&!confirm('確定已排除問題、要解除自動暫停？'))return;if(a==='hai_code_reset'&&!confirm('換一組之後，舊的連線碼就不能用，院內電腦要重新貼。確定？'))return;if(a==='clear_job'&&!confirm('確定要清除卡住的進度？做到一半的檔案會放棄目前進度，下次從頭重做（會再用一次 AI 額度）。'))return;
-  b.disabled=true;m.textContent='⏳ 執行中…（可能要 1～3 分鐘）';
-  try{const r=await ntApi('action',{action:a,date:($('#nt-rdate')||{}).value});m.textContent='✅ '+r;if(/^hai_code/.test(a)){const c=String(r).split('\n').pop();if(/^HAN1:/.test(c))copyText(c).then(ok=>toast(ok?'✓ 已複製連線碼，到院內電腦的院內 AI 書籤「📚 筆記」貼上':'複製失敗，請手動選取下面的連線碼'))}}catch(x){m.textContent='❌ '+x.message}finally{b.disabled=false;ntStatus()}}});
+ if(k==='ball'){const add=[];document.querySelectorAll('#nt-br input[data-fresh="1"]').forEach(c=>{if(!c.checked&&ntFiles.length+add.length<30){c.checked=true;add.push(ntRoomPick(c))}});return ntAdd(add)}
+ if(k==='unpick'){const f=ntFiles.splice(+b.dataset.i,1)[0];document.querySelectorAll('#nt-br input:checked').forEach(c=>{if(f&&c.dataset.id===f.id)c.checked=false});return ntDraw()}
+ if(k==='lk'){const x=$('#nt-linkbox');x.hidden=!x.hidden;if(!x.hidden)$('#nt-link').focus();return}
+ if(k==='lkadd'){const t=$('#nt-link'),l=t.value.split(/[\s,]+/).filter(x=>/^https?:\/\//.test(x));if(!l.length){$('#nt-msg').innerHTML='<span class="chip a">請貼上 https:// 開頭的雲端硬碟連結</span>';return}
+  ntAdd(l.map(u=>({src:'link',url:u,name:(/folders/.test(u)?'雲端硬碟資料夾 ':'雲端硬碟檔案 ')+(u.match(/[\w-]{20,}/)||[u])[0].slice(0,8)+'…',kind:''})));t.value='';$('#nt-linkbox').hidden=true;return}
+ if(k==='up')return ntSubmit();
+ if(k==='nf'){ntF.f=b.dataset.f;ntF.more=false;return ntList()}
+ if(k==='more'){ntF.more=true;return ntList()}
+ if(k==='old')return ntNotes(ntF.q.trim());
+ if(k==='oldx'){ntF.q='';$('#nt-q').value='';return ntNotes()}
+ if(k==='act'){const a=b.dataset.a,m=b.closest('.nt-op').querySelector('.nt-out');if(a==='reset_pause'&&!confirm('確定已排除問題、要解除自動暫停？'))return;if(a==='hai_code_reset'&&!confirm('換一組之後，舊的連線碼就不能用，院內電腦要重新貼。確定？'))return;if(a==='clear_job'&&!confirm('做到一半的檔案會放棄目前進度，下次從頭重做（會再用一次 AI 額度）。確定？'))return;
+  b.disabled=true;m.hidden=false;m.textContent='執行中，可能要 1～3 分鐘…';
+  try{const r=await ntApi('action',{action:a,date:($('#nt-rdate')||{}).value});m.textContent=r;if(/^hai_code/.test(a)){const c=String(r).split('\n').pop();if(/^HAN1:/.test(c))copyText(c).then(ok=>toast(ok?'已複製連線碼，到院內電腦的院內 AI 書籤「📚 筆記」貼上':'複製失敗，請手動選取下面的連線碼'))}}catch(x){m.textContent='沒有成功：'+x.message}finally{b.disabled=false;if(a!=='reset_pause'||!m.closest('#nt-st'))ntStatus();else setTimeout(ntStatus,2500)}}});
 
 /* 「📋 以前的版本紀錄」平常收起來（2026-12-18 Tim：全部列出來太繁瑣）；點開才畫內容，之後重畫維持展開 */
 document.addEventListener('toggle',e=>{if(e.target.id!=='vers')return;const o=e.target.open;if(o===fbVerOpen)return;fbVerOpen=o;if(o)render()},true);
@@ -785,7 +855,7 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  $('#tabs').innerHTML=hubTabs(pg);
  $('#inst').innerHTML=(window.AUTH?AUTH.badge('#me')+' ':'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a> '+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
- if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();ntToggle();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntStatus();ntConf().then(w=>{ntFillTypes(w.types);const bb=$('#nt-brbtn');if(bb&&w.browse)bb.style.display='';const e=$('#nt-owner');if(e&&w.owner)e.insertAdjacentHTML('beforeend',` 不是你自己的檔案時，請先共用給 <b>${esc(w.owner)}</b>（檢視者即可），或設成「知道連結的人都能查看」。`)}).catch(()=>{})}return}
+ if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntF={f:'',q:'',more:false,old:''};ntDraw();ntStatus();ntNotes();ntConf().then(w=>{ntFillTypes(w.types);const bb=$('#nt-brbtn');if(bb)bb.hidden=!w.browse;const e=$('#nt-owner');if(e&&w.owner)e.innerHTML=`別人的檔案要先共用給 <b>${esc(w.owner)}</b>`}).catch(()=>{})}return}
  $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():pg==='line'?linePage():home();
  if(pg==='fb'&&fbFocus){const f=fbFocus;fbFocus='';const el=f==='vers'?$('#vers'):$('#fbText');if(el){el.scrollIntoView({block:'start'});if(f==='wish')el.focus({preventScroll:true})}}
  if($('#q')&&$('#q').value)qDraw()}
