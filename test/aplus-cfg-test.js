@@ -36,8 +36,9 @@ hoMainId_=()=>'${MAIN}';
 shareList_=()=>({all:['huang@example.com','vs.b@example.com','vs.c@example.com'],admins:['huang@example.com']});
 hoDocRead_=()=>{const id=hoDocId();if(id==='${OTHER}x')throw new Error('x');return{url:id,cur:[{c:['6001\\\\n測試甲\\\\n10000001','','','','','','']}],up:[],months:[],at:1,from:id}};
 hoItems_=()=>[{id:'vs1',kind:'vs'}];
+ghExtra_=()=>this.extra;ghSidebarFor_=id=>{const made=!this.extra[id];this.extra[id]='SID-'+id;this.bars.push(id);return{sid:this.extra[id],made,msg:made?'已建立':'已是最新'}};
 hoMemSheet_=()=>({getLastRow:()=>this.memRows.length+1,getRange:(r,c,n,w)=>({getValues:()=>this.memRows.slice(0,n).map(x=>x.slice(0,w)),clearContent(){},setValues:v=>{this.memRows.length=0;v.forEach(x=>this.memRows.push(x))}})});
-this.T={doPost,sessNew_,approved_};`, Object.assign(ctx, { store, memRows }));
+this.T={doPost,sessNew_,approved_};`, Object.assign(ctx, { store, memRows, extra: {}, bars: [] }));
 const T = ctx.T;
 const post = b => JSON.parse(T.doPost({ postData: { contents: JSON.stringify(b) } }).t);
 const ho = (s, op, x) => post(Object.assign({ action: 'ho', op, sess: s }, x || {}));
@@ -47,7 +48,7 @@ const sB = T.sessNew_('vs.b@example.com').token, sC = T.sessNew_('vs.c@example.c
 assert.strictEqual(ho('', 'cfg').err, 'auth');
 assert.strictEqual(ho(T.sessNew_('stranger@example.com').token, 'cfg').err, 'auth');
 // 提示詞：每人各自
-assert.deepStrictEqual(ho(sB, 'cfg').value, { prompt: '', doc: '', title: '' });
+assert.deepStrictEqual(ho(sB, 'cfg').value, { prompt: '', doc: '', title: '', bar: false });
 assert.strictEqual(ho(sB, 'cfgput', { prompt: 'B 的提示詞' }).value.prompt, 'B 的提示詞');
 assert.strictEqual(ho(sB, 'cfg').value.prompt, 'B 的提示詞', '存在帳號裡');
 assert.strictEqual(ho(sC, 'cfg').value.prompt, '', '別人不受影響');
@@ -60,6 +61,10 @@ assert.ok(/不是 Google 文件/.test(ho(sB, 'cfgput', { doc: 'https://docs.goog
 assert.ok(/黃部長交班單/.test(ho(sH, 'cfgput', { doc: 'https://docs.google.com/document/d/' + MAIN + '/edit' }).err));
 let v = ho(sB, 'cfgput', { doc: 'https://docs.google.com/document/d/' + MINE + '/edit#heading=h.1' });
 assert.ok(v.ok, JSON.stringify(v)); assert.strictEqual(v.value.doc, MINE); assert.strictEqual(v.value.title, 'B 主治交班單'); assert.strictEqual(v.value.prompt, 'B 的提示詞', '提示詞不動');
+// 🩺 建立自己的側邊欄：沒設定交班單不行；只會建在自己設定的那份
+assert.ok(/先在上面設定自己的交班單/.test(ho(sC, 'sidebar').err));
+v = ho(sB, 'sidebar', { doc: OTHER }).value; assert.deepStrictEqual(ctx.bars, [MINE], '不理會請求裡的 doc，只用自己設定的'); assert.strictEqual(v.made, true); assert.strictEqual(v.bar, true);
+v = ho(sB, 'sidebar').value; assert.strictEqual(v.made, false, '已經建過就只更新'); assert.strictEqual(ho(sB, 'cfg').value.bar, true);
 // mine：讀自己的交班單；沒有 mine 照舊讀黃部長交班單；其他主治項目不給
 v = ho(sB, 'load', { mine: true }).value; assert.strictEqual(v.doc.from, MINE); assert.deepStrictEqual(v.items, []);
 v = ho(sB, 'load').value; assert.strictEqual(v.doc.from, MAIN); assert.strictEqual(v.items.length, 1);
@@ -78,9 +83,10 @@ ho(sH, 'memput', { mem: { 10000001: { snap: { 1: ['黃的'] }, gone: [] } } });
 assert.deepStrictEqual(ho(sB, 'load', { mine: true, mem: true }).value.mem['10000001'].snap, { 1: ['B 的'] });
 assert.deepStrictEqual(ho(sH, 'load', { mem: true }).value.mem['10000001'].snap, { 1: ['黃的'] });
 assert.strictEqual(memRows.length, 2);
-// 被移出編輯者（快取過了）就不能再用
+// 被移出編輯者（快取過了）就不能再用（也不能建側邊欄）
 files[MINE].editors = []; Object.keys(cache).filter(k => /^apok:/.test(k)).forEach(k => delete cache[k]);
 assert.ok(/不是這份交班單的擁有者或編輯者/.test(ho(sB, 'load', { mine: true }).err));
+assert.ok(/不是這份交班單的擁有者或編輯者/.test(ho(sB, 'sidebar').err));
 // 改回黃部長交班單
 v = ho(sB, 'cfgput', { doc: '' }).value; assert.strictEqual(v.doc, ''); assert.strictEqual(ho(sB, 'load').value.doc.from, MAIN);
 // 登入共用名單仍看黃部長交班單
