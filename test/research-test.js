@@ -109,7 +109,7 @@ function page(opt) {
   if (opt.past) w.RSPAST = opt.past;
   vm.createContext(w);
   vm.runInContext(main + '\nthis.__={render,load,pmAuto,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},near,topicsOf,topDone,topAct,STAGES,PHASES,stName,stCode,phase,residents,others,parseImp,R:()=>R};', w, { filename: 'research.html' });
-  return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
+  return { w, els, ls, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
 }
 const tick = () => new Promise(r => setImmediate(r));
 
@@ -297,7 +297,7 @@ const tick = () => new Promise(r => setImmediate(r));
       '40000005': { uid: '40000005', title: 'Fake nephrology paper', source: 'Kidney', pubdate: '2025', articleids: [], authors: [] } };
     const CM = 'Department of Urology, Chi Mei Medical Center, Tainan, Taiwan.', au = (l, f, ...a) => `<Author ValidYN="Y"><LastName>${l}</LastName><ForeName>${f}</ForeName>${a.map(x => `<AffiliationInfo><Affiliation>${x}</Affiliation></AffiliationInfo>`).join('')}</Author>`;
     const art = (id, ...a) => `<PubmedArticle><MedlineCitation><PMID Version="1">${id}</PMID><AuthorList>${a.join('')}</AuthorList></MedlineCitation></PubmedArticle>`;
-    const pmXml = art('40000001', au('Fake', 'Jia-A', CM)) + art('40000002', au('Boss', 'Big', CM), au('Fake', 'Jia-A', CM)) + art('40000003', au('Fake', 'Jia-A', CM)) + art('40000004', au('Boss', 'Big', 'Department of Surgery, Chi Mei Medical Center')) +
+    const pmXml = art('40000001', au('Fake', 'Jia-A', CM)) + art('40000002', au('Boss', 'Big', CM), au('Fake', 'Jia-A', CM)) + art('40000003', au('Fake', 'Jia-A', CM)) + art('40000004', au('Boss', 'Big', 'Department of Surgery, Chi Mei Medical Center. fake@example.com')) +
       art('40000005', au('Kid', 'Ney', 'Department of Nephrology, Chi Mei Medical Center'), au('Oth', 'Er', 'Department of Urology, Other Hospital'), au('Neu', 'Ro', 'Department of Neurology, Chi Mei Medical Center'));
     const past = { src: {}, items: [], en: { '（假）住院醫師甲': ['Fake,Jia-A'], '（假）主治乙': ['Boss,Big'] } };
     const sh = { 'common/people': { people: [{ id: 'a', n: '甲甲', full: '（假）住院醫師甲', role: 'R', lv: 'R3' }, { id: 'vsb', n: '主治乙', full: '（假）主治乙', role: 'VS' }] } };
@@ -323,8 +323,9 @@ const tick = () => new Promise(r => setImmediate(r));
       Q.X.setTab('papers'); Q.X.render(); const m = Q.main();
       assert.ok(!/data-id="40000004"/.test(m) && !/data-id="40000005"/.test(m) && /（假）住院醫師甲（第 2 作者）/.test(m));
       Q.X.setTab('wins'); Q.X.render(); const w = Q.main();
-      assert.ok(/主治醫師的論文/.test(w) && /（假）主治乙<\/b><\/td><td>2<\/td><td>0<\/td><td>2</.test(w), w.slice(0, 1500));
-      assert.ok(/Fake attending only paper/.test(w) && !/Fake nephrology paper/.test(w) && /本科共 4 篇/.test(w));
+      assert.ok(/主治醫師的論文/.test(w) && /（假）主治乙<\/b><\/td><td>2<\/td><td>1<\/td><td><b>2<\/b><\/td><td class="muted">0</.test(w), w.slice(0, 1500));
+      assert.ok(/Fake attending only paper/.test(w) && !/Fake nephrology paper/.test(w) && /通訊作者查不到的 1 篇/.test(w) && /（假）主治乙（第一、通訊）/.test(w));
+      assert.ok(!/fake@example/.test(JSON.stringify(Q.ls)), 'email 不存');
     });
     {
       const F = page({ hash: '#papers', signed: 1, pubmed, pmXml, past, shared: sh, pmFail: 1 }); await F.X.load(); for (let i = 0; i < 20; i++) await tick();
