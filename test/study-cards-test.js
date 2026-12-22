@@ -172,6 +172,16 @@ const ok = name => { n++; console.log('✓ ' + name); };
   assert.strictEqual(E.sheets['狀態'].data.slice(1).filter(r => r[2] === 1).length, 3);
   ok('今日：標記猜的、答錯再練到會（不寫紀錄）');
 
+  // 計畫填考試日期 → 今日出現衝刺
+  await page.evaluate(() => { location.hash = 'plan'; }); await page.waitForSelector('#gexam');
+  await page.fill('#gexam', E.studyAddDays_(E.studyToday_(), 20)); await page.click('[data-act=examsave]');
+  await page.waitForSelector('text=改回科內預設');
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-plan.png', fullPage: true });
+  await page.evaluate(() => { location.hash = 'today'; }); await page.waitForSelector('text=考前總複習：剩 20 天');
+  assert.ok(/20 天/.test(await page.textContent('#hsub')));
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-sprint.png', fullPage: true });
+  ok('考前衝刺：填自己的考試日期，今日出現總複習');
+
   assert.deepStrictEqual(errs, [], '沒有 JS 錯誤');
   await browser.close();
   console.log(`\n全部通過（${n} 項）`);

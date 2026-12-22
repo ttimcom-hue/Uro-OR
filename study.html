@@ -415,7 +415,7 @@ function todayView(){const g=gate();if(g)return g;
  const allDone=cur>=D.items.length;
  const tb=topic?`<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>🎯 主題練習：<b>${esc(topic)}</b>（${D.items.length} 題）</span><button class="btn ghost small" data-act="notopic">回到每日題目</button></div>`:'';
  const w=D.week,wb=w?`<a class="wk ${w.behind?'late':''}" href="#plan">📅 本週　${w.reading&&w.chGoal?`讀 <b class="t">${w.chDone}/${w.chGoal}</b> 章｜`:''}做題 <b class="t">${w.qDone}/${w.qGoal}</b>${w.behind?'　<span class="warn">落後了</span>':''}　→ 看計畫</a>`:'';
- return gBar()+stats()+wb+tb+(allDone?(RW?rwView():summary()):question())+gBoss()+gQuests()+logCard()}
+ return gBar()+stats()+sprintCard()+wb+tb+(allDone?(RW?rwView():summary()):question())+gBoss()+gQuests()+logCard()}
 
 // ---------- 進度 ----------
 async function loadProg(){if(pBusy)return;pBusy=true;pErr='';render();
@@ -490,6 +490,14 @@ async function loadPlan(){if(plBusy)return;plBusy=true;plErr='';render();
  try{PL=await api('study.plan');cSet('plan',PL);syncWk()}catch(e){plErr=e.message;PL=null}plBusy=false;render()}
 async function toggleRead(ch,done){plBusy=true;render();try{PL=await api('study.read',{ch,done});P=null;syncWk()}catch(e){alert('存不起來：'+e.message)}plBusy=false;render()}
 async function saveGoal(){const c=$('#gch').value,q=$('#gq').value;try{PL=await api('study.planSet',{chapters:c,questions:q});syncWk()}catch(e){alert('存不起來：'+e.message)}render()}
+async function saveExam(v){try{PL=await api('study.planSet',{exam:v});P=null;topic='';if(D)D._c=1;cSet('plan',PL);render();load()}catch(e){alert('存不起來：'+e.message)}}
+const ymd=d=>String(d||'').replace(/-/g,'/');
+function examCard(){const x=PL.exam;if(!x)return '';
+ return `<div class="card"><h2>🏁 我的考試日期</h2><div class="row"><input id="gexam" type="date" value="${esc(x.date)}" aria-label="我的考試日期"><button class="btn small" data-act="examsave">儲存</button>${x.mine?'<button class="btn ghost small" data-act="examclr">改回科內預設</button>':'<span class="muted">目前用科內預設的日期</span>'}</div>
+ <p class="muted" style="margin:8px 0 0">倒數、讀書階段和考前衝刺都照這個日期算。<b>${ymd(x.sprint)}</b> 起進入考前衝刺，複習間隔自動縮短；<b>${ymd(x.final)}</b> 起總複習，做過的每一題都再排一次。</p></div>`}
+// 今日頁的考前衝刺提示（伺服器 studyPlan_ 算好的 sprint）
+function sprintCard(){const s=D.sprint;if(!s||topic)return '';
+ return `<div class="card"><h2 style="margin:0 0 4px">🏁 考前${s.final?'總複習':'衝刺'}：剩 ${s.days} 天</h2><div>${s.final?(s.left?`還有 <b class="t">${s.left}</b> 題要在考前再看一次，今天排 <b class="t">${s.quota}</b> 題，最不熟的先出。`:'做過的題目都已經再看過一次了 🎉'):`複習間隔最長縮到 <b class="t">${s.cap}</b> 天，${md(s.from)} 開始總複習。`}</div>${s.over?'<p class="warn" style="margin:4px 0 0">題目比剩下的天數能排的多，會先出最不熟的，不一定每題都排得到。</p>':''}</div>`}
 const syncWk=()=>{if(D&&PL)D.week={chGoal:PL.ch.goal,chDone:PL.ch.done,qGoal:PL.q.goal,qDone:PL.q.done,reading:PL.phase.reading,behind:(PL.ch.goal>0&&PL.ch.done<PL.ch.expect)||PL.q.done<PL.q.expect}};
 const wkFmt=d=>d.slice(5).replace('-','/');
 function meter(done,goal,expect,unit){const p=goal?Math.min(100,Math.round(done/goal*100)):0,behind=goal&&done<expect;
@@ -504,6 +512,7 @@ function planView(){const g=gate();if(g&&!D)return g;
  <h3 style="margin:8px 0 0;font-size:15px">✍️ 做題（每日、模考都算）</h3>${meter(q.done,q.goal,q.expect,'題')}
  <details><summary class="muted" style="cursor:pointer">調整每週目標</summary><div class="goal">${ph.reading?`<label>章 <input id="gch" type="number" min="0" max="500" inputmode="numeric" value="${c.custom?c.goal:''}" placeholder="自動 ${c.auto}"></label>`:'<input id="gch" type="hidden" value="">'}
  <label>題 <input id="gq" type="number" min="0" max="500" inputmode="numeric" value="${q.custom?q.goal:''}" placeholder="自動 ${q.auto}"></label><button class="btn small" data-act="goalsave">儲存</button></div><p class="muted" style="margin:6px 0 0">空白＝自動（章數：階段剩下的章平均分到每週；題數：每日題數 × 7）。</p></details></div>
+ ${examCard()}
  ${ph.reading?`<div class="card"><h2>本週要讀</h2>${c.list.length?c.list.map(x=>`<button class="chk ${x.read?'on':''}" data-read="${x.ch}" data-on="${x.read?1:0}" ${plBusy?'disabled':''}><span class="bx">${x.read?'✓':''}</span><span><b>Ch ${x.ch}</b> ${esc(x.name)}<br><span class="muted">${esc(x.topic)}・${esc(x.pri)}優先${x.link?`　<a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">筆記</a>`:''}</span></span></button>`).join(''):`<p class="muted">${c.unread?'本週目標已經讀完 🎉':'這個階段的章節都讀完了 🎉'}</p>`}
  <p class="muted" style="margin:6px 0 0">讀完就按一下，會記下日期（寫進題庫試算表的章節分頁）。</p>
  ${c.unread?`<p class="${c.late?'warn':'muted'}" style="margin:6px 0 0">還有 ${c.unread} 章沒讀（共 ${c.total} 章）。照每週 ${c.goal} 章，${c.finish?`預計 ${c.finish.replace(/-/g,'/')} 讀完${c.late?`，晚於階段結束 ${ph.to.replace(/-/g,'/')}，要加快或調高目標`:''}`:'目標設 0 就不會排進度'}。</p>`:''}</div>
@@ -691,7 +700,7 @@ document.addEventListener('click',e=>{const o=e.target.closest('[data-opt]');if(
  else if(k==='practice'){topic=a.dataset.topic;D=null;location.hash='today';load()}
  else if(k==='notopic'){topic='';D=null;load()}
  else if(k==='prog')loadProg();
- else if(k==='plan')loadPlan();else if(k==='goalsave')saveGoal();
+ else if(k==='plan')loadPlan();else if(k==='goalsave')saveGoal();else if(k==='examsave'){const v=$('#gexam').value;if(v)saveExam(v);else alert('請選日期')}else if(k==='examclr')saveExam('');
  else if(k==='mstart')startMock();else if(k==='msubmit')submitMock(false);
  else if(k==='mprev')mGo(X.cur-1);else if(k==='mnext')mGo(X.cur+1);
  else if(k==='mmark'){const id=X.items[X.cur].id;if(X.mark[id])delete X.mark[id];else X.mark[id]=1;mSave();render()}

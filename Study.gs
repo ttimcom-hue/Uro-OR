@@ -90,7 +90,7 @@ const STUDY_TABS = {
   '作答': ['時間', '使用者', '題目 id', '模式', '作答', '對錯', '用時秒'],
   '每日': ['日期', '使用者', '完成題數', '正確率', 'Anki 已完成', '讀書分鐘', '備註'],
   '模考': ['時間', '使用者', '題數', '分數', '各主題分數', '用時', '模式', '分區與信心'],
-  '計畫': ['使用者', '每週章數', '每週題數', '已讀章節'],
+  '計畫': ['使用者', '每週章數', '每週題數', '已讀章節', '我的考試日期'],
   '口試': ['時間', '使用者', '主題', '病例摘要', '問答紀錄', '5 項分數', '總評', '病例id', '模式', '6 項分數'],
   '錯題筆記': ['使用者', '題目 id', '盲點', '更新日期'],
   '影像': ['id', '圖片連結', '類別', '影像種類', '題目', '答案', '出處', '建立者', '狀態', '建立日期'],
@@ -390,6 +390,22 @@ function studyStarved_(recent, chMap, qs) {
   return out;
 }
 
+// 個人設定：全科共用的「設定」＋自己在計畫分頁填的考試日期（mine: true）
+function studyMySet_(ss, email) {
+  const set = studySettings_(studyTab_(ss, '設定').rows[0]);
+  const r = studyTab_(ss, '計畫').rows.find(x => em_(x[0]) === email), d = r ? studyD_(r[4]) : '';
+  return d ? Object.assign(set, { examDate: d, mine: true }) : set;
+}
+
+// 考前衝刺：考前 90 天起複習間隔最長只到「剩下天數的 1/3」；最後 30 天是總複習，做過的每一題都再排一次。
+// 不在衝刺期（或考完了）回傳 null。只在出題時換算，不改「狀態」分頁記的日期，考試日期改了馬上照新的算。
+const STUDY_SPRINT = 90, STUDY_FINAL = 30, STUDY_FINAL_MAX = 60;   // 總複習每天最多加幾題
+function studySprint_(today, exam) {
+  const days = exam ? studyDiff_(today, exam) : 0;
+  if (!(days > 0 && days <= STUDY_SPRINT)) return null;
+  return { days: days, final: days <= STUDY_FINAL, from: studyAddDays_(exam, -STUDY_FINAL), cap: Math.max(1, Math.ceil(days / 3)) };
+}
+
 // 今日題目：到期的舊題（最多 每日題數）＋新題（最多 每日新題上限）；今天已經做過的扣掉
 // o：{ qs, st: {id: 狀態}, ch: {章號: 章節}, set, today, log: 今天「每日」模式作答的題目 id（可重複）, rand, topic }
 function studyPlan_(o) {
@@ -401,8 +417,26 @@ function studyPlan_(o) {
   const newDone = doneIds.filter(id => st[id] && (+st[id].n || 0) <= cnt[id]).length;   // 第一次作答就在今天＝今天的新題
   const oldDone = doneIds.length - newDone;
   const pool = (o.qs || []).filter(studyUsable_).filter(q => !cnt[q.id] && (!o.topic || studyTopic_(q, o.ch) === o.topic));
-  const due = pool.filter(q => st[q.id] && studyD_(st[q.id].next) <= o.today)
-    .sort((a, b) => (studyD_(st[a.id].next) < studyD_(st[b.id].next) ? -1 : studyD_(st[a.id].next) > studyD_(st[b.id].next) ? 1 : (+st[a.id].box || 0) - (+st[b.id].box || 0)));
+  const sp = o.topic ? null : studySprint_(o.today, set.examDate);
+  const last = id => studyAddDays_(st[id].next, -(STUDY_BOX_DAYS[+st[id].box || 0] || 1));   // 上次做的日期＝下次日期－間隔
+  const next = {};
+  pool.forEach(q => { const s = st[q.id]; if (!s) return; next[q.id] = studyD_(s.next);
+    if (sp && !sp.final && next[q.id]) { const c = studyAddDays_(last(q.id), sp.cap); if (c < next[q.id]) next[q.id] = c; } });
+  const due0 = pool.filter(q => st[q.id] && next[q.id] <= o.today)
+    .sort((a, b) => (next[a.id] < next[b.id] ? -1 : next[a.id] > next[b.id] ? 1 : (+st[a.id].box || 0) - (+st[b.id].box || 0)));
+  let due = due0, oldMax = set.daily, sprint = null;
+  if (sp && sp.final) {   // 總複習：總複習開始後還沒再做過的，平均分到剩下的每一天，最不熟的先
+    const acc = q => (+st[q.id].n ? (+st[q.id].ok || 0) / st[q.id].n : 0);
+    const F = pool.filter(q => st[q.id] && st[q.id].next && last(q.id) < sp.from).sort((a, b) => (+st[a.id].box || 0) - (+st[b.id].box || 0) || acc(a) - acc(b));
+    const need = Math.ceil((F.length + oldDone) / sp.days), quota = Math.min(STUDY_FINAL_MAX, need);
+    const inF = {}; F.forEach(q => { inF[q.id] = 1; });
+    due = F.slice(0, Math.max(0, quota - oldDone)).concat(due0.filter(q => !inF[q.id]));
+    oldMax = set.daily + quota;
+    sprint = { final: true, days: sp.days, left: F.length, quota: quota, over: need > quota };
+  } else if (sp) {        // 間隔縮短會多出到期題：積太多時每天最多做到平常的 2 倍
+    oldMax = Math.max(set.daily, Math.min(set.daily * 2, Math.ceil((due.length + oldDone) / 7)));
+    sprint = { final: false, days: sp.days, cap: sp.cap, from: sp.from, quota: oldMax };
+  }
   const tier = q => { const c = (o.ch || {})[q.ch]; if (!c || !c.read) return 2; return c.pri === '高' ? 0 : c.pri === '中' ? 1 : 2; };
   // 新題挑選（規格 5.2）：①至少一半來自考古題（區段＝考古題，或出現年度 ≥ 2 次）②近 14 天作答太少的類別優先 ③已讀且優先級高的章節優先 ④同級隨機
   const starved = studyStarved_(o.recent, o.ch, o.qs);
@@ -414,9 +448,9 @@ function studyPlan_(o) {
   const taken = {};
   examFirst.forEach(q => { taken[q.id] = 1; });
   const freshAll = examFirst.concat(cand.filter(q => !taken[q.id]));
-  const oldLeft = Math.max(0, set.daily - oldDone);
+  const oldLeft = Math.max(0, oldMax - oldDone);
   const newLeft = Math.max(0, set.newMax - newDone);
-  return { due: due.slice(0, oldLeft), fresh: freshAll.slice(0, newLeft), dueTotal: due.length, freshTotal: freshAll.length, doneToday: doneIds.length, newDone: newDone, oldDone: oldDone };
+  return { due: due.slice(0, oldLeft), fresh: freshAll.slice(0, newLeft), dueTotal: due.length, freshTotal: freshAll.length, doneToday: doneIds.length, newDone: newDone, oldDone: oldDone, sprint: sprint };
 }
 
 // 連續天數：每日分頁有作答或勾了 Anki 的日子；今天還沒做就從昨天算起；漏一天有值班保護（studyRun_）
@@ -569,8 +603,7 @@ function studyLoad_(ss, email, today) {
   studyMyChs_(ss, email, studyTab_(ss, '章節').rows.map(studyCh_)).forEach(c => { if (c.ch) chMap[c.ch] = c; });
   const st = {};
   studyTab_(ss, '狀態').rows.forEach(r => { if (em_(r[0]) === email) st[String(r[1])] = { box: +r[2] || 0, next: studyD_(r[3]), n: +r[4] || 0, ok: +r[5] || 0 }; });
-  const setRows = studyTab_(ss, '設定').rows;
-  const set = studySettings_(setRows[0]);
+  const set = studyMySet_(ss, email);
   const days = {};
   studyTab_(ss, '每日').rows.forEach(r => { if (em_(r[1]) === email) days[studyD_(r[0])] = { n: +r[2] || 0, acc: +r[3] || 0, anki: studyYes_(r[4]), min: +r[5] || 0, note: String(r[6] || '') }; });
   const mine = studyTail_(ss, '作答', 5000).filter(r => em_(r[1]) === email);
@@ -655,7 +688,7 @@ function studyTodayApi_(email, b) {
     .concat(plan.fresh.map(q => Object.assign(studyItem_(q, D.ch), { box: 0, isNew: 1 })));
   return {
     today: today, email: email, inside: studyInside_(email),
-    exam: { date: D.set.examDate, days: studyDiff_(today, D.set.examDate) },
+    exam: { date: D.set.examDate, days: studyDiff_(today, D.set.examDate) }, sprint: plan.sprint,
     streak: studyStreak_(D.days, today),
     anki: !!day.anki, minutes: day.min || 0, note: day.note || '',
     done: day.n || 0, acc: day.acc || 0,
@@ -942,9 +975,15 @@ const STUDY_PHASES = [
   { name: '衝刺', from: '2028-06-01', to: '2028-08-31', goal: 'mock', desc: '每週一次模考，補最弱主題' }
 ];
 
+// 階段日期照 2028-08-01 考試排；自己填了考試日期就整組平移
+function studyPhases_(set) {
+  const n = set && set.mine ? studyDiff_(STUDY_DEFAULTS.examDate, set.examDate) : 0;
+  return n ? STUDY_PHASES.map(p => Object.assign({}, p, { from: studyAddDays_(p.from, n), to: studyAddDays_(p.to, n) })) : STUDY_PHASES;
+}
+
 // 現在的階段與「應完成 vs 實際完成」；chs：章節陣列，seen：做過的題目 id 數，bank：題庫可用題數，mocks：階段內模考次數
 function studyPhase_(today, o) {
-  const P = STUDY_PHASES;
+  const P = studyPhases_(o.set);
   let i = P.findIndex(p => today >= p.from && today <= p.to);
   if (i < 0) i = today < P[0].from ? 0 : P.length - 1;
   const p = P[i];
@@ -999,7 +1038,7 @@ function studyProgress_(o) {
   const mocks = (o.mocks || []).map(r => ({ date: studyD_(r[0]), n: +r[2] || 0, score: +r[3] || 0 }));
   const dayKeys = Object.keys(o.days || {});
   const seen = new Set(A.map(r => String(r[2])).filter(id => qMap[id] && studyUsable_(qMap[id]))).size;
-  const pStart = STUDY_PHASES.find(p => today >= p.from && today <= p.to);
+  const pStart = studyPhases_(o.set).find(p => today >= p.from && today <= p.to);
   return {
     today: today,
     exam: { date: o.set.examDate, days: studyDiff_(today, o.set.examDate) },
@@ -1010,8 +1049,8 @@ function studyProgress_(o) {
     weeks: weeks.map(x => ({ wk: x.wk, n: x.n, acc: x.n ? Math.round(x.ok / x.n * 100) : null })),
     mocks: mocks,
     cats: studyCatScores_(A, qMap, chMap, studyAddDays_(today, -29)),
-    pastExam: studyExamMastery_(o.qs || [], A, today),
-    phase: studyPhase_(today, { chs: o.ch || [], bank: (o.qs || []).filter(studyUsable_).length, seen: seen,
+    pastExam: studyExamMastery_(o.qs || [], A, today, o.set),
+    phase: studyPhase_(today, { set: o.set, chs: o.ch || [], bank: (o.qs || []).filter(studyUsable_).length, seen: seen,
       mocks: pStart ? mocks.filter(m => m.date >= pStart.from).length : 0 })
   };
 }
@@ -1033,13 +1072,14 @@ function studyCatScores_(answers, qMap, chMap, since) {
 }
 
 // 考古題掌握度：考古題（有年度的題目）中「連續答對 2 次」的比例，目標 2028/6 前 90%（規格 7）
-function studyExamMastery_(qs, answers, today) {
+function studyExamMastery_(qs, answers, today, set) {
+  const dl = studyPhases_(set)[3].from;   // 期限＝衝刺階段開始（預設 2028-06-01）
   const ex = (qs || []).filter(q => q.year && studyUsable_(q));
   const run = {};
   (answers || []).forEach(r => { const id = String(r[2]); run[id] = String(r[5]) === '對' ? (run[id] || 0) + 1 : 0; });
   const mastered = ex.filter(q => (run[q.id] || 0) >= 2).length;
   const tried = ex.filter(q => run[q.id] != null).length;
-  return { total: ex.length, mastered: mastered, tried: tried, pct: ex.length ? Math.round(mastered / ex.length * 100) : 0, target: 90, deadline: '2028-06-01', left: studyDiff_(today, '2028-06-01') };
+  return { total: ex.length, mastered: mastered, tried: tried, pct: ex.length ? Math.round(mastered / ex.length * 100) : 0, target: 90, deadline: dl, left: studyDiff_(today, dl) };
 }
 
 function studyProgressApi_(email) {
@@ -1656,7 +1696,7 @@ function studyOralEnd_(email, b) {
 function studyPlanBuild_(o) {
   const today = o.today;
   const wk = studyWeekStart_(today);
-  const P = STUDY_PHASES;
+  const P = studyPhases_(o.set);
   let pi = P.findIndex(p => today >= p.from && today <= p.to);
   if (pi < 0) pi = today < P[0].from ? 0 : P.length - 1;
   const ph = P[pi];
@@ -1698,13 +1738,16 @@ function studyPlanLoad_(ss, email, today, D) {
   const chs = studyMyChs_(ss, email, studyTab_(ss, '章節').rows.map(studyCh_));
   const qDone = studyTail_(ss, '作答', 5000).filter(r => em_(r[1]) === email && studyD_(r[0]) >= wk).length;
   const g = studyTab_(ss, '計畫').rows.find(r => em_(r[0]) === email) || [];
-  return studyPlanBuild_({ chs: chs, today: today, goalCh: +g[1] || 0, goalQ: +g[2] || 0, set: D ? D.set : studySettings_([]), qDone: qDone });
+  const set = D ? D.set : studySettings_([]);
+  const R = studyPlanBuild_({ chs: chs, today: today, goalCh: +g[1] || 0, goalQ: +g[2] || 0, set: set, qDone: qDone });
+  R.exam = { date: set.examDate, days: studyDiff_(today, set.examDate), mine: !!set.mine, sprint: studyAddDays_(set.examDate, -STUDY_SPRINT), final: studyAddDays_(set.examDate, -STUDY_FINAL) };
+  return R;
 }
 
 function studyPlanApi_(email) {
   const ss = studySS_();
   const today = studyToday_();
-  const set = studySettings_(studyTab_(ss, '設定').rows[0]);
+  const set = studyMySet_(ss, email);
   return studyPlanLoad_(ss, email, today, { set: set });
 }
 
@@ -1728,7 +1771,7 @@ function studyReadApi_(email, b) {
       if (j >= 0) P.sh.getRange(j + 2, 4, 1, 1).setValues([[JSON.stringify(m)]]); else P.sh.appendRow([email, 0, 0, JSON.stringify(m)]);
     }
     const today = studyToday_();
-    const set = studySettings_(studyTab_(ss, '設定').rows[0]);
+    const set = studyMySet_(ss, email);
     return studyPlanLoad_(ss, email, today, { set: set });
   });
 }
@@ -1736,13 +1779,20 @@ function studyReadApi_(email, b) {
 // 調整每週目標（0＝自動）
 function studyPlanSet_(email, b) {
   const num = v => Math.max(0, Math.min(500, Math.round(+v || 0)));
-  const row = [email, num(b.chapters), num(b.questions)];
+  let exam = null;   // 沒帶 exam 就不動；空字串＝改回全科共用的日期
+  if (b.exam !== undefined) {
+    exam = String(b.exam || '').trim();
+    if (exam && (!/^\d{4}-\d{2}-\d{2}$/.test(exam) || isNaN(Date.parse(exam)) || exam <= studyToday_() || studyDiff_(studyToday_(), exam) > 3650)) throw new Error('考試日期要是今天以後的日期');
+  }
   return studyLock_(() => {
     const ss = studySS_();
     const T = studyTab_(ss, '計畫');
     const i = T.rows.findIndex(r => em_(r[0]) === email);
+    const old = i >= 0 ? T.rows[i] : [], keep = (k, j) => (b[k] === undefined ? num(old[j]) : num(b[k]));
+    const row = [email, keep('chapters', 1), keep('questions', 2)];
     if (i >= 0) T.sh.getRange(i + 2, 1, 1, 3).setValues([row]); else T.sh.appendRow(row);
-    const set = studySettings_(studyTab_(ss, '設定').rows[0]);
+    if (exam !== null) T.sh.getRange((i >= 0 ? i : T.rows.length) + 2, 5, 1, 1).setValues([[exam]]);
+    const set = studyMySet_(ss, email);
     return studyPlanLoad_(ss, email, studyToday_(), { set: set });
   });
 }
