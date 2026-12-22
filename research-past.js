@@ -1,5 +1,5 @@
 /* 過去醫學會報告的題目，和有沒有查到刊登（研究論文 research.html 用）。整理日 2026-12-22。
-   來源：台灣泌尿科醫學會歷年年會／半年會的錄取摘要頁（SRC）、UAA／JUA 的錄取題目；刊登用 PubMed 和 Urological Science 網站查。
+   來源：台灣泌尿科醫學會歷年年會／半年會的錄取摘要頁（SRC）、UAA／JUA 的錄取題目；EAU／AUA 2021 起用 Crossref 查 Eur Urol、J Urol 增刊的摘要；刊登用 PubMed 和 Urological Science 網站查。
    只收奇美（永康）泌尿科報告的；公開頁，只放題目、報告人、場次、論文出處，不放病人資料。
    at:[[會議, 形式和編號]]（同一題報告過幾場就幾筆；空的＝只有論文，沒對到學會報告）；pub 有值＝已發表（t 篇名、cite 出處、doi、au 科內作者，第一個是第一作者）；
    沒有 pub＝沒查到刊登，不等於確定沒發表。之後的新題目走泌尿科科會「投稿狀況」，這裡只補舊的。 */
@@ -10,6 +10,7 @@ corr:{"43114049":[],"42730051":[],"42630726":["曾文歆"],"42260455":["曾文�
 /* co：本科作者是共同通訊作者時，通訊作者一共幾位（專科加分要除以人數） */
 co:{"39723162":2,"38044410":2},
 src:{"TUA 年會 2026":"https://www.tua.org.tw/tua2026/tw/tua-2026/keydate/88-abstract","TUA 半年會 2026":"https://www.tua.org.tw/tua2026mid/submit/accept-abstract","TUA 半年會 2025":"https://www.tua.org.tw/tua2025mid/submit/accept-abstract","TUA 年會 2024":"https://www.tua.org.tw/tua2024/tw/call-for-papers/accepted","TUA 半年會 2024":"https://www.tua.org.tw/tua2024mid/submit/accept-abstract","TUA 年會 2023":"https://www.tua.org.tw/tua2023/tw/call-for-papers/accepted","TUA 半年會 2023":"https://www.tua.org.tw/tua2023mid/submit/accept-abstract","TUA 年會 2022":"https://www.tua.org.tw/tua2022/tw/submit/accepted-manuscrip","TUA 年會 2021":"https://www.tua.org.tw/tua2021/tw/rules-of-submit/accept-abstract"},items:[
+{"id":"past-eau2026-p0724","who":"鄭宛妤","title":"Beyond LUTS: Broad mental health and cognitive benefits of BPH surgery — evidence from the TriNetX global network","at":[["EAU 2026","討論式海報 P0724"]],"note":"Eur Urol 2026;89:S1-S2（EAU26 摘要）；同一份研究合作者另外在歐洲精神醫學會 2026 報告（Eur Psychiatry 2026;69 Suppl 1:S762）"},
 {"id":"past-2026-pd05-01","who":"曾華緯","title":"Perioperative Oral Steroid Exposure and Subsequent Intervention for Bladder Neck Contracture After TURP/TUEP: A TriNetX Exploratory Cohort Study","at":[["TUA 年會 2026","口頭 PD05-01"]]},
 {"id":"past-2026-pd07-02","who":"鄭宛妤","title":"Perioperative Antipsychotic Exposure Increases the Risk of Postoperative Urinary Retention Following Transurethral Prostate Surgery: A Real-World Cohort Study","at":[["TUA 年會 2026","口頭 PD07-02"]]},
 {"id":"past-2026-pd09-01","who":"江亭易","title":"Adjuvant Immunotherapy Compared to Conventional Adjuvant Modalities in Upper Tract Urothelial Carcinoma: A Multi-Center Retrospective Cohort Study","at":[["TUA 年會 2026","口頭 PD09-01"],["JUA 2026","口頭"],["UAA 2026","口頭"]]},
