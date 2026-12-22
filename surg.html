@@ -98,6 +98,7 @@ h2{font-size:18px;margin:0 0 8px}
 .grid .done{background:var(--soft);border-color:var(--acc);color:var(--acc)}
 .grid .now{outline:2px solid var(--acc);outline-offset:1px}
 .grid .r{background:var(--okbg);border-color:var(--ok)}.grid .w{background:var(--badbg);border-color:var(--bad)}
+ol.plan{margin:6px 0;padding-left:22px}ol.plan li{margin:6px 0}ol.plan li.on b{color:var(--acc)}ol.plan li.on b::after{content:' ← 現在'}
 details.tp{border-top:1px solid var(--line);padding:8px 0}
 details.tp summary{cursor:pointer;font-weight:700;display:flex;justify-content:space-between;gap:8px;min-height:32px;align-items:center}
 .note{white-space:pre-wrap;border-left:3px solid var(--acc);padding:4px 10px;margin:8px 0}
@@ -214,9 +215,10 @@ async function pick(L,list,mode){const q=list[cur];if(!q||picked[q.id])return;pi
  const x={id:q.id,choice:L,mode};try{await api('surg.answer',x)}catch(e){if(e.message==='auth')return;const Q=LS.get(QK)||[];Q.push(Object.assign({exam},x));LS.set(QK,Q)}}
 
 function viewToday(){if(!I.total)return empty();
- const s=`<div class="stats"><div class="stat"><b>${I.due}</b><span>今天到期複習</span></div><div class="stat"><b>${I.fresh}</b><span>還沒做過</span></div><div class="stat"><b>${I.total}</b><span>可練習題數</span></div><div class="stat"><b>${I.notes}</b><span>重點條目</span></div></div>`;
+ let s=`<div class="stats"><div class="stat"><b>${I.due}</b><span>今天到期複習</span></div><div class="stat"><b>${I.fresh}</b><span>還沒做過</span></div><div class="stat"><b>${I.total}</b><span>可練習題數</span></div><div class="stat"><b>${I.notes}</b><span>重點條目</span></div></div>`;
  const opt=`<div class="row" style="margin:0 0 12px">${yearSel()}<select id="topic" aria-label="只練某個主題"><option value="">全部主題</option>${I.topics.map(t=>`<option ${t.topic===topic?'selected':''}>${esc(t.topic)}</option>`).join('')}</select>
   <select id="dn" aria-label="一組題數">${[10,20,30,50].map(n=>`<option value="${n}" ${n===dN?'selected':''}>一組 ${n} 題</option>`).join('')}</select></div>`;
+ s+=UND()?planAtls():'';
  if(busy||!D)return s+opt+'<p class="muted">載入題目中…</p>';
  if(!D.list.length)return s+opt+'<div class="card center"><div class="big">🎉</div><h2>這個範圍都做完了</h2><p class="muted">到期的複習題會在之後的日子再出現。</p></div>';
  return s+opt+qCard(D.list[cur],cur,D.list.length,'today')}
@@ -225,7 +227,7 @@ function viewWrong(){const ys=yearSel()?`<div class="row" style="margin:0 0 12px
  return ys+`<p class="muted">答錯過、還沒穩定答對的題目（${W.list.length} 題，錯最多次的在前面）。</p>`+qCard(W.list[cur],cur,W.list.length,'wrong')}
 
 // ---------- 背題（看答案、標會不會，以及格為目標） ----------
-function examDays(){const d=LS.get('date:'+exam);if(!d)return null;const t=new Date(d+'T00:00:00+08:00')-Date.now();return Math.max(0,Math.ceil(t/864e5))}
+function examDays(d=LS.get('date:'+exam)){if(!d)return null;const t=new Date(d+'T00:00:00+08:00')-Date.now();return Math.max(0,Math.ceil(t/864e5))}
 function readyCard(){let r=I.ready||{total:I.total,known:0,seen:0,unknown:0,score:0,need:0};const Y=year&&(I.years||[]).find(y=>y.year===year);
  if(Y&&Y.n)r={total:Y.n,known:Y.known,seen:Y.seen,unknown:Y.seen-Y.known,score:Math.round(Y.known/Y.n*1000)/10,need:Math.max(0,Math.ceil(I.pass*Y.n)-Y.known)};
  const line=Math.round(I.pass*100);
@@ -234,6 +236,36 @@ function readyCard(){let r=I.ready||{total:I.total,known:0,seen:0,unknown:0,scor
   <div class="ready"><b class="${r.score>=line?'okc':''}">${r.score}</b><span>分</span><div class="rbar"><i style="width:${Math.min(100,r.score)}%"></i><s style="left:${line}%"></s></div></div>
   <p class="muted" style="margin:6px 0 0">會了 ${r.known} / ${r.total} 題・看過 ${r.seen}・還不會 ${r.unknown}${r.need?`・<b>再背會 ${r.need} 題就到及格線</b>`:'・<b>已過及格線，繼續把不會的背起來</b>'}</p>
   <div class="row" style="margin-top:8px"><label class="muted">考試日 <input type="date" id="fdate" value="${esc(LS.get('date:'+exam)||'')}"></label>${days!=null?`<span class="muted">還有 ${days} 天${rest&&days?`，每天背會 ${per} 題就能整份背完`:''}</span>`:''}</div></div>`}
+// ---------- 📋 讀書計畫：照外科醫學會甄審原則（surg/說明.md「官方規則」）排；沒公告的寫沒公告 ----------
+const pD=t=>new Date(t+288e5).toISOString().slice(0,10),pS=d=>`${+d.slice(5,7)}/${+d.slice(8)}`,pIn=n=>pS(pD(Date.now()+n*864e5));
+// 113 年筆試 10/6、115 年 10/4 都是 10 月第一個週日：沒填考試日先用這個推估
+function pGuess(){for(let y=+pD(Date.now()).slice(0,4);;y++){const w=new Date(y+'-10-01T00:00:00Z').getUTCDay(),d=`${y}-10-0${1+(7-w)%7}`;if(d>=pD(Date.now()))return d}}
+// 加分：年會每次 1（最多 3）、第一作者原著第一篇 3／第二篇 1.5、病例報告每篇 0.5（論文合計最多 5）、ATLS 1，總共最多 8
+const pBonus=b=>Math.min(8,Math.min(3,b.m||0)+Math.min(5,[0,3,4.5][b.o||0]+.5*(b.c||0))+(b.a?1:0));
+const pPick=(k,v,L)=>`<select data-pb="${k}">${L.map((n,i)=>`<option value="${i}" ${i===(v||0)?'selected':''}>${n}</option>`).join('')}</select>`;
+const pRow=(on,t,d)=>`<li class="${on?'on':''}"><b>${t}</b><br><span class="muted">${d}</span></li>`;
+function planSurg(K){const set=LS.get('date:surg')||'',date=set||pGuess(),days=examDays(date),B=LS.get('bonus')||{},bn=pBonus(B),nb=yNew(),ey=date.slice(0,4)-1911,old=nb&&+nb<ey;
+ const r=k=>K[k][0]-K[k][1],last=Math.min(30,Math.floor(days/4)),L=Math.max(1,days-last),ks=old?['1','2']:['1','2','3'],R=ks.reduce((a,k)=>a+r(k),0),per=Math.ceil(R/L);
+ let at=0;const cur=days<=last?'z':ks.find(k=>r(k))||'z',seg=k=>{const a=at;at+=R?r(k)/R*L:0;return r(k)?`${pIn(Math.floor(a))}～${pIn(Math.max(Math.floor(a),Math.ceil(at)-1))}，剩 ${r(k)} 題`:'✓ 都會了'};
+ return `<div class="card"><h2>📋 照甄審原則排的計畫</h2>
+  <div class="row"><label class="muted">筆試日 <input type="date" id="fdate" value="${esc(set)}"></label><span class="muted">${set?'':`還沒公告，先用推估的 ${pS(date)}（113、115 年都在 10 月第一個週日）。`}還有 ${days} 天</span></div>
+  <p style="margin:8px 0">${!days?'<b>今天考試，加油！</b>':cur==='z'?'<b>今天：只背不會的，再做一份模考</b>':`<b>今天：背會 ${per} 題</b>（${XK3.find(x=>x[0]===cur)[1]}優先）`}</p>
+  ${old?`<div class="key">題庫最新是 ${esc(nb)} 年，你要考的是 ${ey} 年。現在先背單選和好背的複選，其他複選等 ${ey} 年題庫放上來再背；到時候題數和日期會自動重算。</div>`:''}
+  <details class="tp"><summary><span>每個階段什麼時候背什麼</span></summary><ol class="plan">
+   ${pRow(cur==='1','單選',seg('1'))}${pRow(cur==='2','好背的複選（一個答案、全選、一個不選）',seg('2'))}${pRow(cur==='3','其他複選',old?`等 ${ey} 年題庫`:seg('3'))}
+   ${pRow(cur==='z',`考前 ${last} 天：只背不會的＋模考`,`${pIn(L)} 開始。學會沒公告題數、作答時間和有沒有倒扣，模考先用 100 題練。`)}
+   ${pRow(0,'筆試過了再準備口試','115 年筆試 10/4、口試 11/8，中間約 5 週。筆試沒過不能考口試；口試沒過，筆試成績留 2 年。')}</ol></details>
+  <details class="tp"><summary><span>筆試加分試算</span><span class="muted">＋${bn} 分</span></summary><div class="row">
+   <label>年會 ${pPick('m',B.m,['0 次','1 次','2 次','3 次以上'])}</label><label>第一作者原著 ${pPick('o',B.o,['0 篇','1 篇','2 篇以上'])}</label><label>病例報告 ${pPick('c',B.c,[0,1,2,3,4,5,6,7,8,9,10].map(n=>n+' 篇'))}</label><label>ATLS ${pPick('a',B.a,['還沒過','通過'])}</label></div>
+   <p class="muted">最多加 8 分（論文合計最多 5 分）。60 分及格，加了 ${bn} 分等於筆試考 <b>${60-bn} 分</b>就過；當作保險就好，背題目標還是照 60 分以上。能不能採計以當年簡章為準。</p></details>
+  <p class="muted" style="margin:8px 0 0">依據：<a href="https://www.surgery.org.tw/rule/specialist.php" target="_blank" rel="noopener">外科專科醫師甄審原則</a>（2026/12/14 查）。各科比例沒公告，所以照題型排、不照科別。日期約考前一個月才公告，報名前請再看一次。</p></div>`}
+function planAtls(){const set=LS.get('date:atls')||'',days=examDays(),last=days==null?0:Math.min(7,Math.floor(days/4)),ok=t=>t.seen>=t.n&&t.acc>=80,todo=I.topics.filter(t=>!ok(t)).sort((a,b)=>(b.seen>0)-(a.seen>0)||a.acc-b.acc||b.n-a.n),per=days==null?1:Math.max(1,Math.ceil(todo.length/Math.max(1,days-last))),mock=!todo.length||days!=null&&days<=last,now=todo.slice(0,per);
+ return `<div class="card"><h2>📋 ATLS 計畫：一次弄懂一個主題</h2>
+  <div class="row"><label class="muted">課程考試日 <input type="date" id="fdate" value="${esc(set)}"></label><span class="muted">${days==null?'填了會算每天幾個主題':`還有 ${days} 天`}</span></div>
+  <p style="margin:8px 0">${days===0?'<b>今天考試，加油！</b>':mock?`<b>今天：做一份模考</b>，80 分以上才算準備好，錯的回去弄懂原因。${todo.length?`還沒過關：${todo.map(t=>esc(t.topic)).join('、')}`:''}`:`<b>今天：${now.map(t=>esc(t.topic)).join('、')}</b>（先讀重點，再做題說原因）`}</p>
+  <div class="row">${mock?'<a class="btn small" href="#mock">去模考</a>':now.map(t=>`<button class="btn small" data-act="ptop" data-k="${esc(t.topic)}">練 ${esc(t.topic)}（${t.n} 題）</button>`).join('')}<a class="btn ghost small" href="#notes">讀重點</a></div>
+  <p class="muted" style="margin:8px 0 0">已過關 ${I.topics.length-todo.length} / ${I.topics.length} 個主題（題目都做過，而且答對八成）。這裡題目不多，每個主題都要搭配課程手冊讀。</p>
+  <details class="tp"><summary><span>考試規則與加分</span></summary><p class="muted">美國外科醫學會只寫後測 75% 以上才給學分、資格 4 年有效；台灣課程的題數和及格線沒找到公告，這裡用比較嚴的 80%，請以你那一期的課程說明為準。通過 ATLS，外專筆試可以加 1 分，要考外專的話先考過比較划算（認定期限看當年簡章）。</p></details></div>`}
 function viewFlash(){if(!I.total)return empty();
  const opt=`<div class="row" style="margin:0 0 12px">${yearSel()}<select id="topic" aria-label="只背某個主題"><option value="">全部主題</option>${I.topics.map(t=>`<option ${t.topic===topic?'selected':''}>${esc(t.topic)}</option>`).join('')}</select>
   <select id="fn2" aria-label="一組題數">${[20,30,50,100].map(n=>`<option value="${n}" ${n===fN?'selected':''}>一組 ${n} 題</option>`).join('')}</select>
@@ -311,8 +343,8 @@ function xHead(){const K=I.kinds&&(I.kinds[year]||I.kinds['']),line=Math.round(I
   <div class="ready"><b class="${sc>=line?'okc':''}">${sc}</b><span>分</span><div class="rbar"><i style="width:${Math.min(100,sc)}%"></i><s style="left:${line}%"></s></div></div>
   <div class="row">${XK3.map(([k,n])=>`<button class="chip xk ${xK.includes(k)?'on':''}" aria-pressed="${xK.includes(k)}" data-xk="${k}">${xK.includes(k)?'✓ ':''}${n} <small>${K[k][1]}/${K[k][0]}</small></button>`).join('')}</div>
   <p class="muted" style="margin:8px 0 0">勾選的 ${mine} 題全部背會＝<b>${full} 分</b>（假設考題都從題庫出、比例相同）。好背的複選＝只有一個答案、全選、只有一個不選。</p>
-  <div class="row" style="margin-top:8px"><label class="muted">考試日 <input type="date" id="fdate" value="${esc(LS.get('date:'+exam)||'')}"></label>${days!=null?`<span class="muted">還有 ${days} 天，還沒會 ${rest} 題${rest&&days?`，<b>每天 ${Math.ceil(rest/days)} 題</b>`:''}</span>`:''}</div>
-  ${nw?`<div class="row"><button class="btn small" data-act="xyear" data-k="${esc(nw.year)}">只背今年題庫：${esc(yname(nw.year))}（${nw.n} 題，已經會 ${nw.known}）</button></div>`:''}</div>`}
+  ${!QS&&exam==='surg'?'':`<div class="row" style="margin-top:8px"><label class="muted">考試日 <input type="date" id="fdate" value="${esc(LS.get('date:'+exam)||'')}"></label>${days!=null?`<span class="muted">還有 ${days} 天，還沒會 ${rest} 題${rest&&days?`，<b>每天 ${Math.ceil(rest/days)} 題</b>`:''}</span>`:''}</div>`}
+  ${nw?`<div class="row"><button class="btn small" data-act="xyear" data-k="${esc(nw.year)}">只背今年題庫：${esc(yname(nw.year))}（${nw.n} 題，已經會 ${nw.known}）</button></div>`:''}</div>${!QS&&exam==='surg'?planSurg(K):''}`}
 function viewFast(){if(!I.total)return empty();
  const opt=`<div class="row" style="margin:0 0 12px">${yearSel()}<select id="topic" aria-label="只背某個主題"><option value="">全部主題</option>${I.topics.map(t=>`<option ${t.topic===topic?'selected':''}>${esc(t.topic)}</option>`).join('')}</select><select id="xn" aria-label="一輪題數">${[5,10,20].map(n=>`<option value="${n}" ${n===xN?'selected':''}>一輪 ${n} 題</option>`).join('')}</select></div>`;
  if(!X||xBusy)return xHead()+opt+'<p class="muted">載入題目中…</p>';
@@ -459,6 +491,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  if(a==='next'){cur++;render();scrollTo(0,0)}
  else if(a==='msend'){const L=(tab==='wrong'?W:D).list,q=L[cur];if(q&&msel[q.id])pick(msel[q.id],L,tab==='wrong'?'wrong':'today')}
  else if(a==='uexp'||a==='uno'){const q=((tab==='wrong'?W:D)||{list:[]}).list[cur];if(!q)return;und[q.id]=a==='uno'?2:1;render();if(a==='uno'){const x={id:q.id,known:false,op:'mark'};try{await api('surg.mark',x)}catch(e){if(e.message==='auth')return;const Q=LS.get(QK)||[];Q.push(Object.assign({exam},x));LS.set(QK,Q)}}}
+ else if(a==='ptop'){topic=k;D=null;cur=0;picked={};loadToday()}
  else if(a==='fkey')fkey(k);
  else if(a[0]==='x'&&XA[a])XA[a](t);
  else if(a==='fyes')fmark(true);
@@ -482,7 +515,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  else if(a==='reload'){err='';loadInfo()}});
 document.addEventListener('change',e=>{const id=e.target.id;if(id==='fyear'){setYear(e.target.value);loadTab()}else if(id==='byear')bYear=e.target.value;else if(id==='ptopic')pTopic=e.target.value;else if(id==='ptype')pType=e.target.value;else if(id==='topic'){topic=e.target.value;D=null;F=null;X=null;loadTab()}
  else if(id==='fn2'){fN=+e.target.value;LS.set('fN',fN);F=null;loadFlash()}else if(id==='ford'){fOrd=e.target.value;LS.set('fOrd',fOrd);F=null;loadFlash()}else if(id==='fonly'){fOnly=e.target.checked?'unknown':'';F=null;loadFlash()}
- else if(id==='fhide'){fHide=e.target.checked;LS.set('fHide',fHide);render()}else if(id==='xn'){xN=+e.target.value;LS.set('xN',xN);if(X&&X.phase==='look'){X.r--;xBack();xRound()}render()}else if(id==='fdate'){LS.set('date:'+exam,e.target.value||null);render()}else if(id==='dn'){dN=+e.target.value;D=null;loadToday()}else if(id==='bpub')bPub=e.target.checked;else if(id==='bgive')bGive=e.target.checked});
+ else if(id==='fhide'){fHide=e.target.checked;LS.set('fHide',fHide);render()}else if(id==='xn'){xN=+e.target.value;LS.set('xN',xN);if(X&&X.phase==='look'){X.r--;xBack();xRound()}render()}else if(e.target.dataset.pb){const b=LS.get('bonus')||{};b[e.target.dataset.pb]=+e.target.value;LS.set('bonus',b);render();[...document.querySelectorAll('details.tp')].forEach(d=>{if(d.querySelector('[data-pb]'))d.open=true})}else if(id==='fdate'){LS.set('date:'+exam,e.target.value||null);render()}else if(id==='dn'){dN=+e.target.value;D=null;loadToday()}else if(id==='bpub')bPub=e.target.checked;else if(id==='bgive')bGive=e.target.checked});
 document.addEventListener('input',e=>{if(e.target.id==='ptext')pT=e.target.value;if(e.target.id==='ntq'){ntQ=e.target.value;const p=e.target.selectionStart;render();const el=$('#ntq');el.focus();el.setSelectionRange(p,p)}});
 // 背題鍵盤：1/J 會了、2/K 還不會、空白鍵看答案
 document.addEventListener('keydown',e=>{if(tab!=='flash'||!F||F.i>=F.list.length||e.ctrlKey||e.metaKey||e.altKey)return;if(/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||''))return;
