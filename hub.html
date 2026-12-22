@@ -59,7 +59,7 @@ input,select{font:inherit;color:var(--ink);background:var(--card);border:1px sol
 .nt-rt th,.nt-rt td{padding:4px 6px;text-align:left;font-size:13.5px;vertical-align:middle}.nt-rt th{color:var(--mut);font-weight:500;white-space:nowrap}
 table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{font-size:13px;color:var(--mut);font-weight:500}
 tr.off td{opacity:.5}
-.qb{position:relative;max-width:1180px;margin:12px auto 0}.qb input{width:100%;max-width:520px;min-height:42px;border-radius:99px;border:0;padding:8px 44px 8px 16px;background:light-dark(#fff,#0b1315);color:var(--ink)}.qb input::placeholder{color:var(--mut);opacity:1}.qb input::-webkit-search-cancel-button{display:none}
+.qb{position:relative;flex:1 1 300px;max-width:460px}@media (max-width:700px){.qb{order:9;flex-basis:100%;max-width:none}}.qb input{width:100%;min-height:42px;border-radius:99px;border:0;padding:8px 44px 8px 16px;background:light-dark(#fff,#0b1315);color:var(--ink)}.qb input::placeholder{color:var(--mut);opacity:1}.qb input::-webkit-search-cancel-button{display:none}
 #qx{position:absolute;top:0;left:min(100%,520px);margin-left:-44px;width:44px;height:42px;border:0;background:none;color:var(--mut);font-size:16px;cursor:pointer}#qx[hidden],#qres[hidden],main[hidden]{display:none}
 .qr{list-style:none;margin:0;padding:0}.qr li{border-top:1px solid var(--line)}.qr a{display:flex;gap:10px;align-items:flex-start;padding:10px 4px;color:inherit;text-decoration:none}.qr a>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}.qr a:hover,.qr a:focus{background:var(--soft)}.qr small{display:block;color:var(--mut);font-size:13px}.qr .qi{width:26px;text-align:center}.qr .qk{text-align:right;white-space:nowrap;font-size:12.5px}.qr mark{background:light-dark(#ffe9a8,#5a4708);color:inherit;border-radius:3px}
 .home,.hm,.hs{display:flex;flex-direction:column;gap:14px;min-width:0}.home .card{margin:0!important}
@@ -67,12 +67,12 @@ tr.off td{opacity:.5}
 @media (min-width:900px){#app:has(.home){max-width:1280px}.home{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);align-items:start}#dept .kpis{grid-template-columns:1fr 1fr}.kpis .kpi:last-child:nth-child(odd){grid-column:1/-1}}
 #dept .kpis{margin-top:10px}#dept .kpi{background:var(--bg);box-shadow:none}
 .hb{border-top:1px solid var(--line);padding:8px 0 0;margin-top:8px}.hb summary{cursor:pointer}
-.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}.app{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 2px;border-radius:12px;color:inherit;text-decoration:none;text-align:center;font-size:14px;line-height:1.3}.app:hover{background:var(--soft)}.app img,.app .em{width:52px;height:52px;border-radius:12px}.app .em{display:flex;align-items:center;justify-content:center;font-size:28px;background:var(--soft)}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}.app{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 2px;border-radius:12px;color:inherit;text-decoration:none;text-align:center;font-size:14px;line-height:1.3}.app:hover{background:var(--soft)}.app img,.app .em{transition:transform .15s,box-shadow .15s;box-shadow:0 3px 10px rgba(15,38,43,.16)}.app:hover img,.app:hover .em{transform:translateY(-2px) scale(1.04)}.app img,.app .em{width:52px;height:52px;border-radius:12px}.app .em{display:flex;align-items:center;justify-content:center;font-size:28px;background:var(--soft)}
 .sb{row-gap:2px;margin-top:6px}.sb dd{display:flex;flex-wrap:wrap}.sb a{padding:6px 14px 6px 0;color:var(--lnk)}.lk{text-decoration:none;display:inline-flex;align-items:center;min-height:36px}
 @media (max-width:700px){.kpis .kpi:last-child:nth-child(odd){grid-column:1/-1}}.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}.mini{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 12px;border-radius:12px;background:var(--soft);color:inherit;text-decoration:none;font-size:15px;line-height:1.25}.mini:hover{outline:2px solid var(--scrub)}.mini span{font-size:22px}#sites h3{font-size:16px;margin-bottom:0}#sites h3 a{color:inherit}
 @media (min-width:900px){.apps{grid-template-columns:repeat(4,1fr);gap:10px}.app{font-size:16px;padding:16px 4px}.app img,.app .em{width:76px;height:76px;border-radius:18px}.app .em{font-size:40px}}
 @media (max-width:700px){.apps{grid-template-columns:repeat(3,1fr)}.app{font-size:15px}.app img,.app .em{width:64px;height:64px;border-radius:15px}.app .em{font-size:34px}.minis{grid-template-columns:1fr 1fr}}
-.mine{border-left:6px solid var(--scrub);margin-bottom:14px}.mine select{max-width:210px}.md2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}.md1{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border-radius:10px;background:var(--soft);color:inherit;text-decoration:none}
+.mine select{max-width:210px}.md2{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}.md1{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border-radius:10px;background:var(--soft);color:inherit;text-decoration:none}
 .dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}.dl dt{color:var(--mut)}.dl dd{margin:0}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{border:0;background:var(--card);color:var(--ink);padding:6px 12px;font:inherit;cursor:pointer;min-height:36px}.seg button.on{background:var(--scrub);color:#fff}
 @media (max-width:700px){
@@ -86,8 +86,7 @@ textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid v
 </style>
 </head>
 <body>
-<header><div class="hrow"><div><h1>泌尿科 科務入口</h1><div class="sub" id="sub"></div></div><div class="hside"><span class="sub" id="sync"></span><span id="inst"></span></div></div>
-<div class="qb"><input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="🔎 找人員、公告、會議、教學、連結…" aria-label="全站搜尋"><button type="button" id="qx" aria-label="清除搜尋" hidden>✕</button></div>
+<header><div class="hrow"><div><h1>泌尿科 科務入口</h1><div class="sub" id="sub"></div></div><div class="qb"><input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="🔎 找人員、公告、會議、教學、連結…" aria-label="全站搜尋"><button type="button" id="qx" aria-label="清除搜尋" hidden>✕</button></div><div class="hside"><span class="sub" id="sync"></span><span id="inst"></span></div></div>
 <nav class="tabs" id="tabs"></nav></header>
 <div id="qres" role="region" aria-label="搜尋結果" hidden></div>
 <main id="app"><p class="note">載入中…</p></main>
@@ -161,9 +160,9 @@ const TOOLS=[
  {i:'🩺',n:'外科讀書',u:'surg.html',img:'surg-icon-192.png',d:'外專、ATLS 考古題刷題：每日選擇題（間隔複習）、限時模考、錯題本、重點筆記；外專公用題庫開放外院、可以投稿；自己上傳的題目只有自己看得到（Google 帳號登入）',sub:[['flash','背題'],['today','刷題'],['mock','模考'],['wrong','錯題'],['notes','重點']]},
  {i:'📑',n:'研究論文',u:'research.html',img:'research-icon-192.png?v=1',d:'IRB 申請教學與 IRB 草稿產生器（AI 提示詞／skill）、論文進度追蹤、院內資料集目錄（只登錄目錄，大家互通有無）、研究構想與投稿截止日、發表成果、論文寫作與樣本數工具、科內 Notion 研究教學',sub:[['papers','📋 論文進度'],['data','🗂 資料集'],['irb','📝 IRB'],['tools','🧮 工具']]},
  {i:'🧰',n:'院內小工具',u:'aplus.html',big:1,d:'給院內電腦的小工具：🔎 快速開啟病歷、📋 病歷匯出（EPR 病歷存成文字檔／Excel／新病人交班單）、📝 A+ 病歷（A+ 寫 Progress／Discharge note）、🧩 A+ 交班小幫手（A+ 整理病人寫進黃部長交班單）、🤖 院內 AI（批次整理交班、報告、癌症討論會病例摘要）',sub:[['open','🔎 快速開啟病歷'],['epr','📋 病歷匯出'],['note','📝 A+ 病歷'],['aplus','🧩 A+ 交班小幫手'],['hai','🤖 院內 AI'],['or-sync','🔄 刀表同步']]},
- {i:'🏥',n:'醫院共用工具站',s:'共用工具站',u:'open.html',d:'開放給所有醫院：AI 工具改成自己科的版本、各院自己的刀房調度板、共用題庫、別人做的工具',sub:[['tools','AI 工具'],['board','刀房版'],['bank','共用題庫'],['others','別人做的']]},
- {i:'📒',n:'Notion 科內筆記',s:'Notion',u:NOTION_URL,d:'科內共筆、規範與教學資料',ext:1}]
- .concat(NOTES_API_URL?[{i:'📤',n:'錄音・投影片・PDF 轉筆記',u:'#notes',d:'直接上傳課程錄音、PPT 投影片或教科書／論文／指引 PDF，AI 整理成 Notion 筆記，完成後寄信通知；可以看處理進度。請勿上傳含病人資料的內容'}]:[])
+ {i:'🏥',n:'醫院共用工具站',s:'共用工具站',svg:['#2f7fb8','#174a70','M4 21V6l8-3 8 3v15M2 21h20M12 7.5v5M9.5 10h5M10 21v-4h4v4'],u:'open.html',d:'開放給所有醫院：AI 工具改成自己科的版本、各院自己的刀房調度板、共用題庫、別人做的工具',sub:[['tools','AI 工具'],['board','刀房版'],['bank','共用題庫'],['others','別人做的']]},
+ {i:'📒',n:'Notion 科內筆記',s:'Notion',svg:['#5b6168','#25292d','M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6zM6 3v18M3.5 7.5H7M3.5 12H7M3.5 16.5H7M10 8h5M10 12h5'],u:NOTION_URL,d:'科內共筆、規範與教學資料',ext:1}]
+ .concat(NOTES_API_URL?[{i:'📤',n:'錄音・投影片・PDF 轉筆記',s:'AI 轉筆記',svg:['#7a5af0','#4a2fa8','M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18'],u:'#notes',d:'直接上傳課程錄音、PPT 投影片或教科書／論文／指引 PDF，AI 整理成 Notion 筆記，完成後寄信通知；可以看處理進度。請勿上傳含病人資料的內容'}]:[])
  .concat(!NOTES_API_URL&&NOTE_FORM_URL?[{i:'🎙️',n:'錄音轉筆記',u:NOTE_FORM_URL,d:'上傳課程／演講錄音（可附投影片），AI 整理成 Notion 筆記，完成後寄信通知；請勿上傳含病人資料的內容',ext:1}]:[])
  .concat(!NOTES_API_URL&&PDF_FORM_URL?[{i:'📖',n:'PDF 轉筆記',u:PDF_FORM_URL,d:'上傳教科書章節（例如 Campbell 的 Chapter (12).pdf）、論文或指引，AI 整理成 Notion 泌尿醫學知識庫的筆記（自動放進對應章節、貼圖、螢光筆、Key Points），完成後寄信通知；已經有筆記的章節不會覆蓋',ext:1}]:[]);
 const SOON=[].concat(NOTES_API_URL||NOTE_FORM_URL?[]:['錄音轉筆記']).concat(NOTES_API_URL||PDF_FORM_URL?[]:['PDF 轉筆記']);
@@ -310,8 +309,8 @@ function home(){if(S.err==='nosync')return setupCard();
  /* 休假合成一行：住院醫師、主治，有代理的接在名字後面（人力表的代理名單裡沒對到的另外列） */
  const off=[...lv.map(esc),...vl];((S.mc&&S.mc.leaves)||[]).filter(l=>l&&l.name&&l.from<=today&&(l.to||l.from)>=today).forEach(l=>{const sb=(l.subs||[]).filter(x=>x.from<=today&&x.to>=today).map(x=>x.name),t=sb.length?'→代理 '+esc(sb.join('、')):'',p=P().find(p=>isMe(p,l.name));
   const i=off.findIndex(v=>[l.name,p&&p.n,p&&p.full].some(n=>n&&v.startsWith(esc(n))));if(i<0)off.push(esc(l.name+(l.reason?'（'+l.reason+'）':''))+t);else if(t&&!off[i].includes('→代理'))off[i]+=t});
- const w=wkNo(today),app=t=>`<a class="app" href="${t.u}" ${t.ext?'target="_blank" rel="noopener"':''} title="${esc(t.d)}">${t.img?`<img src="${t.img}" alt="" width="52" height="52" loading="lazy" decoding="async">`:`<span class="em" aria-hidden="true">${t.i}</span>`}<span>${t.s||t.n}${t.phi&&NEED()?' <small title="需要登入">🔒</small>':''}</span></a>`;
- return `<div class="home"><div class="hm"><section class="card" id="sites"><h2>🧰 工具 <small><a href="#guide">怎麼用</a></small></h2><div class="apps">${TOOLS.filter(t=>t.u!=='#notes'&&!t.big).map(app).join('')}</div>${SOON.length?`<p class="note" style="margin:8px 2px 0">規劃中：${SOON.join('・')}</p>`:''}
+ const w=wkNo(today),app=t=>`<a class="app" href="${t.u}" ${t.ext?'target="_blank" rel="noopener"':''} title="${esc(t.d)}">${t.img?`<img src="${t.img}" alt="" width="52" height="52" loading="lazy" decoding="async">`:t.svg?`<span class="em" style="background:linear-gradient(145deg,${t.svg[0]},${t.svg[1]})" aria-hidden="true"><svg viewBox="0 0 24 24" width="58%" height="58%" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${t.svg[2]}"/></svg></span>`:`<span class="em" aria-hidden="true">${t.i}</span>`}<span>${t.s||t.n}${t.phi&&NEED()?' <small title="需要登入">🔒</small>':''}</span></a>`;
+ return `<div class="home"><div class="hm"><section class="card" id="sites"><h2>🧰 工具 <small><a href="#guide">怎麼用</a></small></h2><div class="apps">${TOOLS.filter(t=>!t.big).map(app).join('')}</div>${SOON.length?`<p class="note" style="margin:8px 2px 0">規劃中：${SOON.join('・')}</p>`:''}
   ${TOOLS.filter(t=>t.big).map(t=>`<h3 class="hb"><a href="${t.u}" title="${esc(t.d)}">${t.n} →</a> <small class="note">在院內電腦用</small></h3><div class="minis">${t.sub.map(([k,v])=>{const [,e,n]=v.match(/^(\S+) (.+)$/);return `<a class="mini" href="${t.u}#${k}"><span aria-hidden="true">${e}</span>${n}</a>`}).join('')}</div>`).join('')}
   <details class="hb" id="subs" ${subOpen?'open':''}><summary class="note">⚡ 直接跳到各網站的分頁（匯入刀表、事項追蹤、術前準備…）</summary><dl class="dl sb">${TOOLS.filter(t=>t.sub&&!t.big).map(t=>`<dt>${t.i} ${t.s||t.n}</dt><dd>${t.sub.map(([k,v])=>`<a href="${t.u}#${k}">${v}</a>`).join('')}</dd>`).join('')}</dl></details></section>
  <section class="card" id="lk"><h2>🔗 常用連結 <small><a href="#links">編輯</a></small></h2>${lk.length?`<div class="row" style="gap:8px">${lk.map(l=>`<a class="btn s lk" href="${esc(l.u)}" target="_blank" rel="noopener" title="${esc(l.d||l.u)}">${esc(l.n)}</a>`).join('')}</div>`:'<p class="note">還沒有連結，按「編輯」加入醫院系統入口等。</p>'}</section></div>
@@ -531,7 +530,7 @@ const HUB_URL='https://ttimcom-hue.github.io/Uro-OR/hub.html';
 function guidePage(){
  const card=([u,img,n,d,L,tour=1])=>`<div class="card" style="display:flex;gap:14px;align-items:flex-start">${/\.png/.test(img)?`<img src="${img}" alt="" width="56" height="56" loading="lazy" decoding="async" style="border-radius:13px;flex:none">`:`<span aria-hidden="true" style="width:56px;height:56px;border-radius:13px;flex:none;display:flex;align-items:center;justify-content:center;font-size:30px;background:var(--soft);border:1px solid var(--line)">${img}</span>`}<div style="flex:1"><b style="font-size:16.5px">${n}</b><p class="note" style="margin:2px 0 6px">${d}</p><ul style="margin:0 0 8px;padding-left:20px">${L.map(x=>`<li>${x}</li>`).join('')}</ul><div class="row" style="gap:6px"><a class="btn s" style="text-decoration:none" href="${u}">打開</a>${tour?`<a class="btn s p" style="text-decoration:none" href="${u}?tour=1">▶ 看導覽</a>`:''}</div></div></div>`;
  return `<section><h2>📖 使用教學 <small>三分鐘看懂所有網站</small></h2>
- <div class="card" style="border-left:6px solid var(--scrub)"><b>第一次用，先做這兩件事</b><ol style="margin:6px 0 0;padding-left:22px">
+ <div class="card lead"><b>第一次用，先做這兩件事</b><ol style="margin:6px 0 0;padding-left:22px">
   <li><b>加到主畫面</b>：每個網站右上角的「📲」，之後點圖示就能打開，像 App 一樣。常用的網站各加一個。</li>
   <li><b>告訴網站你是誰</b>：首頁最上面「👤 我的今天」選自己的名字（行事曆也會一起選好）；排班在右上選「我是」；交班、癌症討論會、讀書要按「🔑 登入」用 Google 帳號登入。</li></ol>
   <p class="note" style="margin:8px 0 0">每個網站右下角都有「❓」，按了會一步一步介紹那個網站的按鈕。<a href="hub.html?tour=1">▶ 看科務入口的導覽</a></p></div>
@@ -547,7 +546,7 @@ function guidePage(){
   <dt>有問題、想要新功能？</dt><dd>到 <a href="#fb">💬 回饋・更新</a>（首頁也有入口）按「💡 許願／回報問題」，寫一句話就好。同一頁最上面是「🆕 這週新功能」，有新功能時傍晚最多推一則通知。</dd>
  </dl></div></section>`}
 /* 科務入口分頁列：只放入口自己的頁面，不重複列其他網站（在首頁「🧰 工具」）；常用連結的編輯（#links）從首頁進去，我的帳號（#me）從右上角進去。 */
-function hubTabs(pg){return [['home','首頁'],['notes','📝 筆記'],['people','人員名冊'],['fb','💬 回饋・更新'],['guide','📖 教學']].map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')}
+function hubTabs(pg){return [['home','首頁'],['people','人員名冊'],['fb','💬 回饋・更新'],['guide','📖 教學']].map(([k,v])=>`<a href="${k==='cal'?'calendar.html':k==='roster'?'roster.html':'#'+k}" ${pg===k?'aria-current="page"':''}>${v}</a>`).join('')}
 /* ===== 📝 筆記：直接上傳到雲端硬碟（經課程筆記 Apps Script 分段轉存）、處理狀態、管理員控制台 ===== */
 const NT_CATS=['腫瘤','結石','男性學','排尿障礙與婦女泌尿','微創與達文西手術','感染','小兒泌尿','腎臟移植','其他'];
 let ntBusy=false;
