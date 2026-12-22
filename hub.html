@@ -40,7 +40,7 @@ h1{font:800 clamp(24px,3.4vw,34px)/1.1 Figtree,"Noto Sans TC","PingFang TC","Mic
 a.kpi{color:inherit;text-decoration:none}a.kpi:hover{border-color:var(--scrub)}
 .tool .go{color:inherit;text-decoration:none;display:block}
 .tool .ic{font-size:20px;margin-right:6px}
-main{max-width:1100px;margin:auto;padding:18px max(4vw,14px) 60px}
+main,#qres{max-width:1100px;margin:auto;padding:18px max(4vw,14px) 60px}
 section{margin-bottom:22px}
 h2{font:700 19px/1.3 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;margin:0 0 10px;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
 h2 small{font-weight:400;color:var(--mut);font-size:13px}h2 small a{color:var(--lnk)}
@@ -65,6 +65,9 @@ input,select{font:inherit;color:var(--ink);background:var(--card);border:1px sol
 .nt-rt th,.nt-rt td{padding:4px 6px;text-align:left;font-size:13.5px;vertical-align:middle}.nt-rt th{color:var(--mut);font-weight:500;white-space:nowrap}
 table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{font-size:13px;color:var(--mut);font-weight:500}
 tr.off td{opacity:.5}
+.qb{position:relative;max-width:1180px;margin:12px auto 0}.qb input{width:100%;max-width:520px;min-height:42px;border-radius:99px;border:0;padding:8px 44px 8px 16px;background:light-dark(#fff,#0b1315);color:var(--ink)}.qb input::placeholder{color:var(--mut);opacity:1}.qb input::-webkit-search-cancel-button{display:none}
+#qx{position:absolute;top:0;left:min(100%,520px);margin-left:-44px;width:44px;height:42px;border:0;background:none;color:var(--mut);font-size:16px;cursor:pointer}#qx[hidden],#qres[hidden],main[hidden]{display:none}
+.qr{list-style:none;margin:0;padding:0}.qr li{border-top:1px solid var(--line)}.qr a{display:flex;gap:10px;align-items:flex-start;padding:10px 4px;color:inherit;text-decoration:none}.qr a>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}.qr a:hover,.qr a:focus{background:var(--soft)}.qr small{display:block;color:var(--mut);font-size:13px}.qr .qi{width:26px;text-align:center}.qr .qk{text-align:right;white-space:nowrap;font-size:12.5px}.qr mark{background:light-dark(#ffe9a8,#5a4708);color:inherit;border-radius:3px}
 .mine{border-left:6px solid var(--scrub);margin-bottom:14px}.mine select{max-width:210px}.md2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px;margin-top:8px}.md1{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border-radius:10px;background:var(--soft);color:inherit;text-decoration:none}
 .dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}.dl dt{color:var(--mut)}.dl dd{margin:0}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}.seg button{border:0;background:var(--card);color:var(--ink);padding:6px 12px;font:inherit;cursor:pointer;min-height:36px}.seg button.on{background:var(--scrub);color:#fff}
@@ -80,7 +83,9 @@ textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid v
 </head>
 <body>
 <header><div class="hrow"><div><h1>泌尿科 科務入口</h1><div class="sub" id="sub"></div></div><div class="hside"><span class="sub" id="sync"></span><span id="inst"></span></div></div>
+<div class="qb"><input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="🔎 找人員、公告、會議、教學、連結…" aria-label="全站搜尋"><button type="button" id="qx" aria-label="清除搜尋" hidden>✕</button></div>
 <nav class="tabs" id="tabs"></nav></header>
+<div id="qres" role="region" aria-label="搜尋結果" hidden></div>
 <main id="app"><p class="note">載入中…</p></main>
 <script src="auth.js?v=1"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
@@ -197,6 +202,46 @@ const rosterDay=ds=>{const r=(S.ro||{})[ds.slice(0,7)];if(!r||!r.pub||!r.out)ret
 /* 人力表的休假（全名，例如「陳正宇」）對到名冊上的人 */
 const mcLvToday=()=>((S.mc&&S.mc.leaves)||[]).filter(l=>l&&l.name&&l.from<=today&&(l.to||l.from)>=today).map(l=>{const n=String(l.name).replace(/\s/g,'');const p=P().find(p=>p.on!==false&&((p.full&&p.full===n)||(p.n&&(n===p.n||(n.length>=3&&n.endsWith(p.n))))));return p?{p,l}:null}).filter(Boolean);
 const nm=id=>{const p=P().find(x=>x.id===id);if(p)return p.n;const r=((S.cfg||{}).res||[]).find(x=>x.id===id);return r?r.n:id};
+
+/* ===== 🔎 全站搜尋：標題列的搜尋框（每個分頁都在，重畫不會清掉）。只搜名冊、公告、規定、會議、晨會議程、網站功能與教學、常用連結；
+   登入後第一次搜尋時再讀論文目錄（rs.load，只放記憶體）。刀表、急診刀、交班、癌症討論會不搜（有病人資料）。 */
+var qRs=null,qT=0;
+function qItems(){const L=[],add=(ic,k,t,x,u,d)=>{if(t)L.push({ic,k,t:String(t),x:String(x||''),u,d:d||''})},seen=new Set(),ev=(t,x,d,u)=>{const k=d+'|'+String(t).replace(/\s/g,'');if(!d||seen.has(k))return;seen.add(k);add('📆','會議・活動',t,x,u,d)};
+ P().forEach(p=>{let nx='';if(p.on!==false)for(let i=0;i<=31&&!nx;i++){const ds=addD(today,i),z=myDuty(p,ds);if(z.length)nx=`下次值班 ${i?md(ds):'今晚'} ${z.join('、')}`}add('👥','人員',p.full||p.n,[p.n!==p.full?p.n:'',p.en,ROLE[p.role],p.lv!==ROLE[p.role]?p.lv:'',p.on===false?'已離開':'',nx].filter(Boolean).join('・'),'#people')});
+ ((S.ln&&S.ln.items)||[]).forEach(x=>{if(x&&x.text)add('📢','公告',x.text.split('\n')[0].slice(0,60),x.text.slice(0,300),'#home',iso(new Date(x.t)))});
+ ((S.mr&&S.mr.items)||[]).forEach(x=>add('📌','規定',x.title,(x.lines||[]).join('；'),'meeting.html#notice',x.d));
+ ((S.cal&&S.cal.events)||[]).forEach(e=>{if(e&&!e.del)ev(e.title,[e.time,e.place,e.note].filter(Boolean).join('・'),e.date,'calendar.html#list')});
+ ((S.mp&&S.mp.events)||[]).forEach(e=>{if(e&&!e.del)ev(e.title,[e.time,e.place,e.note].filter(Boolean).join('・'),e.date,'calendar.html#list')});
+ ((S.mc&&S.mc.items)||[]).forEach(e=>{if(e)ev(e.title,[e.t,e.place,e.who].filter(Boolean).join('・'),e.d,'calendar.html#list')});
+ const nmOf=w=>{const p=P().find(p=>p.id===w);return p?(p.full||p.n):w};
+ ((S.mp&&S.mp.items)||[]).forEach(x=>{if(x&&!x.del)add('🕣','晨會議程',x.title,[nmOf(x.who||''),x.note].filter(Boolean).join('・'),'meeting.html#'+(x.d&&x.d<today?'log':'plan'),x.d)});
+ ((S.md&&S.md.weeks)||[]).forEach(w=>(w.outline||[]).forEach(t=>{const o=((S.mp&&S.mp.ov)||{})[w.d+'|'+t]||{};if(!o.hide)add('🕣','晨會議程',t,o.who||'','meeting.html#'+(w.d<today?'log':'next'),w.d)}));
+ ((S.mp&&S.mp.todos)||[]).forEach(x=>{if(x&&!x.del)add('📋','科會待辦',x.title,[x.who,x.st==='done'?'已完成':x.due?'期限 '+md(x.due):''].filter(Boolean).join('・'),'meeting.html#todo',x.d)});
+ TOOLS.forEach(t=>{add(t.i,'網站',t.n,t.d,t.u);(t.sub||[]).forEach(([h,n])=>add(t.i,'網站',n.replace(/^[^\u4e00-\u9fffA-Za-z]+/,'')+'（'+t.n+'）','',t.u+'#'+h))});
+ GUIDE.forEach(g=>add('📖','教學',String(g[2]).replace(/^[^\u4e00-\u9fffA-Za-z]+/,'')+'怎麼用',[g[3]].concat(g[4]||[]).join('；'),g[0]));
+ const tu=new Set(TOOLS.map(t=>t.u));((S.links&&S.links.items)||[]).forEach(l=>{if(l&&l.u&&!tu.has(l.u))add('🔗','常用連結',l.n,l.d,l.u)});
+ if(qRs&&qRs.v)[['papers','📑','論文','papers'],['data','🗂','資料集','data'],['ideas','💡','研究構想','ideas']].forEach(([k,ic,n,h])=>(qRs.v[k]||[]).forEach(x=>{if(x&&!x.del)add(ic,n,x.title,[x.who,x.vs,x.st,x.journal,x.purpose].filter(Boolean).join('・'),'research.html#'+h)}));
+ return L}
+/* 每個詞都要出現；標題符合的優先，再來是還沒過的日期（近的在前）、最近的過去 */
+function qFind(q){const W=q.toLowerCase().split(/\s+/).filter(Boolean);if(!W.length)return[];
+ return qItems().map(o=>{const t=o.t.toLowerCase(),a=(t+' '+o.x+' '+o.k+(o.d?' '+md(o.d)+' '+o.d:'')).toLowerCase();if(!W.every(w=>a.includes(w)))return null;
+  let s=W.every(w=>t.includes(w))?100:0;if(t.startsWith(W[0]))s+=20;if(o.k==='人員')s+=15;if(o.d){const n=Math.round((new Date(o.d)-new Date(today))/864e5);s+=n>=0?12-Math.min(10,n/9):-Math.min(20,-n/15)}return {...o,s}}).filter(Boolean).sort((a,b)=>b.s-a.s)}
+function qHi(t,q){const W=q.split(/\s+/).filter(Boolean).map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));return W.length?String(t).split(new RegExp('('+W.join('|')+')','gi')).map((x,i)=>i%2?`<mark>${esc(x)}</mark>`:esc(x)).join(''):esc(t)}
+/* 說明太長時，從第一個符合的字附近開始顯示 */
+const qCut=(x,q)=>{const i=x.toLowerCase().indexOf(q.toLowerCase().split(/\s+/)[0]),b=i>50?i-20:0;return (b?'…':'')+x.slice(b,b+110)+(x.length>b+110?'…':'')};
+function qDraw(){const i=$('#q'),q=i?String(i.value||'').trim():'',R=$('#qres'),A=$('#app');if(!R||!A)return;R.hidden=!q;A.hidden=!!q;const c=$('#qx');if(c)c.hidden=!q;if(!q){R.innerHTML='';return}
+ const L=qFind(q),n=30,note=qRs&&qRs.busy?'論文目錄讀取中…':!(window.AUTH&&AUTH.signedIn())?'登入後也會找論文目錄。':'';
+ R.innerHTML=`<section class="card"><h2>🔎 「${esc(q)}」 <small>${L.length?L.length+' 筆'+(L.length>n?`，先列前 ${n} 筆；多打幾個字會更準`:''):'找不到'}</small></h2>${L.length?`<ul class="qr">${L.slice(0,n).map(o=>`<li><a href="${esc(o.u)}" ${/^https?:/.test(o.u)?'target="_blank" rel="noopener"':''}><span class="qi" aria-hidden="true">${o.ic}</span><span><b>${qHi(o.t,q)}</b>${o.x?`<small>${qHi(qCut(o.x,q),q)}</small>`:''}</span><span class="note qk">${o.d?md(o.d)+'<br>':''}${o.k}</span></a></li>`).join('')}</ul>`:'<p>換個說法試試，例如人名、「月會」、「值班」、「匯入刀表」。</p>'}
+  <p class="note">${note}刀表、急診刀、交班、癌症討論會有病人資料，不在這裡搜尋，請到各網站看。</p></section>`}
+async function qPapers(){if(qRs||!on()||!window.AUTH||!AUTH.signedIn())return;qRs={busy:1};try{const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',action:'rs.load'}))}),j=await r.json();qRs={v:j.ok&&j.value||null}}catch(e){qRs=null}qDraw()}
+function qClear(){const i=$('#q');if(i&&i.value){i.value='';qDraw()}}
+document.addEventListener('input',e=>{if(e.target.id!=='q')return;qPapers();clearTimeout(qT);qT=setTimeout(qDraw,120)});
+document.addEventListener('keydown',e=>{const q=e.target&&e.target.id==='q';
+ if(q&&e.key==='Escape'){qClear();e.target.blur()}
+ else if(q&&e.key==='Enter'&&!e.isComposing){clearTimeout(qT);qDraw();const a=document.querySelector('#qres a');if(a)a.click();e.target.blur()}
+ else if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!/^(INPUT|TEXTAREA|SELECT)$/.test((e.target&&e.target.tagName)||'')){const i=$('#q');if(i){e.preventDefault();i.focus()}}});
+/* 點結果或分頁：站內分頁先清掉搜尋再換頁（同一個分頁也要關掉結果） */
+document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('#qx,#qres a[href^="#"],#tabs a[href^="#"]');if(!t)return;qClear();if(t.id==='qx'){const i=$('#q');if(i)i.focus()}});
 
 /* ===== 👤 我的今天：選好自己是誰，一張卡看完今天／明天的刀、值班、要報告的晨會與會議、科會待辦。
    「我是」＝登入帳號的偏好 me，沒登入用這台裝置的 calMe（和行事曆同一個）。只放台數、房號、日期、會議名稱，不放術式和病人資料。 */
@@ -499,6 +544,7 @@ function guidePage(){
   <dt>手機上分頁在哪？</dt><dd>在畫面最下面，可以左右滑。</dd>
   <dt>看不到交班、癌症討論會？</dt><dd>先用 Google 帳號登入；登入後還是看不到，按「📨 申請存取權」，管理者會收到通知。</dd>
   <dt>有新公告時想收到通知？</dt><dd>登入後到 <a href="#me">👤 我的帳號</a> 按「🔔 開啟這台裝置的通知」，再按「送一則測試」確認。iPhone 要先加到主畫面、從主畫面打開才能開（iOS 16.4 以上）。通知不含病人資料；急診刀通知目前沒有開。</dd>
+  <dt>找不到東西在哪？</dt><dd>用最上面的 🔎 搜尋框：人名、公告、會議、待辦、網站功能、連結都找得到；登入後還會找論文目錄。電腦按「/」就能開始打字。刀表、交班等有病人資料的不會出現在搜尋裡。</dd>
   <dt>畫面不是最新的？</dt><dd>右上角會顯示「已同步」或「更新中…」；手機往下拉重新整理就好。</dd>
   <dt>有問題、想要新功能？</dt><dd>到 <a href="#fb">💬 回饋・更新</a>（首頁也有入口）按「💡 許願／回報問題」，寫一句話就好。同一頁最上面是「🆕 這週新功能」，有新功能時傍晚最多推一則通知。</dd>
  </dl></div></section>`}
@@ -702,7 +748,8 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
  if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();ntToggle();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntStatus();ntConf().then(w=>{ntFillTypes(w.types);const bb=$('#nt-brbtn');if(bb&&w.browse)bb.style.display='';const e=$('#nt-owner');if(e&&w.owner)e.insertAdjacentHTML('beforeend',` 不是你自己的檔案時，請先共用給 <b>${esc(w.owner)}</b>（檢視者即可），或設成「知道連結的人都能查看」。`)}).catch(()=>{})}return}
  $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():home();
- if(pg==='fb'&&fbFocus){const f=fbFocus;fbFocus='';const el=f==='vers'?$('#vers'):$('#fbText');if(el){el.scrollIntoView({block:'start'});if(f==='wish')el.focus({preventScroll:true})}}}
+ if(pg==='fb'&&fbFocus){const f=fbFocus;fbFocus='';const el=f==='vers'?$('#vers'):$('#fbText');if(el){el.scrollIntoView({block:'start'});if(f==='wish')el.focus({preventScroll:true})}}
+ if($('#q')&&$('#q').value)qDraw()}
 
 async function savePeople(mut){saving++;render();try{const fresh=(await get('common/people'))||S.people||{people:[]};fresh.people=fresh.people||[];
   if(S.people&&S.people.seeded&&!fresh.ts)fresh.people=S.people.people;delete fresh.seeded;mut(fresh);fresh.ts=Date.now();await set('common/people',fresh);S.people=fresh}catch(e){alert('儲存失敗，請稍後再試')}saving--;render()}
