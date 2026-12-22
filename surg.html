@@ -6,13 +6,16 @@
   App 從主畫面圖示打開時網址帶 ?source=pwa（manifest 的 start_url）→ 記下這個 App 的網站（or:pwaHome）。
   之後若是「新的一次開啟」（sessionStorage 是空的，iOS 會直接開回上次的頁面）或離開超過 10 分鐘再回來，而目前不在那個網站，就轉回去。
   同一次使用中點來點去不受影響；行事曆（calendar.html）算科務入口的一部分。所有網站的 <head> 都有這一段，要一起改。 */
-(function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:')return;
+(function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:'||/[?&]site=/.test(location.search))return;
 var site=function(p){return p.replace(/index\.html$/,'')},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
 if(/[?&]source=pwa(&|$)/.test(location.search))L.setItem(K,here);
 else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('or:pwaSess','1');go(h);return}}
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
+<script src="surg-site.js?v=1"></script>
+<script>/* 自己建的讀書網站（?site=代碼）：surg-site.js 沒載到就回平台，免得題目傳進外科讀書 */
+if(/[?&]site=/.test(location.search)&&!window.QSITE&&window.OR_HOST!=='gas'&&!document.querySelector('plaintext')){location.replace('open.html#study');document.write('<plaintext style="display:none">')}</script>
 <script src="demo.js?v=2"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="外科讀書"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="surg.webmanifest"><link rel="apple-touch-icon" href="surg-apple-touch-icon.png?v=1"><link rel="icon" type="image/png" href="surg-favicon.png?v=1"><meta name="theme-color" content="#17616e"><meta property="og:title" content="外科讀書：外專＋ATLS"><meta property="og:description" content="外科專科、ATLS 考古題刷題、模考、重點"><meta property="og:image" content="og-surg.png?v=1"><meta property="og:type" content="website">
@@ -101,6 +104,7 @@ details.tp summary{cursor:pointer;font-weight:700;display:flex;justify-content:s
 <script>window.AUTH_NOTE="任何 Google 帳號都可以。登入後會分開記每個人的題庫、作答紀錄和複習進度。"</script>
 <script src="auth.js?v=1"></script>
 <script src="study-bank.js?v=2" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/study-bank.js';document.head.appendChild(s)"></script>
+<script src="quiz-paste.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/quiz-paste.js';document.head.appendChild(s)"></script>
 <script src="surg-bank.js?v=2" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/surg-bank.js';document.head.appendChild(s)"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
@@ -109,11 +113,12 @@ details.tp summary{cursor:pointer;font-weight:700;display:flex;justify-content:s
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const EXAMS=[['surg','外專'],['atls','ATLS']];
+const QS=window.QSITE||null;   // 自己建的讀書網站（surg-site.js）；null＝外科讀書
+const EXAMS=QS?QS.exams.map(e=>[e.id,e.name]):[['surg','外專'],['atls','ATLS']],XK='exam'+(QS?':'+QS.code:'');
 const TABS=[['flash','背題'],['today','刷題'],['mock','模考'],['wrong','錯題'],['notes','重點'],['prog','進度'],['bank','題庫']];
 const LET='ABCDE';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('surg:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('surg:'+k,JSON.stringify(v))}catch(e){}}};
-let exam=LS.get('exam')==='atls'?'atls':'surg',tab='flash',err='';
+let exam=EXAMS.some(x=>x[0]===LS.get(XK))?LS.get(XK):EXAMS[0][0],tab='flash',err='';
 let I=null,D=null,cur=0,picked={},topic='',dN=20,busy=false;   // I 總覽、D 今日或錯題的題目
 let W=null,M=LS.get('mock:'+exam),MR=null,mTimer=0,NT=null,ntQ='',bMsg='',bBusy=false,bPub=false,bGive=false,RV=null;
 const QK='queue';
@@ -133,22 +138,22 @@ async function api(action,body){
 async function flush(){const L=LS.get(QK)||[];if(!L.length)return;const left=[];for(const x of L){try{await api(x.op==='mark'?'surg.mark':'surg.answer',x)}catch(e){if(!/找不到|surg-denied/.test(e.message))left.push(x)}}LS.set(QK,left.slice(-200))}
 
 /* 外院帳號（surg.info 回 inside:false）：不顯示科內網站連結，帳號鈕改成登出 */
-const OUT=()=>!!(I&&I.inside===false);
+const OUT=()=>!!QS||!!(I&&I.inside===false);
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-outlogout]')){e.preventDefault();AUTH.logout()}});
 function head(){
- $('#ex').innerHTML=EXAMS.map(([k,n])=>`<button class="${exam===k?'on':''}" data-exam="${k}">${n}</button>`).join('');
- $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(OUT()?'':'<span class="sep"></span><a href="hub.html">科務入口</a>');
+ $('#ex').hidden=EXAMS.length<2;$('#ex').style.display=EXAMS.length<2?'none':'';$('#ex').innerHTML=EXAMS.map(([k,n])=>`<button class="${exam===k?'on':''}" data-exam="${k}">${n}</button>`).join('');
+ $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(QS?'<span class="sep"></span><a href="open.html#study">其他讀書網站</a>':OUT()?'':'<span class="sep"></span><a href="hub.html">科務入口</a>');
  $('#tools').innerHTML=(window.AUTH?(OUT()?AUTH.badge('#').replace('<a href="#"','<a href="#" data-outlogout title="登出"'):AUTH.badge('hub.html#me')):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
- $('#hsub').textContent=exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點'}
+ $('#hsub').textContent=QS?(QS.d||[QS.by,'背題・刷題・模考・錯題本'].filter(Boolean).join('｜')):exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點'}
 function gate(){
  if(!AUTH.known())return '<p class="muted">載入中…</p>';
  if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
- if(!AUTH.signedIn())return `<div class="card center"><div class="big">🩺</div><h2>外科讀書要先登入</h2><p class="muted">用 Google 帳號登入後，每個人的題庫、作答紀錄、複習排程分開記。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button></div>`;
+ if(!AUTH.signedIn())return `<div class="card center"><div class="big">${QS?'📚':'🩺'}</div><h2>${QS?esc(QS.name):'外科讀書'}要先登入</h2><p class="muted">用 Google 帳號登入後，每個人的題庫、作答紀錄、複習排程分開記。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button></div>`;
  if(err)return `<div class="card"><p class="warn">讀不到題庫：${esc(err)}</p><p class="muted">${/SURG_SHEET_ID/.test(err)?'管理者要先在 Apps Script 指令碼屬性設定 SURG_SHEET_ID（外科讀書的題庫試算表 ID），見 surg/說明.md。':'請稍後再試。'}</p><button class="btn ghost" data-act="reload">重新載入</button></div>`;
  if(!I)return '<p class="muted">載入中…</p>';
  return ''}
-const ename=()=>exam==='atls'?'ATLS':'外專';
-const empty=()=>`<div class="card center"><div class="big">📥</div><h2>${ename()}題庫還是空的</h2><p class="muted">到「題庫」分頁上傳你整理的考古題 CSV（有範本）。題目只有你自己看得到。</p><a class="btn" href="#bank">去上傳題目</a></div>`;
+const ename=()=>QS?(EXAMS.find(x=>x[0]===exam)||['',''])[1]:exam==='atls'?'ATLS':'外專';
+const empty=()=>`<div class="card center"><div class="big">📥</div><h2>${ename()}題庫還是空的</h2><p class="muted">到「題庫」分頁${QS?'貼上考古題文字，或':''}上傳你整理的考古題 CSV（有範本）。${QS&&I.admin?'要給大家練的，上傳時勾「公開」。':'題目只有你自己看得到。'}</p><a class="btn" href="#bank">去上傳題目</a></div>`;
 
 const AS=a=>SBANK.ansSet(a);
 // 把 ranges（[起,迄]，不重疊）包成 <mark>，其餘照常跳脫
@@ -224,7 +229,7 @@ function viewMock(){
  if(M&&M.list)return mockRun();
  if(!I.total)return empty();
  const def=Math.min(I.mockN,I.total);
- return `<div class="card"><h2>${ename()}模考</h2><p class="muted">從你的題庫隨機抽題，限時作答，交卷後才看答案。${exam==='atls'?'ATLS 預設 40 題、80% 參考線。美國外科醫學會只寫明後測 75% 以上才給 CME，台灣課程的題數與及格線請以當期課程說明為準。':'外專筆試是中文命題的選擇題，百分制、60 分及格（外科醫學會甄審原則）。學會沒公告題數和有沒有倒扣，預設 100 題只是練習用。通過 ATLS 筆試可加 1 分（加分最多 8 分）。'}</p>
+ return `<div class="card"><h2>${ename()}模考</h2><p class="muted">從你的題庫隨機抽題，限時作答，交卷後才看答案。${QS?`預設 ${I.mockN} 題、${Math.round(I.pass*100)} 分及格。`:exam==='atls'?'ATLS 預設 40 題、80% 參考線。美國外科醫學會只寫明後測 75% 以上才給 CME，台灣課程的題數與及格線請以當期課程說明為準。':'外專筆試是中文命題的選擇題，百分制、60 分及格（外科醫學會甄審原則）。學會沒公告題數和有沒有倒扣，預設 100 題只是練習用。通過 ATLS 筆試可加 1 分（加分最多 8 分）。'}</p>
   <div class="row"><label>題數 <input id="mn" type="number" min="5" max="${Math.min(200,I.total)}" value="${def}" style="width:80px"></label><label>每題秒數 <input id="ms" type="number" min="20" max="180" value="60" style="width:70px"></label><button class="btn" data-act="mstart">開始模考</button></div>
   ${I.mocks.length?`<h2 style="margin-top:16px">最近成績</h2><table class="tbl">${I.mocks.slice().reverse().map(m=>`<tr><td>${esc(m.at.slice(0,16))}</td><td class="n">${m.ok} / ${m.n}</td><td class="n ${m.score<I.pass*100?'low':''}">${m.score} 分</td></tr>`).join('')}</table>`:''}</div>`}
 function mockLeft(){return Math.max(0,Math.round((M.deadline-Date.now())/1000))}
@@ -260,26 +265,41 @@ function viewProg(){if(!I.total)return empty();
  return `<div class="card"><h2>各主題正確率</h2><p class="muted">正確率低、題數多的主題排前面，點主題名稱直接練那一類。</p><table class="tbl"><tr><th>主題</th><th>題數</th><th>做過</th><th>正確率</th></tr>${I.topics.map(t=>`<tr><td><a href="#today" data-topic="${esc(t.topic)}">${esc(t.topic)}</a></td><td class="n">${t.n}</td><td class="n">${t.seen}</td><td class="n ${t.acc!=null&&t.acc<60?'low':''}">${t.acc==null?'—':t.acc+'%'}</td></tr>`).join('')}</table></div>
   ${I.mocks.length?`<div class="card"><h2>模考紀錄</h2><table class="tbl">${I.mocks.slice().reverse().map(m=>`<tr><td>${esc(m.at.slice(0,16))}</td><td class="n">${m.ok} / ${m.n}</td><td class="n">${m.score} 分</td></tr>`).join('')}</table></div>`:''}`}
 function viewBank(){
- return `<div class="notice">📌 考古題、ATLS 手冊和補習班講義都有著作權：只上傳<b>自己整理、自己使用</b>的內容。題目存在私人的 Google 試算表，<b>沒有投稿的只有你自己看得到</b>，GitHub 公開網站上沒有任何題目。請勿放病人資料（病歷號、身分證號、電話會被擋下）。</div>
+ return (QS?`<div class="notice">📌 只上傳你有權使用的題目。國家考試的試題依著作權法第 9 條可以自由使用；學會考題、教科書、補習班講義通常有著作權，<b>不要公開</b>。沒有公開也沒有投稿的，只有你自己看得到。請勿放病人資料。</div>`:`<div class="notice">📌 考古題、ATLS 手冊和補習班講義都有著作權：只上傳<b>自己整理、自己使用</b>的內容。題目存在私人的 Google 試算表，<b>沒有投稿的只有你自己看得到</b>，GitHub 公開網站上沒有任何題目。請勿放病人資料（病歷號、身分證號、電話會被擋下）。</div>`)+`
  <div class="card"><h2>${ename()}題庫</h2><p class="muted">你上傳的 ${I.mine} 題${I.pub?`・公用 ${I.pub} 題`:''}${I.give&&I.give.wait?`・投稿待審 ${I.give.wait} 題`:''}${I.give&&I.give.ok?`・投稿已公開 ${I.give.ok} 題`:''}${I.review?`・<b>待查 ${I.review} 題</b>（沒有答案，補上後重傳同一題就會更新）`:''}</p>
   <h2 style="margin-top:14px">上傳選擇題</h2><p class="muted">CSV 欄位：題目、A～E、答案、主題、年度、題號、解析、來源（和泌尿專科讀書同一種格式）。同一題重傳會更新，不會重複。</p>
   <div class="row"><button class="btn ghost small" data-act="tpl" data-k="mcq">⬇️ 下載範本</button><input type="file" id="fq" accept=".csv,.txt,.tsv"><button class="btn small" data-act="up" data-k="mcq" ${bBusy?'disabled':''}>上傳</button></div>
+  ${viewPaste()}
   <h2 style="margin-top:18px">上傳重點</h2><p class="muted">CSV 欄位：主題、重點、出處。一列一條，會出現在「重點」分頁，可以搜尋。</p>
   <div class="row"><button class="btn ghost small" data-act="tpl" data-k="note">⬇️ 下載範本</button><input type="file" id="fn" accept=".csv,.txt,.tsv"><button class="btn small" data-act="up" data-k="note" ${bBusy?'disabled':''}>上傳</button></div>
-  ${I.admin?`<div class="row"><label class="chip"><input type="checkbox" id="bpub" ${bPub?'checked':''}> 放進公用題庫（管理員；${I.open?'所有登入的帳號，包含外院，':'登入的科內帳號'}都練得到）</label></div>`:''}
-  ${I.pubOk&&!I.admin?`<div class="row"><label class="chip"><input type="checkbox" id="bgive" ${bGive?'checked':''}> 🤝 選擇題同時投稿到公用題庫：這些題目是我自己出的，或我有權分享</label></div><p class="muted">管理員看過後，${I.open?'各醫院的人都練得到':'科內的人都練得到'}，不會顯示你的帳號。刪除自己的題目就會撤回。</p>`:''}
+  ${I.admin?`<div class="row"><label class="chip"><input type="checkbox" id="bpub" ${bPub?'checked':''}> ${QS?'公開給這個網站的所有人（共同編輯才看得到這個選項）':''}<span ${QS?'hidden':''}>放進公用題庫（管理員；${I.open?'所有登入的帳號，包含外院，':'登入的科內帳號'}都練得到）</span></label></div>`:''}
+  ${I.pubOk&&!I.admin?`<div class="row"><label class="chip"><input type="checkbox" id="bgive" ${bGive?'checked':''}> 🤝 選擇題同時投稿到公用題庫：這些題目是我自己出的，或我有權分享</label></div><p class="muted">${QS?'這個網站的編輯':'管理員'}看過後，${QS?'大家都練得到':I.open?'各醫院的人都練得到':'科內的人都練得到'}，不會顯示你的帳號。刪除自己的題目就會撤回。</p>`:''}
   ${I.admin&&I.give&&I.give.all?`<div class="row"><button class="btn small" data-act="rv">📬 審核投稿（${I.give.all} 題）</button></div>`:''}${RV?viewReview():''}
   ${bMsg?`<p class="muted">${bMsg}</p>`:''}
   <h2 style="margin-top:18px">建議主題</h2><p class="muted">「主題」欄照這些寫，進度統計才會分得清楚；要用自己的分類也可以。</p><p>${I.cats.map(c=>`<span class="tag" style="margin:2px">${esc(c)}</span>`).join(' ')}</p>
   <div class="row" style="margin-top:18px"><button class="btn danger small" data-act="del" data-k="mcq">刪除我的${ename()}選擇題</button><button class="btn danger small" data-act="del" data-k="note">刪除我的${ename()}重點</button></div></div>`}
-function viewReview(){return `<div class="card" id="rv"><h2>待審投稿 ${RV.n} 題</h2><p class="muted">確認不是有著作權的教材或考題原文、沒有病人資料，再放進公用題庫。</p>${RV.list.map(q=>`<details class="tp"><summary><label><input type="checkbox" data-rv="${esc(q.id)}" checked> ${esc(q.q.slice(0,60))}</label></summary><p style="white-space:pre-wrap">${esc(q.q)}</p><ol type="A">${q.opts.map(o=>`<li>${esc(o)}</li>`).join('')}</ol><p class="muted">答案 ${esc(q.ans)}・${esc(q.topic)}・${esc(q.src||'沒寫來源')}・投稿 ${esc(q.who)}</p><p class="muted">${esc(q.exp)}</p></details>`).join('')}<div class="row"><button class="btn small" data-act="rvok">✓ 勾選的放進公用</button><button class="btn danger small" data-act="rvno">退回勾選的</button></div></div>`}
+function viewReview(){return `<div class="card" id="rv"><h2>待審投稿 ${RV.n} 題</h2><p class="muted">確認不是有著作權的教材或考題原文、沒有病人資料，再放進公用題庫。</p>${RV.list.map(q=>`<details class="tp"><summary><label><input type="checkbox" data-rv="${esc(q.id)}" checked> ${esc(q.q.slice(0,60))}</label></summary><p style="white-space:pre-wrap">${esc(q.q)}</p><ol type="A">${q.opts.map(o=>`<li>${esc(o)}</li>`).join('')}</ol><p class="muted">答案 ${esc(q.ans)}・${esc(q.topic)}・${esc(q.src||'沒寫來源')}${q.who?'・投稿 '+esc(q.who):''}</p><p class="muted">${esc(q.exp)}</p></details>`).join('')}<div class="row"><button class="btn small" data-act="rvok">✓ 勾選的放進公用</button><button class="btn danger small" data-act="rvno">退回勾選的</button></div></div>`}
+// 貼上考古題文字，瀏覽器用固定規則拆成一題一題（quiz-paste.js，不用 AI），看過再上傳
+let PT={q:'',a:'',topic:'',year:''},PR=null;
+function viewPaste(){const R=PR;return `<h2 style="margin-top:18px">直接貼上考古題文字</h2><p class="muted">從 PDF 或 Word 複製整份考題貼上，會自動拆成一題一題。題號、(A)(B)(C)(D) 要在；有圖的題目要自己補。</p>
+  <details class="tp" ${PT.q||R?'open':''}><summary>📋 貼上考題</summary><textarea data-pt="q" rows="8" style="width:100%" placeholder="1. 題目……&#10;(A)…… (B)…… (C)…… (D)……&#10;2. ……" aria-label="考題文字">${esc(PT.q)}</textarea>
+  <textarea data-pt="a" rows="3" style="width:100%;margin-top:6px" placeholder="答案（題目裡已經有就不用）：1.A 2.B 或 1-5 ABCDA 或考選部的答案表" aria-label="答案">${esc(PT.a)}</textarea>
+  <div class="row"><select data-pt="topic" aria-label="主題"><option value="">主題（選填）</option>${I.cats.map(c=>`<option ${c===PT.topic?'selected':''}>${esc(c)}</option>`).join('')}</select><input data-pt="year" placeholder="年度，例如 114" value="${esc(PT.year)}" style="width:130px" aria-label="年度"><button class="btn small" data-act="psplit">拆題</button></div>
+  ${R?`<p>拆出 <b>${R.rows.length}</b> 題${R.bad.length?`・<span class="warn">第 ${R.bad.slice(0,20).join('、')} 題拆不開，要自己補</span>`:''}${R.noAns.length?`・<span class="warn">${R.noAns.length} 題沒有答案（第 ${R.noAns.slice(0,20).join('、')} 題），上傳後先不出題</span>`:''}</p>
+  ${R.rows.length?`<div style="max-height:320px;overflow:auto">${R.rows.map(q=>`<details class="tp"><summary><span>${esc(q.no)}. ${esc(q.q.slice(0,50))}</span><span class="tag">${esc(q.ans||'？')}</span></summary><p>${esc(q.q)}</p><ol type="A">${q.opts.map(o=>`<li>${esc(o)}</li>`).join('')}</ol></details>`).join('')}</div><div class="row"><button class="btn small" data-act="pup" ${bBusy?'disabled':''}>上傳這 ${R.rows.length} 題</button><button class="btn ghost small" data-act="pcsv">⬇️ 存成 CSV 自己改</button></div>`:''}`:''}</details>`}
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.pt;if(k)PT[k]=e.target.value});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act=psplit],[data-act=pup],[data-act=pcsv]');if(!b)return;const a=b.dataset.act;
+ if(a==='psplit'){PR=QPASTE.parse(PT.q,PT.a,{topic:PT.topic,year:PT.year});if(!PR.rows.length&&!PR.bad.length)alert('找不到題目。每題開頭要有題號，例如「1.」');render()}
+ else if(a==='pup')sendRows('mcq',PR.rows).then(ok=>{if(ok){PR=null;PT.q=PT.a='';render()}});
+ else dl(ename()+'考題.csv',SBANK.csv([['題目','A','B','C','D','E','答案','題型','主題','年度','題號','解析','來源']].concat(PR.rows.map(r=>[r.q].concat([0,1,2,3,4].map(i=>r.opts[i]||''),[r.ans,'',r.topic,r.year,r.no,r.exp,r.src])))))});
 async function upload(k){const f=$(k==='note'?'#fn':'#fq').files[0];if(!f){alert('先選一個 CSV 檔');return}
  const text=await f.text();const P=k==='note'?SBANK.noteFromCsv(text):BANK.mcqFromCsv(text);if(P.err){bMsg=esc(P.err);render();return}
  if(k!=='note'){const T=SBANK.mcqTypes(BANK.parseCsv(text));P.rows.forEach((r,i)=>{r.type=T[i]||''})}
- bBusy=true;bMsg='上傳中…';render();let add=0,upd=0,rev=0,bad=0,notes=[],gv=0;
+ return sendRows(k,P.rows)}
+async function sendRows(k,rows){const P={rows};let done=false;bBusy=true;bMsg='上傳中…';render();let add=0,upd=0,rev=0,bad=0,notes=[],gv=0;
  try{for(let i=0;i<P.rows.length;i+=1500){const r=await api('surg.upload',{kind:k,rows:P.rows.slice(i,i+1500),pub:bPub,give:bGive&&!bPub});gv+=r.give||0;add+=r.add;upd+=r.upd;rev+=r.rev||0;bad+=r.bad;notes=notes.concat(r.notes||[])}
-  bMsg=`上傳完成：新增 ${add}、更新 ${upd}${gv?`、投稿待審 ${gv}`:''}${rev?`、待查 ${rev}（沒有答案）`:''}${bad?`、擋下 ${bad}`:''}。${notes.length?'<br>'+notes.slice(0,10).map(esc).join('<br>'):''}`;I=null;D=null;W=null;NT=null;loadInfo()}
- catch(e){bMsg='上傳失敗：'+esc(e.message)}bBusy=false;render()}
+  bMsg=`上傳完成：新增 ${add}、更新 ${upd}${gv?`、投稿待審 ${gv}`:''}${rev?`、待查 ${rev}（沒有答案）`:''}${bad?`、擋下 ${bad}`:''}。${notes.length?'<br>'+notes.slice(0,10).map(esc).join('<br>'):''}`;I=null;D=null;W=null;NT=null;F=null;done=true;loadInfo()}
+ catch(e){bMsg='上傳失敗：'+esc(e.message)}bBusy=false;render();return done}
 function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 
 // ---------- 載入與畫面 ----------
@@ -299,7 +319,7 @@ function render(){head();const g=gate();if(g){$('#main').innerHTML=g;return}
  $('#main').innerHTML=({flash:viewFlash,today:viewToday,mock:viewMock,wrong:viewWrong,notes:viewNotes,prog:viewProg,bank:viewBank}[tab])()}
 function route(){const h=location.hash.slice(1);const was=tab;tab=TABS.some(x=>x[0]===h)?h:'flash';if(was!==tab){cur=0;picked={}}render();
  if(!AUTH.signedIn()||!I)return;if(tab==='today'&&!D)loadToday();if(tab==='flash'&&!F)loadFlash();if(tab==='wrong')loadWrong();if(tab==='notes'&&!NT)loadNotes()}
-function setExam(k){if(k===exam)return;exam=k;LS.set('exam',k);I=D=W=NT=MR=F=null;if(AUTH.signedIn())useCache();M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
+function setExam(k){if(k===exam)return;exam=k;LS.set(XK,k);I=D=W=NT=MR=F=null;if(AUTH.signedIn())useCache();M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
 
 document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-exam],[data-act],[data-tog],[data-pick],[data-mpick],[data-mgo],[data-rgo],[data-topic]');if(!t)return;
  if(t.dataset.exam)return setExam(t.dataset.exam);
@@ -325,7 +345,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  else if(a==='msubmit')submitMock(false);
  else if(a==='mquit'){if(confirm('放棄這次模考？作答不會記錄。')){M=null;LS.set('mock:'+exam,null);clearInterval(mTimer);render()}}
  else if(a==='mdone'){MR=null;render()}
- else if(a==='tpl')dl((exam==='atls'?'ATLS':'外專')+(k==='note'?'重點':'選擇題')+'範本.csv',k==='note'?SBANK.noteTemplate(exam):SBANK.mcqTemplate(exam));
+ else if(a==='tpl')dl(ename()+(k==='note'?'重點':'選擇題')+'範本.csv',k==='note'?SBANK.noteTemplate(exam,QS&&I.cats):SBANK.mcqTemplate(exam,QS&&I.cats));
  else if(a==='up')upload(k);
  else if(a==='rv'){try{RV=RV?null:await api('surg.review');render()}catch(x){alert('讀不到：'+x.message)}}
  else if(a==='rvok'||a==='rvno'){const ids=[...document.querySelectorAll('[data-rv]:checked')].map(x=>x.dataset.rv);if(!ids.length)return;try{const r=await api('surg.reviewDo',{ids,ok:a==='rvok'});bMsg=a==='rvok'?`已放進公用 ${r.ok} 題${r.dup?`，重複略過 ${r.dup} 題`:''}`:`已退回 ${r.no} 題`;RV=null;I=D=W=NT=null;loadInfo()}catch(x){alert('沒有成功：'+x.message)}}
@@ -348,7 +368,7 @@ const go=()=>{tick();loadInfo();if(tab==='flash'&&stale(F))loadFlash();else if(t
 if(early){useCache();render();go()}
 AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){if(!early)go()}else render()});
 /* 加到主畫面、分享、toast() 在共用的 site.js */
-window.SITE=Object.assign(window.SITE||{},{page:'surg.html',title:'外科讀書：外專＋ATLS',icon:'surg-apple-touch-icon.png?v=1'});
+window.SITE=Object.assign(window.SITE||{},QS?{page:'surg-site',title:QS.name,icon:'study-apple-touch-icon.png?v=2',shareLink:()=>location.origin+location.pathname+'?site='+QS.code}:{page:'surg.html',title:'外科讀書：外專＋ATLS',icon:'surg-apple-touch-icon.png?v=1'});
 function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}
 </script>
 </body>

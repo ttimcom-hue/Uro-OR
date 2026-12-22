@@ -1,0 +1,17 @@
+<title>術後天數與回診日</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;padding:16px;max-width:760px;margin-inline:auto;font:16px/1.65 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;background:light-dark(#fff,#11181d);color:light-dark(#14242e,#e4edf2)}h1{font-size:22px;margin:0 0 6px}p{margin:6px 0 12px;color:light-dark(#566873,#94a7b2);font-size:14.5px}input,textarea,select,button{font:inherit;color:inherit;border:1px solid light-dark(#c9d4db,#33454f);border-radius:10px;padding:9px 11px;background:light-dark(#fff,#18222a)}textarea{width:100%;resize:vertical}button{cursor:pointer;min-height:44px}button.p{background:#1d5a86;border-color:#1d5a86;color:#fff}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}label{display:block;font-size:14.5px} table{width:100%;border-collapse:collapse}td{padding:9px 4px;border-bottom:1px solid light-dark(#d9e1e6,#28363f)}td:last-child{text-align:right;font-variant-numeric:tabular-nums}#p{font-size:22px;font-weight:700}</style>
+<h1>術後天數與回診日</h1>
+<p>選手術日，算今天是術後第幾天，以及各個時間點是哪一天。時間點可以自己改。</p>
+<div class="row"><label>手術日 <input type="date" id="d"></label><span id="p" role="status"></span></div>
+<table id="t"></table>
+<label>時間點（一行一個：名稱,天數）<textarea id="r" rows="6"></textarea></label>
+<script>
+var DEF='術後 1 週,7\n術後 2 週,14\n術後 1 個月,30\n術後 3 個月,90\n術後 6 個月,180\n術後 1 年,365';
+var $=function(x){return document.getElementById(x)},W='日一二三四五六',iso=function(d){return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)};
+$('r').value=localStorage.getItem('rows')||DEF;$('d').value=iso(new Date());
+function go(){localStorage.setItem('rows',$('r').value);var v=$('d').value,t=$('t');t.textContent='';if(!v){$('p').textContent='';return}
+ var a=v.split('-'),s=new Date(+a[0],a[1]-1,+a[2]),n=new Date();n=new Date(n.getFullYear(),n.getMonth(),n.getDate());var k=Math.round((n-s)/864e5);$('p').textContent=k<0?'還有 '+(-k)+' 天':'今天是 POD '+k;
+ $('r').value.split('\n').forEach(function(l){var m=l.match(/^(.*?)[,，]\s*(-?\d+)\s*$/);if(!m)return;var d=new Date(s.getFullYear(),s.getMonth(),s.getDate()+ +m[2]),tr=t.insertRow();tr.insertCell().textContent=m[1];tr.insertCell().textContent=iso(d)+'（'+W[d.getDay()]+'）'})}
+$('d').oninput=$('r').oninput=go;go();
+</script>

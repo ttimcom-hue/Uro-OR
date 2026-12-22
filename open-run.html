@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<!-- 小工具執行頁：程式是別人寫的，放在隔離的框裡跑（看不到登入資料、不能連網、不能開別的網頁）。frame-src 'none'＝框裡的程式不能把自己轉到外部網站帶走資料。說明在 docs/共用工具站.md -->
+<meta http-equiv="Content-Security-Policy" content="frame-src 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" type="image/png" href="hub-favicon.png?v=2">
+<title>小工具</title>
+<style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box}html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:light-dark(#f4f6f8,#0d1317);color:light-dark(#14242e,#e4edf2);font:15px/1.5 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:8px max(3vw,12px);background:light-dark(#1d5a86,#17415f);color:#fff}
+header a{color:#fff;padding:8px 0}header b{font-size:16px}#by{opacity:.85;font-size:13.5px}header .r{margin-left:auto}
+iframe{flex:1;width:100%;border:0;background:light-dark(#fff,#11181d)}p{padding:30px 20px;text-align:center}
+</style>
+</head>
+<body>
+<header><a href="open.html#tools">← 工具站</a><b id="t">載入中…</b><span id="by"></span><a class="r" id="ed" href="open.html#tools">✏️ 改成我的版本</a></header>
+<script>
+(function(){
+var API='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+var P=new URLSearchParams(location.search),id=(P.get('t')||'').replace(/[^\w-]/g,'').slice(0,30),$=function(i){return document.getElementById(i)},K='openapp:'+(id||'draft');
+// 框裡的程式沒有自己的儲存空間：給它一個假的 localStorage，內容由這一頁代存（每個工具分開，上限 20 萬字）
+function shim(d){return '<script>(function(){var d='+JSON.stringify(d).replace(/</g,'\\u003c')+',p=function(){parent.postMessage({openapp:1,d:d},"*")},s={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[String(k)]=String(v);p()},removeItem:function(k){delete d[String(k)];p()},clear:function(){d={};p()},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}};try{Object.defineProperty(window,"localStorage",{value:s});Object.defineProperty(window,"sessionStorage",{value:s})}catch(e){}["RTCPeerConnection","webkitRTCPeerConnection"].forEach(function(k){try{Object.defineProperty(window,k,{value:undefined})}catch(e){}})})()<\/script>'}
+var CSP='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; form-action \'none\'; base-uri \'none\'; frame-src \'none\'">';
+function run(x){document.title=x.t;$('t').textContent=x.t;$('by').textContent=(x.by?x.by+'・':'')+'在你的裝置上執行，不連網、不用 AI'+(x.wait?'・還沒公開（等管理員看過）':'');
+ $('ed').href='open.html?edit='+encodeURIComponent(id||'draft')+'#tools';
+ var d={};try{d=JSON.parse(localStorage.getItem(K))||{}}catch(e){}
+ var f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-downloads');f.setAttribute('referrerpolicy','no-referrer');f.title=x.t;
+ f.srcdoc='<!DOCTYPE html>'+CSP+shim(d)+x.html;document.body.appendChild(f);
+ addEventListener('message',function(e){if(e.source!==f.contentWindow||!e.data||e.data.openapp!==1||!e.data.d||typeof e.data.d!=='object')return;var s=JSON.stringify(e.data.d);if(s.length<=200000)try{localStorage.setItem(K,s)}catch(x){}})}
+function bad(m){$('t').textContent='打不開';var p=document.createElement('p');p.textContent=m;document.body.appendChild(p)}
+if(P.get('draft')){try{run(JSON.parse(localStorage.getItem('open:draft')))}catch(e){bad('沒有可以預覽的程式。')}return}
+if(/^b-[a-z]+$/.test(id)){fetch('apps/'+id.slice(2)+'.html').then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){run({t:(h.match(/<title>([^<]*)/)||[])[1]||'小工具',by:'內建',html:h})}).catch(function(){bad('讀不到這個工具，請重新整理。')});return}
+var a=null;try{a=JSON.parse(localStorage.getItem('or:auth'))}catch(e){}
+fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'op.app',id:id,sess:a&&a.token&&!(a.exp&&a.exp<Date.now())?a.token:''})}).then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.err);run(j.value)}).catch(function(e){bad(e.message||'連不上，請重新整理。')});
+})();
+</script>
+</body>
+</html>

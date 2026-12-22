@@ -1,13 +1,15 @@
-// ===== 醫院共用工具站（open.html）：各院自己版本的 AI 工具（提示詞）、各院刀房版設定 =====
-// 前端 open.html、or-site.js（POST action=op.*）。資料存在 data 工作表的 open/ 鍵（Code.gs 的 PRIVATE_KEY 擋掉公開讀寫，只能經過這裡）。
+// ===== 醫院共用工具站（open.html）：自己建的讀書網站、各院刀房版與排班設定、可以直接用也可以改的小工具程式 =====
+// 前端 open.html、open-run.html、surg-site.js、or-site.js（POST action=op.*）。資料存在 data 工作表的 open/ 鍵（Code.gs 的 PRIVATE_KEY 擋掉公開讀寫，只能經過這裡）。
+// 小工具的程式碼放另一份試算表（指令碼屬性 OPEN_APP_SS，第一次用時自動建立），不放 data，免得科內網站變慢；讀書網站每站一份題庫試算表。
 // 誰能用：看公開的工具、用代碼打開刀房版不用登入；新增、修改要登入（任何 Google 帳號）。
-// 隱私：只存「設定」與「提示詞」。各院的刀表不經過這裡（存在使用者的裝置，或那家醫院自己的 Google 試算表）。
+// 隱私：只存「設定」與「程式碼」。各院的刀表不經過這裡（存在使用者的裝置，或那家醫院自己的 Google 試算表）。
 //   文字一律擋身分證號、電話、7 位以上數字；值班、請假不收；email 不回傳給別人。
 // 安全：各院設定是外人寫的，又和科內網站同一個網域，所以字串裡的 < > " ' ` & \ 一律去掉（or-site.js 讀取時再清一次）。
 
-const OP_MAX = { tools: 400, perUser: 30, hosp: 200, perHosp: 3, members: 30, prompt: 6000, cfg: 120000 };
-const OP_CATS = ['病歷', '交班', '刀房', '衛教', '研究', '教學', '行政', '其他'];
+const OP_MAX = { tools: 400, perUser: 30, hosp: 200, perHosp: 3, members: 30, html: 120000, cfg: 120000, quiz: 150, perQuiz: 3, exams: 8, cats: 40 };
+const OP_CATS = ['臨床', '刀房', '值班', '研究', '教學', '行政', '其他'];
 const OP_VIS = ['public', 'hosp', 'me'];
+const OP_QUIZ = 'open/quiz';   // 讀書網站目錄（題庫在 q.ss 那份試算表）
 const OP_TOOLS = 'open/tools', OP_HOSP = 'open/hosp';   // OP_HOSP＝目錄（沒有設定內容）；每家的設定在 open/cfg/<代碼>
 
 function opRead_(k, d) { try { const v = dataGet_(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
@@ -60,6 +62,8 @@ function opApi_(b) {
   if (op === 'list') return opList_(b);
   if (op === 'site') return opSite_(b);
   if (op === 'tpl') return opTplGet_(b);
+  if (op === 'app') return opAppGet_(b);
+  if (op === 'quiz') return opQuizPub_(b);
   const email = opUser_(b);
   if (op === 'toolSave') return opToolSave_(email, b);
   if (op === 'toolDel') return opToolDel_(email, b);
@@ -69,6 +73,11 @@ function opApi_(b) {
   if (op === 'hospSave') return opHospSave_(email, b);
   if (op === 'hospJoin') return opHospJoin_(email, b);
   if (op === 'hospDel') return opHospDel_(email, b);
+  if (op === 'quizNew') return opQuizNew_(email, b);
+  if (op === 'quizSave') return opQuizSave_(email, b);
+  if (op === 'quizJoin') return opQuizJoin_(email, b);
+  if (op === 'quizDel') return opQuizDel_(email, b);
+  if (op === 'quizFlag') return opQuizFlag_(email, b);
   throw new Error('未知的動作：' + op);
 }
 
@@ -78,27 +87,31 @@ function opList_(b) {
   const hs = opRead_(OP_HOSP, []), mine = email ? hs.filter(h => h.mem.indexOf(email) >= 0) : [], codes = mine.map(h => h.code);
   const nameOf = {};
   hs.forEach(h => { nameOf[h.code] = h.name + (h.dept ? ' ' + h.dept : ''); });
-  const tools = opRead_(OP_TOOLS, []).filter(t => {
-    const own = email && t.own === email, inH = t.hosp && codes.indexOf(t.hosp) >= 0;
-    if (own || adm && t.vis === 'public') return true;
-    if (t.vis === 'hosp') return inH;
-    return t.vis === 'public' && !t.wait && (t.flag || []).length < 3;
-  }).map(t => ({ id: t.id, t: t.t, cat: t.cat, d: t.d, p: t.p, url: t.url || '', base: t.base || '', by: t.by || nameOf[t.hosp] || '', hosp: codes.indexOf(t.hosp) >= 0 ? t.hosp : '', vis: t.vis, ts: t.ts,
-    wait: !!t.wait, flags: adm ? (t.flag || []).length : 0, can: opCanTool_(t, email, codes) || adm }));
-  return { me: !!email, admin: adm, cats: OP_CATS, tools: tools,
+  const tools = opRead_(OP_TOOLS, []).filter(t => (t.app || t.url) && opSeeTool_(t, email, codes, adm))
+    .map(t => ({ id: t.id, t: t.t, cat: t.cat, d: t.d, app: !!t.app, url: t.url || '', base: t.base || '', by: t.by || nameOf[t.hosp] || '', hosp: codes.indexOf(t.hosp) >= 0 ? t.hosp : '', vis: t.vis, ts: t.ts,
+      wait: !!t.wait, flags: adm ? (t.flag || []).length : 0, own: !!email && t.own === email, can: opCanTool_(t, email, codes) }));
+  return { me: !!email, admin: adm, cats: OP_CATS, tools: tools, quiz: opQuizList_(email, adm),
     hosp: mine.map(h => ({ code: h.code, name: h.name, dept: h.dept, be: h.be || '', share: !!h.share, inv: h.inv, n: h.mem.length, own: h.mem[0] === email, ts: h.ts })),
     tpls: hs.filter(h => h.share).map(h => ({ tid: h.tid, name: h.name, dept: h.dept })) };
+}
+// 看得到這個工具嗎：自己的、醫院的、公開而且審核過的；管理員看得到公開的（含待審、被檢舉）
+function opSeeTool_(t, email, codes, adm) {
+  if ((email && t.own === email) || (adm && t.vis === 'public')) return true;
+  if (t.vis === 'hosp') return codes.indexOf(t.hosp) >= 0;
+  return t.vis === 'public' && !t.wait && (t.flag || []).length < 3;
 }
 function opCanTool_(t, email, codes) { return !!email && (t.own === email || (t.vis === 'hosp' && codes.indexOf(t.hosp) >= 0)); }
 function opCodes_(email) { return opRead_(OP_HOSP, []).filter(h => h.mem.indexOf(email) >= 0).map(h => h.code); }
 
 function opToolSave_(email, b) {
-  const x = b.tool || {}, t = opStr_(x.t, 60), p = opStr_(x.p, OP_MAX.prompt), url = opStr_(x.url, 300);
+  const x = b.tool || {}, t = opStr_(x.t, 60), html = String(x.html == null ? '' : x.html), url = opStr_(x.url, 300);
   if (!t) throw new Error('要填工具名稱');
-  if (!p && !url) throw new Error('要填提示詞或網址');
+  if (!html.trim() && !url && !x.id) throw new Error('要放程式碼或網址');
+  if (html.length > OP_MAX.html) throw new Error('程式太大（上限 ' + Math.round(OP_MAX.html / 1000) + ' KB）');
   if (url && !/^https:\/\/[^\s"'<>]+$/.test(url)) throw new Error('網址要用 https:// 開頭');
   const vis = OP_VIS.indexOf(x.vis) >= 0 ? x.vis : 'me';
-  opNoPHI_([t, x.d, p, x.by].join(' '));
+  opNoPHI_([t, x.d, x.by].join(' '));
+  if (/[^A-Za-z0-9][A-Z][12]\d{8}(?!\d)|(?:^|[^\d.])09\d{2}[-\s]?\d{3}[-\s]?\d{3}(?!\d)/.test(html)) throw new Error('程式裡疑似有身分證號或電話，這裡不能放病人資料');
   return opLock_(() => {
     const L = opRead_(OP_TOOLS, []), codes = opCodes_(email), hosp = codes.indexOf(String(x.hosp || '')) >= 0 ? String(x.hosp) : '';
     if (vis === 'hosp' && !hosp) throw new Error('要先建立或加入醫院');
@@ -108,10 +121,13 @@ function opToolSave_(email, b) {
     if (i < 0 && L.length >= OP_MAX.tools) throw new Error('工具數量已達上限，請聯絡管理者');
     if (i < 0 && L.filter(q => q.own === email).length >= OP_MAX.perUser) throw new Error('每個帳號最多 ' + OP_MAX.perUser + ' 個工具');
     const old = i >= 0 ? L[i] : {};
-    const o = { id: old.id || 't' + opId_(10), own: old.own || email, t: t, cat: OP_CATS.indexOf(x.cat) >= 0 ? x.cat : '其他', d: opStr_(x.d, 200), p: p, url: url,
+    const o = { id: old.id || 't' + opId_(10), own: old.own || email, t: t, cat: OP_CATS.indexOf(x.cat) >= 0 ? x.cat : '其他', d: opStr_(x.d, 200), app: html.trim() ? 1 : old.app || 0, url: url,
       by: opStr_(x.by, 40), base: old.base || opStr_(x.base, 40), hosp: hosp, vis: vis, ts: Date.now(), flag: old.flag || [] };
-    // 公開的外部連結要管理員看過才給大家看（避免釣魚網站）；連結沒改就不用重審
-    if (vis === 'public' && url && !admin_(email) && !(old.vis === 'public' && old.url === url && !old.wait)) o.wait = 1;
+    if (!o.app && !o.url) throw new Error('要放程式碼或網址');
+    // 公開的程式和外部連結要管理員看過才給大家用；內容沒改就不用重審
+    const same = old.vis === 'public' && !old.wait && old.url === url && (!html.trim() || html === opAppRead_(o.id));
+    if (vis === 'public' && !admin_(email) && !same) o.wait = 1;
+    if (html.trim()) opAppWrite_(o.id, html);
     if (i >= 0) L[i] = o; else L.push(o);
     opWrite_(OP_TOOLS, L);
     return { id: o.id, wait: !!o.wait };
@@ -122,6 +138,7 @@ function opToolDel_(email, b) {
     const L = opRead_(OP_TOOLS, []), i = L.findIndex(t => t.id === String(b.id));
     if (i < 0) return { n: 0 };
     if (L[i].own !== email && !admin_(email)) throw new Error('只有作者可以刪除');
+    if (L[i].app) opAppWrite_(L[i].id, '');
     L.splice(i, 1);
     opWrite_(OP_TOOLS, L);
     return { n: 1 };
@@ -215,6 +232,7 @@ function opHospDel_(email, b) {
     opWrite_(OP_HOSP, L.filter(x => x !== h));
     opWrite_('open/cfg/' + h.code, {});
     const T = opRead_(OP_TOOLS, []);
+    T.filter(t => t.hosp === h.code && t.vis === 'hosp' && t.app).forEach(t => opAppWrite_(t.id, ''));
     opWrite_(OP_TOOLS, T.filter(t => !(t.hosp === h.code && t.vis === 'hosp')));
     return { gone: 1 };
   });
@@ -229,4 +247,166 @@ function opTplGet_(b) {
   const h = opRead_(OP_HOSP, []).filter(x => x.share && x.tid === String(b.tid || ''))[0];
   if (!h) throw new Error('這份範本已經不分享了');
   return { name: h.name, cfg: opTpl_(opRead_('open/cfg/' + h.code, {})) };
+}
+
+// ---------- 小工具的程式碼 ----------
+function opAppSheet_(make) {
+  const P = PropertiesService.getScriptProperties();
+  let id = P.getProperty('OPEN_APP_SS');
+  if (!id) {
+    if (!make) return null;
+    id = SpreadsheetApp.create('共用工具站：小工具程式碼').getId();
+    P.setProperty('OPEN_APP_SS', id);
+  }
+  const ss = SpreadsheetApp.openById(id);
+  return ss.getSheetByName('apps') || ss.insertSheet('apps');
+}
+function opAppRow_(sh, id) {
+  const n = sh.getLastRow(), v = n ? sh.getRange(1, 1, n, 1).getValues() : [];
+  for (let i = 0; i < n; i++) if (String(v[i][0]) === id) return i + 1;
+  return 0;
+}
+// 一格最多 5 萬字，分成 3 格；前面加 ~ 才不會被當成公式
+function opAppRead_(id) {
+  const sh = opAppSheet_(false), r = sh ? opAppRow_(sh, id) : 0;
+  return r ? sh.getRange(r, 2, 1, 3).getValues()[0].map(x => String(x == null ? '' : x).replace(/^~/, '')).join('') : '';
+}
+function opAppWrite_(id, html) {
+  const sh = opAppSheet_(true), r = opAppRow_(sh, id) || sh.getLastRow() + 1;
+  sh.getRange(r, 1, 1, 4).setValues([[id].concat([0, 1, 2].map(i => '~' + html.slice(i * 45000, (i + 1) * 45000)))]);
+}
+function opAppGet_(b) {
+  const e = b.sess ? sessEmail_(b.sess) : '', email = e ? em_(e) : '', codes = email ? opCodes_(email) : [];
+  const t = opRead_(OP_TOOLS, []).filter(q => q.id === String(b.id || '') && q.app && opSeeTool_(q, email, codes, !!email && admin_(email)))[0];
+  if (!t) throw new Error(email ? '找不到這個工具，可能還沒公開或已經刪除' : '找不到這個工具。如果是還沒公開的，請先登入');
+  return { id: t.id, t: t.t, d: t.d, by: t.by || '', vis: t.vis, wait: !!t.wait, html: opAppRead_(t.id) };
+}
+
+// ---------- 自己建的讀書網站（surg.html?site=代碼；出題、作答在 Surg.gs） ----------
+function opQuizFind_(code) { return opRead_(OP_QUIZ, []).filter(q => q.code === String(code || ''))[0] || null; }
+function opQuizView_(q) { return { code: q.code, name: q.name, by: q.by, d: q.d, color: q.color, copy: !!q.copy, vis: q.vis, ts: q.ts, exams: q.exams }; }
+function opQuizPub_(b) {
+  const q = opQuizFind_(b.code);
+  if (!q) throw new Error('找不到這個讀書網站，請確認網址');
+  return opQuizView_(q);
+}
+function opQuizList_(email, adm) {
+  return opRead_(OP_QUIZ, []).filter(q => (email && q.mem.indexOf(email) >= 0) || (q.vis === 'public' && (adm || (q.flag || []).length < 3))).map(q => {
+    const mine = !!email && q.mem.indexOf(email) >= 0, o = opQuizView_(q);
+    o.can = mine; o.own = !!email && q.mem[0] === email; o.flags = adm ? (q.flag || []).length : 0;
+    if (mine) { o.inv = q.inv; o.n = q.mem.length; }
+    return o;
+  });
+}
+function opExams_(list, old) {
+  const L = (Array.isArray(list) ? list : []).slice(0, OP_MAX.exams), used = {};
+  const have = (old || []).map(e => e.k);
+  const out = L.map(x => {
+    x = x || {};
+    const name = opPlain_(x.name, 30);
+    let k = have.indexOf(String(x.k)) >= 0 && !used[x.k] ? String(x.k) : '';
+    if (!k) for (let i = 1; !k; i++) if (have.indexOf('e' + i) < 0 && !used['e' + i]) k = 'e' + i;   // 代號不重複用，刪掉的考試不會和新的混在一起
+    used[k] = 1;
+    const p = +x.pass;
+    return { k: k, name: name, mockN: Math.max(5, Math.min(200, Math.round(+x.mockN) || 50)), pass: p > 0 && p <= 1 ? p : p > 1 && p <= 100 ? p / 100 : 0.6,
+      cats: (Array.isArray(x.cats) ? x.cats : []).map(c => opPlain_(c, 60)).filter(Boolean).slice(0, OP_MAX.cats) };
+  }).filter(x => x.name);
+  if (!out.length) throw new Error('至少要有一個考試或科目');
+  opNoPHI_(out.map(x => x.name + ' ' + x.cats.join(' ')).join(' '));
+  return out;
+}
+function opQuizFill_(q, x) {
+  if (x.name != null) q.name = opPlain_(x.name, 30);
+  if (!q.name) throw new Error('要填網站名稱');
+  if (x.by != null) q.by = opPlain_(x.by, 40);
+  if (x.d != null) q.d = opPlain_(x.d, 120);
+  if (x.color != null) q.color = /^#[0-9a-f]{6}$/i.test(x.color) ? String(x.color) : '#17616e';
+  if (x.vis != null) q.vis = x.vis === 'public' ? 'public' : 'link';
+  if (x.copy != null) q.copy = !!x.copy;
+  if (x.exams != null) q.exams = opExams_(x.exams, (q.all || []).concat(q.exams || []));
+  // 用過的考試代號都記著（刪掉的也算）
+  q.all = (q.all || []).concat(q.exams.filter(e => !(q.all || []).some(a => a.k === e.k)).map(e => ({ k: e.k })));
+  opNoPHI_([q.name, q.by, q.d].join(' '));
+  return q;
+}
+function opQuizRoom_(L, email) {
+  if (L.length >= OP_MAX.quiz) throw new Error('讀書網站數量已達上限，請聯絡管理者');
+  if (L.filter(q => q.mem[0] === email).length >= OP_MAX.perQuiz) throw new Error('每個帳號最多建立 ' + OP_MAX.perQuiz + ' 個');
+}
+function opQuizNew_(email, b) {
+  const L0 = opRead_(OP_QUIZ, []);
+  opQuizRoom_(L0, email);
+  let src = null;
+  if (b.from) {
+    src = opQuizFind_(b.from);
+    if (!src || !(src.copy || src.mem.indexOf(email) >= 0)) throw new Error('這個網站沒有開放複製');
+  }
+  const x = Object.assign({ by: '', d: '', color: '#17616e', vis: 'link', copy: false }, b.quiz || {});
+  if (src) x.exams = src.exams;
+  const q = opQuizFill_({ code: opId_(12), inv: opId_(8).toUpperCase(), mem: [email] }, x);
+  if (src) { q.exams = src.exams; q.all = src.exams.map(e => ({ k: e.k })); }   // 代號要一樣，題目才對得上
+  // 建試算表、複製題目要好幾秒，不放在鎖裡
+  q.ss = surgSiteSheet_(q.name);
+  const n = src ? surgSiteCopy_(src, q) : 0;
+  return opLock_(() => {
+    const L = opRead_(OP_QUIZ, []);
+    opQuizRoom_(L, email);
+    q.ts = Date.now();
+    L.push(q);
+    opWrite_(OP_QUIZ, L);
+    return { code: q.code, n: n };
+  });
+}
+function opQuizMine_(L, email, code) {
+  const q = L.filter(x => x.code === String(code || ''))[0];
+  if (!q) throw new Error('找不到這個讀書網站');
+  if (q.mem.indexOf(email) < 0) throw new Error('你不是這個網站的編輯，請向建立的人要邀請碼');
+  return q;
+}
+function opQuizSave_(email, b) {
+  return opLock_(() => {
+    const L = opRead_(OP_QUIZ, []), q = opQuizMine_(L, email, b.code);
+    opQuizFill_(q, b.quiz || {});
+    if (b.newInv) q.inv = opId_(8).toUpperCase();
+    q.ts = Date.now();
+    opWrite_(OP_QUIZ, L);
+    return { ts: q.ts };
+  });
+}
+function opQuizJoin_(email, b) {
+  const inv = String(b.inv || '').trim().toUpperCase(), C = CacheService.getScriptCache(), K = 'op:join:' + email, n = +C.get(K) || 0;
+  if (n >= 8) throw new Error('試太多次了，請 10 分鐘後再試');
+  return opLock_(() => {
+    const L = opRead_(OP_QUIZ, []), q = L.filter(x => inv.length === 8 && x.inv === inv)[0];
+    if (!q) { C.put(K, String(n + 1), 600); throw new Error('邀請碼不對'); }
+    if (q.mem.indexOf(email) < 0) {
+      if (q.mem.length >= OP_MAX.members) throw new Error('編輯人數已達上限');
+      q.mem.push(email);
+      opWrite_(OP_QUIZ, L);
+    }
+    return { code: q.code };
+  });
+}
+// 建立者（或平台管理員）刪除整站：只從目錄拿掉，題庫試算表留在管理者的雲端硬碟，誤刪可以救；其他編輯＝退出
+function opQuizDel_(email, b) {
+  return opLock_(() => {
+    const L = opRead_(OP_QUIZ, []), q = L.filter(x => x.code === String(b.code || ''))[0];
+    if (!q) throw new Error('找不到這個讀書網站');
+    if (q.mem[0] === email || (admin_(email) && q.mem.indexOf(email) < 0)) { opWrite_(OP_QUIZ, L.filter(x => x !== q)); return { gone: 1 }; }
+    opQuizMine_(L, email, b.code);
+    q.mem = q.mem.filter(m => m !== email);
+    opWrite_(OP_QUIZ, L);
+    return { left: 1 };
+  });
+}
+// 檢舉（例如放了有著作權的題庫）：3 個人就先從公開清單拿掉
+function opQuizFlag_(email, b) {
+  return opLock_(() => {
+    const L = opRead_(OP_QUIZ, []), q = L.filter(x => x.code === String(b.code || '') && x.vis === 'public')[0];
+    if (!q) throw new Error('找不到這個讀書網站');
+    q.flag = q.flag || [];
+    if (q.flag.indexOf(email) < 0) q.flag.push(email);
+    opWrite_(OP_QUIZ, L);
+    return { ok: 1 };
+  });
 }
