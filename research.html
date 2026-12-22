@@ -323,6 +323,14 @@ let openP=new Set();
    一次登錄多篇：第一行「負責人｜姓名」（可以一次貼好幾個人，換人時再寫一行），其他每行「階段｜題目｜期刊｜備註｜類型｜醫學會報告的題目」。
    和這個人已登錄的論文題目相近就更新那一筆（空的欄位不蓋掉），不然新增；先預覽再儲存。 */
 let imp=null;
+/* 已填好內容的連結：research.html#imp=<deflate-raw 後的 base64url>。內容只在網址 # 後面，不會送到伺服器；
+   打開只填進貼上匯入並預覽，還是要本人登入、按「儲存」才會存。登入來回時先放 sessionStorage。 */
+const impKeep=t=>{try{t?sessionStorage.setItem('rs:imp',t):sessionStorage.removeItem('rs:imp')}catch(e){}};
+const impOpen=txt=>{imp={txt,v:null,pend:1};impKeep(txt);edit=true;LS.set('edit',true)};
+async function impLink(s){try{const b=Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+  const txt=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  if(txt.length>20000)throw new Error('too long');impOpen(txt)}catch(e){window.toast&&toast('這個匯入連結打不開，請改用「📥 貼上匯入」')}
+ history.replaceState(null,'',location.pathname+location.search+'#papers');route()}
 function parseImp(txt){let who='',no=false;const out=[],bad=[];
  String(txt||'').split(/\n/).map(s=>s.trim()).filter(Boolean).forEach(l=>{const c=l.split(/[｜|]/).map(s=>s.trim());
   if(c[0]==='負責人'){who=(c[1]||'').slice(0,60);return}
@@ -337,10 +345,10 @@ function parseImp(txt){let who='',no=false;const out=[],bad=[];
  const used=new Set(),items=out.map(x=>{const o=L('papers').find(p=>!used.has(p.id)&&isBy(p.who,{full:x.who,n:x.who})&&(near(p.title,x.title,.7)||near(p.abs,x.title,.7)||near(p.title,x.abs,.7)||near(p.abs,x.abs,.7)));
   if(o){used.add(o.id);return{old:o,x:Object.assign({},o,x,{who:o.who})}}return{old:null,x:Object.assign({id:newId()},x)}});
  return{items,bad}}
-function impCard(){if(!edit||!imp)return'';const v=imp.v;
+function impCard(){if(!edit||!imp)return'';if(imp.pend&&R&&!R._c){imp.v=parseImp(imp.txt);imp.pend=0}const v=imp.v;
  return `<div class="card" id="imp"><h2>📥 貼上匯入論文進度</h2><p class="muted">第一行「負責人｜姓名」（換人時再寫一行），其他每行一篇：階段｜題目｜期刊｜備註｜類型｜醫學會報告的題目（後面沒有的可以不寫）。階段：${STAGES.join('、')}。</p>
  <textarea id="imptxt" style="width:100%;min-height:140px" placeholder="負責人｜王小明&#10;撰寫｜題目｜目標期刊">${esc(imp.txt)}</textarea>
- ${v?`${v.bad.map(b=>`<p class="warn">${esc(b)}</p>`).join('')}${v.items.map(({old,x})=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ${old?'wn':'ok'}">${old?`更新（原本：${esc(old.st||'未填階段')}${old.title!==x.title?'，'+esc(old.title):''}）`:'新增'}</span><span class="tag">${esc(x.st)}</span><span>👤 ${esc(x.who)}</span>${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`).join('')}`:''}
+ ${imp.pend?'<p class="muted">讀取目前的論文目錄中，馬上顯示預覽…</p>':''}${v?`${v.bad.map(b=>`<p class="warn">${esc(b)}</p>`).join('')}${v.items.map(({old,x})=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ${old?'wn':'ok'}">${old?`更新（原本：${esc(old.st||'未填階段')}${old.title!==x.title?'，'+esc(old.title):''}）`:'新增'}</span><span class="tag">${esc(x.st)}</span><span>👤 ${esc(x.who)}</span>${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`).join('')}`:''}
  ${fMsg?`<p class="warn">${esc(fMsg)}</p>`:''}
  <div class="row"><button class="btn ${v?'ghost':''}" data-act="impview">預覽</button>${v&&v.items.length&&!v.bad.length?`<button class="btn" data-act="impsave" ${busy?'disabled':''}>${busy?'儲存中…':`儲存 ${v.items.length} 篇`}</button>`:''}<button class="btn ghost" data-act="impclose">取消</button></div></div>`}
 
@@ -877,7 +885,7 @@ function render(){head();
 const rsCache=v=>{const m=AUTH.me();if(m&&v)LS.set('cache',{e:m.email,v})};
 function useR(v){R=v;if(R.stages)STAGES.splice(0,STAGES.length,...R.stages);if(R.types)TYPES.splice(0,TYPES.length,...R.types)}
 async function load(){err='';loadShared();try{useR(await api('rs.load'));rsCache(R);pmAuto()}catch(e){err=e.message;if(R&&R._c&&!/denied|auth/.test(err)){err='';window.toast&&toast('連不上伺服器，先顯示上次的資料')}}render()}
-function route(){const h=location.hash.slice(1);tab=TABS.some(t=>t[0]===h)?h:h==='gen'||h==='ptms'?'irb':h==='types'||h==='res'||h==='submit'?'write':'home';form=null;fMsg='';render();
+function route(){const h=location.hash.slice(1);if(h.startsWith('imp=')){impLink(h.slice(4));return}tab=TABS.some(t=>t[0]===h)?h:h==='gen'||h==='ptms'?'irb':h==='types'||h==='res'||h==='submit'?'write':'home';form=null;fMsg='';render();
  if(h==='gen'||h==='ptms'||h==='types'||h==='res'||h==='submit')setTimeout(()=>{const e=$('#'+h);e&&e.scrollIntoView()},50);
  if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId]&&!docBusy)loadDoc(docId)}
 
@@ -910,10 +918,10 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  else if(a==='gclear'){if(!confirm('清空草稿產生器填的內容？'))return;G={};LS.set('gen',G);render()}
  else if(a==='pmadd'||a==='pmall'){const L0=a==='pmall'?pmNew().slice(0,10):pmNew().filter(p=>p.pmid===t.dataset.id);if(L0.length)save('papers',L0.map(pmItem))}
  else if(a==='imp'){imp={txt:'',v:null};fMsg='';render();$('#imp').scrollIntoView({block:'start'})}
- else if(a==='impclose'){imp=null;fMsg='';render()}
+ else if(a==='impclose'){imp=null;impKeep('');fMsg='';render()}
  else if(a==='impview'){const txt=$('#imptxt').value;imp={txt,v:parseImp(txt)};fMsg='';render()}
  else if(a==='impsave'){const v=parseImp($('#imptxt').value);if($('#imptxt').value!==imp.txt){imp={txt:$('#imptxt').value,v};render();toast('內容改過了，請再看一次預覽');return}
-  if(v.bad.length||!v.items.length)return;fMsg='';await save('papers',v.items.map(i=>i.x));if(!fMsg){imp=null;render()}}
+  if(v.bad.length||!v.items.length)return;fMsg='';await save('papers',v.items.map(i=>i.x));if(!fMsg){imp=null;impKeep('');render()}}
  else if(a==='subpaper'){const s=SH.subs.concat(PAST).find(y=>y.id===t.dataset.id);if(s){const pp=SH.people.find(p=>isBy(s.who,p)),v=SH.people.find(p=>p.role==='VS'&&isBy(s.sup,p));
   form={kind:'papers',x:{id:'',title:s.title.slice(0,200),abs:s.title.slice(0,300),who:pp?pName(pp):s.who||'',vs:v?pName(v):s.sup||'',type:/case series/i.test(s.title)?'病例系列':/\bcase\b/i.test(s.title)?'病例報告':'',st:''}};fMsg='';render();$('#form').scrollIntoView({block:'start'})}}
  else if(a==='pmskip'){PM.skip=(PM.skip||[]).concat(t.dataset.id).slice(-200);LS.set('pm',PM);render()}
@@ -928,6 +936,7 @@ document.addEventListener('change',e=>{const el=e.target;if(el.dataset.g!=null&&
 document.addEventListener('toggle',e=>{if(e.target.id==='cfgbox')cfgOpen=e.target.open;const k=e.target.dataset&&e.target.dataset.person;if(k)e.target.open?openP.add(k):openP.delete(k)},true);
 window.addEventListener('hashchange',route);
 window.addEventListener('auth:change',()=>{if(!AUTH.signedIn()){try{localStorage.removeItem('rs:cache');localStorage.removeItem('rs:docs')}catch(e){}R=null;DOC={}}if(AUTH.signedIn()&&!R)load();else render();if(tab==='notion'&&AUTH.signedIn()&&!DOC[docId])loadDoc(docId)});
+try{const t=sessionStorage.getItem('rs:imp');if(t)impOpen(t)}catch(e){}
 route();
 // 已經登入過：先畫本機上次的資料，馬上向伺服器讀，不用先等登入設定（authcfg）回來（省掉一次 1–3 秒的來回）
 {const c=LS.get('cache'),m=AUTH.me();if(AUTH.signedIn()&&c&&c.v&&m&&c.e===m.email){useR(c.v);R._c=1;render()}}
