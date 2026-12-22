@@ -23,8 +23,12 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   const b = await chromium.launch(), ctx = await b.newContext(), errs = [];
   await ctx.route('https://raw.githubusercontent.com/**', r => { const f = new URL(r.request().url()).pathname.replace('/ttimcom-hue/Uro-OR/main/', '');
     r.fulfill({ body: f === 'aplus-ext/page.js' ? FAKE_PAGE : fs.readFileSync(R + f), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' } }); });
+  const reqs = [], CFG = { prompt: '', doc: '', title: '' };
   await ctx.route('https://script.google.com/**', async r => { const bd = JSON.parse(r.request().postData() || '{}'); let v = {};
-    if (bd.action === 'ho' && bd.op === 'load') v = { doc: { cur: doc.cur.map(c => ({ c })), up: doc.up.map(c => ({ c })) }, me: { who: '測試醫師' }, mem: bd.mem ? MEM : undefined };
+    if (bd.action === 'ho') reqs.push(bd);
+    if (bd.action === 'ho' && bd.op === 'cfg') v = { prompt: CFG.prompt, doc: CFG.doc, title: CFG.title };
+    else if (bd.action === 'ho' && bd.op === 'cfgput') { if (bd.prompt != null) CFG.prompt = bd.prompt; if (bd.doc != null) { CFG.doc = bd.doc ? 'MYDOCID' : ''; CFG.title = bd.doc ? 'B 主治交班單' : ''; } v = Object.assign({}, CFG); }
+    else if (bd.action === 'ho' && bd.op === 'load') v = { doc: { cur: doc.cur.map(c => ({ c })), up: doc.up.map(c => ({ c })) }, me: { who: '測試醫師' }, mem: bd.mem ? MEM : undefined };
     else if (bd.action === 'ho' && bd.op === 'memput') { Object.assign(MEM, bd.mem); v = { n: Object.keys(bd.mem).length }; }
     else if (bd.action === 'ho' && bd.op === 'row') { const w = bd.row; ops.push(w.op + ':' + w.tab + (w.hl ? ':hl' : '') + (w.bed ? ':' + w.bed : '') + (w.meta ? ':' + w.meta.dcd : ''));
       const T = doc[w.tab], i = w.orig ? T.findIndex(x => JSON.stringify(x) === JSON.stringify(w.orig)) : -1;
@@ -84,6 +88,23 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   doc.cur.push(['6007\n測試己 50M\n10000007', '', '', '', '', '', '']);
   await again(['10000002', '10000007'], true, 'A+ 現在讀不到病人，可能被登出');
   await again(['10000007'], false, '這輪沒有任何病人讀得到');
+  // ⚙ 設定：提示詞存到帳號、改用自己的交班單（之後每個請求都帶 mine）、再改回黃部長交班單
+  t = await T(); assert.ok(has('📄 交班單：黃部長交班單'), '顯示用哪一份交班單');
+  await sh('[data-tp]').click();
+  await sh('#prompt').fill('我的提示詞：只寫 Plan'); await sh('[data-savep]').click();
+  await p.waitForFunction(() => /提示詞已儲存到你的帳號/.test(document.getElementById('hox-root').shadowRoot.textContent));
+  assert.strictEqual(CFG.prompt, '我的提示詞：只寫 Plan', '提示詞存到帳號');
+  await sh('[data-tp]').click(); await sh('#mydoc').fill('https://docs.google.com/document/d/MYDOCID/edit'); reqs.length = 0; await sh('[data-savedoc]').click();
+  await p.waitForFunction(() => /已改用我的交班單「B 主治交班單」/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
+  assert.ok(reqs.some(x => x.op === 'load' && x.mine === true), '改用自己的交班單後讀取帶 mine');
+  t = await T(); assert.ok(has('📄 交班單：我的交班單「B 主治交班單」'));
+  reqs.length = 0; await sh('[data-all]').uncheck(); await sh('[data-sel="10000002"]').check(); await sh('[data-run]').click();
+  await p.waitForFunction(() => /跑完了|整理完：/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 15000 });
+  assert.ok((await p.evaluate(() => window.__qs['10000002'])).startsWith('我的提示詞：只寫 Plan'), '問 A+ 用自己的提示詞');
+  assert.ok(reqs.filter(x => x.op !== 'cfg').every(x => x.mine === true), '自己的交班單：每個請求都帶 mine');
+  await sh('[data-tp]').click(); await sh('[data-maindoc]').click();
+  await p.waitForFunction(() => /已改用黃部長交班單/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
+  assert.strictEqual(CFG.doc, '');
   assert.deepStrictEqual(errs, []);
   await b.close(); console.log('A+ 面板流程測試通過');
 })().catch(e => { console.error(e); process.exit(1); });

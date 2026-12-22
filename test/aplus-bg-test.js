@@ -15,7 +15,7 @@ function boot(opt) {
     },
     storage: {
       local: {
-        get: (k, cb) => { const v = { [k]: st[k] }; if (cb) cb(v); return Promise.resolve(v); },
+        get: (k, cb) => { const v = {}; [].concat(k).forEach(x => { v[x] = st[x]; }); if (cb) cb(v); return Promise.resolve(v); },
         set: o => { Object.assign(st, o); (L.chg || []).forEach(f => f(Object.fromEntries(Object.keys(o).map(k => [k, { newValue: o[k] }])), 'local')); return Promise.resolve(); },
         remove: k => { delete st[k]; return Promise.resolve(); }
       },
@@ -95,6 +95,10 @@ const OTHER = { id: 8, windowId: 1, url: 'https://intranet.chimei.org.tw/hasWeb/
   await b.fire({ name: 'poll', scheduledTime: Date.now() });
   assert.deepStrictEqual(b.log.posts.map(x => x.op + ':' + x.sess + ':' + x.ver), ['apoll:tk:0.2.4']);
   assert.deepStrictEqual(b.log.sent, []);
+  // 用自己的交班單（mine）→ 不接手機遙控（遙控只給黃部長交班單）
+  b = boot({ tabs: [AP], storage: Object.assign({}, AUTH, { mine: true }), gs: () => ({ ok: true, value: { cmd: { id: 9 } } }) });
+  await b.fire({ name: 'poll', scheduledTime: Date.now() });
+  assert.deepStrictEqual(b.log.posts, [], '自己的交班單不問遙控指令'); assert.deepStrictEqual(b.log.sent, []);
   // 有新指令 → 叫 A+ 分頁跑（帶指令編號）；同一個指令不跑第二次
   b = boot({ tabs: [AP], storage: AUTH, reply: m => ({ ok: true }), gs: x => ({ ok: true, value: x.op === 'apoll' ? { cmd: { id: 111, by: '測試' } } : {} }) });
   await b.fire({ name: 'poll', scheduledTime: Date.now() });

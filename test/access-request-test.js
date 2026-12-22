@@ -22,7 +22,7 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
 vm.runInContext(src + `
 dataGet_=k=>this.store[k]?JSON.stringify(this.store[k]):'';
 dataSet_=(k,v)=>{this.store[k]=JSON.parse(v)};
-hoDocId=()=>'DOCID';
+hoMainId_=()=>'DOCID';
 shareList_=()=>({all:['ok.doctor@example.com','admin@example.com'],admins:['admin@example.com']});
 meetingScan=()=>'SCANNED';meetingCal=()=>'CAL';
 this.T={doPost,doGet,sessNew_};`, Object.assign(ctx, { store }));
