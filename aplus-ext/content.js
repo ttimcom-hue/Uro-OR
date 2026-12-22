@@ -30,7 +30,7 @@
     open: false, auth: null, prompt: '', showPrompt: false, msg: '', loading: false,
     rows: [], extra: [], sel: {}, full: {}, res: {}, running: false, stop: false,
     sched: { on: false, times: '06:30', doc: true }, showSched: false, autoDoc: true,
-    cfg: { prompt: '', doc: '', title: '' }   // 個人設定（跟著 Google 帳號，存在伺服器）：自己的提示詞、自己的交班單
+    cfg: { prompt: '', doc: '', title: '', bar: false }   // 個人設定（跟著 Google 帳號，存在伺服器）：自己的提示詞、自己的交班單
   };
   // cfg.doc 有設定＝讀寫自己的交班單（伺服器 b.mine，每次確認是擁有者／編輯者）；沒有＝黃部長交班單
   const ho = (op, extra) => gs(Object.assign({ action: 'ho', op, sess: S.auth && S.auth.token }, S.cfg.doc ? { mine: true } : {}, extra || {}));
@@ -40,7 +40,7 @@
     if (!S.auth) return;
     try {
       const c = await gs({ action: 'ho', op: 'cfg', sess: S.auth.token });
-      S.cfg = { prompt: c.prompt || '', doc: c.doc || '', title: c.title || '' };
+      S.cfg = { prompt: c.prompt || '', doc: c.doc || '', title: c.title || '', bar: !!c.bar };
       const old = await store.get('prompt');
       if (!S.cfg.prompt && old && old !== H.DEFAULT_PROMPT) { try { S.cfg = Object.assign(S.cfg, await gs({ action: 'ho', op: 'cfgput', sess: S.auth.token, prompt: old })); } catch (e) { /* 下次再搬 */ } }
       if (S.cfg.prompt) await store.del('prompt');
@@ -456,7 +456,9 @@
         <p class="mut">現在：${esc(docName())}。其他主治醫師可以用自己的交班單（Google 文件，表格和黃部長交班單一樣 7 欄：床號姓名病歷號、Past history、Present illness、Drain、Treatment、Exam/lab、Plan；即將入院、已出院月份分頁可有可無）。你要是那份文件的擁有者或編輯者，並在「共用」加入科務入口的帳號（編輯者，貼上網址後若打不開會顯示要加的帳號）。</p>
         <div class="row"><input type="text" id="mydoc" placeholder="貼上自己交班單的網址 https://docs.google.com/document/d/…" style="flex:1;min-width:220px" value="${esc(S.cfg.doc ? 'https://docs.google.com/document/d/' + S.cfg.doc + '/edit' : '')}">
           <button class="p" data-savedoc>用這份交班單</button>${S.cfg.doc ? '<button data-maindoc>改回黃部長交班單</button>' : ''}</div>
-        <p class="mut">用自己的交班單時，A+ 建議一樣黃底寫進去；在 Google 文件把黃底去掉＝接受、刪掉＝拒絕（交班網站與手機遙控只給黃部長交班單）。</p></div>
+        <p class="mut">用自己的交班單時，A+ 建議一樣黃底寫進去（交班網站與手機遙控只給黃部長交班單）。</p>
+        ${S.cfg.doc ? `<div class="row"><button data-mkbar>${S.cfg.bar ? '🩺 更新我的交班單側邊欄' : '🩺 在我的交班單建立側邊欄'}</button></div>
+        <p class="mut">${S.cfg.bar ? '已經建好。' : ''}側邊欄＝和黃部長交班單一樣的「🩺 交班工具」：在 Google 文件逐條接受／拒絕 A+ 的黃底建議、查舊住院、入院／出院搬列。建好後重新整理你的交班單，選單「🩺 交班工具 › 🩺 開啟交班小幫手」；第一次會請你授權（看到「Google 尚未驗證這個應用程式」時按「進階」→「前往交班單小幫手」）。之後每小時自動更新。⚡ A+ 交班書籤請在科務入口的院內小工具頁產生。</p>` : ''}</div>
         <div class="card" style="margin-left:0"><b>✏ 我的提示詞（Prompt）</b>
         <p class="mut">送給 A+我要問的提示詞，<b>跟著你的 Google 帳號</b>（換電腦、用書籤版都一樣，每個人各自的，不影響別人）。外掛會在後面自動加上輸出格式與這位病人目前的交班單內容。</p>
         <textarea id="prompt" rows="10">${esc(S.prompt)}</textarea>
@@ -492,7 +494,7 @@
   }
 
   root.addEventListener('click', async e => {
-    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-savedoc],[data-maindoc],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow],[data-admit],[data-addnew],[data-dc],[data-cc],[data-newpt]');
+    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-savedoc],[data-maindoc],[data-mkbar],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow],[data-admit],[data-addnew],[data-dc],[data-cc],[data-newpt]');
     if (!t) return;
     if (t.hasAttribute('data-open')) { S.open = true; render(); await renew(); if (S.auth && !S.rows.length) load(false); return; }
     if (t.hasAttribute('data-close')) { S.open = false; render(); return; }
@@ -517,6 +519,12 @@
     }
     if (t.hasAttribute('data-resetp')) {
       try { await saveCfg({ prompt: '' }); S.prompt = H.DEFAULT_PROMPT; await store.del('prompt'); S.msg = '已恢復預設提示詞'; } catch (x) { S.msg = '恢復失敗：' + x.message; }
+      render(); return;
+    }
+    if (t.hasAttribute('data-mkbar')) {
+      t.disabled = true; S.msg = '建立側邊欄中…（約 10 秒）'; render();
+      try { const v = await gs({ action: 'ho', op: 'sidebar', sess: S.auth.token }); S.cfg.bar = !!v.bar; S.msg = (v.made ? '已在你的交班單建立側邊欄' : '側邊欄' + (v.msg || '已是最新')) + '：重新整理你的交班單，選單「🩺 交班工具」就會出現'; }
+      catch (x) { S.msg = '建立側邊欄失敗：' + x.message; }
       render(); return;
     }
     if (t.hasAttribute('data-savedoc') || t.hasAttribute('data-maindoc')) {

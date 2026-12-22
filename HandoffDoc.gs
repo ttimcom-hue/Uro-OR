@@ -504,7 +504,7 @@ function hdBmHref_(v) {
 }
 // 用連線金鑰＋這個人的 Google 身分 token 呼叫科務入口（hdtok 產生書籤、hdrevoke 作廢）
 function hdLinkPost_(action) {
-  if (typeof HD_LINK_KEY === 'undefined' || !HD_LINK_KEY) throw new Error('還沒啟用：請管理者在科務入口試算表選單「🔄 程式更新 › 立即從 GitHub 更新」（會把連線金鑰放進交班單的 Apps Script），再重新整理交班單。');
+  if (typeof HD_LINK_KEY === 'undefined' || !HD_LINK_KEY) throw new Error('還沒啟用：這份交班單沒有連線金鑰。其他主治自己的交班單請到科務入口院內小工具頁（A+ 交班小幫手 › ⚡ 臨時在別台電腦用）產生已登入的書籤；黃部長交班單請管理者在科務入口試算表選單「🔄 程式更新 › 立即從 GitHub 更新」，再重新整理交班單。');
   const r = UrlFetchApp.fetch(HD_SYNC_URL, { method: 'post', contentType: 'text/plain;charset=utf-8', muteHttpExceptions: true,
     payload: JSON.stringify({ action: action, key: HD_LINK_KEY, id_token: ScriptApp.getIdentityToken() }) });
   let j; try { j = JSON.parse(r.getContentText()); } catch (e) { throw new Error('科務入口沒有回應（' + r.getResponseCode() + '），請稍後再試'); }
