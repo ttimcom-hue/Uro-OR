@@ -60,6 +60,14 @@ try { ({ chromium } = require('playwright')); } catch (e) { console.log('沒有 
   const T = await page.textContent('#main');
   assert.ok(/先看答案（6 題）/.test(T) && /全選/.test(T) && /只有 C 不選：丙2/.test(T) && /勾選的 6 題全部背會＝85.7 分/.test(T), T.slice(0, 400));
   assert.ok(!(await page.isVisible('[data-act=xyear]'))); ok('預設背最新年度（115 年 6 題），114 年的不出');
+  // 照甄審原則排的計畫
+  const plan = () => page.textContent('.card:has(#fdate)'), day = n => new Date(Date.now() + 288e5 + n * 864e5).toISOString().slice(0, 10);
+  assert.ok(/推估的 10\/\d/.test(await plan()) && /等 11\d 年題庫/.test(await plan()), '沒填日期用推估；題庫比考試年度舊會提醒');
+  assert.deepStrictEqual(await page.evaluate(() => [{}, { m: 3, o: 2, c: 10, a: 1 }, { m: 1, o: 1, c: 1 }, { o: 2, c: 2 }].map(pBonus)), [0, 8, 4.5, 5], '加分上限');
+  await page.fill('#fdate', day(4)); await page.waitForSelector('text=還有 4 天'); assert.ok(/今天：背會 3 題.*單選優先/.test(await plan()), await plan());
+  await page.fill('#fdate', day(0)); await page.waitForSelector('text=今天考試');
+  await page.click('text=筆試加分試算'); await page.selectOption('[data-pb=a]', '1'); await page.waitForSelector('text=等於筆試考 59 分'); 
+  await page.fill('#fdate', ''); await page.waitForSelector('text=還沒公告'); if (process.env.SHOT) { await page.click('text=每個階段'); await page.screenshot({ path: process.env.SHOT + '5.png', fullPage: true }); } ok('外專計畫：每天題數、階段、推估日期、加分試算');
   await page.selectOption('#fyear', ''); await page.waitForSelector('text=先看答案（7 題）'); assert.ok(await page.isVisible('text=只背今年題庫：115 年（7 題'), '選全部年度時可以一鍵回到今年');
   await page.reload(); await page.waitForSelector('text=先看答案（7 題）'); assert.strictEqual(await page.inputValue('#fyear'), '', '自己選的全部年度會記住');
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '1.png', fullPage: true });
@@ -97,6 +105,7 @@ try { ({ chromium } = require('playwright')); } catch (e) { console.log('沒有 
   E.surgApi_({ sess: 'sess1', action: 'surg.upload', exam: 'atls', kind: 'note', rows: [{ topic: '休克', text: '（假重點）休克' }, { topic: '胸部創傷', text: '（假重點）胸部' }] });
   await page.goto(U.replace('exam=surg', 'exam=atls')); await page.waitForSelector('[data-pick=B]');
   assert.deepStrictEqual(await page.evaluate(() => [tab, !!document.querySelector('#tabs a[href="#fast"]')]), ['today', false], 'ATLS 打開是理解練習、沒有速背');
+  await page.waitForSelector('text=今天：休克'); await page.click('[data-act=ptop]'); await page.waitForFunction(() => topic === '休克' && D); await page.waitForSelector('[data-pick=B]');
   await page.click('[data-pick=B]'); await page.waitForSelector('text=先別看解析'); assert.ok(!(await page.isVisible('.exp')), '先不給解析');
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '3.png', fullPage: true });
   await page.click('[data-act=uexp]'); await page.waitForSelector('.exp'); await page.waitForSelector('text=（假重點）休克'); assert.ok(!(await page.isVisible('text=（假重點）胸部')), '只列同主題重點');
