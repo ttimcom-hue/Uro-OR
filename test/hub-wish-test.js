@@ -74,10 +74,14 @@ const CL = [
 { const { ctx, ev } = load('c'); ctx.CHANGELOG = CL;
   let h = ev('fbPage()');
   assert(/<details class="card" id="vers"[^>]*>\s*<summary>/.test(h) && !/<details class="card" id="vers"[^>]*open/.test(h), '預設收起來');
-  assert(/3 筆・目前 vc/.test(h), '收起來時只顯示筆數與目前版本');
+  assert(/目前 vc・點開看/.test(h), '收起來時只顯示目前版本');
+  const added = []; ctx.document.head.appendChild = x => added.push(x); assert(!added.length, '沒點開不載入舊紀錄');
   assert(!/十天前的功能/.test(h) && !/class="ver /.test(h), '收起來時不列舊版本');
   ev('fbVerOpen=true'); h = ev('fbPage()');
   assert(/id="vers"[^>]*open/.test(h) && /十天前的功能/.test(h) && (h.match(/class="ver /g) || []).length === 3, '點開後列出全部');
+  assert(added.length === 1 && added[0].src === 'changelog-old.js' && /更早的紀錄載入中/.test(h), '點開才載入 changelog-old.js（只載一次）');
+  ctx.CHANGELOG_OLD = [{ v: 'z', d: D(40), t: '四十天前的功能', s: ['行事曆'], i: ['x'] }]; added[0].onload();
+  h = ev('fbPage()'); assert(/四十天前的功能/.test(h) && !/載入中…<\/p>/.test(h) && added.length === 1, '舊紀錄接在後面');
   console.log('✓ 以前的版本紀錄收成一行') }
 
 // 3) 病人資料防呆

@@ -1,13 +1,16 @@
-// 泌尿科刀房調度板：讓網站可加到主畫面。網頁和程式永遠先抓最新版，只有離線時才用上次的版本。
+// 讓網站可加到主畫面。網頁和程式先抓最新版；離線，或訊號很差等超過 2.5 秒（WAIT）時先用上次存的版本，背景繼續抓，下次打開就是新的。
 // 圖片（圖示、教學截圖）先用手機裡存好的，背景再抓新版，下次打開就換上：少等網路、少用流量。
-const C='uro-v1';
+const C='uro-v1',WAIT=2500;
 self.addEventListener('install',e=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 const isImg=r=>r.destination==='image'||/\.(png|jpe?g|webp|gif|svg|ico)$/i.test(new URL(r.url).pathname);
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
  const net=()=>fetch(r).then(res=>{if(res.ok){const cp=res.clone();caches.open(C).then(c=>c.put(r,cp))}return res});
  if(isImg(r)){e.respondWith(caches.match(r).then(m=>{const n=net();if(m){e.waitUntil(n.catch(()=>{}));return m}return n}));return}
- e.respondWith(net().catch(()=>caches.match(r).then(m=>m||caches.match('./'))))});
+ // 開刀房、電梯訊號差時不用一直等白畫面：等超過 WAIT 就先給上次的；沒存過就只能等網路
+ const n=net(),old=()=>caches.match(r);e.waitUntil(n.catch(()=>{}));
+ e.respondWith(new Promise((ok,no)=>{let done=0;const t=setTimeout(()=>old().then(m=>{if(m&&!done){done=1;ok(m)}}).catch(()=>{}),WAIT);
+  n.then(x=>{clearTimeout(t);if(!done){done=1;ok(x)}},err=>{clearTimeout(t);if(!done)old().then(m=>m||(r.mode==='navigate'?caches.match('./'):null)).then(m=>m?ok(m):no(err),no)})}))});
 // 🔔 手機通知（Push.gs）：推播本身沒有內容。收到後用這台裝置的訂閱代號（推播網址的 SHA-256）去問伺服器這則寫什麼，
 // 伺服器只回一般文字（例如「科務入口有 1 則新公告」），沒有病人資料；問不到就顯示通用文字。伺服器網址由科務入口開通知時存進 uro-push 快取。
 const b64u=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');

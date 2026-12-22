@@ -3,7 +3,7 @@
 - 先讀 `開發說明.md`（短的總索引），**只再讀和這次修改有關的那一份 `docs/*.md`**，不要把 `docs/` 全部讀完。
 - 省額度：`index.html`、`Study.gs`、`study.html`、`Code.gs`、`hub.html`、`calendar.html` 等大檔不要整份讀，先 grep 找位置再讀附近幾十行；`changelog.js` 只看前 8 行，在 `window.CHANGELOG=[` 下一行插入新的一筆。
 - 刀房調度板（`index.html`，說明在 `docs/刀房調度板.md`）：改完跑 `node test/or-test.js`（瀏覽器整頁測試：匯入假刀表、重新匯入、各分頁、名冊同步）。
-- 版本紀錄（`changelog.js`，科務入口「💬 回饋・更新」用；2026-12-17 從 `hub.html` 拆出來）：版本號用日期 `v:'2026.12.10'`（同一天第二筆 `2026.12.10-2`），不要用流水號；合併前先合併 main，CHANGELOG 衝突時兩筆都保留。改完跑 `node test/changelog-test.js`。版本紀錄會出現在科務入口「💬 回饋・更新」頁最上面的「🆕 這週新功能」、傍晚也會推播標題，所以標題 `t` 和摘要 `i` 寫「同事會看到什麼」（可以直接用 PR 說明的「使用者會看到什麼」）。科務入口「💡 許願／回報問題」與「🆕 這週新功能」（都在 `hub.html#fb`，首頁只有一行入口）改完跑 `node test/hub-wish-test.js`。
+- 版本紀錄（`changelog.js`，科務入口「💬 回饋・更新」用；2026-12-17 從 `hub.html` 拆出來）：版本號用日期 `v:'2026.12.10'`（同一天第二筆 `2026.12.10-2`），不要用流水號；合併前先合併 main，CHANGELOG 衝突時兩筆都保留。較舊的在 `changelog-old.js`（點開才載入）；`changelog.js` 超過約 150 筆時把最舊的幾天移過去。改完跑 `node test/changelog-test.js`。版本紀錄會出現在科務入口「💬 回饋・更新」頁最上面的「🆕 這週新功能」、傍晚也會推播標題，所以標題 `t` 和摘要 `i` 寫「同事會看到什麼」（可以直接用 PR 說明的「使用者會看到什麼」）。科務入口「💡 許願／回報問題」與「🆕 這週新功能」（都在 `hub.html#fb`，首頁只有一行入口）改完跑 `node test/hub-wish-test.js`。
 - 同事協作流程見 `協作說明.md`：不需管理者審核，改好開 PR 後自己合併即可（不要直接推 main，留 PR 紀錄方便還原）；合併前先同步最新 main，一個 PR 只做一件事，PR 說明用白話寫影響哪個網站。改 `.gs` 檔要特別小心：合併後會以管理者帳號自動執行。
 - 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試；自動紀錄（`csAutoGet_`／`csAutoSet_`）改完跑 `node test/cancer-auto-test.js`；A+ 加入病理（`ccPath_`）跑 `node test/cancer-path-test.js`；狀態自動更新（`csAdvance_`）與手機版分組（`ccItem_`）跑 `node test/cancer-advance-test.js`。
 - 登入與「📨 申請存取權」（`auth.js`、`Code.gs` 的登入部分）：說明在 `docs/登入與權限.md`。改完跑 `node test/access-request-test.js` 與 `node test/gas-login-test.js`。Google 網址版網頁（`Code.gs` 的 `gasPage_`，`?page=study` 等）改完跑 `node test/gas-page-test.js`。
@@ -22,7 +22,7 @@
 - 外科讀書（外專＋ATLS，`surg.html`、`Surg.gs`）：說明在 `surg/說明.md`；改完跑 `node test/surg-test.js`、`node test/surg-page-test.js`（整頁瀏覽器測試）。題目由使用者自己上傳到私人試算表，**考題與 ATLS 教材內容不能 commit**。
 - 研究論文（`research.html`、`Research.gs`，科內 Notion 教學經過 `notes/WebApp.gs` 的 `research_doc`）：說明在 `docs/研究論文.md`；改完跑 `node test/research-test.js`。只存目錄（題目、階段、IRB 編號、資料集放哪裡），**不存病人資料、不收檔案**。
 - 載入速度（專科讀書、研究論文、外科讀書先畫本機上次資料、不等登入設定）：說明在 `docs/共用架構.md`「載入速度」；改了這三頁的載入或登入流程跑 `node test/load-speed-test.js`（要 jsdom：`npm i --no-save jsdom`，沒有就略過）。本機只能存讀書和論文目錄，**交班、癌症等病人資料不能存在手機**。
-- 離線快取（`sw.js`，所有網站共用）：網頁和程式網路優先，圖片先用快取再背景更新。改完跑 `node test/sw-test.js`。
+- 離線快取（`sw.js`，所有網站共用）：網頁和程式網路優先（等超過 2.5 秒先給上次的版本，背景更新），圖片先用快取再背景更新。改完跑 `node test/sw-test.js`。
 - 手機通知（`Push.gs`、`sw.js` 的 push、科務入口「👤 我的帳號 › 🔔 手機通知」）：說明在 `docs/LINE與手機通知.md`。改完跑 `node test/push-test.js` 與 `node test/sw-push-test.js`；新功能通知（`pushNewFeatures_`，每天傍晚最多一則，讀 `changelog.js`）跑 `node test/push-news-test.js`；通知文字不能含病人資料。
 - 使用教學（每個網站的導覽 `site.js` 的 `TOURS`、科務入口「📖 教學」`hub.html` 的 `GUIDE`）：說明在 `docs/共用架構.md`「使用教學」。改了按鈕或新增網站要同步更新。
 - 這個 repo 是公開的（GitHub Pages）：**不要 commit 病人姓名、病歷號、病情、刀表原始檔或討論會紀錄**，測試只用假資料。

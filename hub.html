@@ -261,6 +261,11 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 /* 版本紀錄在 changelog.js（async 載入；還沒載入時是空陣列，載入後 onChangelog 重畫） */
 const CL=()=>window.CHANGELOG||[];
+/* 較舊的紀錄在 changelog-old.js：點開「📋 以前的版本紀錄」才載入（首頁少下載約 25 KB）。Google 網址版在 iframe 裡，改從 jsDelivr 載入 */
+let clOldSt='';const clAll=()=>CL().concat(window.CHANGELOG_OLD||[]);
+function clOld(){if(clOldSt||window.CHANGELOG_OLD)return;clOldSt='load';const s=document.createElement('script');
+ s.src=(window.OR_HOST==='gas'?'https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/':'')+'changelog-old.js';
+ s.onload=()=>{clOldSt='';if(page()==='fb')render()};s.onerror=()=>{clOldSt='err';if(page()==='fb')render()};document.head.appendChild(s)}
 const FBC=['刀房調度板','科務入口','泌尿科科會','行事曆','排班','癌症討論會','泌尿科交班','專科讀書','外科讀書','研究論文','院內小工具','📝 筆記','其他'];
 /* 回饋種類（k）：舊資料沒有 k 當成「其他」；狀態 st：new 新、doing 處理中、done 已解決 */
 const FBK=[['wish','💡 許願'],['bug','🐞 回報問題'],['other','💬 其他']],FBK_ICON={wish:'💡',bug:'🐞',other:'💬'};
@@ -327,8 +332,8 @@ function fbPage(){if(S.err==='nosync')return setupCard();
   <p class="note" style="margin:4px 0 6px">網頁（GitHub Pages）合併後 1–2 分鐘就更新；伺服器程式（<code>Code.gs</code> 等：資料同步、Google 網址版網頁、LINE 機器人、交班單小幫手）平常每小時才自動更新一次。合併後按這裡馬上更新，就能立刻看到成果。</p>
   <p class="note" style="margin:0 0 6px">${ghTxt()}</p>
   <div class="row"><button class="btn p" data-act="ghup" ${ghBusy?'disabled':''}>${ghBusy?'更新中…（約 30 秒）':'🔄 立即更新'}</button><button class="btn" data-act="ghst" ${ghBusy?'disabled':''}>重新檢查</button></div>${ghMsg?`<p class="note" style="margin-top:6px"><b>${esc(ghMsg)}</b></p>`:''}</div></section>
- <details class="card" id="vers" style="margin-top:14px" ${fbVerOpen?'open':''}><summary><b>📋 以前的版本紀錄</b> <small class="note">${CL().length?CL().length+' 筆・目前 v'+esc(CL()[0].v)+'・點開看':'載入中…'}</small></summary>
-  ${fbVerOpen?CL().map((c,i)=>`<div class="ver ${i?'':'cur'}"><h3><span class="t">v${c.v}</span>${esc(c.t)} <small class="note">${md(c.d)}・${c.s.map(esc).join('、')}</small></h3><ul>${c.i.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`).join(''):''}</details>`}
+ <details class="card" id="vers" style="margin-top:14px" ${fbVerOpen?'open':''}><summary><b>📋 以前的版本紀錄</b> <small class="note">${CL().length?'目前 v'+esc(CL()[0].v)+'・點開看':'載入中…'}</small></summary>
+  ${fbVerOpen?(clOld(),clAll()).map((c,i)=>`<div class="ver ${i?'':'cur'}"><h3><span class="t">v${c.v}</span>${esc(c.t)} <small class="note">${md(c.d)}・${c.s.map(esc).join('、')}</small></h3><ul>${c.i.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`).join('')+(clOldSt?`<p class="note">${clOldSt==='err'?'更早的紀錄載入失敗，重新整理再試':'更早的紀錄載入中…'}</p>`:''):''}</details>`}
 
 /* ===== 👤 我的帳號（#me）：Google 登入、核可狀態、個人偏好（存在伺服器 user/<email>，各網站共用） ===== */
 const START=[['home','首頁'],['cal','（行事曆網站）'],['people','人員名冊'],['links','常用連結'],['fb','回饋・更新'],['ho','（泌尿科交班網站）'],['cc','（癌症討論會網站）']];
