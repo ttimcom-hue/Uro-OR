@@ -276,7 +276,7 @@ function occs(a,b,all){const C=CAL(),out=[];
   const hid=!!(C.hideO[key]||autoHidden(x.d,x.title));if((hid&&!all)||out.some(o=>(o.src==='e'||o.src==='m')&&o.date===x.d))return;
   out.push({id:key,title:x.title,date:x.d,end:x.end||'',time:x.t||'',tend:'',place:x.place||'',note:'',cat:mDefCat(x.title),aud:'all',key,src:'o',wk:w.d,hidden:hid})}));
  /* 開會行程 PDF、學會日期（meeting/cal）：同一天、時間差 40 分鐘內的例行會議 → 併進那一場（顯示行程表的名稱）；同一天名稱相近的活動 → 不重複 */
- const nrm=t=>String(t||'').toLowerCase().replace(/[\s\-–+＋、,，.()（）]/g,''),near=(a,b)=>{const x=nrm(a),y=nrm(b);return x&&y&&(x.includes(y)||y.includes(x)||(x.length>=4&&y.length>=4&&x.slice(0,4)===y.slice(0,4)))};
+ const nrm=t=>String(t||'').toLowerCase().replace(/[（(][^）)]*[）)]/g,'').replace(/(^|\D)20\d\d(?=\D|$)/g,'$1').replace(/[\s\-–+＋、,，.()（）]/g,''),near=(a,b)=>{const x=nrm(a),y=nrm(b);return x&&y&&(x.includes(y)||y.includes(x)||(x.length>=4&&y.length>=4&&x.slice(0,4)===y.slice(0,4)))};
  const mins=t=>{const m=String(t||'').match(/^(\d\d):(\d\d)/);return m?+m[1]*60+ +m[2]:null};
  ((S.mc&&S.mc.items)||[]).forEach(x=>{if(!x||!x.d||!x.title||x.d>b||(x.end||x.d)<a)return;const key='a:'+x.title.replace(/@/g,'').slice(0,30)+'@'+x.d;
   const hid=!!(C.hideO[key]||autoHidden(x.d,x.title));if(hid&&!all)return;
@@ -286,7 +286,7 @@ function occs(a,b,all){const C=CAL(),out=[];
   if(r){(r.sub=r.sub||[]).push(x.title+(x.who?'（'+x.who+'）':''));if(!r.place&&x.place)r.place=x.place;
    /* 月曆上直接看到這次的主題（例：科部晨會：新知介紹＋科務會議） */
    if(!near(r.rule.title,x.title))r.title=r.rule.title+'：'+[...(r.subT=r.subT||[]),x.title].join('、'),r.subT.push(x.title);return}
-  if(out.some(o=>o.src!=='r'&&o.date===x.d&&near(o.title,x.title)))return;
+  {const dup=out.find(o=>o.src!=='r'&&o.date===x.d&&near(o.title,x.title));if(dup){if(!dup.place&&x.place)dup.place=x.place;return}}
   const cat=/醫學會|院際會議|投稿截止|報名|錄取/.test(x.kind||'')?'conf':x.kind==='課程'?'teach':(g=>g==='other'?'teach':g)(guessCat(x.title));
   out.push({id:key,title:x.title,date:x.d,end:x.end||'',time:x.t||'',tend:x.tend||'',place:x.place||'',note:x.note||'',whoTxt:x.who||'',cat,aud:'all',key,src:'a',kind:x.kind,srcL:x.src||'',url:x.url||'',sk:x.sk,file:x.file||null,hidden:hid})});
  /* Chart run 不預報，改成一週前在行事曆放一則提醒 */
@@ -558,7 +558,7 @@ function gsyncDialog(){gLoad();const p=meP(),ok=me||gAll,u=ok?feedUrl():'',wc=u.
  ${gAll?'<p style="margin-top:8px">訂閱後，行事曆上<b>所有活動</b>（醫學會、Seminar、教學、院際會議、開會行程表…，不含休假）都會出現在你的 Google 日曆，新增、修改、刪除也會自動跟著變。每個人訂閱的內容都一樣。</p>':''}
  ${!ok?'<p>先在右上角「我是」選自己，才會產生你個人的日曆；或選「全部活動」。</p>':`
  ${gAll?'':`<p style="margin-top:8px">訂閱後，<b>${esc(pname(p||{n:me}))}</b> 在行事曆回覆「✓ 參加」的會議（醫學會、Seminar）和自己要報告的場次會自動出現在你的 Google 日曆，取消參加也會自動拿掉。每個人看到的只有自己的。</p>`}
- <label class="row" style="gap:6px;color:var(--ink)"><input type="checkbox" data-ch="gR" ${gR?'checked':''} style="min-height:0;width:auto;display:inline">也放每週晨會、癌症討論會（週二、週四 07:25）</label>
+ <label class="row" style="gap:6px;color:var(--ink)"><input type="checkbox" data-ch="gR" ${gR?'checked':''} style="min-height:0;width:auto;display:inline">也放每週晨會、癌症討論會（週二、週四 07:25，以及人力表上其他早上的科內會議）</label>
  ${(()=>{const g=gCal[gKey()]||{};return `<div class="row" style="margin:10px 0"><button class="btn p" data-act="gadd">${gBusy?'建立中…（第一次約 30 秒）':'＋ 加到 Google 日曆'}</button>${g.id?`<a class="btn" href="${esc(g.ical.replace(/^https:/,'webcal:'))}">iPhone／Mac 行事曆</a>`:''}${gPrev.st==='ok'&&gPrev.u===u&&gPrev.items.length?'<button class="btn" data-act="gdl">⬇ 下載 .ics（一次匯入）</button>':''}</div>
  ${gMsg?`<p class="note" style="${/⚠/.test(gMsg)?'color:var(--red)':''}">${gMsg}</p>`:''}`})()}
  ${gPreview()}
