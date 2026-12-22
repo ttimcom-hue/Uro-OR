@@ -1,5 +1,5 @@
 // 科務入口「👤 我的今天」整頁測試：真的調度板存刀表 → 入口顯示同一個刀房；名單改過就不顯示過期的分配；
-// 值班、休假、要報告的、科會待辦、選人；病人資料不出現。假資料、不連網。用法：node test/hub-my-test.js
+// 值班、休假、要報告的、選人；科會待辦不顯示；病人資料不出現。假資料、不連網。用法：node test/hub-my-test.js
 const assert = require('assert'), hub = require('./hub-env.js');
 hub(async ({ p, B, db, errs }) => {
     await p.goto(B + 'hub.html');
@@ -21,7 +21,7 @@ hub(async ({ p, B, db, errs }) => {
     let t = await mine(''); assert(/選一次就好/.test(t) && !/科會待辦/.test(t), '還沒選人只有一行');
     t = await mine('a'); console.log(t.replace(/\n+/g, ' / ').slice(-330));
     assert(/上午 R23（主治一 2 台）/.test(t) && /下午 R6（主治一）/.test(t), '住院醫師的刀房'); assert(/二線/.test(t) && /之後值班[\s\S]*一線/.test(t), '值班');
-    assert(/MM 報告/.test(t) && /假月會演講/.test(t) && !/別人的報告|過去的/.test(t), '要報告的'); assert(/交手冊[\s\S]*逾期/.test(t) && /R4 交清單[\s\S]*全組/.test(t) && !/做完的事/.test(t), '待辦');
+    assert(/MM 報告/.test(t) && /假月會演講/.test(t) && !/別人的報告|過去的/.test(t), '要報告的'); assert(!/科會待辦|交手冊|交清單/.test(t), '科會待辦不放首頁');
     assert(!/SECRET|TURP|TURBT/.test(t), '不顯示術式');
     t = await p.evaluate(() => { dispatchEvent(new Event('hashchange')); return document.querySelector('#mine').innerText }); assert(/上午 R23/.test(t), '重畫後還記得是誰');
     t = await mine('b'); assert(/年休/.test(t) && /請假/.test(t), '休假'); t = await mine('v'); assert(/3 台/.test(t) && /R23 ×2/.test(t) && /R6/.test(t), '主治的台數');
