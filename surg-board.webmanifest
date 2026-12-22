@@ -1,0 +1,32 @@
+{
+  "id": "./surg.html?exam=surg",
+  "name": "外專讀書",
+  "short_name": "外專讀書",
+  "description": "外科專科考古題刷題、模考、錯題、重點",
+  "lang": "zh-Hant-TW",
+  "start_url": "./surg.html?exam=surg&source=pwa",
+  "scope": "./surg.html",
+  "display": "standalone",
+  "background_color": "#f3f7f7",
+  "theme_color": "#17616e",
+  "icons": [
+    {
+      "src": "surg-icon-192.png?v=1",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "surg-icon-512.png?v=1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "surg-icon-512.png?v=1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

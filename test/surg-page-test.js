@@ -147,6 +147,20 @@ const csvN = '主題,重點,出處\n乳房,（假重點）甲乙丙,自己的筆
   assert.deepStrictEqual(await page.evaluate(() => window.__alerts), []);
   assert.ok(await page.isVisible('#tabs >> text=科務入口'), '科內帳號有科務入口');
 
+  // 兩個入口：?exam=atls、?exam=surg 固定考試、名稱分開，不影響沒帶參數時記住的選擇
+  for (const [k, name, other] of [['atls', 'ATLS 讀書', 'surg'], ['surg', '外專讀書', 'atls']]) {
+    await page.goto('file://' + file + '?exam=' + k + '#bank');
+    await page.waitForSelector('text=上傳選擇題');
+    const v = await page.evaluate(() => ({ t: document.title, h: document.querySelector('h1').textContent, ex: getComputedStyle(document.querySelector('#ex')).display, m: document.querySelector('link[rel=manifest]').getAttribute('href'), exam, s: SITE.q, o: [...document.querySelectorAll('#tabs a[href*="exam="]')].map(a => a.getAttribute('href')), w: document.documentElement.scrollWidth <= innerWidth }));
+    assert.deepStrictEqual(v, { t: name, h: name, ex: 'none', m: k === 'atls' ? 'surg-atls.webmanifest' : 'surg-board.webmanifest', exam: k, s: 'exam=' + k, o: ['surg.html?exam=' + other], w: true });
+    const mf = JSON.parse(require('fs').readFileSync(path.join(__dirname, '..', v.m), 'utf8'));
+    assert.ok(mf.start_url.includes('exam=' + k) && mf.icons.every(i => require('fs').existsSync(path.join(__dirname, '..', i.src.split('?')[0]))), '圖示檔都在');
+  }
+  await page.goto('file://' + file + '?exam=xx#bank');
+  await page.waitForSelector('#ex [data-exam=atls]');
+  assert.strictEqual(await page.evaluate(() => document.title), '外科讀書：外專＋ATLS', '不認得的參數就當沒帶');
+  ok('外專、ATLS 兩個入口：名稱、圖示、考試各自固定，可以互相切換');
+
   // 外院帳號（不是科內）：可以用，看不到科務入口，帳號鈕是登出
   const p2 = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const e2 = []; p2.on('pageerror', e => e2.push(String(e)));

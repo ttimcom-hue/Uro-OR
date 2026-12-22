@@ -1,6 +1,6 @@
 /* 各網站共用（調度板、科務入口、晨會、行事曆、排班、癌症討論會）：📲 加到主畫面、🔗 一鍵分享、提示訊息 toast()、複製 copyText()、service worker。
    每頁在主程式裡設定：window.SITE=Object.assign(window.SITE||{},{page:'meeting.html',title:'泌尿科科會',icon:'meeting-apple-touch-icon.png?v=3'})；
-   分享連結和預設不同（例如排班要帶月份）時再加 shareLink:()=>網址；安裝視窗要多一段說明時加 installNote。
+   同一頁有好幾個入口時加 q:'exam=atls'；分享連結和預設不同（例如排班要帶月份）時再加 shareLink:()=>網址；安裝視窗要多一段說明時加 installNote。
    頁面上的按鈕：<a data-inst>📲 加到主畫面</a>、<a data-share>🔗 分享</a>。
    Google 網址版（Code.gs 的 gasPage_）會把這個檔直接嵌進頁面；嵌不進去時頁面會改從 jsDelivr 載入。 */
 (function(){
@@ -83,7 +83,7 @@ window.daySig=function(d,c){const ad=n=>{const x=new Date(d.date+'T00:00:00Z');x
 /* ===== 📲 加到主畫面 ===== */
 let bip=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();bip=e});
 try{if('serviceWorker' in navigator&&/^https:/.test(location.protocol)&&!/claude|googleusercontent/.test(location.host))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
-const instLink=()=>(window.OR_HOST==='gas'||location.protocol==='file:'?'https://ttimcom-hue.github.io/Uro-OR/':dir())+page()+'?openExternalBrowser=1';
+const instLink=()=>(window.OR_HOST==='gas'||location.protocol==='file:'?'https://ttimcom-hue.github.io/Uro-OR/':dir())+page()+'?'+(SITE.q?SITE.q+'&':'')+'openExternalBrowser=1';   // SITE.q：同一頁有兩個入口時要帶的參數（surg.html?exam=atls）
 function showInstall(){const ua=navigator.userAgent,inApp=/Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(ua),ios=/iPhone|iPad|iPod/i.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1),and=/Android/i.test(ua);
  const steps=inApp?`<p><b>你現在是在 LINE 裡面開啟的</b>，要先換到手機瀏覽器才能加到主畫面。</p><button class="ibtn p" data-iext>用 ${ios?'Safari':'Chrome'} 開啟</button><p class="inote">開啟後再按一次「📲 加到主畫面」。</p>`
   :ios?`<ol><li>點 Safari 下方（或上方）的<b>分享</b>按鈕 <span class="ik">⬆︎</span></li><li>往下滑，點<b>「加入主畫面」</b> <span class="ik">＋</span></li><li>右上角按<b>「新增」</b></li></ol><p class="inote">要用 Safari 開才有這個選項；Chrome 也可以從「分享」裡找到。</p>`
@@ -162,7 +162,7 @@ const TOURS={
   {s:'.tabs',t:'分頁',d:'「今日」是今天該做的題目；單字卡、模考、口試、影像、錯題、進度都在上面。完成每日任務可以開寶箱。'}],
  'surg.html':[
   {t:'👋 這是外科讀書',d:'外專與 ATLS 的背題、刷題、模考。需要登入。'},
-  {s:'[data-exam]',t:'選考試',d:'先選要準備外專還是 ATLS。'},
+  {s:'[data-exam],#tabs a[href*="exam="]',t:'外專或 ATLS',d:'兩個考試的題庫和進度分開，從這裡切換。'},
   {s:'.tabs',t:'分頁',d:'背題、刷題、模考、錯題、重點、進度。'},
   {s:'#fyear',t:'選年度',d:'只背、只考某一年的考古題。上傳的題目有寫年度才會出現。'}],
  'research.html':[
