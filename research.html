@@ -320,26 +320,27 @@ function personCard(){const one=p=>{const T=topicsOf(p),A=T.filter(topAct),d=T.f
 let openP=new Set();
 
 /* ===== 貼上匯入（論文進度） =====
-   一次登錄多篇：第一行「負責人｜姓名」，其他每行「階段｜題目｜期刊｜備註｜類型｜醫學會報告的題目」。
+   一次登錄多篇：第一行「負責人｜姓名」（可以一次貼好幾個人，換人時再寫一行），其他每行「階段｜題目｜期刊｜備註｜類型｜醫學會報告的題目」。
    和這個人已登錄的論文題目相近就更新那一筆（空的欄位不蓋掉），不然新增；先預覽再儲存。 */
 let imp=null;
-function parseImp(txt){let who='';const out=[],bad=[];
+function parseImp(txt){let who='',no=false;const out=[],bad=[];
  String(txt||'').split(/\n/).map(s=>s.trim()).filter(Boolean).forEach(l=>{const c=l.split(/[｜|]/).map(s=>s.trim());
   if(c[0]==='負責人'){who=(c[1]||'').slice(0,60);return}
   const[st,title,journal,note,type,abs]=c,w=phi(l);
   if(w){bad.push(`「${l.slice(0,20)}…」裡有${w}`);return}
   if(!STAGES.includes(st)){bad.push(`「${l.slice(0,20)}…」的階段要是：${STAGES.join('、')}`);return}
   if(!title){bad.push(`「${l.slice(0,20)}」沒有題目`);return}
+  if(!who){no=true;return}
   if(type&&!TYPES.includes(type)){bad.push(`「${title.slice(0,20)}…」的類型要是：${TYPES.join('、')}`);return}
-  const x={title:title.slice(0,200),st};if(journal)x.journal=journal.slice(0,120);if(note)x.note=note.slice(0,600);if(type)x.type=type;if(abs)x.abs=abs.slice(0,300);out.push(x)});
- if(!who)bad.unshift('第一行要寫「負責人｜姓名」');
- const used=new Set(),items=out.map(x=>{const o=who&&L('papers').find(p=>!used.has(p.id)&&isBy(p.who,{full:who,n:who})&&(near(p.title,x.title,.7)||near(p.abs,x.title,.7)||near(p.title,x.abs,.7)||near(p.abs,x.abs,.7)));
-  if(o){used.add(o.id);return{old:o,x:Object.assign({},o,x)}}return{old:null,x:Object.assign({id:newId(),who},x)}});
- return{who,items,bad}}
+  const x={who,title:title.slice(0,200),st};if(journal)x.journal=journal.slice(0,120);if(note)x.note=note.slice(0,600);if(type)x.type=type;if(abs)x.abs=abs.slice(0,300);out.push(x)});
+ if(no||!who)bad.unshift('第一行要寫「負責人｜姓名」');
+ const used=new Set(),items=out.map(x=>{const o=L('papers').find(p=>!used.has(p.id)&&isBy(p.who,{full:x.who,n:x.who})&&(near(p.title,x.title,.7)||near(p.abs,x.title,.7)||near(p.title,x.abs,.7)||near(p.abs,x.abs,.7)));
+  if(o){used.add(o.id);return{old:o,x:Object.assign({},o,x,{who:o.who})}}return{old:null,x:Object.assign({id:newId()},x)}});
+ return{items,bad}}
 function impCard(){if(!edit||!imp)return'';const v=imp.v;
- return `<div class="card" id="imp"><h2>📥 貼上匯入論文進度</h2><p class="muted">第一行「負責人｜姓名」，其他每行一篇：階段｜題目｜期刊｜備註｜類型｜醫學會報告的題目（後面沒有的可以不寫）。階段：${STAGES.join('、')}。</p>
+ return `<div class="card" id="imp"><h2>📥 貼上匯入論文進度</h2><p class="muted">第一行「負責人｜姓名」（換人時再寫一行），其他每行一篇：階段｜題目｜期刊｜備註｜類型｜醫學會報告的題目（後面沒有的可以不寫）。階段：${STAGES.join('、')}。</p>
  <textarea id="imptxt" style="width:100%;min-height:140px" placeholder="負責人｜王小明&#10;撰寫｜題目｜目標期刊">${esc(imp.txt)}</textarea>
- ${v?`${v.bad.map(b=>`<p class="warn">${esc(b)}</p>`).join('')}${v.items.map(({old,x})=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ${old?'wn':'ok'}">${old?`更新（原本：${esc(old.st||'未填階段')}${old.title!==x.title?'，'+esc(old.title):''}）`:'新增'}</span><span class="tag">${esc(x.st)}</span>${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`).join('')}`:''}
+ ${v?`${v.bad.map(b=>`<p class="warn">${esc(b)}</p>`).join('')}${v.items.map(({old,x})=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ${old?'wn':'ok'}">${old?`更新（原本：${esc(old.st||'未填階段')}${old.title!==x.title?'，'+esc(old.title):''}）`:'新增'}</span><span class="tag">${esc(x.st)}</span><span>👤 ${esc(x.who)}</span>${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`).join('')}`:''}
  ${fMsg?`<p class="warn">${esc(fMsg)}</p>`:''}
  <div class="row"><button class="btn ${v?'ghost':''}" data-act="impview">預覽</button>${v&&v.items.length&&!v.bad.length?`<button class="btn" data-act="impsave" ${busy?'disabled':''}>${busy?'儲存中…':`儲存 ${v.items.length} 篇`}</button>`:''}<button class="btn ghost" data-act="impclose">取消</button></div></div>`}
 
