@@ -20,6 +20,10 @@ if(/[?&]site=/.test(location.search)&&!window.QSITE&&window.OR_HOST!=='gas'&&!do
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="外科讀書"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="surg.webmanifest"><link rel="apple-touch-icon" href="surg-apple-touch-icon.png?v=1"><link rel="icon" type="image/png" href="surg-favicon.png?v=1"><meta name="theme-color" content="#17616e"><meta property="og:title" content="外科讀書：外專＋ATLS"><meta property="og:description" content="外科專科、ATLS 考古題刷題、模考、重點"><meta property="og:image" content="og-surg.png?v=1"><meta property="og:type" content="website">
 <title>外科讀書：外專＋ATLS</title>
+<script>/* 兩個入口：surg.html?exam=surg＝外專讀書、?exam=atls＝ATLS 讀書（名稱、圖示、加到主畫面各自一套，題庫和程式共用）；沒帶 exam 就和以前一樣可以切換 */
+window.SEXAM=window.QSITE?null:({surg:{id:'surg',name:'外專讀書',icon:'surg-',other:['atls','ATLS']},atls:{id:'atls',name:'ATLS 讀書',icon:'surg-atls-',other:['surg','外專']}})[(location.search.match(/[?&]exam=(\w+)/)||[])[1]]||null;
+if(window.SEXAM)(function(X){document.title=X.name;var Q=function(s){return document.querySelector(s)},m=Q('link[rel=manifest]'),a=Q('link[rel=apple-touch-icon]'),t=Q('meta[name=apple-mobile-web-app-title]');
+if(m)m.href='surg-'+(X.id==='atls'?'atls':'board')+'.webmanifest';if(a)a.href=X.icon+'apple-touch-icon.png?v=1';if(t)t.content=X.name})(window.SEXAM);</script>
 <link rel="preconnect" href="https://script.google.com" crossorigin><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f3f7f7,#0c1314);--card:light-dark(#fff,#152022);--ink:light-dark(#122a2e,#e3f0f1);--mut:light-dark(#5c7378,#93aaae);--line:light-dark(#d8e4e5,#26393c);--acc:light-dark(#17616e,#3aa3b5);--soft:light-dark(#e2f0f2,#173238);--ok:light-dark(#17774c,#4cc08a);--okbg:light-dark(#e2f4ea,#123224);--bad:light-dark(#c03434,#ff8a8a);--badbg:light-dark(#fde8e8,#3b1717)}
@@ -116,7 +120,8 @@ const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8f
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const QS=window.QSITE||null;   // 自己建的讀書網站（surg-site.js）；null＝外科讀書
-const EXAMS=QS?QS.exams.map(e=>[e.id,e.name]):[['surg','外專'],['atls','ATLS']],XK='exam'+(QS?':'+QS.code:'');
+const SX=window.SEXAM||null;   // 從外專或 ATLS 的入口進來：固定那一個考試
+const EXAMS=QS?QS.exams.map(e=>[e.id,e.name]):[['surg','外專'],['atls','ATLS']].filter(e=>!SX||e[0]===SX.id),XK='exam'+(QS?':'+QS.code:'');
 const TABS=[['flash','背題'],['today','刷題'],['mock','模考'],['wrong','錯題'],['notes','重點'],['prog','進度'],['bank','題庫']];
 const LET='ABCDE';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('surg:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('surg:'+k,JSON.stringify(v))}catch(e){}}};
@@ -144,13 +149,13 @@ const OUT=()=>!!QS||!!(I&&I.inside===false);
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-outlogout]')){e.preventDefault();AUTH.logout()}});
 function head(){
  $('#ex').hidden=EXAMS.length<2;$('#ex').style.display=EXAMS.length<2?'none':'';$('#ex').innerHTML=EXAMS.map(([k,n])=>`<button class="${exam===k?'on':''}" data-exam="${k}">${n}</button>`).join('');
- $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(QS?'<span class="sep"></span><a href="open.html#study">其他讀書網站</a>':OUT()?'':'<span class="sep"></span><a href="hub.html">科務入口</a>');
+ $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(QS?'<span class="sep"></span><a href="open.html#study">其他讀書網站</a>':(SX?`<span class="sep"></span><a href="surg.html?exam=${SX.other[0]}">換到${SX.other[0]==="atls"?" ":""}${SX.other[1]}</a>`:'')+(OUT()?'':(SX?'':'<span class="sep"></span>')+'<a href="hub.html">科務入口</a>'));
  $('#tools').innerHTML=(window.AUTH?(OUT()?AUTH.badge('#').replace('<a href="#"','<a href="#" data-outlogout title="登出"'):AUTH.badge('hub.html#me')):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  $('#hsub').textContent=QS?(QS.d||[QS.by,'背題・刷題・模考・錯題本'].filter(Boolean).join('｜')):exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點'}
 function gate(){
  if(!AUTH.known())return '<p class="muted">載入中…</p>';
  if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
- if(!AUTH.signedIn())return `<div class="card center"><div class="big">${QS?'📚':'🩺'}</div><h2>${QS?esc(QS.name):'外科讀書'}要先登入</h2><p class="muted">用 Google 帳號登入後，每個人的題庫、作答紀錄、複習排程分開記。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button></div>`;
+ if(!AUTH.signedIn())return `<div class="card center"><div class="big">${QS?'📚':'🩺'}</div><h2>${QS?esc(QS.name):SX?SX.name:'外科讀書'}要先登入</h2><p class="muted">用 Google 帳號登入後，每個人的題庫、作答紀錄、複習排程分開記。</p><button class="btn" data-alogin>🔑 用 Google 帳號登入</button></div>`;
  if(err)return `<div class="card"><p class="warn">讀不到題庫：${esc(err)}</p><p class="muted">${/SURG_SHEET_ID/.test(err)?'管理者要先在 Apps Script 指令碼屬性設定 SURG_SHEET_ID（外科讀書的題庫試算表 ID），見 surg/說明.md。':'請稍後再試。'}</p><button class="btn ghost" data-act="reload">重新載入</button></div>`;
  if(!I)return '<p class="muted">載入中…</p>';
  return ''}
@@ -389,7 +394,8 @@ const go=()=>{tick();loadInfo();if(tab==='flash'&&stale(F))loadFlash();else if(t
 if(early){useCache();render();go()}
 AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){if(!early)go()}else render()});
 /* 加到主畫面、分享、toast() 在共用的 site.js */
-window.SITE=Object.assign(window.SITE||{},QS?{page:'surg-site',title:QS.name,icon:'study-apple-touch-icon.png?v=2',shareLink:()=>location.origin+location.pathname+'?site='+QS.code}:{page:'surg.html',title:'外科讀書：外專＋ATLS',icon:'surg-apple-touch-icon.png?v=1'});
+window.SITE=Object.assign(window.SITE||{},QS?{page:'surg-site',title:QS.name,icon:'study-apple-touch-icon.png?v=2',shareLink:()=>location.origin+location.pathname+'?site='+QS.code}:SX?{page:'surg.html',q:'exam='+SX.id,title:SX.name,icon:SX.icon+'apple-touch-icon.png?v=1'}:{page:'surg.html',title:'外科讀書：外專＋ATLS',icon:'surg-apple-touch-icon.png?v=1'});
+if(SX){$('h1').textContent=SX.name;const h=document.documentElement;if(h.classList.contains('hasico'))h.style.setProperty('--ico',`url(${new URL(SX.icon+'icon-192.png',location.href).href.split('#')[0]})`)}
 function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}
 </script>
 </body>

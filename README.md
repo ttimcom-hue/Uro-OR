@@ -15,7 +15,7 @@ GitHub Pages 發布：<https://ttimcom-hue.github.io/Uro-OR/>。醫院電腦打�
 | `handoff.html` | 📝 交班 | 黃部長交班單（需登入、交班單共用帳號） |
 | `cancer.html` | 🎗️ 癌症討論會 | 下次討論會、注意事項、統計（需登入） |
 | `study.html` | 📚 讀書 | 泌尿專科讀書 |
-| `surg.html` | 🩺 外科讀書 | 外專、ATLS 考古題刷題 |
+| `surg.html?exam=surg`、`surg.html?exam=atls` | 🩺 外專讀書、🚑 ATLS 讀書 | 外專、ATLS 考古題刷題（同一頁兩個入口） |
 | `research.html` | 📑 研究論文 | IRB 申請教學與草稿產生器、論文進度、院內資料集目錄、寫作教學（進度和資料集需登入） |
 | `aplus.html` | 🧰 院內小工具 | 快速開啟病歷、病歷匯出書籤、A+ 病歷書籤、A+ 交班小幫手 |
 

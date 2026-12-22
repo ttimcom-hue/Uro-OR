@@ -12,7 +12,7 @@ hub(async ({ p, B, db, errs }) => {
   await p.goto(B + 'hub.html'); await p.waitForTimeout(1000);
   const v = await p.evaluate(() => { const T = s => (document.querySelector(s) || {}).innerText || '', H = s => [...document.querySelectorAll(s)].map(a => a.getAttribute('href'));
     return { apps: H('#sites .app,#sites h3 a'), tabs: H('#tabs a'), names: [...document.querySelectorAll('#sites .app')].map(a => a.innerText.trim()), dept: T('#dept'), news: T('#news'), cards: document.querySelectorAll('#app .card').length, up: !!document.querySelector('#news #upBox'), img: [...document.querySelectorAll('#sites img')].every(i => i.naturalWidth > 0 || i.loading === 'lazy') } });
-  assert.strictEqual(new Set(v.apps).size, v.apps.length, '網站不重複'); for (const u of ['./', 'handoff.html', 'cancer.html', 'meeting.html', 'calendar.html', 'roster.html', 'study.html', 'surg.html', 'research.html', 'aplus.html', 'open.html']) assert(v.apps.includes(u), '少了 ' + u);
+  assert.strictEqual(new Set(v.apps).size, v.apps.length, '網站不重複'); for (const u of ['./', 'handoff.html', 'cancer.html', 'meeting.html', 'calendar.html', 'roster.html', 'study.html', 'surg.html?exam=surg', 'surg.html?exam=atls', 'research.html', 'aplus.html', 'open.html']) assert(v.apps.includes(u), '少了 ' + u);
   assert(v.tabs.every(u => u[0] === '#'), '分頁列只放入口自己的頁：' + v.tabs);
   const off = v.dept.split('\n').join(' ').split('今天休假')[1]; assert.strictEqual((off.match(/測甲/g) || []).length, 1, '同一人只列一次：' + off); assert(/測甲（年休）→代理 李測乙/.test(off) && /主治一/.test(off) && /外科某（公假）/.test(off), off);
   assert(/今晚值班[\s\S]*二線 測乙/.test(v.dept)); assert(/假公告一則[\s\S]*假月會[\s\S]*假規定/.test(v.news) && v.up, v.news); assert(v.cards <= 6, '首頁最多 6 張卡：' + v.cards);
