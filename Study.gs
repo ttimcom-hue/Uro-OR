@@ -419,13 +419,28 @@ function studyPlan_(o) {
   return { due: due.slice(0, oldLeft), fresh: freshAll.slice(0, newLeft), dueTotal: due.length, freshTotal: freshAll.length, doneToday: doneIds.length, newDone: newDone, oldDone: oldDone };
 }
 
-// 連續天數：每日分頁有作答或勾了 Anki 的日子；今天還沒做就從昨天算起
+// 連續天數：每日分頁有作答或勾了 Anki 的日子；今天還沒做就從昨天算起；漏一天有值班保護（studyRun_）
 function studyStreak_(days, today) {
   const on = d => { const x = days[d]; return !!x && ((+x.n || 0) > 0 || !!x.anki); };
-  let d = on(today) ? today : studyAddDays_(today, -1);
-  let n = 0;
-  while (on(d) && n < 3000) { n++; d = studyAddDays_(d, -1); }
-  return n;
+  return studyRun_(Object.keys(days || {}).filter(on), today).cur;
+}
+// 連續天數＋值班保護：只漏一天、而且 7 天內沒用過保護，就不會斷（漏的那天不算進天數）。
+// 回傳 cur 目前連續、max 最長、at {日期: 當天連續幾天}、shields 用掉保護的日期、ready 保護現在能不能用
+function studyRun_(dates, today) {
+  const at = {}, shields = [];
+  let n = 0, max = 0, prev = '';
+  const free = miss => !shields.length || studyDiff_(shields[shields.length - 1], miss) >= 7;
+  dates.filter(d => d && d <= today).sort().forEach(d => {
+    const gap = prev ? studyDiff_(prev, d) : 0, miss = prev ? studyAddDays_(prev, 1) : '';
+    if (gap === 1) n++;
+    else if (gap === 2 && free(miss)) { n++; shields.push(miss); }
+    else n = 1;
+    prev = d; at[d] = n; max = Math.max(max, n);
+  });
+  const y = studyAddDays_(today, -1);
+  let cur = prev && (prev === today || prev === y) ? n : 0;
+  if (prev && prev === studyAddDays_(today, -2) && free(y)) { cur = n; shields.push(y); }
+  return { cur: cur, max: max, at: at, shields: shields, ready: free(today) };
 }
 
 function studyDefaultPri_(ch, topic) { return STUDY_LOW_CH.indexOf(ch) >= 0 ? '低' : (STUDY_PRIORITY[topic] || '中'); }
@@ -2896,7 +2911,8 @@ function studyQDecide_(email, b) {
 // ================= 遊戲化：經驗值、等級、連續天數、每日任務、成就、每日寶箱 =================
 // 全部從既有紀錄（作答、卡片紀錄、模考、口試、每日）算出來，不另外存分數：換手機、重新整理都一樣。
 // 前端答題當下先用 rule／next 自己加分跳動畫，背景再呼叫 study.game 校正、跳出新成就。
-const STUDY_XP = { ans: 2, ok: 8, combo3: 2, combo10: 4, card: 1, mock: 40, oral: 60, goal: 30, quest: 20, dayMax: 7, day: 5 };
+const STUDY_BOSS_HP = 15;     // 每週魔王血量：那一類答對幾題就打倒（最多是題庫那類題數的一半，免得一週內湊不到）
+const STUDY_XP = { boss: 100, ans: 2, ok: 8, combo3: 2, combo10: 4, card: 1, mock: 40, oral: 60, goal: 30, quest: 20, dayMax: 7, day: 5 };
 // 等級稱號（從這一級開始）
 const STUDY_RANKS = [[1, '醫學生'], [3, '實習醫師'], [5, 'R1'], [8, 'R2'], [12, 'R3'], [16, 'R4'], [20, '總醫師'], [25, '專科醫師'], [32, '主治醫師'], [40, '教授'], [50, '泌尿之神']];
 function studyLvXp_(L) { return 50 * (L - 1) * L; }        // 升到第 L 級要的累計經驗值：2 級 100、5 級 1000、10 級 4500、20 級 19000
@@ -2925,6 +2941,8 @@ const STUDY_ACH = [
   ['card1000', '🗂️', '卡片大師', '複習 1000 張單字卡', s => s.cards >= 1000],
   ['mock1', '📝', '模考首航', '完成第一次模考', s => s.mocks >= 1],
   ['mock80', '🏅', '模考 80 分', '模考拿到 80 分以上', s => s.mockBest >= 80],
+  ['boss1', '⚔️', '初次屠魔', '打倒第一隻每週弱點魔王', s => s.bosses >= 1],
+  ['boss10', '🐲', '屠魔專家', '打倒 10 隻每週弱點魔王', s => s.bosses >= 10],
   ['oral1', '🎤', '口試首站', '完成第一次口試模擬', s => s.orals >= 1],
   ['oral10', '🎙️', '口試老手', '完成 10 次口試模擬', s => s.orals >= 10],
   ['lv10', '🩺', 'R2 上任', '升到第 8 級（R2）', s => s.level >= 8],
@@ -2938,7 +2956,7 @@ function studyHour_(v) {
 function studyGameCalc_(o) {
   const X = STUDY_XP, today = o.today, byDay = {}, xpDay = {}, add = (d, v) => { xpDay[d] = (xpDay[d] || 0) + v; };
   let n = 0, ok = 0, combo = 0, maxCombo = 0, lastDay = '', night = false, early = false, comeback = 0;
-  const wrongOnce = {}, fixed = {}, catOk = {};
+  const wrongOnce = {}, fixed = {}, catOk = {}, B7 = studyBossRun_(o.topicN);
   (o.ans || []).forEach(r => {
     const d = studyD_(r[0]); if (!d) return;
     if (d !== lastDay) { combo = 0; lastDay = d; }
@@ -2953,6 +2971,7 @@ function studyGameCalc_(o) {
     if (h >= 0 && h < 4) night = true; if (h >= 5 && h < 7) early = true;
     if (!good) wrongOnce[id] = 1; else if (wrongOnce[id] && !fixed[id]) { fixed[id] = 1; comeback++; }
     if (good && o.qTopic && o.qTopic[id]) catOk[o.qTopic[id]] = (catOk[o.qTopic[id]] || 0) + 1;
+    if (B7.hit(d, (o.qTopic || {})[id], good)) add(d, X.boss);
   });
   (o.cards || []).forEach(r => { const d = studyD_(r[0]); if (!d) return; add(d, X.card); (byDay[d] = byDay[d] || { n: 0, ok: 0, combo: 0, cards: 0 }).cards++; });
   let mockBest = 0;
@@ -2968,37 +2987,70 @@ function studyGameCalc_(o) {
       { id: 'cards', t: '複習 20 張單字卡', cur: Math.min(B.cards, 20), max: 20, xp: X.quest }]; };
   // 活躍日（有作答、卡片、模考、口試）＋連續天數加成
   const active = Object.keys(xpDay).sort();
-  let streak = 0, maxStreak = 0, prev = '';
+  const run = studyRun_(active, today), maxStreak = run.max, cur = run.cur;
   active.forEach(d => {
-    streak = prev && studyAddDays_(prev, 1) === d ? streak + 1 : 1; prev = d; maxStreak = Math.max(maxStreak, streak);
-    add(d, X.day * Math.min(streak, X.dayMax));
+    add(d, X.day * Math.min(run.at[d] || 1, X.dayMax));
     if (goalDays[d]) add(d, X.goal);
     quests(d).slice(1).forEach(q => { if (q.cur >= q.max) add(d, q.xp); });
   });
-  const cur = active.length && (prev === today || prev === studyAddDays_(today, -1)) ? streak : 0;
   let xp = 0; Object.keys(xpDay).forEach(d => { xp += xpDay[d]; });
-  const level = studyLevel_(xp);
+  const level = studyLevel_(xp), boss = B7.now(today);
   let perfect = false, bigDay = 0;
   Object.keys(byDay).forEach(d => { const B = byDay[d]; if (B.n >= 20 && B.ok / B.n >= 0.9) perfect = true; bigDay = Math.max(bigDay, B.n); });
-  const s = { n: n, ok: ok, maxCombo: maxCombo, maxStreak: maxStreak, perfect: perfect, bigDay: bigDay, comeback: comeback, night: night, early: early,
+  const s = { n: n, ok: ok, maxCombo: maxCombo, maxStreak: maxStreak, perfect: perfect, bigDay: bigDay, comeback: comeback, night: night, early: early, bosses: B7.wins(),
     cards: (o.cards || []).length, mocks: (o.mocks || []).length, mockBest: mockBest, orals: (o.orals || []).length,
     cats: Object.keys(catOk).filter(k => catOk[k] >= 10).length, level: level };
   const hist = []; for (let i = 13; i >= 0; i--) { const d = studyAddDays_(today, -i); hist.push({ d: d, xp: xpDay[d] || 0 }); }
+  // 熱力圖：從 17 週前的週一到今天，每天幾題（作答＋單字卡）
+  const heat = { from: studyWeekStart_(studyAddDays_(today, -112)), n: [] };
+  for (let d = heat.from; d <= today; d = studyAddDays_(d, 1)) { const B = byDay[d]; heat.n.push(B ? B.n + B.cards : 0); }
   let week = 0; for (let i = 0; i < 7; i++) week += xpDay[studyAddDays_(today, -i)] || 0;
   return { xp: xp, level: level, rank: studyRank_(level), cur: studyLvXp_(level), next: studyLvXp_(level + 1), nextRank: studyRank_(level + 1),
     ranks: STUDY_RANKS.map(r => ({ lv: r[0], t: r[1] })), levels: [1, 2, 3, 4, 5, 6].map(k => studyLvXp_(level + k)),
+    boss: boss, heat: heat, shield: { ready: run.ready, used: run.shields.slice(-1)[0] || '' },
     streak: cur, maxStreak: maxStreak, today: xpDay[today] || 0, week: week, hist: hist, quests: quests(today),
     goalDone: !!goalDays[today], stats: s, rule: X,
     ach: STUDY_ACH.map(a => ({ id: a[0], icon: a[1], name: a[2], desc: a[3], got: !!a[4](s) })) };
 }
+// 每週弱點魔王：每週一換一隻＝前 4 週正確率最低的那一類（至少 5 題才算；都不夠就依週次輪流），打倒過的下一週不連任。
+// 那一週在這一類答對 1 題扣 1 滴血。全部從作答紀錄推，不另外存。topicN：{12 類: 題庫可出題數}
+function studyBossRun_(topicN) {
+  const N = topicN || {}, cats = STUDY_CATS.map(c => c[0]).filter(t => (N[t] || 0) >= 5), W = {}, memo = {};
+  let cur = null, last = '', wins = 0;
+  const wk = d => memo[d] || (memo[d] = studyWeekStart_(d));
+  const open = w => {
+    if (!cats.length || (cur && cur.wk === w)) return;
+    if (cur && cur.hp <= 0) last = cur.topic; else last = '';
+    const S = {};
+    for (let i = 1; i <= 4; i++) { const b = W[studyAddDays_(w, -7 * i)] || {}; Object.keys(b).forEach(t => { S[t] = S[t] || [0, 0]; S[t][0] += b[t][0]; S[t][1] += b[t][1]; }); }
+    const acc = t => S[t][1] / S[t][0];
+    const list = cats.length > 1 ? cats.filter(t => t !== last) : cats;
+    const known = list.filter(t => S[t] && S[t][0] >= 5).sort((a, b) => acc(a) - acc(b));
+    const t = known.length ? known[0] : list[Math.floor(studyDiff_('2024-01-01', w) / 7) % list.length];
+    const max = Math.min(STUDY_BOSS_HP, Math.ceil(N[t] / 2));
+    cur = { wk: w, topic: t, max: max, hp: max, acc: known.length ? Math.round(acc(t) * 100) : null };
+  };
+  return {
+    // 回傳 true＝這一題打倒了魔王
+    hit: (d, topic, good) => {
+      const w = wk(d); open(w);
+      if (topic) { const b = W[w] = W[w] || {}; b[topic] = b[topic] || [0, 0]; b[topic][0]++; if (good) b[topic][1]++; }
+      if (!cur || !good || topic !== cur.topic || cur.hp <= 0) return false;
+      cur.hp--; if (cur.hp) return false;
+      wins++; return true;
+    },
+    now: d => { open(wk(d)); return cur && Object.assign({ left: 7 - studyDiff_(cur.wk, d) }, cur); },
+    wins: () => wins
+  };
+}
 function studyGameApi_(email) {
   const ss = studySS_(), today = studyToday_(), mine = t => studyTail_(ss, t, 30000).filter(r => em_(r[1]) === email);
-  const qTopic = {}, chMap = {};
+  const qTopic = {}, chMap = {}, topicN = {};
   studyTab_(ss, '章節').rows.map(studyCh_).forEach(c => { if (c.ch) chMap[c.ch] = c; });
-  studyQs_(ss, email).forEach(q => { qTopic[q.id] = studyTopic_(q, chMap); });
+  studyQs_(ss, email).forEach(q => { const t = qTopic[q.id] = studyTopic_(q, chMap); if (studyUsable_(q)) topicN[t] = (topicN[t] || 0) + 1; });
   const set = studySettings_(studyTab_(ss, '設定').rows[0]);
   const g = studyGameCalc_({ ans: mine('作答'), cards: mine('卡片紀錄'), mocks: mine('模考'), orals: mine('口試'), days: mine('每日'),
-    qTopic: qTopic, daily: set.daily, today: today });
+    qTopic: qTopic, topicN: topicN, daily: set.daily, today: today });
   // 每日寶箱：今天完成每日題數就開一個，裡面是一條隨機的必背或口訣（同一天同一個人固定同一條）
   if (g.goalDone) {
     const F = studyTab_(ss, '必背').rows.filter(r => String(r[1] || '').trim() && String(r[2] || '').trim());

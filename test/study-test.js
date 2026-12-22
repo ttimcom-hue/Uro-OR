@@ -69,7 +69,7 @@ t('只練某個主題', () => {
 });
 
 t('連續天數：今天還沒做從昨天算；Anki 也算', () => {
-  const days = { '2026-12-01': { n: 3 }, '2026-12-02': { n: 0, anki: true }, '2026-11-29': { n: 5 } };
+  const days = { '2026-12-01': { n: 3 }, '2026-12-02': { n: 0, anki: true }, '2026-11-28': { n: 5 } };
   assert.strictEqual(S.studyStreak_(days, '2026-12-03'), 2);
   days['2026-12-03'] = { n: 1 };
   assert.strictEqual(S.studyStreak_(days, '2026-12-03'), 3);
@@ -1303,6 +1303,39 @@ t('遊戲化：經驗值（答對、連對加成、卡片、模考、口試、�
   // 昨天之前斷掉：連續天數 0
   assert.strictEqual(G({ ans: [row('2026-11-20', '10', 'a', 1)], daily: 10, today: '2026-12-03' }).streak, 0);
   assert.strictEqual(S.studyLevel_(99), 1); assert.strictEqual(S.studyLevel_(100), 2); assert.strictEqual(S.studyLevel_(1000), 5); assert.strictEqual(S.studyRank_(5), 'R1'); assert.strictEqual(S.studyRank_(32), '主治醫師');
+});
+
+t('值班保護：漏一天不斷、7 天內只能用一次、漏兩天就斷', () => {
+  const R = (l, t) => S.studyRun_(l.map(x => '2026-12-' + x), '2026-12-' + t);
+  let r = R(['01', '02', '04', '05'], '05');
+  assert.strictEqual(r.cur, 4, '3 號值班沒讀'); assert.deepStrictEqual(plain(r.shields), ['2026-12-03']); assert.strictEqual(r.ready, false);
+  assert.strictEqual(R(['01', '02', '04', '06'], '06').cur, 1, '7 天內第二次漏');
+  assert.strictEqual(R(['01', '03', '04', '05', '06', '07', '08', '10'], '10').cur, 8, '隔 7 天可以再用');
+  assert.strictEqual(R(['01', '02', '05'], '05').cur, 1, '漏兩天');
+  assert.strictEqual(R(['01', '02'], '04').cur, 2, '昨天漏了、今天還沒做：保護中');
+  assert.strictEqual(R(['01', '02'], '05').cur, 0);
+  assert.strictEqual(R([], '05').cur, 0);
+});
+
+t('每週弱點魔王：挑前 4 週最弱的一類、答對扣血、打倒 +100 XP、下週不連任；熱力圖', () => {
+  const G = S.studyGameCalc_, qTopic = { s: '結石', i: '感染', x: '外傷' }, topicN = { 結石: 40, 感染: 40, 外傷: 8, 移植: 3 };
+  const L = []; const add = (d, id, ok, n) => { for (let k = 0; k < n; k++) L.push([d + ' 10:00:00', 'me', id, '每日', 'A', ok ? '對' : '錯', 5]); };
+  const run = today => G({ ans: L, qTopic, topicN, daily: 999, today });
+  add('2026-11-24', 's', 1, 9); add('2026-11-24', 'i', 1, 2); add('2026-11-24', 'i', 0, 6);
+  let g = run('2026-12-02');                                   // 12/2 週三，那週週一 11/30
+  assert.deepStrictEqual(plain(g.boss), { left: 5, wk: '2026-11-30', topic: '感染', max: 15, hp: 15, acc: 25 });
+  add('2026-12-02', 'i', 1, 14); add('2026-12-02', 'i', 0, 1); add('2026-12-02', 's', 1, 2);
+  g = run('2026-12-02'); assert.strictEqual(g.boss.hp, 1, '別類和答錯不扣血'); assert.strictEqual(g.stats.bosses, 0);
+  const before = g.today; add('2026-12-02', 'i', 1, 1); g = run('2026-12-02');
+  assert.strictEqual(g.boss.hp, 0); assert.strictEqual(g.stats.bosses, 1); assert.ok(g.ach.find(a => a.id === 'boss1').got);
+  assert.strictEqual(g.today - before, 100 + 12, '打倒 +100，那一題本身 10＋連對 2');
+  add('2026-12-03', 'i', 1, 1); assert.strictEqual(run('2026-12-03').stats.bosses, 1, '同一週不重複給');
+  assert.notStrictEqual(run('2026-12-07').boss.topic, '感染', '打倒過的下週不連任');
+  assert.strictEqual(g.heat.from, '2026-08-10'); assert.strictEqual(g.heat.n.slice(-1)[0], 18); assert.strictEqual(new Date(g.heat.from).getUTCDay(), 1);
+  // 沒有資料：依週次輪流，題數不到 5 的類別不出；題庫沒題目就沒有魔王
+  const e = G({ topicN, today: '2026-12-02' }).boss; assert.ok(['結石', '感染', '外傷'].includes(e.topic) && e.acc === null);
+  if (e.topic === '外傷') assert.strictEqual(e.max, 4);
+  assert.strictEqual(G({ today: '2026-12-02' }).boss, null);
 });
 
 t('遊戲化 API：從試算表算、完成每日題數開寶箱（必背一條）', () => {

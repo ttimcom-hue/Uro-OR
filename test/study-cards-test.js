@@ -131,6 +131,24 @@ const ok = name => { n++; console.log('✓ ' + name); };
   if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-prog.png', fullPage: true });
   ok('遊戲化：等級條、每日任務、答題 +XP、進度頁成就');
 
+  // 每週魔王：出戰 → 只出那一類、答對扣血；進度頁有熱力圖
+  for (let i = 1; i <= 8; i++) E.sheets['題目'].data.push(['bs' + i, 'mcq', 97, '', '結石', '魔王假題 ' + i, JSON.stringify(['甲', '乙', '丙']), 'A', '假解析', '', '', '', '啟用']);
+  await page.goto('file://' + file + '#today'); await page.reload();
+  await page.waitForSelector('.gboss');
+  const hp = async () => +(await page.textContent('.gboss b.t'));
+  const h0 = await hp();
+  await page.click('.gboss [data-act=practice]'); await page.waitForSelector('text=主題練習：結石');
+  await page.waitForSelector('.gboss');
+  while (!/魔王假題/.test(await page.textContent('.qtext'))) { await page.keyboard.press('a'); await page.click('[data-act=next]'); }
+  const h1 = await hp(); assert.ok(h1 <= h0);
+  await page.keyboard.press('a'); await page.waitForSelector('.gfx:has-text("魔王剩")');
+  assert.strictEqual(await hp(), h1 - 1);
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-boss.png', fullPage: true });
+  await page.goto('file://' + file + '#prog'); await page.reload();
+  await page.waitForSelector('.gheat'); assert.ok(await page.isVisible('text=值班保護'));
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-prog.png', fullPage: true });
+  ok('每週魔王：出戰、答對扣血；讀書熱力圖');
+
   // 猜的＋答錯再練
   E.sheets['題目'].data.length = 1; E.sheets['狀態'].data.length = 1; E.sheets['作答'].data.length = 1;
   for (let i = 1; i <= 3; i++) E.sheets['題目'].data.push(['rw' + i, 'mcq', 97, '', '結石', '再練假題 ' + i, JSON.stringify(['甲', '乙', '丙']), 'A', '假解析', '', '', '', '啟用']);
