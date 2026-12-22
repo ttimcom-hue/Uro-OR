@@ -251,6 +251,8 @@ const tick = () => new Promise(r => setImmediate(r));
         assert.deepStrictEqual(plain(v.bad), []);
         assert.ok(v.items[0].x.id === 'old1' && v.items[0].x.st === '修稿' && v.items[0].x.irb === 'IRB-1' && v.items[0].x.ts === 5);
         assert.ok(!v.items[1].old && v.items[1].x.type === '病例報告' && v.items[1].x.abs === 'Kidney Abstract' && !v.items[1].x.journal);
+        const m = parseImp('負責人｜甲甲\n撰寫｜（假）一\n負責人｜乙乙\n分析｜（假）二'); assert.deepStrictEqual(plain(m.items.map(i => i.x.who)), ['甲甲', '乙乙']);
+        assert.strictEqual(parseImp('撰寫｜（假）一\n負責人｜乙乙\n分析｜（假）二').bad.length, 1);
         assert.strictEqual(parseImp('撰寫｜x').bad.length, 1); assert.strictEqual(parseImp('負責人｜甲甲\n亂寫｜x').bad.length, 1);
         assert.ok(/病歷號/.test(parseImp('負責人｜甲甲\n撰寫｜病人 12345678').bad[0]));
         R().papers = keep;
