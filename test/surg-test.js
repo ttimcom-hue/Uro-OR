@@ -317,4 +317,57 @@ t('投稿：待審前別人看不到；只有管理員能審；通過、重複�
   E.api('guest', 'bankDelete', { exam: 'surg', kind: 'mcq' });
   assert.strictEqual(tot('other'), 0, '作者刪掉就撤回');
 });
+
+t('年度：只出那一年；西元與民國統一；同一題考過兩年會合併；沒標年度可以單獨選', () => {
+  const E = makeEnv(), X = { exam: 'surg' }, up = rows => E.api('me', 'upload', { exam: 'surg', kind: 'mcq', rows });
+  up([1, 2, 3, 4, 5, 6].map(i => fake(i, '乳房', { year: '2025' })).concat([fake(7, '乳房', { year: '113年' }), fake(8, '乳房')]));
+  up([fake(1, '乳房', { year: '113' })]);
+  const ys = () => E.api('me', 'info', X).years.map(y => [y.year, y.n]);
+  assert.deepStrictEqual(ys(), [['114', 6], ['113', 2], ['-', 1]], '新的年度在前，沒標的最後');
+  const nos = (op, year) => E.api('me', op, { exam: 'surg', n: 50, year }).list.map(q => +q.q.match(/第 (\d+) 題/)[1]).sort();
+  ['flash', 'today', 'mock'].forEach(op => {
+    assert.deepStrictEqual(nos(op, '113'), [1, 7], op);
+    assert.deepStrictEqual(nos(op, '114'), [1, 2, 3, 4, 5, 6], op);
+    assert.deepStrictEqual(nos(op, '-'), [8], op);
+    assert.strictEqual(nos(op, '').length, 8, op);
+  });
+  const L = E.api('me', 'flash', { exam: 'surg', year: '113' }).list;
+  assert.strictEqual(L[0].year, '113、114');
+  E.api('me', 'answer', { exam: 'surg', id: L[1].id, choice: 'A' });
+  assert.deepStrictEqual(nos('wrong', '113'), [7]);
+  assert.deepStrictEqual(nos('wrong', '114'), []);
+  up([fake(9, '乳房', { year: '112' }), fake(9, '乳房', { year: '111' })]);
+  assert.deepStrictEqual(nos('flash', '111'), [9], '同一個檔案裡同題兩年也合併');
+  assert.deepStrictEqual(plain(['１１４', '114-1', '民國 113 年', '2024/10/06', '', '模擬', 114].map(E.surgYear_)), ['114', '114', '113', '113', '', '模擬', '114']);
+});
+
+t('自動分類：主題名稱和 Surg.gs 一致，常見題目分得對', () => {
+  const S = require('../surg-bank.js'), E = makeEnv();
+  ['surg', 'atls'].forEach(k => assert.deepStrictEqual(Object.keys(S.TOPIC_KEYS[k]), plain(E.SURG_EXAMS[k].cats)));
+  const g = (k, q, opts) => S.guessTopic(k, { q, opts: opts || [] });
+  assert.strictEqual(g('surg', '（假題）關於乳癌前哨淋巴結切片'), '乳房');
+  assert.strictEqual(g('surg', '（假題）甲狀腺結節的處置'), '內分泌（甲狀腺、副甲狀腺、腎上腺）');
+  assert.strictEqual(g('surg', '（假題）新生兒膽道閉鎖'), '小兒外科');
+  assert.strictEqual(g('surg', '（假題）下列何者正確', ['膀胱', '輸尿管', '胃']), '泌尿科');
+  assert.strictEqual(g('atls', '（假題）Tension pneumothorax of the chest'), '胸部創傷');
+  assert.strictEqual(g('atls', '（假題）孕婦車禍'), '孕婦創傷與親密暴力');
+  assert.strictEqual(g('surg', '（假題）甲乙丙'), '', '猜不到就空白');
+});
+
+t('貼上匯入：Quizlet 匯出（Tab）、換行選項、單獨一行答案、看不懂的列出來', () => {
+  const P = require('../surg-bank.js').mcqFromPaste([
+    '1. （假題）甲問題？ A. 小於5% B. 5-10% C. 10-15% D. 15-20% E. 大於20%\tA',
+    '（假題）維生素 A. 的複選', '(A) 甲', '(B) 乙 type B.', '(C) 丙', '(D) 丁', '(E) 戊\tA,B,D',
+    '（假題）整頁複製？', 'A 甲', 'B 乙', 'C 丙', 'D 丁', 'C',
+    '（假題）更正題？A、甲B、乙C、丙D、丁\tA/C',
+    '（假名詞）只有定義\tA',
+    '（假題）有解析？ A.甲 B.乙 C.丙\tB 因為乙'].join('\n'));
+  assert.deepStrictEqual(P.rows.map(r => [r.q, r.opts.length, r.ans]), [
+    ['（假題）甲問題？', 5, 'A'], ['（假題）維生素 A. 的複選', 5, 'ABD'], ['（假題）整頁複製？', 4, 'C'], ['（假題）更正題？', 4, 'A/C'], ['（假題）有解析？', 3, 'B']]);
+  assert.strictEqual(P.rows[0].no, '1');
+  assert.deepStrictEqual(P.rows[0].opts.slice(0, 2), ['小於5%', '5-10%']);
+  assert.strictEqual(P.rows[1].opts[1], '乙 type B.');
+  assert.strictEqual(P.rows[4].exp, '因為乙');
+  assert.deepStrictEqual(P.bad, ['（假名詞）只有定義']);
+});
 console.log('外科讀書測試全部通過（' + n + ' 項）');
