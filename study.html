@@ -223,6 +223,11 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--acc);box-sh
 .grank span{padding:4px 10px;border-radius:99px}
 .gmodal .gbox{border-radius:24px;box-shadow:var(--sh2)}
 .gach{border-radius:16px;background:light-dark(#26313a,#0e1317)}
+/* 每週魔王、讀書熱力圖 */
+.gboss{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.gboss .gbi{font-size:44px;line-height:1;width:72px;height:72px;display:grid;place-items:center;border-radius:50%;background:light-dark(#eceff1,#222b31)}
+.ghp{height:12px;border-radius:99px;background:light-dark(#e6e2dc,#2a333a);overflow:hidden;margin:6px 0}.ghp i{display:block;height:100%;border-radius:99px;background:light-dark(#a9473f,#cf6f66);transition:width .4s}
+.gheat{display:block;width:100%;max-width:540px;margin:0 auto}.gheat text{font-size:8px;fill:var(--mut,#6b7280)}
+.gheat .h0{fill:light-dark(#e8e8e3,#262e34)}.gheat .h1{fill:light-dark(#c3d2d9,#34505d)}.gheat .h2{fill:light-dark(#92adb9,#4b7485)}.gheat .h3{fill:light-dark(#5d8293,#6f9fb3)}.gheat .h4{fill:light-dark(#34525f,#a5cede)}
 /* 圖表：SVG 會跟著卡片放大，限制寬度免得字太大 */
 .chart{max-width:540px;margin:4px auto 0}
 .chart[aria-label*=雷達]{max-width:420px}
@@ -339,10 +344,11 @@ function gLevelUp(){if(!G)return;gLvShown[G.level]=1;gConfetti();const newRank=G
  gModal(`<div class="gbig">${newRank?'🎓':'⬆️'}</div><h2 style="margin:8px 0 4px">升到 Lv ${G.level}！</h2><p style="margin:0;font-size:18px">${newRank?'晉升為 <b>'+esc(G.rank)+'</b>':esc(G.rank)}</p><p class="muted">下一級還要 ${Math.max(0,G.next-G.xp)} XP，繼續保持！</p>`)}
 function gAch(a){gConfetti();const d=document.createElement('div');d.className='gach';d.innerHTML=`<span style="font-size:28px">${a.icon}</span><span>🏆 解鎖成就 <b>${esc(a.name)}</b><br><small>${esc(a.desc)}</small></span>`;document.body.appendChild(d);setTimeout(()=>d.remove(),2500)}
 // 答題當下：照伺服器給的規則先加分（連對加成），跨過下一級就升級
-function gAnswer(ok){if(!G||!G.rule)return;const R=G.rule;gCombo=ok?gCombo+1:0;
+function gAnswer(ok,tp){if(!G||!G.rule)return;const R=G.rule;gCombo=ok?gCombo+1:0;
  const v=R.ans+(ok?R.ok+(gCombo>=10?R.combo10:gCombo>=3?R.combo3:0):0);G.xp+=v;G.today+=v;
  const q=G.quests.find(x=>x.id==='combo');if(q&&ok)q.cur=Math.max(q.cur,Math.min(gCombo,q.max));const qg=G.quests.find(x=>x.id==='goal');if(qg)qg.cur=Math.min(qg.max,qg.cur+1);
- gFx(ok?`+${v} XP${gCombo>=3?'　🔥 連對 '+gCombo:''}`:`+${v} XP　下一題加油`,!ok);
+ let bs='';const b=G.boss;if(ok&&b&&b.hp>0&&tp===b.topic){b.hp--;bs=`　⚔️ 魔王剩 ${b.hp}`;if(!b.hp){G.xp+=R.boss;G.today+=R.boss;setTimeout(()=>{const [ic,nm]=bossOf(b.topic);gConfetti();gModal(`<div class="gbig">🏆</div><h2 style="margin:8px 0 4px">打倒 ${esc(nm)} ${ic}！</h2><p style="margin:0">${esc(b.topic)} 答對 ${b.max} 題，+${R.boss} XP</p><p class="muted">下週一會有新的弱點魔王。</p>`)},700)}}
+ gFx(ok?`+${v} XP${bs}${gCombo>=3?'　🔥 連對 '+gCombo:''}`:`+${v} XP　下一題加油`,!ok);
  if(G.xp>=G.next){let L=G.level,i=0;while(G.levels[i]!=null&&G.xp>=G.levels[i]){L++;i++}G.cur=G.levels[i-1];G.next=G.levels[i]||G.next*2;G.level=L;
   const rk=G.ranks.filter(r=>r.lv<=L).pop();G.rank=rk?rk.t:G.rank;const nr=G.ranks.filter(r=>r.lv<=L+1).pop();G.nextRank=nr?nr.t:G.rank;setTimeout(gLevelUp,500)}
  gRefresh()}
@@ -356,9 +362,25 @@ function gQuests(){if(!G)return '';const opened=localStorage.getItem(GCK)===G.hi
    :`<div class="center" style="margin-top:10px"><span class="gchest" data-act="chest" role="button" tabindex="0" aria-label="打開今日寶箱">🎁</span><div class="muted">每日題數達成！點寶箱領今天的必背</div></div>`)
   :!G.goalDone?'<p class="muted" style="margin:8px 0 0">🎁 完成每日題數就能開今日寶箱</p>':'';
  return `<div class="card"><h2>🎯 每日任務</h2>${G.quests.map(q=>{const dn=q.cur>=q.max;return `<div class="gq ${dn?'done':''}"><span>${dn?'✅':'⬜'}</span><span style="min-width:9em">${esc(q.t)}</span><div class="gm2"><i style="width:${Math.round(q.cur/q.max*100)}%"></i></div><span class="muted">${q.cur}/${q.max}</span><span class="gxp">+${q.xp} XP</span></div>`}).join('')}${chest}</div>`}
+// 每週弱點魔王：名字只是好玩，題目就是那一類的一般練習
+const BOSS={'結石':['🪨','鹿角石巨人'],'前列腺疾病含癌症':['🌰','腫大核桃王'],'腎臟／輸尿管／膀胱腫瘤':['🐙','血尿章魚'],'腎上腺＆外生殖器腫瘤':['🌋','兒茶酚胺火山'],'生理解剖':['🗿','解剖石像'],'排尿功能障礙＆女性泌尿':['🌊','漏水海妖'],'男性學（含生殖）':['🦂','迷宮毒蠍'],'小兒泌尿':['👻','逆流小鬼'],'移植':['🧟','排斥殭屍'],'感染':['🦠','菌血魔'],'手術及併發症':['🕷️','併發症蜘蛛'],'外傷':['☄️','撞擊隕石']};
+const bossOf=t=>BOSS[t]||['👾',t];
+function gBoss(){const b=G&&G.boss;if(!b)return '';const [ic,nm]=bossOf(b.topic),dead=b.hp<=0,on=topic===b.topic;
+ return `<div class="card gboss ${dead?'dead':''}"><div class="gbi" aria-hidden="true">${dead?'🏆':ic}</div><div style="flex:1;min-width:200px"><h2 style="margin:0">⚔️ 本週魔王：${esc(nm)}</h2>
+ <div class="muted">${esc(b.topic)}${b.acc==null?'':`｜你最近 4 週正確率 ${b.acc}%`}</div>
+ <div class="ghp" role="img" aria-label="血量 ${b.hp} / ${b.max}"><i style="width:${Math.round(b.hp/b.max*100)}%"></i></div>
+ <div>${dead?`<b>已打倒！</b> +${G.rule.boss} XP，下週一會出現新的魔王。`:`血量 <b class="t">${b.hp}</b> / ${b.max}　答對這一類 1 題扣 1 滴，剩 ${b.left} 天，打倒 +${G.rule.boss} XP`}</div></div>
+ ${dead||on?'':`<button class="btn" data-act="practice" data-topic="${esc(b.topic)}">出戰</button>`}</div>`}
+// 讀書熱力圖：直的一欄一週（週一在上），顏色越深做越多
+function gHeat(){const h=G.heat;if(!h)return '';const C=13,lv=v=>v<=0?0:v<10?1:v<25?2:v<50?3:4,wk=Math.ceil(h.n.length/7),d0=Date.parse(h.from+'T00:00:00Z'),ds=i=>new Date(d0+i*864e5).toISOString().slice(0,10);
+ let mo='',lab='';const cells=h.n.map((v,i)=>{const x=Math.floor(i/7),d=ds(i);if(i%7===0&&d.slice(5,7)!==mo){mo=d.slice(5,7);if(x<wk-1)lab+=`<text x="${22+x*C}" y="9">${+mo}月</text>`}
+  return `<rect class="h${lv(v)}" x="${22+x*C}" y="${14+i%7*C}" width="11" height="11" rx="2.5" data-tip="${md(d)}：${v?v+' 題／卡':'沒有紀錄'}"/>`}).join('');
+ const act=h.n.filter(v=>v>0).length;
+ return `<div class="card"><h2>🗓️ 讀書熱力圖（近 17 週，讀了 ${act} 天）</h2><svg class="gheat" viewBox="0 0 ${24+wk*C} 106" role="img" aria-label="近 17 週讀了 ${act} 天">${lab}${['一','三','五','日'].map((t,i)=>`<text x="2" y="${23+i*2*C}">${t}</text>`).join('')}${cells}</svg>
+ <p class="muted" style="margin:6px 0 0">🛡️ 值班保護：漏掉一天不會斷，7 天內可用一次。${G.shield.used?`上次用在 ${md(G.shield.used)}。`:''}${G.shield.ready?'現在可以用。':'最近用過了，明天記得回來。'}最長連續 ${G.maxStreak} 天。</p></div>`}
 function gProg(){if(!G)return '';const got=G.ach.filter(a=>a.got).length;
  const H=G.hist.map(h=>({l:md(h.d),v:h.xp,tip:`${md(h.d)}：${h.xp} XP`}));
- return gBar()+`<div class="card"><h2>🏆 成就（${got}/${G.ach.length}）</h2><div class="gbadges">${G.ach.map(a=>`<div class="gbadge ${a.got?'':'lock'}" title="${esc(a.desc)}"><div class="gi">${a.icon}</div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`).join('')}</div></div>
+ return gBar()+gBoss()+gHeat()+`<div class="card"><h2>🏆 成就（${got}/${G.ach.length}）</h2><div class="gbadges">${G.ach.map(a=>`<div class="gbadge ${a.got?'':'lock'}" title="${esc(a.desc)}"><div class="gi">${a.icon}</div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`).join('')}</div></div>
  <div class="card"><h2>⭐ 經驗值（近 14 天，本週 ${G.week} XP）</h2>${miniChart(H,{kind:'bar',label:'每日經驗值'})}
  <p class="muted" style="margin:6px 0 0">答題 +${G.rule.ans}、答對再 +${G.rule.ok}、連對 3 題起每題 +${G.rule.combo3}（10 題起 +${G.rule.combo10}）；單字卡每張 +${G.rule.card}、模考 +${G.rule.mock}、口試 +${G.rule.oral}；達成每日題數 +${G.rule.goal}、每日任務 +${G.rule.quest}；連續天數每天最多再 +${G.rule.day*G.rule.dayMax}。</p>
  <div class="grank" style="margin-top:8px">${G.ranks.map(r=>`<span class="${G.level>=r.lv?'on':''}">Lv ${r.lv} ${esc(r.t)}</span>`).join('')}</div></div>`}
@@ -393,7 +415,7 @@ function todayView(){const g=gate();if(g)return g;
  const allDone=cur>=D.items.length;
  const tb=topic?`<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>🎯 主題練習：<b>${esc(topic)}</b>（${D.items.length} 題）</span><button class="btn ghost small" data-act="notopic">回到每日題目</button></div>`:'';
  const w=D.week,wb=w?`<a class="wk ${w.behind?'late':''}" href="#plan">📅 本週　${w.reading&&w.chGoal?`讀 <b class="t">${w.chDone}/${w.chGoal}</b> 章｜`:''}做題 <b class="t">${w.qDone}/${w.qGoal}</b>${w.behind?'　<span class="warn">落後了</span>':''}　→ 看計畫</a>`:'';
- return gBar()+stats()+wb+tb+(allDone?(RW?rwView():summary()):question())+gQuests()+logCard()}
+ return gBar()+stats()+wb+tb+(allDone?(RW?rwView():summary()):question())+gBoss()+gQuests()+logCard()}
 
 // ---------- 進度 ----------
 async function loadProg(){if(pBusy)return;pBusy=true;pErr='';render();
@@ -637,7 +659,7 @@ function oralView(){const g=gate();if(g&&!D)return g;if(OS)return oralResult();i
 function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():tab==='wrong'?wrongView():tab==='nb'?nbView():tab==='cards'?cardsView():oralView()}
 
 function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=isAns(L,it.ans),sec=Math.round((Date.now()-t0)/1000);
- ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();saveToday();gAnswer(ok);render();
+ ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();saveToday();gAnswer(ok,it.topic);render();
  const body={id:it.id,choice:L,sec,mode:'每日'};
  sent[it.id]=api('study.answer',body).then(()=>true,e=>{if(e.message!=='auth')qSet(qGet().concat([body]));return false})}
 // 「其實是猜的」：等作答送到再改排程；作答還沒送出去（離線）就記在待送的那一筆
