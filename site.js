@@ -20,20 +20,29 @@ try{const st=document.createElement('style');st.textContent=`
 /* 內文連結用各站主色（--lnk，深色模式自動變亮）；:where 不搶頁面自己的設定 */
 :where(main,#app) :where(a:not([class])){color:var(--lnk,var(--acc,#0b5563))}
 /* 外觀統一（所有網站）：卡片淡淡的陰影、可點的卡片滑過會浮起、按鈕滑過／按下有回饋、標題列淡淡的漸層；系統設定「減少動態效果」時不做動畫 */
-.card,.kpi,.tool{box-shadow:0 1px 2px rgba(15,38,43,.05)}
+.card,.kpi,.tool{box-shadow:0 1px 2px rgba(15,38,43,.04),0 6px 20px rgba(15,38,43,.045)}
 a.kpi,a.tool,.tool{transition:box-shadow .15s,transform .15s,border-color .15s}
 a.kpi:hover,a.tool:hover,.tool:hover{box-shadow:0 6px 18px rgba(15,38,43,.10);transform:translateY(-1px)}
 .btn,.hbtn,.tabs a,.tabs button{transition:filter .12s,background-color .15s,transform .08s}
 .btn:hover:not(:disabled){filter:brightness(.96)}.hbtn:hover{background-color:rgba(255,255,255,.24)}
 .btn:active:not(:disabled),.hbtn:active{transform:scale(.97)}
 .btn:disabled{opacity:.55;cursor:not-allowed}
-header{background-image:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0) 70%)}
+/* 標題列：同一個顏色由亮到深的斜漸層（深色模式再壓暗，晚上不刺眼）；標題前面是這個網站的 App 圖示（--ico，下面依檔名設定） */
+header{background-image:linear-gradient(135deg,light-dark(rgba(255,255,255,.12),rgba(0,0,0,.22)),light-dark(rgba(0,0,0,.22),rgba(0,0,0,.58)))}
+header h1{letter-spacing:.02em}header .hrow{align-items:center}
+.hasico header h1{position:relative;padding-left:50px;min-height:40px;display:flex;align-items:center;font-size:clamp(22px,2.6vw,29px)}
+.hasico header h1::before{content:'';position:absolute;left:0;top:50%;width:40px;height:40px;margin-top:-20px;border-radius:10px;background:var(--ico) center/cover;box-shadow:0 0 0 1.5px rgba(255,255,255,.35),0 2px 8px rgba(0,0,0,.25)}
+.hasico header h1 .logo{display:none}.hasico header h1+.sub{margin-top:3px}
+/* 卡片：圓角大一點、框線淡一點、陰影柔和；重點卡用淡淡的底色，不用左邊的粗色條 */
+.card,.kpi{border-radius:16px;border-color:color-mix(in srgb,var(--line) 75%,transparent)}
+.hero,.mine,.lead{border-left-width:1px!important;background-image:linear-gradient(165deg,var(--soft),transparent 55%)}
+.kpi b,.big{font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 .tabs{scrollbar-width:none;scroll-behavior:smooth}.tabs::-webkit-scrollbar{display:none}
 /* 電腦：分頁多時按鈕窄一點，還是放不下就換行，不會被切掉找不到 */
 @media (min-width:701px){header .tabs{flex-wrap:wrap}header .tabs a,header .tabs button{padding-left:12px;padding-right:12px}}
 @media (max-width:700px){
- header h1{font-size:23px!important;line-height:1.15!important}
+ header h1{font-size:21px!important;line-height:1.15!important}.hasico header h1{padding-left:38px;min-height:30px}.hasico header h1::before{width:30px;height:30px;margin-top:-15px;border-radius:8px}header .hrow{gap:8px!important}
  header #sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:calc(100vw - 32px)}
  header [data-share],header [data-inst]{font-size:0!important;padding:4px 11px!important;min-height:34px;display:inline-flex!important;align-items:center;justify-content:center;gap:0!important}
  header [data-share]::before{content:'🔗';font-size:17px}
@@ -44,13 +53,16 @@ header{background-image:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,25
  .hub a[href="hub.html#people"],.hub a[href="hub.html#links"]{display:none!important}
  /* 底部導覽列：分頁列固定在畫面最下面（像一般 App），單手拇指就按得到，捲到下面也不用回頂端換頁 */
  header{padding-bottom:12px!important}
- header .tabs{position:fixed!important;left:0;right:0;bottom:0;z-index:900;margin:0!important;max-width:none!important;background:var(--scrub,#0b5563);padding:5px 6px calc(5px + env(safe-area-inset-bottom))!important;gap:2px!important;box-shadow:0 -2px 14px rgba(0,0,0,.2)}
+ header .tabs{position:fixed!important;left:0;right:0;bottom:0;z-index:900;margin:0!important;max-width:none!important;background:linear-gradient(light-dark(transparent,rgba(0,0,0,.4)),light-dark(transparent,rgba(0,0,0,.4))) var(--scrub,#0b5563);padding:5px 6px calc(5px + env(safe-area-inset-bottom))!important;gap:2px!important;box-shadow:0 -2px 14px rgba(0,0,0,.2)}
  header .tabs a,header .tabs button{border-radius:10px!important;padding:8px 12px!important;min-height:42px;font-size:14px!important;display:inline-flex!important;align-items:center}
  header .tabs .sep{margin:8px 4px!important}
  body{padding-bottom:calc(66px + env(safe-area-inset-bottom))!important}
  .ertoast{bottom:calc(76px + env(safe-area-inset-bottom))!important}
- .tabs.tabs-more::after{content:'';position:sticky;right:0;flex:none;width:32px;margin-left:-32px;pointer-events:none;background:linear-gradient(to right,transparent,var(--scrub,#0b5563))}
+ .tabs.tabs-more::after{content:'';position:sticky;right:0;flex:none;width:32px;margin-left:-32px;pointer-events:none;background:linear-gradient(to right,transparent,light-dark(var(--scrub,#0b5563),color-mix(in srgb,var(--scrub,#0b5563) 60%,#000)))}
 }`;(document.head||document.documentElement).appendChild(st)}catch(e){}
+/* 標題列圖示：檔名對應的 App 圖示；Google 網址版沒有圖檔路徑，就只顯示標題 */
+try{const f=(location.pathname.split('/').pop()||'index.html').replace('.html',''),p={index:'',hub:'hub-',meeting:'meeting-',calendar:'calendar-',roster:'roster-',cancer:'cancer-',handoff:'handoff-',study:'study-',surg:'surg-',research:'research-'}[f];
+ if(p!==undefined&&/^http/.test(location.protocol)&&!/google/.test(location.hostname)){const h=document.documentElement;h.classList.add('hasico');h.style.setProperty('--ico','url('+dir()+p+'icon-192.png)')}}catch(e){}
 let tabsT=0;
 function tabsFix(){document.querySelectorAll('.tabs').forEach(t=>{const upd=()=>t.classList.toggle('tabs-more',t.scrollLeft+t.clientWidth<t.scrollWidth-6);
  if(!t.__tf){t.__tf=1;t.addEventListener('scroll',upd,{passive:true})}
@@ -109,9 +121,9 @@ const TOURS={
  'hub.html':[
   {t:'👋 這是科務入口',d:'全科共用的首頁：今天的刀房、值班、休假、公告，和所有網站的入口。'},
   {s:'#q',t:'🔎 全站搜尋',d:'找人員、公告、會議、待辦、教學、連結，打幾個字就出來。電腦按「/」可以直接開始打字。'},
-  {s:'#mine',t:'👤 我的今天',d:'選一次自己的名字，之後打開就看到自己今天和明天的刀、值班、要報告的會議和科會待辦。'},
+  {s:'#mine',t:'👤 我的今天',d:'選一次自己的名字，之後打開就看到自己今天和明天的刀、值班和要報告的會議。'},
   {s:'#dept',t:'🏥 今日科內',d:'今天和明天的刀房、急診刀、晨會、癌症討論會，還有今晚值班和休假。點數字就會打開那個網站。'},
-  {s:'#sites',t:'🧭 網站',d:'所有網站都在這裡，點圖示就打開。每個都可以各自加到主畫面。下面「⚡ 直接跳到」可以一步到匯入刀表、事項追蹤等分頁。'},
+  {s:'#sites',t:'🧰 工具',d:'所有網站和院內小工具都在這裡，點圖示就打開。每個都可以各自加到主畫面。下面「⚡ 直接跳到」可以一步到匯入刀表、事項追蹤等分頁。'},
   {s:'#tabs a[href="#people"]',t:'人員名冊',d:'全科的名字、級別、在職都在這裡改，所有網站會一起更新。'},
   {s:'#tabs a[href="#fb"]',t:'💬 回饋・更新',d:'有問題、想要新功能就寫在這裡；也看得到每次網站更新了什麼。'},
   {s:'#tabs a[href="#guide"]',t:'📖 教學',d:'每個網站怎麼用的簡單說明，也可以從這裡重看每個網站的導覽。'},
@@ -150,7 +162,8 @@ const TOURS={
  'surg.html':[
   {t:'👋 這是外科讀書',d:'外專與 ATLS 的背題、刷題、模考。需要登入。'},
   {s:'[data-exam]',t:'選考試',d:'先選要準備外專還是 ATLS。'},
-  {s:'.tabs',t:'分頁',d:'背題、刷題、模考、錯題、重點、進度。'}],
+  {s:'.tabs',t:'分頁',d:'背題、刷題、模考、錯題、重點、進度。'},
+  {s:'#fyear',t:'選年度',d:'只背、只考某一年的考古題。上傳的題目有寫年度才會出現。'}],
  'research.html':[
   {t:'👋 這是研究論文',d:'IRB 申請、論文進度、院內資料集目錄、寫作教學（病例報告、病例系列、世代研究、TriNetX 分類教學、投稿流程和院內研究資源）。IRB、寫作、工具不用登入；進度和資料集要登入。'},
   {s:'.tabs',t:'分頁',d:'論文進度（每位住院醫師手上的題目）、資料集、構想與截止日、成就、IRB、寫作、投 Urological Science、工具、科內 Notion 教學。'},

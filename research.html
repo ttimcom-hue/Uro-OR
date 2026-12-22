@@ -22,7 +22,8 @@ var hid=0;document.addEventListener('visibilitychange',function(){if(document.hi
 :root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0d0f1a);--card:light-dark(#fff,#161a2b);--ink:light-dark(#171c38,#e4e7f6);--mut:light-dark(#5d6385,#9aa0c0);--line:light-dark(#dcdfee,#2a2f48);--acc:light-dark(#2f3d8f,#8b98f2);--soft:light-dark(#e6e9f8,#1f2546);--ok:light-dark(#17774c,#4cc08a);--okbg:light-dark(#e2f4ea,#123224);--bad:light-dark(#c03434,#ff8a8a);--badbg:light-dark(#fde8e8,#3b1717);--warnbg:light-dark(#fff6d8,#33290f);--warn:light-dark(#8a6100,#e6c15a)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
-header{background:linear-gradient(135deg,#3a4c96,#1c2252);color:#fff;padding:16px max(4vw,14px) 0}
+:root{--scrub:#2f3d8f}
+header{background-color:var(--scrub);color:#fff;padding:16px max(4vw,14px) 0}
 .hrow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;max-width:880px;margin:auto}
 h1{font:800 clamp(22px,5vw,30px)/1.15 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;margin:0}
 .sub{opacity:.88;font-size:14px}
@@ -100,7 +101,7 @@ a{color:var(--acc)}
 </style>
 </head>
 <body>
-<header><div class="hrow"><div><h1>📑 研究論文</h1><div class="sub">IRB 申請・論文進度・資料集目錄・寫作教學</div></div><div class="hside" id="tools"></div></div>
+<header><div class="hrow"><div><h1>研究論文</h1><div class="sub">IRB 申請・論文進度・資料集目錄・寫作教學</div></div><div class="hside" id="tools"></div></div>
 <nav class="tabs" id="tabs"></nav></header>
 <main id="main"><p class="muted">載入中…</p></main>
 <script src="research-past.js?v=1"></script>
@@ -165,7 +166,8 @@ const act=p=>!DONE.includes(p.st)&&p.st!=='暫停';
 let SH={people:[],mc:[],subs:[],rep:[]},shBusy=false;
 /* 晨會「論文進度」報告（meeting/drive 的議程標題與投影片內文、meeting/plan 的議程項目；公開鍵、唯讀）：每位報告人最近一次 */
 function paperReps(md,mp){const RE=/論文進度|論文進展|paper\s*progress/i,out={};const who=t=>{const m=String(t).match(/[-－–—：:]\s*([^-－–—：:]+)$/);return m?m[1].split(/[、,，\/]/).map(x=>x.replace(/醫師|主任|部長|\s/g,'')).filter(x=>/^[\u4e00-\u9fff]{2,4}$/.test(x)):[]};
- const add=(d,t,lines)=>who(t).forEach(n=>{const o=out[n]=out[n]||{n,dates:[],last:'',lines:[]};if(!o.dates.includes(d))o.dates.push(d);if(d>o.last){o.last=d;o.lines=lines||[]}});
+ /* 投影片備註裡的頁碼占位符（‹#›）和空行不要顯示 */
+ const add=(d,t,lines)=>who(t).forEach(n=>{const o=out[n]=out[n]||{n,dates:[],last:'',lines:[]};if(!o.dates.includes(d))o.dates.push(d);if(d>o.last){o.last=d;o.lines=(lines||[]).filter(t=>!/^\s*(‹#›|<#>|&lsaquo;#&rsaquo;)?\s*$/.test(String(t)))}});
  (((md||{}).weeks)||[]).forEach(w=>(w.outline||[]).forEach(t=>{if(!RE.test(t))return;const nr=s=>String(s).replace(/[\s\-–—:：]/g,''),n=(w.notes||[]).find(x=>nr(x.title)===nr(t)||RE.test(x.title));add(w.d,t,n?n.lines:[])}));
  (((mp||{}).items)||[]).forEach(x=>{if(x&&!x.del&&x.d&&RE.test(x.title||''))add(x.d,x.title+(x.who?' - '+x.who:''),String(x.note||'').split(/\n+/).filter(Boolean))});
  const today=new Date().toISOString().slice(0,10);return Object.values(out).map(o=>({...o,dates:o.dates.filter(d=>d<=today).sort().reverse()})).filter(o=>o.dates.length).sort((a,b)=>a.dates[0]<b.dates[0]?1:-1)}

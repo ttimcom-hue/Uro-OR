@@ -1018,7 +1018,8 @@ function hoApDocOk_(em,id){const C=CacheService.getScriptCache(),ck='apok:'+id+'
   if(!ok)ok=f.getEditors().some(x=>em_(x.getEmail())===em);
   if(!ok)throw new Error('你不是這份交班單的擁有者或編輯者');
   C.put(ck,'1',600)}
-function hoApCfg_(em){const a=(userGet_(em).ap)||{};return{prompt:String(a.prompt||''),doc:String(a.doc||''),title:String(a.title||'')}}
+function hoApCfg_(em){const a=(userGet_(em).ap)||{},doc=String(a.doc||'');let bar=false;try{bar=!!(doc&&typeof ghExtra_==='function'&&ghExtra_()[doc])}catch(e){}
+  return{prompt:String(a.prompt||''),doc,title:String(a.title||''),bar}}
 function hoApCfgPut_(em,b){const u=userGet_(em),a=u.ap||{};
   if(b.prompt!=null){const p=String(b.prompt);if(p.length>20000)throw new Error('提示詞太長（最多 20000 字）');a.prompt=p}
   if(b.doc!=null){const id=b.doc?hoDocIdOf_(b.doc):'';if(b.doc&&!id)throw new Error('看不懂這個網址：請貼 Google 文件的網址');
@@ -1030,6 +1031,10 @@ function hoApCfgPut_(em,b){const u=userGet_(em),a=u.ap||{};
 function hoApCfgUse_(em){const id=hoApCfg_(em).doc;if(!id)throw new Error('還沒設定自己的交班單：到面板「⚙ 設定」貼上網址');hoApDocOk_(em,id);HO_ALT=id}
 function hoApi_(b){HO_ALT='';if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()?sessEmail_(b.sess):'';const me=em?meFor_(em):null,who=me?(me.name||em.split('@')[0]):'';
   if(b.op==='cfg'||b.op==='cfgput'){if(!em)throw new Error('auth');return b.op==='cfg'?hoApCfg_(em):hoApCfgPut_(em,b)}
+  // 🩺 在自己的交班單建立側邊欄（交班單小幫手，Updater.gs 的 ghSidebarFor_）：一定是自己設定、自己是擁有者／編輯者的那份
+  if(b.op==='sidebar'){if(!em)throw new Error('auth');const id=hoApCfg_(em).doc;if(!id)throw new Error('先在上面設定自己的交班單');hoApDocOk_(em,id);
+    if(typeof ghSidebarFor_!=='function')throw new Error('科務入口還沒更新，請稍後再試');
+    const L=LockService.getScriptLock();L.waitLock(30000);try{const r=ghSidebarFor_(id);return Object.assign(hoApCfg_(em),{made:r.made,msg:r.msg})}finally{L.releaseLock()}}
   if(b.mine){if(!em)throw new Error('auth');hoApCfgUse_(em);
     if(/^(arun|astat|put|del)$/.test(b.op))throw new Error('自己的交班單不能用這個功能');
     if(b.op==='apoll')return{cmd:null}}   // 手機遙控只給黃部長交班單
@@ -1106,7 +1111,9 @@ const GCAL_MAX=80;
 function gcalReady_(){return typeof Calendar!=='undefined'&&Calendar&&Calendar.Events}
 function gcalKey_(me,withR,all){return(all?'all':'me_'+String(me).replace(/[^\w\-]/g,''))+(withR?'_r':'')}
 function gcalParse_(k){const m=String(k).match(/^(all|me_([\w\-]+))(_r)?$/);return m?{all:m[1]==='all',me:m[2]||'',withR:!!m[3]}:null}
-function gcalApi_(p){if(!gcalReady_())throw new Error('GCAL_SETUP');
+/* Calendar 進階服務在 Apps Script 綁的 Cloud 專案沒開 Google Calendar API 時，Google 回英文長訊息；轉成 GCAL_API_OFF 讓網頁顯示設定步驟 */
+function gcalApi_(p){try{return gcalApi0_(p)}catch(e){const m=String(e&&e.message||e);if(/has not been used in project|accessNotConfigured|SERVICE_DISABLED|API has not been enabled|it is disabled/i.test(m))throw new Error('GCAL_API_OFF');throw e}}
+function gcalApi0_(p){if(!gcalReady_())throw new Error('GCAL_SETUP');
   const all=p.all==='1',withR=p.r==='1',me=String(p.me||'');
   if(!all){const P=((JSON.parse(dataGet_('common/people')||'null')||{}).people||[]).find(x=>x&&x.id===me);if(!P)throw new Error('名冊沒有這個人');}
   const k=gcalKey_(me,withR,all),SP=PropertiesService.getScriptProperties();let id=SP.getProperty('GCAL_'+k),fresh=false;

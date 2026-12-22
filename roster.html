@@ -6,13 +6,16 @@
   App 從主畫面圖示打開時網址帶 ?source=pwa（manifest 的 start_url）→ 記下這個 App 的網站（or:pwaHome）。
   之後若是「新的一次開啟」（sessionStorage 是空的，iOS 會直接開回上次的頁面）或離開超過 10 分鐘再回來，而目前不在那個網站，就轉回去。
   同一次使用中點來點去不受影響；行事曆（calendar.html）算科務入口的一部分。所有網站的 <head> 都有這一段，要一起改。 */
-(function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:')return;
+(function(){try{var st=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone;if(!st||window.OR_HOST==='gas'||location.protocol==='file:'||/[?&]site=/.test(location.search))return;
 var site=function(p){return p.replace(/index\.html$/,'')},here=site(location.pathname),L=localStorage,S=sessionStorage,K='or:pwaHome',go=function(h){location.replace(h+'?source=pwa')};
 if(/[?&]source=pwa(&|$)/.test(location.search))L.setItem(K,here);
 else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('or:pwaSess','1');go(h);return}}
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
+<script src="or-site.js?v=2"></script>
+<script>/* 各醫院的排班（?site=代碼）：or-site.js 沒載入成功就不要打開，免得外院看到、改到我們科的班表 */
+if(/[?&]site=/.test(location.search)&&!window.OR_SITE&&window.OR_HOST!=='gas'){location.replace('open.html#board');document.write('<plaintext style="display:none">')}</script>
 <script src="demo.js?v=2"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="排班"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="roster.webmanifest"><link rel="apple-touch-icon" href="roster-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="roster-favicon.png?v=2"><meta name="theme-color" content="#1f6f4a"><meta property="og:title" content="泌尿科 住院醫師排班"><meta property="og:description" content="住院醫師值班（刀班、ICU、急診）自動排班、換班、統計與匯出"><meta property="og:image" content="og-roster.png?v=2"><meta property="og:type" content="website">
@@ -135,7 +138,7 @@ table.set input[type=checkbox]{min-height:0;width:18px;height:18px}
 </style>
 </head>
 <body>
-<header><div class="hrow"><div><h1>🧮 泌尿科 住院醫師排班</h1><div class="sub" id="sub"></div></div><div class="hside"><span class="sub" id="sync"></span><span class="hside" id="tools"></span></div></div>
+<header><div class="hrow"><div><h1>泌尿科 住院醫師排班</h1><div class="sub" id="sub"></div></div><div class="hside"><span class="sub" id="sync"></span><span class="hside" id="tools"></span></div></div>
 <nav class="tabs" id="tabs"></nav></header>
 <main id="app"><p class="note">載入中…</p></main>
 <script src="auth.js?v=1"></script>
@@ -318,7 +321,7 @@ if(typeof module!=='undefined')module.exports=RE;
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const NOTION_URL='https://shengmin.notion.site/a40ece61b33441b8950284c54ab01f55';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('or:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('or:'+k,JSON.stringify(v))}catch(e){}}};
-let gs=LS.get('gsync');if(!gs||!gs.url)gs={url:SYNC_URL,token:'',on:true};
+let gs=LS.get('gsync');if(!window.OR_SITE&&(!gs||!gs.url))gs={url:SYNC_URL,token:'',on:true};
 const on=()=>gs.on&&gs.url;
 const AQ=()=>window.AUTH?AUTH.q():'',AB=o=>window.AUTH?AUTH.body(o):o;
 const q_=k=>gs.url+(gs.url.includes('?')?'&':'?')+k+'&token='+encodeURIComponent(gs.token||'')+AQ();
@@ -333,8 +336,9 @@ const DOW='日一二三四五六';
 const TODAY=iso(new Date());
 const TN={wd:'平',sat:'六',hol:'日(含連假)'};
 const COLORS=['','#c9c9c9','#a4c2f4','#cfe2f3','#ffe599','#ffff00','#b6d7a8','#e69138','#d5a6bd','#ea9999','#b4a7d6','#76d7c4'];
-const DEF_UNITS=['4BI','3BI前','3BI後','3BI全'];
-const defCfg=()=>({units:DEF_UNITS.slice(),tpl:Object.fromEntries(RE.TPL_KEYS.map(k=>[k,{icu:['3BI全'],or:1}])),res:{},rules:{gap:2,soft:3,er:'icu',carry:true,block:true},disp:'full'});
+const DEPT=window.OR_SITE?OR_SITE.name+' '+OR_SITE.dept+' ':'泌尿科';
+const DEF_UNITS=window.OR_SITE?['ICU']:['4BI','3BI前','3BI後','3BI全'];
+const defCfg=()=>({units:DEF_UNITS.slice(),tpl:Object.fromEntries(RE.TPL_KEYS.map(k=>[k,{icu:window.OR_SITE?[]:['3BI全'],or:1}])),res:{},rules:{gap:2,soft:3,er:'icu',carry:true,block:true},disp:'full'});
 const nextYm=()=>{const d=new Date();return d.getDate()>=10?RE.addMonth(TODAY.slice(0,7),1):TODAY.slice(0,7)};
 let ym=(location.hash.match(/m=(\d{4}-\d{2})/)||[])[1]||LS.get('rosterYm')||nextYm();
 let tab=(location.hash.match(/t=(\w+)/)||[])[1]||'grid';
@@ -433,11 +437,12 @@ addEventListener('pagehide',()=>{if(dirty)try{navigator.sendBeacon&&navigator.se
 const newer=(a,b)=>!a?b:!b?a:(+a.ts||0)>=(+b.ts||0)?a:b;
 async function load(){const keys=['common/people','roster/cfg','roster/'+ym,'roster/'+RE.addMonth(ym,-1),'config/main','meeting/cal'];for(let i=2;i<=6;i++)keys.push('roster/'+RE.addMonth(ym,-i));
  S.cfg=newer(null,LS.get('roster/cfg'))||S.cfg;S.mon=LS.get('roster/'+ym)||S.mon;
- if(!on()){S.loading=false;S.err='nosync';render();return}
+ if(window.OR_SITE)S.board=(LS.get('config/main')||{}).cfg||null;
+ if(!on()){S.loading=false;if(window.OR_SITE){S.prev=LS.get('roster/'+RE.addMonth(ym,-1));S.hist={};for(let i=1;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=LS.get('roster/'+RE.addMonth(ym,-i));fixCfg()}else S.err='nosync';render();return}
  try{const r=await getMany(keys);const v=i=>r[i]&&r[i].status==='fulfilled'?r[i].value:null;
   S.people=v(0)||S.people;const c=newer(v(1),LS.get('roster/cfg'));if(c)S.cfg=c;
   if(!dirty){const m=newer(v(2),LS.get('roster/'+ym));S.mon=m||{};if(m&&v(2)&&m!==v(2)&&(+m.ts||0)>(+v(2).ts||0)){dirty=1;queueSave()}}
-  S.prev=v(3);S.board=(v(4)||{}).cfg||null;S.mcal=v(5);S.hist={};S.hist[RE.addMonth(ym,-1)]=v(3);for(let i=2;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=v(4+i);
+  S.prev=v(3);S.board=(v(4)||{}).cfg||(window.OR_SITE?S.board:null);S.mcal=v(5);S.hist={};S.hist[RE.addMonth(ym,-1)]=v(3);for(let i=2;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=v(4+i);
   S.err=''}catch(e){S.err='conn'}
  S.loading=false;fixCfg();render()}
 function fixCfg(){const c=CFG(),d=defCfg();c.units=c.units&&c.units.length?c.units:d.units;c.tpl=Object.assign(d.tpl,c.tpl||{});c.res=c.res||{};c.rules=Object.assign(d.rules,c.rules||{});c.disp=c.disp||'full'}
@@ -523,7 +528,7 @@ function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=e
  const tip=edit?(brush==='need'?'<p class="note noprint">需求模式：點右邊「刀」「ICU 單位」格子切換這天要不要排；點左邊日期切換 平日→週六→假日→自動。</p>':brush==='swap'?'<p class="note noprint">換班：先點有班的格子，再點要換的人（同一天＝代班／互換；不同天＝兩人對調）。換完自動鎖定。</p>':''):`<p class="note noprint">要排班或填不可值班的日子，按右上「✏️ 編輯」。點名字可以標出自己的那一欄。</p>`;
  const leg=`<div class="legend"><span><i style="background:#111"></i>不可（休假自動帶入）</span><span>△ 盡量不要</span><span>○ 想值</span><span><i style="background:light-dark(#fff2cc,#3a3214)"></i>週六</span><span><i style="background:light-dark(#ffd966,#4a3a0c)"></i>週日・國定假日</span><span>● 左上小點＝鎖定（手動）</span><span style="color:var(--red)">缺＝還沒排</span></div>`;
  const mine=me&&!edit?myCard(D,er):'';
- return `${pal}${tip}${mine}<div class="printonly"><h2>${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月 泌尿科住院醫師班表</h2></div>
+ return `${pal}${tip}${mine}<div class="printonly"><h2>${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月 ${DEPT}住院醫師班表</h2></div>
  <div class="gwrap"><table class="g ${edit?'ed':''}"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${head}</tfoot></table></div>${leg}
  <div class="grid2 noprint" style="margin-top:12px"><section class="card"><h2>需要處理 <small>${nE?`<span class="chip r">${nE} 個問題</span>`:'<span class="chip g">沒有問題</span>'} ${nW?`<span class="chip a">${nW} 個提醒</span>`:''}</small></h2>${iss.length?`<ul class="iss">${iss.slice(0,80).map(x=>`<li class="${x.lv}" ${x.d?`data-act="jump" data-d="${x.d}"`:''}>${x.d?`<b class="t">${md(x.d)}</b> `:''}${esc(x.msg)}</li>`).join('')}</ul>`:'<p class="note">全部排滿，沒有違反規則。</p>'}</section>
  ${miniStats(D)}</div>${logCard()}`}
@@ -586,7 +591,7 @@ function outPage(D){const m=MON(),P=shown();
   <h3>個人行事曆</h3><div class="row"><select id="icsWho" aria-label="選人">${P.map(p=>`<option value="${esc(p.id)}" ${me===p.id?'selected':''}>${esc(nameOf(p.id))}</option>`).join('')}</select><button class="btn" data-act="ics">📅 下載 .ics（加到手機／Google 日曆）</button></div>
   <p class="note">.ics 只包含這個月的值班；換班後要重新下載。</p></section>
  <section class="card"><h2>🔄 同步到其他網站</h2><p>${m.pub?'<span class="chip g">✓ 已公告，正在同步</span>':'<span class="chip a">草稿還不會同步</span>'}</p>
-  <p class="note">公告後，${+ym.slice(5)} 月的班表會自動出現在：科務入口首頁「今晚值班」與「我的值班」、行事曆（每天的值班、出席調查標「值班無法參加」）、LINE 機器人「值班／我的值班」，以及刀房調度板（打開時自動把「值（刀）」寫成二線、「值(ICU)」寫成 ICU，扣掉當天人力；一線、總值不動）。之後換班也會跟著更新。外科部值班表再上傳時，調度板這個月以這裡為準。</p>
+  ${window.OR_SITE?'<p class="note">按「現在就寫進刀房調度板」，值班的人就會出現在你們刀房版的人力裡。接了自己的試算表，同事打開就看得到。</p>':`<p class="note">公告後，${+ym.slice(5)} 月的班表會自動出現在：科務入口首頁「今晚值班」與「我的值班」、行事曆（每天的值班、出席調查標「值班無法參加」）、LINE 機器人「值班／我的值班」，以及刀房調度板（打開時自動把「值（刀）」寫成二線、「值(ICU)」寫成 ICU，扣掉當天人力；一線、總值不動）。之後換班也會跟著更新。外科部值班表再上傳時，調度板這個月以這裡為準。</p>`}
   <button class="btn" data-act="board">現在就寫進刀房調度板</button> <span class="note" id="bmsg">${m.board?'上次套用：'+new Date(m.board).toLocaleString('zh-TW'):''}</span></section>
  <section class="card"><h2>📣 公告</h2>${m.pub?`<p>已在 ${new Date(m.pub.ts).toLocaleString('zh-TW')} 公告。之後的修改會記在班表下方「公告後的異動」。</p><button class="btn" data-act="unpub">改回草稿</button>`:`<p class="note">排好、大家確認後按「公告」：班表標示「已公告」，之後換班都會留下紀錄。</p><button class="btn p" data-act="pub">✓ 公告這個月的班表</button>`}
   <h3>備註</h3><textarea data-ch="note" rows="3" style="width:100%" placeholder="例如：換班請先找好人再告訴總醫師">${esc(m.note||'')}</textarea></section>
@@ -607,22 +612,22 @@ function xlsHtml(D){const{head,rows,P,U}=gridMatrix(D,{x:''}),m=MON(),{req}=reqA
  const hr=`<tr>${th('')}${P.map(p=>th(nameOf(p.id),rc(p).color||'#eeeeee')).join('')}${th('急診')}${th('刀')}${U.map(u=>th(u)).join('')}</tr>`;
  const body=rows.map((r,i)=>{const dy=D[i],bg=dy.t==='hol'?'#ffd966':dy.t==='sat'?'#fff2cc':'#ffffff';return `<tr>${r.map((v,j)=>{const p=P[j-1];const x=p&&((req[p.id]||{})[dy.d]==='x')&&!v;return `<td style="border:1px solid #999;text-align:center;background:${x?'#000000':bg}">${esc(v)}</td>`}).join('')}</tr>`}).join('');
  const st=sm.map((r,i)=>`<tr>${r.map((v,j)=>`<td style="border:1px solid #999;text-align:center;${i===0&&j?'font-weight:bold;background:'+(rc(P[j-1]).color||'#eeeeee'):''}${/班|班數/.test(r[0])&&i?';font-weight:bold;background:#d9d9d9':''}">${esc(v)}</td>`).join('')}</tr>`).join('');
- return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><h3>${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月 泌尿科住院醫師班表</h3><table>${hr}${body}${hr}</table><br><table>${st}</table>${m.note?`<p>${esc(m.note)}</p>`:''}</body></html>`}
-function lineText(D){const m=MON(),er=erNow(D);const L=[`📋 ${+ym.slice(5)} 月泌尿科住院醫師班表${m.pub?'':'（草稿）'}`];
+ return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><h3>${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月 ${DEPT}住院醫師班表</h3><table>${hr}${body}${hr}</table><br><table>${st}</table>${m.note?`<p>${esc(m.note)}</p>`:''}</body></html>`}
+function lineText(D){const m=MON(),er=erNow(D);const L=[`📋 ${+ym.slice(5)} 月${DEPT}住院醫師班表${m.pub?'':'（草稿）'}`];
  D.forEach(dy=>{const a=(m.asg||{})[dy.d]||{icu:{},or:[]};const icu=CFG().units.filter(u=>(a.icu||{})[u]).map(u=>`${nameOf(a.icu[u])}(${u})`);const or=(a.or||[]).filter(Boolean).map(nameOf);
   if(!icu.length&&!or.length)return;L.push(`${+ym.slice(5)}/${dy.d}${DOW[dy.dow]}${dy.t!=='wd'?'*':''}　${or.length?'刀 '+or.join('、'):''}${or.length&&icu.length?'｜':''}${icu.length?'ICU '+icu.join('、'):''}${er[dy.d]?'｜急診 '+nameOf(er[dy.d]):''}`)});
  if(m.note)L.push('',m.note);L.push('','（* 週末・假日）');return L.join('\n')}
-function icsText(D,id){const m=MON(),er=erNow(D),now=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Uro-OR//roster//ZH','CALSCALE:GREGORIAN','X-WR-CALNAME:泌尿科值班'];
+function icsText(D,id){const m=MON(),er=erNow(D),now=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Uro-OR//roster//ZH','CALSCALE:GREGORIAN','X-WR-CALNAME:'+(window.OR_SITE?OR_SITE.name+OR_SITE.dept:'泌尿科')+'值班'];
  D.forEach(dy=>{const du=dutyOf(dy.d,id);if(!du)return;const d0=RE.dsOf(ym,dy.d).replace(/-/g,''),n=new Date(RE.dsOf(ym,dy.d)+'T00:00:00');n.setDate(n.getDate()+1);const d1=iso(n).replace(/-/g,'');
   L.push('BEGIN:VEVENT',`UID:roster-${ym}-${dy.d}-${id}@uro-or`,`DTSTAMP:${now}`,`DTSTART;VALUE=DATE:${d0}`,`DTEND;VALUE=DATE:${d1}`,`SUMMARY:${du.k==='icu'?'值班 ICU '+du.u:'值班（刀）'}${er[dy.d]===id?'＋急診':''}`,'TRANSP:TRANSPARENT','END:VEVENT')});
  L.push('END:VCALENDAR');return L.join('\r\n')}
-async function pushBoard(D){const b=$('#bmsg');if(!on()){if(b)b.textContent='未設定同步';return}if(!confirm(`把 ${+ym.slice(5)} 月的刀班／ICU 寫進刀房調度板？調度板同月原本的二線、ICU 會被取代。`))return;
+async function pushBoard(D){const b=$('#bmsg'),loc=window.OR_SITE&&!on();if(!on()&&!loc){if(b)b.textContent='未設定同步';return}if(!confirm(`把 ${+ym.slice(5)} 月的刀班／ICU 寫進刀房調度板？調度板同月原本的二線、ICU 會被取代。`))return;
  if(b)b.textContent='套用中…';
- try{const v=await get('config/main');if(!v||!v.cfg)throw new Error('讀不到調度板設定');const c=v.cfg;c.duty=c.duty||{};const ids=new Set(residents().map(p=>p.id));const resIds=new Set((c.res||[]).map(r=>r.id));let n=0,miss=new Set();
+ try{const v=(loc?null:await get('config/main'))||(window.OR_SITE?LS.get('config/main'):null);if(!v||!v.cfg)throw new Error('讀不到調度板設定');const c=v.cfg;c.duty=c.duty||{};const ids=new Set(residents().map(p=>p.id));const resIds=new Set((c.res||[]).map(r=>r.id));let n=0,miss=new Set();
   D.forEach(dy=>{const ds=dy.ds,cur=(c.duty[ds]||[]).filter(x=>{const[r,ro]=String(x).split(':');return!(ids.has(r)&&(ro==='sec'||ro==='icu'||!ro))});const a=(MON().asg||{})[dy.d]||{icu:{},or:[]};
    (a.or||[]).filter(Boolean).forEach(id=>{if(!resIds.has(id))miss.add(nameOf(id));cur.push(id+':sec');n++});Object.values(a.icu||{}).filter(Boolean).forEach(id=>{if(!resIds.has(id))miss.add(nameOf(id));cur.push(id+':icu');n++});
    if(cur.length)c.duty[ds]=cur;else delete c.duty[ds]});
-  c.dutyRoster=c.dutyRoster||{};c.dutyRoster[ym]=+MON().ts||Date.now();const o={cfg:c,ts:Date.now()};await set('config/main',o);LS.set('config/main',o);S.board=c;
+  c.dutyRoster=c.dutyRoster||{};c.dutyRoster[ym]=+MON().ts||Date.now();const o={cfg:c,ts:Date.now()};if(!loc)await set('config/main',o);LS.set('config/main',o);S.board=c;
   mut(m=>{m.board=Date.now()});msg=`✓ 已套用到刀房調度板：${n} 人次。`+(miss.size?`${[...miss].join('、')} 不在調度板名單，調度板不會顯示。`:'');render()}catch(e){const b2=$('#bmsg');if(b2)b2.textContent='套用失敗：'+e.message}}
 
 /* ---------- 事件 ---------- */
@@ -691,8 +696,8 @@ if(window.AUTH){AUTH.init(gs.url,gs.token);addEventListener('auth:change',()=>{c
 
 function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}
 /* 加到主畫面、分享、toast()、copyText() 在共用的 site.js */
-function shareLink(){return location.origin+location.pathname.replace(/[^/]*$/,'')+'roster.html?openExternalBrowser=1#t=grid&m='+ym}
-window.SITE=Object.assign(window.SITE||{},{page:'roster.html',title:'泌尿科 住院醫師班表',icon:'roster-apple-touch-icon.png?v=2',shareLink});
+function shareLink(){return location.origin+location.pathname.replace(/[^/]*$/,'')+'roster.html?'+(window.OR_SITE?'site='+OR_SITE.code+'&':'')+'openExternalBrowser=1#t=grid&m='+ym}
+window.SITE=Object.assign(window.SITE||{},{page:'roster.html',title:window.OR_SITE?DEPT+'住院醫師班表':'泌尿科 住院醫師班表',icon:'roster-apple-touch-icon.png?v=2',shareLink});
 </script>
 </body>
 </html>

@@ -99,30 +99,63 @@ function ghLinkKey_() {
   if (!k) { k = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''); P.setProperty('HD_LINK_KEY', k); }
   return k;
 }
+// 每小時：黃部長交班單（HD_SCRIPT_ID）＋其他主治自己建立的側邊欄（HD_EXTRA＝{交班單 id: 指令碼 id}，ghSidebarFor_ 建的）都更新
 function ghDocScript_() {
-  const id = PropertiesService.getScriptProperties().getProperty('HD_SCRIPT_ID');
-  if (!id) return '';
+  const P = PropertiesService.getScriptProperties(), id = P.getProperty('HD_SCRIPT_ID'), ex = ghExtra_();
+  if (!id && !Object.keys(ex).length) return '';
+  const src = ghDocSrc_();
+  if (!src) return '';
+  let out = '';
+  Object.keys(ex).forEach(d => { try { ghDocPush_(ex[d], src, true); } catch (e) { console.log('其他主治的交班單側邊欄更新失敗', d, e); } });
+  if (id) out = ghDocPush_(id, src);
+  return out;
+}
+function ghExtra_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('HD_EXTRA') || '{}') || {}; } catch (e) { return {}; } }
+function ghDocSrc_() {
   const r = UrlFetchApp.fetch(GH_RAW + 'HandoffDoc.gs', { muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) return '';
-  const src = r.getContentText(), sig = /^function hdHere\b/m;
-  if (!sig.test(src)) return '';
+  const src = r.getContentText();
+  return /^function hdHere\b/m.test(src) ? src : '';
+}
+// 其他主治「🩺 在我的交班單建立側邊欄」（Code.gs 的 hoApi_ op:'sidebar'）：在他的交班單建立綁定的 Apps Script 專案（科務入口帳號要是那份文件的編輯者），
+// 放進交班單小幫手（HandoffDoc.gs＋連線金鑰），記在 HD_EXTRA，之後每小時跟著更新。已經建過就只更新。回傳 {sid, made, msg}
+function ghSidebarFor_(docId) {
+  const P = PropertiesService.getScriptProperties(), ex = ghExtra_();
+  const src = ghDocSrc_();
+  if (!src) throw new Error('讀不到 GitHub 上的交班單小幫手程式，請稍後再試');
+  let sid = ex[docId], made = false;
+  if (sid) { try { ghApi_('get', sid); } catch (e) { sid = ''; } }   // 被刪掉了就重建
+  if (!sid) {
+    const p = ghApi_('post', '', { title: '交班單小幫手', parentId: docId });
+    if (!p.scriptId) throw new Error('建立 Apps Script 專案失敗');
+    sid = p.scriptId; made = true; ex[docId] = sid; P.setProperty('HD_EXTRA', JSON.stringify(ex));
+  }
+  const ch = ghDocPush_(sid, src, true);
+  return { sid, made, msg: made ? '已建立' : (ch || '已是最新') };
+}
+// extra＝其他主治的交班單：不放連線金鑰（他們是那份文件的編輯者，看得到專案內容；⚡ 書籤請用科務入口院內小工具頁產生），不寫更新紀錄
+function ghDocPush_(id, src, extra) {
+  const sig = /^function hdHere\b/m;
   const files = ghApi_('get', id + '/content').files, ch = [];
   let f = files.find(x => x.type === 'SERVER_JS' && ghName_(x.name) === 'handoffdoc') || files.find(x => x.type === 'SERVER_JS' && sig.test(x.source));
   if (!f) { f = { name: 'HandoffDoc', type: 'SERVER_JS', source: '' }; files.push(f); }
   if (f.source.trim() !== src.trim()) { f.source = src; ch.push('程式'); }
+  if (!extra) {
   const ksrc = '// 科務入口 Updater 自動產生：交班單側邊欄「⚡ A+ 交班書籤」跟科務入口換登入憑證用的連線金鑰。不要分享、不要放到 GitHub。\n' +
     "const HD_LINK_KEY = '" + ghLinkKey_() + "';\n";
   let kf = files.find(x => x.type === 'SERVER_JS' && x.name === 'HandoffLink');
   if (!kf) { kf = { name: 'HandoffLink', type: 'SERVER_JS', source: '' }; files.push(kf); }
   if (kf.source.trim() !== ksrc.trim()) { kf.source = ksrc; ch.push('連線金鑰'); }
+  }
   const m = files.find(x => x.type === 'JSON' && x.name === 'appsscript');
-  if (m) {
+  if (!m) { files.push({ name: 'appsscript', type: 'JSON', source: JSON.stringify({ timeZone: 'Asia/Taipei', exceptionLogging: 'STACKDRIVER', runtimeVersion: 'V8', oauthScopes: HD_SCOPES_ALL }, null, 2) }); ch.push('權限'); }
+  else {
     const j = JSON.parse(m.source), have = j.oauthScopes || [], add = (j.oauthScopes ? HD_SCOPES_ADD : HD_SCOPES_ALL).filter(x => have.indexOf(x) < 0);
     if (add.length) { j.oauthScopes = have.concat(add); m.source = JSON.stringify(j, null, 2); ch.push('權限（開側邊欄時要重新授權一次）'); }
   }
   if (!ch.length) return '';
   ghApi_('put', id + '/content', { files });
-  ghLog_('已更新交班單小幫手：' + ch.join('、'));
+  if (!extra) ghLog_('已更新交班單小幫手：' + ch.join('、'));
   return '已更新交班單小幫手：' + ch.join('、');
 }
 function ghDocScriptSetup() {
@@ -257,7 +290,7 @@ function ghApi_(method, path, body) {
   const opt = { method, muteHttpExceptions: true, contentType: 'application/json',
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } };
   if (body) opt.payload = JSON.stringify(body);
-  const r = UrlFetchApp.fetch(GH_API + path, opt);
+  const r = UrlFetchApp.fetch(path ? GH_API + path : GH_API.replace(/\/$/, ''), opt);   // path 空白＝建立新專案（POST /v1/projects）
   const t = r.getContentText();
   if (r.getResponseCode() >= 300) {
     const hint = /has not been used|disabled|usersettings/i.test(t)

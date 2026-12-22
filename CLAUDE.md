@@ -12,7 +12,7 @@
 - 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試；自動紀錄（`csAutoGet_`／`csAutoSet_`）改完跑 `node test/cancer-auto-test.js`；A+ 加入病理（`ccPath_`）跑 `node test/cancer-path-test.js`；狀態自動更新（`csAdvance_`）與手機版分組（`ccItem_`）跑 `node test/cancer-advance-test.js`。
 - 登入與「📨 申請存取權」（`auth.js`、`Code.gs` 的登入部分）：說明在 `docs/登入與權限.md`。改完跑 `node test/access-request-test.js` 與 `node test/gas-login-test.js`。Google 網址版網頁（`Code.gs` 的 `gasPage_`，`?page=study` 等）改完跑 `node test/gas-page-test.js`。
 - 展示版（`demo.html`、`demo.js`，給外院看的假資料版本）：說明在 `docs/共用架構.md`「展示版」。新增網站要在 `<head>` 載入 `demo.js`；程式裡加了真名要同步加進 `demo.js` 的 `NAMES`。改完跑 `node test/demo-test.js`。
-- Apps Script 自動更新（`Updater.gs`，含科務入口「🔄 立即更新」，說明在 `docs/共用架構.md`）：改完跑 `node test/gh-update-test.js`。
+- Apps Script 自動更新（`Updater.gs`，含科務入口「🔄 立即更新」，說明在 `docs/共用架構.md`）：改完跑 `node test/gh-update-test.js`；其他主治在自己交班單建立側邊欄（`ghSidebarFor_`／`ghDocPush_`）跑 `node test/gh-sidebar-test.js`。
 - 每日備份（`Code.gs` 的 `dailyBackup`）：說明在 `docs/共用架構.md`「每日備份」。改完跑 `node test/backup-test.js`。
 - 泌尿科科會網站（`meeting.html`）的事項追蹤：改完跑 `node test/meeting-todo-test.js`。
 - 交班單小幫手（Google 文件側邊欄）：`HandoffDoc.gs`，改完跑 `node test/handoff-doc.js`；交班網站伺服器程式改完跑 `node test/handoff-server.js`；交班網站頁面（`handoff.html`）的貼上流程跑 `node test/handoff-split-test.js` 與 `node test/handoff-paste-test.js`。
@@ -25,7 +25,7 @@
 - 泌尿專科讀書系統（Anki、題庫、`study.html`）：規格在 `study/規格.md`，開發讀 `study/開發說明.md`（PR 3 建立）；改完跑 `node test/study-test.js`；考古題匯入工具（`study/import-exams.js`）跑 `node test/study-import-test.js`、`node test/study-bonus-test.js`（加分試算）、`node test/study-bonus-import-test.js`（加分帶入研究論文、科會投稿狀況）、`node test/study-bonus-doc-test.js`（貼論文自動算分、產生附件4 Word）、`node test/study-nb-test.js`（讀書室 NotebookLM 連結）、`node test/study-bank-test.js`（個人題庫上傳；新增讀題的地方要走 `studyQs_`，見 `study/開發說明.md`），`node test/study-cards-test.js`（單字卡分頁瀏覽器測試），`node test/study-out-test.js`（外院帳號；任何 Google 帳號都能用，外院不能改全科共用的資料），**考題內容不能 commit**。
 - 外科讀書（外專＋ATLS，`surg.html`、`Surg.gs`）：說明在 `surg/說明.md`；改完跑 `node test/surg-test.js`、`node test/surg-page-test.js`（整頁瀏覽器測試）。題目由使用者自己上傳到私人試算表，**考題與 ATLS 教材內容不能 commit**。
 - 研究論文（`research.html`、`Research.gs`，科內 Notion 教學經過 `notes/WebApp.gs` 的 `research_doc`）：說明在 `docs/研究論文.md`；改完跑 `node test/research-test.js`。只存目錄（題目、階段、IRB 編號、資料集放哪裡），**不存病人資料、不收檔案**。
-- 醫院共用工具站（`open.html`、`Open.gs`、`open-tools.js`）與各院刀房版（`index.html?site=`、`or-site.js`、`open-backend.gs`）：說明在 `docs/共用工具站.md`；改完跑 `node test/open-test.js`。外院填的內容和科內網站同網域，顯示前一定要跳脫。
+- 醫院共用工具站（`open.html`、`open-run.html`、`Open.gs`、`open-tools.js`、小工具 `apps/`）、自建讀書網站（`surg.html?site=`、`surg-site.js`、`quiz-paste.js`）與各院刀房版、排班（`index.html?site=`、`roster.html?site=`、`or-site.js`、`open-backend.gs`）：說明在 `docs/共用工具站.md`；改完跑 `node test/open-test.js`，拆考題跑 `node test/quiz-paste-test.js`。外院填的內容和科內網站同網域，顯示前一定要跳脫；別人寫的小工具只能在 `open-run.html` 的隔離框裡跑。這裡只放程式，不放提示詞。
 - 載入速度（專科讀書、研究論文、外科讀書先畫本機上次資料、不等登入設定）：說明在 `docs/共用架構.md`「載入速度」；改了這三頁的載入或登入流程跑 `node test/load-speed-test.js`（要 jsdom：`npm i --no-save jsdom`，沒有就略過）。本機只能存讀書和論文目錄，**交班、癌症等病人資料不能存在手機**。
 - 離線快取（`sw.js`，所有網站共用）：網頁和程式網路優先（等超過 2.5 秒先給上次的版本，背景更新），圖片先用快取再背景更新。改完跑 `node test/sw-test.js`。
 - 手機通知（`Push.gs`、`sw.js` 的 push、科務入口「👤 我的帳號 › 🔔 手機通知」）：說明在 `docs/LINE與手機通知.md`。改完跑 `node test/push-test.js` 與 `node test/sw-push-test.js`；新功能通知（`pushNewFeatures_`，每天傍晚最多一則，讀 `changelog.js`）跑 `node test/push-news-test.js`；通知文字不能含病人資料。
