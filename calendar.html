@@ -20,7 +20,7 @@ var hid=0;document.addEventListener('visibilitychange',function(){if(document.hi
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://script.google.com" crossorigin><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f5f5f9,#0f0e16);--card:light-dark(#fff,#1a1824);--ink:light-dark(#1b1830,#e7e5f2);--mut:light-dark(#625d7a,#9c97b4);--line:light-dark(#dcdae6,#2e2b3d);--scrub:light-dark(#4b3b8f,#5a49a8);--soft:light-dark(#ecebf5,#252237);--red:#e5484d;--redbg:light-dark(#fdecec,#3a1a1c);--amb:#c77d00;--ambbg:light-dark(#fff4dc,#3a2c10);--ok:#1f8a5b;--okbg:light-dark(#e3f5ec,#13321f)}
+:root{color-scheme:light dark;--lnk:light-dark(#4b3b8f,#b3a6f5);--bg:light-dark(#f5f5f9,#0f0e16);--card:light-dark(#fff,#1a1824);--ink:light-dark(#1b1830,#e7e5f2);--mut:light-dark(#625d7a,#9c97b4);--line:light-dark(#dcdae6,#2e2b3d);--scrub:light-dark(#4b3b8f,#5a49a8);--soft:light-dark(#ecebf5,#252237);--red:light-dark(#c62f35,#ff8a8e);--redbg:light-dark(#fdecec,#3a1a1c);--amb:light-dark(#8f5a00,#f0b429);--ambbg:light-dark(#fff4dc,#3a2c10);--ok:light-dark(#17774c,#4cc08a);--okbg:light-dark(#e3f5ec,#13321f)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
 .t{font-family:Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -83,7 +83,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1p
 .ev .meta{font-size:13px;color:var(--mut)}
 .ev .side{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .dayh{font-weight:700;margin:16px 2px 6px;display:flex;gap:8px;align-items:baseline}.dayh .note{font-weight:400}
-.dayh.td{color:var(--scrub)}
+.dayh.td{color:var(--lnk)}
 .cnt{display:inline-flex;gap:6px;font-size:12.5px;white-space:nowrap}
 .cnt span{padding:0 6px;border-radius:99px;background:var(--soft)}
 .cnt .y{background:var(--okbg);color:var(--ok)}.cnt .n{background:var(--redbg);color:var(--red)}.cnt .m,.cnt .L{background:var(--ambbg);color:var(--amb)}
@@ -91,7 +91,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1p
 .rs{display:inline-flex;border:1px solid var(--line);border-radius:99px;overflow:hidden;background:var(--card);flex:none}
 .rs button{border:0;background:none;color:var(--mut);font:inherit;font-size:13px;padding:3px 10px;cursor:pointer;min-height:30px;white-space:nowrap}
 .rs button+button{border-left:1px solid var(--line)}
-.rs button.on.y{background:var(--ok);color:#fff}.rs button.on.n{background:var(--red);color:#fff}.rs button.on.m{background:var(--amb);color:#fff}
+.rs button.on.y{background:var(--ok);color:light-dark(#fff,#14121d)}.rs button.on.n{background:var(--red);color:light-dark(#fff,#14121d)}.rs button.on.m{background:var(--amb);color:light-dark(#fff,#14121d)}
 .rs[aria-disabled=true] button{cursor:default}
 /* 週 */
 .wgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
@@ -397,7 +397,7 @@ function attPage(){const[a,b]=rangeOf('att');let O=occs(a,b).filter(needsAtt);co
  const rows=O.map(o=>{const inv=new Set(invited(o).map(p=>p.id));return `<tr><td class="ev0" data-act="open" data-k="${esc(o.key)}"><b style="color:${CC[o.cat]}">${esc(o.title)}</b><span class="note">${md(o.date)} ${esc(o.time||'')}</span> ${cntHtml(o)}</td>
   ${L.map(p=>{const s=inv.has(p.id)?stOf(o,p):'x';if(s==='y')tot[p.id]++;const ok=inv.has(p.id)&&canSet(p.id)&&s!=='L';return `<td class="${gfirst.has(p.id)?'grp ':''}${ok?'cl':''}" ${ok?`data-act="cyc" data-k="${esc(o.key)}" data-p="${esc(p.id)}"`:''} title="${esc(pname(p)+'：'+(s==='x'?'不在邀請名單':s==='L'?leaveOf(p,o.date):ST[s][1]))}"><span class="st ${s}">${s==='x'?'·':ST[s][0]}</span></td>`}).join('')}</tr>`}).join('');
  return navBar('att')+catBar()+`<p class="note">只列重要醫學會（學會／研討會）與 Seminar。✓ 參加　✗ 不參加　? 未定　休＝調度板登記休假　空白＝還沒回覆。${edit?'點格子切換狀態。':'點自己那一欄可以切換（先在右上選「我是」）；改別人的要按「✏️ 編輯」。'}</p>
- ${O.length?`<div class="att"><table><thead><tr><th class="ev0">活動</th>${L.map(p=>`<th class="${gfirst.has(p.id)?'grp':''}" ${p.id===me?'style="color:var(--scrub)"':''}>${esc(pname(p))}<small>${esc(plv(p))}</small></th>`).join('')}</tr></thead>
+ ${O.length?`<div class="att"><table><thead><tr><th class="ev0">活動</th>${L.map(p=>`<th class="${gfirst.has(p.id)?'grp':''}" ${p.id===me?'style="color:var(--lnk)"':''}>${esc(pname(p))}<small>${esc(plv(p))}</small></th>`).join('')}</tr></thead>
  <tbody>${rows}<tr><td class="ev0"><b>參加次數</b></td>${L.map(p=>`<td class="${gfirst.has(p.id)?'grp':''}"><b>${tot[p.id]||''}</b></td>`).join('')}</tr></tbody></table></div>`:'<p class="note">這段期間沒有活動。</p>'}`}
 
 /* ---------- 例行與匯入（編輯模式） ---------- */
@@ -489,7 +489,7 @@ function detailDialog(){const o=findOcc(openKey);if(!o){openKey='';return''}
   <div class="row" style="gap:6px;margin:0 0 6px"><button class="btn s p" data-act="attlink" data-k="${esc(o.key)}">🔗 複製出席連結（貼到 LINE）</button><button class="btn s" data-act="attcopy" data-k="${esc(o.key)}">📋 複製名單（LINE 格式）</button></div>
   ${edit?`<details style="margin:0 0 8px"><summary class="note">📥 已經在 LINE 接龍？把名單貼進來自動登記</summary><textarea id="attimp" rows="5" style="width:100%;margin-top:6px" placeholder="例：&#10;1. 王小明 / 參加&#10;2. 李大華 / 值班無法參加"></textarea><button class="btn s p" data-act="attimp" data-k="${esc(o.key)}">登記出席</button></details>`:''}`}
  ${me||!needsAtt(o)?'':`<p class="row" style="gap:6px;margin:0 0 6px"><b>我是</b><select data-ch="me" aria-label="我是"><option value="">（選自己的名字就能回覆）</option>${inv.map(p=>`<option value="${esc(p.id)}">${esc(pname(p))}</option>`).join('')}</select></p>`}
- ${GRP.map(([r,n])=>{const L=inv.filter(p=>p.role===r);return L.length?`<div class="note" style="margin-top:8px">${n}（${L.length}）</div><div class="plist">${L.map(p=>{const lv=leaveOf(p,o.date)||(dutyAt(p,o.date)?'值班':'');return `<div class="prow"><span class="nm" ${p.id===me?'style="font-weight:700;color:var(--scrub)"':''}>${esc(pname(p))} <span class="note">${esc(plv(p))}</span>${lv?` <span class="chip a">${esc(lv)}</span>`:''}</span>${rsvp(o,p,true)}</div>`}).join('')}</div>`:''}).join('')}
+ ${GRP.map(([r,n])=>{const L=inv.filter(p=>p.role===r);return L.length?`<div class="note" style="margin-top:8px">${n}（${L.length}）</div><div class="plist">${L.map(p=>{const lv=leaveOf(p,o.date)||(dutyAt(p,o.date)?'值班':'');return `<div class="prow"><span class="nm" ${p.id===me?'style="font-weight:700;color:var(--lnk)"':''}>${esc(pname(p))} <span class="note">${esc(plv(p))}</span>${lv?` <span class="chip a">${esc(lv)}</span>`:''}</span>${rsvp(o,p,true)}</div>`}).join('')}</div>`:''}).join('')}
  ${edit&&others.length&&needsAtt(o)?`<details style="margin-top:10px"><summary class="note">不在邀請名單的人（${others.length}）</summary><div class="plist">${others.map(p=>`<div class="prow"><span class="nm">${esc(pname(p))} <span class="note">${esc(plv(p))}</span></span>${rsvp(o,p,true)}</div>`).join('')}</div></details>`:''}
  </div></div>`}
 
