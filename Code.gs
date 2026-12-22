@@ -1052,7 +1052,7 @@ function hoApi_(b){HO_ALT='';if(!canPHI_(b.sess))throw new Error('auth');const e
   return{items:hoItems_(),at:Date.now()}}
 
 /* ---------- 個人 Google 日曆訂閱（?action=ics&me=人員id[&r=1]） ----------
-   Google 日曆／iPhone「用網址訂閱」：只列這個人在行事曆回覆「✓ 參加」的活動（calendar/events 的 att），r=1 另加每週晨會、癌症討論會。
+   Google 日曆／iPhone「用網址訂閱」：只列這個人在行事曆回覆「✓ 參加」的活動（calendar/events 的 att）和住院醫師排班已公告的值班，r=1 另加每週晨會、癌症討論會。
    只有會議名稱、時間、地點，沒有病人資料。Google 日曆大約每 8–24 小時重抓一次。 */
 const ICS_DEF_RULES=[{id:'r_mtg',title:'科部晨會',cat:'mtg',freq:'w',dow:2,from:'2026-01-01',time:'07:25',place:'554'},{id:'r_cc',title:'GU 癌症討論會',cat:'cc',freq:'w',dow:4,from:'2026-01-01',time:'07:25',place:'554'}];
 function icsFeed_(me,withR,all,raw){
@@ -1077,6 +1077,10 @@ function icsFeed_(me,withR,all,raw){
     (MC.items||[]).forEach(x=>{if(!x||!x.d||!x.title)return;const k='a:'+k30(x.title)+'@'+x.d,w=W[k];if(Array.isArray(w)?w.includes(me):hit(x.who))push(k,{title:x.title,date:x.d,end:x.end,time:x.t,tend:x.tend,place:x.place,note:'報告：'+nm[0]})});
     Object.keys(W).forEach(k=>{if(!/^[ogr]:/.test(k)||!(W[k]||[]).includes(me))return;const at=k.lastIndexOf('@'),d=k.slice(at+1),id=k.slice(2,at);
       const r=k[0]==='r'?(C.rules||ICS_DEF_RULES).find(y=>y&&y.id===id):null;push(k,r?{title:r.title,date:d,time:r.time,tend:r.tend,place:r.place}:{title:id,date:d})})}
+  /* 自己的值班：住院醫師排班（roster.html）已公告的月份，上個月到後三個月；換班後下次同步會跟著改 */
+  if(me&&!all){const mos=[-1,0,1,2,3].map(n=>{const d=D(today.slice(0,7)+'-01');d.setUTCMonth(d.getUTCMonth()+n);return iso(d).slice(0,7)}),RV=dataGetMany_(mos.map(m=>'roster/'+m));
+    mos.forEach(m=>{const r=RV['roster/'+m];if(!r||!r.pub||!r.out)return;Object.keys(r.out).forEach(k=>{const o=r.out[k]||{},ds=m+'-'+String(k).padStart(2,'0'),u=Object.keys(o.icu||{}).filter(x=>o.icu[x]===me),or=(o.or||[]).indexOf(me)>=0;
+      if((or||u.length)&&ds>=from&&ds<=to)out.push({title:'🌙 值班 '+(u.length?'ICU '+u.join('、'):'刀')+(o.er===me?'＋急診':''),date:ds,uid:'d:duty@'+ds})})})}
   if(withR||all){const C2=C.skip||{},hit=(r,d)=>{const w=D(d).getUTCDay();if(w!==+r.dow||(r.from&&d<r.from)||(r.until&&d>r.until))return false;if(r.freq==='w')return true;
       if(r.freq==='2w')return((Math.round((D(d)-D(r.from||'2026-01-04'))/864e5)/7)%2+2)%2===0;if(r.freq==='ml')return add(d,7).slice(5,7)!==d.slice(5,7);return Math.ceil(+d.slice(8)/7)===+String(r.freq).slice(1)};
     (C.rules||ICS_DEF_RULES).filter(r=>r&&!r.del&&r.on!==false&&((r.cat==='mtg'||r.cat==='cc')?withR:all)).forEach(r=>{for(let d=add(today,-14);d<=add(today,120);d=add(d,1))if(hit(r,d)&&!C2[r.id+'@'+d]&&!out.some(o=>o.uid==='r:'+r.id+'@'+d))out.push({title:r.title,date:d,time:r.time,tend:r.tend,place:r.place,uid:'r:'+r.id+'@'+d})})}

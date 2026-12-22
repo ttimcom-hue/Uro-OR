@@ -1,0 +1,48 @@
+// 住院醫師排班整頁測試（瀏覽器、假資料、不連網）：預班（截止、名額、只寫自己的文件）、三個方案、版本、換班申請 → 同意 → 核准、徵人代班、月曆、年度統計、設定。
+// 用法：node test/roster-page-test.js（SHOT=資料夾 會存截圖）
+const assert = require('assert'), hub = require('./hub-env.js');
+hub(async ({ p, B, db, errs }) => {
+  const now = new Date(), nm = new Date(now.getFullYear(), now.getMonth() + 1, 1), ym = nm.getFullYear() + '-' + String(nm.getMonth() + 1).padStart(2, '0');
+  const N = ['測甲', '測乙', '測丙', '測丁', '測戊', '測己', '測庚', '測辛'], id = i => 'r' + i;
+  db['common/people'] = { ts: 1, people: N.map((n, i) => ({ id: id(i), n, full: '假' + n, role: 'R', lv: 'R3', on: true })) };
+  db['roster/cfg'] = { ts: 1, rules: { gap: 2, soft: 3, er: 'icu', rqMax: 2, rqSame: 1 } };
+  const shot = async n => { if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/' + n + '.png', fullPage: true }) };
+  const go = async t => { await p.click(`#tabs [data-v=${t}]`); await p.waitForTimeout(80) }, txt = () => p.evaluate(() => document.querySelector('#app').innerText), iam = async i => { await p.selectOption('select[data-ch=me]', i < 0 ? '' : id(i)); await p.waitForTimeout(80) };
+  const saved = () => p.waitForTimeout(1300), day = d => p.click(`[data-act=myday][data-d="${d}"]`), doc = i => db['roster/' + ym + '/p/' + id(i)];
+  await p.goto(B + 'roster.html#t=my&m=' + ym); await p.waitForSelector('[data-act=iam]');
+  // 預班：每人只寫自己的文件、不可最多 2 天、同一天最多 1 人
+  await p.click(`[data-act=iam][data-id=r0]`); await day(3); await day(4); await day(5); await p.click('[data-act=myb][data-v=no]'); await day(6); await p.click('[data-act=pdone]'); await saved();
+  assert.deepStrictEqual(doc(0).req, { 3: 'x', 4: 'x', 6: 'no' }); assert(doc(0).done); assert(!db['roster/' + ym], '填預班不動整份班表');
+  await iam(1); await p.click('[data-act=myb][data-v=x]'); await day(3); await saved(); assert(!doc(1) || !(doc(1).req || {})[3], '同一天名額滿'); await day(8); await saved(); assert.strictEqual(doc(1).req[8], 'x');
+  await p.fill('[data-ch=pnote]', '<b>假備註</b>'); await p.click('h1'); await saved(); assert(/<b>假備註<\/b>/.test(await txt()), '備註要跳脫'); await shot('my');
+  // 總醫師在班表上取消甲 3 日的「不可」→ 蓋過自己填的
+  await go('grid'); await p.click('[data-act=edit]'); assert(/人還沒送出預班/.test(await txt())); assert(await p.evaluate(() => document.querySelector('td[data-c="3|r0"]').classList.contains('x')));
+  await p.click('[data-act=brush][data-v=x]'); await p.click('td[data-c="3|r0"]'); await saved(); assert.strictEqual(db['roster/' + ym].req.r0[3], 'ok'); assert(!await p.evaluate(() => document.querySelector('td[data-c="3|r0"]').classList.contains('x')));
+  // 三個方案
+  await p.click('[data-act=plans]'); await p.waitForSelector('[data-act=usePlan]', { timeout: 30000 }); await shot('plans'); assert.strictEqual(await p.locator('[data-act=usePlan]').count(), 3); await p.click('[data-act=usePlan][data-i="1"]'); await saved();
+  let M = db['roster/' + ym]; const nd = new Date(+ym.slice(0, 4), +ym.slice(5), 0).getDate(); for (let d = 1; d <= nd; d++) assert(M.asg[d].or[0] && M.asg[d].icu['3BI全'], d + ' 日有人');
+  assert(M.asg[4].or[0] !== 'r0' && M.asg[4].icu['3BI全'] !== 'r0', '預班的不可要遵守'); await shot('grid');
+  // 公告會自動存版本；清掉再還原
+  await go('out'); await p.click('[data-act=pub]'); await saved(); assert.strictEqual(db['roster/' + ym + '/ver'].items[0].n, '公告版');
+  // 換班申請：找一個有「可對調」的班
+  const key = d => JSON.stringify(db['roster/' + ym].asg[d]); await p.click('[data-act=edit]'); await go('my');
+  let who = -1; for (let i = 0; i < 8 && who < 0; i++) { await iam(i); await p.locator('[data-act=find]').first().click(); if (await p.locator('.dlg [data-act=ask][data-td]:not([data-td=""]):not([disabled])').count()) who = i; else await p.click('.dlg .btn[data-act=dlgx]') }
+  assert(who >= 0); await shot('swap'); assert(await p.evaluate(() => [...document.querySelectorAll('.dlg li.swr')].filter(e => e.offsetParent).every(e => e.offsetWidth > 300)), '清單要看得到'); const bt = p.locator('.dlg [data-act=ask][data-td]:not([data-td=""]):not([disabled])').first(), to = +(await bt.getAttribute('data-to')).slice(1), td = +await bt.getAttribute('data-td'); await p.fill('#swNote', '假理由'); await bt.click(); await saved();
+  const q = doc(who).sw[0]; assert.strictEqual(q.to, id(to)); assert.strictEqual(q.td, td); const b4 = [key(q.d), key(td)];
+  await iam(to); assert.strictEqual(await p.locator('#tabs .nb').innerText(), '1'); await p.click('[data-act=swY]'); await saved(); assert.strictEqual(doc(to).ans[q.id].v, 'y'); assert.deepStrictEqual([key(q.d), key(td)], b4, '核准前班表不變');
+  await p.click('[data-act=edit]'); await shot('approve'); await p.click('[data-act=swOk]'); await saved(); M = db['roster/' + ym]; const has = (d, i) => JSON.stringify(M.asg[d]).includes('"' + id(i) + '"'); assert(has(q.d, to) && has(td, who) && !has(q.d, who) && !has(td, to), '已對調'); assert.strictEqual(M.swd[q.id].v, 'y'); assert(M.log.some(x => /換班/.test(x.s))); assert(Object.values(M.out[q.d].icu).concat(M.out[q.d].or).includes(id(to)), 'out 也更新');
+  // 徵人代班＋對方同意就直接換
+  await go('set'); await p.selectOption('[data-f=swAuto]', '1'); await p.click('[data-act=edit]'); await go('my'); await iam(who); await p.locator('[data-act=find]').first().click(); await p.click('.dlg [data-act=ask][data-to=""]'); await saved(); const q2 = doc(who).sw[1]; assert(q2 && q2.to === '');
+  let took = -1; for (let i = 0; i < 8 && took < 0; i++) { if (i === who) continue; await iam(i); const y = p.locator('[data-act=swY]:not([disabled])'); if (await y.count()) { await y.first().click(); took = i } } assert(took >= 0, '有人可以代'); await saved(); await saved(); M = db['roster/' + ym]; assert(has(q2.d, took) && !has(q2.d, who), '直接代班'); assert.strictEqual(M.swd[q2.id].v, 'y');
+  // 公告後不能再填預班
+  assert(/班表已經公告/.test(await txt()));
+  // 還原版本
+  await go('out'); await p.click('[data-act=edit]'); await p.click('[data-act=verUse]'); await saved(); assert.deepStrictEqual(db['roster/' + ym].asg, db['roster/' + ym + '/ver'].items[0].asg); await p.click('[data-act=edit]');
+  // 月曆、年度統計、設定
+  await go('grid'); await p.click('[data-act=view][data-v=cal]'); assert.strictEqual(await p.locator('.cal.big > div').count(), nd); await shot('cal'); await p.setViewportSize({ width: 390, height: 844 }); await shot('cal-m'); { const w = await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.tabs,.gwrap')).slice(0, 5).map(e => e.tagName + '.' + e.className + ' ' + e.innerText.slice(0, 30))); assert.deepStrictEqual(w, [], '手機不左右捲') }; await go('my'); await shot('my-m'); assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)); await p.setViewportSize({ width: 1200, height: 900 });
+  await go('stats'); await p.click('[data-act=year]'); await p.waitForSelector('#yrT'); assert.strictEqual(await p.locator('#yrT tbody tr').count(), 8); assert(/估計工時/.test(await txt())); await shot('stats');
+  await go('set'); await p.fill('[data-ch=apart]', '測甲+測乙，不認識'); await p.click('h1'); await p.fill('[data-f=nodow][data-id=r2]', '三x'); await p.click('h1'); await p.fill('[data-ch=pts][data-f=hol]', '3'); await p.click('h1'); await saved(); await shot('set');
+  const C = db['roster/cfg']; assert.deepStrictEqual(C.rules.apart, [['r0', 'r1']]); assert.strictEqual(C.res.r2.nodow, '三'); assert.strictEqual(C.rules.pts.hol, 3); assert.strictEqual(C.rules.swAuto, true);
+  await go('grid'); await p.click('[data-act=edit]'); const wed = [...Array(nd)].map((_, i) => i + 1).find(d => new Date(+ym.slice(0, 4), +ym.slice(5) - 1, d).getDay() === 3); assert(await p.evaluate(d => document.querySelector(`td[data-c="${d}|r2"]`).classList.contains('x'), wed), '固定不值');
+  assert.deepStrictEqual(errs, []); console.log('排班整頁測試通過');
+});

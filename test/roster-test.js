@@ -110,4 +110,38 @@ assert.strictEqual(g.days[3].loose.join(), 'i');
 assert.strictEqual(g.days[4].or.join(), 'e');
 assert.strictEqual(g.unknown.join(), '陌生人');
 assert.strictEqual(RE.parseGrid('沒有表頭\n1\t值', () => null, () => null).cols, 0);
+
+// ---- 進階規則（2026-12-22）----
+D = RE.days('2026-12', cfg, {});
+const P8 = '甲乙丙丁戊己庚辛'.split('').map(id => ({ id, icu: true, or: true, w: 1 }));
+// 一週上限、假日上限：硬規則
+const R8 = { gap: 2, soft: 3, wkMax: 2, we: true, apart: [['甲', '乙']], bal: 'pts' };
+const r8 = RE.solve({ days: D, ppl: P8.map(p => p.id === '丙' ? { ...p, hmax: 1 } : p), rules: R8, prev: { 丁: [0, -2] }, seed: 4 });
+const dd = id => RE.dutyDays(D, r8.asg, id);
+P8.forEach(p => { const ds = (p.id === '丁' ? [-2, 0] : []).concat(dd(p.id)); for (let s = -5; s <= 31; s++) assert.ok(ds.filter(x => x >= s && x <= s + 6).length <= 2, p.id + ' 7 天內超過 2 班：' + ds) });
+assert.ok(dd('丙').filter(d => D[d - 1].t !== 'wd').length <= 1, '假日上限');
+assert.ok(!dd('甲').some(d => dd('乙').includes(d)), '不同天的兩人');
+// 檢查抓得到
+const A8 = { 1: { icu: { '3BI全': '甲' }, or: ['乙'] }, 3: { icu: { '3BI全': '甲' }, or: [] }, 5: { icu: { '3BI全': '甲' }, or: [] }, 12: { icu: { '3BI全': '甲' }, or: [] } };
+const m8 = RE.check(D, A8, { ppl: P8, rules: R8 }).map(x => x.msg).join('\n');
+assert.ok(/甲 到 5 日為止的 7 天內超過 2 班/.test(m8)); assert.ok(/甲 連續兩個週末都值班/.test(m8)); assert.ok(/(甲、乙|乙、甲) 設定為不同天/.test(m8));
+// 工時：沒值班＝平日 10 小時；12/25 放假。連續上班：週日也值班才會把前後兩週接起來
+const wdN = D.slice(0, 28).filter(d => d.t === 'wd').length;
+assert.strictEqual(RE.hours(D, [], {}, {}).max >= wdN * 10, true); assert.strictEqual(RE.hours(D, [], {}, {}).run, 5);
+assert.strictEqual(RE.hours(D, [5, 6, 12, 13], {}, {}).run, 18, '12/1–12/18 沒有休息日');
+assert.ok(RE.check(D, { 5: { icu: {}, or: ['甲'] }, 6: { icu: {}, or: ['甲'] }, 12: { icu: {}, or: ['甲'] }, 13: { icu: {}, or: ['甲'] } }, { ppl: P8, rules: { gap: 1, hr: true } }).some(x => /甲 連續上班 \d+ 天/.test(x.msg)));
+// 找人換：規則擋得住，對調時不會把自己原本的班算成衝突
+const I8 = { ppl: P8, req: { 丙: { 1: 'x' }, 丁: { 1: 'no' } }, rules: { gap: 2, soft: 3 } };
+const X8 = { 1: { icu: {}, or: ['甲'] }, 2: { icu: {}, or: ['乙'] }, 10: { icu: {}, or: ['戊'] } };
+const o8 = RE.swapOpts(D, X8, I8, 1, '甲', 1), cv = id => o8.cover.find(x => x.id === id);
+assert.ok(cv('丙').bad.length && cv('乙').bad.join().includes('太近')); assert.ok(!cv('丁').bad.length && cv('丁').warn.length); assert.ok(!cv('戊').bad.length);
+assert.ok(!o8.swap.find(x => x.id === '乙' && x.d2 === 2).bad.length, '乙 2 日換到 1 日沒有衝突');
+assert.strictEqual(RE.swapOpts(D, X8, I8, 1, '甲', 5).swap.length, 1, '過去的班不列');
+assert.ok(RE.canTake(D, X8, I8, 9, 'or', '戊').bad.length); assert.ok(!RE.canTake(D, X8, I8, 9, 'or', '戊', [10]).bad.length);
+// 人力預檢
+const pc = RE.precheck(D, P8.slice(0, 3), { 甲: { 4: 'x' }, 乙: { 4: 'x', 5: 'x' } });
+assert.ok(pc.some(x => x.lv === 'err' && x.d === 4)); assert.ok(pc.some(x => x.lv === 'info' && x.d === 5)); assert.ok(!pc.some(x => x.d === 6));
+assert.ok(/不夠排/.test(RE.precheck(D, P8.map(p => ({ ...p, max: 2 })), {})[0].msg));
+// 方案比較的數字
+const q8 = RE.quality(D, r8.asg, { ppl: P8, req: {}, rules: R8 }, r8.T); assert.strictEqual(q8.empty, r8.unfilled.length); assert.ok(q8.off >= 0 && q8.hol >= 0);
 console.log('roster-test: 全部通過');
