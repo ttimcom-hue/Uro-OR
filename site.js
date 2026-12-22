@@ -17,6 +17,8 @@ try{const st=document.createElement('style');st.textContent='.imodal{position:fi
    分頁列：手機上固定在畫面最下面（底部導覽列）；可以左右滑時右邊淡出提示，目前分頁不在畫面內時自動捲過去；不顯示捲軸。鍵盤操作有清楚的焦點框。 */
 try{const st=document.createElement('style');st.textContent=`
 :focus-visible{outline:2px solid #2f80ed;outline-offset:2px}
+/* 內文連結用各站主色（--lnk，深色模式自動變亮）；:where 不搶頁面自己的設定 */
+:where(main,#app) :where(a:not([class])){color:var(--lnk,var(--acc,#0b5563))}
 /* 外觀統一（所有網站）：卡片淡淡的陰影、可點的卡片滑過會浮起、按鈕滑過／按下有回饋、標題列淡淡的漸層；系統設定「減少動態效果」時不做動畫 */
 .card,.kpi,.tool{box-shadow:0 1px 2px rgba(15,38,43,.05)}
 a.kpi,a.tool,.tool{transition:box-shadow .15s,transform .15s,border-color .15s}
@@ -28,12 +30,16 @@ a.kpi:hover,a.tool:hover,.tool:hover{box-shadow:0 6px 18px rgba(15,38,43,.10);tr
 header{background-image:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,0) 70%)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 .tabs{scrollbar-width:none;scroll-behavior:smooth}.tabs::-webkit-scrollbar{display:none}
+/* 電腦：分頁多時按鈕窄一點，還是放不下就換行，不會被切掉找不到 */
+@media (min-width:701px){header .tabs{flex-wrap:wrap}header .tabs a,header .tabs button{padding-left:12px;padding-right:12px}}
 @media (max-width:700px){
  header h1{font-size:23px!important;line-height:1.15!important}
  header #sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:calc(100vw - 32px)}
  header [data-share],header [data-inst]{font-size:0!important;padding:4px 11px!important;min-height:34px;display:inline-flex!important;align-items:center;justify-content:center;gap:0!important}
  header [data-share]::before{content:'🔗';font-size:17px}
  header [data-inst]::before{content:'📲';font-size:17px}
+ /* 手指好按：標題列按鈕、分類篩選至少 36px 高 */
+ header .hbtn,.cats .cat{min-height:36px}header a.hbtn{display:inline-flex;align-items:center}
  input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}
  .hub a[href="hub.html#people"],.hub a[href="hub.html#links"]{display:none!important}
  /* 底部導覽列：分頁列固定在畫面最下面（像一般 App），單手拇指就按得到，捲到下面也不用回頂端換頁 */
@@ -166,7 +172,7 @@ function tourShow(){if(!TS)return;const st=TS.L[TS.i],e=st.s?tfind(st.s):null;
  if(e){const r=e.getBoundingClientRect();if(r.top<70||r.bottom>innerHeight-90)e.scrollIntoView({block:'center'})}
  requestAnimationFrame(()=>requestAnimationFrame(tourPos))}
 function tourGo(d){if(!TS)return;TS.dir=d;TS.i+=d;if(TS.i>=TS.L.length)return tourEnd(true);if(TS.i<0)TS.i=0;tourShow()}
-function tourStart(){const L=tourSteps();if(!L)return;if(TS)tourEnd();
+function tourStart(){const L=tourSteps();if(!L)return;if(TS)tourEnd();const tb=document.getElementById('tourBtn');if(tb)tb.classList.remove('off');
  const el=document.createElement('div');el.className='tr';el.innerHTML='<div class="tr-bk"></div><div class="tr-hl"></div><div class="tr-box" role="dialog" aria-live="polite"></div>';document.body.appendChild(el);
  TS={el,L,i:0,dir:1};el.addEventListener('click',ev=>{const b=ev.target.closest('[data-tr]');if(!b)return;const k=b.dataset.tr;if(k==='x')tourEnd();else tourGo(k==='n'?1:-1)});
  addEventListener('resize',tourPos);addEventListener('keydown',tourKey,true);tourShow()}
@@ -180,11 +186,13 @@ try{const st=document.createElement('style');st.textContent=`
 .tr-b button{font:inherit;border:1px solid var(--line,#ccc);background:transparent;color:inherit;border-radius:10px;padding:7px 14px;min-height:40px;cursor:pointer}
 .tr-b .tr-go{background:var(--scrub,#0b5563);border-color:var(--scrub,#0b5563);color:#fff;font-weight:700}.tr-b .tr-skip{border:0;color:var(--mut,#587076);padding-left:0}
 #tourBtn{position:fixed;right:18px;bottom:18px;z-index:950;width:44px;height:44px;border-radius:50%;border:0;background:var(--scrub,#0b5563);color:#fff;font:700 20px/1 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;opacity:.85}
-#tourBtn:hover{opacity:1}
+#tourBtn:hover{opacity:1}#tourBtn.off{transform:translateX(70px);opacity:0;pointer-events:none}#tourBtn{transition:transform .2s,opacity .2s}
 @media (max-width:700px){.tr-box{max-width:none;width:calc(100% - 24px)}#tourBtn{bottom:calc(78px + env(safe-area-inset-bottom));right:12px;width:40px;height:40px;font-size:18px}}
 @media print{#tourBtn{display:none}}`;(document.head||document.documentElement).appendChild(st)}catch(e){}
 function tourInit(){if(!TOURS[page()])return;
- if(!document.getElementById('tourBtn')){const b=document.createElement('button');b.id='tourBtn';b.type='button';b.textContent='?';b.title='使用導覽';b.setAttribute('aria-label','使用導覽');b.addEventListener('click',tourStart);document.body.appendChild(b)}
+ if(!document.getElementById('tourBtn')){const b=document.createElement('button');b.id='tourBtn';b.type='button';b.textContent='?';b.title='使用導覽';b.setAttribute('aria-label','使用導覽');b.addEventListener('click',tourStart);b.addEventListener('focus',()=>b.classList.remove('off'));document.body.appendChild(b);
+  // 手機往下捲時收起「?」，不擋內容；往上捲一點就回來
+  let y0=scrollY;addEventListener('scroll',()=>{const y=scrollY,d=y-y0;if(Math.abs(d)<8)return;y0=y;b.classList.toggle('off',!TS&&d>0&&y>80&&innerWidth<=700)},{passive:true})}
  let want=false;try{want=new URLSearchParams(location.search).get('tour')==='1'||false}catch(e){}   // 只有 ?tour=1 才自動播放，其他時候按「?」
  if(want)setTimeout(()=>{if(!TS&&!document.querySelector('.imodal,.authm'))tourStart()},1600)}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',tourInit);else tourInit();

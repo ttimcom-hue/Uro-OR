@@ -19,7 +19,7 @@ var hid=0;document.addEventListener('visibilitychange',function(){if(document.hi
 <title>外科讀書：外專＋ATLS</title>
 <link rel="preconnect" href="https://script.google.com" crossorigin><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f3f7f7,#0c1314);--card:light-dark(#fff,#152022);--ink:light-dark(#122a2e,#e3f0f1);--mut:light-dark(#5c7378,#93aaae);--line:light-dark(#d8e4e5,#26393c);--acc:light-dark(#17616e,#3aa3b5);--soft:light-dark(#e2f0f2,#173238);--ok:#1f8a5b;--okbg:light-dark(#e2f4ea,#123224);--bad:#d64545;--badbg:light-dark(#fde8e8,#3b1717)}
+:root{color-scheme:light dark;--bg:light-dark(#f3f7f7,#0c1314);--card:light-dark(#fff,#152022);--ink:light-dark(#122a2e,#e3f0f1);--mut:light-dark(#5c7378,#93aaae);--line:light-dark(#d8e4e5,#26393c);--acc:light-dark(#17616e,#3aa3b5);--soft:light-dark(#e2f0f2,#173238);--ok:light-dark(#17774c,#4cc08a);--okbg:light-dark(#e2f4ea,#123224);--bad:light-dark(#c03434,#ff8a8a);--badbg:light-dark(#fde8e8,#3b1717)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
 header{background:var(--acc);color:#fff;padding:16px max(4vw,14px) 0}
@@ -28,7 +28,7 @@ h1{font:800 clamp(22px,5vw,30px)/1.15 system-ui,"Noto Sans TC","PingFang TC","Mi
 .sub{opacity:.88;font-size:14px}
 .ex{display:inline-flex;background:rgba(255,255,255,.16);border-radius:99px;padding:3px;margin-top:8px}
 .ex button{font:inherit;font-size:14px;border:0;background:transparent;color:#fff;border-radius:99px;padding:4px 14px;cursor:pointer;min-height:34px}
-.ex button.on{background:#fff;color:var(--acc);font-weight:700}
+.ex button.on{background:#fff;color:#17616e;font-weight:700}
 .tabs{display:flex;gap:2px;max-width:820px;margin:12px auto 0;overflow-x:auto}
 .tabs a{color:#fff;text-decoration:none;border-radius:10px 10px 0 0;padding:10px 14px;opacity:.82;flex:none;min-height:44px}
 .tabs a[aria-current=page]{background:var(--bg);color:var(--ink);opacity:1;font-weight:700}
@@ -49,7 +49,7 @@ main{max-width:820px;margin:auto;padding:14px max(3vw,10px) 70px}
 .opt .k{flex:none;width:26px;height:26px;border-radius:50%;background:var(--soft);color:var(--acc);display:inline-flex;align-items:center;justify-content:center;font:700 14px system-ui,sans-serif}
 .opt:hover:not([disabled]){border-color:var(--acc)}
 .opt[disabled]{cursor:default}
-.opt.right{border-color:var(--ok);background:var(--okbg)}.opt.right .k{background:var(--ok);color:#fff}
+.opt.right{border-color:var(--ok);background:var(--okbg)}.opt.right .k{background:var(--ok);color:light-dark(#fff,#101416)}
 .opt.wrong{border-color:var(--bad);background:var(--badbg)}.opt.wrong .k{background:var(--bad);color:#fff}
 .opt.sel{border-color:var(--acc);background:var(--soft)}.opt.sel .k{background:var(--acc);color:#fff}
 .verdict{font-weight:800;font-size:18px;margin:10px 0 4px}.verdict.ok{color:var(--ok)}.verdict.no{color:var(--bad)}

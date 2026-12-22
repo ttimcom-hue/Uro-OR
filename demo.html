@@ -9,7 +9,7 @@
 <link rel="icon" type="image/png" href="hub-favicon.png?v=2">
 <title>泌尿科網站：給外院的入口</title>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f4f7f7,#0b1315);--card:light-dark(#fff,#121e21);--ink:light-dark(#0f262b,#e2edee);--mut:light-dark(#587076,#8ea6aa);--line:light-dark(#d8e2e3,#24363a);--scrub:light-dark(#0b5563,#0e6474)}
+:root{color-scheme:light dark;--lnk:light-dark(#0b5563,#6cc3d3);--bg:light-dark(#f4f7f7,#0b1315);--card:light-dark(#fff,#121e21);--ink:light-dark(#0f262b,#e2edee);--mut:light-dark(#587076,#8ea6aa);--line:light-dark(#d8e2e3,#24363a);--scrub:light-dark(#0b5563,#0e6474)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
 header{background:var(--scrub);color:#fff;padding:28px max(4vw,16px) 24px}
 header .w,main{max-width:1000px;margin:auto}h1{margin:0;font-size:clamp(24px,4vw,34px)}header p{margin:6px 0 0;opacity:.9}
@@ -17,10 +17,10 @@ main{padding:20px max(4vw,16px) 60px}h2{font-size:19px;margin:26px 0 10px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
 .c{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-decoration:none;color:inherit;box-shadow:0 1px 2px rgba(15,38,43,.05);transition:box-shadow .15s,transform .15s}
 a.c:hover{box-shadow:0 6px 18px rgba(15,38,43,.1);transform:translateY(-1px)}
-.c img{width:56px;height:56px;border-radius:13px;flex:none}.c b{font-size:16.5px}.c p{margin:4px 0 0;color:var(--mut);font-size:13.5px}.c .go{color:var(--scrub);font-weight:700;font-size:13.5px;margin-top:6px;display:inline-block}
+.c img{width:56px;height:56px;border-radius:13px;flex:none}.c b{font-size:16.5px}.c p{margin:4px 0 0;color:var(--mut);font-size:13.5px}.c .go{color:var(--lnk);font-weight:700;font-size:13.5px;margin-top:6px;display:inline-block}
 .c.off{opacity:.8}.c.hl{outline:3px solid #f0b43c}
-.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:light-dark(#fdecec,#3a1a1c);color:#c0392b;margin-left:6px;vertical-align:2px}
-.note{color:var(--mut);font-size:13.5px}.tag.ok{background:light-dark(#e6f4ea,#14301d);color:#1e7e34}ol.steps{padding-left:22px}ol.steps li{margin:8px 0}.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 18px}ul{padding-left:20px}li{margin:4px 0}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:light-dark(#fdecec,#3a1a1c);color:light-dark(#b3342a,#ff9a90);margin-left:6px;vertical-align:2px}
+main a:not(.c){color:var(--lnk)}.note{color:var(--mut);font-size:13.5px}.tag.ok{background:light-dark(#e6f4ea,#14301d);color:light-dark(#1e7e34,#7bd394)}ol.steps{padding-left:22px}ol.steps li{margin:8px 0}.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px 18px}ul{padding-left:20px}li{margin:4px 0}
 </style>
 </head>
 <body>

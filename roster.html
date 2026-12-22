@@ -20,7 +20,7 @@ var hid=0;document.addEventListener('visibilitychange',function(){if(document.hi
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="preconnect" href="https://script.google.com" crossorigin><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#f5f5f9,#0f0e16);--card:light-dark(#fff,#1a1824);--ink:light-dark(#1b1830,#e7e5f2);--mut:light-dark(#625d7a,#9c97b4);--line:light-dark(#dcdae6,#2e2b3d);--scrub:light-dark(#1f6f4a,#23835a);--soft:light-dark(#e3f2ea,#15301f);--red:#e5484d;--redbg:light-dark(#fdecec,#3a1a1c);--amb:#c77d00;--ambbg:light-dark(#fff4dc,#3a2c10);--ok:#1f8a5b;--okbg:light-dark(#e3f5ec,#13321f)}
+:root{color-scheme:light dark;--lnk:light-dark(#1f6f4a,#6fcf9f);--bg:light-dark(#f5f5f9,#0f0e16);--card:light-dark(#fff,#1a1824);--ink:light-dark(#1b1830,#e7e5f2);--mut:light-dark(#625d7a,#9c97b4);--line:light-dark(#dcdae6,#2e2b3d);--scrub:light-dark(#1f6f4a,#23835a);--soft:light-dark(#e3f2ea,#15301f);--red:light-dark(#c62f35,#ff8a8e);--redbg:light-dark(#fdecec,#3a1a1c);--amb:light-dark(#8f5a00,#f0b429);--ambbg:light-dark(#fff4dc,#3a2c10);--ok:light-dark(#17774c,#4cc08a);--okbg:light-dark(#e3f5ec,#13321f)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
 .t{font-family:Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -67,7 +67,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:7px 6px;border-bottom:1p
 .gwrap{overflow:auto;max-height:78vh;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 table.g{border-collapse:separate;border-spacing:0;width:max-content;font-size:13.5px}
 table.g th,table.g td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:0 4px;height:30px;text-align:center;white-space:nowrap}
-table.g thead th,table.g tfoot th{position:sticky;background:var(--card);z-index:3;color:#1b1830;font-weight:700;font-size:13.5px;min-width:62px;padding:4px}
+table.g thead th,table.g tfoot th{position:sticky;background:var(--card);z-index:3;color:var(--ink);font-weight:700;font-size:13.5px;min-width:62px;padding:4px}
 table.g thead th{top:0}table.g tfoot th{bottom:0}
 table.g th.dc,table.g td.dc{position:sticky;left:0;z-index:2;background:var(--card);min-width:52px;color:var(--ink);font-family:Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
 table.g thead th.dc,table.g tfoot th.dc{z-index:4}
@@ -104,7 +104,7 @@ table.g.ed td.c:hover,table.g.ed td.rc:hover{outline:2px solid var(--scrub);outl
 .iss li.err::before{content:"⛔ "}.iss li.warn::before{content:"⚠️ "}.iss li.info::before{content:"💬 "}
 table.sx{border-collapse:separate;border-spacing:0;width:max-content;font-size:13.5px}
 table.sx th,table.sx td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px 8px;text-align:center;min-width:56px}
-table.sx thead th{color:#1b1830;font-weight:700}
+table.sx thead th{color:var(--ink);font-weight:700}
 table.sx td.l,table.sx th.l{text-align:left;position:sticky;left:0;background:var(--card);min-width:96px}
 table.sx tr.tot td{background:var(--soft);font-weight:700}
 table.sx td.hi{color:var(--red);font-weight:700}table.sx td.lo{color:#2563eb;font-weight:700}
@@ -507,7 +507,7 @@ function render(){render0();$('#sub').textContent='值班、門診、輪訓；�
 
 function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=erNow(D),iss=issues(D),badSet=new Set(iss.filter(x=>x.lv==='err'&&x.pid&&x.d).map(x=>x.d+'|'+x.pid));
  const ppl=P.length?P:[];const missUnit=(dy,u)=>dy.icu.includes(u)&&!((m.asg||{})[dy.d]||{icu:{}}).icu[u];
- const head=`<tr><th class="dc">日</th>${ppl.map(p=>`<th class="pc ${me===p.id?'me':''}" style="background:${rc(p).color||'var(--soft)'};${rc(p).color?'':'color:var(--ink)'}" data-act="me1" data-id="${esc(p.id)}" title="${esc(p.lv||'')}${pp(p.id).skip?'（本月不排）':''}">${esc(nameOf(p.id))}${pp(p.id).skip?'<br><small>不排</small>':''}</th>`).join('')}<th class="rc">急診</th><th class="rc">刀</th>${U.map(u=>`<th class="rc">${esc(u)}</th>`).join('')}</tr>`;
+ const head=`<tr><th class="dc">日</th>${ppl.map(p=>`<th class="pc ${me===p.id?'me':''}" style="background:${rc(p).color||'var(--soft)'};color:${rc(p).color?'#1b1830':'var(--ink)'}" data-act="me1" data-id="${esc(p.id)}" title="${esc(p.lv||'')}${pp(p.id).skip?'（本月不排）':''}">${esc(nameOf(p.id))}${pp(p.id).skip?'<br><small>不排</small>':''}</th>`).join('')}<th class="rc">急診</th><th class="rc">刀</th>${U.map(u=>`<th class="rc">${esc(u)}</th>`).join('')}</tr>`;
  const rows=D.map(dy=>{const a=(m.asg||{})[dy.d]||{icu:{},or:[],m:{}};const today=RE.dsOf(ym,dy.d)===TODAY;
   const cells=ppl.map(p=>{const du=dutyOf(dy.d,p.id),r=(req[p.id]||{})[dy.d],lv=(L[p.id]||{})[dy.d],lk=(a.m||{})[p.id];
    const cls=['c',me===p.id?'me':'',r==='x'?'x':'',r==='no'?'no':'',r==='want'?'want':'',du&&du.k==='icu'?'icu':'',lk?'lk':'',badSet.has(dy.d+'|'+p.id)?'bad':'',swapSel&&swapSel.d===dy.d&&swapSel.id===p.id?'sel':''].filter(Boolean).join(' ');
@@ -516,7 +516,7 @@ function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=e
   const orIds=(a.or||[]).filter(Boolean);
   const orTxt=orIds.length?orIds.map(nameOf).map(esc).join('、'):dy.or?'缺':'';
   const units=U.map(u=>{const id=(a.icu||{})[u];return `<td class="rc ${missUnit(dy,u)?'miss':id?'':'nn'}" data-r="u|${dy.d}|${esc(u)}">${id?esc(nameOf(id)):missUnit(dy,u)?'缺':dy.icu.includes(u)?'':'·'}</td>`}).join('');
-  return `<tr class="${dy.t}"><td class="dc" data-r="day|${dy.d}" title="${esc(dy.hol)}${(m.dt||{})[dy.d]?'（手動改日別）':''}">${today?'<b style="color:var(--scrub)">●</b>':''}${dy.d}<small>${DOW[dy.dow]}${dy.hol?'・假':''}</small></td>${cells}<td class="rc ${er[dy.d]&&(m.er||{})[dy.d]?'lk':''}" data-r="er|${dy.d}">${er[dy.d]?esc(nameOf(er[dy.d])):''}</td><td class="rc ${orIds.length<dy.or?'miss':''}" data-r="or|${dy.d}">${orTxt}</td>${units}</tr>`}).join('');
+  return `<tr class="${dy.t}"><td class="dc" data-r="day|${dy.d}" title="${esc(dy.hol)}${(m.dt||{})[dy.d]?'（手動改日別）':''}">${today?'<b style="color:var(--lnk)">●</b>':''}${dy.d}<small>${DOW[dy.dow]}${dy.hol?'・假':''}</small></td>${cells}<td class="rc ${er[dy.d]&&(m.er||{})[dy.d]?'lk':''}" data-r="er|${dy.d}">${er[dy.d]?esc(nameOf(er[dy.d])):''}</td><td class="rc ${orIds.length<dy.or?'miss':''}" data-r="or|${dy.d}">${orTxt}</td>${units}</tr>`}).join('');
  const nE=iss.filter(x=>x.lv==='err').length,nW=iss.filter(x=>x.lv==='warn').length;
  const pal=edit?`<div class="pal noprint"><span class="lbl">點格子＝</span>${[['menu','☰ 選單'],['or','值（刀）'],['icu','值(ICU)'],['x','⬛ 不可'],['no','△ 盡量不要'],['want','○ 想值'],['swap','⇄ 換班'],['lock','📌 鎖定'],['clr','✕ 清除'],['need','🛠 需求・假日']].map(([k,v])=>`<button class="${brush===k?'on':''}" data-act="brush" data-v="${k}">${v}</button>`).join('')}
    <span class="lbl" style="margin-left:6px">｜</span><button data-act="auto" title="保留鎖定的班，其餘重排">⚡ 自動排班</button><button data-act="fill" title="現有的都不動，只補空格">➕ 只補空格</button><button data-act="import" title="從刀房調度板或外科部值班表帶入已經有的值班">📥 帶入現有值班</button><button data-act="undo" ${undo.length?'':'disabled'}>↩ 復原</button><button data-act="clearAuto">🧹 清除未鎖定</button><button data-act="lockAll">📌 全部鎖定</button></div>`:'';
@@ -535,7 +535,7 @@ function miniStats(D){const T=targetsNow(D),st=RE.stats(D,MON().asg||{},erNow(D)
 function logCard(){const L=(MON().log||[]).slice().reverse();if(!MON().pub||!L.length)return'';return `<section class="card noprint" style="margin-top:12px"><h2>公告後的異動 <small>${L.length} 筆</small></h2><ul class="iss">${L.slice(0,60).map(x=>`<li class="info">${new Date(x.t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}　${esc(x.s)}</li>`).join('')}</ul></section>`}
 
 function statsPage(D){const P=shown(),st=RE.stats(D,MON().asg||{},erNow(D),P.map(p=>p.id)),T=targetsNow(D),c=carry(),iss=issues(D);
- const ths=`<th class="l"></th>${P.map(p=>`<th style="background:${rc(p).color||'var(--soft)'};${rc(p).color?'':'color:var(--ink)'}">${esc(nameOf(p.id))}</th>`).join('')}<th class="l" style="position:static">合計</th>`;
+ const ths=`<th class="l"></th>${P.map(p=>`<th style="background:${rc(p).color||'var(--soft)'};color:${rc(p).color?'#1b1830':'var(--ink)'}">${esc(nameOf(p.id))}</th>`).join('')}<th class="l" style="position:static">合計</th>`;
  const grp=(k,label)=>['wd','sat','hol'].map(t=>`<tr><td class="l">${TN[t]}</td>${P.map(p=>`<td>${st[p.id][k][t]||''}</td>`).join('')}<td>${P.reduce((a,p)=>a+st[p.id][k][t],0)||''}</td></tr>`).join('')+`<tr class="tot"><td class="l">${label}</td>${P.map(p=>`<td>${st[p.id][k].tot||''}</td>`).join('')}<td>${P.reduce((a,p)=>a+st[p.id][k].tot,0)}</td></tr>`;
  const R=rules(),pts={wd:1,sat:1.5,hol:2};
  const filled=D.reduce((a,dy)=>{const x=(MON().asg||{})[dy.d]||{};return a+Object.values(x.icu||{}).filter(Boolean).length+(x.or||[]).filter(Boolean).length},0),need=slotCounts(D);
