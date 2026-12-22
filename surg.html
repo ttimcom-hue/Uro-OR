@@ -151,7 +151,7 @@ function head(){
  $('#ex').hidden=EXAMS.length<2;$('#ex').style.display=EXAMS.length<2?'none':'';$('#ex').innerHTML=EXAMS.map(([k,n])=>`<button class="${exam===k?'on':''}" data-exam="${k}">${n}</button>`).join('');
  $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(QS?'<span class="sep"></span><a href="open.html#study">其他讀書網站</a>':(SX?`<span class="sep"></span><a href="surg.html?exam=${SX.other[0]}">換到${SX.other[0]==="atls"?" ":""}${SX.other[1]}</a>`:'')+(OUT()?'':(SX?'':'<span class="sep"></span>')+'<a href="hub.html">科務入口</a>'));
  $('#tools').innerHTML=(window.AUTH?(OUT()?AUTH.badge('#').replace('<a href="#"','<a href="#" data-outlogout title="登出"'):AUTH.badge('hub.html#me')):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
- $('#hsub').textContent=QS?(QS.d||[QS.by,'背題・刷題・模考・錯題本'].filter(Boolean).join('｜')):exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點'}
+ $('#hsub').textContent=QS?(QS.d||[QS.by,'背題・刷題・模考・錯題本'].filter(Boolean).join('｜')):exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點｜詳解與重點整理：神經外科 黃國勛醫師'}
 function gate(){
  if(!AUTH.known())return '<p class="muted">載入中…</p>';
  if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
