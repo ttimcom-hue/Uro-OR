@@ -277,4 +277,44 @@ t('瀏覽器端：重點 CSV、兩種考試的範本讀得回來', () => {
     assert.strictEqual(nt.rows.length, 2);
   });
 });
+t('公用題庫開放外院：外專看得到、ATLS 只給科內；SURG_OPEN 可以改', () => {
+  const seed = props => {
+    const E = makeEnv({ props });
+    E.api('boss', 'upload', { exam: 'surg', kind: 'mcq', pub: true, rows: [fake(1, '乳房')] });
+    E.api('boss', 'upload', { exam: 'atls', kind: 'mcq', pub: true, rows: [fake(2, '休克')] });
+    return ['surg', 'atls'].map(exam => E.api('guest', 'info', { exam }).total);
+  };
+  assert.deepStrictEqual(seed(), [1, 0], '預設只開外專');
+  assert.deepStrictEqual(seed({ SURG_OPEN: 'surg,atls' }), [1, 1]);
+  assert.deepStrictEqual(seed({ SURG_OPEN: 'none' }), [0, 0]);
+});
+
+t('投稿：待審前別人看不到；只有管理員能審；通過、重複、退回；重傳要重審；刪掉就撤回', () => {
+  const E = makeEnv(), X = { exam: 'surg' }, tot = s => E.api(s, 'info', X).total;
+  E.api('guest', 'upload', { exam: 'surg', kind: 'mcq', rows: [fake(9, '乳房')] });
+  assert.strictEqual(E.api('boss', 'review', X).n, 0, '沒勾投稿的不會送審');
+  const r = E.api('guest', 'upload', { exam: 'surg', kind: 'mcq', give: true, rows: [fake(1, '乳房'), fake(2, '乳房')] });
+  assert.strictEqual(r.give, 2);
+  assert.strictEqual(tot('other'), 0, '待審的別人看不到');
+  assert.throws(() => E.api('guest', 'review', X), /只有管理員/);
+  let L = E.api('boss', 'review', X).list;
+  assert.throws(() => E.api('guest', 'reviewDo', { exam: 'surg', ids: [L[0].id], ok: true }), /只有管理員/);
+  assert.deepStrictEqual(E.api('boss', 'reviewDo', { exam: 'surg', ids: [L[0].id], ok: true }), { ok: 1, dup: 0, no: 0 });
+  assert.deepStrictEqual(E.api('boss', 'reviewDo', { exam: 'surg', ids: [L[1].id], ok: false }), { ok: 0, dup: 0, no: 1 });
+  assert.strictEqual(tot('other'), 1, '通過的才看得到，退回和沒投稿的看不到');
+  assert.ok(!JSON.stringify(E.api('other', 'today', { exam: 'surg', n: 5 })).includes('x@gmail.com'), '不洩漏投稿者 email');
+  // 別人投同一題＝重複，不會出現兩次
+  E.api('friend', 'upload', { exam: 'surg', kind: 'mcq', give: true, rows: [fake(1, '乳房')] });
+  L = E.api('boss', 'review', X).list;
+  assert.deepStrictEqual(E.api('boss', 'reviewDo', { exam: 'surg', ids: L.map(q => q.id), ok: true }), { ok: 0, dup: 1, no: 0 });
+  assert.strictEqual(tot('other'), 1);
+  // 通過後改內容重傳要重新審核
+  E.api('guest', 'upload', { exam: 'surg', kind: 'mcq', rows: [fake(1, '乳房', { ans: 'C' })] });
+  assert.strictEqual(tot('other'), 0);
+  L = E.api('boss', 'review', X).list; assert.strictEqual(L.length, 1);
+  E.api('boss', 'reviewDo', { exam: 'surg', ids: [L[0].id], ok: true });
+  assert.strictEqual(tot('other'), 1);
+  E.api('guest', 'bankDelete', { exam: 'surg', kind: 'mcq' });
+  assert.strictEqual(tot('other'), 0, '作者刪掉就撤回');
+});
 console.log('外科讀書測試全部通過（' + n + ' 項）');

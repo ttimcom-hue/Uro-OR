@@ -97,6 +97,7 @@ details.tp summary{cursor:pointer;font-weight:700;display:flex;justify-content:s
 <header><div class="hrow"><div><h1>🩺 外科讀書</h1><div class="sub" id="hsub">外科專科・ATLS 考古題刷題</div><div class="ex" id="ex"></div></div><div class="hside" id="tools"></div></div>
 <nav class="tabs" id="tabs"></nav></header>
 <main id="main"><p class="muted">載入中…</p></main>
+<script>window.AUTH_NOTE="任何 Google 帳號都可以。登入後會分開記每個人的題庫、作答紀錄和複習進度。"</script>
 <script src="auth.js?v=1"></script>
 <script src="study-bank.js?v=2" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/study-bank.js';document.head.appendChild(s)"></script>
 <script src="surg-bank.js?v=2" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/surg-bank.js';document.head.appendChild(s)"></script>
@@ -113,7 +114,7 @@ const LET='ABCDE';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('surg:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('surg:'+k,JSON.stringify(v))}catch(e){}}};
 let exam=LS.get('exam')==='atls'?'atls':'surg',tab='flash',err='';
 let I=null,D=null,cur=0,picked={},topic='',dN=20,busy=false;   // I 總覽、D 今日或錯題的題目
-let W=null,M=LS.get('mock:'+exam),MR=null,mTimer=0,NT=null,ntQ='',bMsg='',bBusy=false,bPub=false;
+let W=null,M=LS.get('mock:'+exam),MR=null,mTimer=0,NT=null,ntQ='',bMsg='',bBusy=false,bPub=false,bGive=false,RV=null;
 const QK='queue';
 // 上次讀到的總覽與背題卡存在本機（綁登入帳號＋外專/ATLS），再打開先顯示，背景再更新；登出就清掉
 const CK=()=>'c:'+exam+':',stale=x=>!x||!!x._c;
@@ -258,22 +259,25 @@ function viewProg(){if(!I.total)return empty();
  return `<div class="card"><h2>各主題正確率</h2><p class="muted">正確率低、題數多的主題排前面，點主題名稱直接練那一類。</p><table class="tbl"><tr><th>主題</th><th>題數</th><th>做過</th><th>正確率</th></tr>${I.topics.map(t=>`<tr><td><a href="#today" data-topic="${esc(t.topic)}">${esc(t.topic)}</a></td><td class="n">${t.n}</td><td class="n">${t.seen}</td><td class="n ${t.acc!=null&&t.acc<60?'low':''}">${t.acc==null?'—':t.acc+'%'}</td></tr>`).join('')}</table></div>
   ${I.mocks.length?`<div class="card"><h2>模考紀錄</h2><table class="tbl">${I.mocks.slice().reverse().map(m=>`<tr><td>${esc(m.at.slice(0,16))}</td><td class="n">${m.ok} / ${m.n}</td><td class="n">${m.score} 分</td></tr>`).join('')}</table></div>`:''}`}
 function viewBank(){
- return `<div class="notice">📌 考古題、ATLS 手冊和補習班講義都有著作權：只上傳<b>自己整理、自己使用</b>的內容。題目存在科內私人的 Google 試算表，<b>只有你自己看得到</b>，GitHub 公開網站上沒有任何題目。請勿放病人資料（病歷號、身分證號、電話會被擋下）。</div>
- <div class="card"><h2>${ename()}題庫</h2><p class="muted">你上傳的 ${I.mine} 題${I.pub?`・公用 ${I.pub} 題`:''}${I.review?`・<b>待查 ${I.review} 題</b>（沒有答案，補上後重傳同一題就會更新）`:''}</p>
+ return `<div class="notice">📌 考古題、ATLS 手冊和補習班講義都有著作權：只上傳<b>自己整理、自己使用</b>的內容。題目存在私人的 Google 試算表，<b>沒有投稿的只有你自己看得到</b>，GitHub 公開網站上沒有任何題目。請勿放病人資料（病歷號、身分證號、電話會被擋下）。</div>
+ <div class="card"><h2>${ename()}題庫</h2><p class="muted">你上傳的 ${I.mine} 題${I.pub?`・公用 ${I.pub} 題`:''}${I.give&&I.give.wait?`・投稿待審 ${I.give.wait} 題`:''}${I.give&&I.give.ok?`・投稿已公開 ${I.give.ok} 題`:''}${I.review?`・<b>待查 ${I.review} 題</b>（沒有答案，補上後重傳同一題就會更新）`:''}</p>
   <h2 style="margin-top:14px">上傳選擇題</h2><p class="muted">CSV 欄位：題目、A～E、答案、主題、年度、題號、解析、來源（和泌尿專科讀書同一種格式）。同一題重傳會更新，不會重複。</p>
   <div class="row"><button class="btn ghost small" data-act="tpl" data-k="mcq">⬇️ 下載範本</button><input type="file" id="fq" accept=".csv,.txt,.tsv"><button class="btn small" data-act="up" data-k="mcq" ${bBusy?'disabled':''}>上傳</button></div>
   <h2 style="margin-top:18px">上傳重點</h2><p class="muted">CSV 欄位：主題、重點、出處。一列一條，會出現在「重點」分頁，可以搜尋。</p>
   <div class="row"><button class="btn ghost small" data-act="tpl" data-k="note">⬇️ 下載範本</button><input type="file" id="fn" accept=".csv,.txt,.tsv"><button class="btn small" data-act="up" data-k="note" ${bBusy?'disabled':''}>上傳</button></div>
-  ${I.admin?`<div class="row"><label class="chip"><input type="checkbox" id="bpub" ${bPub?'checked':''}> 放進公用題庫（管理員；登入的科內帳號都練得到）</label></div>`:''}
+  ${I.admin?`<div class="row"><label class="chip"><input type="checkbox" id="bpub" ${bPub?'checked':''}> 放進公用題庫（管理員；${I.open?'所有登入的帳號，包含外院，':'登入的科內帳號'}都練得到）</label></div>`:''}
+  ${I.pubOk&&!I.admin?`<div class="row"><label class="chip"><input type="checkbox" id="bgive" ${bGive?'checked':''}> 🤝 選擇題同時投稿到公用題庫：這些題目是我自己出的，或我有權分享</label></div><p class="muted">管理員看過後，${I.open?'各醫院的人都練得到':'科內的人都練得到'}，不會顯示你的帳號。刪除自己的題目就會撤回。</p>`:''}
+  ${I.admin&&I.give&&I.give.all?`<div class="row"><button class="btn small" data-act="rv">📬 審核投稿（${I.give.all} 題）</button></div>`:''}${RV?viewReview():''}
   ${bMsg?`<p class="muted">${bMsg}</p>`:''}
   <h2 style="margin-top:18px">建議主題</h2><p class="muted">「主題」欄照這些寫，進度統計才會分得清楚；要用自己的分類也可以。</p><p>${I.cats.map(c=>`<span class="tag" style="margin:2px">${esc(c)}</span>`).join(' ')}</p>
   <div class="row" style="margin-top:18px"><button class="btn danger small" data-act="del" data-k="mcq">刪除我的${ename()}選擇題</button><button class="btn danger small" data-act="del" data-k="note">刪除我的${ename()}重點</button></div></div>`}
+function viewReview(){return `<div class="card" id="rv"><h2>待審投稿 ${RV.n} 題</h2><p class="muted">確認不是有著作權的教材或考題原文、沒有病人資料，再放進公用題庫。</p>${RV.list.map(q=>`<details class="tp"><summary><label><input type="checkbox" data-rv="${esc(q.id)}" checked> ${esc(q.q.slice(0,60))}</label></summary><p style="white-space:pre-wrap">${esc(q.q)}</p><ol type="A">${q.opts.map(o=>`<li>${esc(o)}</li>`).join('')}</ol><p class="muted">答案 ${esc(q.ans)}・${esc(q.topic)}・${esc(q.src||'沒寫來源')}・投稿 ${esc(q.who)}</p><p class="muted">${esc(q.exp)}</p></details>`).join('')}<div class="row"><button class="btn small" data-act="rvok">✓ 勾選的放進公用</button><button class="btn danger small" data-act="rvno">退回勾選的</button></div></div>`}
 async function upload(k){const f=$(k==='note'?'#fn':'#fq').files[0];if(!f){alert('先選一個 CSV 檔');return}
  const text=await f.text();const P=k==='note'?SBANK.noteFromCsv(text):BANK.mcqFromCsv(text);if(P.err){bMsg=esc(P.err);render();return}
  if(k!=='note'){const T=SBANK.mcqTypes(BANK.parseCsv(text));P.rows.forEach((r,i)=>{r.type=T[i]||''})}
- bBusy=true;bMsg='上傳中…';render();let add=0,upd=0,rev=0,bad=0,notes=[];
- try{for(let i=0;i<P.rows.length;i+=1500){const r=await api('surg.upload',{kind:k,rows:P.rows.slice(i,i+1500),pub:bPub});add+=r.add;upd+=r.upd;rev+=r.rev||0;bad+=r.bad;notes=notes.concat(r.notes||[])}
-  bMsg=`上傳完成：新增 ${add}、更新 ${upd}${rev?`、待查 ${rev}（沒有答案）`:''}${bad?`、擋下 ${bad}`:''}。${notes.length?'<br>'+notes.slice(0,10).map(esc).join('<br>'):''}`;I=null;D=null;W=null;NT=null;loadInfo()}
+ bBusy=true;bMsg='上傳中…';render();let add=0,upd=0,rev=0,bad=0,notes=[],gv=0;
+ try{for(let i=0;i<P.rows.length;i+=1500){const r=await api('surg.upload',{kind:k,rows:P.rows.slice(i,i+1500),pub:bPub,give:bGive&&!bPub});gv+=r.give||0;add+=r.add;upd+=r.upd;rev+=r.rev||0;bad+=r.bad;notes=notes.concat(r.notes||[])}
+  bMsg=`上傳完成：新增 ${add}、更新 ${upd}${gv?`、投稿待審 ${gv}`:''}${rev?`、待查 ${rev}（沒有答案）`:''}${bad?`、擋下 ${bad}`:''}。${notes.length?'<br>'+notes.slice(0,10).map(esc).join('<br>'):''}`;I=null;D=null;W=null;NT=null;loadInfo()}
  catch(e){bMsg='上傳失敗：'+esc(e.message)}bBusy=false;render()}
 function dl(name,text){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 
@@ -322,11 +326,13 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  else if(a==='mdone'){MR=null;render()}
  else if(a==='tpl')dl((exam==='atls'?'ATLS':'外專')+(k==='note'?'重點':'選擇題')+'範本.csv',k==='note'?SBANK.noteTemplate(exam):SBANK.mcqTemplate(exam));
  else if(a==='up')upload(k);
+ else if(a==='rv'){try{RV=RV?null:await api('surg.review');render()}catch(x){alert('讀不到：'+x.message)}}
+ else if(a==='rvok'||a==='rvno'){const ids=[...document.querySelectorAll('[data-rv]:checked')].map(x=>x.dataset.rv);if(!ids.length)return;try{const r=await api('surg.reviewDo',{ids,ok:a==='rvok'});bMsg=a==='rvok'?`已放進公用 ${r.ok} 題${r.dup?`，重複略過 ${r.dup} 題`:''}`:`已退回 ${r.no} 題`;RV=null;I=D=W=NT=null;loadInfo()}catch(x){alert('沒有成功：'+x.message)}}
  else if(a==='del'){if(!confirm('刪除你上傳的所有'+ename()+(k==='note'?'重點':'選擇題')+'？'+(bPub?'（公用題庫）':'公用的不受影響。')))return;try{const r=await api('surg.bankDelete',{kind:k,pub:bPub});bMsg='已刪除 '+r.n+' 筆';I=D=W=NT=null;loadInfo()}catch(x){alert('刪不掉：'+x.message)}}
  else if(a==='reload'){err='';loadInfo()}});
 document.addEventListener('change',e=>{const id=e.target.id;if(id==='topic'){topic=e.target.value;D=null;F=null;tab==='flash'?loadFlash():loadToday()}
  else if(id==='fn2'){fN=+e.target.value;LS.set('fN',fN);F=null;loadFlash()}else if(id==='ford'){fOrd=e.target.value;LS.set('fOrd',fOrd);F=null;loadFlash()}else if(id==='fonly'){fOnly=e.target.checked?'unknown':'';F=null;loadFlash()}
- else if(id==='fhide'){fHide=e.target.checked;LS.set('fHide',fHide);render()}else if(id==='fdate'){LS.set('date:'+exam,e.target.value||null);render()}else if(id==='dn'){dN=+e.target.value;D=null;loadToday()}else if(id==='bpub')bPub=e.target.checked});
+ else if(id==='fhide'){fHide=e.target.checked;LS.set('fHide',fHide);render()}else if(id==='fdate'){LS.set('date:'+exam,e.target.value||null);render()}else if(id==='dn'){dN=+e.target.value;D=null;loadToday()}else if(id==='bpub')bPub=e.target.checked;else if(id==='bgive')bGive=e.target.checked});
 document.addEventListener('input',e=>{if(e.target.id==='ntq'){ntQ=e.target.value;const p=e.target.selectionStart;render();const el=$('#ntq');el.focus();el.setSelectionRange(p,p)}});
 // 背題鍵盤：1/J 會了、2/K 還不會、空白鍵看答案
 document.addEventListener('keydown',e=>{if(tab!=='flash'||!F||F.i>=F.list.length||e.ctrlKey||e.metaKey||e.altKey)return;if(/INPUT|SELECT|TEXTAREA/.test((document.activeElement||{}).tagName||''))return;
