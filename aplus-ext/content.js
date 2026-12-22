@@ -29,12 +29,34 @@
   const S = {
     open: false, auth: null, prompt: '', showPrompt: false, msg: '', loading: false,
     rows: [], extra: [], sel: {}, full: {}, res: {}, running: false, stop: false,
-    sched: { on: false, times: '06:30', doc: true }, showSched: false, autoDoc: true
+    sched: { on: false, times: '06:30', doc: true }, showSched: false, autoDoc: true,
+    cfg: { prompt: '', doc: '', title: '' }   // 個人設定（跟著 Google 帳號，存在伺服器）：自己的提示詞、自己的交班單
   };
-  const ho = (op, extra) => gs(Object.assign({ action: 'ho', op, sess: S.auth && S.auth.token }, extra || {}));
+  // cfg.doc 有設定＝讀寫自己的交班單（伺服器 b.mine，每次確認是擁有者／編輯者）；沒有＝黃部長交班單
+  const ho = (op, extra) => gs(Object.assign({ action: 'ho', op, sess: S.auth && S.auth.token }, S.cfg.doc ? { mine: true } : {}, extra || {}));
+  const docName = () => S.cfg.doc ? '我的交班單' + (S.cfg.title ? '「' + S.cfg.title + '」' : '') : '黃部長交班單';
+  // 讀個人設定；伺服器還沒有提示詞、這台電腦有舊的（以前只存在電腦）就搬上去
+  async function loadCfg() {
+    if (!S.auth) return;
+    try {
+      const c = await gs({ action: 'ho', op: 'cfg', sess: S.auth.token });
+      S.cfg = { prompt: c.prompt || '', doc: c.doc || '', title: c.title || '' };
+      const old = await store.get('prompt');
+      if (!S.cfg.prompt && old && old !== H.DEFAULT_PROMPT) { try { S.cfg = Object.assign(S.cfg, await gs({ action: 'ho', op: 'cfgput', sess: S.auth.token, prompt: old })); } catch (e) { /* 下次再搬 */ } }
+      if (S.cfg.prompt) await store.del('prompt');
+      S.prompt = S.cfg.prompt || old || H.DEFAULT_PROMPT;
+      await store.set('mine', !!S.cfg.doc);   // 背景程式看這個：自己的交班單不接手機遙控
+    } catch (e) { /* 伺服器還沒更新：照舊用這台電腦的提示詞與黃部長交班單 */ }
+  }
+  async function saveCfg(o) {
+    S.cfg = Object.assign(S.cfg, await gs(Object.assign({ action: 'ho', op: 'cfgput', sess: S.auth.token }, o)));
+    await store.set('mine', !!S.cfg.doc);
+  }
 
+  let cfgWait = null;   // 啟動時讀個人設定；讀完才知道要讀哪一份交班單
   async function load(force) {
     S.loading = true; S.msg = ''; render();
+    if (cfgWait) await cfgWait.catch(() => {});
     try {
       const v = await ho('load', { force: !!force, mem: true });
       if (!v.doc) throw new Error(v.docErr || '讀不到交班單');
@@ -47,8 +69,8 @@
       await remember(v.mem);
       if (v.me && v.me.who) S.who = v.me.who;
     } catch (e) {
-      if (/auth/.test(e.message)) { S.auth = null; await store.del('auth'); S.msg = '設定已失效（超過 30 天沒用）或沒有交班單權限，請重新輸入登入碼'; }
-      else S.msg = '讀交班單失敗：' + e.message;
+      if (/^auth$/.test(e.message)) { S.auth = null; await store.del('auth'); S.msg = '設定已失效（超過 30 天沒用）或沒有交班單權限，請重新輸入登入碼'; }
+      else S.msg = '讀' + docName() + '失敗：' + e.message + (S.cfg.doc ? '（可以到「⚙ 設定」改回黃部長交班單）' : '');
     }
     S.loading = false; render();
   }
@@ -399,7 +421,7 @@
 
   async function claim(code) {
     code = String(code || '').trim().toUpperCase();
-    try { const v = await gs({ action: 'claim', code }); S.auth = { token: v.token, exp: v.exp, me: v.me }; await store.set('auth', S.auth); S.msg = ''; load(false); }
+    try { const v = await gs({ action: 'claim', code }); S.auth = { token: v.token, exp: v.exp, me: v.me }; await store.set('auth', S.auth); S.msg = ''; await loadCfg(); load(false); }
     catch (x) { S.msg = /code/.test(x.message) ? '登入碼錯誤或已過期（10 分鐘內有效、只能用一次）' : '登入失敗：' + x.message; render(); }
   }
   // 快速登入：科務入口的下載頁（#hoxlogin 小視窗）按「允許」後把一次性登入碼 postMessage 回來；只收 GitHub Pages 那一頁送來的
@@ -420,18 +442,25 @@
     } else {
       b += `<div class="row"><span class="mut">已登入：${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}</span>
         <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀交班單</button>
-        <button data-tp>${S.showPrompt ? '收起 Prompt' : '⚙ Prompt'}</button>
+        <button data-tp>${S.showPrompt ? '收起設定' : '⚙ 設定'}</button>
         ${BM ? '' : `<button data-ts>${S.showSched ? '收起定時' : '⏰ 定時'}</button>`}
         <button data-logout title="清除這台電腦的設定">${BM ? '登出' : '解除設定'}</button></div>`;
+      b += `<div class="mut">📄 交班單：<b>${esc(docName())}</b>${S.cfg.doc ? '（「⚙ 設定」可改回黃部長交班單）' : ''}</div>`;
       if (BM) b += '<div class="mut">⚡ 書籤版（臨時用）：關掉或重新整理這個分頁就要重新點書籤；登入只保留到關掉分頁。沒有定時整理與手機遙控。</div>';
       b += S.sched.on ? `<div class="mut">⏰ 每天 ${esc(H.parseTimes(S.sched.times).join('、'))} 自動整理（這個 A+ 頁面要一直開著）${S.sched.doc !== false ? '，跑完用黃底寫進交班單，在 Google 文件確認' : '，只產生建議，寫入仍要你在這裡確認'}</div>` : '';
       if (S.showSched) b += `<div class="card" style="margin-left:0"><label><input type="checkbox" id="son" ${S.sched.on ? 'checked' : ''}> 每天定時自動用 A+ 整理所有住院病人</label>
         <div><label><input type="checkbox" id="sdoc" ${S.sched.doc !== false ? 'checked' : ''}> 整理完自動用黃底寫進交班單（到 Google 文件側邊欄「A+ 建議」逐條接受／拒絕）</label></div>
         <div class="row">時間：<input type="text" id="stimes" value="${esc(S.sched.times)}" placeholder="例：06:30, 13:00" style="width:160px"><button class="p" data-saves>儲存</button><button data-runnow ${S.running ? 'disabled' : ''}>現在試跑一次</button></div>
         <p class="mut">時間到時外掛會把這個分頁切到前面、逐一整理，跑完跳出通知。電腦要開著、不能睡眠；A+ 頁面要保持登入（醫院系統閒置太久會登出的話會失敗並通知）。錯過超過 2 小時（例如電腦睡著）就不補跑。</p></div>`;
-      if (S.showPrompt) b += `<p class="mut">送給 A+我要問的 prompt（只存在這台電腦）。外掛會在後面自動加上「交班單更新模式」與這位病人目前的交班單內容。</p>
+      if (S.showPrompt) b += `<div class="card" style="margin-left:0"><b>📄 用哪一份交班單</b>
+        <p class="mut">現在：${esc(docName())}。其他主治醫師可以用自己的交班單（Google 文件，表格和黃部長交班單一樣 7 欄：床號姓名病歷號、Past history、Present illness、Drain、Treatment、Exam/lab、Plan；即將入院、已出院月份分頁可有可無）。你要是那份文件的擁有者或編輯者，並在「共用」加入科務入口的帳號（編輯者，貼上網址後若打不開會顯示要加的帳號）。</p>
+        <div class="row"><input type="text" id="mydoc" placeholder="貼上自己交班單的網址 https://docs.google.com/document/d/…" style="flex:1;min-width:220px" value="${esc(S.cfg.doc ? 'https://docs.google.com/document/d/' + S.cfg.doc + '/edit' : '')}">
+          <button class="p" data-savedoc>用這份交班單</button>${S.cfg.doc ? '<button data-maindoc>改回黃部長交班單</button>' : ''}</div>
+        <p class="mut">用自己的交班單時，A+ 建議一樣黃底寫進去；在 Google 文件把黃底去掉＝接受、刪掉＝拒絕（交班網站與手機遙控只給黃部長交班單）。</p></div>
+        <div class="card" style="margin-left:0"><b>✏ 我的提示詞（Prompt）</b>
+        <p class="mut">送給 A+我要問的提示詞，<b>跟著你的 Google 帳號</b>（換電腦、用書籤版都一樣，每個人各自的，不影響別人）。外掛會在後面自動加上輸出格式與這位病人目前的交班單內容。</p>
         <textarea id="prompt" rows="10">${esc(S.prompt)}</textarea>
-        <div class="row"><button class="p" data-savep>儲存</button><button data-resetp>恢復預設</button></div>`;
+        <div class="row"><button class="p" data-savep>儲存提示詞</button><button data-resetp>恢復預設</button></div></div>`;
       if (S.loading && !S.rows.length) b += '<p class="mut">讀取交班單…</p>';
       if (S.rows.length || S.extra.length) {
         const cur = S.rows.filter(r => r.tab === 'cur'), up = S.rows.filter(r => r.tab === 'up');
@@ -463,7 +492,7 @@
   }
 
   root.addEventListener('click', async e => {
-    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow],[data-admit],[data-addnew],[data-dc],[data-cc],[data-newpt]');
+    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-savedoc],[data-maindoc],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow],[data-admit],[data-addnew],[data-dc],[data-cc],[data-newpt]');
     if (!t) return;
     if (t.hasAttribute('data-open')) { S.open = true; render(); await renew(); if (S.auth && !S.rows.length) load(false); return; }
     if (t.hasAttribute('data-close')) { S.open = false; render(); return; }
@@ -480,8 +509,25 @@
       render(); return;
     }
     if (t.hasAttribute('data-tp')) { S.showPrompt = !S.showPrompt; render(); return; }
-    if (t.hasAttribute('data-savep')) { S.prompt = root.getElementById('prompt').value; await store.set('prompt', S.prompt); S.showPrompt = false; S.msg = 'Prompt 已儲存'; render(); return; }
-    if (t.hasAttribute('data-resetp')) { S.prompt = H.DEFAULT_PROMPT; await store.del('prompt'); render(); return; }
+    if (t.hasAttribute('data-savep')) {
+      const p = root.getElementById('prompt').value.trim();
+      try { await saveCfg({ prompt: p === H.DEFAULT_PROMPT.trim() ? '' : p }); S.prompt = S.cfg.prompt || H.DEFAULT_PROMPT; await store.del('prompt'); S.showPrompt = false; S.msg = '提示詞已儲存到你的帳號'; }
+      catch (x) { S.msg = '儲存失敗：' + x.message; }
+      render(); return;
+    }
+    if (t.hasAttribute('data-resetp')) {
+      try { await saveCfg({ prompt: '' }); S.prompt = H.DEFAULT_PROMPT; await store.del('prompt'); S.msg = '已恢復預設提示詞'; } catch (x) { S.msg = '恢復失敗：' + x.message; }
+      render(); return;
+    }
+    if (t.hasAttribute('data-savedoc') || t.hasAttribute('data-maindoc')) {
+      const u = t.hasAttribute('data-maindoc') ? '' : root.getElementById('mydoc').value.trim();
+      if (!u && t.hasAttribute('data-savedoc')) { S.msg = '請先貼上交班單的網址'; render(); return; }
+      if (S.running) { S.msg = '整理中不能換交班單'; render(); return; }
+      S.msg = u ? '檢查交班單中…' : ''; render();
+      try { await saveCfg({ doc: u }); S.rows = []; S.res = {}; S.sel = {}; S.full = {}; S.extra = []; S.showPrompt = false; await load(true); S.msg = '已改用' + docName(); }
+      catch (x) { S.msg = '換交班單失敗：' + x.message; }
+      render(); return;
+    }
     if (t.hasAttribute('data-run')) {
       const c = await runAll();
       if (c && S.autoDoc && c.ok && !S.stop) { const w = await writeAll(true); S.msg = '整理完：' + c.ok + ' 位有新內容，已黃底寫進交班單 ' + w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位失敗，看各病人的訊息）' : '') + (c.err ? '；' + c.err + ' 位 A+ 失敗' : '') + (c.auto ? '；🏠 ' + c.auto + ' 位 A+ 讀不到，已搬到出院名單' : '') + '。到交班網站（手機可用）或交班單側邊欄「A+ 建議」接受或拒絕。'; render(); }
@@ -528,11 +574,12 @@
   root.addEventListener('focusout', e => { if (S.running && !e.relatedTarget) setTimeout(render, 0); });
   root.addEventListener('keydown', e => { if (e.target.id === 'code' && e.key === 'Enter') root.querySelector('[data-claim]').click(); e.stopPropagation(); });
 
-  (async () => {
+  cfgWait = (async () => {
     const a = await store.get('auth');
     S.auth = a && a.exp > Date.now() ? a : null;
     await renew();
     S.prompt = (await store.get('prompt')) || H.DEFAULT_PROMPT;
+    await loadCfg();
     S.sched = Object.assign(S.sched, (await store.get('sched')) || {});
     const ad = await store.get('autoDoc'); if (ad === false) S.autoDoc = false;
     render();
