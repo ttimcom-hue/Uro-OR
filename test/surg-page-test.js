@@ -96,6 +96,45 @@ const csvN = '主題,重點,出處\n乳房,（假重點）甲乙丙,自己的筆
   assert.ok(await page.isVisible('.tag:has-text("乳房")'), '點主題直接練那一類');
   ok('進度：各主題正確率，點主題去練');
 
+  // 年度：再傳一份沒寫年度、沒寫主題的檔案，填 113 年
+  await page.click('nav >> text=題庫');
+  await page.fill('#byear', '113');
+  await page.setInputFiles('#fq', { name: 'q113.csv', mimeType: 'text/csv', buffer: Buffer.from('題目,A,B,C,D,答案\n' + Array.from({ length: 6 }, (_, i) => `（假題）113 之 ${i + 1} 甲狀腺？,甲,乙,丙,丁,B`).join('\n')) });
+  await page.click('[data-act=up][data-k=mcq]');
+  await page.waitForSelector('text=自動分類 6 題');
+  await page.click('summary:has-text("從 Quizlet 貼上匯入")');
+  await page.fill('#byear', '112');
+  await page.click('#ptext');
+  await page.selectOption('#ptopic', '肝膽胰脾');
+  await page.selectOption('#ptype', '複選');
+  await page.fill('#ptext', '（假題）貼上之一？ A. 甲 B. 乙 C. 丙\tB\n（假題）貼上之二？ A. 甲 B. 乙 C. 丙\tAC');
+  await page.click('[data-act=paste]');
+  await page.waitForSelector('text=上傳完成：新增 2');
+  assert.deepStrictEqual(E.sheets['題目'].data.slice(-2).map(r => [r[3], r[6], r[9], r[13]]), [['肝膽胰脾', 'B', '112', '複選'], ['肝膽胰脾', 'AC', '112', '複選']]);
+  ok('從 Quizlet 貼上匯入：年度、主題、題型都存對');
+  await page.click('nav >> text=進度');
+  await page.click('a[data-year="113"]');
+  await page.waitForSelector('.qtext:has-text("113 之")');
+  assert.strictEqual(await page.inputValue('#fyear'), '113');
+  assert.ok(await page.isVisible('.qmeta:has-text("1 / 6")'), '只有那一年的 6 題');
+  assert.ok(await page.isVisible('.tag:has-text("甲狀腺")'), '沒寫主題的自動分類');
+  await page.selectOption('#fyear', '114');
+  await page.waitForSelector('.qmeta:has-text("114 年")');
+  await page.click('nav >> text=刷題');
+  await page.waitForSelector('.qtext:has-text("（假題）第")');
+  await page.click('nav >> text=模考');
+  await page.click('[data-act=mdone]');   // 前面那次模考的成績頁
+  assert.strictEqual(await page.inputValue('#mn'), '12', '模考選年度預設整份');
+  await page.selectOption('#fyear', '113');
+  assert.strictEqual(await page.inputValue('#mn'), '6');
+  await page.reload();
+  await page.waitForSelector('#fyear');
+  assert.strictEqual(await page.inputValue('#fyear'), '113', '重新整理後記得年度');
+  await page.selectOption('#fyear', '');
+  await page.click('nav >> text=刷題');
+  await page.waitForSelector('.qtext');
+  ok('選年度：背題、刷題、模考只出那一年；進度點年度去背；沒寫年度與主題的檔案也能匯入');
+
   await page.click('[data-exam=atls]');
   await page.waitForSelector('text=ATLS題庫還是空的');
   await page.click('[data-exam=surg]');

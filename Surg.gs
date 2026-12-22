@@ -87,6 +87,19 @@ function surgPattern_(q) {
   const k = q.ans.length, n = q.opts.length;
   return k <= 1 ? 0 : k === n ? 1 : k === n - 1 ? 2 : 3;
 }
+// 年度：統一成民國年（2025、114年、114-1 都存 114）；同一題考過好幾年寫「113、114」，選哪一年都會出現。看不出年份的字照原樣留著
+function surgYears_(raw) {
+  const s = String(raw == null ? '' : raw).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim();
+  const L = (s.match(/\d+/g) || []).map(Number).map(n => (n >= 1991 && n <= 2070 ? n - 1911 : n)).filter(n => n >= 80 && n <= 159);
+  return L.length ? L.filter((n, i) => L.indexOf(n) === i).sort((a, b) => a - b).map(String) : s ? [s.slice(0, 20)] : [];
+}
+function surgYear_(raw) { return surgYears_(raw).join('、').slice(0, 60); }
+const SURG_NOYEAR = '-';   // 年度篩選的「沒標年度」
+function surgInYear_(q, year) {
+  if (!year) return true;
+  const L = surgYears_(q.year);
+  return year === SURG_NOYEAR ? !L.length : L.indexOf(year) >= 0;
+}
 function surgKey_(s) { return String(s || '').replace(/[\s\p{P}\p{S}]/gu, '').slice(0, 60); }
 // 隱私檢查（和專科讀書同一套）：病歷號、身分證號、電話
 function surgPrivacy_(text) {
@@ -172,7 +185,7 @@ function surgQ_(r, i) {
   let opts = [];
   try { opts = JSON.parse(r[5] || '[]'); } catch (e) { opts = []; }
   return { row: i + 2, id: String(r[0]), exam: String(r[1]), owner: String(r[2]), topic: String(r[3] || '未分類'), q: String(r[4]), opts: Array.isArray(opts) ? opts.map(String) : [],
-    ans: String(r[6] || ''), exp: String(r[7] || ''), src: String(r[8] || ''), year: String(r[9] || ''), no: String(r[10] || ''), status: String(r[11] || ''),
+    ans: String(r[6] || ''), exp: String(r[7] || ''), src: String(r[8] || ''), year: surgYear_(r[9]), no: String(r[10] || ''), status: String(r[11] || ''),
     type: String(r[13] || ''), give: String(r[14] || '') };
 }
 function surgUsable_(q) { return q.opts.length >= 2 && /^([A-E](\/[A-E]){0,3}|[A-E]{2,5})$/.test(q.ans) && q.status !== '待查' && q.status !== '暫停'; }
@@ -232,6 +245,15 @@ function surgInfo_(email, b) {
     const s = st[q.id];
     if (s) { t.seen++; t.tries += s.n; t.ok += s.ok; }
   });
+  const years = {};
+  use.forEach(q => {
+    const L = surgYears_(q.year), s = st[q.id];
+    (L.length ? L : [SURG_NOYEAR]).forEach(y => {
+      const t = years[y] = years[y] || { year: y, n: 0, seen: 0, known: 0, tries: 0, ok: 0 };
+      t.n++;
+      if (s) { t.seen++; t.tries += s.n; t.ok += s.ok; if (s.box >= 1) t.known++; }
+    });
+  });
   const adm = surgAdm_(email), notes = surgNoteRows_(ss, email, exam).length;
   const mocks = surgTab_(ss, '模考').rows.filter(r => em_(r[1]) === email && String(r[2]) === exam).slice(-5)
     .map(r => ({ at: String(r[0]), n: +r[3], ok: +r[4], score: +r[5] }));
@@ -244,6 +266,8 @@ function surgInfo_(email, b) {
     fresh: use.filter(q => !st[q.id]).length,
     topics: Object.keys(topics).map(k => topics[k]).map(t => ({ topic: t.topic, n: t.n, seen: t.seen, acc: t.tries ? Math.round(t.ok / t.tries * 100) : null }))
       .sort((a, c) => (a.acc == null) - (c.acc == null) || (a.acc || 0) - (c.acc || 0) || c.n - a.n),
+    years: Object.keys(years).map(k => years[k]).map(t => ({ year: t.year, n: t.n, seen: t.seen, known: t.known, acc: t.tries ? Math.round(t.ok / t.tries * 100) : null }))
+      .sort((a, c) => (a.year === SURG_NOYEAR) - (c.year === SURG_NOYEAR) || (+c.year || 0) - (+a.year || 0)),
     notes: notes, mocks: mocks, admin: adm, ready: surgReady_(use, st, SURG_EXAMS[exam].pass)
   };
 }
@@ -259,9 +283,9 @@ function surgReady_(use, st, pass) {
 // 今日題目：到期的複習題（盒號低的先），不夠再補新題（各主題輪流），可指定只練某個主題
 function surgTodayApi_(email, b) {
   const exam = surgExam_(b.exam), ss = surgSS_(), today = surgToday_();
-  const topic = String(b.topic || '');
+  const topic = String(b.topic || ''), year = String(b.year || '');
   const st = surgStates_(ss, email);
-  const use = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => !topic || q.topic === topic);
+  const use = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => (!topic || q.topic === topic) && surgInYear_(q, year));
   return { list: surgPick_(use, st, today, Math.max(5, Math.min(100, +b.n || SURG_DAILY))).map(q => surgItem_(q, st[q.id])) };
 }
 function surgPick_(use, st, today, n, rand) {
@@ -285,9 +309,9 @@ function surgPick_(use, st, today, n, rand) {
 // 背題：題目和答案一起看，自己標「會／不會」。順序：標過不會的 → 到期的複習（盒號低先）→ 沒看過的（照上傳順序，方便一份題庫從頭背到尾）。
 function surgFlash_(email, b) {
   const exam = surgExam_(b.exam), ss = surgSS_(), today = surgToday_();
-  const topic = String(b.topic || ''), only = String(b.only || '');
+  const topic = String(b.topic || ''), year = String(b.year || ''), only = String(b.only || '');
   const st = surgStates_(ss, email);
-  const use = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => !topic || q.topic === topic);
+  const use = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => (!topic || q.topic === topic) && surgInYear_(q, year));
   const n = Math.max(5, Math.min(200, +b.n || 30));
   const unk = use.filter(q => st[q.id] && st[q.id].box === 0);
   const due = use.filter(q => st[q.id] && st[q.id].box >= 1 && st[q.id].due && st[q.id].due <= today)
@@ -355,8 +379,8 @@ function surgSaveState_(ss, email, id, ok, today, st, dueOverride) {
 
 // 模考：隨機抽題，各主題依題庫比例；作答完一次交卷
 function surgMock_(email, b) {
-  const exam = surgExam_(b.exam), ss = surgSS_();
-  const use = surgQs_(ss, email, exam).filter(surgUsable_);
+  const exam = surgExam_(b.exam), ss = surgSS_(), year = String(b.year || '');
+  const use = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => surgInYear_(q, year));
   const n = Math.max(5, Math.min(200, +b.n || SURG_EXAMS[exam].mockN));
   return { list: surgShuffle_(use.slice()).slice(0, n).map(q => surgItem_(q, null)).map(x => Object.assign(x, { ans: undefined, exp: undefined })), sec: 60 };
 }
@@ -396,9 +420,9 @@ function surgMockSubmit_(email, b) {
 
 // 錯題本：答錯過、而且還沒升到第 3 盒的題目
 function surgWrong_(email, b) {
-  const exam = surgExam_(b.exam), ss = surgSS_();
+  const exam = surgExam_(b.exam), ss = surgSS_(), year = String(b.year || '');
   const st = surgStates_(ss, email);
-  const list = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => st[q.id] && st[q.id].n > st[q.id].ok && st[q.id].box < 3)
+  const list = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => st[q.id] && st[q.id].n > st[q.id].ok && st[q.id].box < 3 && surgInYear_(q, year))
     .sort((a, c) => (st[c.id].n - st[c.id].ok) - (st[a.id].n - st[a.id].ok)).slice(0, 100);
   return { list: list.map(q => surgItem_(q, st[q.id])) };
 }
@@ -457,10 +481,12 @@ function surgUpload_(email, b) {
     T.rows.forEach((r, i) => {
       if (String(r[1]) !== exam || String(r[2]) !== owner) return;
       own++;
-      have[surgKey_(r[4])] = { row: i + 2, id: String(r[0]), give: kind === 'mcq' ? String(r[14] || '') : '' };
+      have[surgKey_(r[4])] = { row: i + 2, id: String(r[0]), give: kind === 'mcq' ? String(r[14] || '') : '', year: kind === 'mcq' ? r[9] : '' };
     });
     let add = 0, upd = 0, rev = 0, sent = 0;
-    const bad = [], appends = [], seen = {};
+    const bad = [], appends = [], seen = {}, yr = {};
+    // 同一題在不同年度都考過：年度合併，不會被後傳的那一年蓋掉
+    if (kind === 'mcq') rows.forEach(x => { if (x && x.q) { const k = surgKey_(x.q); yr[k] = surgYear_([(yr[k] || ''), x.year == null ? '' : x.year].join(' ')); } });
     rows.forEach((x, i) => {
       x = x || {};
       const text = String(kind === 'note' ? x.text || '' : x.q || '').trim();
@@ -482,7 +508,7 @@ function surgUpload_(email, b) {
         const ans = surgAns_(x.ans, opts.length, !!type);
         if (!ans) rev++;
         row = [null, exam, owner, String(x.topic || '').slice(0, 60), text.slice(0, 5000), JSON.stringify(opts.map(s => s.slice(0, 1000))), ans,
-          String(x.exp || '').slice(0, 5000), String(x.src || '').slice(0, 300), String(x.year || '').slice(0, 10), String(x.no || '').slice(0, 10), ans ? '' : '待查', today, type, ''];
+          String(x.exp || '').slice(0, 5000), String(x.src || '').slice(0, 300), surgYear_([(have[k] ? have[k].year : ''), yr[k]].join(' ')), String(x.no || '').slice(0, 10), ans ? '' : '待查', today, type, ''];
         // 投稿過的題目重傳（改過內容）要重新審核
         if (ans && (give || (have[k] && /^(待審|通過)$/.test(have[k].give)))) { row[14] = '待審'; sent++; }
       }
