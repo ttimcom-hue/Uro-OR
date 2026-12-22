@@ -19,7 +19,7 @@
   - 人力表第一頁「病房工作責任表」的本月在科人員：`staff:{vs,r,np}`（Drive 檔案 `v:4`，人力表重讀一次），存 `meeting/cal.duty[月].staff`（較新的檔案為準）。調度板 `inboxStaff()`：**今天所在的月份**有列的住院醫師設為在科、沒列的不在科（Fellow 不動），每月 ts 變大才套一次（`cfg.staffAuto`），改完 `rosterPushSoon()` 同步到名冊；人力表上有、名冊沒有的人在提示裡列出（請到人員名冊新增）。
   - 人力表的休假（`meeting/cal.leaves`）：調度板 `inboxLeaves()` 加進休假登記 `cfg.leaves`（全天、`src:'人力表'`），每筆只加一次（`cfg.lvAuto`），之後在調度板改或刪不會被加回來。科務入口首頁「住院醫師休假／主治休假」也直接列人力表的休假（`mcLvToday`，用名冊全名對人，同一人不重複）。
   - 科務入口首頁：今晚值班（調度板還沒套用時先顯示 GU 一線／二線／總值）、泌尿科急診、休假代理。碎石值班（`eswl`）照樣辨識、存在 `meeting/cal.duty`，但使用者說不重要，入口與 LINE 機器人都不顯示。
-  - 科務入口首頁「📥 上傳班表、開會行程、研討會邀請函」（`upCard`／`upSend`）：跟行事曆「例行與匯入」一樣打 `action=meetingUpload`（要登入、要有 AI 金鑰），回傳會議場數 `n`、值班天數 `duty`、休假代理筆數 `lv`；檔案本身不存，要刪除到行事曆「⚙ 例行與匯入」。
+  - 科務入口首頁「📥 上傳班表、開會行程、會議網址」（`upCard`／`upSend`，平常收成一行，點開才用）：跟行事曆「例行與匯入」一樣打 `action=meetingUpload`（要登入、要有 AI 金鑰），回傳會議場數 `n`、值班天數 `duty`、休假代理筆數 `lv`；檔案本身不存，要刪除到行事曆「⚙ 例行與匯入」。
   - 行事曆：休假旁顯示代理（`leaveItems`；人力表的休假優先，調度板同一人的那筆不重複；主治休假也顯示 `vsLeaves.sub`）。
 - **一次性設定**：到 Anthropic Console 建立 API key → Apps Script「專案設定（齒輪）→ 指令碼屬性」新增 `CLAUDE_API_KEY`＝那把 key。**不要寫進 repo**。不用加新的 Google 權限（用既有的 `script.external_request`）。
 - 模型 `claude-opus-5-5`，`fallbacks: "default"`（遇到安全分類拒絕時自動改用別的模型重跑）。沒有金鑰時：截圖改用舊的 Drive OCR（`mtgImgOcr_`），PDF 上傳與學會日期自動更新停用。
