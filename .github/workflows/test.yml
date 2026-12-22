@@ -1,0 +1,26 @@
+# 每個 PR、每次合併到 main 自動跑全部測試（test/run-all.js）。沒過會在 PR 上顯示紅色 ✗，點進去看是哪一支。
+name: 自動測試
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 安裝測試工具
+        run: |
+          npm i --no-save --no-audit --no-fund playwright@1.63.0 jsdom@24
+          npx playwright install --with-deps chromium
+      - name: 跑全部測試
+        run: node test/run-all.js
