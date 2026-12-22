@@ -13,7 +13,7 @@ var on=false;try{on=G.call(sessionStorage,FLAG)==='1'}catch(e){}
 if(!on)return;
 window.URO_DEMO=true;
 var page=location.pathname.split('/').pop()||'index.html';
-if(/^(study|surg)\.html$/.test(page)){R.call(sessionStorage,FLAG);delete window.URO_DEMO;return}   // 讀書兩站對外開放：直接離開展示版，用真的網站
+if(/^(study|surg|open)\.html$/.test(page)){R.call(sessionStorage,FLAG);delete window.URO_DEMO;return}   // 讀書兩站對外開放：直接離開展示版，用真的網站
 if(/^(handoff|cancer|aplus|research)\.html$/.test(page)){location.replace('demo.html#'+page.replace('.html',''));return}
 
 /* ---- 本機儲存換成另一區 ---- */

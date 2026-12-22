@@ -1,7 +1,7 @@
 // 從 GitHub 自動更新本 Apps Script 專案（不用再手動貼程式）
 // 第一次：照「docs/共用架構.md › Apps Script 自動更新」設定好後，在編輯器執行 setupAutoUpdate() 一次並授權。
 // 之後：每小時檢查 GitHub main 分支，有變更就自動
-//   1) 更新專案裡的 Code、CancerSheet、Line、Study、Surg、Push、Updater、index（其他檔案與 appsscript.json 不動）
+//   1) 更新專案裡的 Code、CancerSheet、Line、Study、Surg、Push、Open、Updater、index（其他檔案與 appsscript.json 不動）
 //   2) 建立新版本並更新現有的網頁應用程式部署（/exec 網址不變）
 //   3) CancerSheet 有變就在 1 分鐘後自動執行 setupCancerSheet()
 // 也可以在試算表選單「🔄 程式更新」手動立即更新。
@@ -18,6 +18,7 @@ const GH_FILES = [
   ['Surg.gs', 'Surg', 'SERVER_JS', /^function surgApi_\b/m],
   ['Push.gs', 'Push', 'SERVER_JS', /^function pushApi_\b/m],
   ['Research.gs', 'Research', 'SERVER_JS', /^function rsApi_\b/m],
+  ['Open.gs', 'Open', 'SERVER_JS', /^function opApi_\b/m],
   ['Updater.gs', 'Updater', 'SERVER_JS', /^function updateFromGitHub\b/m],
   ['index.html', 'index', 'HTML', null],
 ];

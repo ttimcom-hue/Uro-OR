@@ -30,7 +30,7 @@ function modal(){const old=document.querySelector('.authm');if(old)old.remove();
  const m=document.createElement('div');m.className='authm';m.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10001;padding:12px';
  m.innerHTML=`<div style="background:var(--card,#fff);color:var(--ink,#0f262b);border-radius:16px;max-width:400px;width:100%;padding:18px 20px;font-size:15px;line-height:1.6;box-shadow:0 10px 40px rgba(0,0,0,.3)">
   <b style="font-size:18px">🔑 用 Google 帳號登入</b>
-  <p style="margin:6px 0 12px;color:var(--mut,#587076);font-size:13.5px">登入後：黃部長交班單有共用的帳號可以看交班單、癌症討論會；也會記住你的偏好設定。</p>
+  <p style="margin:6px 0 12px;color:var(--mut,#587076);font-size:13.5px">${esc(window.AUTH_NOTE||'登入後：黃部長交班單有共用的帳號可以看交班單、癌症討論會；也會記住你的偏好設定。')}</p>
   ${isGas()?`<a id="gbtn" target="_top" href="${esc(gasLoginUrl())}" style="display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 18px;text-decoration:none;font-weight:bold">🔑 用 Google 帳號登入</a><p style="font-size:12.5px;color:var(--mut,#587076);margin:6px 0 0">會先跳到 Google 登入頁，登入後自動回到這一頁。</p>`:inApp()?`<p><b>你現在在 LINE 裡面</b>，Google 不允許在這裡登入，請先改用手機瀏覽器開啟。</p><a href="${esc(extLink())}" style="display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:8px 14px;text-decoration:none">用瀏覽器開啟</a>`:`<div id="gbtn" style="min-height:44px">載入 Google 登入中…</div>`}
   <details style="margin-top:12px"><summary style="cursor:pointer;font-size:13.5px">在主畫面 App 裡跳不出 Google 登入？用登入碼</summary>
    <p style="font-size:13px;color:var(--mut,#587076);margin:6px 0">先在瀏覽器登入，到科務入口「👤 我的帳號」按「產生登入碼」，再把 8 碼輸入這裡（10 分鐘內有效）。</p>

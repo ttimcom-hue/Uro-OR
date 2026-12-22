@@ -1,12 +1,14 @@
 // ===== 外科讀書（surg.html）：外科專科（外專）與 ATLS 的考古題刷題、模考、重點 =====
 // 和泌尿專科讀書（Study.gs）分開：題庫是另一份 Google 試算表，ID 放指令碼屬性 SURG_SHEET_ID（repo 是公開的，不寫進程式）。
 // 誰能用：任何登入的 Google 帳號（外院也可以），題庫都是自己上傳的，只有本人看得到、練得到。
-// 「公用」題庫（管理員上傳時勾「公用」）只給科內帳號：核可帳號、管理員、指令碼屬性 STUDY_USERS 或 SURG_USERS（逗號分隔）列出的 email。
+// 「公用」題庫（管理員上傳時勾「公用」，或大家投稿、管理員審核通過的）：外專開放給所有登入的帳號；ATLS 教材有著作權，只給科內帳號。
+// 指令碼屬性 SURG_OPEN 可以改開放範圍：沒設＝surg；surg,atls＝都開放；none＝都不開放。
+// 科內帳號＝核可帳號、管理員、指令碼屬性 STUDY_USERS 或 SURG_USERS（逗號分隔）列出的 email。
 // 考古題、ATLS 教材有著作權：題目內容不能 commit 到 GitHub，也不做「有連結就能看」的頁面。
 // 第一次設定：建一份空白試算表 → 指令碼屬性 SURG_SHEET_ID 填它的 ID → 在編輯器執行 surgSetup（之後會自動補分頁）。
 
 const SURG_TABS = {
-  '題目': ['id', '考試', '擁有者', '主題', '題目', '選項', '答案', '解析', '來源', '年度', '題號', '狀態', '建立日期', '題型'],
+  '題目': ['id', '考試', '擁有者', '主題', '題目', '選項', '答案', '解析', '來源', '年度', '題號', '狀態', '建立日期', '題型', '投稿'],
   '重點': ['id', '考試', '擁有者', '主題', '內容', '出處', '建立日期'],
   '狀態': ['使用者', '題目 id', '盒號', '下次日期', '作答次數', '答對次數', '最後作答'],
   '作答': ['時間', '使用者', '考試', '題目 id', '模式', '作答', '對錯'],
@@ -144,7 +146,12 @@ function surgInside_(email) {
   }
   return surgInMem_[k];
 }
-function surgMine_(owner, email) { const o = em_(owner); return o === email || (String(owner) === SURG_PUB && surgInside_(email)); }
+// 公用題庫這個考試有沒有開放給外院（預設只開外專）
+function surgOpen_(exam) {
+  const v = PropertiesService.getScriptProperties().getProperty('SURG_OPEN');
+  return String(v == null || v === '' ? 'surg' : v).split(/[,\s]+/).indexOf(exam) >= 0;
+}
+function surgPubOk_(email, exam) { return surgOpen_(exam) || surgInside_(email); }
 
 // 題目列 → 物件
 function surgQ_(r, i) {
@@ -152,12 +159,16 @@ function surgQ_(r, i) {
   try { opts = JSON.parse(r[5] || '[]'); } catch (e) { opts = []; }
   return { row: i + 2, id: String(r[0]), exam: String(r[1]), owner: String(r[2]), topic: String(r[3] || '未分類'), q: String(r[4]), opts: Array.isArray(opts) ? opts.map(String) : [],
     ans: String(r[6] || ''), exp: String(r[7] || ''), src: String(r[8] || ''), year: String(r[9] || ''), no: String(r[10] || ''), status: String(r[11] || ''),
-    type: String(r[13] || '') };
+    type: String(r[13] || ''), give: String(r[14] || '') };
 }
 function surgUsable_(q) { return q.opts.length >= 2 && /^([A-E](\/[A-E]){0,3}|[A-E]{2,5})$/.test(q.ans) && q.status !== '待查' && q.status !== '暫停'; }
 // 這個人在這個考試看得到的題目（自己的＋公用的）
 function surgQs_(ss, email, exam) {
-  return surgTab_(ss, '題目').rows.map(surgQ_).filter(q => q.exam === exam && surgMine_(q.owner, email));
+  const pub = surgPubOk_(email, exam);
+  return surgTab_(ss, '題目').rows.map(surgQ_).filter(q => {
+    q.mine = em_(q.owner) === email;
+    return q.exam === exam && (q.mine || (pub && (q.owner === SURG_PUB || q.give === '通過')));
+  });
 }
 function surgStates_(ss, email) {
   const m = {};
@@ -168,7 +179,7 @@ function surgStates_(ss, email) {
   return m;
 }
 function surgItem_(q, st) {
-  return { id: q.id, topic: q.topic, q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, src: q.src || (q.owner === SURG_PUB ? '公用題庫' : '個人題庫'),
+  return { id: q.id, topic: q.topic, q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, src: q.src || (q.mine ? '個人題庫' : '公用題庫'),
     year: q.year, no: q.no, box: st ? st.box : null, seen: st ? st.n : 0, multi: surgMulti_(q) };
 }
 
@@ -189,6 +200,8 @@ function surgApi_(b) {
   if (op === 'notes') return surgNotes_(email, b);
   if (op === 'upload') return surgUpload_(email, b);
   if (op === 'bankDelete') return surgBankDelete_(email, b);
+  if (op === 'review') return surgReview_(email, b);
+  if (op === 'reviewDo') return surgReviewDo_(email, b);
   throw new Error('未知的動作：' + op);
 }
 
@@ -204,18 +217,19 @@ function surgInfo_(email, b) {
     const s = st[q.id];
     if (s) { t.seen++; t.tries += s.n; t.ok += s.ok; }
   });
-  const notes = surgTab_(ss, '重點').rows.filter(r => String(r[1]) === exam && surgMine_(r[2], email)).length;
+  const adm = admin_(email), notes = surgNoteRows_(ss, email, exam).length;
   const mocks = surgTab_(ss, '模考').rows.filter(r => em_(r[1]) === email && String(r[2]) === exam).slice(-5)
     .map(r => ({ at: String(r[0]), n: +r[3], ok: +r[4], score: +r[5] }));
   return {
     exam: exam, inside: surgInside_(email), name: SURG_EXAMS[exam].name, cats: SURG_EXAMS[exam].cats, mockN: SURG_EXAMS[exam].mockN, pass: SURG_EXAMS[exam].pass,
-    total: use.length, mine: qs.filter(q => em_(q.owner) === email).length, pub: qs.filter(q => q.owner === SURG_PUB).length,
+    total: use.length, mine: qs.filter(q => q.mine).length, pub: qs.filter(q => !q.mine).length, open: surgOpen_(exam), pubOk: surgPubOk_(email, exam),
+    give: { wait: qs.filter(q => q.mine && q.give === '待審').length, ok: qs.filter(q => q.mine && q.give === '通過').length, all: adm ? surgPending_(ss, exam).length : 0 },
     review: qs.filter(q => q.status === '待查').length,
     due: use.filter(q => st[q.id] && st[q.id].due && st[q.id].due <= today).length,
     fresh: use.filter(q => !st[q.id]).length,
     topics: Object.keys(topics).map(k => topics[k]).map(t => ({ topic: t.topic, n: t.n, seen: t.seen, acc: t.tries ? Math.round(t.ok / t.tries * 100) : null }))
       .sort((a, c) => (a.acc == null) - (c.acc == null) || (a.acc || 0) - (c.acc || 0) || c.n - a.n),
-    notes: notes, mocks: mocks, admin: admin_(email), ready: surgReady_(use, st, SURG_EXAMS[exam].pass)
+    notes: notes, mocks: mocks, admin: adm, ready: surgReady_(use, st, SURG_EXAMS[exam].pass)
   };
 }
 // 及格預估（背題用）：假設考題都從這份題庫出，「會」＝最後一次標會或答對（盒號 ≥1）。預估分數＝會的題數／題庫題數。
@@ -374,9 +388,38 @@ function surgWrong_(email, b) {
   return { list: list.map(q => surgItem_(q, st[q.id])) };
 }
 
+function surgNoteRows_(ss, email, exam) {
+  const pub = surgPubOk_(email, exam);
+  return surgTab_(ss, '重點').rows.filter(r => String(r[1]) === exam && (em_(r[2]) === email || (pub && String(r[2]) === SURG_PUB)));
+}
+// ---------- 投稿到公用題庫：任何帳號上傳時勾「投稿」→ 待審 → 管理員通過後大家都練得到；作者刪掉就撤回 ----------
+function surgPending_(ss, exam) { return surgTab_(ss, '題目').rows.map(surgQ_).filter(q => q.exam === exam && q.give === '待審'); }
+function surgReview_(email, b) {
+  if (!admin_(email)) throw new Error('只有管理員可以審核投稿');
+  const L = surgPending_(surgSS_(), surgExam_(b.exam));
+  return { n: L.length, list: L.slice(0, 50).map(q => ({ id: q.id, who: q.owner, topic: q.topic, q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, src: q.src })) };
+}
+function surgReviewDo_(email, b) {
+  if (!admin_(email)) throw new Error('只有管理員可以審核投稿');
+  const exam = surgExam_(b.exam), ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 200).map(String), pass = b.ok === true;
+  return surgLock_(() => {
+    const ss = surgSS_(), sh = ss.getSheetByName('題目'), col = SURG_TABS['題目'].indexOf('投稿') + 1, have = {};
+    const all = surgTab_(ss, '題目').rows.map(surgQ_).filter(q => q.exam === exam);
+    all.forEach(q => { if (q.owner === SURG_PUB || q.give === '通過') have[surgKey_(q.q)] = 1; });
+    let ok = 0, dup = 0, no = 0;
+    all.filter(q => q.give === '待審' && ids.indexOf(q.id) >= 0).forEach(q => {
+      const k = surgKey_(q.q);
+      let v = '退回';
+      if (pass && have[k]) { v = '重複'; dup++; } else if (pass) { v = '通過'; have[k] = 1; ok++; } else no++;
+      sh.getRange(q.row, col, 1, 1).setValues([[v]]);
+    });
+    return { ok: ok, dup: dup, no: no };
+  });
+}
+
 function surgNotes_(email, b) {
   const exam = surgExam_(b.exam), ss = surgSS_();
-  return { list: surgTab_(ss, '重點').rows.filter(r => String(r[1]) === exam && surgMine_(r[2], email))
+  return { list: surgNoteRows_(ss, email, exam)
     .map(r => ({ id: String(r[0]), topic: String(r[3] || '未分類'), text: String(r[4]), src: String(r[5] || ''), pub: String(r[2]) === SURG_PUB })) };
 }
 
@@ -385,6 +428,7 @@ function surgUpload_(email, b) {
   const exam = surgExam_(b.exam), kind = b.kind === 'note' ? 'note' : 'mcq';
   const pub = !!b.pub;
   if (pub && !admin_(email)) throw new Error('只有管理員可以放進公用題庫');
+  const give = !pub && kind === 'mcq' && b.give === true;   // 投稿到公用題庫（先待審）
   const owner = pub ? SURG_PUB : email;
   const rows = Array.isArray(b.rows) ? b.rows : [];
   if (!rows.length) throw new Error('沒有資料');
@@ -398,9 +442,9 @@ function surgUpload_(email, b) {
     T.rows.forEach((r, i) => {
       if (String(r[1]) !== exam || String(r[2]) !== owner) return;
       own++;
-      have[surgKey_(r[4])] = { row: i + 2, id: String(r[0]) };
+      have[surgKey_(r[4])] = { row: i + 2, id: String(r[0]), give: kind === 'mcq' ? String(r[14] || '') : '' };
     });
-    let add = 0, upd = 0, rev = 0;
+    let add = 0, upd = 0, rev = 0, sent = 0;
     const bad = [], appends = [], seen = {};
     rows.forEach((x, i) => {
       x = x || {};
@@ -423,7 +467,9 @@ function surgUpload_(email, b) {
         const ans = surgAns_(x.ans, opts.length, !!type);
         if (!ans) rev++;
         row = [null, exam, owner, String(x.topic || '').slice(0, 60), text.slice(0, 5000), JSON.stringify(opts.map(s => s.slice(0, 1000))), ans,
-          String(x.exp || '').slice(0, 5000), String(x.src || '').slice(0, 300), String(x.year || '').slice(0, 10), String(x.no || '').slice(0, 10), ans ? '' : '待查', today, type];
+          String(x.exp || '').slice(0, 5000), String(x.src || '').slice(0, 300), String(x.year || '').slice(0, 10), String(x.no || '').slice(0, 10), ans ? '' : '待查', today, type, ''];
+        // 投稿過的題目重傳（改過內容）要重新審核
+        if (ans && (give || (have[k] && /^(待審|通過)$/.test(have[k].give)))) { row[14] = '待審'; sent++; }
       }
       const h = have[k];
       if (h) { row[0] = h.id; T.sh.getRange(h.row, 1, 1, row.length).setValues([row]); upd++; }
@@ -431,7 +477,7 @@ function surgUpload_(email, b) {
     });
     if (!pub && own + appends.length > SURG_OWN_MAX) throw new Error('個人' + (kind === 'note' ? '重點' : '題庫') + '最多 ' + SURG_OWN_MAX + ' 筆，這次上傳會超過');
     if (appends.length) T.sh.getRange(T.sh.getLastRow() + 1, 1, appends.length, appends[0].length).setValues(appends);
-    return { add: add, upd: upd, rev: rev, bad: bad.length, notes: bad.slice(0, 20) };
+    return { add: add, upd: upd, rev: rev, give: sent, bad: bad.length, notes: bad.slice(0, 20) };
   });
 }
 
