@@ -605,6 +605,17 @@ if (opt.api) {
   assert.deepStrictEqual(JSON.parse(JSON.stringify(wg.types)).map(x => x.name), ['VS lecture', 'Journal reading', 'Book reading', '七院聯合討論會'], '上傳選單：預設的筆記分類');
   delete wg.types;
   assert.deepStrictEqual(wg, { email: 'someone@gmail.com', staff: false, admin: false, owner: 'owner@example.com' });
+  // 筆記清單：核可帳號才能看；一般人沒有「我的 workspace」的連結；自己上傳的標出來
+  fail({ op: 'notes', sess: 'guest' }, /沒有權限/, '非核可帳號不能看筆記清單');
+  const NP = (id, db, t, d) => { pages[id] = { id, db, url: 'https://notion.example/' + id, created_time: '2026-12-05T10:00:00.000Z', properties: { Name: { title: [{ plain_text: t }] }, '上課日期': { date: { start: d } }, Speaker: { multi_select: [{ name: '陳醫師' }] }, '分類': { multi_select: [] } } }; };
+  NP('nm1', 'db1', '私人筆記', '2026-12-05'); NP('nd1', 'db2', '科內筆記', '2026-12-05');
+  props.NOTE_HISTORY_V1 = JSON.stringify([{ at: Date.now(), m: 'r1@example.com', n: 'x.m4a', t: '科內筆記', d: '2026-12-05', k: 'audio', u: { dept: 'https://notion.example/nd1' } }, { at: 1, m: 'r1@example.com', n: '壞檔.m4a', f: 1 }]);
+  const nl = post({ op: 'notes', sess: 'staff' }).value;
+  assert.deepStrictEqual(nl.items.map(x => x.title), ['科內筆記'], JSON.stringify(nl));
+  assert.ok(nl.items[0].mine && nl.items[0].speaker === '陳醫師' && nl.failed[0].name === '壞檔.m4a' && nl.labels.every(l => l.key !== 'main') && !nl.errors.length);
+  const na = post({ op: 'notes', sess: 'admin' }).value;
+  assert.deepStrictEqual(na.items.map(x => x.title).sort(), ['私人筆記', '科內筆記'].sort());
+  delete pages.nm1; delete pages.nd1; delete props.NOTE_HISTORY_V1;
   // 筆記分類：只有管理員能改；新增「南區月會」（關鍵字＋Notion 連結），刪掉 Book reading
   fail({ op: 'routes', sess: 'staff' }, /只有管理員/, '一般人不能看分類設定');
   fail({ op: 'routes_save', sess: 'staff', types: [] }, /只有管理員/, '一般人不能改分類');
