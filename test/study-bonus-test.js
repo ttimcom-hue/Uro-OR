@@ -45,4 +45,18 @@ eq(B.meetSec('SIU 2026','接受－口頭'),{sec:'other',mode:0},'其它國際');
  eq(B.fromShared({papers,subs,names:['', ' '],email:'',items:[]}),{papers:[],meets:[]},'不知道我是誰就不帶')}
 eq(B.calc(B.defaults()).total,0,'空表');
 {const h=require('fs').readFileSync(require('path').join(__dirname,'..','study.html'),'utf8');eq(/學會報告要拍照/.test(h)&&/資料不全不計分/.test(h),true,'加分頁有學會報告拍照提醒')}
+{ // 大家目前的加分（board）：全部假資料
+ const now=Date.UTC(2026,11,22),P={corr:{'11':['（假）乙']},co:{'11':2},items:[
+  {id:'1',who:'（假）甲',title:'Alpha Beta Gamma stone removal',at:[['TUA 年會 2025','口頭 PD1'],['UAA 2025','口頭']],pub:{t:'Alpha Beta Gamma stone removal published',cite:'Urol Sci 2026;1:1. doi:10.1/a',doi:'10.1/a',au:['（假）甲']}},
+  {id:'2',who:'（假）甲',title:'Delta Epsilon Zeta bladder',at:[['TUA 半年會 2026','非討論式海報 N1'],['UAA 2026','已投稿，是否報告待確認']]},
+  {id:'3',who:'（假）甲',title:'Old Topic Too Early',at:[['TUA 年會 2019','口頭 PD1']]},
+  {id:'4',who:'（假）乙',title:'Eta Theta Iota kidney',at:[],pub:{t:'Eta Theta Iota kidney: a systematic review',cite:'BMC Urol 2025;2:2. PMID: 11 doi:10.1/b',doi:'10.1/b',au:['（假）別人','（假）乙','（假）甲']}}]};
+ const subs=[{who:'（假）甲',conf:'EAU 2027',title:'Kappa Lambda Mu prostate',st:'接受－討論式海報',ts:now},{who:'（假）甲',conf:'EAU 2027',title:'Waiting',st:'已投稿',ts:now}];
+ const R=B.board({past:P,papers:[{who:'（假）乙',st:'接受',title:'Nu Xi Omicron: a case report',journal:'Fake J',cite:''},{who:'（假）乙',st:'撰寫',title:'x'}],subs,now,people:[{full:'（假）甲',n:'甲甲'},{full:'（假）乙',n:'乙乙'}]});
+ eq([R[0].now.total,R[0].now.secs.journal.capped,R[0].now.secs.other.capped,R[0].now.secs.local.capped],[3.35,3,0.25,0.1],'第一作者 Urol Sci 3 分；同題兩場取最高並折半；待確認和過期不算；只是共同作者的不算');
+ eq(R[0].all.total,5.35,'已錄取還沒報告的 EAU 海報另外加 2 分');eq(R[0].items.filter(x=>x.soon).length,1,'已錄取未報告有標記');
+ eq([R[1].now.total,R[1].items[0].role,R[1].items[0].authors],[1,'通訊作者',2],'共同通訊除以人數：1.33/2＋病例報告最低級 0.33');
+ eq(B.meetSec('TUA 半年會','接受－非討論式海報'),{sec:'local',mode:2},'非討論式海報是 0.1 分那一種');
+ eq([B.jcrOf('Urol Sci').ju,B.jcrOf('Unknown J')],[false,{kind:2,ju:true}],'沒列到的期刊先算最低並要確認');
+}
 console.log('study-bonus-test: '+n+' 項通過');
