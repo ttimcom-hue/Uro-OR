@@ -9,7 +9,7 @@ const RS_STAGES = ['構想', 'IRB 準備', 'IRB 送審', 'IRB 通過', '收案�
 const RS_TYPES = ['原著', '病例報告', '病例系列', '回顧', '系統性回顧／統合分析', 'Letter', '研討會摘要', '其他'];
 const RS_KINDS = {
   papers: { max: 500, req: 'title',
-    f: { title: 200, who: 60, vs: 60, type: 20, st: 20, due: 10, irb: 40, irbExp: 10, journal: 120, data: 40, cite: 300, note: 600 },
+    f: { title: 200, who: 60, vs: 60, type: 20, st: 20, due: 10, irb: 40, irbExp: 10, journal: 120, data: 40, abs: 300, cite: 300, note: 600 },
     en: { type: RS_TYPES, st: RS_STAGES }, date: ['due', 'irbExp'] },
   data: { max: 500, req: 'title',
     f: { title: 200, purpose: 300, period: 60, n: 20, vars: 1200, irb: 40, irbExp: 10, who: 60, loc: 300, deid: 20, note: 600 },
