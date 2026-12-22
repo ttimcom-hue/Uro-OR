@@ -859,7 +859,7 @@ function studyUser_ok_(email) {
 }
 
 function studyLinePush_(uid, text) {
-  const tk = PropertiesService.getScriptProperties().getProperty('LINE_TOKEN');
+  const tk = typeof lineTok_ === 'function' ? lineTok_() : '';   // Line.gs：長期金鑰，或用 Channel ID＋secret 換的
   if (!tk) return false;
   const r = UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', { method: 'post', contentType: 'application/json', headers: { Authorization: 'Bearer ' + tk },
     muteHttpExceptions: true, payload: JSON.stringify({ to: uid, messages: [{ type: 'text', text: String(text).slice(0, 4900) }] }) });
