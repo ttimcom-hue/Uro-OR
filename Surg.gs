@@ -87,6 +87,8 @@ function surgPattern_(q) {
   const k = q.ans.length, n = q.opts.length;
   return k <= 1 ? 0 : k === n ? 1 : k === n - 1 ? 2 : 3;
 }
+// 速背的三類：1＝單選、2＝好背的複選（只有一個答案、全選、只有一個不選）、3＝其他複選
+function surgKind_(q) { return !surgMulti_(q) ? '1' : surgPattern_(q) < 3 ? '2' : '3'; }
 // 年度：統一成民國年（2025、114年、114-1 都存 114）；同一題考過好幾年寫「113、114」，選哪一年都會出現。看不出年份的字照原樣留著
 function surgYears_(raw) {
   const s = String(raw == null ? '' : raw).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).trim();
@@ -252,6 +254,7 @@ function surgApi_(b) {
   if (op === 'answer') return surgAnswer_(email, b);
   if (op === 'flash') return surgFlash_(email, b);
   if (op === 'mark') return surgMark_(email, b);
+  if (op === 'marks') return surgMarks_(email, b);
   if (op === 'key') return surgKey_set_(email, b);
   if (op === 'mock') return surgMock_(email, b);
   if (op === 'mockSubmit') return surgMockSubmit_(email, b);
@@ -285,6 +288,15 @@ function surgInfo_(email, b) {
       if (s) { t.seen++; t.tries += s.n; t.ok += s.ok; if (s.box >= 1) t.known++; }
     });
   });
+  // 各年度（''＝全部）三類題目的 [題數, 會了]，速背的分數和每天進度用
+  const kinds = {};
+  use.forEach(q => {
+    const k = surgKind_(q), L = surgYears_(q.year), known = !!st[q.id] && st[q.id].box >= 1;
+    [''].concat(L.length ? L : [SURG_NOYEAR]).forEach(y => {
+      const o = kinds[y] = kinds[y] || { 1: [0, 0], 2: [0, 0], 3: [0, 0] };
+      o[k][0]++; if (known) o[k][1]++;
+    });
+  });
   const adm = surgAdm_(email), notes = surgNoteRows_(ss, email, exam).length;
   const mocks = surgTab_(ss, '模考').rows.filter(r => em_(r[1]) === email && String(r[2]) === exam).slice(-5)
     .map(r => ({ at: String(r[0]), n: +r[3], ok: +r[4], score: +r[5] }));
@@ -299,7 +311,7 @@ function surgInfo_(email, b) {
       .sort((a, c) => (a.acc == null) - (c.acc == null) || (a.acc || 0) - (c.acc || 0) || c.n - a.n),
     years: Object.keys(years).map(k => years[k]).map(t => ({ year: t.year, n: t.n, seen: t.seen, known: t.known, acc: t.tries ? Math.round(t.ok / t.tries * 100) : null }))
       .sort((a, c) => (a.year === SURG_NOYEAR) - (c.year === SURG_NOYEAR) || (+c.year || 0) - (+a.year || 0)),
-    notes: notes, mocks: mocks, admin: adm, ready: surgReady_(use, st, SURG_EXAMS[exam].pass)
+    kinds: kinds, notes: notes, mocks: mocks, admin: adm, ready: surgReady_(use, st, SURG_EXAMS[exam].pass)
   };
 }
 // 及格預估（背題用）：假設考題都從這份題庫出，「會」＝最後一次標會或答對（盒號 ≥1）。預估分數＝會的題數／題庫題數。
@@ -343,15 +355,17 @@ function surgPick_(use, st, today, n, rand) {
 // 背題：題目和答案一起看，自己標「會／不會」。順序：標過不會的 → 到期的複習（盒號低先）→ 沒看過的（照上傳順序，方便一份題庫從頭背到尾）。
 function surgFlash_(email, b) {
   const exam = surgExam_(b.exam), ss = surgSS_(), today = surgToday_();
-  const topic = String(b.topic || ''), year = String(b.year || ''), only = String(b.only || '');
+  const topic = String(b.topic || ''), year = String(b.year || ''), only = String(b.only || ''), kinds = String(b.kinds || '');   // kinds：'12'＝只背單選和好背的複選
   const st = surgStates_(ss, email);
-  const use = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => (!topic || q.topic === topic) && surgInYear_(q, year));
+  const use = surgQs_(ss, email, exam).filter(surgUsable_).filter(q => (!topic || q.topic === topic) && surgInYear_(q, year) && (!kinds || kinds.indexOf(surgKind_(q)) >= 0));
   const n = Math.max(5, Math.min(200, +b.n || 30));
   const unk = use.filter(q => st[q.id] && st[q.id].box === 0);
   const due = use.filter(q => st[q.id] && st[q.id].box >= 1 && st[q.id].due && st[q.id].due <= today)
     .sort((a, c) => st[a.id].box - st[c.id].box || (st[a.id].due < st[c.id].due ? -1 : st[a.id].due > st[c.id].due ? 1 : 0));
   let fresh = use.filter(q => !st[q.id]);
-  if (b.order !== 'upload') fresh = fresh.map((q, i) => [surgPattern_(q), i, q]).sort((a, c) => a[0] - c[0] || a[1] - c[1]).map(x => x[2]);
+  // 速背：單選 → 好背的複選 → 其他複選；同一類照上傳順序，三種好背的複選混在一起（不然考的時候會一路按全選）
+  const rank = kinds ? q => +surgKind_(q) : surgPattern_;
+  if (b.order !== 'upload') fresh = fresh.map((q, i) => [rank(q), i, q]).sort((a, c) => a[0] - c[0] || a[1] - c[1]).map(x => x[2]);
   const order = (only === 'unknown' ? [unk] : only === 'fresh' ? [fresh] : [unk, due, fresh]).map(surgTogether_).reduce((a, c) => a.concat(c), []);
   const keys = surgKeys_(ss, email);
   return { list: surgTake_(order, n).map(q => Object.assign(surgItem_(q, st[q.id]), { pat: surgPattern_(q), key: keys[q.id] ? keys[q.id].text : '' })), left: { unknown: unk.length, due: due.length, fresh: fresh.length } };
@@ -366,6 +380,32 @@ function surgMark_(email, b) {
     const nx = surgSaveState_(ss, email, q.id, known, today, surgStates_(ss, email)[q.id], known ? '' : today);
     ss.getSheetByName('作答').appendRow([surgNow_(), email, exam, q.id, '背題', known ? '會' : '不會', known ? '對' : '錯']);
     return { box: nx.box, due: nx.due };
+  });
+}
+
+// 速背：一輪的成績一次送（題庫三千題，一題送一次太慢）。同一題可以出現兩次（先錯後對），照順序算
+function surgMarks_(email, b) {
+  const exam = surgExam_(b.exam), list = (Array.isArray(b.list) ? b.list : []).slice(0, 200);
+  if (!list.length) return { n: 0 };
+  return surgLock_(() => {
+    const ss = surgSS_(), today = surgToday_(), now = surgNow_(), have = {}, st = surgStates_(ss, email), dirty = {}, log = [];
+    surgQs_(ss, email, exam).forEach(q => { have[q.id] = 1; });
+    list.forEach(x => {
+      const id = String((x || {}).id || ''), known = x && x.known === true;
+      if (!have[id]) return;   // 題目已經刪掉就略過
+      const o = st[id] || { box: 0, n: 0, ok: 0 }, nx = surgNext_(o, known, today);
+      st[id] = { row: o.row, box: nx.box, due: known ? nx.due : today, n: o.n + 1, ok: o.ok + (known ? 1 : 0) };
+      dirty[id] = 1;
+      log.push([now, email, exam, id, '速背', known ? '會' : '不會', known ? '對' : '錯']);
+    });
+    const sh = ss.getSheetByName('狀態'), add = [];
+    Object.keys(dirty).forEach(id => {
+      const o = st[id], row = [email, id, o.box, o.due, o.n, o.ok, today];
+      if (o.row) sh.getRange(o.row, 1, 1, row.length).setValues([row]); else add.push(row);
+    });
+    if (add.length) sh.getRange(sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
+    if (log.length) { const lg = ss.getSheetByName('作答'); lg.getRange(lg.getLastRow() + 1, 1, log.length, log[0].length).setValues(log); }
+    return { n: log.length };
   });
 }
 
@@ -523,10 +563,10 @@ function surgUpload_(email, b) {
     T.rows.forEach((r, i) => {
       if (String(r[1]) !== exam || String(r[2]) !== owner) return;
       own++;
-      have[surgKey_(r[4])] = { row: i + 2, id: String(r[0]), give: kind === 'mcq' ? String(r[14] || '') : '', year: kind === 'mcq' ? r[9] : '' };
+      have[surgKey_(r[4])] = { row: i + 2, id: String(r[0]), give: kind === 'mcq' ? String(r[14] || '') : '', year: kind === 'mcq' ? r[9] : '', old: r };
     });
     let add = 0, upd = 0, rev = 0, sent = 0;
-    const bad = [], appends = [], seen = {}, yr = {};
+    const bad = [], appends = [], seen = {}, yr = {}, chg = {};
     // 同一題在不同年度都考過：年度合併，不會被後傳的那一年蓋掉
     if (kind === 'mcq') rows.forEach(x => { if (x && x.q) { const k = surgKey_(x.q); yr[k] = surgYear_([(yr[k] || ''), x.year == null ? '' : x.year].join(' ')); } });
     rows.forEach((x, i) => {
@@ -538,8 +578,12 @@ function surgUpload_(email, b) {
       const why = surgPrivacy_(all);
       if (why.length) { bad.push(line + '：疑似有' + why.join('、') + '，已擋下'); return; }
       const k = surgKey_(text);
-      if (seen[k]) return;
-      seen[k] = 1;
+      const full = kind === 'mcq' ? [text].concat(x.opts || []).join('').replace(/\s/g, '') : k;
+      if (seen[k]) {   // 完全一樣的安靜略過；開頭一樣、內容不同的要講，不然會少題
+        if (seen[k] !== full) bad.push(line + '：開頭 60 字和前面某一題一樣、選項不同，沒有匯入；在題目最前面加上題號（例如〔單12〕）再傳');
+        return;
+      }
+      seen[k] = full;
       let row;
       if (kind === 'note') {
         row = [null, exam, owner, String(x.topic || '').slice(0, 60), text.slice(0, 5000), String(x.src || '').slice(0, 300), today];
@@ -551,6 +595,14 @@ function surgUpload_(email, b) {
         if (!ans) rev++;
         row = [null, exam, owner, String(x.topic || '').slice(0, 60), text.slice(0, 5000), JSON.stringify(opts.map(s => s.slice(0, 1000))), ans,
           String(x.exp || '').slice(0, 5000), String(x.src || '').slice(0, 300), surgYear_([(have[k] ? have[k].year : ''), yr[k]].join(' ')), String(x.no || '').slice(0, 10), ans ? '' : '待查', today, type, ''];
+        // 明年的題庫重傳同一題：主題、解析、來源、題號空白的沿用原來的（詳解和署名不會被洗掉）；正確答案的內容變了，解析前面加註、會了的人重背
+        if (have[k]) {
+          const old = have[k].old, was = surgRightText_(old[5], old[6]), now = surgRightText_(row[5], ans), diff = !!(was && now && was !== now);
+          if (x.guess && old[3]) row[3] = old[3];   // 瀏覽器猜的主題不蓋掉原來的
+          [3, 7, 8, 10].forEach(c => { if (!row[c]) row[c] = old[c]; });
+          if (diff && !String(x.exp || '').trim() && row[7]) row[7] = ('（答案已由 ' + old[6] + ' 更正為 ' + ans + '，以下是更正前的解析）\n' + String(row[7]).replace(/^（答案已由.*?更正前的解析）\n/, '')).slice(0, 5000);
+          if (diff) chg[have[k].id] = 1;
+        }
         // 投稿過的題目重傳（改過內容）要重新審核
         if (ans && (give || (have[k] && /^(待審|通過)$/.test(have[k].give)))) { row[14] = '待審'; sent++; }
       }
@@ -561,8 +613,20 @@ function surgUpload_(email, b) {
     if (!pub && own + appends.length > SURG_OWN_MAX) throw new Error('個人' + (kind === 'note' ? '重點' : '題庫') + '最多 ' + SURG_OWN_MAX + ' 筆，這次上傳會超過');
     if (surgSite_ && T.rows.length + appends.length > SURG_SITE_MAX) throw new Error('這個網站的題庫最多 ' + SURG_SITE_MAX + ' 筆，這次上傳會超過');
     if (appends.length) T.sh.getRange(T.sh.getLastRow() + 1, 1, appends.length, appends[0].length).setValues(appends);
-    return { add: add, upd: upd, rev: rev, give: sent, bad: bad.length, notes: bad.slice(0, 20) };
+    const nChg = Object.keys(chg).length;
+    if (nChg) {
+      const S = surgTab_(ss, '狀態');
+      S.rows.forEach((r, i) => { if (chg[String(r[1])] && +r[2] > 0) S.sh.getRange(i + 2, 3, 1, 2).setValues([[0, today]]); });
+    }
+    return { add: add, upd: upd, chg: nChg, rev: rev, give: sent, bad: bad.length, notes: bad.slice(0, 20) };
   });
+}
+
+// 正確選項的文字（不看順序和標點），比較重傳的題目答案有沒有真的改；只是選項換位置不算
+function surgRightText_(optsJson, ans) {
+  let o = [];
+  try { o = JSON.parse(optsJson || '[]'); } catch (e) { return ''; }
+  return String(ans || '').split('').filter(c => 'ABCDE'.indexOf(c) >= 0).map(c => String(o['ABCDE'.indexOf(c)] || '').replace(/\s/g, '')).sort().join('|');
 }
 
 // 刪除自己上傳的題目或重點（公用的要管理員勾 pub 才刪得到）
