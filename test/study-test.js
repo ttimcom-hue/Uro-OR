@@ -1305,6 +1305,44 @@ t('遊戲化：經驗值（答對、連對加成、卡片、模考、口試、�
   assert.strictEqual(S.studyLevel_(99), 1); assert.strictEqual(S.studyLevel_(100), 2); assert.strictEqual(S.studyLevel_(1000), 5); assert.strictEqual(S.studyRank_(5), 'R1'); assert.strictEqual(S.studyRank_(32), '主治醫師');
 });
 
+t('考前衝刺：90 天內縮短間隔、最後 30 天每題至少再做一次、主題練習與平常不變', () => {
+  const exam = '2027-06-30', at = n => S.studyAddDays_(exam, -n), set = { daily: 10, newMax: 5, examDate: exam };
+  const plan = (st, today, x) => S.studyPlan_(Object.assign({ qs: Object.keys(st).map(id => q(id)), st, ch: {}, set, today, log: [] }, x));
+  const one = n => ({ a: { box: 6, next: S.studyAddDays_(at(n), 20), n: 6, ok: 6 } });   // 40 天前做過，還有 20 天才到期
+  assert.strictEqual(plan(one(91), at(91)).due.length, 0); assert.strictEqual(plan(one(91), at(91)).sprint, null);
+  assert.strictEqual(plan(one(90), at(90)).due.length, 1, '間隔上限 30 天，40 天前做的到期');
+  assert.strictEqual(plan(one(90), at(90)).sprint.cap, 30);
+  assert.strictEqual(plan(one(0), at(0)).sprint, null); assert.strictEqual(plan(one(-5), at(-5)).sprint, null, '考完就停');
+  const topicPlan = plan(one(20), at(20), { topic: S.studyTopic_(q('a'), {}) }); assert.strictEqual(topicPlan.sprint, null);
+  // 模擬最後 30 天：300 題、答對率 7 成、每天做完；考前每題都再做過
+  const st = {}, seen = {}; for (let i = 0; i < 300; i++) { const box = 1 + i % 6; st['x' + i] = { box, next: S.studyAddDays_(at(31), S.STUDY_BOX_DAYS ? S.STUDY_BOX_DAYS[box] : [0, 1, 3, 7, 14, 30, 60][box]), n: 6, ok: box }; }
+  let k = 0, most = 0;
+  for (let n = 30; n > 0; n--) { const p = plan(st, at(n)); most = Math.max(most, p.due.length); assert.ok(!p.sprint.over);
+    p.due.forEach(x => { seen[x.id] = 1; st[x.id] = S.studyNext_(st[x.id], k++ % 10 < 7, at(n)); }); }
+  assert.strictEqual(Object.keys(seen).length, 300, '每題都再做過'); assert.ok(most <= 20, '每天最多 10＋10 題，實際 ' + most);
+  // 同一天做到一半重新整理：總題數不會變多
+  const s2 = {}; for (let i = 0; i < 300; i++) s2['y' + i] = { box: 3, next: at(20), n: 3, ok: 3 };
+  s2.z = { box: 6, next: at(-20), n: 6, ok: 6 };
+  const p1 = plan(s2, at(10)), log = p1.due.slice(0, 7).map(x => x.id); log.forEach(id => { s2[id] = S.studyNext_(s2[id], true, at(10)); });
+  assert.ok(plan(s2, at(10), { log }).due.length <= p1.due.length - 6);
+  const big = {}; for (let i = 0; i < 2000; i++) big['b' + i] = { box: 6, next: at(-20), n: 6, ok: 6 };
+  assert.ok(plan(big, at(10)).sprint.over && plan(big, at(10)).sprint.quota === 60);
+});
+
+t('我的考試日期：存在自己的計畫列、倒數與階段照自己的、別人不受影響、可改回預設', () => {
+  const E = makeEnv(); E.studySetup();
+  const today = E.studyToday_(), d = E.studyAddDays_(today, 20);
+  E.api('me', 'planSet', { chapters: 4, questions: 30 });
+  const p = E.api('me', 'planSet', { exam: d });
+  assert.ok(p.exam.mine && p.exam.days === 20); assert.strictEqual(p.phase.name, '衝刺');
+  assert.deepStrictEqual(plain(E.sheets['計畫'].data[1].slice(0, 3)), ['r3@example.com', 4, 30], '每週目標不變');
+  const D = E.api('me', 'today'); assert.strictEqual(D.exam.days, 20); assert.ok(D.sprint.final);
+  assert.strictEqual(E.api('me', 'progress').phase.name, '衝刺');
+  E.api('me', 'planSet', { chapters: 5, questions: 30 }); assert.strictEqual(E.api('me', 'plan').exam.days, 20, '改目標不會洗掉日期');
+  assert.throws(() => E.api('me', 'planSet', { exam: '2020-01-01' }), /今天以後/); assert.throws(() => E.api('me', 'planSet', { exam: 'abc' }), /今天以後/);
+  assert.strictEqual(E.api('me', 'planSet', { exam: '' }).exam.mine, false); assert.strictEqual(E.api('me', 'today').sprint, null);
+});
+
 t('值班保護：漏一天不斷、7 天內只能用一次、漏兩天就斷', () => {
   const R = (l, t) => S.studyRun_(l.map(x => '2026-12-' + x), '2026-12-' + t);
   let r = R(['01', '02', '04', '05'], '05');
