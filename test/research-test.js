@@ -99,7 +99,7 @@ function page(opt) {
     addEventListener() {}, scrollTo() {}, matchMedia: () => ({ matches: false }), navigator: {}, toast() {}, copyText: async () => true, confirm: () => true,
     AUTH: { known: () => true, on: () => true, signedIn: () => !!opt.signed, me: () => me, isAdmin: () => !!opt.admin, badge: () => '', body: o => Object.assign(o, { sess: 'r1' }),
       lockCard: w => 'LOCK:' + w, expired() {}, init: () => new Promise(() => {}) },
-    fetch: async (url, o) => { if (/eutils\.ncbi/.test(url)) { sent.push({ pm: url }); return { json: async () => (opt.pubmed ? opt.pubmed(url) : { esearchresult: { idlist: [] } }) }; }
+    fetch: async (url, o) => { if (/eutils\.ncbi/.test(url)) { sent.push({ pm: url }); return { ok: !(opt.pmFail && /efetch/.test(url)), text: async () => (opt.pmXml || ''), json: async () => (opt.pubmed ? opt.pubmed(url) : { esearchresult: { idlist: [] } }) }; }
       if (!o) { sent.push({ get: url }); return { json: async () => ({ ok: true, value: opt.shared || {} }) }; }
       const b = JSON.parse(o.body); sent.push(b);
       if (/AKfycbz8/.test(url)) return { json: async () => ({ ok: true, value: opt.doc }) };
@@ -292,13 +292,21 @@ const tick = () => new Promise(r => setImmediate(r));
       { id: 'pm002', title: 'Fake old listed paper on BCG', st: '發表', cite: 'PMID: 40000003' }] });
     const SUM = { '40000001': { uid: '40000001', title: 'Fake ureteral stent outcomes after ureteroscopy.', source: 'Urol Sci', pubdate: '2026 Nov', articleids: [{ idtype: 'doi', value: '10.1234/fake.1' }], authors: [{ name: 'Jia A' }] },
       '40000002': { uid: '40000002', title: 'Fake new department paper on HIFU', source: 'BJU Int', pubdate: '2026', articleids: [], authors: [{ name: 'Yi B' }, { name: 'Jia A' }] },
-      '40000003': { uid: '40000003', title: 'Fake old listed paper on BCG', source: 'J Urol', pubdate: '2025', articleids: [], authors: [] } };
+      '40000003': { uid: '40000003', title: 'Fake old listed paper on BCG', source: 'J Urol', pubdate: '2025', articleids: [], authors: [] },
+      '40000004': { uid: '40000004', title: 'Fake attending only paper', source: 'Eur Urol', pubdate: '2025', articleids: [], authors: [] },
+      '40000005': { uid: '40000005', title: 'Fake nephrology paper', source: 'Kidney', pubdate: '2025', articleids: [], authors: [] } };
+    const CM = 'Department of Urology, Chi Mei Medical Center, Tainan, Taiwan.', au = (l, f, ...a) => `<Author ValidYN="Y"><LastName>${l}</LastName><ForeName>${f}</ForeName>${a.map(x => `<AffiliationInfo><Affiliation>${x}</Affiliation></AffiliationInfo>`).join('')}</Author>`;
+    const art = (id, ...a) => `<PubmedArticle><MedlineCitation><PMID Version="1">${id}</PMID><AuthorList>${a.join('')}</AuthorList></MedlineCitation></PubmedArticle>`;
+    const pmXml = art('40000001', au('Fake', 'Jia-A', CM)) + art('40000002', au('Boss', 'Big', CM), au('Fake', 'Jia-A', CM)) + art('40000003', au('Fake', 'Jia-A', CM)) + art('40000004', au('Boss', 'Big', 'Department of Surgery, Chi Mei Medical Center')) +
+      art('40000005', au('Kid', 'Ney', 'Department of Nephrology, Chi Mei Medical Center'), au('Oth', 'Er', 'Department of Urology, Other Hospital'), au('Neu', 'Ro', 'Department of Neurology, Chi Mei Medical Center'));
+    const past = { src: {}, items: [], en: { '（假）住院醫師甲': ['Fake,Jia-A'], '（假）主治乙': ['Boss,Big'] } };
+    const sh = { 'common/people': { people: [{ id: 'a', n: '甲甲', full: '（假）住院醫師甲', role: 'R', lv: 'R3' }, { id: 'vsb', n: '主治乙', full: '（假）主治乙', role: 'VS' }] } };
     const pubmed = url => {
       const u = new URL(url), term = u.searchParams.get('term') || '';
-      if (/esearch/.test(url)) return { esearchresult: { idlist: /\[Title\]/.test(term) ? ['40000001'] : /Chi Mei\[ad\]/.test(term) ? ['40000001', '40000002', '40000003'] : [] } };
+      if (/esearch/.test(url)) return { esearchresult: { idlist: /\[Title\]/.test(term) ? ['40000001'] : /Chi Mei\[ad\]/.test(term) ? ['40000001', '40000002', '40000003', '40000004', '40000005'] : [] } };
       const ids = u.searchParams.get('id').split(','); const result = { uids: ids }; ids.forEach(i => result[i] = SUM[i]); return { result };
     };
-    const Q = page({ hash: '#papers', signed: 1, pubmed });
+    const Q = page({ hash: '#papers', signed: 1, pubmed, pmXml, past, shared: sh });
     await Q.X.load(); for (let i = 0; i < 20; i++) await tick();
     t('PubMed：我投稿中的論文被收錄，自動改成「發表」並填 PMID、DOI', () => {
       const p = Q.X.R().papers.find(x => x.id === 'pm001');
@@ -311,6 +319,19 @@ const tick = () => new Promise(r => setImmediate(r));
       assert.ok(/PubMed 上本科的論文/.test(m) && /Fake new department paper on HIFU/.test(m) && /data-act="pmadd" data-id="40000002"/.test(m), m.slice(0, 600));
       assert.ok(!/data-id="40000003"/.test(m) && !/data-id="40000001"/.test(m), '已在目錄、剛改成發表的不再列');
     });
+    t('PubMed：只有主治掛名的不列，放成就統計；別科和別院合寫的不算本科', () => {
+      Q.X.setTab('papers'); Q.X.render(); const m = Q.main();
+      assert.ok(!/data-id="40000004"/.test(m) && !/data-id="40000005"/.test(m) && /（假）住院醫師甲（第 2 作者）/.test(m));
+      Q.X.setTab('wins'); Q.X.render(); const w = Q.main();
+      assert.ok(/主治醫師的論文/.test(w) && /（假）主治乙<\/b><\/td><td>2<\/td><td>0<\/td><td>2</.test(w), w.slice(0, 1500));
+      assert.ok(/Fake attending only paper/.test(w) && !/Fake nephrology paper/.test(w) && /本科共 4 篇/.test(w));
+    });
+    {
+      const F = page({ hash: '#papers', signed: 1, pubmed, pmXml, past, shared: sh, pmFail: 1 }); await F.X.load(); for (let i = 0; i < 20; i++) await tick();
+      t('PubMed 查作者失敗：不列、不當成今天查過，下次再試', () => {
+        assert.ok(!/PubMed 上本科的論文/.test(F.main())); const n0 = F.sent.filter(x => x.pm).length; F.X.pmAuto(); assert.ok(F.sent.filter(x => x.pm).length > n0);
+      });
+    }
     t('PubMed 一天只查一次', () => {
       const n0 = Q.sent.filter(x => x.pm).length; Q.X.pmAuto();
       assert.strictEqual(Q.sent.filter(x => x.pm).length, n0);
