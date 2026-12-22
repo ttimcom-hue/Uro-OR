@@ -92,7 +92,21 @@ try { ({ chromium } = require('playwright')); } catch (e) { console.log('沒有 
   await page.click('[data-xk="1"]'); await page.click('[data-xk="2"]'); await page.waitForSelector('text=勾選的 1 題'); await page.click('[data-xk="3"]'); assert.ok(await page.isVisible('[data-xk="3"].on'), '至少留一類');
   ok('補送成績、分數更新、背完可以加其他複選；鍵盤可用');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)); assert.deepStrictEqual(errs, []);
-  await page.goto(U.replace('exam=surg', 'exam=atls')); await page.waitForSelector('text=ATLS題庫還是空的'); assert.strictEqual(await page.evaluate(() => tab), 'flash', 'ATLS 入口照舊打開背題');
+  // ATLS：理解練習（沒有速背）
+  E.surgApi_({ sess: 'sess1', action: 'surg.upload', exam: 'atls', kind: 'mcq', rows: [f(31, 'B', { topic: '休克', year: '' }), f(32, 'B', { topic: '休克', year: '' })] });
+  E.surgApi_({ sess: 'sess1', action: 'surg.upload', exam: 'atls', kind: 'note', rows: [{ topic: '休克', text: '（假重點）休克' }, { topic: '胸部創傷', text: '（假重點）胸部' }] });
+  await page.goto(U.replace('exam=surg', 'exam=atls')); await page.waitForSelector('[data-pick=B]');
+  assert.deepStrictEqual(await page.evaluate(() => [tab, !!document.querySelector('#tabs a[href="#fast"]')]), ['today', false], 'ATLS 打開是理解練習、沒有速背');
+  await page.click('[data-pick=B]'); await page.waitForSelector('text=先別看解析'); assert.ok(!(await page.isVisible('.exp')), '先不給解析');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '3.png', fullPage: true });
+  await page.click('[data-act=uexp]'); await page.waitForSelector('.exp'); await page.waitForSelector('text=（假重點）休克'); assert.ok(!(await page.isVisible('text=（假重點）胸部')), '只列同主題重點');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + '4.png', fullPage: true });
+  await page.click('[data-act=uno]'); await page.waitForSelector('text=已放進錯題本'); await page.click('[data-act=next]'); await page.click('[data-pick=A]'); await page.click('[data-act=uexp]');
+  assert.ok(!(await page.isVisible('[data-act=uno]')), '答錯的不用再標');
+  await page.click('nav >> text=錯題'); await page.waitForSelector('text=答錯過、還沒穩定答對的題目（2 題');
+  await page.goto('http://site.test/surg.html#fast'); await page.waitForSelector('#ex'); await page.click('[data-exam=surg]').catch(() => {}); await page.click('nav >> text=速背'); await page.waitForFunction(() => tab === 'fast' && X);
+  await page.click('[data-exam=atls]'); await page.waitForSelector('[data-pick]'); assert.strictEqual(await page.evaluate(() => tab + location.hash), 'today#today', '從速背切到 ATLS 會換到理解練習');
+  await page.click('[data-exam=surg]'); ok('ATLS：先說原因再看解析與同主題重點，說不出原因的再練；沒有速背');
   // 明年上傳 116 年：沒自己選過年度的人自動換過去
   await page.evaluate(() => { localStorage.removeItem('surg:year:surg'); localStorage.removeItem('surg:xk:surg'); localStorage.setItem('surg:ny:surg', '"115"'); });
   E.surgApi_({ sess: 'sess1', action: 'surg.upload', exam: 'surg', kind: 'mcq', rows: [f(5, 'B', { year: '116' }), f(21, 'A', { year: '116' })] });

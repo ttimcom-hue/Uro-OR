@@ -126,12 +126,15 @@ const QS=window.QSITE||null;   // 自己建的讀書網站（surg-site.js）；n
 const SX=window.SEXAM||null;   // 從外專或 ATLS 的入口進來：固定那一個考試
 const EXAMS=QS?QS.exams.map(e=>[e.id,e.name]):[['surg','外專'],['atls','ATLS']].filter(e=>!SX||e[0]===SX.id),XK='exam'+(QS?':'+QS.code:'');
 const TABS=[['fast','⚡ 速背'],['flash','背題'],['today','刷題'],['mock','模考'],['wrong','錯題'],['notes','重點'],['prog','進度'],['bank','題庫']];
-const DEF=SX&&SX.id==='surg'?'fast':'flash';   // 外專入口打開就是速背
+// ATLS 不是只考考古題，要懂原因：沒有速背，打開是「理解練習」（刷題多一步先說原因、再看解析和同主題重點）
+const UND=()=>!QS&&exam==='atls';
+const TL=()=>UND()?[['today','🧠 理解練習'],['notes','重點'],['mock','模考'],['wrong','錯題'],['flash','背題'],['prog','進度'],['bank','題庫']]:TABS;
+const DEF=()=>UND()?'today':SX&&SX.id==='surg'?'fast':'flash';   // 外專入口打開就是速背
 // 外專詳解與重點的作者網站（頁首致謝）
 const CREDIT=[['題庫','https://surgical-board-2026.golden-scout-2473.chatgpt.site/'],['詳解記憶版','https://surgical-board-2026-explained.golden-scout-2473.chatgpt.site/']];
 const LET='ABCDE';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('surg:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('surg:'+k,JSON.stringify(v))}catch(e){}}};
-let exam=EXAMS.some(x=>x[0]===LS.get(XK))?LS.get(XK):EXAMS[0][0],tab=DEF,err='';
+let exam=EXAMS.some(x=>x[0]===LS.get(XK))?LS.get(XK):EXAMS[0][0],tab=DEF(),err='';
 let I=null,D=null,cur=0,picked={},topic='',dN=20,busy=false;   // I 總覽、D 今日或錯題的題目
 let W=null,M=LS.get('mock:'+exam),MR=null,mTimer=0,NT=null,ntQ='',bMsg='',bBusy=false,bPub=false,bGive=false,bYear='',pT='',pTopic='',pType='',RV=null;
 const QK='queue';
@@ -162,7 +165,7 @@ const OUT=()=>!!QS||!!(I&&I.inside===false);
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-outlogout]')){e.preventDefault();AUTH.logout()}});
 function head(){
  $('#ex').hidden=EXAMS.length<2;$('#ex').style.display=EXAMS.length<2?'none':'';$('#ex').innerHTML=EXAMS.map(([k,n])=>`<button class="${exam===k?'on':''}" data-exam="${k}">${n}</button>`).join('');
- $('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(QS?'<span class="sep"></span><a href="open.html#study">其他讀書網站</a>':(SX?`<span class="sep"></span><a href="surg.html?exam=${SX.other[0]}">換到${SX.other[0]==="atls"?" ":""}${SX.other[1]}</a>`:'')+(OUT()?'':(SX?'':'<span class="sep"></span>')+'<a href="hub.html">科務入口</a>'));
+ $('#tabs').innerHTML=TL().map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(QS?'<span class="sep"></span><a href="open.html#study">其他讀書網站</a>':(SX?`<span class="sep"></span><a href="surg.html?exam=${SX.other[0]}">換到${SX.other[0]==="atls"?" ":""}${SX.other[1]}</a>`:'')+(OUT()?'':(SX?'':'<span class="sep"></span>')+'<a href="hub.html">科務入口</a>'));
  $('#tools').innerHTML=(window.AUTH?(OUT()?AUTH.badge('#').replace('<a href="#"','<a href="#" data-outlogout title="登出"'):AUTH.badge('hub.html#me')):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  $('#hsub').innerHTML=QS?esc(QS.d||[QS.by,'背題・刷題・模考・錯題本'].filter(Boolean).join('｜')):exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點｜詳解與重點整理：神經外科 黃國勛醫師（他的網站：'+CREDIT.map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener">${n}</a>`).join('、')+'）'}
 function gate(){
@@ -188,17 +191,26 @@ const pre=(q,prev)=>q.pre&&q.pre.length?`<details class="pre" ${prev&&prev.grp==
 const mtag=q=>q.multi?' <span class="tag">複選</span>':'';
 
 // ---------- 題目卡（今日、錯題共用） ----------
+// ATLS 理解練習：答完先自己說原因 → 看解析和同主題重點 → 說不出原因的標「再練」（當作還不會，今天就再出）
+let und={};
+function undCard(q,ok,next){const s=und[q.id];
+ if(!s)return `<div class="key"><b>先別看解析：用一句話說出為什麼。</b><br>這個病人最危險的是什麼？為什麼先做這一步？其他選項錯在哪？</div><div class="row"><button class="btn" data-act="uexp">說完了，看解析</button></div>`;
+ const N=((NT&&NT.list)||[]).filter(n=>n.topic===q.topic);
+ return `${q.exp?`<div class="exp">${esc(q.exp)}</div>`:'<p class="muted">這題沒有解析。可以在 CSV 的「解析」欄補上後重傳。</p>'}<div class="src">${esc(q.src)}</div>
+  ${N.length?`<details class="tp" open><summary><span>📒 同主題重點：${esc(q.topic)}</span><span class="muted">${N.length}</span></summary>${N.slice(0,6).map(n=>`<div class="note">${esc(n.text)}${n.src?`<small>${esc(n.src)}</small>`:''}</div>`).join('')}</details>`:''}
+  ${ok&&s!==2?`<div class="row"><button class="btn ghost" data-act="uno">🤔 答對，但說不出原因：再練</button></div>`:s===2?'<p class="muted">已放進錯題本，下一組會再出現。</p>':'<p class="muted">答錯的明天會再出現，也可以到「錯題」馬上再練。</p>'}
+  <div class="row">${next}</div>`}
 function qCard(q,i,n,mode){const p=picked[q.id],A=AS(q.ans),ms=msel[q.id]||'';
  const opts=q.opts.map((o,k)=>{const L=LET[k];let c='';if(p){if(A.includes(L))c='right';else if(p.includes(L))c='wrong'}else if(q.multi&&ms.includes(L))c='sel';
   return `<button class="opt ${c}" ${q.multi?'data-tog':'data-pick'}="${L}" ${p?'disabled':''}><span class="k">${L}</span><span>${esc(o)}</span></button>`}).join('');
- const ok=p&&(q.multi?p===A.slice().sort().join(''):A.includes(p));
+ const ok=p&&(q.multi?p===A.slice().sort().join(''):A.includes(p)),nx=i+1<n?`<button class="btn" data-act="next">下一題 →</button>`:`<button class="btn" data-act="${mode==='wrong'?'wreload':'reload'}">${mode==='wrong'?'重新整理錯題':'再來一組'}</button>`;
  return `<div class="card"><div class="qmeta"><span><span class="tag">${esc(q.topic)}</span> ${q.year?esc(q.year)+' 年':''}${q.no?' 第 '+esc(q.no)+' 題':''}</span><span>${i+1} / ${n}${q.box!=null?'・第 '+q.box+' 盒':'・新題'}</span></div>
   <div class="bar"><i style="width:${Math.round((i+(p?1:0))/n*100)}%"></i></div>
   ${pre(q,((mode==='wrong'?W:D).list||[])[i-1])}<div class="qtext">${hl(q.q,SBANK.negRanges(q.q),'neg')}${mtag(q)}</div>${opts}
   ${q.multi&&!p?`<div class="row"><button class="btn" data-act="msend" ${ms?'':'disabled'}>送出答案</button><span class="muted">複選：選完全部再送出</span></div>`:''}
-  ${p?`<div class="verdict ${ok?'ok':'no'}">${ok?'✓ 答對':'✗ 答錯，答案 '+esc(q.ans)}</div>${q.exp?`<div class="exp">${esc(q.exp)}</div>`:'<p class="muted">這題沒有解析。可以在 CSV 的「解析」欄補上後重傳。</p>'}<div class="src">${esc(q.src)}</div>
-  <div class="row">${i+1<n?`<button class="btn" data-act="next">下一題 →</button>`:`<button class="btn" data-act="${mode==='wrong'?'wreload':'reload'}">${mode==='wrong'?'重新整理錯題':'再來一組'}</button>`}</div>`:''}</div>`}
-async function pick(L,list,mode){const q=list[cur];if(!q||picked[q.id])return;picked[q.id]=L;render();
+  ${p?`<div class="verdict ${ok?'ok':'no'}">${ok?'✓ 答對':'✗ 答錯，答案 '+esc(q.ans)}</div>${UND()?undCard(q,ok,nx):`${q.exp?`<div class="exp">${esc(q.exp)}</div>`:'<p class="muted">這題沒有解析。可以在 CSV 的「解析」欄補上後重傳。</p>'}<div class="src">${esc(q.src)}</div>
+  <div class="row">${nx}</div>`}`:''}</div>`}
+async function pick(L,list,mode){const q=list[cur];if(!q||picked[q.id])return;picked[q.id]=L;delete und[q.id];render();if(UND()&&!NT)loadNotes();
  const x={id:q.id,choice:L,mode};try{await api('surg.answer',x)}catch(e){if(e.message==='auth')return;const Q=LS.get(QK)||[];Q.push(Object.assign({exam},x));LS.set(QK,Q)}}
 
 function viewToday(){if(!I.total)return empty();
@@ -427,9 +439,9 @@ async function loadWrong(){W=null;render();const y=year;try{const r=await api('s
 async function loadNotes(){try{NT=await api('surg.notes')}catch(e){err=e.message}render()}
 function render(){head();const g=gate();if(g){$('#main').innerHTML=g;return}
  $('#main').innerHTML=({fast:viewFast,flash:viewFlash,today:viewToday,mock:viewMock,wrong:viewWrong,notes:viewNotes,prog:viewProg,bank:viewBank}[tab])()}
-function route(){const h=location.hash.slice(1);const was=tab;tab=TABS.some(x=>x[0]===h)?h:DEF;if(was!==tab){cur=0;picked={}}render();
+function route(){const h=location.hash.slice(1);const was=tab;tab=TL().some(x=>x[0]===h)?h:DEF();if(was!==tab){cur=0;picked={}}render();
  if(!AUTH.signedIn()||!I)return;if(tab==='today'&&!D)loadToday();if(tab==='flash'&&!F)loadFlash();if(tab==='fast'&&!X)loadX();if(tab==='wrong')loadWrong();if(tab==='notes'&&!NT)loadNotes()}
-function setExam(k){if(k===exam)return;exam=k;LS.set(XK,k);year=yInit();xK=LS.get('xk:'+k)||['1','2'];I=D=W=NT=MR=F=X=null;if(AUTH.signedIn())useCache();M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
+function setExam(k){if(k===exam)return;exam=k;LS.set(XK,k);year=yInit();if(!TL().some(x=>x[0]===tab)){tab=DEF();try{history.replaceState(null,'','#'+tab)}catch(e){}}xK=LS.get('xk:'+k)||['1','2'];I=D=W=NT=MR=F=X=null;if(AUTH.signedIn())useCache();M=LS.get('mock:'+exam);topic='';cur=0;picked={};bMsg='';tick();render();if(AUTH.signedIn())loadInfo().then(()=>{if(tab==='wrong')loadWrong();if(tab==='notes')loadNotes()})}
 
 document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-exam],[data-act],[data-xo],[data-xp],[data-xk],[data-tog],[data-pick],[data-mpick],[data-mgo],[data-rgo],[data-topic],[data-year]');if(!t)return;
  if(t.dataset.xo){if(X){X.open[t.dataset.xo]=!X.open[t.dataset.xo];render()}return}
@@ -446,6 +458,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  const a=t.dataset.act,k=t.dataset.k;
  if(a==='next'){cur++;render();scrollTo(0,0)}
  else if(a==='msend'){const L=(tab==='wrong'?W:D).list,q=L[cur];if(q&&msel[q.id])pick(msel[q.id],L,tab==='wrong'?'wrong':'today')}
+ else if(a==='uexp'||a==='uno'){const q=((tab==='wrong'?W:D)||{list:[]}).list[cur];if(!q)return;und[q.id]=a==='uno'?2:1;render();if(a==='uno'){const x={id:q.id,known:false,op:'mark'};try{await api('surg.mark',x)}catch(e){if(e.message==='auth')return;const Q=LS.get(QK)||[];Q.push(Object.assign({exam},x));LS.set(QK,Q)}}}
  else if(a==='fkey')fkey(k);
  else if(a[0]==='x'&&XA[a])XA[a](t);
  else if(a==='fyes')fmark(true);
