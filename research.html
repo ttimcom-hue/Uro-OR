@@ -182,32 +182,49 @@ async function loadShared(){if(shBusy)return;shBusy=true;
  catch(e){}finally{shBusy=false}}
 /* PubMed 自動匯入（NCBI E-utilities，瀏覽器直接查，一天查一次，結果記在本機 rs:pm）：
    ① 我的論文在「投稿／修稿／接受」、發表資訊還沒有 PMID：用篇名查 PubMed，篇名完全相同就自動改成「發表」並填期刊、年份、PMID、DOI。
-   ② 本科近 3 年在 PubMed 的論文（作者單位含 Chi Mei 和 urolog*）還不在目錄裡的，列在「論文進度」上方，一鍵加入（階段＝已發表）。 */
+   ② 本科近 3 年在 PubMed 的論文：先用單位（Chi Mei、urolog*）查，再逐位看作者單位，同一位作者的單位有奇美又有泌尿科才算本科（只查單位會混進別科和別院合寫的）。
+      有住院醫師（或名冊外、不是主治的本科作者）掛名、還不在目錄裡的，列在「論文進度」上方一鍵加入；只有主治醫師掛名的不列，放「成就」的主治醫師統計（vsCard）。 */
 const EU='https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
-let PM=LS.get('pm')||{day:'',found:[]},pmBusy=false;
+let PM=LS.get('pm')||{day:'',found:[]},pmBusy=false;if(PM.v!==2)PM={v:2,day:'',found:[],skip:PM.skip||[]};
 const tnorm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 async function pmIds(term,n){const r=await fetch(EU+'esearch.fcgi?db=pubmed&retmode=json&retmax='+(n||20)+'&term='+encodeURIComponent(term));const j=await r.json();return((j.esearchresult||{}).idlist)||[]}
 async function pmSum(ids){if(!ids.length)return[];const r=await fetch(EU+'esummary.fcgi?db=pubmed&retmode=json&id='+ids.join(','));const R0=(await r.json()).result||{};
  return ids.map(i=>R0[i]).filter(Boolean).map(x=>({pmid:String(x.uid),title:String(x.title||'').replace(/<[^>]+>/g,'').replace(/\.\s*$/,''),journal:String(x.source||x.fulljournalname||''),year:String(x.pubdate||'').slice(0,4),
   doi:String(((x.articleids||[]).find(a=>a.idtype==='doi')||{}).value||''),first:String(((x.authors||[])[0]||{}).name||''),n:(x.authors||[]).length}))}
+/* 作者的全名和單位（esummary 沒有），回傳 {pmid:[本科作者 [姓,名,第幾作者]…]} */
+const XE=s=>s.replace(/<[^>]+>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&#x([0-9a-f]+);/gi,(m,h)=>String.fromCodePoint(parseInt(h,16))).replace(/&#(\d+);/g,(m,d)=>String.fromCodePoint(+d)).replace(/&amp;/g,'&').trim();
+function pmAuthors(xml){const o={};String(xml||'').split(/<PubmedArticle[ >]/).slice(1).forEach(a=>{const id=(a.match(/<PMID[^>]*>(\d+)</)||[])[1];if(!id)return;const g=(x,t)=>XE((x.match(new RegExp('<'+t+'[^>]*>([\\s\\S]*?)</'+t+'>'))||[])[1]||'');
+  o[id]=(a.match(/<Author[ >][\s\S]*?<\/Author>/g)||[]).map((x,i)=>{const af=(x.match(/<Affiliation>[\s\S]*?<\/Affiliation>/g)||[]).map(XE),n=[g(x,'LastName'),g(x,'ForeName'),i+1];
+   return af.some(s=>/chi.?mei/i.test(s)&&(/\burolog/i.test(s)||enName(n)))?n:null}).filter(Boolean)});return o}
+const EN=(()=>{const m={},e=(window.RSPAST&&window.RSPAST.en)||{};Object.keys(e).forEach(k=>e[k].forEach(s=>{const[a,b]=s.split(',');m[tnorm(a)+','+tnorm(b)]=k}));return m})();
+const enName=n=>EN[tnorm(n[0])+','+tnorm(n[1])]||'';
+async function pmDept(ids){const o={};for(let i=0;i<ids.length;i+=40){const r=await fetch(EU+'efetch.fcgi?db=pubmed&retmode=xml&id='+ids.slice(i,i+40).join(','));if(r.ok===false)throw new Error('efetch');Object.assign(o,pmAuthors(await r.text()))}return o}
+const isVS=c=>!!c&&SH.people.some(p=>p.role==='VS'&&isBy(c,p));
+/* 本科作者裡第一個不是主治醫師的；對不到中文名的也算（寧可列出來讓人判斷） */
+const pmRes=p=>(p.d||[]).find(n=>!isVS(enName(n)));
 const pmCite=p=>`${p.journal} ${p.year}. PMID: ${p.pmid}${p.doi?' doi:'+p.doi:''}`.trim();
 const pmTerm=()=>`Chi Mei[ad] AND urolog*[ad] AND ${new Date().getFullYear()-2}:3000[dp]`;
-const pmKnown=p=>PAST.some(x=>x.pub&&tnorm(x.pub.t)===tnorm(p.title))||L('papers').some(x=>tnorm(x.title)===tnorm(p.title)||(x.cite||'').includes(p.pmid));
-const pmNew=()=>(PM.found||[]).filter(p=>!pmKnown(p)&&!(PM.skip||[]).includes(p.pmid));
+const pmKnown=p=>PAST.some(x=>x.pub&&(tnorm(x.pub.t)===tnorm(p.title)||p.doi&&x.pub.doi.toLowerCase()===p.doi.toLowerCase()))||L('papers').some(x=>tnorm(x.title)===tnorm(p.title)||(x.cite||'').includes(p.pmid));
+const pmNew=()=>!SH.people.length?[]:(PM.found||[]).filter(p=>pmRes(p)&&!pmKnown(p)&&!(PM.skip||[]).includes(p.pmid));
 async function pmAuto(force){const day=new Date().toISOString().slice(0,10);if(pmBusy||!R||!R.papers||(!force&&PM.day===day))return;pmBusy=true;
  try{const todo=L('papers').filter(x=>mine(x)&&['投稿','修稿','接受'].includes(x.st)&&tnorm(x.title).length>=10&&!/PMID/i.test(x.cite||'')).slice(0,8),up=[];
   for(const x of todo){try{const s0=await pmSum(await pmIds(`"${String(x.title).replace(/["\[\]]/g,' ')}"[Title]`,3)),h=s0.find(p=>tnorm(p.title)===tnorm(x.title));
     if(h)up.push(Object.assign({},x,{st:'發表',journal:x.journal||h.journal,cite:pmCite(h)}))}catch(e){}}
   if(up.length){const v=await api('rs.save',{kind:'papers',items:up});R.papers=v.list;rsCache(R);toast(`PubMed 已收錄 ${up.length} 篇，自動改成「已發表」`)}
-  let found=PM.found||[];try{found=await pmSum(await pmIds(pmTerm(),40))}catch(e){}
-  PM={day,found,skip:PM.skip||[]};LS.set('pm',PM)}catch(e){}
+  /* 查過的（含不是本科的 no）不再重抓；失敗就下次打開再試 */
+  let found=PM.found||[],no=PM.no||[],ok=false;try{const ids=await pmIds(pmTerm(),200),have=new Set(found.map(p=>p.pmid).concat(no)),nw=ids.filter(i=>!have.has(i)),d=await pmDept(nw),yes=nw.filter(i=>(d[i]||[]).length);
+   const s=[];for(let i=0;i<yes.length;i+=100)s.push(...await pmSum(yes.slice(i,i+100)));
+   found=s.filter(p=>!/^(correction|corrigendum|erratum|retraction)\b/i.test(p.title)).map(p=>Object.assign(p,{d:d[p.pmid]})).concat(found.filter(p=>ids.includes(p.pmid)));
+   const got=new Set(found.map(p=>p.pmid));no=ids.filter(i=>!got.has(i)&&(d[i]||no.includes(i)));ok=true}catch(e){}
+  PM={v:2,day:ok?day:'',found,no,skip:PM.skip||[]};LS.set('pm',PM)}catch(e){}
  pmBusy=false;render()}
+const pmWho=p=>{const n=pmRes(p);return n?`${enName(n)||n[1]+' '+n[0]}（${n[2]===1?'第一作者':'第 '+n[2]+' 作者'}）`:p.first};
 function pmCard(){const N=pmNew();if(!N.length)return'';
- return `<div class="card"><h3>🔎 PubMed 上本科的論文，還沒在目錄裡（${N.length}）</h3><p class="muted">作者單位有奇美和泌尿科、近 3 年的論文。是本科的就按「加入」，會記成「已發表」；負責人請再自己補。</p>
- ${N.slice(0,10).map(p=>`<div class="row" style="align-items:baseline;gap:8px;margin:4px 0"><span style="flex:1"><b>${esc(p.title)}</b> <span class="muted">${esc(p.first)}${p.n>1?' 等':''} · ${esc(p.journal)} ${esc(p.year)} · <a href="https://pubmed.ncbi.nlm.nih.gov/${esc(p.pmid)}/" target="_blank" rel="noopener">PubMed</a></span></span>
+ return `<div class="card"><h3>🔎 PubMed 上本科的論文，還沒在目錄裡（${N.length}）</h3><p class="muted">近 3 年、有住院醫師掛名的論文。按「加入」會記成「已發表」，認得出姓名的會帶入負責人。只有主治醫師掛名的不列在這裡，在<a href="#wins">成就</a>的「主治醫師的論文」統計。</p>
+ ${N.slice(0,10).map(p=>`<div class="row" style="align-items:baseline;gap:8px;margin:4px 0"><span style="flex:1"><b>${esc(p.title)}</b> <span class="muted">${esc(pmWho(p))} · ${esc(p.journal)} ${esc(p.year)} · <a href="https://pubmed.ncbi.nlm.nih.gov/${esc(p.pmid)}/" target="_blank" rel="noopener">PubMed</a></span></span>
   <button class="btn small" data-act="pmadd" data-id="${esc(p.pmid)}">加入</button><button class="btn ghost small" data-act="pmskip" data-id="${esc(p.pmid)}">不是本科</button></div>`).join('')}
  ${N.length>1?`<div class="row"><button class="btn ghost small" data-act="pmall">全部加入（${Math.min(N.length,10)} 篇）</button></div>`:''}</div>`}
-const pmItem=p=>({id:newId(),title:p.title.slice(0,200),st:'發表',journal:p.journal.slice(0,120),cite:pmCite(p).slice(0,300)});
+const pmItem=p=>({id:newId(),title:p.title.slice(0,200),who:enName(pmRes(p)||['','']),st:'發表',journal:p.journal.slice(0,120),cite:pmCite(p).slice(0,300)});
 const pName=p=>p.full||p.n;
 const pplList=()=>`<datalist id="rppl">${SH.people.map(p=>`<option value="${esc(pName(p))}">`).join('')}</datalist><datalist id="rvs">${SH.people.filter(p=>p.role==='VS').map(p=>`<option value="${esc(pName(p))}">`).join('')}</datalist><datalist id="rsubs">${[...new Set(SH.subs.map(s=>(s.title||'').trim()).filter(Boolean))].map(t=>`<option value="${esc(t.slice(0,300))}">`).join('')}</datalist>`;
 const LIST_F={who:'rppl',vs:'rvs',abs:'rsubs'};
@@ -411,6 +428,14 @@ function ideas(){const SD=shDl().filter(x=>days(x.date)>=-3).sort((a,b)=>a.date<
 /* 每位住院醫師的篇數：發表／接受、學會錄取、進行中（題目） */
 function winTable(){const R0=residents();if(!R0.length)return'';
  return `<div class="card"><h2>👥 每位住院醫師的篇數</h2><table class="doclist"><tr><th>住院醫師</th><th>發表</th><th>接受</th><th>學會報告</th><th>進行中</th></tr>${R0.map(p=>{const T=topicsOf(p),D=T.filter(topDone),c=s=>D.filter(t=>(t.p&&DONE.includes(t.p.st)&&!t.pub?t.p.st:'發表')===s).length;return `<tr><td><b>${esc(pName(p))}</b> <span class="muted">${esc(p.lv||'')}</span></td><td>${c('發表')}</td><td>${c('接受')}</td><td>${SH.subs.filter(s=>SUB_OK(s.st)&&isBy(s.who,p)).length+PAST.filter(x=>isBy(x.who,p)).reduce((n,x)=>n+x.at.filter(a=>!/待確認/.test(a[1])).length,0)}</td><td><a href="#papers">${T.filter(topAct).length}</a></td></tr>`}).join('')}</table><p class="muted">依報告人、論文作者或「論文進度」的負責人計算；共同作者也算，第一作者寫在下面每篇論文。負責人沒填就算不到。學會報告是場次，含已錄取還沒報告的。</p></div>`}
+/* 主治醫師的論文：只做統計，不進論文進度（資料來自 PubMed 自動查詢 pmAuto） */
+function vsCard(){const F=SH.people.length?PM.found||[]:[];if(!F.length)return'';const VS=SH.people.filter(p=>p.role==='VS'),ys=[...new Set(F.map(p=>p.year))].sort().reverse(),only=F.filter(p=>!pmRes(p));
+ const rows=VS.map(p=>{const A=F.filter(x=>x.d.some(n=>isBy(enName(n),p))),f=A.filter(x=>x.d.some(n=>n[2]===1&&isBy(enName(n),p))).length;return{p,A,f}}).filter(r=>r.A.length).sort((a,b)=>b.A.length-a.A.length);
+ return `<div class="card"><h2>📊 主治醫師的論文 <small class="muted">PubMed，${esc(ys[ys.length-1])}–${esc(ys[0])} 年</small></h2><p class="muted">每天自動查，不用登錄。共同掛名的每位各算一次，所以加起來會比總篇數多；和住院醫師合寫的也算在內。PubMed 沒收錄的期刊（例如 Urological Science）不在裡面。</p>
+ <table class="doclist"><tr><th>主治醫師</th><th>第一作者</th><th>共同作者</th><th>合計</th></tr>${rows.map(r=>`<tr><td><b>${esc(pName(r.p))}</b></td><td>${r.f}</td><td>${r.A.length-r.f}</td><td>${r.A.length}</td></tr>`).join('')}</table>
+ <p class="muted">本科共 ${F.length} 篇（${ys.map(y=>`${esc(y)} 年 ${F.filter(p=>p.year===y).length}`).join('、')}），其中 ${only.length} 篇只有主治醫師掛名。</p>
+ ${only.length?`<details class="sec"><summary>只有主治醫師掛名的 ${only.length} 篇</summary>${only.slice().sort((a,b)=>a.year<b.year?1:-1).map(p=>`<div class="item"><div class="t">${esc(p.title)}</div><div class="m"><span>${esc(p.journal)} ${esc(p.year)}</span><span>${esc(p.d.map(n=>enName(n)+(n[2]===1?'（第一作者）':'')).join('、'))}</span><a href="https://pubmed.ncbi.nlm.nih.gov/${esc(p.pmid)}/" target="_blank" rel="noopener">PubMed</a></div></div>`).join('')}</details>`:''}</div>`}
+
 /* 過去題目查到的刊登，目錄裡已經有同一篇（篇名或 DOI 相同，或題目相近）就不重複列 */
 const pastPubs=()=>{const seen=new Set();return PAST.filter(x=>x.pub&&!seen.has(x.pub.doi)&&seen.add(x.pub.doi)&&!L('papers').some(p=>DONE.includes(p.st)&&(pubIs(p,x.pub)||isBy(x.who,{full:p.who,n:p.who})&&(near(p.title,x.title,.7)||near(p.abs,x.title,.7))))).map(x=>({title:x.pub.t,st:'發表',cite:x.pub.cite,doi:x.pub.doi,first:x.pub.au[0],who:x.who,co:x.pub.au.slice(1).filter(a=>a!==x.who),at:x.at,note:x.note}))};
 const pastLine=x=>x.doi?`<div class="x">${x.at.length?`🎤 ${esc(x.at.map(a=>a[0]).join('、'))}・`:''}<a href="https://doi.org/${esc(x.doi)}" target="_blank" rel="noopener">看論文 ↗</a>${x.note?`<br>📝 ${esc(x.note)}`:''}</div>`:'';
@@ -419,7 +444,7 @@ function wins(){const P=L('papers').filter(x=>DONE.includes(x.st)).concat(pastPu
  const ys=Object.keys(by).sort().reverse();
  const SA=SH.subs.filter(s=>SUB_OK(s.st)),bc={};SA.forEach(s=>{const c=s.conf||'其他醫學會';(bc[c]=bc[c]||[]).push(s)});
  const conf=Object.keys(bc).length?`<div class="card"><h2>🎤 醫學會報告 <small class="muted">從泌尿科科會「投稿狀況」自動帶入（狀態是接受的）；要改請到 <a href="meeting.html#subs">泌尿科科會</a></small></h2>${Object.keys(bc).map(c=>`<h3>${esc(c)}（${bc[c].length}）</h3>${bc[c].map(s=>`<div class="item"><div class="t">${esc(s.title||'（沒填題目）')}</div><div class="m"><span class="tag ok">${esc(s.st)}</span>${s.who?`<span>${esc(s.who)}</span>`:''}${s.sup?`<span>指導 ${esc(s.sup)}</span>`:''}</div></div>`).join('')}`).join('')}</div>`:'';
- return `${winTable()}<div class="card"><h2>🏆 已接受、發表的論文</h2>${ys.length?ys.map(y=>`<h3>${y}（${by[y].length}）</h3>${by[y].map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ok">${esc(stName(x.st))}</span>${x.type?`<span>${esc(x.type)}</span>`:''}${x.first&&x.first!==x.who?`<span>第一作者 ${esc(x.first)}</span>`:''}${x.who?`<span>${x.at&&x.at.length?'報告人 ':''}${esc(x.who)}</span>`:''}${x.co&&x.co.length?`<span>共同作者 ${esc(x.co.join('、'))}</span>`:''}${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.cite?`<div class="x">📄 ${esc(x.cite)}</div>`:''}${pastLine(x)}</div>`).join('')}`).join(''):'<p class="muted">論文進度改成「已接受」或「已發表」就會出現在這裡；在「發表資訊」填期刊、年份、DOI，會依年份分組。</p>'}</div>${conf}`}
+ return `${winTable()}${vsCard()}<div class="card"><h2>🏆 已接受、發表的論文</h2>${ys.length?ys.map(y=>`<h3>${y}（${by[y].length}）</h3>${by[y].map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ok">${esc(stName(x.st))}</span>${x.type?`<span>${esc(x.type)}</span>`:''}${x.first&&x.first!==x.who?`<span>第一作者 ${esc(x.first)}</span>`:''}${x.who?`<span>${x.at&&x.at.length?'報告人 ':''}${esc(x.who)}</span>`:''}${x.co&&x.co.length?`<span>共同作者 ${esc(x.co.join('、'))}</span>`:''}${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.cite?`<div class="x">📄 ${esc(x.cite)}</div>`:''}${pastLine(x)}</div>`).join('')}`).join(''):'<p class="muted">論文進度改成「已接受」或「已發表」就會出現在這裡；在「發表資訊」填期刊、年份、DOI，會依年份分組。</p>'}</div>${conf}`}
 
 /* ===== IRB 申請 ===== */
 const IRB_DOCS=[
