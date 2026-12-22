@@ -108,7 +108,7 @@ function page(opt) {
   w.window = w;
   if (opt.past) w.RSPAST = opt.past;
   vm.createContext(w);
-  vm.runInContext(main + '\nthis.__={render,load,pmAuto,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},near,topicsOf,topDone,topAct,R:()=>R};', w, { filename: 'research.html' });
+  vm.runInContext(main + '\nthis.__={render,load,pmAuto,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},near,topicsOf,topDone,topAct,residents,others,parseImp,R:()=>R};', w, { filename: 'research.html' });
   return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
 }
 const tick = () => new Promise(r => setImmediate(r));
@@ -233,12 +233,35 @@ const tick = () => new Promise(r => setImmediate(r));
       assert.ok(!topAct(f('past-1')), '登錄成暫停就不算進行中');
       R().papers = keep;
     });
+    {
+      const sh = plain(shared); sh['common/people'].people.push({ id: 'aw', n: '丁丁', full: '（假）停用丁丁', role: 'R', lv: 'R1', on: false }, { id: 'aw2', n: '戊戊', full: '（假）停用戊戊', role: 'R', lv: 'R1', on: false });
+      sh['meeting/plan'].subs.push({ id: 's9', ck: 'aua', conf: '（假）AUA 年會', who: '（假）停用丁丁', title: '（假）Prostate Abscess Drainage Story', st: '已投稿' });
+      const past2 = { src: {}, items: [{ id: 'past-9', who: '（假）離開的人', title: '（假）Renal Tumor Freeze', at: [], pub: { t: '（假）Renal Tumor Freeze', cite: 'Fake J 2024. doi:10.1234/fake.9', doi: '10.1234/fake.9', au: ['（假）離開的人', '（假）住院醫師甲'] } }] };
+      const Y = page({ hash: '#papers', signed: 1, shared: sh, past: past2 }); await Y.X.load(); await tick(); await tick();
+      t('名冊停用但科會有投稿的住院醫師列入主名單；共同作者的論文也算成就', () => {
+        const R0 = Y.X.residents().map(p => p.n); assert.ok(R0.includes('丁丁') && !R0.includes('戊戊'), R0.join());
+        assert.ok(!Y.X.others(1).some(p => /丁丁/.test(p.n)));
+        assert.ok(Y.X.topicsOf({ full: '（假）住院醫師甲', n: '甲' }).some(t => Y.X.topDone(t) && t.pub && t.pub.doi === '10.1234/fake.9'));
+        Y.X.setTab('wins'); Y.X.render(); assert.ok(/共同作者 （假）住院醫師甲/.test(Y.main()) && !/🎤 ・/.test(Y.main()));
+      });
+      t('貼上匯入：相近的更新、其他新增，格式錯和像病人資料的擋下', () => {
+        const { parseImp, R } = Y.X, keep = R().papers;
+        R().papers = [{ id: 'old1', title: 'Alpha Beta Gamma Delta', who: '（假）住院醫師甲', st: '投稿', irb: 'IRB-1', ts: 5 }];
+        const v = parseImp('負責人｜（假）住院醫師甲\n修稿｜Alpha Beta Gamma Delta Study｜（假）期刊｜月底回覆\n撰寫｜（假）新的一篇｜｜｜病例報告｜Kidney Abstract');
+        assert.deepStrictEqual(plain(v.bad), []);
+        assert.ok(v.items[0].x.id === 'old1' && v.items[0].x.st === '修稿' && v.items[0].x.irb === 'IRB-1' && v.items[0].x.ts === 5);
+        assert.ok(!v.items[1].old && v.items[1].x.type === '病例報告' && v.items[1].x.abs === 'Kidney Abstract' && !v.items[1].x.journal);
+        assert.strictEqual(parseImp('撰寫｜x').bad.length, 1); assert.strictEqual(parseImp('負責人｜甲甲\n亂寫｜x').bad.length, 1);
+        assert.ok(/病歷號/.test(parseImp('負責人｜甲甲\n撰寫｜病人 12345678').bad[0]));
+        R().papers = keep;
+      });
+    }
     t('research-past.js：欄位齊全、id 不重複、沒有像病人資料的數字', () => {
       const w = { window: {} }; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'research-past.js'), 'utf8'), w);
       const { src, items } = w.window.RSPAST; assert.ok(items.length > 50);
       assert.strictEqual(new Set(items.map(x => x.id)).size, items.length);
       for (const x of items) {
-        assert.ok(x.who && x.title && !/@@/.test(x.title) && x.at.length && x.at.every(a => a.length === 2 && (!/^TUA/.test(a[0]) || src[a[0]])), x.id);
+        assert.ok(x.who && x.title && !/@@/.test(x.title) && (x.at.length || x.pub) && x.at.every(a => a.length === 2 && (!/^TUA/.test(a[0]) || src[a[0]])), x.id);
         if (x.pub) assert.ok(x.pub.t && /^10\.\d+\//.test(x.pub.doi) && x.pub.cite.includes(x.pub.doi) && x.pub.au.length && /\b20\d\d\b/.test(x.pub.cite), x.id);
         assert.ok(!Z.X.phi(x.title) && !Z.X.phi(x.note || ''), x.id);
       }
