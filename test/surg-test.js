@@ -370,4 +370,35 @@ t('貼上匯入：Quizlet 匯出（Tab）、換行選項、單獨一行答案、
   assert.strictEqual(P.rows[4].exp, '因為乙');
   assert.deepStrictEqual(P.bad, ['（假名詞）只有定義']);
 });
+t('組合題：整組一起出、照題號連續，後面的題帶前面的題幹；不同科同題號不會混在一起', () => {
+  const E = makeEnv(), rows = [];
+  const g = (sub, no, a, z) => fake(sub + no, sub, { q: `【組合題${a}-${z}】（假題）${sub} ${no}`, no: String(no), src: `假題庫 ${sub}單${no}｜假書`, year: '115' });
+  for (let i = 1; i <= 30; i++) rows.push(fake(i, '主題' + i % 3, { no: String(i) }));
+  rows.push(g('甲科', 15, 15, 17), g('甲科', 16, 15, 17), g('甲科', 17, 15, 17), g('乙科', 16, 16, 17), g('乙科', 17, 16, 17));
+  rows.push(fake(99, '丙科', { q: '【組合題 5-6】（假題）題號不在範圍', no: '9' }));
+  E.api('me', 'upload', { exam: 'surg', kind: 'mcq', rows });
+  const check = L => {
+    const by = {};
+    L.forEach((x, i) => { if (x.grp) (by[x.grp] = by[x.grp] || []).push([i, +x.no, x]); });
+    Object.values(by).forEach(v => {
+      v.forEach((y, i) => { if (i) assert.deepStrictEqual([y[0], y[1]], [v[i - 1][0] + 1, v[i - 1][1] + 1], '連在一起、照題號'); });
+      assert.strictEqual(new Set(v.map(y => y[2].topic)).size, 1, '不同科不混');
+      assert.strictEqual(v.length, v[0][2].topic === '甲科' ? 3 : 2, '整組都有');
+    });
+    return Object.keys(by).length;
+  };
+  let seen = 0;
+  for (let k = 0; k < 40; k++) { const L = E.api('me', 'mock', { exam: 'surg', n: 12 }).list; assert.strictEqual(L.length, 12, '題數剛好'); assert.strictEqual(new Set(L.map(x => x.id)).size, 12); seen += check(L); }
+  assert.ok(seen > 0);
+  assert.strictEqual(E.api('me', 'mock', { exam: 'surg', n: 36 }).list.length, 36);
+  for (let k = 0; k < 20; k++) { const L = E.api('me', 'today', { exam: 'surg', n: 12 }).list; assert.ok(L.length >= 12 && L.length <= 14); check(L); }
+  for (const order of ['pattern', 'upload']) check(E.api('me', 'flash', { exam: 'surg', n: 32, order }).list);
+  const L = E.api('me', 'flash', { exam: 'surg', n: 100 }).list, last = L.find(x => x.topic === '甲科' && x.no === '17');
+  assert.deepStrictEqual(plain(last.pre.map(p => p.no)), ['15', '16']);
+  assert.ok(!('ans' in last.pre[0]), '前面題目不帶答案');
+  assert.ok(!L.find(x => x.no === '9' && x.topic === '丙科').grp, '題號不在範圍就當一般題');
+  E.api('me', 'answer', { exam: 'surg', id: last.id, choice: 'A' });
+  const W = E.api('me', 'wrong', { exam: 'surg' }).list;
+  assert.deepStrictEqual([W.length, W[0].pre.length], [1, 2], '只錯最後一題，錯題本也看得到前面的題幹');
+});
 console.log('外科讀書測試全部通過（' + n + ' 項）');
