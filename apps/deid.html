@@ -1,0 +1,25 @@
+<title>去識別化檢查</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;padding:16px;max-width:760px;margin-inline:auto;font:16px/1.65 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;background:light-dark(#fff,#11181d);color:light-dark(#14242e,#e4edf2)}h1{font-size:22px;margin:0 0 6px}p{margin:6px 0 12px;color:light-dark(#566873,#94a7b2);font-size:14.5px}input,textarea,select,button{font:inherit;color:inherit;border:1px solid light-dark(#c9d4db,#33454f);border-radius:10px;padding:9px 11px;background:light-dark(#fff,#18222a)}textarea{width:100%;resize:vertical}button{cursor:pointer;min-height:44px}button.p{background:#1d5a86;border-color:#1d5a86;color:#fff}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}label{display:block;font-size:14.5px} pre{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid light-dark(#d9e1e6,#28363f);border-radius:10px;padding:12px;font:inherit}mark{background:light-dark(#ffe08a,#6b5412);color:inherit;border-radius:4px;padding:0 3px}</style>
+<h1>去識別化檢查</h1>
+<p>貼上文字，找出身分證號、電話、病歷號、生日、姓名欄並換成代號。文字不會離開這台裝置。自動檢查會有漏的，送出前請自己再看一次。</p>
+<textarea id="i" rows="9" aria-label="要檢查的文字" placeholder="貼上文字"></textarea>
+<div class="row"><button class="p" id="c">複製處理好的文字</button><span id="n" role="status"></span></div>
+<pre id="o"></pre>
+<script>
+// 要多抓什麼就在這裡加一行：[說明, 規則, 換成什麼]
+var RULES=[
+ ['身分證號',/[A-Za-z][12]\d{8}/g,'［身分證號］'],
+ ['電話',/(?<!\d)09\d{2}[-\s]?\d{3}[-\s]?\d{3}(?!\d)|(?<!\d)\(?0[2-8]\)?[-\s]?\d{3,4}[-\s]?\d{4}/g,'［電話］'],
+ ['Email',/[\w.+-]+@[\w-]+(\.[\w-]+)+/g,'［Email］'],
+ ['姓名欄',/((?:姓名|病人|患者|病患)\s*[:：]\s*)[\u4e00-\u9fff]{2,4}/g,'$1［姓名］'],
+ ['生日',/((?:生日|出生(?:日期)?|DOB)\s*[:：]?\s*)[\d]{2,4}[\/.\-年]\d{1,2}[\/.\-月]\d{1,2}日?/gi,'$1［生日］'],
+ ['病歷號',/((?:病歷號碼?|MRN|Chart\s*No\.?)\s*[:：]?\s*)[A-Za-z]?\d{5,}/gi,'$1［病歷號］'],
+ ['7 位以上數字',/\d{7,}/g,'［號碼］']];
+var $=function(x){return document.getElementById(x)},out='';
+function go(){var t=$('i').value,c={};RULES.forEach(function(r){t=t.replace(r[1],function(){c[r[0]]=(c[r[0]]||0)+1;return r[2].replace('$1',typeof arguments[1]==='string'?arguments[1]:'')})});out=t;
+ var o=$('o');o.textContent='';t.split(/(［[^］]+］)/).forEach(function(s,i){if(!s)return;var e=document.createElement(i%2?'mark':'span');e.textContent=s;o.appendChild(e)});
+ var k=Object.keys(c);$('n').textContent=!$('i').value?'':k.length?'找到 '+k.map(function(x){return x+' '+c[x]}).join('、'):'沒有找到'}
+$('i').oninput=go;
+$('c').onclick=function(){var a=document.createElement('textarea');a.value=out;document.body.appendChild(a);a.select();var k=document.execCommand('copy');a.remove();$('n').textContent=k?'已複製':'複製失敗，請手動選取'};
+</script>

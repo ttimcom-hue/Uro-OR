@@ -1,4 +1,4 @@
-/* 各醫院自己的刀房版：index.html?site=代碼（從 open.html「刀房版」進來）。沒有 ?site= 時什麼都不做，原本的調度板完全不受影響。
+/* 各醫院自己的刀房版與排班：index.html?site=代碼、roster.html?site=代碼（從 open.html「刀房版」進來）。沒有 ?site= 時什麼都不做，原本的調度板完全不受影響。
    - 設定（主治、住院醫師、房間、術式時間…）從平台讀（Open.gs 的 op.site），記在這台裝置，下次直接打開。
    - 刀表不經過平台：預設只存在這台裝置；那家醫院有自己的 Google 試算表（open-backend.gs）就同步到那裡。
    - 本機儲存整個換成 site:<代碼>: 開頭的另一區；送往我們科 Apps Script 的請求一律在這裡擋下。
@@ -78,6 +78,9 @@ window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';
  if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url))return of(u,o);
  if(cur.be&&url.split('?')[0]===cur.be)return of(u,o).then(function(r){return r.json()}).then(function(j){if(j&&j.err==='token')askTok();return J(clean(j))});
  return Promise.resolve(J(/action=authcfg/.test(url)?{ok:true,value:{on:false,client:''}}:/^post$/i.test(o&&o.method||'')?{ok:false,err:'這個版本沒有這個功能'}:{ok:true,value:null}))};
+/* 離開頁面時的背景存檔（sendBeacon）不走 fetch，也要擋：只能送到那家醫院自己的試算表 */
+var ob=navigator.sendBeacon&&navigator.sendBeacon.bind(navigator);
+try{Object.defineProperty(navigator,'sendBeacon',{configurable:true,value:function(u,d){u=String(u||'');return cur.be&&u.split('?')[0]===cur.be&&ob?ob(u,d):false}})}catch(e){}
 var asked=false;function askTok(){if(asked)return;asked=true;setTimeout(function(){var t=prompt('這家醫院的刀表要通行碼才能看（向設定的同事要）：');if(t){put('__tok',t.trim());location.reload()}},300)}
 
 /* ---- 套用平台上的設定 ---- */
@@ -89,14 +92,15 @@ api({action:'op.site',code:code}).then(function(s){
  if(!site){apply(s);location.reload();return}
  var meta=s.be!==site.be||s.name!==site.name||s.dept!==site.dept;if(meta&&s.ts===site.ts){put('__site',s);location.reload();return}
  if((s.ts||0)>(raw('__ts',0)||0)){var c=raw('or:config/main',null);if(!c||(+c.ts||0)<=(raw('__ts',0)||0)){apply(s);location.reload()}else{pend=s;if(cur.cfg)cur.cfg.cols=clean(cfgOf(s).cols||null);bar()}}
-},function(e){if(!site){var t='打不開這家醫院的刀房版：'+(e&&e.message||'連不上');var f=function(){document.body.innerHTML='<div style="font:16px/1.7 system-ui;padding:40px 20px;text-align:center"><p>'+esc(t)+'</p><a href="open.html#board">回共用工具站</a></div>'};document.body?f():addEventListener('DOMContentLoaded',f)}});
+},function(e){if(!site){var t='打不開這家醫院的版本：'+(e&&e.message||'連不上');var f=function(){document.body.innerHTML='<div style="font:16px/1.7 system-ui;padding:40px 20px;text-align:center"><p>'+esc(t)+'</p><a href="open.html#board">回共用工具站</a></div>'};document.body?f():addEventListener('DOMContentLoaded',f)}});
 
 window.OR_SITE={code:code,name:cur.name,dept:cur.dept,be:cur.be,base:base,parse:parse,clean:clean,
  opn:function(){return(cfgOf(cur).nurses||[]).map(function(n){return{n:String(n),on:true,room:''}}).concat([{n:'支援專責',on:false,room:'',auto:true}])}};
 window.SITE=Object.assign(window.SITE||{},{shareLink:function(){return location.origin+location.pathname+'?site='+code}});
 
 /* ---- 畫面：標語、換掉我們科的字、站內連結改回平台 ---- */
-var WORDS=[[/泌尿科刀房調度板/g,title+' 刀房調度板'],[/黃部長/g,'部長'],[/奇美醫院|奇美/g,cur.name||'本院'],[/曾華緯/g,'指定的人'],[/陳正宇醫師/g,'王小明醫師'],[/黃冠華/g,'王主治'],[/洪順興\/謝昆霖/g,'王主治/李主治']];
+var ROS=/roster\.html$/.test(location.pathname),PT=ROS?' 住院醫師排班':' 刀房調度板';
+var WORDS=[[/泌尿科刀房調度板/g,title+' 刀房調度板'],[/泌尿科 ?住院醫師排班/g,title+' 住院醫師排班'],[/外科部值班表/g,'部科值班表'],[/黃部長/g,'部長'],[/奇美醫院|奇美/g,cur.name||'本院'],[/曾華緯/g,'指定的人'],[/陳正宇醫師/g,'王小明醫師'],[/黃冠華/g,'王主治'],[/洪順興\/謝昆霖/g,'王主治/李主治']];
 /* 說明圖、輸入框提示裡的範例人名（只換這兩種地方，才不會動到各院自己的醫師名字） */
 var EX=[[/謝育哲|林才揚|蘇家震|劉建良|李高漢|洪順興|謝昆霖|曾文歆|王致丞|陳致豪|陳俊豪|黃冠華/g,'王主治'],[/亭易|佳駤/g,'小美'],[/正宇/g,'小明'],[/華緯/g,'小華'],[/宛妤|悅文|仁傑|偉鈞|又瑄/g,'小芬']];
 function rep(s,L){L.forEach(function(w){s=s.replace(w[0],w[1])});return s}
@@ -106,7 +110,7 @@ function walk(n){if(n.nodeType===3){var s=rep(n.data,WORDS);if(n.parentNode&&n.p
 function bar(){var d=document.getElementById('siteBar');if(!d){d=document.createElement('div');d.id='siteBar';document.body.insertBefore(d,document.body.firstChild);d.addEventListener('click',click)}
  d.style.cssText='background:#e8f1fb;color:#123a5c;border-bottom:1px solid #b9d3ea;padding:6px 12px;font:13.5px/1.6 system-ui,sans-serif;display:flex;gap:4px 12px;align-items:center;justify-content:center;flex-wrap:wrap';
  var A='style="color:#0b4a7a;font-weight:700"';
- d.innerHTML='<b>🏥 '+esc(title)+'</b><span>'+(cur.be?'刀表同步到你們自己的試算表':'刀表只存在這台裝置')+'</span>'+(pend?'<a href="#" data-sget '+A+'>⬇ 套用同事改的新設定</a>':'')+'<a href="#" data-sput '+A+'>💾 把設定存回平台</a><a href="open.html#board" '+A+'>共用工具站</a><span id="siteMsg"></span>'}
+ d.innerHTML='<b>🏥 '+esc(title)+'</b><span>'+(cur.be?(ROS?'班表':'刀表')+'同步到你們自己的試算表':(ROS?'班表':'刀表')+'只存在這台裝置')+'</span>'+(ROS?'<a href="index.html?site='+code+'#res" '+A+'>👥 改人員（刀房版）</a>':'<a href="roster.html?site='+code+'" '+A+'>🧮 排班</a>')+(pend?'<a href="#" data-sget '+A+'>⬇ 套用同事改的新設定</a>':'')+(ROS?'':'<a href="#" data-sput '+A+'>💾 把設定存回平台</a>')+'<a href="open.html#board" '+A+'>共用工具站</a><span id="siteMsg"></span>'}
 function click(e){var t=e.target.closest('a');if(!t)return;var m=document.getElementById('siteMsg');
  if(t.hasAttribute('data-sget')){e.preventDefault();if(confirm('用平台上的新設定取代這台裝置的設定？（刀表、值班、請假不受影響）')){apply(pend);location.reload()}}
  if(t.hasAttribute('data-sput')){e.preventDefault();if(!auth){m.textContent='要先到共用工具站登入';return}var c=raw('or:config/main',null);if(!c||!c.cfg){m.textContent='設定還沒有修改';return}
@@ -114,10 +118,12 @@ function click(e){var t=e.target.closest('a');if(!t)return;var m=document.getEle
   var x=Object.assign({},c.cfg);delete x.duty;delete x.leaves;delete x.vsLeaves;delete x.cols;   // 欄位名稱在平台上改
   api({action:'op.hospSave',code:code,cfg:x,merge:true}).then(function(r){put('__ts',r.ts);put('__site',Object.assign({},site,{cfg:Object.assign({},cfgOf(site),x),ts:r.ts}));put('or:config/main',Object.assign(c,{ts:r.ts}));m.textContent='✓ 已存回平台'},function(er){m.textContent=/auth/.test(er.message)?'登入已過期，請到共用工具站重新登入':'沒有成功：'+er.message})}}
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a||a.closest('#siteBar'))return;
+ if(ROS&&/^(\.\/|index\.html)(#|$)/.test(a.getAttribute('href'))){e.preventDefault();e.stopPropagation();location.href='index.html?site='+code;return}
+ if(!ROS&&/^(\.\/)?roster\.html/.test(a.getAttribute('href'))){e.preventDefault();e.stopPropagation();location.href='roster.html?site='+code;return}
  if(/^(\.\/)?(hub|handoff|cancer|aplus|research|meeting|calendar|roster)\.html/.test(a.getAttribute('href'))){e.preventDefault();e.stopPropagation();location.href='open.html'}},true);
 function start(){var l=document.querySelector('link[rel=manifest]');if(l)l.remove();   // manifest 的首頁是我們科的調度板；拿掉後「加到主畫面」會用現在這個網址
- var st=document.createElement('style');st.textContent='.ibox:has(.siteimp) .ihead+ol{display:none}.hub a[href^="hub.html"],.hub a[href^="roster.html"],section.cc,label:has([data-cauto]){display:none!important}';document.head.appendChild(st);
- document.title=title+' 刀房調度板';bar();walk(document.body);
+ var st=document.createElement('style');st.textContent='.ibox:has(.siteimp) .ihead+ol{display:none}.hub a[href^="hub.html"],.hub a[href^="roster.html"],section.cc,label:has([data-cauto]){display:none!important}'+(ROS?'.tabs .ext[href^="hub.html"],.tabs .ext[href^="calendar.html"],nav .ext[href^="hub.html"],nav .ext[href^="calendar.html"]{display:none!important}':'');document.head.appendChild(st);
+ document.title=title+PT;bar();walk(document.body);
  if(!site){var o=document.createElement('div');o.style.cssText='position:fixed;inset:0;z-index:99999;background:#f4f7f7;color:#123a5c;display:flex;align-items:center;justify-content:center;font:17px system-ui';o.textContent='讀取你們醫院的設定…';document.body.appendChild(o)}
  new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='characterData')walk(m.target);else m.addedNodes.forEach(walk)})}).observe(document.body,{childList:true,subtree:true,characterData:true})}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();

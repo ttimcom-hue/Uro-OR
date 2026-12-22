@@ -17,7 +17,7 @@ function csv(rows){return '﻿'+rows.map(function(r){return r.map(q).join(',')})
 var EX={
  surg:{t1:'上消化道',t2:'外傷與重症'},
  atls:{t1:'初步評估與處置',t2:'休克'}};
-function mcqTemplate(exam){var e=EX[exam]||EX.surg;return csv([['題目','A','B','C','D','E','答案','題型','主題','年度','題號','解析','來源'],
+function mcqTemplate(exam,cats){var e=cats?{t1:cats[0]||'主題一',t2:cats[1]||cats[0]||'主題二'}:EX[exam]||EX.surg;return csv([['題目','A','B','C','D','E','答案','題型','主題','年度','題號','解析','來源'],
  ['（範例假題）下列何者正確？','甲說法','乙說法','丙說法','丁說法','','B','單選',e.t1,'114','1','（假解析）乙說法正確，因為……','範例'],
  ['（範例假題）學會更正後兩個答案都給分的寫法','甲','乙','丙','丁','戊','A/C','單選',e.t2,'','','',''],
  ['（範例假題）複選題：答案連著寫','甲','乙','丙','丁','戊','ABDE','複選',e.t1,'','','',''],
@@ -121,7 +121,7 @@ function mcqFromPaste(text){
   buf.push(l)});
  var rest=buf.join('\n').trim();if(rest)bad.push(rest.slice(0,60));
  return{rows:rows,bad:bad}}
-function noteTemplate(exam){var e=EX[exam]||EX.surg;return csv([['主題','重點','出處'],
+function noteTemplate(exam,cats){var e=cats?{t1:cats[0]||'主題一',t2:cats[1]||cats[0]||'主題二'}:EX[exam]||EX.surg;return csv([['主題','重點','出處'],
  [e.t1,'（範例假重點）一句話一個重點，可以換行寫成條列','自己的筆記 p.1'],
  [e.t2,'（範例假重點）口訣、數字、分級表都可以放','']])}
 var api={noteFromCsv:noteFromCsv,mcqTemplate:mcqTemplate,noteTemplate:noteTemplate,csv:csv,mcqTypes:mcqTypes,ansSet:ansSet,patLabel:patLabel,optCores:optCores,negRanges:negRanges,guessTopic:guessTopic,mcqFromPaste:mcqFromPaste,TOPIC_KEYS:TOPIC_KEYS,hints:hints};

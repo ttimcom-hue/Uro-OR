@@ -1,19 +1,37 @@
-/* 醫院共用工具站（open.html）的內建 AI 工具與「別人做的」清單。
-   - 內建工具沿用 hai-core.js 的範本（把「泌尿科」換成 {{科別}}），再加下面幾個；使用者自己的版本存在伺服器（Open.gs）。
-   - {{TEXT}}＝使用者貼的內容；{{醫院}}、{{科別}}＝使用者的醫院，自動帶入。
-   - EXT 只放查得到公開網頁的；授權沒查到就寫「未確認」，不要寫成開源。不要把別人的程式或內容複製進來，只放連結。 */
+/* 醫院共用工具站（open.html）的內建清單。這裡只放「程式」，不放提示詞（使用者 2026-12-22 要求：不要讓人覺得只是提供提示詞的地方）。
+   - APPS：可以直接用、也可以改程式碼的小工具，程式在 apps/<id>.html（單一檔、不連網、不用 AI，在 open-run.html 的隔離框裡跑）。
+   - PROGS：我們科做的網站和小程式，開放複製修改。ai:1＝會用到 AI；local:1＝綁我們醫院的病歷系統，別院要改才能用。
+   - PRESETS：建讀書網站時的科目範本（可以改）。
+   - EXT：別人做的，只放查得到公開網頁的；授權沒查到就寫「未確認」。不要把別人的程式或內容複製進來，只放連結。 */
 (function(root){
-var CAT={handoff:'交班',handoff7:'',soap:'病歷',discharge:'病歷',report:'病歷',cancer:'病歷',path:'研究',english:'病歷',plain:'衛教',free:''};
-var DESC={handoff:'病歷內容變成交班摘要',soap:'零散紀錄整理成 SOAP',discharge:'住院紀錄寫成出院病摘草稿',report:'影像、病理報告抓重點',cancer:'多專科討論會用的病例摘要',path:'病理報告抽成一欄一值，方便貼進研究表格',english:'中文或中英混雜改成英文病歷寫法',plain:'把醫療內容改寫成病人看得懂的話'};
-var EXTRA=[
- {id:'b-orlist',t:'刀表轉標準格式',cat:'刀房',d:'任何醫院的刀表轉成刀房版讀得懂的表格',p:'請把下面的手術排程整理成表格，用 Tab 分隔，第一列是標題：\n日期\t時間\t房間\t主刀\t手術名稱\t麻醉\t來源\t備註\n規則：\n1. 一台手術一列，照原本順序。日期寫 YYYY-MM-DD，時間寫 HH:MM；沒有時間、只有台序就寫 TF 加數字，例如 TF2。\n2. 來源只寫 住、門、急 其中一個，看不出來就留空。\n3. 不要輸出病人姓名、病歷號、床號、生日。\n4. 只根據原文，看不清楚的欄位留空，不要猜。\n5. 只輸出表格，不要加說明，不要用 Markdown。\n\n手術排程：\n{{TEXT}}'},
- {id:'b-orname',t:'術式名稱與時間對照表',cat:'刀房',d:'把你們科常見的術式整理成代碼、分類、平均時間',p:'你是{{醫院}}{{科別}}的刀房排程助手。下面是我們科過去的手術清單（術式與實際時間，沒有病人資料）。請整理成表格：術式（統一名稱）、常見寫法（逗號分隔）、台數、平均時間（分鐘）、最短、最長。\n規則：只用清單裡的數字計算，台數少於 3 台的在備註寫「台數少」；沒有時間的不要列入平均。\n\n清單：\n{{TEXT}}'},
- {id:'b-leaflet',t:'衛教單張草稿',cat:'衛教',d:'手術或檢查的病人說明單',p:'請替{{醫院}}{{科別}}寫一張給病人看的衛教單張，繁體中文，國中程度看得懂，A4 一頁以內。\n段落：這是什麼／為什麼要做／事前準備／當天流程／回家後注意事項／什麼情況要馬上回診。\n規則：只根據下面我提供的重點寫，沒提供的數字、藥物、時間不要自己加，寫「請問醫師」。最後一行寫「本單張為一般說明，請以主治醫師的指示為準」。\n\n重點：\n{{TEXT}}'},
- {id:'b-mcq',t:'自己的筆記出成選擇題',cat:'教學',d:'輸出 CSV，可以直接上傳共用題庫',p:'請根據下面我自己寫的讀書筆記出 10 題單選題，輸出 CSV，第一列是：\n題目,A,B,C,D,答案,主題,解析,來源\n規則：\n1. 只考筆記裡有寫的內容，解析要說明為什麼對、其他選項為什麼錯。\n2. 四個選項長度相近，答案平均分布在 A～D。\n3. 不要照抄教科書或考古題的句子。\n4. 欄位裡有逗號就用雙引號包起來。只輸出 CSV。\n\n筆記：\n{{TEXT}}'},
- {id:'b-review',t:'審稿意見回覆草稿',cat:'研究',d:'逐點回覆 reviewer 的英文草稿',p:'下面是期刊審稿意見和我打算怎麼處理。請寫成英文 point-by-point response letter，每點分成 Reviewer comment（照抄）、Response、Changes in the manuscript。\n規則：語氣禮貌、直接；只寫我已經說明的處理方式，沒提到的寫 [需要補充]；不要編造數據、頁碼或文獻。\n\n內容：\n{{TEXT}}'},
- {id:'b-minutes',t:'會議記錄整理',cat:'行政',d:'科務會議筆記變成決議與待辦',p:'請把下面的會議筆記整理成{{科別}}會議記錄，繁體中文：\n一、決議（條列）\n二、待辦（事項／負責人／期限，沒寫的填「未定」）\n三、下次要討論\n規則：只根據原文，不要加上原文沒有的決議或人名。\n\n筆記：\n{{TEXT}}'}];
-function builtins(){var H=root.HAI&&root.HAI.TEMPLATES||[];
- return EXTRA.concat(H.filter(function(x){return CAT[x.id]}).map(function(x){return{id:'b-'+x.id,t:x.t,cat:CAT[x.id],d:DESC[x.id]||'',p:x.p.replace(/泌尿科/g,'{{科別}}')}})).map(function(x){return Object.assign({by:'內建',builtin:1},x)})}
+var APPS=[
+ {id:'b-check',t:'檢查清單',cat:'臨床',d:'術前準備、值班交接、開診前都能用，清單自己改'},
+ {id:'b-days',t:'術後天數與回診日',cat:'臨床',d:'選手術日，算 POD 和各次回診是哪一天'},
+ {id:'b-calc',t:'臨床計算機',cat:'臨床',d:'PSA density、攝護腺體積、肌酸酐清除率、BMI，可以加自己科的公式'},
+ {id:'b-deid',t:'去識別化檢查',cat:'研究',d:'貼上文字，找出身分證號、電話、病歷號、姓名欄並換成代號'}].map(function(x){return Object.assign({by:'內建',builtin:1,app:true},x)});
+var SRC='https://github.com/ttimcom-hue/Uro-OR/blob/main/',TREE='https://github.com/ttimcom-hue/Uro-OR/tree/main/';
+var PROGS=[
+ {g:'填資料就有自己的版本',n:'📚 讀書網站',d:'背題、刷題、模考、錯題本、重點。每個專科或國考各建一個。',make:'#study',use:'surg.html',src:SRC+'surg.html'},
+ {g:'填資料就有自己的版本',n:'🗓️ 刀房調度板',d:'時間軸、接刀順序、人力分派、急診刀、術前準備。',make:'#board',use:'index.html?demo=1',src:SRC+'index.html'},
+ {g:'填資料就有自己的版本',n:'🧮 住院醫師排班',d:'填休假一鍵排班、換班、公平性統計，匯出 Excel 和行事曆。',make:'#board',use:'roster.html?demo=1',src:SRC+'roster.html'},
+ {g:'複製程式碼來改',n:'📆 科內行事曆',d:'晨會、討論會、學會，出席回覆和加入手機日曆。',use:'calendar.html?demo=1',src:SRC+'calendar.html'},
+ {g:'複製程式碼來改',n:'🕣 科會網站',d:'公告與規定、晨會時程、事項追蹤。',use:'meeting.html?demo=1',src:SRC+'meeting.html'},
+ {g:'複製程式碼來改',n:'🏠 科務入口',d:'今日總覽、人員名冊、常用連結、手機通知、許願與回報。',use:'hub.html?demo=1',src:SRC+'hub.html'},
+ {g:'複製程式碼來改',n:'📑 研究論文追蹤',d:'IRB 文件清單、論文進度、資料集目錄。',src:SRC+'research.html'},
+ {g:'複製程式碼來改',n:'📝 交班網站',d:'住院交班、即將入院、出院，和 Google 文件同步。只分享程式，沒有任何病人資料。',src:SRC+'handoff.html'},
+ {g:'複製程式碼來改',n:'🎗️ 癌症討論會追蹤',d:'Google 試算表加手機頁：名單、注意事項、統計。只分享程式。',src:TREE+'cancer'},
+ {g:'綁我們醫院系統，要改才能用',n:'📋 病歷匯出書籤',d:'把電子病歷存成文字檔或研究用 Excel，自動去掉姓名和身分證號。',src:TREE+'epr'},
+ {g:'綁我們醫院系統，要改才能用',n:'🔄 刀表同步、報告批次',d:'醫院系統匯出刀表後自動整理；報告批次下載。',src:TREE+'his-tools'},
+ {g:'綁我們醫院系統，要改才能用',n:'🧩 A+ 交班外掛',d:'Chrome 外掛，把病人新資料整理進交班單。',ai:1,src:TREE+'aplus-ext'},
+ {g:'綁我們醫院系統，要改才能用',n:'🎙️ 上課錄音轉筆記',d:'Google Apps Script，錄音、投影片轉成 Notion 筆記。',ai:1,src:TREE+'notes'}];
+/* 科目照現行考試的分科整理，題數與及格線是練習用的預設，建立後都能改 */
+var ex=function(name,cats,mockN,pass){return{name:name,cats:cats,mockN:mockN||80,pass:pass||60}};
+var PRESETS=[
+ {id:'',t:'自己填',exams:[ex('專科筆試',[],50)]},
+ {id:'md1',t:'醫師國考 一階',exams:[ex('醫學（一）',['解剖學','胚胎及發育學','組織學','生理學','生物化學'],100),ex('醫學（二）',['微生物免疫學','寄生蟲學','藥理學','病理學','公共衛生學'],100)]},
+ {id:'md2',t:'醫師國考 二階',exams:[ex('醫學（三）',['內科','家庭醫學科'],80),ex('醫學（四）',['小兒科','皮膚科','神經科','精神科'],80),ex('醫學（五）',['外科','骨科','泌尿科'],80),ex('醫學（六）',['麻醉科','眼科','耳鼻喉科','婦產科','復健科'],80)]},
+ {id:'rn',t:'護理師國考',exams:[ex('基礎醫學',['解剖學','生理學','病理學','藥理學','微生物學與免疫學'],50),ex('基本護理學與護理行政',['基本護理學','護理行政'],50),ex('內外科護理學',['內科護理','外科護理'],50),ex('產兒科護理學',['產科護理','兒科護理'],50),ex('精神科與社區衛生護理學',['精神科護理','社區衛生護理'],50)]},
+ {id:'np',t:'專科護理師',exams:[ex('專科護理師通論',['政策法規與倫理','病歷書寫','臨床推理']),ex('進階專科護理',['健康問題與疾病處置','檢查與檢驗判讀','藥物治療'])]}];
 /* 2026-12-22 用網路搜尋整理；標「未確認」的是搜尋結果沒寫，使用前請自己到原網站看 */
 var EXT=[
  {g:'台灣醫院自己的 AI 平台',n:'醫點家（中山附醫）',u:'https://aic.csh.org.tw/cshGPT/intro',d:'醫療人員不用寫程式就能建自己的 AI 小幫手，並在社群共享。和這裡最像。',l:'院方平台；外院能不能用未確認，要洽中山附醫人工智慧中心'},
@@ -21,9 +39,8 @@ var EXT=[
  {g:'醫師做的開源工具',n:'lecture-to-notes',u:'https://github.com/drpwchen/lecture-to-notes',d:'台灣復健科醫師做的：演講錄影變成有投影片的筆記和逐字稿，在自己的電腦上跑，要有顯示卡。',l:'MIT，可以修改'},
  {g:'醫師做的開源工具',n:'PySchedulerForDoctors',u:'https://github.com/nps798/PySchedulerForDoctors',d:'用 Google 試算表填條件，自動排科內醫師班表。',l:'授權未確認'},
  {g:'醫師做的開源工具',n:'clinic-scheduler',u:'https://github.com/drhao/clinic-scheduler',d:'旅遊醫學門診排班，Google Apps Script 加試算表，和我們的做法一樣。',l:'授權未確認'},
- {g:'國外',n:'MedPromptHub',u:'https://www.producthunt.com/products/medprompthub',d:'醫師設計的提示詞目錄，2026 年 1 月上線。',l:'是否開源未確認'},
  {g:'國外',n:'MedicalResidentScheduling（RWTH）',u:'https://github.com/CombiRWTH/MedicalResidentScheduling',d:'住院醫師排班最佳化，要另外有 Gurobi 授權才能算。',l:'MIT'},
  {g:'國外',n:'OpenMRS Operation Theater',u:'https://openmrs.atlassian.net/wiki/spaces/docs/pages/25509923/Operation+Theater+Module',d:'開源病歷系統的手術室模組，要整套 OpenMRS 才能用。',l:'開源；條款請看原網站'}];
-var A={builtins:builtins,EXT:EXT,EXTRA:EXTRA};
+var A={APPS:APPS,PROGS:PROGS,PRESETS:PRESETS,EXT:EXT};
 if(typeof module!=='undefined'&&module.exports)module.exports=A;root.OPEN_TOOLS=A;
 })(typeof window!=='undefined'?window:globalThis);
