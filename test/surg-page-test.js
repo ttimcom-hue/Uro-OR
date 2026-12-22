@@ -159,6 +159,10 @@ const csvN = '主題,重點,出處\n乳房,（假重點）甲乙丙,自己的筆
   await page.goto('file://' + file + '?exam=xx#bank');
   await page.waitForSelector('#ex [data-exam=atls]');
   assert.strictEqual(await page.evaluate(() => document.title), '外科讀書：外專＋ATLS', '不認得的參數就當沒帶');
+  await page.goto('file://' + file + '?exam=surg#notes'); await page.waitForSelector('#ntq');
+  assert.ok(/黃國勛醫師/.test(await page.textContent('#hsub')), '外專頁首有致謝');
+  await page.goto('file://' + file + '?exam=atls#bank'); await page.waitForSelector('text=上傳選擇題');
+  assert.ok(!/黃國勛/.test(await page.textContent('#hsub')), 'ATLS 不是他整理的，不寫');
   ok('外專、ATLS 兩個入口：名稱、圖示、考試各自固定，可以互相切換');
 
   // 外院帳號（不是科內）：可以用，看不到科務入口，帳號鈕是登出
