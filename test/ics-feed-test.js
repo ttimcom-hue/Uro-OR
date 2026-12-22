@@ -44,4 +44,12 @@ assert(!o.some(x => x.date === tue && x.time === '07:30'), '週二不該另有 0
 const t4 = o.find(x => x.date === thu && /^r:r_cc/.test(x.uid));
 assert(t4 && t4.time === '07:25' && /Combined/.test(t4.title), '週四要併進癌症討論會 07:25');
 assert(o.some(x => x.date === mon && /Chart run/.test(x.title) && x.time === '07:30'), '勾晨會時週一 Chart run 照人力表時間放');
+// 自己的值班：只放已公告的月份，草稿和別人的不放；全部活動的日曆不放
+const mo = today.slice(0, 7), dd = +today.slice(8);
+store['roster/' + mo] = { pub: { ts: 1 }, out: { [dd]: { or: ['r9'], icu: { '3BI全': 'r1' }, er: 'r1' } } };
+let mine = ctx.T.icsFeed_('r1', false, false, true).out.filter(x => /值班/.test(x.title));
+assert.strictEqual(mine.length, 1); assert.strictEqual(mine[0].title, '🌙 值班 ICU 3BI全＋急診'); assert.strictEqual(mine[0].date, today);
+assert(!feed(false).some(x => /值班/.test(x.title)), '全部活動不放個人值班');
+store['roster/' + mo].pub = null;
+assert(!ctx.T.icsFeed_('r1', false, false, true).out.some(x => /值班/.test(x.title)), '草稿不放');
 console.log('✓ ics-feed 測試通過');
