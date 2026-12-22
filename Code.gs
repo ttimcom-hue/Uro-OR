@@ -567,7 +567,7 @@ function mtgNotes_(slides,dec){const out=[],bad=s=>/\d{6,}|病歷|床號|\d\s*�
 // GOOGLE_CLIENT_ID：Google Cloud「OAuth 用戶端 ID（網頁應用程式）」，已授權的 JavaScript 來源要加 GitHub Pages 網址。
 //   留空＝不啟用登入（資料維持原本開放）。設定步驟見 docs/登入與權限.md。
 const GOOGLE_CLIENT_ID='271644198276-u9n58etp9ie1mu0o6f0i59c3tu763p6f.apps.googleusercontent.com';
-const PRIVATE_KEY=/^(user\/|sess|push\/|research\/)/;    // 只能經由登入 API 存取（push/＝手機通知訂閱清單，見 Push.gs；research/＝研究論文頁的進度與資料集目錄，見 Research.gs）
+const PRIVATE_KEY=/^(user\/|sess|push\/|research\/|open\/)/;    // 只能經由登入 API 存取（push/＝手機通知訂閱清單，見 Push.gs；research/＝研究論文頁的進度與資料集目錄，見 Research.gs；open/＝醫院共用工具站，見 Open.gs）
 const SESSION_DAYS=30;
 const PAGES_URL='https://ttimcom-hue.github.io/Uro-OR/';
 function authOn(){return !!GOOGLE_CLIENT_ID}
@@ -806,6 +806,7 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(/^surg\./.test(String(b.action||'')))return run(()=>surgApi_(b));
   if(/^push\./.test(String(b.action||''))&&typeof pushApi_==='function')return run(()=>pushApi_(b));  // 🔔 手機通知（Push.gs）  // 外科讀書：外專＋ATLS（Surg.gs）
   if(/^rs\./.test(String(b.action||'')))return run(()=>{if(typeof rsApi_!=='function')throw new Error('研究論文的伺服器程式還沒裝好，請管理者在科務入口按「🔄 立即更新」再更新一次');return rsApi_(b)});  // 研究論文：進度、資料集目錄（Research.gs，要登入）
+  if(/^op\./.test(String(b.action||'')))return run(()=>{if(typeof opApi_!=='function')throw new Error('共用工具站的伺服器程式還沒裝好，請管理者按「🔄 立即更新」再更新一次');return opApi_(b)});  // 醫院共用工具站（Open.gs）
   if(b.action==='cc')return run(()=>ccApi_(b));  // 癌症討論會手機版（cancer/CancerSheet.gs，內部檢查 canPHI_）
   if(b.action==='cancerImport'){return run(()=>cancerImport_(b.text))}
   if(b.action==='meetingUpload')return run(()=>meetingUpload_(b));
