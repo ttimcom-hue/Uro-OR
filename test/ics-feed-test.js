@@ -1,0 +1,47 @@
+// 測試 Google 日曆／訂閱的內容（Code.gs icsFeed_）：全部活動不勾晨會時不放每週科內會議、勾了才併進晨會（07:25）、同一天的同一個學會不重複。全部是假資料，不連網。
+// 用法：node test/ics-feed-test.js
+const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
+const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+const D = s => new Date(s + 'T00:00:00Z'), addD = (s, n) => new Date(D(s).getTime() + n * 864e5).toISOString().slice(0, 10);
+const next = dow => { for (let i = 1; i <= 7; i++) { const d = addD(today, i); if (D(d).getUTCDay() === dow) return d } };
+const tue = next(2), thu = next(4), mon = next(1), conf = addD(today, 20);
+const store = {
+  'common/people': { people: [{ id: 'r1', n: '小明', full: '王小明' }] },
+  'calendar/events': { events: [], att: {}, rules: [
+    { id: 'r_mtg', title: '科部晨會', cat: 'mtg', freq: 'w', dow: 2, from: '2026-01-01', time: '07:25', place: '554' },
+    { id: 'r_cc', title: 'GU 癌症討論會', cat: 'cc', freq: 'w', dow: 4, from: '2026-01-01', time: '07:25', place: '554' }] },
+  'meeting/plan': { events: [] },
+  'meeting/cal': { items: [
+    { title: '新知介紹 + 科務會議', d: tue, t: '07:30', tend: '08:30', place: '第五醫療大樓 第 554 會議室', kind: '科內會議' },
+    { title: 'Urology - Radiology Combined Conference', d: thu, t: '07:30', tend: '08:30', place: '第五醫療大樓 第 554 會議室', kind: '科內會議' },
+    { title: 'Chart run + Book reading', d: mon, t: '07:30', tend: '08:30', place: '第五醫療大樓 第 554 會議室', kind: '科內會議' },
+    { title: '半年會預報', d: tue, t: '', kind: '科內會議' },
+    { title: '2027 TUA 半年會', d: conf, t: '', place: '', kind: '醫學會' },
+    { title: 'TUA 半年會（第12屆半年會暨學術演講會）', d: conf, t: '', place: '台北新光醫院', kind: '醫學會' }] },
+};
+const ctx = { console, JSON, Utilities: { formatDate: d => new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10) } };
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8') + `
+dataGetMany_=ks=>{const m={};ks.forEach(k=>m[k]=this.store[k]||null);return m};
+this.T={icsFeed_};`, Object.assign(ctx, { store }));
+const feed = (withR) => ctx.T.icsFeed_('', withR, true, true).out;
+
+// 全部活動、不勾晨會：沒有每週科內會議，也沒有 07:30 的晨會；沒時間的預報照放
+let o = feed(false);
+assert(!o.some(x => /新知|Combined|Chart run|科部晨會|癌症討論會/.test(x.title)), '不勾晨會不該放每週會議：' + o.map(x => x.title).join('、'));
+assert(!o.some(x => x.time === '07:30'), '不該有 07:30 的晨會');
+assert(o.some(x => x.title === '半年會預報' && x.date === tue), '沒時間的預報要保留');
+// 同一天的 TUA 半年會只留一筆，地點補上
+const tua = o.filter(x => x.date === conf && /TUA/.test(x.title));
+assert.strictEqual(tua.length, 1, '1 天只該有 1 筆 TUA 半年會：' + tua.map(x => x.title).join('、'));
+assert.strictEqual(tua[0].place, '台北新光醫院', '重複的那筆地點要補上');
+
+// 勾晨會：週二、週四併進晨會、時間 07:25；週一 Chart run 用人力表的時間
+o = feed(true);
+const t2 = o.find(x => x.date === tue && /^r:r_mtg/.test(x.uid));
+assert(t2 && t2.time === '07:25' && /新知/.test(t2.title), '週二要併進科部晨會 07:25：' + JSON.stringify(t2));
+assert(!o.some(x => x.date === tue && x.time === '07:30'), '週二不該另有 07:30');
+const t4 = o.find(x => x.date === thu && /^r:r_cc/.test(x.uid));
+assert(t4 && t4.time === '07:25' && /Combined/.test(t4.title), '週四要併進癌症討論會 07:25');
+assert(o.some(x => x.date === mon && /Chart run/.test(x.title) && x.time === '07:30'), '勾晨會時週一 Chart run 照人力表時間放');
+console.log('✓ ics-feed 測試通過');
