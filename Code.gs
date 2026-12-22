@@ -582,7 +582,7 @@ const emails_=s=>String(s||'').split(/[,;\s]+/).map(em_).filter(e=>/@/.test(e));
 // 交班單共用名單：{all:核可帳號, admins:管理員}，快取 10 分鐘
 function shareList_(){const C=CacheService.getScriptCache(),c=C.get('allow2');if(c)return JSON.parse(c);
   const all={},adm={},P=PropertiesService.getScriptProperties();
-  try{const f=DriveApp.getFileById(hoDocId());try{const o=em_(f.getOwner().getEmail());all[o]=adm[o]=1}catch(e){}
+  try{const f=DriveApp.getFileById(hoMainId_());try{const o=em_(f.getOwner().getEmail());all[o]=adm[o]=1}catch(e){}
     f.getEditors().forEach(u=>{const e=em_(u.getEmail());if(e)all[e]=adm[e]=1});f.getViewers().forEach(u=>{const e=em_(u.getEmail());if(e)all[e]=1})}catch(e){console.log('shareList',e)}
   emails_(P.getProperty('AUTH_EXTRA')).forEach(e=>all[e]=1);emails_(P.getProperty('AUTH_ADMIN')).forEach(e=>all[e]=adm[e]=1);
   const r={all:Object.keys(all),admins:Object.keys(adm)};try{C.put('allow2',JSON.stringify(r),600)}catch(e){}return r}
@@ -613,7 +613,7 @@ function authRequest_(sess,b){const e=sessEmail_(sess);if(!e)throw new Error('au
   const page=String(b.page||'').slice(0,40),note=String(b.note||'').replace(/\s+/g,' ').slice(0,300),name=String(u.name||u.gname||'').slice(0,40);
   const L=reqsGet_().filter(x=>x.e!==e);L.push({e,n:name,p:page,note,at:now});reqsPut_(L);u.req=now;userPut_(e,u);
   let mailed=false;try{const to=notifyTo_();if(to.length){
-    const doc='https://docs.google.com/document/d/'+hoDocId()+'/edit';
+    const doc='https://docs.google.com/document/d/'+hoMainId_()+'/edit';
     MailApp.sendEmail({to:to.join(','),subject:'【泌尿科網站】'+(name||e)+' 申請存取權'+(page?'（'+page+'）':''),
       body:'有人在泌尿科網站申請查看需要權限的頁面：\n\n'
         +'申請人：'+(name?name+'　':'')+e+'\n頁面：'+(page||'—')+'\n留言：'+(note||'（沒有）')+'\n時間：'+Utilities.formatDate(new Date(now),'Asia/Taipei','yyyy/M/d HH:mm')+'\n\n'
@@ -818,7 +818,12 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   dataSet_(k,JSON.stringify(b.value));return out({ok:true})}
 // ===== 黃部長交班單 → 調度板術前資料（即時讀取，只回傳數值，不回傳姓名、病歷號、床號，也不存進同步資料） =====
 const HO_DOC_ID='1MUwbZVat96vpyil2ahjP6lIv-NzW_MHbOC99EXTx7Yk';
-function hoDocId(){try{const v=JSON.parse(dataGet_('common/handoff')||'null');const m=v&&String(v.u||'').match(/document\/d\/([\w-]{20,})/);if(m)return m[1]}catch(e){}return HO_DOC_ID}
+// A+ 交班小幫手「用我自己的交班單」：這次請求（b.mine）改讀寫那個人設定的交班單（hoApCfgUse_ 設定 HO_ALT）。每次執行都是新的，不會影響別人
+let HO_ALT='';
+const hoCk_=k=>HO_ALT?k+':'+HO_ALT:k;   // 快取鍵：自己的交班單分開存
+function hoDocId(){return HO_ALT||hoMainId_()}
+// 黃部長交班單（登入共用名單、交班網站都用這份，不受 HO_ALT 影響）
+function hoMainId_(){try{const v=JSON.parse(dataGet_('common/handoff')||'null');const m=v&&String(v.u||'').match(/document\/d\/([\w-]{20,})/);if(m)return m[1]}catch(e){}return HO_DOC_ID}
 // 讀交班單所有分頁裡 7 欄的表格 → [[床號姓名病歷號, PH, PI, Drain, Treatment, Exam/lab, Plan], …]
 function hoRows_(){const doc=DocumentApp.openById(hoDocId());const bodies=[];
   const walk=tabs=>(tabs||[]).forEach(t=>{try{bodies.push(t.asDocumentTab().getBody())}catch(e){}walk(t.getChildTabs&&t.getChildTabs())});
@@ -901,7 +906,7 @@ function hoSugOp_(b){const L=LockService.getScriptLock();L.waitLock(20000);let n
   (b.items||[]).slice().sort((a,c)=>c.i-a.i).forEach(x=>{const j=+x.j,i=+x.i;if(!(j>=1&&j<=6&&j<r.getNumCells())){skip++;return}const cell=r.getCell(j);
     if(!(i>=0&&i<cell.getNumChildren())){skip++;return}const p=hoPara_(cell.getChild(i));if(!p||p.getText()!==String(x.text)||!hoIsHl_(p)){skip++;return}
     if(b.ok){p.editAsText().setBackgroundColor(0,p.getText().length-1,null);hoDayMerge_(cell,p)||hoOpMerge_(cell,p)}else if(cell.getNumChildren()>1)p.removeFromParent();else p.setText('');n++});
-  doc.saveAndClose();CacheService.getScriptCache().removeAll(['hoSite','hoDc'])}finally{L.releaseLock()}
+  doc.saveAndClose();CacheService.getScriptCache().removeAll([hoCk_('hoSite'),hoCk_('hoDc')])}finally{L.releaseLock()}
   const res=hoSiteLoad_(true);res.sug={n,skip};return res}
 function hoAddLines_(cell,lines,hl){const E=DocumentApp.ElementType,out=[];lines.forEach((l,i)=>{let p=null;
   if(i===0){const k=cell.getNumChildren(),last=k?cell.getChild(k-1):null;if(last&&last.getType()===E.PARAGRAPH&&last.asParagraph().getText()===''){p=last.asParagraph();p.setText(l)}}
@@ -928,10 +933,10 @@ function hoDocRead_(){const id=hoDocId(),doc=DocumentApp.openById(id),T=hoTabsOf
     months:T.filter(hoIsMonth_).map(t=>t.title.trim()).sort().reverse(),at:Date.now()};
   d.cancer=hoCancer_([...d.cur,...d.up].map(r=>hoMrn_(r.c[0])));return d}
 // 已出院名單（所有月份子分頁）→ [{m:'2026-11', c:[7 格]}]，新的月份在前、同月新的在前
-function hoDcDoc_(force){const C=CacheService.getScriptCache();if(!force){const h=C.get('hoDc');if(h)try{return JSON.parse(h)}catch(e){}}
+function hoDcDoc_(force){const C=CacheService.getScriptCache();if(!force){const h=C.get(hoCk_('hoDc'));if(h)try{return JSON.parse(h)}catch(e){}}
   const T=hoTabsOf_(DocumentApp.openById(hoDocId())),out=[];
   T.filter(hoIsMonth_).sort((a,b)=>b.title.localeCompare(a.title)).forEach(t=>{hoRowsOf_(hoTbl_(t.body)).reverse().forEach(c=>out.push({m:t.title.trim(),c}))});
-  const r={rows:out,at:Date.now()};try{C.put('hoDc',JSON.stringify(r),120)}catch(e){}return r}
+  const r={rows:out,at:Date.now()};try{C.put(hoCk_('hoDc'),JSON.stringify(r),120)}catch(e){}return r}
 // 用病歷號查：以前住院（交班單出院月份＋網站出院名單）與癌症討論會資料
 function hoLookup_(mrn){mrn=String(mrn||'').replace(/\D/g,'');if(mrn.length<6)throw new Error('病歷號太短');
   const prev=hoDcDoc_(false).rows.filter(x=>hoMrn_(x.c[0])===mrn);
@@ -950,9 +955,9 @@ function hoItemPut_(it){if(!it||!it.id||!/^(vs|dc|sp)$/.test(it.kind))throw new 
   s.getRange(row,1,1,4).setValues([[it.id,it.kind,JSON.stringify(it),new Date()]]);return it}
 function hoItemDel_(id){const s=hoSheet_(),n=s.getLastRow();if(n<2)return;const ids=s.getRange(2,1,n-1,1).getValues().map(r=>String(r[0]));const i=ids.indexOf(String(id));if(i>=0)s.deleteRow(i+2)}
 function hoSiteLoad_(force){const C=CacheService.getScriptCache();let doc=null,err='';
-  if(!force){const h=C.get('hoSite');if(h)try{doc=JSON.parse(h)}catch(e){}}
-  if(!doc){try{doc=hoDocRead_();try{C.put('hoSite',JSON.stringify(doc),60)}catch(e){}}catch(e){err=String(e.message||e)}}
-  return{doc,docErr:err,items:hoItems_(),at:Date.now()}}
+  if(!force){const h=C.get(hoCk_('hoSite'));if(h)try{doc=JSON.parse(h)}catch(e){}}
+  if(!doc){try{doc=hoDocRead_();try{C.put(hoCk_('hoSite'),JSON.stringify(doc),60)}catch(e){}}catch(e){err=String(e.message||e)}}
+  return{doc,docErr:err,items:HO_ALT?[]:hoItems_(),at:Date.now()}}
 // 改交班單：tab＝cur（目前住院中）／up（即將入院名單）。用整列原文找到那一列（別人先改過就回 conflict）。
 // edit／aplus（A+ 交班小幫手：換掉同一欄的舊黃底建議再加新行）／add／del／admit（即將入院→目前住院中，可改床號）／dc（出院：整列搬到「已出院名單」的當月子分頁；沒有那個月份分頁就存到網站出院名單）
 function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);let note='';try{
@@ -977,29 +982,57 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
       const nr=ct.getRow(ct.getNumRows()-1);if(b.bed){const l=nr.getCell(0).getText().split('\n');l[0]=String(b.bed);nr.getCell(0).setText(l.join('\n'))}t.removeRow(idx)}
     else if(b.op==='dc'){const m=b.meta||{},ym=String(m.dcd||'').slice(0,7),dt=T.find(x=>hoIsMonth_(x)&&x.title.trim()===ym),dtb=dt&&hoTbl_(dt.body);
       if(dtb){dtb.appendTableRow(r.copy());if(m.note){const nr=dtb.getRow(dtb.getNumRows()-1);nr.getCell(Math.min(6,nr.getNumCells()-1)).appendParagraph('出院後：'+m.note)}note='moved:'+ym}
+      else if(HO_ALT)throw new Error('你的交班單沒有「'+ym+'」分頁：請先在 Google 文件新增這個月的分頁（標題 '+ym+'，表格和「目前住院中」一樣）');
       else{hoItemPut_({id:'dc'+Date.now().toString(36),kind:'dc',src:'黃冠華',c:hoCells_(r),dcd:m.dcd||'',note:m.note||'',by:m.by||who||''});note='site:'+ym}
       t.removeRow(idx)}
     else throw new Error('bad op')}
-  doc.saveAndClose();CacheService.getScriptCache().removeAll(['hoSite','hoDc'])}finally{L.releaseLock()}
+  doc.saveAndClose();CacheService.getScriptCache().removeAll([hoCk_('hoSite'),hoCk_('hoDc')])}finally{L.releaseLock()}
   const r=hoSiteLoad_(true);r.note=note;return r}
 // A+ 交班小幫手的記憶：每位病人（病歷號）上次讀到的 6 欄每一行（snap）與之後被刪掉／拒絕的行（gone），外掛用來不再重貼刪掉的內容。
 // 存在試算表隱藏工作表「A+記憶」（病歷號、json、時間），和「交班資料」一樣只在科部帳號裡；30 天沒更新的病人自動刪掉
 const HO_MEM_DAYS=30;
 function hoMemSheet_(){const ss=SpreadsheetApp.getActiveSpreadsheet();let s=ss.getSheetByName('A+記憶');if(!s){s=ss.insertSheet('A+記憶');s.getRange(1,1,1,3).setValues([['mrn','json','ts']]);try{s.hideSheet()}catch(e){}}return s}
-function hoMemGet_(){const s=hoMemSheet_(),n=s.getLastRow(),o={};if(n<2)return o;
-  s.getRange(2,1,n-1,2).getValues().forEach(r=>{const m=String(r[0]).replace(/\D/g,'');if(!m)return;try{o[m]=JSON.parse(r[1])}catch(e){}});return o}
+// 自己的交班單：病歷號前面加「交班單 id 前 12 碼:」分開記（同一位病人在兩份交班單不會互相干擾）
+const hoMemPfx_=()=>HO_ALT?HO_ALT.slice(0,12)+':':'';
+const hoMemKey_=k=>{k=String(k||'').replace(/^'/,'');const i=k.indexOf(':');return{p:i<0?'':k.slice(0,i+1),m:(i<0?k:k.slice(i+1)).replace(/\D/g,'')}};
+function hoMemGet_(){const s=hoMemSheet_(),n=s.getLastRow(),o={},pf=hoMemPfx_();if(n<2)return o;
+  s.getRange(2,1,n-1,2).getValues().forEach(r=>{const k=hoMemKey_(r[0]);if(!k.m||k.p!==pf)return;try{o[k.m]=JSON.parse(r[1])}catch(e){}});return o}
 function hoMemPut_(mem){if(!mem||typeof mem!=='object')throw new Error('bad mem');const L=LockService.getScriptLock();L.waitLock(15000);let k=0;try{
   const s=hoMemSheet_(),n=s.getLastRow(),now=Date.now();let rows=n>1?s.getRange(2,1,n-1,3).getValues():[];
   rows=rows.filter(r=>r[0]&&now-new Date(r[2]).getTime()<HO_MEM_DAYS*864e5);
   Object.keys(mem).forEach(m0=>{const m=String(m0).replace(/\D/g,'');if(!/^\d{6,10}$/.test(m))return;const v=mem[m0];if(!v||typeof v!=='object')return;
     const j=JSON.stringify({snap:v.snap||{},gone:Array.isArray(v.gone)?v.gone.slice(-80):[]});if(j.length>45000)return;
-    const i=rows.findIndex(r=>String(r[0]).replace(/\D/g,'')===m),row=["'"+m,j,new Date(now)];if(i<0)rows.push(row);else rows[i]=row;k++});
+    const pf=hoMemPfx_(),i=rows.findIndex(r=>{const k=hoMemKey_(r[0]);return k.m===m&&k.p===pf}),row=["'"+pf+m,j,new Date(now)];if(i<0)rows.push(row);else rows[i]=row;k++});
   if(n>1)s.getRange(2,1,n-1,3).clearContent();if(rows.length)s.getRange(2,1,rows.length,3).setValues(rows)}finally{L.releaseLock()}return k}
 // 遙控 A+ 交班小幫手（院內電腦的 Chrome 外掛）：交班網站按「▶ 叫 A+ 現在整理」存 cmd → 外掛每分鐘 apoll（順便記 seen＝最後連線）
 // → 拿到新指令就整理全部住院病人、黃底寫進交班單 → astat 回報 run／done／err。只存指令、時間、人數，沒有病人資料
 function hoAgent_(){try{return JSON.parse(PropertiesService.getScriptProperties().getProperty('hoAgent')||'{}')||{}}catch(e){return{}}}
 function hoAgentSet_(o){const L=LockService.getScriptLock();L.waitLock(10000);try{const a=Object.assign(hoAgent_(),o);PropertiesService.getScriptProperties().setProperty('hoAgent',JSON.stringify(a));return a}finally{L.releaseLock()}}
-function hoApi_(b){if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()?sessEmail_(b.sess):'';const me=em?meFor_(em):null,who=me?(me.name||em.split('@')[0]):'';
+// ===== A+ 交班小幫手的個人設定（跟著 Google 帳號）：prompt＝自己的提示詞、doc＝自己的交班單 id。存在 user/<email> 的 ap 欄（不經一般讀取外流）
+function hoDocIdOf_(u){const m=String(u||'').match(/document\/d\/([\w-]{20,})/)||String(u||'').match(/^([\w-]{25,})$/);return m?m[1]:''}
+// 這份交班單：科務入口帳號打得開、是 Google 文件，而且這個人是擁有者或編輯者（不能借別人的交班單看病人）。結果快取 10 分鐘
+function hoApDocOk_(em,id){const C=CacheService.getScriptCache(),ck='apok:'+id+':'+em;if(C.get(ck))return;let f;
+  try{f=DriveApp.getFileById(id)}catch(e){throw new Error('科務入口帳號打不開這份交班單：請在 Google 文件「共用」加入 '+Session.getEffectiveUser().getEmail()+'（編輯者）')}
+  if(f.getMimeType()!=='application/vnd.google-apps.document')throw new Error('這個網址不是 Google 文件');
+  let ok=false;try{ok=em_(f.getOwner().getEmail())===em}catch(e){}
+  if(!ok)ok=f.getEditors().some(x=>em_(x.getEmail())===em);
+  if(!ok)throw new Error('你不是這份交班單的擁有者或編輯者');
+  C.put(ck,'1',600)}
+function hoApCfg_(em){const a=(userGet_(em).ap)||{};return{prompt:String(a.prompt||''),doc:String(a.doc||''),title:String(a.title||'')}}
+function hoApCfgPut_(em,b){const u=userGet_(em),a=u.ap||{};
+  if(b.prompt!=null){const p=String(b.prompt);if(p.length>20000)throw new Error('提示詞太長（最多 20000 字）');a.prompt=p}
+  if(b.doc!=null){const id=b.doc?hoDocIdOf_(b.doc):'';if(b.doc&&!id)throw new Error('看不懂這個網址：請貼 Google 文件的網址');
+    if(id){if(id===hoMainId_())throw new Error('這是黃部長交班單：不用另外設定，取消「用我自己的交班單」就好');hoApDocOk_(em,id);HO_ALT=id;
+      try{hoDocRead_()}catch(e){HO_ALT='';throw new Error('讀不到交班單的表格：'+(e.message||e))}
+      a.title=DriveApp.getFileById(id).getName();HO_ALT=''}else a.title='';a.doc=id}
+  u.ap=a;userPut_(em,u);return hoApCfg_(em)}
+// b.mine：改用這個人自己的交班單（每次都確認還是擁有者／編輯者）
+function hoApCfgUse_(em){const id=hoApCfg_(em).doc;if(!id)throw new Error('還沒設定自己的交班單：到面板「⚙ 設定」貼上網址');hoApDocOk_(em,id);HO_ALT=id}
+function hoApi_(b){HO_ALT='';if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()?sessEmail_(b.sess):'';const me=em?meFor_(em):null,who=me?(me.name||em.split('@')[0]):'';
+  if(b.op==='cfg'||b.op==='cfgput'){if(!em)throw new Error('auth');return b.op==='cfg'?hoApCfg_(em):hoApCfgPut_(em,b)}
+  if(b.mine){if(!em)throw new Error('auth');hoApCfgUse_(em);
+    if(/^(arun|astat|put|del)$/.test(b.op))throw new Error('自己的交班單不能用這個功能');
+    if(b.op==='apoll')return{cmd:null}}   // 手機遙控只給黃部長交班單
   if(b.op==='load'){const r=hoSiteLoad_(!!b.force);r.me={who,email:em};r.agent=hoAgent_();if(b.mem)r.mem=hoMemGet_();return r}
   if(b.op==='memput')return{n:hoMemPut_(b.mem)};
   if(b.op==='arun'){const a=hoAgent_(),c=a.cmd,s=a.st||{};if(c&&Date.now()-c.at<30*60e3&&(s.id!==c.id||s.st==='run'))return{agent:a};return{agent:hoAgentSet_({cmd:{id:Date.now(),by:who,at:Date.now()}})}}

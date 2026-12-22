@@ -53,8 +53,9 @@ async function report(id, st, msg) {
 }
 // 每分鐘：有沒有手機遙控的指令
 async function poll() {
-  const { auth } = await chrome.storage.local.get('auth');
+  const { auth, mine } = await chrome.storage.local.get(['auth', 'mine']);
   if (!auth || !(auth.exp > Date.now())) return;
+  if (mine) return;   // 用自己的交班單：手機遙控只給黃部長交班單
   const j = await gsPost({ action: 'ho', op: 'apoll', sess: auth.token, ver: chrome.runtime.getManifest().version });
   const cmd = j && j.ok && j.value && j.value.cmd;
   if (!cmd) return;
