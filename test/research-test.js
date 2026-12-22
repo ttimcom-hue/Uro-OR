@@ -107,7 +107,7 @@ function page(opt) {
   };
   w.window = w;
   vm.createContext(w);
-  vm.runInContext(main + '\nthis.__={render,load,pmAuto,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},R:()=>R};', w, { filename: 'research.html' });
+  vm.runInContext(main + '\nthis.__={render,load,pmAuto,route,loadDoc,phi,calc,genPrompt,genSkill,AI_STEPS,PAPER_TYPES,SUBMIT_STAGES,setTab:x=>{tab=x},setT:o=>Object.assign(T,o),setEdit:v=>{edit=v},setForm:f=>{form=f},near,topicsOf,R:()=>R};', w, { filename: 'research.html' });
   return { w, els, sent, X: w.__, main: () => els.main.innerHTML, tabs: () => els.tabs.innerHTML };
 }
 const tick = () => new Promise(r => setImmediate(r));
@@ -163,7 +163,7 @@ const tick = () => new Promise(r => setImmediate(r));
     P.X.setTab('ideas'); P.X.render();
     assert.ok(/年會摘要/.test(P.main()));
     P.X.setTab('wins'); P.X.render();
-    assert.ok(/科內發表成果/.test(P.main()));
+    assert.ok(/已接受、發表的論文/.test(P.main()));
   });
   {
     const soon = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10);
@@ -186,6 +186,24 @@ const tick = () => new Promise(r => setImmediate(r));
       assert.ok(/醫學會報告/.test(S.main()) && /（假）TURBT 摘要/.test(S.main()) && !/（假）沒上/.test(S.main()) && !/刪掉的/.test(S.main()));
       S.X.setTab('papers'); S.X.setEdit(true); S.X.render();
       assert.ok(!/datalist/.test(S.main()));
+    });
+    t('每位住院醫師的進度：學會報告和論文合成一題，未發表的進行中、發表的進成就', () => {
+      const { near, topicsOf, R } = S.X, who = { full: '（假）住院醫師甲', n: '甲' };
+      assert.ok(near('Longitudinal Hormone Dynamics, Depth, and Impact of Recovery', 'Longitudinal Hormone Dynamics and the Impact of Recovery in Disease'));
+      assert.ok(!near('A Rare Case Report of Kidney Tumor', 'A Rare Case Report of Bladder Stone') && !near('', ''));
+      const keep = R().papers, base = topicsOf(who).length;
+      assert.ok(topicsOf(who).some(t => !t.p && t.title === '（假）TURBT 摘要'));
+      R().papers = keep.concat({ id: 'px', title: '（假）中文題目', abs: '（假）TURBT 摘要', who: '（假）住院醫師甲', st: '發表' });
+      assert.strictEqual(topicsOf(who).length, base, '同一題不重複算');
+      const x = topicsOf(who).find(t => t.p && t.p.id === 'px'); assert.strictEqual(x.subs.length, 1);
+      S.X.setTab('papers'); S.X.render();
+      assert.ok(/每位住院醫師的進度/.test(S.main()) && /成就 1/.test(S.main()) && /登錄成論文/.test(S.main()) && !/已離開/.test(S.main()));
+      S.X.setTab('wins'); S.X.render();
+      assert.ok(/每位住院醫師的篇數/.test(S.main()) && /（假）中文題目/.test(S.main()));
+      R().papers = keep;
+      S.X.setTab('irb'); S.X.render();
+      assert.ok(/不用付費/.test(S.main()) && /院內課程免費/.test(S.main()) && /建議寫同一個人/.test(S.main()));
+      S.X.setTab('papers'); S.X.render();
     });
     t('表單：負責人從名冊選（只列在職）、指導主治只列主治', () => {
       S.X.setForm({ kind: 'papers', x: { id: '', st: '構想' } }); S.X.render();
