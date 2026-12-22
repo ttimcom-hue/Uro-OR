@@ -3,17 +3,18 @@
 （從 `開發說明.md` 拆出來；總索引與隱私原則在 `開發說明.md`。）
 
 ## LINE 機器人（`Line.gs`）
-- **目前不使用**（使用者覺得設定太麻煩；程式留著，沒有 `LINE_TOKEN` 就完全不動）。替代做法：出席用行事曆「🔗 複製出席連結」、公告用入口「＋ 新增公告」、值班用入口「📋 複製貼 LINE」、會議圖片用入口上傳。
-- **一次性設定**（要啟用時，管理者做一次）：
-  1. 到 LINE Developers（developers.line.biz）用科部的 LINE 帳號登入 → 建立 Provider → 建立「Messaging API」channel（會同時建立一個 LINE 官方帳號）。
-  2. Messaging API 分頁：發行「Channel access token（long-lived）」。LINE Official Account Manager 的回應設定：**關閉自動回應訊息**、**開啟 Webhook**、允許加入群組。
-  3. Apps Script › 專案設定 › 指令碼屬性：`LINE_TOKEN`＝剛剛的 token；`LINE_HOOK`＝自己取的一串 20 碼以上英數字（當密碼用）。**都不要寫進 repo。**
-  4. Messaging API 分頁的 Webhook URL 填：`Apps Script 網址/exec?line=LINE_HOOK 那串字`，打開「Use webhook」。按「Verify」可能顯示錯誤（Apps Script 會先轉址），實際收得到訊息就沒關係。
-  5. 用手機掃 QR code 加機器人好友，再把它邀進科內群組。大家各自打一次「我是 自己的名字」綁定。
+- **狀態**：2026-12-22 重新啟用設定（12/11 因為設定太麻煩停過）。沒有金鑰就完全不動。不用機器人時的替代做法：行事曆「🔗 複製出席連結」、入口「＋ 新增公告」、「📋 複製貼 LINE」、入口上傳。
+- **設定頁**：`hub.html#line`（「👤 我的帳號」最下面，限管理員），四步驟和檢查結果都在頁面上：
+  1. LINE 官方帳號後台（manager.line.biz）建立官方帳號 → 設定 › Messaging API › 啟用。2024-09-04 起不能直接在 LINE Developers 建立 Messaging API channel，一定要從這裡。
+  2. 把 Channel ID 和 Channel secret 貼到設定頁（或改貼長期的 Channel access token）。`lineSetup_` 先向 LINE 確認金鑰，再產生 `LINE_HOOK`、用 LINE 的 API 填好 Webhook 網址。每存一次就換一組 `LINE_HOOK`，網址外流時重存一次即可。
+  3. LINE 後台的開關（LINE 沒有開放 API，要自己按）：Webhook 開、自動回應訊息關、歡迎訊息關、加入群組接受。
+  4. 加好友私訊「說明」測試，再邀進群組；大家各打一次「我是 自己的名字」。
+- **伺服器**：`doPost` 的 `line.state`／`line.test`／`line.save`／`line.off` → `lineAdmin_`（要登入而且是管理員；沒啟用登入時一律拒絕）。指令碼屬性 `LINE_CID`、`LINE_SECRET`（或 `LINE_TOKEN`）、`LINE_HOOK`，**不寫進 repo、不回傳、不記在 log**。送訊息一律用 `lineTok_()` 拿金鑰（用 ID＋secret 換 15 分鐘的，快取 13 分鐘），不要直接讀 `LINE_TOKEN`。
+- `lineHook_` 要用 `HtmlService` 回應：`ContentService` 會先回 302 轉址，LINE 會當成失敗。設定頁「最近收到訊息」只記時間和回覆代碼（快取 6 小時），不記內容。
 - **指令**：說明｜我是 名字（綁定，存在指令碼屬性 `LINE_USERS`：LINE 使用者 ID → 名冊 id）｜出席（近 45 天的 Seminar／學會活動卡片，按鈕寫進 `calendar/events.att`）｜值班、明天值班（調度板 duty＋`meeting/cal.duty` 的泌尿科急診＋休假代理；碎石不顯示）｜我的值班（綁定者約兩個月內的值班日）｜行程（兩週內的行事曆活動、晨會網站會議、醫學會）｜晨會（下次週二議程）｜讀書（專科讀書今日摘要＋連結）｜讀書提醒 開／關（`Study.gs`，見 `study/開發說明.md`）｜#公告 內容（存進 `line/notices`；含 7–8 位數字視為病歷號，不同步）｜傳圖片或 PDF 後 15 分鐘內打 #會議（群組）／私訊直接傳圖或貼網址 → `calDocRun_` 辨識，存成 `l:訊息id` 來源（跟網站上傳同一套：會議、班表、休假；沒讀到就不存；有會議、不是班表才存附件）。
-- **隱私**：群組裡只處理指令與 #公告、#會議，其他對話不讀不存；圖片只在標了 #會議或私訊時才交給 AI。Apps Script 讀不到 LINE 的簽章標頭，所以用 `?line=` 秘密參數擋外人；網址外流的話換一組 `LINE_HOOK`。
+- **隱私**：群組裡只處理指令與 #公告、#會議，其他對話不讀不存；圖片只在標了 #會議或私訊時才交給 AI。Apps Script 讀不到 LINE 的簽章標頭，所以用 `?line=` 秘密參數擋外人；網址外流的話到設定頁重存一次，會換一組 `LINE_HOOK`。
 - **費用**：一律用「回覆」（免費）。`LINE_PUSH=1` 才允許推播（回覆逾時時補送、`lineDaily` 每天 18 點推「明天值班與活動」到群組，要先在編輯器執行 `lineDailySetup()`；專科讀書每天 07:00 私訊提醒與週日週報，要執行 `studyLineSetup()`，私訊一人一則）；推播按群組人數計算則數，免費額度很快用完，預設關閉。
-- 測試：`node test/line-test.js`（模擬 webhook 事件、假資料、不連網）。
+- 測試：`node test/line-test.js`（模擬 webhook 事件與管理員設定、假資料、不連網）、`node test/line-page-test.js`（設定頁瀏覽器測試）。
 
 ## 🔔 手機通知（`Push.gs`、`sw.js`、科務入口「👤 我的帳號」）
 - 科務入口或 LINE 發公告（`line/notices` 出現沒看過的項目 id）時，推播給有開通知的裝置。急診刀（`er/list`）通知**先關閉**（`PUSH_TOPICS` 的 `off: true`；2026-12-17 使用者：刀表還是手動匯入、不即時），仍會記下已看過的項目，拿掉 `off` 就能開，不會一次推舊的。`Code.gs` 的 `dataSetMany_` 寫完資料後呼叫 `pushHook_`（包在 try 裡，推播失敗不影響存檔）。
