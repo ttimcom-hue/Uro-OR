@@ -1185,7 +1185,31 @@ function finishJob_(job, sp, ctxs) {
   }
 }
 
+// 處理紀錄（科務入口「📝 筆記」的清單用）：最近做好的筆記與失敗的檔案，存指令碼屬性，最多約 8 KB
+const HISTORY_KEY = 'NOTE_HISTORY_V1';
+
+function recordHistory_(job, fail) {
+  try {
+    const sp = PropertiesService.getScriptProperties();
+    const old = loadJson_(sp, HISTORY_KEY, []);
+    const base = { at: Date.now(), m: (job.meta && job.meta.email) || '', n: String(job.fileName || '').slice(0, 80) };
+    const add = fail ? [Object.assign(base, { f: 1 })] : (job.sessions || []).map(s => {
+      const u = {};
+      Object.keys(s.pages || {}).forEach(k => { if (!(s.off || {})[k] && s.pages[k] && s.pages[k].url) u[k] = s.pages[k].url; });
+      return Object.assign({}, base, { t: String(s.title || '').slice(0, 80), s: String(s.speaker || '').slice(0, 30), d: job.mode === 'book' && s.kind !== 'slides' ? '' : job.classDate || '',
+        k: job.mode === 'book' ? s.kind || 'textbook' : 'audio', u: u });
+    });
+    let list = add.concat(Array.isArray(old) ? old : []).slice(0, 40);
+    while (list.length > 1 && JSON.stringify(list).length > 8000) list.pop();
+    saveJson_(sp, HISTORY_KEY, list);
+    ['0', '1'].forEach(a => CacheService.getScriptCache().remove('nl:' + a));
+  } catch (e) {
+    Logger.log('處理紀錄沒有存到：' + e);
+  }
+}
+
 function notifyDone_(job) {
+  recordHistory_(job, false);
   const to = job.meta && job.meta.email;
   if (!to) return;
   try {
@@ -1290,6 +1314,7 @@ function quarantine_(sp, job, msg) {
     markDone_(job.fileId);   // 改不了名字（不是自己的檔案）：記在已處理清單，不再重試
   }
   sp.deleteProperty(JOB_KEY);
+  recordHistory_(job, true);
   const body = [`「${job.fileName}」處理失敗，已標成 [失敗] 並略過，後面的檔案會繼續處理。`, '', '錯誤訊息：', msg.slice(0, 1000), '',
     '修正後把檔名前面的「[失敗] 」刪掉、放回待整理資料夾，就會重新處理。'].join('\n');
   sendAlert_(`【課程筆記】檔案處理失敗：${job.fileName}`, body);

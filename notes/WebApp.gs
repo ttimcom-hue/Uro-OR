@@ -49,7 +49,8 @@ function hubApi_(b) {
   if (b.op === 'driveCopy') return driveCopy_(b, me);
   if (b.op === 'driveBrowse') return driveBrowse_(b);
   if (b.op === 'drivePick') return drivePick_(b, me);
-  if (b.op === 'status') return statusObj_(!!me.admin);
+  if (b.op === 'status') return statusObj_(!!me.admin, me.email);
+  if (b.op === 'notes') return notesList_(me, b.q);
   if (b.op === 'recent' || b.op === 'rerun') {
     if (!me.admin) throw new Error('只有管理員可以重跑');
     return b.op === 'recent' ? recentProcessed_() : rerunFile_(b, me);
@@ -179,7 +180,7 @@ function driveCopy_(b, me) {
       let c;
       try { c = f.makeCopy(UPLOADING_PREFIX + f.getName(), input); }
       catch (e) { throw new Error(`無法複製「${f.getName()}」：檔案擁有者可能關閉了「檢視者可以下載、複製」。${e.message || ''}`); }
-      out.push({ id: c.getId(), name: f.getName() });
+      out.push({ id: c.getId(), name: f.getName(), kind: browseKind_(f) || 'audio' });   // 逐字稿文字檔、Google 文件和錄音走同一條路
     });
   });
   Logger.log(`從雲端硬碟複製（${me.email}）：${out.map(x => x.name).join('、')}`);
@@ -437,9 +438,81 @@ function saveRoutes_(types, scan, off) {
   return Object.assign(info, { report: routeReport_() });
 }
 
+// ---------- 筆記清單（科務入口「📝 筆記」） ----------
+// 來源：課程筆記資料庫＋筆記分類指到的資料庫（各取最新 30 筆）＋處理紀錄（教科書、論文等寫在頁面底下的也看得到）
+// 只給標題、日期、講者、分類與 Notion 連結，不讀筆記內容。「我的 workspace」（main）是管理員私人的，只有管理員看得到連結
+// q：在 Notion 找標題含這幾個字的（找得到更早的）；不填＝最新的，快取 10 分鐘
+function notesList_(me, q) {
+  q = String(q || '').trim().slice(0, 60);
+  const admin = !!me.admin;
+  const key = 'nl:' + (admin ? 1 : 0);
+  const cache = CacheService.getScriptCache();
+  let base = null;
+  if (!q) { try { base = JSON.parse(cache.get(key) || 'null'); } catch (e) {} }
+  if (!base) {
+    base = notesFromNotion_(admin, q);
+    if (!q && !base.errors.length) { try { cache.put(key, JSON.stringify(base), 600); } catch (e) {} }
+  }
+  const all = notionTargets_();
+  const see = k => admin || k !== 'main' || all.length === 1;
+  const hist = loadJson_(PropertiesService.getScriptProperties(), HISTORY_KEY, []);
+  const m = mergeNotes_(base.items, hist, { email: me.email, admin: admin, see: see, q: q });
+  return { items: m.items.slice(0, 120), failed: q ? [] : m.failed.slice(0, 5), errors: admin ? base.errors : [], labels: all.filter(t => see(t.key)).map(t => ({ key: t.key, label: t.label })) };
+}
+
+function notesFromNotion_(admin, q) {
+  const items = [];
+  const errors = [];
+  const all = notionTargets_();
+  all.forEach(t => {
+    if (!admin && t.key === 'main' && all.length > 1) return;
+    useTarget_(t);
+    const seen = {};
+    const read = (dbId, schema, type) => {
+      const id = normalizeNotionId_(dbId);
+      if (seen[id]) return;
+      seen[id] = 1;
+      const body = { page_size: 30, sorts: [{ timestamp: 'created_time', direction: 'descending' }] };
+      if (q) body.filter = { property: schema.titleProp, title: { contains: q } };
+      (notion_('post', `/databases/${dbId}/query`, body).results || []).forEach(p => {
+        if (p.archived || p.in_trash) return;
+        const pr = p.properties || {};
+        const title = extractPropPlainText_(pr[schema.titleProp]);
+        if (!title) return;
+        const d = schema.dateProp && pr[schema.dateProp] && pr[schema.dateProp].date;
+        items.push({ id: normalizeNotionId_(p.id), k: t.key, title: title.slice(0, 120), date: String((d && d.start) || '').slice(0, 10), made: String(p.created_time || '').slice(0, 16),
+          speaker: schema.speakerProp ? extractPropPlainText_(pr[schema.speakerProp.name]).slice(0, 40) : '', tags: schema.tagsProp ? extractPropPlainText_(pr[schema.tagsProp.name]) : '', type: type, url: p.url || '' });
+      });
+    };
+    try {
+      const db = resolveNotionDatabase_();
+      read(db.id, resolveDatabaseSchema_(db.properties || {}), '');
+    } catch (e) { errors.push(`「${t.label}」課程筆記資料庫：${e.message}`); }
+    routeTypes_().forEach(r => {
+      if (!routeId_(t, r.key)) return;
+      try {
+        const x = routeFor_({ t: t }, { lt: r.key });
+        if (x && x.type === 'db') read(x.dbId, x.schema, r.name);
+      } catch (e) { errors.push(`「${t.label}」${r.name}：${e.message}`); }
+    });
+  });
+  if (all[0]) useTarget_(all[0]);
+  return { items: items, errors: errors };
+}
+
 // ---------- 處理狀態、控制台 ----------
 
-function statusObj_(admin) {
+// 進度條用的百分比：前置步驟給固定值，整理筆記依做完的段數
+function jobPct_(job) {
+  const base = { prepare: 5, transcribe: 15, sessions: 30, outline: 25, dest: 33, finish: 97 }[job.stage];
+  if (base) return base;
+  const ss = job.sessions || [];
+  const all = ss.reduce((n, s) => n + (s.tasks || []).length, 0);
+  const done = ss.reduce((n, s) => n + Math.min(s.next || 0, (s.tasks || []).length), 0);
+  return Math.round(35 + 60 * (all ? done / all : 0));
+}
+
+function statusObj_(admin, email) {
   const sp = PropertiesService.getScriptProperties();
   const job = loadJson_(sp, JOB_KEY, null);
   const br = loadJson_(sp, BREAKER_KEY, {});
@@ -455,10 +528,12 @@ function statusObj_(admin) {
       stage: haiWait ? '等院內 AI（院內電腦打開院內 AI 網頁，點書籤「🤖 院內 AI」→「📚 筆記」）' : STAGE[job.stage] || job.stage,
       hai: haiWait,
       progress: s ? `場次 ${job.cur + 1}/${job.sessions.length}，第 ${s.next}/${s.tasks.length} 段` : '',
-      fails: job.fails || 0
+      fails: job.fails || 0,
+      pct: jobPct_(job),
+      mine: !!(email && job.meta && job.meta.email === email)
     };
   }
-  try { out.queue = getSortedCandidateFiles_().slice(0, 30).map(x => ({ name: x.name, date: x.classDate })); } catch (e) {}
+  try { out.queue = getSortedCandidateFiles_().slice(0, 30).map(x => ({ name: x.name, date: x.classDate, mine: !!(email && x.meta && x.meta.email === email) })); } catch (e) {}
   if (admin) out.models = Object.keys(ms).filter(m => ms[m] > Date.now()).map(m => `${m}（${fmtTime_(ms[m])}）`);
   out.lastUpdate = sp.getProperty('notesLastUpdate') || '';
   out.engine = bookEngine_();
