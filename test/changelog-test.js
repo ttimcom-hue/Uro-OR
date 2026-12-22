@@ -5,6 +5,11 @@ const ROOT = path.join(__dirname, '..');
 const ctx = { window: {} }; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'changelog.js'), 'utf8'), ctx);
 const L = ctx.window.CHANGELOG;
 assert(Array.isArray(L) && L.length > 0, 'changelog.js 要設定 window.CHANGELOG');
+const octx = { window: {} }; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'changelog-old.js'), 'utf8'), octx);
+const OLD = octx.window.CHANGELOG_OLD;
+assert(Array.isArray(OLD) && OLD.length && OLD.every(c => c.v && c.d && c.t && c.s.length && c.i.length), 'changelog-old.js 要設定 window.CHANGELOG_OLD，每筆欄位齊全');
+assert(L[L.length - 1].d >= OLD[0].d, 'changelog.js 的日期都要比 changelog-old.js 新');
+assert(L.length <= 280, 'changelog.js 太長了（手機通知最多解析 300 筆）：把最舊的幾天移到 changelog-old.js 最前面');
 const seen = new Set();
 L.forEach((c, i) => {
   const at = `第 ${i + 1} 筆（v${c && c.v}）`;
@@ -16,7 +21,7 @@ L.forEach((c, i) => {
   seen.add(c.v);
 });
 // 舊紀錄有少數重複版本號（歷史資料，不改）；只檢查最新一筆
-assert(!L.slice(1).some(c => c.v === L[0].v), `最新一筆 v${L[0].v} 和舊的版本號重複，同一天第二筆用 -2、-3…`);
+assert(!L.slice(1).concat(OLD).some(c => c.v === L[0].v), `最新一筆 v${L[0].v} 和舊的版本號重複，同一天第二筆用 -2、-3…`);
 assert(L.length < 2 || L[0].d >= L[1].d, '最新一筆的日期比第二筆舊，新的要放最前面');
 const hub = fs.readFileSync(path.join(ROOT, 'hub.html'), 'utf8');
 assert(!/const CHANGELOG\s*=/.test(hub), 'hub.html 不要再寫 CHANGELOG，請加在 changelog.js');
