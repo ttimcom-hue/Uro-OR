@@ -124,6 +124,11 @@ const PUBLIC=['irb','write','us','tools'];   // 不用登入也能看
 const STAGES=['構想','IRB 準備','IRB 送審','IRB 通過','收案中','分析','撰寫','投稿','修稿','接受','發表','暫停'];
 const TYPES=['原著','病例報告','病例系列','回顧','系統性回顧／統合分析','Letter','研討會摘要','其他'];
 const DEID=['已去識別','編碼（對照表另存）','含識別資料','未確認'];
+/* 畫面上的階段：[顯示名稱, 存的值…]。存的值（STAGES、Research.gs 的 RS_STAGES）不改，舊資料、加分試算、匯入連結才不會壞 */
+const PHASES=[['有題目','構想'],['IRB 申請中','IRB 準備','IRB 送審','IRB 通過'],['收案中','收案中'],['統計中','分析'],['撰寫中','撰寫'],['投稿中','投稿'],['修稿中','修稿'],['已接受','接受'],['已發表','發表']];
+const phaseI=st=>PHASES.findIndex(p=>p.indexOf(st,1)>0),phase=st=>(PHASES[phaseI(st)]||[st||'還沒填階段'])[0];
+const stName=st=>/^IRB/.test(st||'')?{'IRB 準備':'IRB 準備中','IRB 送審':'IRB 送審中','IRB 通過':'IRB 已通過'}[st]||st:phase(st);
+const stCode=s=>STAGES.includes(s)?s:({'開始收案':'收案中','IRB 申請中':'IRB 送審','IRB申請中':'IRB 送審'})[s]||STAGES.find(c=>stName(c)===s)||'';
 const IDEA_ST=['構想','找人中','已成案','暫緩'];
 const DL_KIND=['學會摘要','期刊特刊','獎項','研究計畫','其他'];
 // 表單欄位：[鍵, 標題, 型態, 上限或選項, 提示]（後端 Research.gs 的 RS_KINDS 也要一起改）
@@ -177,7 +182,7 @@ async function loadShared(){if(shBusy)return;shBusy=true;
  catch(e){}finally{shBusy=false}}
 /* PubMed 自動匯入（NCBI E-utilities，瀏覽器直接查，一天查一次，結果記在本機 rs:pm）：
    ① 我的論文在「投稿／修稿／接受」、發表資訊還沒有 PMID：用篇名查 PubMed，篇名完全相同就自動改成「發表」並填期刊、年份、PMID、DOI。
-   ② 本科近 3 年在 PubMed 的論文（作者單位含 Chi Mei 和 urolog*）還不在目錄裡的，列在「論文進度」上方，一鍵加入（階段＝發表）。 */
+   ② 本科近 3 年在 PubMed 的論文（作者單位含 Chi Mei 和 urolog*）還不在目錄裡的，列在「論文進度」上方，一鍵加入（階段＝已發表）。 */
 const EU='https://eutils.ncbi.nlm.nih.gov/entrez/eutils/';
 let PM=LS.get('pm')||{day:'',found:[]},pmBusy=false;
 const tnorm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -193,12 +198,12 @@ async function pmAuto(force){const day=new Date().toISOString().slice(0,10);if(p
  try{const todo=L('papers').filter(x=>mine(x)&&['投稿','修稿','接受'].includes(x.st)&&tnorm(x.title).length>=10&&!/PMID/i.test(x.cite||'')).slice(0,8),up=[];
   for(const x of todo){try{const s0=await pmSum(await pmIds(`"${String(x.title).replace(/["\[\]]/g,' ')}"[Title]`,3)),h=s0.find(p=>tnorm(p.title)===tnorm(x.title));
     if(h)up.push(Object.assign({},x,{st:'發表',journal:x.journal||h.journal,cite:pmCite(h)}))}catch(e){}}
-  if(up.length){const v=await api('rs.save',{kind:'papers',items:up});R.papers=v.list;rsCache(R);toast(`PubMed 已收錄 ${up.length} 篇，自動改成「發表」`)}
+  if(up.length){const v=await api('rs.save',{kind:'papers',items:up});R.papers=v.list;rsCache(R);toast(`PubMed 已收錄 ${up.length} 篇，自動改成「已發表」`)}
   let found=PM.found||[];try{found=await pmSum(await pmIds(pmTerm(),40))}catch(e){}
   PM={day,found,skip:PM.skip||[]};LS.set('pm',PM)}catch(e){}
  pmBusy=false;render()}
 function pmCard(){const N=pmNew();if(!N.length)return'';
- return `<div class="card"><h3>🔎 PubMed 上本科的論文，還沒在目錄裡（${N.length}）</h3><p class="muted">作者單位有奇美和泌尿科、近 3 年的論文。是本科的就按「加入」，會記成「發表」；負責人請再自己補。</p>
+ return `<div class="card"><h3>🔎 PubMed 上本科的論文，還沒在目錄裡（${N.length}）</h3><p class="muted">作者單位有奇美和泌尿科、近 3 年的論文。是本科的就按「加入」，會記成「已發表」；負責人請再自己補。</p>
  ${N.slice(0,10).map(p=>`<div class="row" style="align-items:baseline;gap:8px;margin:4px 0"><span style="flex:1"><b>${esc(p.title)}</b> <span class="muted">${esc(p.first)}${p.n>1?' 等':''} · ${esc(p.journal)} ${esc(p.year)} · <a href="https://pubmed.ncbi.nlm.nih.gov/${esc(p.pmid)}/" target="_blank" rel="noopener">PubMed</a></span></span>
   <button class="btn small" data-act="pmadd" data-id="${esc(p.pmid)}">加入</button><button class="btn ghost small" data-act="pmskip" data-id="${esc(p.pmid)}">不是本科</button></div>`).join('')}
  ${N.length>1?`<div class="row"><button class="btn ghost small" data-act="pmall">全部加入（${Math.min(N.length,10)} 篇）</button></div>`:''}</div>`}
@@ -229,7 +234,7 @@ function gate(){
 /* ===== 表單 ===== */
 function formCard(){const k=form.kind,x=form.x,F=FORMS[k];
  const inp=([f,lab,ty,o,ph])=>{const v=x[f]??'';
-  if(ty==='sel')return `<label>${lab}<select data-f="${f}"><option value=""></option>${o.map(s=>`<option ${v===s?'selected':''}>${esc(s)}</option>`).join('')}</select></label>`;
+  if(ty==='sel')return `<label>${lab}<select data-f="${f}"><option value=""></option>${o.map(s=>`<option value="${esc(s)}" ${v===s?'selected':''}>${esc(k==='papers'&&f==='st'?stName(s):s)}</option>`).join('')}</select></label>`;
   if(ty==='ds')return `<label>${lab}<select data-f="${f}"><option value="">（沒有登錄的資料集）</option>${L('data').map(d=>`<option value="${esc(d.id)}" ${v===d.id?'selected':''}>${esc(d.title)}</option>`).join('')}</select></label>`;
   if(ty==='date')return `<label>${lab}<input type="date" data-f="${f}" value="${esc(v)}"></label>`;
   if(ty==='area')return `<label class="w">${lab}<textarea data-f="${f}" maxlength="${o}" placeholder="${esc(ph||'')}">${esc(v)}</textarea></label>`;
@@ -249,7 +254,7 @@ const editHint=()=>edit?'':'<span class="muted">要新增或修改，按右上�
 
 /* ===== 首頁 ===== */
 function home(){const nT=[...residents(),...others()].reduce((n,p)=>n+topicsOf(p).filter(t=>!t.p&&topAct(t)).length,0);const P=L('papers'),A=P.filter(act),D=L('data'),I=L('ideas').filter(x=>x.st!=='已成案'&&x.st!=='暫緩');
- const up=[].concat(L('dl').filter(x=>x.date).map(x=>({d:x.date,t:'📅 '+x.title,s:x.kind||''})),shDl().map(x=>({d:x.date,t:'📅 '+x.title,s:'行事曆自動'+(subsOf(x.ck).length?`・科會登記 ${subsOf(x.ck).length} 篇`:'')})),A.filter(x=>x.due).map(x=>({d:x.due,t:'📋 '+x.title,s:(x.who||'')+'・'+(x.st||'')}))).filter(x=>{const n=days(x.d);return n>=-7&&n<=60}).sort((a,b)=>a.d<b.d?-1:1);
+ const up=[].concat(L('dl').filter(x=>x.date).map(x=>({d:x.date,t:'📅 '+x.title,s:x.kind||''})),shDl().map(x=>({d:x.date,t:'📅 '+x.title,s:'行事曆自動'+(subsOf(x.ck).length?`・科會登記 ${subsOf(x.ck).length} 篇`:'')})),A.filter(x=>x.due).map(x=>({d:x.due,t:'📋 '+x.title,s:(x.who||'')+'・'+stName(x.st)}))).filter(x=>{const n=days(x.d);return n>=-7&&n<=60}).sort((a,b)=>a.d<b.d?-1:1);
  const exp=[].concat(P.filter(act),D).filter(x=>x.irbExp&&days(x.irbExp)<=90).sort((a,b)=>a.irbExp<b.irbExp?-1:1);
  const won=P.filter(x=>DONE.includes(x.st)).sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,5);
  return `<div class="stats"><a class="stat" href="#papers"><b>${A.length+nT}</b><span>進行中的題目</span></a><a class="stat" href="#data"><b>${D.length}</b><span>資料集</span></a><a class="stat" href="#ideas"><b>${I.length}</b><span>研究構想</span></a><a class="stat" href="#wins"><b>${P.filter(x=>DONE.includes(x.st)).length+pastPubs().length}</b><span>已接受／發表</span></a></div>
@@ -260,8 +265,8 @@ function home(){const nT=[...residents(),...others()].reduce((n,p)=>n+topicsOf(p
   <li><b>申請 IRB</b>：看 <a href="#irb">IRB 申請</a>的文件清單，用 IRB 草稿產生器起草計畫書和摘要。</li>
   <li><b>收案、分析</b>：去識別後再分析；樣本數可以先用<a href="#tools">工具</a>粗估。</li>
   <li><b>寫作、投稿</b>：照<a href="#write">寫作</a>的報告指引寫，論文進度更新到「投稿」。</li>
-  <li><b>接受、發表</b>：更新成「接受」或「發表」，會出現在<a href="#wins">成就</a>。</li></ol></div>
- ${won.length?`<div class="card"><h2>🏆 最近的成就</h2>${won.map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span>${esc(x.who||'')}</span><span>${esc(x.journal||'')}</span><span class="tag ok">${esc(x.st)}</span></div></div>`).join('')}</div>`:''}
+  <li><b>接受、發表</b>：更新成「已接受」或「已發表」，會出現在<a href="#wins">成就</a>。</li></ol></div>
+ ${won.length?`<div class="card"><h2>🏆 最近的成就</h2>${won.map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span>${esc(x.who||'')}</span><span>${esc(x.journal||'')}</span><span class="tag ok">${esc(stName(x.st))}</span></div></div>`).join('')}</div>`:''}
  ${R.admin?cfgCard():''}`}
 function cfgCard(){const c=R.cfg||{};
  return `<details class="card" ${cfgOpen?'open':''} id="cfgbox"><summary><b>⚙️ 管理員設定</b></summary>
@@ -302,21 +307,23 @@ const topDone=t=>!!t.pub||!!t.p&&DONE.includes(t.p.st),topAct=t=>!topDone(t)&&(t
 const others=past=>{const R0=residents(),o={};SH.subs.concat(past?PAST:[]).filter(s=>s.title&&s.who&&s.st!=='撤回'&&!R0.some(p=>isBy(s.who,p))).forEach(s=>{const n=nmNorm(s.who);o[n]=o[n]||{n,full:n,lv:''}});return Object.values(o)};
 const sameTopic=(t,who)=>[...new Set(SH.subs.concat(PAST).filter(s=>s.title&&s.st!=='撤回'&&!isBy(s.who,who)&&(t.subs.length?t.subs.some(y=>near(y.title,s.title,s.at||y.past?.7:.5)):near(t.title,s.title,s.at?.7:.5))).map(s=>nmNorm(s.who)))];
 const subTag=s=>s.past?`<span style="white-space:normal" class="tag">🎤 ${PSRC[s.conf]?`<a href="${esc(PSRC[s.conf])}" target="_blank" rel="noopener">${esc(s.conf)}</a>`:esc(s.conf)}・${esc(s.st)}</span>`:`<span style="white-space:normal" class="tag ${SUB_OK(s.st)?'ok':s.st==='未錄取'?'bad':''}">🎤 ${esc(String(s.conf||'醫學會').replace(/[（(].*?[）)]/g,''))}・${esc(s.st||'準備中')}</span>`;
-function topicItem(t,who){const st=t.p&&t.p.st,k=STAGES.indexOf(st),dup=sameTopic(t,who),pm=!t.p&&(PM.found||[]).find(p=>near(p.title,t.title)),id=(t.subs[0]||{}).id;
+function topicItem(t,who){const st=t.p&&t.p.st,k=phaseI(st),dup=sameTopic(t,who),pm=!t.p&&(PM.found||[]).find(p=>near(p.title,t.title)),id=(t.subs[0]||{}).id;
  return `<div class="item"><div class="t">${esc(t.title)}${t.p?editBtn('papers',t.p):edit&&id?` <button class="btn ghost small" data-act="subpaper" data-id="${esc(id)}">登錄成論文</button>`:''}</div>
-  <div class="m">${t.p?`<span class="tag ${topDone(t)?'ok':''}">${esc(st||'未填階段')}${k>=0&&k<11?` ${k+1}/11`:''}</span>`:`<span class="tag wn">${t.subs.some(s=>s.past)?'報告過，沒查到刊登':'論文階段還沒登錄'}</span>`}${t.vs?`<span>指導 ${esc(t.vs)}</span>`:''}${t.p&&t.p.due&&act(t.p)?`<span>下一個期限 ${esc(t.p.due)} ${dTag(t.p.due)}</span>`:''}</div>
+  <div class="m">${t.p?`<span class="tag ${topDone(t)?'ok':''}">${esc(stName(st))}${k>=0?` ${k+1}/${PHASES.length}`:''}</span>`:`<span class="tag wn">${t.subs.some(s=>s.past)?'報告過，沒查到刊登':'論文階段還沒登錄'}</span>`}${t.vs?`<span>指導 ${esc(t.vs)}</span>`:''}${t.p&&t.p.due&&act(t.p)?`<span>下一個期限 ${esc(t.p.due)} ${dTag(t.p.due)}</span>`:''}</div>
   ${t.p&&st!=='暫停'?stageBar(st):''}
   ${t.subs.length?`<div class="m">${t.subs.map(subTag).join('')}</div>`:''}
-  ${pm?`<div class="m"><span>🔎 PubMed 有相近的論文：<a href="https://pubmed.ncbi.nlm.nih.gov/${esc(pm.pmid)}/" target="_blank" rel="noopener">${esc(pm.title)}</a>，確認是同一篇就登錄成「發表」</span></div>`:''}
+  ${pm?`<div class="m"><span>🔎 PubMed 有相近的論文：<a href="https://pubmed.ncbi.nlm.nih.gov/${esc(pm.pmid)}/" target="_blank" rel="noopener">${esc(pm.title)}</a>，確認是同一篇就登錄成「已發表」</span></div>`:''}
   ${t.note?`<div class="m"><span>📝 ${esc(t.note)}</span></div>`:''}
   ${dup.length?`<div class="m"><span>👥 ${esc(dup.join('、'))} 也報告過相近的題目，寫論文前先講好誰寫</span></div>`:''}</div>`}
+/* 依階段分組，順序照流程；沒登錄階段的放最後 */
+const byPhase=(A,f)=>PHASES.map(p=>p[0]).concat(['暫停','還沒填階段','還沒登錄階段']).map(g=>[g,A.filter(x=>f(x)===g)]).filter(x=>x[1].length);
 function personCard(){const one=p=>{const T=topicsOf(p),A=T.filter(topAct),d=T.filter(topDone).length,h=T.length-A.length-d,k=pName(p);
   return `<details class="sec" data-person="${esc(k)}" ${openP.has(k)?'open':''}><summary>${esc(k)}${p.lv?` <span class="muted">${esc(p.lv)}</span>`:''}<span style="flex:1"></span><span class="tag">進行中 ${A.length}</span>${d?`<span class="tag ok">成就 ${d}</span>`:''}${h?`<span class="tag wn">暫停 ${h}</span>`:''}</summary>
-  ${A.length?A.sort((a,b)=>(b.p?STAGES.indexOf(b.p.st):-1)-(a.p?STAGES.indexOf(a.p.st):-1)).map(t=>topicItem(t,p)).join(''):'<p class="muted">目前沒有進行中的題目。</p>'}${d?`<p class="muted">已接受或發表的 ${d} 篇在<a href="#wins">成就</a>。</p>`:''}</details>`};
+  ${A.length?byPhase(A,t=>t.p?phase(t.p.st):'還沒登錄階段').map(([g,l])=>`<h3>${esc(g)}（${l.length}）</h3>${l.map(t=>topicItem(t,p)).join('')}`).join(''):'<p class="muted">目前沒有進行中的題目。</p>'}${d?`<p class="muted">已接受或發表的 ${d} 篇在<a href="#wins">成就</a>。</p>`:''}</details>`};
  const R0=residents(),O=others(1);if(!R0.length&&!O.length)return'';
  return `<div class="card" id="people"><h2>👥 每位住院醫師的進度</h2><p class="muted">論文進度加上<a href="meeting.html#subs">泌尿科科會「投稿狀況」</a>的學會報告，和 2021 年起在 TUA 年會、半年會、UAA、JUA 報告過的題目，同一題只算一次。報告過但還沒發表的算進行中；已接受或發表的在<a href="#wins">成就</a>。點名字看每一篇。</p>
  ${R0.map(one).join('')}${O.length?`<details class="sec" data-person="*" ${openP.has('*')?'open':''}><summary>其他報告人（${O.length}）</summary>${O.map(one).join('')}</details>`:''}
- <p class="muted">${edit?'按「登錄成論文」會先帶入題目、指導主治，再選目前階段。已經登錄過的，按那篇的「修改」，把學會題目填進「醫學會報告的題目」，就會合成同一篇。':'按右上角「✏️ 編輯」就能把題目登錄成論文。'}過去的題目「沒查到刊登」是指 PubMed 和 Urological Science 查不到，不代表一定沒發表：已經發表的登錄成「發表」，不打算寫的登錄成「暫停」。</p></div>`}
+ <p class="muted">${edit?'按「登錄成論文」會先帶入題目、指導主治，再選目前階段。已經登錄過的，按那篇的「修改」，把學會題目填進「醫學會報告的題目」，就會合成同一篇。':'按右上角「✏️ 編輯」就能把題目登錄成論文。'}過去的題目「沒查到刊登」是指 PubMed 和 Urological Science 查不到，不代表一定沒發表：已經發表的登錄成「已發表」，不打算寫的登錄成「暫停」。</p></div>`}
 let openP=new Set();
 
 /* ===== 貼上匯入（論文進度） =====
@@ -334,9 +341,9 @@ async function impLink(s){try{const b=Uint8Array.from(atob(s.replace(/-/g,'+').r
 function parseImp(txt){let who='',no=false;const out=[],bad=[];
  String(txt||'').split(/\n/).map(s=>s.trim()).filter(Boolean).forEach(l=>{const c=l.split(/[｜|]/).map(s=>s.trim());
   if(c[0]==='負責人'){who=(c[1]||'').slice(0,60);return}
-  const[st,title,journal,note,type,abs]=c,w=phi(l);
+  const[st0,title,journal,note,type,abs]=c,st=stCode(st0),w=phi(l);
   if(w){bad.push(`「${l.slice(0,20)}…」裡有${w}`);return}
-  if(!STAGES.includes(st)){bad.push(`「${l.slice(0,20)}…」的階段要是：${STAGES.join('、')}`);return}
+  if(!st){bad.push(`「${l.slice(0,20)}…」的階段要是：${STAGES.map(stName).join('、')}`);return}
   if(!title){bad.push(`「${l.slice(0,20)}」沒有題目`);return}
   if(!who){no=true;return}
   if(type&&!TYPES.includes(type)){bad.push(`「${title.slice(0,20)}…」的類型要是：${TYPES.join('、')}`);return}
@@ -346,22 +353,23 @@ function parseImp(txt){let who='',no=false;const out=[],bad=[];
   if(o){used.add(o.id);return{old:o,x:Object.assign({},o,x,{who:o.who})}}return{old:null,x:Object.assign({id:newId()},x)}});
  return{items,bad}}
 function impCard(){if(!edit||!imp)return'';if(imp.pend&&R&&!R._c){imp.v=parseImp(imp.txt);imp.pend=0}const v=imp.v;
- return `<div class="card" id="imp"><h2>📥 貼上匯入論文進度</h2><p class="muted">第一行「負責人｜姓名」（換人時再寫一行），其他每行一篇：階段｜題目｜期刊｜備註｜類型｜醫學會報告的題目（後面沒有的可以不寫）。階段：${STAGES.join('、')}。</p>
- <textarea id="imptxt" style="width:100%;min-height:140px" placeholder="負責人｜王小明&#10;撰寫｜題目｜目標期刊">${esc(imp.txt)}</textarea>
- ${imp.pend?'<p class="muted">讀取目前的論文目錄中，馬上顯示預覽…</p>':''}${v?`${v.bad.map(b=>`<p class="warn">${esc(b)}</p>`).join('')}${v.items.map(({old,x})=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ${old?'wn':'ok'}">${old?`更新（原本：${esc(old.st||'未填階段')}${old.title!==x.title?'，'+esc(old.title):''}）`:'新增'}</span><span class="tag">${esc(x.st)}</span><span>👤 ${esc(x.who)}</span>${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`).join('')}`:''}
+ return `<div class="card" id="imp"><h2>📥 貼上匯入論文進度</h2><p class="muted">第一行「負責人｜姓名」（換人時再寫一行），其他每行一篇：階段｜題目｜期刊｜備註｜類型｜醫學會報告的題目（後面沒有的可以不寫）。階段：${STAGES.map(stName).join('、')}。</p>
+ <textarea id="imptxt" style="width:100%;min-height:140px" placeholder="負責人｜王小明&#10;撰寫中｜題目｜目標期刊">${esc(imp.txt)}</textarea>
+ ${imp.pend?'<p class="muted">讀取目前的論文目錄中，馬上顯示預覽…</p>':''}${v?`${v.bad.map(b=>`<p class="warn">${esc(b)}</p>`).join('')}${v.items.map(({old,x})=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ${old?'wn':'ok'}">${old?`更新（原本：${esc(stName(old.st))}${old.title!==x.title?'，'+esc(old.title):''}）`:'新增'}</span><span class="tag">${esc(stName(x.st))}</span><span>👤 ${esc(x.who)}</span>${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`).join('')}`:''}
  ${fMsg?`<p class="warn">${esc(fMsg)}</p>`:''}
  <div class="row"><button class="btn ${v?'ghost':''}" data-act="impview">預覽</button>${v&&v.items.length&&!v.bad.length?`<button class="btn" data-act="impsave" ${busy?'disabled':''}>${busy?'儲存中…':`儲存 ${v.items.length} 篇`}</button>`:''}<button class="btn ghost" data-act="impclose">取消</button></div></div>`}
 
 /* ===== 論文進度 ===== */
-function stageBar(st){const S=STAGES.slice(0,11),i=S.indexOf(st);return `<div class="prog" title="${esc(st||'')}">${S.map((s,k)=>`<i class="${i>=k?'on':''}"></i>`).join('')}</div>`}
+function stageBar(st){const i=phaseI(st);return `<div class="prog" title="${esc(stName(st))}">${PHASES.map((s,k)=>`<i class="${i>=k?'on':''}"></i>`).join('')}</div>`}
 function paperItem(x){const ds=x.data&&L('data').find(d=>d.id===x.data);
  return `<div class="item"><div class="t">${esc(x.title)}${editBtn('papers',x)}</div>
-  <div class="m"><span class="tag ${DONE.includes(x.st)?'ok':''}">${esc(x.st||'未填階段')}</span>${x.type?`<span>${esc(x.type)}</span>`:''}${x.who?`<span>👤 ${esc(x.who)}</span>`:''}${x.vs?`<span>指導 ${esc(x.vs)}</span>`:''}${x.journal?`<span>🎯 ${esc(x.journal)}</span>`:''}</div>
+  <div class="m"><span class="tag ${DONE.includes(x.st)?'ok':''}">${esc(stName(x.st))}</span>${x.type?`<span>${esc(x.type)}</span>`:''}${x.who?`<span>👤 ${esc(x.who)}</span>`:''}${x.vs?`<span>指導 ${esc(x.vs)}</span>`:''}${x.journal?`<span>🎯 ${esc(x.journal)}</span>`:''}</div>
   ${x.st!=='暫停'?stageBar(x.st):''}
   <div class="m">${x.due?`<span>下一個期限 ${esc(x.due)} ${act(x)?dTag(x.due):''}</span>`:''}${x.irb?`<span>IRB ${esc(x.irb)}</span>`:''}${x.irbExp?`<span>IRB 到期 ${esc(x.irbExp)} ${act(x)?dTag(x.irbExp,60):''}</span>`:''}${ds?`<span>🗂 ${esc(ds.title)}</span>`:''}${x.cite?`<span>📄 ${esc(x.cite)}</span>`:''}</div>
   ${x.note?`<div class="x">${esc(x.note)}</div>`:''}</div>`}
 function papers(){let P=L('papers').slice();
  const F={act:['進行中',act],mine:['我的',mine],done:['已接受／發表',x=>DONE.includes(x.st)],hold:['暫停',x=>x.st==='暫停'],all:['全部',()=>true]};
+ byPhase(P.filter(act),x=>phase(x.st)).forEach(([g,l])=>{F['g:'+g]=[`${g} ${l.length}`,x=>act(x)&&phase(x.st)===g]});if(!F[pf])pf='act';
  const du=x=>x.due||'9';P=P.filter(F[pf]?F[pf][1]:act).sort((a,b)=>du(a)<du(b)?-1:du(a)>du(b)?1:STAGES.indexOf(b.st)-STAGES.indexOf(a.st));
  return `${form&&form.kind==='papers'?formCard():''}${impCard()}${personCard()}${pmCard()}${repCard()}<div class="card"><h2>📋 已登錄的論文</h2><div class="filters">${Object.keys(F).map(k=>`<button class="chip ${pf===k?'on':''}" data-pf="${k}">${F[k][0]}</button>`).join('')}<span style="flex:1"></span>${edit?'<button class="btn ghost small" data-act="imp">📥 貼上匯入</button>':''}${addBtn('papers')}</div>
  ${P.length?P.map(paperItem).join(''):'<p class="muted">這裡還沒有論文。'+(edit?'按「＋ 新增論文」登錄你正在做的題目。':'')+'</p>'}
@@ -411,7 +419,7 @@ function wins(){const P=L('papers').filter(x=>DONE.includes(x.st)).concat(pastPu
  const ys=Object.keys(by).sort().reverse();
  const SA=SH.subs.filter(s=>SUB_OK(s.st)),bc={};SA.forEach(s=>{const c=s.conf||'其他醫學會';(bc[c]=bc[c]||[]).push(s)});
  const conf=Object.keys(bc).length?`<div class="card"><h2>🎤 醫學會報告 <small class="muted">從泌尿科科會「投稿狀況」自動帶入（狀態是接受的）；要改請到 <a href="meeting.html#subs">泌尿科科會</a></small></h2>${Object.keys(bc).map(c=>`<h3>${esc(c)}（${bc[c].length}）</h3>${bc[c].map(s=>`<div class="item"><div class="t">${esc(s.title||'（沒填題目）')}</div><div class="m"><span class="tag ok">${esc(s.st)}</span>${s.who?`<span>${esc(s.who)}</span>`:''}${s.sup?`<span>指導 ${esc(s.sup)}</span>`:''}</div></div>`).join('')}`).join('')}</div>`:'';
- return `${winTable()}<div class="card"><h2>🏆 已接受、發表的論文</h2>${ys.length?ys.map(y=>`<h3>${y}（${by[y].length}）</h3>${by[y].map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ok">${esc(x.st)}</span>${x.type?`<span>${esc(x.type)}</span>`:''}${x.first&&x.first!==x.who?`<span>第一作者 ${esc(x.first)}</span>`:''}${x.who?`<span>${x.at&&x.at.length?'報告人 ':''}${esc(x.who)}</span>`:''}${x.co&&x.co.length?`<span>共同作者 ${esc(x.co.join('、'))}</span>`:''}${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.cite?`<div class="x">📄 ${esc(x.cite)}</div>`:''}${pastLine(x)}</div>`).join('')}`).join(''):'<p class="muted">論文進度改成「接受」或「發表」就會出現在這裡；在「發表資訊」填期刊、年份、DOI，會依年份分組。</p>'}</div>${conf}`}
+ return `${winTable()}<div class="card"><h2>🏆 已接受、發表的論文</h2>${ys.length?ys.map(y=>`<h3>${y}（${by[y].length}）</h3>${by[y].map(x=>`<div class="item"><div class="t">${esc(x.title)}</div><div class="m"><span class="tag ok">${esc(stName(x.st))}</span>${x.type?`<span>${esc(x.type)}</span>`:''}${x.first&&x.first!==x.who?`<span>第一作者 ${esc(x.first)}</span>`:''}${x.who?`<span>${x.at&&x.at.length?'報告人 ':''}${esc(x.who)}</span>`:''}${x.co&&x.co.length?`<span>共同作者 ${esc(x.co.join('、'))}</span>`:''}${x.journal?`<span>${esc(x.journal)}</span>`:''}</div>${x.cite?`<div class="x">📄 ${esc(x.cite)}</div>`:''}${pastLine(x)}</div>`).join('')}`).join(''):'<p class="muted">論文進度改成「已接受」或「已發表」就會出現在這裡；在「發表資訊」填期刊、年份、DOI，會依年份分組。</p>'}</div>${conf}`}
 
 /* ===== IRB 申請 ===== */
 const IRB_DOCS=[
