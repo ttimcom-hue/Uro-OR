@@ -166,7 +166,8 @@ const act=p=>!DONE.includes(p.st)&&p.st!=='暫停';
 let SH={people:[],mc:[],subs:[],rep:[]},shBusy=false;
 /* 晨會「論文進度」報告（meeting/drive 的議程標題與投影片內文、meeting/plan 的議程項目；公開鍵、唯讀）：每位報告人最近一次 */
 function paperReps(md,mp){const RE=/論文進度|論文進展|paper\s*progress/i,out={};const who=t=>{const m=String(t).match(/[-－–—：:]\s*([^-－–—：:]+)$/);return m?m[1].split(/[、,，\/]/).map(x=>x.replace(/醫師|主任|部長|\s/g,'')).filter(x=>/^[\u4e00-\u9fff]{2,4}$/.test(x)):[]};
- const add=(d,t,lines)=>who(t).forEach(n=>{const o=out[n]=out[n]||{n,dates:[],last:'',lines:[]};if(!o.dates.includes(d))o.dates.push(d);if(d>o.last){o.last=d;o.lines=lines||[]}});
+ /* 投影片備註裡的頁碼占位符（‹#›）和空行不要顯示 */
+ const add=(d,t,lines)=>who(t).forEach(n=>{const o=out[n]=out[n]||{n,dates:[],last:'',lines:[]};if(!o.dates.includes(d))o.dates.push(d);if(d>o.last){o.last=d;o.lines=(lines||[]).filter(t=>!/^\s*(‹#›|<#>|&lsaquo;#&rsaquo;)?\s*$/.test(String(t)))}});
  (((md||{}).weeks)||[]).forEach(w=>(w.outline||[]).forEach(t=>{if(!RE.test(t))return;const nr=s=>String(s).replace(/[\s\-–—:：]/g,''),n=(w.notes||[]).find(x=>nr(x.title)===nr(t)||RE.test(x.title));add(w.d,t,n?n.lines:[])}));
  (((mp||{}).items)||[]).forEach(x=>{if(x&&!x.del&&x.d&&RE.test(x.title||''))add(x.d,x.title+(x.who?' - '+x.who:''),String(x.note||'').split(/\n+/).filter(Boolean))});
  const today=new Date().toISOString().slice(0,10);return Object.values(out).map(o=>({...o,dates:o.dates.filter(d=>d<=today).sort().reverse()})).filter(o=>o.dates.length).sort((a,b)=>a.dates[0]<b.dates[0]?1:-1)}
