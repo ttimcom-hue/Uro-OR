@@ -227,6 +227,7 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--acc);box-sh
 .chart{max-width:540px;margin:4px auto 0}
 .chart[aria-label*=雷達]{max-width:420px}
 @media(prefers-reduced-motion:reduce){.btn,.opt{transition:none}.btn:hover:not([disabled]){transform:none}}
+.bbt{width:100%;border-collapse:collapse;font-size:14px}.bbt th,.bbt td{padding:6px 4px;text-align:left;border-bottom:1px solid var(--line,#ddd);vertical-align:top}.bbt th{font-size:12px;font-weight:500}.bbd>div{padding:5px 0;font-size:13px;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
@@ -234,7 +235,7 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--acc);box-sh
 <nav class="tabs" id="tabs"></nav></header>
 <main id="main"><p class="muted">載入中…</p></main><div class="tip" id="tip" role="tooltip"></div>
 <script src="auth.js?v=1"></script>
-<script src="study-bonus.js?v=1"></script>
+<script src="study-bonus.js?v=2"></script>
 <script src="study-bonus-doc.js?v=1"></script>
 <script src="study-bank.js?v=2"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
@@ -729,6 +730,26 @@ async function bonusImport(){bImpBusy=true;bImpMsg='';render();
  bSave();bImpBusy=false;
  bImpMsg=(np||F.meets.length?`帶入 ${np} 篇論文、${F.meets.length} 場會議報告，類別、JCR 與作者順序請逐筆確認`:'沒有新的可以帶：研究論文要「接受／發表」且負責人是你，科會投稿要「接受」且報告醫師是你')+(why.length?'（'+why.join('、')+'）':'');
  render()}
+/* 大家目前的加分（估算）：科內登入才看得到；資料來自 research-past.js、研究論文目錄、科會投稿狀況，計算在 BONUS.board */
+let BB=null,bbBusy=false,bbErr='';
+async function boardLoad(){if(bbBusy||OUT()||!(AUTH.signedIn&&AUTH.signedIn()))return;bbBusy=true;bbErr='';
+ try{const past=window.RSPAST||await new Promise((ok,no)=>{const s=document.createElement('script');s.src=(location.protocol==='https:'&&/googleusercontent/.test(location.host)?BCDN:'')+'research-past.js?v=2';s.onload=()=>ok(window.RSPAST);s.onerror=()=>no(new Error('過去的學會題目抓不到'));document.head.appendChild(s)});
+  const j=await(await fetch(SYNC_URL+'?keys='+encodeURIComponent('common/people,meeting/plan'))).json();if(!j||!j.ok)throw new Error('名冊讀不到');
+  const v=j.value||{},all=((v['common/people']||{}).people||[]).filter(p=>p&&p.role==='R'),subs=(v['meeting/plan']||{}).subs||[];let papers=[],w='';
+  try{papers=((await api('rs.load'))||{}).papers||[]}catch(e){w='研究論文目錄讀不到，只算已整理的刊登'}
+  const lv=p=>['CR','R5','R4','R3','R2','R1'].indexOf(p.lv)+1||99,nm=p=>p.full||p.n,ppl=all.filter(p=>p.on!==false||subs.some(s=>s&&s.st!=='撤回'&&(p.full&&String(s.who||'').replace(/悦/g,'悅').includes(p.full)||p.n&&s.who===p.n))).sort((a,b)=>lv(a)-lv(b));
+  const pid=(AUTH.prefs&&AUTH.prefs().me)||'';BB={w,pid,rows:BONUS.board({past,papers,subs,people:ppl}).map(r=>Object.assign(r,{name:nm(r.p)}))}}
+ catch(e){bbErr=e.message;BB={rows:[]}}bbBusy=false;if(tab==='bonus')render()}
+function boardView(){if(OUT()||!(AUTH.signedIn&&AUTH.signedIn()))return'';if(!BB){setTimeout(boardLoad,0);return'<div class="card"><h2>👥 大家目前的加分</h2><p class="muted">計算中…</p></div>'}
+ if(!BB.rows.length)return bbErr?`<div class="card"><h2>👥 大家目前的加分</h2><p class="muted">${esc(bbErr)} <a href="#" data-b="bbre">再試一次</a></p></div>`:'';
+ const S=BONUS.SEC,c=(r,k)=>r.now.secs[k].capped,how=x=>x.sec==='journal'?`${x.jname}${x.year?' '+x.year:''}・${x.role}・${S.journal.cats[x.cat]}・${S.journal.kinds[x.kind].replace(/（.*/,'')}`:`${x.meet}・${S[x.sec].modes[x.mode]}`;
+ return `<div class="card"><h2>👥 大家目前的加分 <small class="muted">估算，上限 10 分</small></h2>
+ <p class="muted">用學會報告、已刊登論文、研究論文目錄和科會投稿狀況自動算，依 115 年簡章。點名字看每一項怎麼算。</p>
+ <table class="bbt"><tr><th></th><th>目前</th><th>期刊</th><th>AUA<br>EAU</th><th>其它<br>國際</th><th>國內</th><th>加上<br>已錄取</th></tr>${BB.rows.map((r,i)=>`<tr><td><a href="#" data-b="bbo" data-ix="${i}"><b>${esc(r.name)}</b></a> <span class="muted">${esc(r.p.lv||'')}</span></td><td><b>${r.now.total}</b></td><td>${c(r,'journal')}</td><td>${c(r,'intl')}</td><td>${c(r,'other')}</td><td>${c(r,'local')}</td><td class="muted">${r.all.total!==r.now.total?r.all.total:''}</td></tr>${r.open?`<tr><td colspan="7" class="bbd">${r.all.rows.map(x=>`<div><b>${Math.round(x.used*100)/100}</b> ${esc(x.title)}<br><span class="muted">${esc(how(x))}${x.half?'・和論文同一篇，折半':''}${x.acc?'・已接受':''}${x.soon?'・<b>已錄取，還沒報告</b>':''}${x.used<x.pts?'・同一次會議有上限':''}${x.note?`<br>⚠️ ${esc(x.note)}`:''}</span></div>`).join('')||'<span class="muted">還沒有查到可以加分的項目</span>'}${BB.pid&&r.p.id===BB.pid&&r.items.length?`<button class="btn small" data-b="bbimp" data-ix="${i}">帶入我的試算表</button>`:''}</td></tr>`:''}`).join('')}</table>
+ <p class="muted">只算第一作者或通訊作者的論文、近 5 年的報告；同一題報告多場只算最高的一場，又發表成論文的會議分數折半。JCR 分級是查公開資料的估計，實際以報名當年 JCR 和資格審核委員認定為準。沒登錄的論文或報告算不到，請補到 <a href="research.html#papers">研究論文</a> 或 <a href="meeting.html#subs">科會投稿狀況</a>。${BB.w?'<br>⚠️ '+esc(BB.w):''}</p></div>`}
+/* 把自己那一列的項目放進下面的試算表，已經有同一篇的不重複 */
+function boardImport(r){const k=t=>String(t||'').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g,''),has=x=>BS.items.some(y=>(y.sec==='journal')===(x.sec==='journal')&&k(y.title)===k(x.title));let n=0;
+ r.items.filter(x=>!has(x)).forEach(x=>{const y=Object.assign({},x,{src:'大家目前的加分'});['k','role','note','soon','acc','cite'].forEach(f=>delete y[f]);BS.items.push(y);n++});if(!BS.name)BS.name=r.name;bSave();bImpMsg=n?`帶入 ${n} 筆，類別、JCR 與作者順序請逐筆確認`:'都已經在表上了';render()}
 async function bonusRef(){const lines=($('#bref').value||'').split(/\n+/).map(x=>x.trim()).filter(Boolean).slice(0,20);if(!lines.length)return;
  bRefBusy=true;bRefMsg='';render();let ok=0;const bad=[];
  for(const l of lines){try{const o=await BONUSDOC.lookup(l);
@@ -748,7 +769,7 @@ async function bonusDoc(){bDocBusy=true;render();
 function bonusView(){
  const S=BONUS.SEC,R=BONUS.calc(BS),sel=(opts,v,a)=>`<select ${a}>${opts.map((o,i)=>`<option value="${i}" ${i===+v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
  const noPts=false;
- const ptsRow=(sec,labels,arr,kind)=>labels.map((l,i)=>`<label class="muted" style="display:inline-block;margin:2px 10px 2px 0">${esc(l)} <input type="number" step="0.01" min="0" style="width:70px" value="${arr[i]}" data-b="pts" data-s="${sec}" data-k="${kind===undefined?'':kind}" data-i="${i}"></label>`).join('');
+ const ptsRow=(sec,labels,arr,kind)=>labels.map((l,i)=>`<label class="muted" style="display:inline-block;margin:2px 10px 2px 0">${esc(l)} <input type="number" step="0.01" min="0" style="width:70px" value="${arr[i]||0}" data-b="pts" data-s="${sec}" data-k="${kind===undefined?'':kind}" data-i="${i}"></label>`).join('');
  const inp=(it,ix,f,ph,w)=>`<input placeholder="${ph}" value="${esc(it[f]||'')}" data-b="f" data-ix="${ix}" data-f="${f}" style="width:${w}">`;
  const rowHtml=(it,ix)=>{const r=R.rows[ix],j=it.sec==='journal',vid=it.sec==='intl'&&(it.mode===0||it.mode===3);
   return `<div class="card" style="padding:10px"><b>${esc(S[it.sec].name)}</b> <span class="muted">→ ${r.used!==r.pts?r.used+'（原 '+r.pts+'）':r.pts} 分</span>${it.src?` <span class="muted">· 從${esc(it.src)}帶入，請確認類別</span>`:''}
@@ -770,6 +791,7 @@ function bonusView(){
   <ul><li>上台或站海報前，請同事幫你拍：能看到你、投影片標題或海報、會議名稱背板。</li>
   <li>當場就把手冊那一頁、議程拍下來，出席證明（或報到紀錄）存好，會後常常找不到。</li>
   <li>同一篇在不同會議報告只算一次；同一篇會議報告後又發表成期刊論文，會議分數減半，要自己註明（下面每筆可以勾）。</li></ul></div>
+ ${boardView()}
  <div class="card"><h2>筆試加分試算</h2>
   <div class="big center" style="font-size:40px">${R.total} <span class="muted" style="font-size:16px">/ ${BS.caps.total||'無'} 分</span></div>
   <p class="muted">依「論文發表清單及自評分數表」規則計算；分數與上限預設為 115 年簡章（簡章改版請在最下面修改）。論文須是筆試當日前 5 年內、泌尿科主題，且以第 1 作者或通訊作者發表；會議報告須在筆試前發表。最終以資格審核委員認定為準。資料只存在這支手機／電腦的瀏覽器。</p>
@@ -803,6 +825,9 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
  else if(d.b==='del'&&confirm('刪除這一筆？')){BS.items.splice(+d.ix,1);bSave();render()}
  else if(d.b==='ref')bonusRef();
  else if(d.b==='imp')bonusImport();
+ else if(d.b==='bbo'){e.preventDefault();const r=BB.rows[+d.ix];r.open=!r.open;render()}
+ else if(d.b==='bbre'){e.preventDefault();BB=null;render()}
+ else if(d.b==='bbimp')boardImport(BB.rows[+d.ix]);
  else if(d.b==='doc')bonusDoc();
  else if(d.b==='tplreset'){e.preventDefault();localStorage.removeItem(BTK);render()}});
 document.addEventListener('change',e=>{if(e.target.id!=='btpl'||!e.target.files[0])return;const fr=new FileReader();
