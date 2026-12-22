@@ -28,6 +28,7 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
     if (bd.action === 'ho') reqs.push(bd);
     if (bd.action === 'ho' && bd.op === 'cfg') v = { prompt: CFG.prompt, doc: CFG.doc, title: CFG.title };
     else if (bd.action === 'ho' && bd.op === 'cfgput') { if (bd.prompt != null) CFG.prompt = bd.prompt; if (bd.doc != null) { CFG.doc = bd.doc ? 'MYDOCID' : ''; CFG.title = bd.doc ? 'B 主治交班單' : ''; } v = Object.assign({}, CFG); }
+    else if (bd.action === 'ho' && bd.op === 'sidebar') { CFG.bar = true; v = Object.assign({}, CFG, { made: true, msg: '已建立' }); }
     else if (bd.action === 'ho' && bd.op === 'load') v = { doc: { cur: doc.cur.map(c => ({ c })), up: doc.up.map(c => ({ c })) }, me: { who: '測試醫師' }, mem: bd.mem ? MEM : undefined };
     else if (bd.action === 'ho' && bd.op === 'memput') { Object.assign(MEM, bd.mem); v = { n: Object.keys(bd.mem).length }; }
     else if (bd.action === 'ho' && bd.op === 'row') { const w = bd.row; ops.push(w.op + ':' + w.tab + (w.hl ? ':hl' : '') + (w.bed ? ':' + w.bed : '') + (w.meta ? ':' + w.meta.dcd : ''));
@@ -98,6 +99,10 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   await p.waitForFunction(() => /已改用我的交班單「B 主治交班單」/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
   assert.ok(reqs.some(x => x.op === 'load' && x.mine === true), '改用自己的交班單後讀取帶 mine');
   t = await T(); assert.ok(has('📄 交班單：我的交班單「B 主治交班單」'));
+  // 🩺 在我的交班單建立側邊欄
+  await sh('[data-tp]').click(); await sh('[data-mkbar]').click();
+  await p.waitForFunction(() => /已在你的交班單建立側邊欄/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
+  assert.strictEqual(await sh('[data-mkbar]').innerText(), '🩺 更新我的交班單側邊欄'); await sh('[data-tp]').click();
   reqs.length = 0; await sh('[data-all]').uncheck(); await sh('[data-sel="10000002"]').check(); await sh('[data-run]').click();
   await p.waitForFunction(() => /跑完了|整理完：/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 15000 });
   assert.ok((await p.evaluate(() => window.__qs['10000002'])).startsWith('我的提示詞：只寫 Plan'), '問 A+ 用自己的提示詞');
