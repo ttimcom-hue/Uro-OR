@@ -858,10 +858,10 @@ t('內建公開影像題：沒上傳也有題、欄位與授權齊全、可依�
     assert.ok(cats.includes(x.topic), x.id + ' 類別 ' + x.topic); assert.strictEqual(E.studyImgKind_(x.kind), x.kind);
     assert.strictEqual(E.studyImgUrl_(x.url), x.url); assert.ok(/^https:\/\/pmc-oa-opendata\.s3\.amazonaws\.com\/PMC\d+\.\d+\/[^\/]+\.(jpe?g|png|gif)$/i.test(x.url), x.url);
     assert.ok(x.q && /\n看圖：.+\n考點：/.test(x.ans), x.id);
-    assert.ok(/https:\/\/doi\.org\/10\..+（CC (BY \d\.\d|BY|0)，/.test(x.src) || /（CC0，/.test(x.src), '出處與授權 ' + x.src);
+    assert.ok(/https:\/\/(doi\.org\/10\.|www\.ncbi\.nlm\.nih\.gov\/pmc\/articles\/PMC\d).+（CC (BY \d\.\d|BY|0)，/.test(x.src) || /（CC0，/.test(x.src), '出處與授權 ' + x.src);
   });
   cats.forEach(c => assert.ok(L.some(x => x.topic === c), '沒有 ' + c));
-  ['KUB', '尿路攝影', 'VCUG', '超音波', 'CT', 'MRI', '血管攝影', '尿路動力學', '核醫', '病理', '結石分析'].forEach(k => {
+  ['KUB', '尿路攝影', 'VCUG', '超音波', 'CT', 'MRI', '血管攝影', '尿路動力學', '核醫', '病理', '結石分析', '尿液鏡檢', '內視鏡'].forEach(k => {
     const x = E.api('me', 'img', { kind: k }); assert.strictEqual(x.kind, k); assert.ok(!('ans' in x) && !('src' in x), '看答案前不給答案和出處（論文題目會洩題）');
   });
   const x = E.api('me', 'img', { topic: '移植' }), a = E.api('me', 'imgAnswer', { id: x.id, ok: true });
