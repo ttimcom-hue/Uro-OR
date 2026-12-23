@@ -184,7 +184,7 @@ const ok = name => { n++; console.log('✓ ' + name); };
   ok('考前衝刺：填自己的考試日期，今日出現總複習');
 
   // 影像：不用先上傳就有內建的公開影像；看答案前不顯示出處，答案分行、原論文可以點
-  await page.evaluate(() => { location.hash = 'img'; }); await page.waitForSelector('text=不用先上傳');
+  await page.evaluate(() => { location.hash = 'img'; }); await page.waitForSelector('text=內建的圖來自公開授權');
   await page.selectOption('#imk', '超音波'); await page.selectOption('#imt', '外傷'); await page.click('[data-act=imgnext]');
   await page.waitForSelector('img[alt=練習影像]');
   assert.ok(!/doi\.org|原論文/.test(await page.innerHTML('#main')), '看答案前不洩漏論文');
@@ -195,6 +195,18 @@ const ok = name => { n++; console.log('✓ ' + name); };
   await page.click('[data-act=imgok][data-ok="1"]'); await page.waitForSelector('[data-act=imgshow]');
   assert.ok(E.sheets['狀態'].data.some(r => /^pmc/.test(r[1]) && r[2] === 1), '記進複習排程');
   ok('影像：內建公開影像、看答案才給出處、記進複習');
+
+  // 科內影像：圖由後端讀；第一次讀失敗可以重試；題目選項換行
+  E.sheets['科內影像'].data.push(['zz1', 'drive:fakeZip_00001/a.jpg', '結石', '圖表', '假題目：何者正確？\n(A) 甲\n(B) 乙', 'B。\n看圖：假。\n考點：假。', '假出處', '', '啟用', '']);
+  let fails = 1; const B = { getName: () => 'a.jpg', getBytes: () => '', setContentType() { return this; } };
+  E.DriveApp = { getFileById: () => { if (fails-- > 0) throw new Error('暫時忙線'); let n = 0; return { getParents: () => ({ hasNext: () => !n, next: () => { n = 1; return { getName: () => '專科讀書 科內影像' }; } }), getBlob: () => B }; } };
+  E.Utilities.unzip = () => [B]; E.Utilities.base64Encode = () => process.env.GIMG ? require('fs').readFileSync(process.env.GIMG).toString('base64') : 'R0lGODlhAQABAAAAACw=';
+  await page.click('[data-act=imgback]'); await page.selectOption('#imt', ''); await page.selectOption('#imk', '圖表'); await page.click('[data-act=imgnext]');
+  await page.click('[data-act=imgpic]'); await page.waitForSelector('img[alt=練習影像][src^="data:image/jpeg"]');
+  assert.ok(/何者正確？\n\(A\) 甲\n/.test(await page.innerText('#main')), '選項分行');
+  assert.ok(!/data:image/.test(await page.evaluate(() => JSON.stringify(localStorage))), '圖不存手機');
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-pic.png', fullPage: true });
+  ok('影像：科內影像由後端讀圖、失敗可重試、不存手機');
 
   assert.deepStrictEqual(errs, [], '沒有 JS 錯誤');
   await browser.close();

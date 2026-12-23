@@ -861,7 +861,7 @@ t('內建公開影像題：沒上傳也有題、欄位與授權齊全、可依�
     assert.ok(/https:\/\/doi\.org\/10\..+（CC (BY \d\.\d|BY|0)，/.test(x.src) || /（CC0，/.test(x.src), '出處與授權 ' + x.src);
   });
   cats.forEach(c => assert.ok(L.some(x => x.topic === c), '沒有 ' + c));
-  ['KUB', '尿路攝影', 'VCUG', '超音波', 'CT', 'MRI', '血管攝影', '尿路動力學', '核醫', '病理'].forEach(k => {
+  ['KUB', '尿路攝影', 'VCUG', '超音波', 'CT', 'MRI', '血管攝影', '尿路動力學', '核醫', '病理', '結石分析'].forEach(k => {
     const x = E.api('me', 'img', { kind: k }); assert.strictEqual(x.kind, k); assert.ok(!('ans' in x) && !('src' in x), '看答案前不給答案和出處（論文題目會洩題）');
   });
   const x = E.api('me', 'img', { topic: '移植' }), a = E.api('me', 'imgAnswer', { id: x.id, ok: true });
@@ -869,6 +869,32 @@ t('內建公開影像題：沒上傳也有題、欄位與授權齊全、可依�
   const row = E.sheets['影像'].data[0].map(() => ''); row[0] = L[0].id; row[1] = L[0].url; row[5] = 'x'; row[8] = '暫停'; E.sheets['影像'].data.push(row);
   assert.strictEqual(E.api('me', 'img', {}).total, L.length - 1);
   const E2 = makeEnv(); E2.studySetup(); assert.throws(() => E2.api('me', 'img', {}), /沒有符合/);
+});
+
+t('科內影像：只有科內帳號抽得到、讀得到圖；不洩漏答案與檔案位置；zip 取單張；只讀指定資料夾；上傳不能填 drive:', () => {
+  const E = makeEnv(); E.studySetup();
+  const Z = 'fakeZip_00001', F = 'fakeJpg_00001', X = 'fakeOther_001';
+  const add = (id, url, st) => E.sheets['科內影像'].data.push([id, url, '結石', '結石分析', '假題目\n(A) 甲', '假答案', '假出處', '', st || '啟用', '2026-12-23']);
+  add('z1', 'drive:' + Z + '/b.jpg'); add('z2', 'drive:' + Z + '/none.jpg'); add('f1', 'drive:' + F); add('x1', 'drive:' + X); add('off', 'drive:' + F, '暫停'); add('web', 'https://example.com/a.jpg');
+  const blob = (name, s, type) => ({ getName: () => name, getBytes: () => s, getContentType: () => type, setContentType() { return this; } });
+  const files = { [Z]: ['專科讀書 科內影像（請勿分享）', blob('p.zip', '', 'application/zip')], [F]: ['專科讀書 科內影像（請勿分享）', blob('f.jpg', 'FF', 'image/jpeg')], [X]: ['別的資料夾', blob('x.jpg', 'XX', 'image/jpeg')] };
+  let reads = 0;
+  E.DriveApp = { getFileById: id => { reads++; let n = 0; return { getParents: () => ({ hasNext: () => n < 1, next: () => { n++; return { getName: () => files[id][0] }; } }), getBlob: () => files[id][1] }; } };
+  E.Utilities.unzip = () => [blob('a.jpg', 'AA'), blob('dir/b.jpg', 'BB')]; E.Utilities.base64Encode = s => 'b64' + s;
+  const x = E.api('me', 'img', { kind: '結石分析' });
+  assert.strictEqual(x.total, 4); assert.strictEqual(x.pic, true); assert.strictEqual(x.url, ''); assert.ok(!('ans' in x) && !('src' in x));
+  assert.ok(!/fakeZip|fakeJpg|fakeOther/.test(JSON.stringify(x)));
+  assert.deepStrictEqual(E.api('me', 'imgPic', { id: 'z1' }), { id: 'z1', src: 'data:image/jpeg;base64,b64BB' });
+  assert.strictEqual(E.api('me', 'imgPic', { id: 'f1' }).src, 'data:image/jpeg;base64,b64FF');
+  assert.throws(() => E.api('me', 'imgPic', { id: 'z2' }), /沒有 none/); assert.throws(() => E.api('me', 'imgPic', { id: 'x1' }), /不在科內影像資料夾/);
+  ['off', 'web', 'nope'].forEach(id => assert.throws(() => E.api('me', 'imgPic', { id }), /找不到/));
+  const a = E.api('me', 'imgAnswer', { id: 'z1', ok: true }); assert.strictEqual(a.ans, '假答案'); assert.strictEqual(a.box, 1);
+  reads = 0;
+  assert.throws(() => E.api('guest', 'img', {}), /沒有符合/); assert.throws(() => E.api('guest', 'imgPic', { id: 'z1' }), /找不到/); assert.throws(() => E.api('guest', 'imgAnswer', { id: 'z1' }));
+  assert.strictEqual(reads, 0, '外院帳號不能碰到檔案');
+  const up = E.api('me', 'upload', { kind: 'img', rows: [Object.assign({}, IMG, { url: 'drive:' + Z + '/b.jpg' })] }); assert.strictEqual(up.added, 0);
+  E.sheets['影像'].data.push(['u1', 'drive:' + F, '結石', 'CT', 'q', 'a', '', 'x@gmail.com', '啟用', '']);
+  assert.throws(() => E.api('guest', 'imgPic', { id: 'u1' }), /找不到/);
 });
 
 const qRow = (id, topic, ans, owner, q) => [id, 'mcq', '', '', topic, q || ('假題目 ' + id + ' -blocker 12'), JSON.stringify(['甲', '乙', '丙', '丁']), ans, '', '', '考古題 999', '2026-12-01', '啟用', '', '999', 130, '考古題', '999', '否', owner || ''];
