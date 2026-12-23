@@ -168,7 +168,7 @@ const TOOLS=[
  {i:'🗓️',n:'刀房調度板',u:'./',img:'icon-192.png?v=2',d:'每日刀序、住院醫師人力、急診刀、術前準備、值班表',sub:[['import','📥 匯入刀表'],['plan','今日排程'],['er','急診刀'],['prep','術前準備'],['res','人力與能力']]},
  {i:'📝',n:'泌尿科交班',u:'handoff.html',img:'handoff-icon-192.png?v=2',s:'交班',phi:1,d:'黃部長住院（交班單）、其他主治交班、出院、特殊個案（獨立網站，交班單共用帳號登入）',sub:[['huang','黃部長住院'],['up','即將入院'],['vs','其他主治'],['dc','出院'],['sp','特殊個案']]},
  {i:'🎗️',n:'癌症討論會',u:'cancer.html',img:'cancer-icon-192.png?v=2',phi:1,d:'下次討論會要挑的個案、討論後注意事項、達文西術前、統計（獨立網站，資料在 Google 試算表）',sub:[['next','討論會'],['todo','待手術'],['fix','要確認'],['dv','達文西術前'],['stat','統計']]},
- {i:'🕣',n:'泌尿科科會',u:'meeting.html',img:'meeting-icon-192.png?v=2',s:'科會',d:'重要公告與規定、重要會議日曆、未來晨會時程、科會事項追蹤、紀錄與統計（獨立網站）',sub:[['notice','公告／規定'],['plan','未來規劃'],['next','下次晨會'],['todo','📋 事項追蹤'],['log','紀錄'],['stat','統計']]},
+ {i:'🕣',n:'泌尿科科會',u:'meeting.html',img:'meeting-icon-192.png?v=2',s:'科會',d:'重要公告與規定、重要會議日曆、未來晨會時程、科會事項追蹤、紀錄與統計（獨立網站）',sub:[['plan','晨會規劃'],['notice','公告／規定'],['todo','📋 事項追蹤'],['subs','投稿・論文'],['log','紀錄'],['stat','統計']]},
  {i:'📆',n:'科內行事曆',u:'calendar.html',img:'calendar-icon-192.png?v=3',s:'行事曆',d:'晨會、癌症討論會、Seminar、學會與科內活動；月曆／週／時程表切換，每個人是否參加',sub:[['month','月曆'],['list','時程表'],['att','出席表']]},
  {i:'🧮',n:'住院醫師排班',u:'roster.html',img:'roster-icon-192.png?v=2',s:'排班',d:'每月值班（刀班、ICU、急診）：自己填預班、申請換班，一鍵自動排班、比較方案、統計，匯出 Excel／LINE、套用到調度板',sub:[['t=grid','班表'],['t=my','預班・換班'],['t=stats','統計']]},
  {i:'📚',n:'專科讀書',u:'study.html',img:'study-icon-192.png?v=2',d:'專科考試準備：每日選擇題（間隔複習）、真題／仿真模考、口試模擬（病例庫、正式格式、6 項評分）、影像判讀、讀書計畫、加分試算、個人題庫上傳（Google 帳號登入，各自記錄）',sub:[['today','今日'],['cards','單字卡'],['mock','模考'],['oral','口試'],['wrong','錯題'],['nb','讀書室']]},
@@ -518,7 +518,7 @@ function linePage(){if(!window.AUTH||!AUTH.on()||!AUTH.me())return '<section cla
  const s=LN||{},ok=s.set&&!s.bad&&s.url,ck=(v,t,f)=>`<li>${v?'<span class="chip g">✓ 好了</span>':'<span class="chip a">還沒</span>'} ${v?t:f}</li>`,A=(u,t)=>`<a href="${u}" target="_blank" rel="noopener">${t} ↗</a>`;
  const st=!LN?'<p class="note">讀取中…</p>':s.err?'':`<ul class="fbl">
   ${ck(ok,`金鑰和 Webhook 網址${s.name?`：<b>${esc(s.name)}</b> ${esc(s.bid||'')}`:''}`,s.bad?'LINE 不接受存著的金鑰，請重做第 2 步':s.set?'Webhook 網址不對，請重做第 2 步':'金鑰：做第 1、2 步')}
-  ${s.set&&!s.bad?ck(s.active,'Webhook 開關','Webhook 開關：做第 3 步')+(s.test?ck(s.test.ok,'LINE 連得到網站',`LINE 連不到網站（代碼 ${esc(String(s.test.code||'')+' '+(s.test.why||''))}）`):'')+ck(!!s.msg,`最近收到訊息：${lnT(s.msg)}${s.reply?s.reply.v<300?'，回覆成功':`，但回覆失敗（代碼 ${esc(String(s.reply.v))}）`:''}`,'6 小時內沒有收到訊息：做第 4 步'):''}</ul>
+  ${s.set&&!s.bad?ck(s.active,'Webhook 開關','Webhook 開關：做第 3 步')+(s.test?ck(s.test.ok,'LINE 連得到網站',`LINE 連不到網站（代碼 ${esc(String(s.test.code||'')+' '+(s.test.why||''))}）`):'')+ck(!!s.msg,`最近收到訊息：${lnT(s.msg)}${s.reply?s.reply.v<300?'，回覆成功':`，但回覆失敗（代碼 ${esc(String(s.reply.v))}）`:''}`,'6 小時內沒有收到訊息：做第 4 步')+(s.menu===undefined?'':ck(s.menu,'私訊畫面下面的按鈕選單',`私訊畫面下面的按鈕選單：按「重新檢查」安裝${s.menuWhy?`（上次：${esc(s.menuWhy)}）`:''}`)):''}</ul>
   <p class="note">已綁定名字 ${+s.users||0} 人，去過 ${+s.groups||0} 個群組。主動推播：${s.push?'開（會用掉 LINE 每月免費則數）':'關（只回覆，不用錢）'}。</p>`;
  setTimeout(()=>['lnid','lnsec','lntk'].forEach(k=>{const e=$('#'+k);if(e&&LNF[k]&&!e.value)e.value=LNF[k]}),0);
  const inp=(k,ph,pw)=>`<input id="${k}" data-ln="${k}" ${pw?'type="password"':'inputmode="numeric"'} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ph}" aria-label="${ph}" style="flex:1;min-width:220px">`;
@@ -536,8 +536,8 @@ function linePage(){if(!window.AUTH||!AUTH.on()||!AUTH.me())return '<section cla
   <li>「設定」→「帳號設定」：<b>加入群組或多人聊天室</b>改成接受。</li></ol>
   <p class="note">按完回來按最上面的「重新檢查」。Webhook 還是顯示「還沒」的話，到 ${A(LN_DEV,'LINE Developers')} 點進機器人的「Messaging API」分頁，打開「Use webhook」。</p></section>
  <section class="card" style="margin-top:14px"><h2>4. 用手機試一次，再加進群組</h2><ol>
-  <li>${s.bid?`手機打開 ${A('https://line.me/R/ti/p/'+encodeURIComponent(s.bid),'加機器人好友')}`:'加機器人好友（第 2 步做完這裡會出現連結）'}，私訊它「說明」，再打「值班」。</li>
-  <li>有回覆，就在科內群組按「邀請」，選機器人。一個群組只能有一個官方帳號。</li><li>大家在群組各打一次「我是 自己的名字」。</li></ol></section>
+  <li>${s.bid?`手機打開 ${A('https://line.me/R/ti/p/'+encodeURIComponent(s.bid),'加機器人好友')}`:'加機器人好友（第 2 步做完這裡會出現連結）'}，私訊它「選單」，按「值班」。聊天畫面下面也會出現九格選單（第一次要關掉聊天室再打開）。</li>
+  <li>有回覆，就在科內群組按「邀請」，選機器人。一個群組只能有一個官方帳號。</li><li>在群組打「選單」，請大家按「👤 我的」選自己的名字，選一次就記住了。</li></ol></section>
  ${s.set?'<p style="margin-top:14px"><button class="btn s" data-act="lnoff">停用機器人（刪掉金鑰）</button></p>':''}`}
 document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.ln;if(k)LNF[k]=e.target.value});
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act^=ln]');if(!b||!/^ln(test|save|mode|off)$/.test(b.dataset.act))return;e.stopPropagation();const k=b.dataset.act;if(LNB)return;
@@ -574,7 +574,7 @@ const GUIDE=[
  ['index.html','icon-192.png?v=2','🗓️ 刀房調度板','每天的刀序、刀房時間軸、住院醫師人力、急診刀。',['按 ‹ › 換日期，看今天、明天的刀','「急診刀」看等待中的急刀','「術前準備」看明天要準備的東西']],
  ['calendar.html','calendar-icon-192.png?v=3','📆 行事曆','晨會、癌症討論會、Seminar、學會、科內活動。',['先在右上選「我是」','點某一天看活動，回覆要不要參加','「📅 Google 日曆」把會議放進自己的日曆']],
  ['roster.html','roster-icon-192.png?v=2','🧮 住院醫師排班','每月的值班、門診、輪訓班表。',['先選「我是」，班表會標出你那一欄','到「🙋 預班・換班」填不可值班的日子、找人換班','班表公告後會自動帶進刀房調度板']],
- ['meeting.html','meeting-icon-192.png?v=2','🕣 泌尿科科會','下次晨會議程、重要公告與規定、重要會議。',['首頁看下次晨會','「公告／規定」看科內規定','「事項追蹤」看科會決定的事、誰負責、做到哪','重要會議可以一鍵加進行事曆']],
+ ['meeting.html','meeting-icon-192.png?v=2','🕣 泌尿科科會','下次晨會議程、重要公告與規定、重要會議。',['首頁看下次晨會','「晨會規劃」看下次晨會和之後 12 週的安排','「公告／規定」看科內規定','「事項追蹤」看科會決定的事、誰負責、做到哪','重要會議可以一鍵加進行事曆']],
  ['handoff.html','handoff-icon-192.png?v=2','📝 交班','住院病人交班、即將入院、出院、特殊個案（要登入）。',['用 Google 帳號登入','沒權限就按「📨 申請存取權」','「📄 交班單」打開原本的 Google 文件']],
  ['cancer.html','cancer-icon-192.png?v=2','🎗️ 癌症討論會','挑個案、填討論結論、追蹤到開刀（要登入）。',['「討論會」挑個案，按「＋ 排入」排進下次討論會','點病人那一列填討論結論，按「儲存」會同步到交班單','「要確認」補手術日、改狀態；按錯可以「復原」']],
  ['study.html','study-icon-192.png?v=2','📚 專科讀書','題庫、單字卡、模考、讀書計畫（要登入）。',['「今日」照著做今天的題目，答題賺經驗值升級、完成每日任務開寶箱','「錯題」複習答錯的','「進度」看自己的準備狀況與成就','「加分」貼論文連結自動算分，按「產生附件4」下載填好的甄審表格']],
