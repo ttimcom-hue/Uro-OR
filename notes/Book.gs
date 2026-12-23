@@ -384,7 +384,8 @@ function findRedoPage_(job, s, d) {
   const dbId = d.type === 'db' ? d.dbId : d.parentType === 'database' ? d.parent : '';
   if (!dbId) {
     const list = listChildPages_(d.parent).pages;
-    return list.find(p => names.some(n => key(n) === key(p.title)) && mine(notion_('get', `/pages/${p.id}`))) || null;
+    return list.find(p => names.some(n => key(n) === key(p.title)) && mine(notion_('get', `/pages/${p.id}`)))
+      || pickPageByFileName_(list.filter(p => key(p.title).length >= 6 && key(fm.rawBaseName).indexOf(key(p.title)) >= 0 && mine(notion_('get', `/pages/${p.id}`))), fm.rawBaseName);
   }
   const props = notion_('get', `/databases/${dbId}`).properties || {};
   const tk = Object.keys(props).find(k => props[k].type === 'title');
@@ -394,7 +395,9 @@ function findRedoPage_(job, s, d) {
     const hit = (q.results || []).find(p => mine(p) && key(extractPropPlainText_((p.properties || {})[tk])) === key(n));
     if (hit) return { id: hit.id, title: n };
   }
-  return null;
+  // 標題只是檔名的一部分（檔名「3_講者_2026_DO_BOO_DU_treatment_Send.pptx」、標題「DO_BOO_DU_treatment」）：在最近的 100 頁裡找
+  const recent = notion_('post', `/databases/${dbId}/query`, { page_size: 100, sorts: [{ timestamp: 'created_time', direction: 'descending' }] });
+  return pickPageByFileName_((recent.results || []).filter(mine).map(p => ({ id: p.id, title: extractPropPlainText_((p.properties || {})[tk]) })), fm.rawBaseName);
 }
 
 function resolveBookDest_(s, c) {

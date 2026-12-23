@@ -979,6 +979,16 @@ function removeUnsupported_(blocks, extras) {
   return { blocks: out, removed: removed };
 }
 
+// 標題（去掉空白、底線、連字號後 ≥ 6 個字）整段出現在檔名裡的頁面，取最長的；一樣長的有兩頁就不猜
+function pickPageByFileName_(pages, fileName) {
+  const key = t => String(t || '').toLowerCase().replace(/[\s_\-]+/g, '');
+  const f = key(fileName);
+  const hits = (pages || []).filter(p => key(p.title).length >= 6 && f.indexOf(key(p.title)) >= 0)
+    .sort((a, b) => key(b.title).length - key(a.title).length);
+  if (!hits.length || (hits[1] && key(hits[1].title).length === key(hits[0].title).length)) return null;
+  return hits[0];
+}
+
 function titleWords_(t) {
   return String(t || '').toLowerCase()
     .replace(/(?:chapter|chap\.?|ch\.?)\s*[(（]?\s*\d+[)）]?|第\s*\d+\s*章|^\s*\d+[\s.:：、\-_]*/gi, ' ')
@@ -1537,6 +1547,12 @@ function pngBytes_(w, h, scan, deflate) {
   return out;
 }
 
+// 純色的 JPEG（簡報轉 PDF 時，文字框陰影會變成一張張全黑底圖）：扣掉標頭後每點不到 0.025 byte。
+// 用真的講義量過：陰影都 < 0.021，最簡單的圓餅圖、長條圖 > 0.04
+function blankJpeg_(len, w, h) {
+  return (len - 600) / (w * h) < 0.025;
+}
+
 // PDF（latin1 字串）→ { pages: 頁數, images: [{ p: 頁碼, o: 位移, l: 長度, w, h }] }
 // 收 JPEG（DCTDecode，RGB／灰階）與 PNG 類（FlateDecode，多一個 z＝解碼要用的參數，貼圖時由 pdfFlatePng_ 轉成 PNG）；
 // 寬高 ≥ minPx；同一張圖出現在 ≥ 3 頁（頁首 logo、簡報背景）不收
@@ -1588,14 +1604,14 @@ function pdfImageIndex_(s, opt) {
     if (/^\[?\s*\/(FlateDecode|Fl)\s*\]?$/.test(f.trim())) {
       let z = null;
       try { z = pdfFlateInfo_(s, objs, o); } catch (e) {}
-      if (!z || z.w < minPx || z.h < minPx || o.sl > maxBytes * 2) return;
+      if (!z || z.w < minPx || z.h < minPx || o.sl > maxBytes * 2 || o.sl < z.w * z.h * z.n * 0.002) return;   // 最後一項：純色（色塊、陰影）
       images.push({ p: pagesOf[n][0], o: o.so, l: o.sl, w: z.w, h: z.h, mime: 'image/png', z: z });
       return;
     }
     if (!/DCTDecode/.test(f) || /\[.*\/(?!DCTDecode)\w+.*\]/.test(f.replace('/DCTDecode', '')) || /\/Decode\s*\[/.test(o.dict)) return;
     if (o.sl > maxBytes) return;
     const info = jpegInfo_(s, o.so, o.sl);
-    if (!info || info.c === 4 || info.w < minPx || info.h < minPx) return;
+    if (!info || info.c === 4 || info.w < minPx || info.h < minPx || blankJpeg_(o.sl, info.w, info.h)) return;
     images.push({ p: pagesOf[n][0], o: o.so, l: o.sl, w: info.w, h: info.h });
   });
   images.sort((a, b) => a.p - b.p || a.o - b.o);
