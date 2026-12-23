@@ -78,7 +78,7 @@
       await remember(v.mem);
       if (v.me && v.me.who) S.who = v.me.who;
     } catch (e) {
-      if (/^auth$/.test(e.message)) { S.auth = null; await store.del('auth'); S.msg = '設定已失效（超過 30 天沒用）或沒有交班單權限，請重新輸入登入碼'; }
+      if (/^auth$/.test(e.message)) { const bk = BM || (S.auth && S.auth.tmp); S.auth = null; await store.del('auth'); S.msg = bk ? '書籤的登入已失效（超過 30 天、被作廢）或沒有交班單權限。請在交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」重新做一個，刪掉舊的' : '設定已失效（超過 30 天沒用）或沒有交班單權限，請重新輸入登入碼'; }
       else S.msg = '讀' + docName() + '失敗：' + e.message + (S.cfg.doc ? '（可以到「⚙ 設定」改回黃部長交班單）' : '');
     }
     S.loading = false; render();
@@ -103,7 +103,7 @@
   async function renew() {
     if (S.auth) await adopt();
     const a = S.auth;
-    if (BM || !a || a.exp - Date.now() > 25 * 864e5) return;   // 書籤版不續期：登入只到關掉分頁，交班單書籤的短效憑證也不延長
+    if (BM || !a || a.tmp || a.exp - Date.now() > 25 * 864e5) return;   // 書籤版不續期：登入只到關掉分頁，交班單書籤的短效憑證也不延長
     try {
       const code = await gs({ action: 'code', sess: a.token });
       const v = await gs({ action: 'claim', code });
@@ -440,11 +440,21 @@
     if (e.origin !== QORIGIN || !e.data || typeof e.data.hoxCode !== 'string' || !/^[A-Za-z0-9]{6,9}$/.test(e.data.hoxCode) || S.auth) return;
     S.open = true; claim(e.data.hoxCode);
   });
+  // 已登入的書籤在這一頁按下、面板卻還沒登入（bookmarklet.js 送來）：用書籤的登入。只留在記憶體，不存進外掛、不續期（tmp）
+  window.addEventListener('message', async e => {
+    const k = e.source === window && e.data && e.data.src === 'hox-bm' && e.data.tok;
+    if (!k || typeof k.token !== 'string' || !(k.exp > Date.now())) return;
+    if (cfgWait) await cfgWait.catch(() => {});
+    if (S.auth) return;
+    S.auth = { token: k.token, exp: k.exp, me: k.me || null, tmp: true }; S.open = true; S.msg = '';
+    await loadCfg(); load(false);
+  });
   function render() {
     if (!S.open) { root.innerHTML = `<style>${CSS}</style><button class="fab" data-open>🔄 交班</button>`; return; }
     let b = '';
     if (!S.auth) {
       b += `<p><b>${BM ? '登入' : '第一次使用設定（只要一次）'}</b>：寫入交班單要確認是黃部長交班單的共用對象。</p>
+        ${BM ? '<p><b>不想每次登入</b>：這次點的書籤沒有帶登入。到交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」做一個已登入的（30 天有效），取代現在這個。</p>' : ''}
         <ol class="mut"><li>在自己手機或電腦打開科務入口 →「👤 我的帳號」→ 產生登入碼</li><li>${BM ? '把 8 碼輸入下面。書籤版只記到關掉這個分頁為止，下次在別台電腦要再產生一次。' : '把 8 碼輸入下面。之後外掛會自動續期，不用再登入（超過 30 天都沒用才要重設）。'}</li></ol>
         <div class="row"><input type="text" id="code" maxlength="9" placeholder="例：AB12CD34" style="text-transform:uppercase"><button class="p" data-claim>登入</button></div>
         <div class="row"><button class="p" data-qlogin title="開一個小視窗到科務入口；這台電腦的 Chrome 已登入科務入口（Google 帳號）時，按「允許」就好，不用輸入登入碼">🔑 快速登入（不用輸入碼）</button></div>

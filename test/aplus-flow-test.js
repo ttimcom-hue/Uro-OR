@@ -120,6 +120,12 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   assert.ok(await p.evaluate(() => /TOK2/.test(sessionStorage.getItem('hoxbm:auth'))), '新憑證沒被刪掉');
   DEAD = 'TOK2'; await sh('[data-load]').click(); await sh('[data-claim]').waitFor({ timeout: 8000 });
   assert.strictEqual(await p.evaluate(() => sessionStorage.getItem('hoxbm:auth')), null);
+  assert.ok(/書籤的登入已失效/.test(await T()) && /不想每次登入/.test(await T()));
+  // 頁面上已有沒登入的面板：按已登入的書籤直接登入，不用重新整理；登入不存下來
+  const href2 = c.f({ token: 'TOK3', exp: Date.now() + 3600e3, me: { name: '測試醫師' } }); reqs.length = 0;
+  await p.evaluate(src => (0, eval)(decodeURIComponent(src.slice(11))), href2);
+  await sh('[data-load]:not([disabled])').waitFor({ timeout: 8000 });
+  assert.ok(reqs.some(x => x.op === 'load' && x.sess === 'TOK3')); assert.strictEqual(await p.evaluate(() => sessionStorage.getItem('hoxbm:auth')), null);
   assert.deepStrictEqual(errs, []);
   await b.close(); console.log('A+ 面板流程測試通過');
 })().catch(e => { console.error(e); process.exit(1); });
