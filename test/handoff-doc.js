@@ -5,13 +5,14 @@ const SRC = fs.readFileSync(path.join(__dirname, '..', 'HandoffDoc.gs'), 'utf8')
 const ctx = { console }; vm.createContext(ctx); vm.runInContext(SRC, ctx);
 const ET = { TABLE_CELL: 'CELL', PARAGRAPH: 'P', TABLE: 'TABLE', TEXT: 'TEXT', LIST_ITEM: 'LI' };
 /* ---- 假文件：元素有 parent，格子由段落組成 ---- */
-function mkPara(t, parent, bg) { const p = { t, parent, bg: bg || null, getType: () => ET.PARAGRAPH, getParent: () => p.parent, setText(v) { p.t = v; }, asParagraph: () => p, getText: () => p.t,
+const noEmpty = v => { if (v === '') throw new Error('Cannot insert an empty text element'); };   // 真的 Google 文件也不能寫入空白文字
+function mkPara(t, parent, bg) { const p = { t, parent, bg: bg || null, getType: () => ET.PARAGRAPH, getParent: () => p.parent, setText(v) { noEmpty(v); p.t = v; }, clear() { p.t = ''; return p; }, asParagraph: () => p, getText: () => p.t,
   editAsText: () => ({ getText: () => p.t, getBackgroundColor: () => p.bg, setBackgroundColor: (a, b, c) => { p.bg = c; } }),
   removeFromParent() { const ps = p.parent.paras; ps.splice(ps.indexOf(p), 1); } }; return p; }
 function mkCell(t, row) {
   const c = { row, paras: [], getType: () => ET.TABLE_CELL, getParent: () => c.row, getParentRow: () => c.row,
     getText: () => c.paras.map(p => p.t).join('\n'), getNumChildren: () => c.paras.length, getChild: i => c.paras[i],
-    appendParagraph(v) { const p = mkPara(v, c); c.paras.push(p); return p; }, setText(v) { c.paras = String(v).split('\n').map(l => mkPara(l, c)); } };
+    appendParagraph(v) { const p = mkPara(v, c); c.paras.push(p); return p; }, removeChild(p) { p.removeFromParent(); }, clear() { c.paras = [mkPara('', c)]; }, setText(v) { noEmpty(v); c.paras = String(v).split('\n').map(l => mkPara(l, c)); } };
   String(t).split('\n').forEach(l => c.paras.push(mkPara(l, c))); return c;
 }
 function mkTable(rows) {

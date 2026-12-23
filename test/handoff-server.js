@@ -3,16 +3,17 @@
 const vm=require('vm'),fs=require('fs'),path=require('path'),assert=require('assert');
 const ctx={console};vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'..','Code.gs'),'utf8'),ctx);
-/* ---- 假 Google 文件 ---- */
-const mkCell=t=>{const c={t,bg:[],getText(){return this.t},setText(v){this.t=v;this.bg=[]},
+/* ---- 假 Google 文件（和真的一樣：寫入空白文字會報錯，清空要用 clear） ---- */
+const noEmpty=v=>{if(v==='')throw new Error('Cannot insert an empty text element')};
+const mkCell=t=>{const c={t,bg:[],getText(){return this.t},setText(v){noEmpty(v);this.t=v;this.bg=[]},clear(){c.t='';c.bg=[]},removeChild(p){p.removeFromParent()},
   getNumChildren(){return c.t.split('\n').length},
   getChildIndex(p){return p._i},
-  getChild(i){const para={_i:i,getType:()=>'P',asParagraph:()=>para,getText:()=>c.t.split('\n')[i],setText:v=>{const L=c.t.split('\n');L[i]=v;c.t=L.join('\n');return para},
+  getChild(i){const para={_i:i,getType:()=>'P',asParagraph:()=>para,getText:()=>c.t.split('\n')[i],clear(){const L=c.t.split('\n');L[i]='';c.t=L.join('\n');return para},setText:v=>{noEmpty(v);const L=c.t.split('\n');L[i]=v;c.t=L.join('\n');return para},
     editAsText:()=>({getText:()=>c.t.split('\n')[i],getBackgroundColor:()=>c.bg[i]||null,setBackgroundColor(x,y,col){c.bg[i]=col},
       insertText(at,v){const L=c.t.split('\n');L[i]=L[i].slice(0,at)+v+L[i].slice(at);c.t=L.join('\n')},deleteText(a,b){const L=c.t.split('\n');L[i]=L[i].slice(0,a)+L[i].slice(b+1);c.t=L.join('\n')}}),
     removeFromParent(){const L=c.t.split('\n');L.splice(i,1);c.bg.splice(i,1);c.t=L.join('\n')}};return para},
   appendParagraph(v){c.t+='\n'+v;return c.getChild(c.t.split('\n').length-1)}};return c};
-const mkRow=cells=>({cells:cells.map(mkCell),getNumCells(){return this.cells.length},getCell(j){return this.cells[j]},appendTableCell(t){this.cells.push(mkCell(t));return this},copy(){return mkRow(this.cells.map(c=>c.t))}});
+const mkRow=cells=>({cells:cells.map(mkCell),getNumCells(){return this.cells.length},getCell(j){return this.cells[j]},appendTableCell(t){noEmpty(t);this.cells.push(mkCell(t==null?'':t));return this},copy(){return mkRow(this.cells.map(c=>c.t))}});
 const mkTable=rows=>({rows:rows.map(mkRow),getNumRows(){return this.rows.length},getRow(i){return this.rows[i]},appendTableRow(r){const x=r||mkRow([]);this.rows.push(x);return x},insertTableRow(i){const x=mkRow([]);this.rows.splice(i,0,x);return x},removeRow(i){if(this.rows.length<=1)throw new Error('last row');this.rows.splice(i,1)}});
 const mkBody=(tables,paras)=>({tables,paras:paras||[],getTables(){return this.tables},getNumChildren(){return this.paras.length},getChild(i){const p=this.paras[i];return{getType:()=>'P',asText:()=>({getText:()=>p})}}});
 const mkTab=(title,body,kids)=>({getTitle:()=>title,asDocumentTab:()=>({getBody:()=>body}),getChildTabs:()=>kids||[]});

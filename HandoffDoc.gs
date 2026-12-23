@@ -172,10 +172,16 @@ function hdRow_(doc, ref) {
   if (!row || hdCells_(row)[0] !== ref.key) throw new Error('那一列已經變動，請再點一下病人那一列');
   return row;
 }
+// 清空一格。Google 文件不能寫入空白文字（setText('') 會報「無法插入空白文字元素」），要用 clear()
+function hdClear_(cell) {
+  for (let i = cell.getNumChildren() - 1; i > 0; i--) cell.removeChild(cell.getChild(i));
+  const p = cell.getNumChildren() ? hdPara_(cell.getChild(0)) : null;
+  if (p) p.clear(); else cell.clear();
+}
 // 接在格子最後（空格子就直接填），每行一個段落
 function hdPut_(cell, v) {
   const L = String(v).split('\n');
-  if (!cell.getText().trim() && cell.getNumChildren() && cell.getChild(0).getType() === DocumentApp.ElementType.PARAGRAPH) cell.getChild(0).asParagraph().setText(L.shift());
+  if (!cell.getText().trim() && cell.getNumChildren() && cell.getChild(0).getType() === DocumentApp.ElementType.PARAGRAPH) { const l = L.shift(), p = cell.getChild(0).asParagraph(); if (l) p.setText(l); else p.clear(); }
   L.forEach(l => cell.appendParagraph(l));
 }
 // kind='prev'：data={m,c,cols:[1..6]} 帶入某次舊住院的欄位；kind='cc'：帶入癌症討論會（PI 與 Plan）
@@ -224,7 +230,7 @@ function hdMove(ref, op, opt) {
     if (op === 'dc' && String(opt.note || '').trim()) nr.getCell(Math.min(6, nr.getNumCells() - 1)).appendParagraph('出院後：' + String(opt.note).trim());
     // 表格只剩這一列時不能刪（會連表格一起不見），改成清空
     if (tbl.getNumRows() > 1) tbl.removeRow(tbl.getChildIndex(row));
-    else for (let j = 0; j < row.getNumCells(); j++) row.getCell(j).setText('');
+    else for (let j = 0; j < row.getNumCells(); j++) hdClear_(row.getCell(j));
     if (op === 'dc') { const C = CacheService.getDocumentCache(); if (C) C.remove('hdDcN'); }
     return { to: dst.getTitle(), tab: dst.getId(), t: dst.asDocumentTab().getBody().getChildIndex(dtb), r: dtb.getNumRows() - 1, key: nr.getCell(0).getText() };
   } finally { if (lock) lock.releaseLock(); }
@@ -314,7 +320,7 @@ function hdSugDo(list, ok) {
       const p = hdPara_(cell.getChild(x.i));
       if (!p || p.getText() !== x.text || !hdIsHl_(p)) { skip++; return; }
       if (ok) { p.editAsText().setBackgroundColor(0, x.text.length - 1, null); hdDayMerge_(cell, p) || hdOpMerge_(cell, p); }
-      else if (cell.getNumChildren() > 1) p.removeFromParent(); else p.setText('');
+      else if (cell.getNumChildren() > 1) p.removeFromParent(); else p.clear();
       n++;
     });
     return { n, skip };
