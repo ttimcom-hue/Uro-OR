@@ -4,7 +4,7 @@ const fs = require('fs'), vm = require('vm'), path = require('path'), assert = r
 const props = { LINE_TOKEN: 'dummy', LINE_HOOK: 'secret123', GEMINI_KEY: 'dummy' }, cache = {}, sent = [], store = {};
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const addD = n => new Date(Date.parse(today) + n * 864e5).toISOString().slice(0, 10);
-let uu = 0;
+let uu = 0, menuBad = null; const menu = [];
 const ctx = {
   console, JSON,
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
@@ -14,11 +14,13 @@ const ctx = {
   ContentService: { createTextOutput: t => ({ t }), MimeType: { JSON: 'json' } },
   Utilities: { formatDate: (d, tz, f) => new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10), base64Encode: () => 'B64', getUuid: () => 'aaaaaaaa-bbbb-4ccc-8ddd-' + String(++uu).padStart(12, '0') },
   UrlFetchApp: { fetch: (url, o) => {
-    if (/api-data\.line\.me/.test(url)) return { getResponseCode: () => 200, getBlob: () => ({ getContentType: () => 'image/jpeg', getBytes: () => [1, 2, 3] }) };
+    if (/api-data\.line\.me.*message/.test(url)) return { getResponseCode: () => 200, getBlob: () => ({ getContentType: () => 'image/jpeg', getBytes: () => [1, 2, 3] }) };
+    if (/richmenu|githubusercontent|loading\/start/.test(url)) { menu.push({ url, m: o.method || 'get', b: o.contentType === 'application/json' ? JSON.parse(o.payload) : o.payload }); return { getResponseCode: () => (menuBad && menuBad.test(url) ? 500 : 200), getContentText: () => '{"richMenuId":"rm' + menu.length + '"}', getBlob: () => ({ getBytes: () => [9] }) }; }
     if (/profile\//.test(url)) return { getResponseCode: () => 200, getContentText: () => '{"displayName":"小明LINE"}' };
     if (ctx.line && (/oauth2|bot\/info|channel\/webhook/.test(url))) return ctx.line(url, o);
     sent.push({ url, body: JSON.parse(o.payload), auth: o.headers.Authorization }); return { getResponseCode: () => 200, getContentText: () => '{}' }; } },
 };
+ctx.GH_RAW = 'https://raw.githubusercontent.com/x/main/';   // 正式環境在 Updater.gs
 vm.createContext(ctx);
 const src = ['Code.gs', 'Line.gs', 'Study.gs'].map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
 vm.runInContext(src + `
@@ -85,6 +87,78 @@ assert.ok(/二線 王小明/.test(reply(hook([text('值班')]))));
 ctx.ai = { items: [], duty: null, leaves: [] };
 hook([{ type: 'message', replyToken: 'rt', source: { type: 'user', userId: 'U1' }, message: { type: 'image', id: 'm2' } }]);
 assert.ok(!ctx.cal['l:m2']);
+
+// ---------- 按鈕：選單卡片、快速按鈕、用選的綁定、今天、我的、誰還沒回、傳會議圖、底部選單 ----------
+{
+  const pb = (data, o, params) => ({ type: 'postback', replyToken: 'rt', source: o || { type: 'group', groupId: 'g1', userId: 'U1' }, postback: Object.assign({ data }, params ? { params } : {}) });
+  const dm = u => ({ type: 'user', userId: u || 'U1' }), msgs = s => s[0].body.messages, last = s => msgs(s)[msgs(s).length - 1];
+  // LINE 的格式限制：按鈕標籤 20 字、資料 300 字、文字不能空白、一次最多 5 則、快速按鈕 13 個、輪播 12 張
+  const acts = [], walk = x => { if (!x || typeof x !== 'object') return; if (Array.isArray(x)) return x.forEach(walk);
+    if (x.type === 'text') assert.ok(x.text && x.text.length <= 5000, '空白文字');
+    if (x.type === 'carousel') assert.ok(x.contents.length >= 1 && x.contents.length <= 12);
+    if (x.action) { const a = x.action; acts.push(a); assert.ok(a.label && a.label.length <= 20, '標籤 ' + a.label); if (/postback|datetime/.test(a.type)) assert.ok(a.data && a.data.length <= 300, a.data); if (a.type === 'uri') assert.ok(/^https:\/\/ttimcom-hue\.github\.io\/Uro-OR\/\w+\.html\?/.test(a.uri)); }
+    Object.keys(x).forEach(k => walk(x[k])); };
+  const ok = s => { assert.strictEqual(s.length, 1); assert.ok(msgs(s).length <= 5); walk(msgs(s)); const q = last(s).quickReply; if (q) assert.ok(q.items.length <= 13); return s; };
+  // 群組打「選單」→ 卡片；「今天」「我的」「公告」在群組單獨出現不回，@機器人 或加 / 才回
+  assert.strictEqual(msgs(ok(hook([text('選單')])))[0].type, 'flex');
+  for (const w of ['今天', '我的', '公告', '功能']) assert.strictEqual(hook([text(w)]).length, 0, w);
+  assert.ok(/☀️ 今天/.test(reply(ok(hook([text('/今天')])))));
+  const mention = (t, i, n) => ({ type: 'message', replyToken: 'rt', source: { type: 'group', groupId: 'g1', userId: 'U1' }, message: { type: 'text', text: t, mention: { mentionees: [{ index: i, length: n, isSelf: true }] } } });
+  assert.ok(/☀️ 今天/.test(reply(hook([mention('@小幫手 今天', 0, 4)]))));
+  assert.strictEqual(msgs(hook([mention('@小幫手', 0, 4)]))[0].type, 'flex');
+  assert.strictEqual(msgs(hook([mention('@小幫手 你好', 0, 4)]))[0].type, 'flex');
+  // 選單上每個按鈕都有反應；回覆下面附快速按鈕
+  for (const a of ['menu', 'today', 'duty', 'mine', 'myduty', 'att', 'cal', 'mtg', 'note', 'who', 'more', 'help', 'study', 'img']) ok(hook([pb('do|' + a)]));
+  assert.strictEqual(hook([pb('do|post')]).length, 0, '群組按發公告只開鍵盤');
+  assert.strictEqual(hook([pb('do|nope')]).length + hook([pb('xx')]).length + hook([pb('')]).length, 0);
+  assert.ok(last(hook([pb('do|cal')])).quickReply.items.some(x => x.action.data === 'do|menu'));
+  // 值班可以換日期：前一天、後一天、選日期
+  r = hook([pb('do|duty|' + addD(1))]); assert.ok(reply(r).indexOf(`${+addD(1).slice(5, 7)}/${+addD(1).slice(8)}（`) > 0);
+  assert.deepStrictEqual([...last(r).quickReply.items].slice(0, 3).map(x => x.action.data), ['do|duty|' + today, 'do|duty|' + addD(2), 'do|duty']);
+  assert.ok(/12\/31（/.test(reply(hook([pb('do|duty', null, { date: '2026-12-31' })]))));
+  assert.ok(!/<|script/.test(reply(hook([pb('do|duty|<script>')]))));
+  // 今天：只有台數，沒有刀的內容
+  store['days/' + today] = { cases: [{ room: '6', op: '機密術式', pt: 'P1' }, { room: '6', op: 'x' }, { room: '26', op: 'y' }, { room: '26', eve: true }] };
+  r = reply(hook([pb('do|today')])); assert.ok(/刀房 3 台（2 間房）/.test(r) && /最近公告/.test(r) && !/機密術式|P1/.test(r), r);
+  // 沒綁定的人按「參加」→ 選自己 → 綁定並登記
+  r = ok(hook([pb('att|' + key + '|n', dm('U5'))])); const who = msgs(r)[1]; assert.ok(/先選你是誰/.test(msgs(r)[0].text)); acts.length = 0; walk(who);
+  const mine = acts.find(a => a.label === '李大華'); assert.strictEqual(mine.data, 'who|r2|' + key + '|n');
+  r = reply(hook([pb(mine.data, dm('U5'))])); assert.ok(/已綁定：李大華/.test(r) && /不參加/.test(r));
+  assert.strictEqual(store['calendar/events'].att[key].r2, 'n'); assert.strictEqual(JSON.parse(props.LINE_USERS).U5, 'r2');
+  // 已經綁定的人誤按別人的名字：先問，不直接換
+  r = hook([pb('who|r1', dm('U5'))]); assert.ok(/你現在是「李大華」/.test(reply(r))); assert.strictEqual(JSON.parse(props.LINE_USERS).U5, 'r2');
+  hook([pb('who!|r1', dm('U5'))]); assert.strictEqual(JSON.parse(props.LINE_USERS).U5, 'r1');
+  assert.ok(/已經沒有這個人/.test(reply(hook([pb('who|zzz', dm('U6'))]))));
+  // 誰還沒回：邀請對象、值班與休假自動算、自己回覆過的以回覆為準
+  store['common/people'].people.push({ id: 'n1', n: '小美', full: '陳小美', role: 'NP', on: true }, { id: 'v1', n: '趙主治', full: '趙主治', role: 'VS', on: true }, { id: 'r9', n: '離職', full: '已離職', role: 'R', on: false });
+  store['config/main'].cfg.vsLeaves = [{ s: '趙主治', from: addD(2), to: addD(4) }];
+  r = reply(hook([pb('nr|' + key)])); assert.ok(/參加 1：王小明/.test(r) && /不參加 1：李大華/.test(r) && /休假 1：趙主治/.test(r) && /還沒回覆 1：陳小美/.test(r) && !/離職/.test(r), r);
+  store['config/main'].cfg.vsLeaves = [];
+  // 我的：值班、要報告的（預報在 2–3 週前）、待辦、未回覆；例行科務會議不算
+  const ev = addD(30), pre = (() => { let t = Date.parse(ev) - 14 * 864e5; while (new Date(t).getUTCDay() !== 2) t -= 864e5; return new Date(t).toISOString().slice(0, 10); })(), f = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+  store['meeting/plan'] = { items: [{ id: 'i1', d: addD(6), title: '病例討論', who: '小明' }], events: [{ id: 'e1', title: '南區月會', date: ev, pre: true, preWho: '王小明' }], todos: [{ id: 't1', title: '更新流程', who: '王小明', due: addD(-1), st: 'doing' }, { id: 't2', title: '做完的', who: '王小明', st: 'done' }] };
+  ctx.mc.items = [{ d: addD(5), title: '新知介紹 + 科務會議', who: '王小明', kind: '科內會議' }, { d: addD(7), title: 'Journal reading', who: '王小明、趙主治', kind: '科內會議' }];
+  delete store['calendar/events'].att[key].r1;
+  r = reply(hook([pb('do|mine')])); assert.ok(/病例討論/.test(r) && /Journal reading/.test(r) && r.includes(f(pre)) && /預報：南區月會/.test(r) && /更新流程（.*已過期/.test(r) && !/做完的|科務會議/.test(r) && /還沒回覆的活動/.test(r) && /某主任/.test(r), r);
+  ctx.mc.items = [];
+  // 群組按「傳會議圖」→ 只有按的那個人的下一張圖會處理，一次一張
+  ctx.ai = { items: [{ title: '會', d: addD(9) }], duty: null, leaves: [] };
+  const img = (id, u) => ({ type: 'message', replyToken: 'rt', source: { type: 'group', groupId: 'g1', userId: u }, message: { type: 'image', id } });
+  hook([pb('do|img')]);
+  assert.strictEqual(hook([img('m8', 'U2')]).length, 0); assert.ok(/會議 1 場/.test(reply(hook([img('m9', 'U1')])))); assert.strictEqual(hook([img('m10', 'U1')]).length, 0);
+  assert.ok(ctx.cal['l:m9'] && !ctx.cal['l:m8'] && !ctx.cal['l:m10']);
+  // 底部選單：前面的訊息已經自動裝好一次，之後不再裝
+  assert.strictEqual(props.LINE_MENU_V, '1'); const mk = menu.filter(x => /bot\/richmenu$/.test(x.url)); assert.strictEqual(mk.length, 1);
+  const A = mk[0].b.areas; assert.strictEqual(A.length, 9); assert.strictEqual(A.reduce((n, a) => n + a.bounds.width * a.bounds.height, 0), 2500 * 1686); A.forEach(a => walk(a)); assert.strictEqual(A[6].action.fillInText, '#公告 ');
+  assert.ok(menu.some(x => /user\/all\/richmenu\//.test(x.url)));
+  // 圖片上傳失敗：刪掉建到一半的選單、不影響回覆、30 分鐘內不重試
+  props.LINE_MENU_V = 'old'; delete cache.linemenutry; menuBad = /content$/; menu.length = 0;
+  assert.ok(/☀️/.test(reply(hook([pb('do|today')])))); assert.strictEqual(props.LINE_MENU_V, 'old'); assert.ok(menu.some(x => x.m === 'delete'));
+  menu.length = 0; hook([pb('do|today')]); assert.strictEqual(menu.length, 0); menuBad = null; delete cache.linemenutry; hook([pb('do|today')]); assert.strictEqual(props.LINE_MENU_V, '1');
+  // 圖片大小符合 LINE 規定（1 MB、2500×1686）
+  const png = fs.readFileSync(path.join(__dirname, '..', 'img', 'line-menu.png')); assert.ok(png.length < 1e6); assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2500, 1686]);
+  store['meeting/plan'] = null; store['common/people'].people.length = 2; delete store['days/' + today]; props.LINE_USERS = JSON.stringify({ U1: 'r1' });
+}
 
 // ---------- 專科讀書：讀書、讀書提醒 開／關、每日 07:00 提醒、週日週報 ----------
 const { fakeSheet } = require('./study-env');

@@ -41,6 +41,9 @@ hub(async ({ p, B, errs, ctx }) => {
   assert.strictEqual(await p.evaluate(() => window.__x), undefined);
   await p.waitForSelector('text=Webhook 開關：做第 3 步'); assert.strictEqual(await p.getAttribute('a[href*="line.me/R/ti/p/"]', 'href'), 'https://line.me/R/ti/p/%40123abcde');
   st.active = true; st.msg = { t: Date.now(), v: 1 }; st.reply = { t: Date.now(), v: 200 }; await p.click('[data-act=lntest]'); await p.waitForSelector('text=回覆成功');
+  // 底部選單：還沒裝說明原因（要跳脫），裝好打勾
+  st.menu = false; st.menuWhy = '<b id=zz>壞</b>'; await p.click('[data-act=lntest]'); await p.waitForSelector('text=按「重新檢查」安裝'); assert.strictEqual(await p.locator('#zz').count(), 0);
+  st.menu = true; await p.click('[data-act=lntest]'); await p.waitForFunction(() => !/按「重新檢查」安裝/.test(document.body.innerText) && /私訊畫面下面的按鈕選單/.test(document.body.innerText));
   // 改貼 access token
   await p.click('[data-act=lnmode]'); await p.waitForSelector('#lntk'); assert.strictEqual(await p.locator('#lnsec').count(), 0);
   // 手機寬度不左右捲
