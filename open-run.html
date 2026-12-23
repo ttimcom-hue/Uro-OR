@@ -2,7 +2,8 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<!-- 小工具執行頁：程式是別人寫的，放在隔離的框裡跑（看不到登入資料、不能連網、不能開別的網頁）。frame-src 'none'＝框裡的程式不能把自己轉到外部網站帶走資料。說明在 docs/共用工具站.md -->
+<!-- 小工具執行頁：程式是別人寫的，放在隔離的框裡跑（看不到登入資料、不能連網、不能開別的網頁）。frame-src 'none'＝框裡的程式不能把自己轉到外部網站帶走資料。
+     讀書方式（?exam=考試代號）：這一頁用登入身分讀題庫，交給框裡的程式（window.STUDY）；框裡連不出去，題目帶不走，只能回報「會／不會」。說明在 docs/共用工具站.md -->
 <meta http-equiv="Content-Security-Policy" content="frame-src 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
@@ -13,12 +14,12 @@
 *{box-sizing:border-box}html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;background:light-dark(#f4f6f8,#0d1317);color:light-dark(#14242e,#e4edf2);font:15px/1.5 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
 header{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:8px max(3vw,12px);background:light-dark(#1d5a86,#17415f);color:#fff}
-header a{color:#fff;padding:8px 0}header b{font-size:16px}#by{opacity:.85;font-size:13.5px}header .r{margin-left:auto}
+header a{color:#fff;padding:8px 0}header b{font-size:16px}#by,#sv{opacity:.88;font-size:13.5px}header .r{margin-left:auto}
 iframe{flex:1;width:100%;border:0;background:light-dark(#fff,#11181d)}p{padding:30px 20px;text-align:center}
 </style>
 </head>
 <body>
-<header><a href="open.html#tools">← 工具站</a><b id="t">載入中…</b><span id="by"></span><a class="r" id="ed" href="open.html#tools">✏️ 改成我的版本</a></header>
+<header><a id="bk" href="open.html#tools">← 作品交流</a><b id="t">載入中…</b><span id="by"></span><span id="sv" role="status"></span><a class="r" id="ed" href="open.html#tools">✏️ 改成我的版本</a></header>
 <script>
 (function(){
 var API='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
@@ -26,17 +27,37 @@ var P=new URLSearchParams(location.search),id=(P.get('t')||'').replace(/[^\w-]/g
 // 框裡的程式沒有自己的儲存空間：給它一個假的 localStorage，內容由這一頁代存（每個工具分開，上限 20 萬字）
 function shim(d){return '<script>(function(){var d='+JSON.stringify(d).replace(/</g,'\\u003c')+',p=function(){parent.postMessage({openapp:1,d:d},"*")},s={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[String(k)]=String(v);p()},removeItem:function(k){delete d[String(k)];p()},clear:function(){d={};p()},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}};try{Object.defineProperty(window,"localStorage",{value:s});Object.defineProperty(window,"sessionStorage",{value:s})}catch(e){}["RTCPeerConnection","webkitRTCPeerConnection"].forEach(function(k){try{Object.defineProperty(window,k,{value:undefined})}catch(e){}})})()<\/script>'}
 var CSP='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; form-action \'none\'; base-uri \'none\'; frame-src \'none\'">';
-function run(x){document.title=x.t;$('t').textContent=x.t;$('by').textContent=(x.by?x.by+'・':'')+'在你的裝置上執行，不連網、不用 AI'+(x.wait?'・還沒公開（等管理員看過）':'');
+var EX=(P.get('exam')||'').replace(/[^\w:-]/g,'').slice(0,60),back=/^s:/.test(EX)?'surg.html?site='+encodeURIComponent(EX.split(':')[1])+'#mine':/^(surg|atls)$/.test(EX)?'surg.html?exam='+EX+'#mine':'';
+if(back){$('bk').href=back;$('bk').textContent='← 讀書網站'}
+function au(){try{return JSON.parse(localStorage.getItem('or:auth'))}catch(e){return null}}
+function sess(){var a=au();return a&&a.token&&!(a.exp&&a.exp<Date.now())?a.token:''}
+function post(b,ka){return fetch(API,{method:'POST',keepalive:!!ka,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({sess:sess()},b))}).then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.err==='auth'?'請先登入讀書網站再打開':j.err);return j.value})}
+/* 沒有題庫時（從作品交流打開、試跑）用的示範題，都是自己編的常識題 */
+var DEMO=[['一天有幾小時？',['12','24','36','48'],'B','生活'],['水在一大氣壓下幾度沸騰？',['50℃','80℃','100℃','120℃'],'C','自然'],['下列哪些是偶數？',['1','2','3','4'],'BD','數學'],['台灣最高的山是？',['玉山','雪山','合歡山','阿里山'],'A','地理'],['三角形內角和是幾度？',['90','180','270','360'],'B','數學'],['一年有幾個月？',['10','11','12','13'],'C','生活']];
+function demo(){return{demo:true,name:'示範題庫',pass:.6,today:new Date(Date.now()+288e5).toISOString().slice(0,10),notes:[{topic:'數學',text:'三角形內角和 180 度',src:'示範'}],questions:DEMO.map(function(q,i){return{id:'demo'+i,q:q[0],opts:q[1],ans:q[2],exp:'（示範題）',topic:q[3],year:'114',no:String(i+1),multi:q[2].length>1,box:i%3?null:1,due:'',seen:i%3?0:2,ok:i%3?0:1}})}}
+/* 給讀書方式用的 STUDY：資料＋mark(題目 id, 會不會)。標記存回原本的進度，和「背題」「刷題」共用 */
+function lib(S){return '<script>window.STUDY=(function(){var S='+JSON.stringify(S).replace(/</g,'\\u003c').replace(/\u2028|\u2029/g,' ')+',B=[0,1,3,7,14,30,60],m={};S.questions.forEach(function(q){m[q.id]=q});S.mark=function(id,known){var q=m[id];if(!q)return false;known=!!known;q.seen++;if(known){q.ok++;q.box=Math.min(6,(q.box||0)+1)}else q.box=0;q.due=new Date(Date.parse(S.today)+B[q.box]*864e5).toISOString().slice(0,10);parent.postMessage({openapp:1,mark:{id:id,known:known}},"*");return true};S.right=function(q,pick){var p=[].concat(pick).join("").split("").sort().join("");return q.multi?p===q.ans.replace(/[^A-E]/g,"").split("").sort().join(""):p.length===1&&q.ans.indexOf(p)>=0};return S})()<\/script>'}
+var MK=[],mt=0,QK='openmark:'+EX+':'+((au()||{}).email||'');try{MK=EX&&JSON.parse(localStorage.getItem(QK))||[]}catch(e){}
+function keep(){try{MK.length?localStorage.setItem(QK,JSON.stringify(MK.slice(-1000))):localStorage.removeItem(QK)}catch(e){}}
+/* 標記先記在裝置，湊幾秒一起送；離線或送不出去，下次打開再送 */
+var busy=false;function flush(ka){clearTimeout(mt);if(!MK.length||!EX||busy)return Promise.resolve();busy=true;var L=MK.slice(0,150);return post({action:'surg.marks',exam:EX,mode:'app',list:L},ka).then(function(){busy=false;MK=MK.slice(L.length);keep();$('sv').textContent='✓ 進度已存';if(MK.length)return flush()},function(e){busy=false;$('sv').textContent='進度還沒存到（'+e.message+'），下次打開會再試'})}
+addEventListener('visibilitychange',function(){if(document.hidden)flush(true)});
+function run(x,S){document.title=x.t;$('t').textContent=x.t;$('by').textContent=(x.by?x.by+'・':'')+(S&&!S.demo?S.name+' '+S.questions.length+' 題':'在你的裝置上執行，不連網')+(S&&S.demo?'・現在是示範題，到讀書網站的「🎨 讀法」打開就會用你的題庫':'')+(x.wait?'・還沒公開（等管理員看過）':'');
  $('ed').href='open.html?edit='+encodeURIComponent(id||'draft')+'#tools';
  var d={};try{d=JSON.parse(localStorage.getItem(K))||{}}catch(e){}
  var f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts allow-forms allow-modals allow-downloads');f.setAttribute('referrerpolicy','no-referrer');f.title=x.t;
- f.srcdoc='<!DOCTYPE html>'+CSP+shim(d)+x.html;document.body.appendChild(f);
- addEventListener('message',function(e){if(e.source!==f.contentWindow||!e.data||e.data.openapp!==1||!e.data.d||typeof e.data.d!=='object')return;var s=JSON.stringify(e.data.d);if(s.length<=200000)try{localStorage.setItem(K,s)}catch(x){}})}
+ var ids={};if(S)S.questions.forEach(function(q){ids[q.id]=1});
+ f.srcdoc='<!DOCTYPE html>'+CSP+shim(d)+(S?lib(S):'')+x.html;document.body.appendChild(f);
+ addEventListener('message',function(e){if(e.source!==f.contentWindow||!e.data||e.data.openapp!==1)return;
+  var m=e.data.mark;if(m&&typeof m==='object'){if(!EX||S.demo||!Object.prototype.hasOwnProperty.call(ids,m.id))return;MK.push({id:String(m.id),known:m.known===true});keep();$('sv').textContent='儲存中…';clearTimeout(mt);if(MK.length>=40)flush();else mt=setTimeout(flush,4000);return}
+  if(!e.data.d||typeof e.data.d!=='object')return;var s=JSON.stringify(e.data.d);if(s.length<=200000)try{localStorage.setItem(K,s)}catch(x){}})}
 function bad(m){$('t').textContent='打不開';var p=document.createElement('p');p.textContent=m;document.body.appendChild(p)}
-if(P.get('draft')){try{run(JSON.parse(localStorage.getItem('open:draft')))}catch(e){bad('沒有可以預覽的程式。')}return}
-if(/^b-[a-z]+$/.test(id)){fetch('apps/'+id.slice(2)+'.html').then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){run({t:(h.match(/<title>([^<]*)/)||[])[1]||'小工具',by:'內建',html:h})}).catch(function(){bad('讀不到這個工具，請重新整理。')});return}
-var a=null;try{a=JSON.parse(localStorage.getItem('or:auth'))}catch(e){}
-fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'op.app',id:id,sess:a&&a.token&&!(a.exp&&a.exp<Date.now())?a.token:''})}).then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.err);run(j.value)}).catch(function(e){bad(e.message||'連不上，請重新整理。')});
+/* 讀書方式才需要題庫；一般小工具拿不到 */
+function go(x){var is=/\bSTUDY\b/.test(x.html)||x.cat==='讀書方式';if(!is)return run(x);if(!EX)return run(x,demo());
+ $('t').textContent='讀取題庫…';return flush().then(function(){return post({action:'surg.all',exam:EX})}).then(function(S){run(x,S)})}
+if(P.get('draft')){try{go(JSON.parse(localStorage.getItem('open:draft')))}catch(e){bad('沒有可以預覽的程式。')}return}
+if(/^b-[a-z]+$/.test(id)){fetch('apps/'+id.slice(2)+'.html').then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){return go({t:(h.match(/<title>([^<]*)/)||[])[1]||'小工具',by:'內建',html:h})}).catch(function(e){bad(e&&e.message||'讀不到這個工具，請重新整理。')});return}
+post({action:'op.app',id:id}).then(go).catch(function(e){bad(e.message||'連不上，請重新整理。')});
 })();
 </script>
 </body>

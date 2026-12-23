@@ -1,0 +1,29 @@
+<title>考前倒數計畫</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;padding:16px;max-width:760px;margin-inline:auto;font:16px/1.65 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;background:light-dark(#fff,#11181d);color:light-dark(#14242e,#e4edf2)}h1{font-size:22px;margin:0 0 6px}p{margin:6px 0 12px;color:light-dark(#566873,#94a7b2);font-size:14.5px}input,textarea,select,button{font:inherit;color:inherit;border:1px solid light-dark(#c9d4db,#33454f);border-radius:10px;padding:9px 11px;background:light-dark(#fff,#18222a)}textarea{width:100%;resize:vertical}button{cursor:pointer;min-height:44px}button.p{background:#1d5a86;border-color:#1d5a86;color:#fff}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}label{display:block;font-size:14.5px} .q{font-size:18px;font-weight:600;margin:14px 0;white-space:pre-wrap}.o{display:flex;gap:10px;width:100%;text-align:left;margin:8px 0}.o.r{background:light-dark(#e2f3e8,#173a26);border-color:#2f8f56}.o.w{background:light-dark(#fbe6e6,#43201f);border-color:#c0443c}.o.s{border-color:#1d5a86;box-shadow:0 0 0 2px #1d5a8655}.e{border-left:3px solid #1d5a86;padding:4px 12px;white-space:pre-wrap;margin:10px 0}.big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums} table{width:100%;border-collapse:collapse}td{padding:8px 4px;border-bottom:1px solid light-dark(#d9e1e6,#28363f)}td:last-child{text-align:right}</style>
+<h1>考前倒數計畫</h1>
+<p>填考試日期和休息日，自動把還不會的題目分到每一天；進度落後會重新分配。</p>
+<div class="row"><label>考試日 <input type="date" id="d"></label><label>最後幾天只複習 <input type="number" id="r" min="0" max="60" style="width:76px"></label></div>
+<div class="row" id="w" role="group" aria-label="休息日"></div>
+<div id="m"></div><table id="t"></table>
+<script>
+var S=STUDY,$=function(x){return document.getElementById(x)},D=864e5,W='日一二三四五六',C=JSON.parse(localStorage.getItem('c')||'null')||{d:'',r:7,off:[]},left=S.questions.filter(function(q){return !(q.box>=1)}),TODO=[],i=0;
+function el(t,c,x,f){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;if(f)e.onclick=f;return e}
+var iso=function(t){return new Date(t).toISOString().slice(0,10)},T0=Date.parse(S.today);
+$('d').value=C.d;$('r').value=C.r;
+W.split('').forEach(function(x,k){var l=el('label'),c=el('input');l.style.cssText='display:inline-flex;gap:4px;align-items:center';c.type='checkbox';c.checked=C.off.indexOf(k)>=0;c.onchange=function(){C.off=C.off.filter(function(y){return y!==k}).concat(c.checked?[k]:[]);save()};l.append(c,'週'+x+'休');$('w').append(l)});
+function save(){C.d=$('d').value;C.r=Math.max(0,+$('r').value||0);localStorage.setItem('c',JSON.stringify(C));plan()}
+$('d').onchange=$('r').onchange=save;
+function plan(){var m=$('m'),t=$('t');m.textContent=t.textContent='';if(!S.questions.length)return m.append(el('p','','題庫還是空的，先到讀書網站上傳題目。'));if(!C.d)return m.append(el('p','','先選考試日。'));
+ var days=Math.round((Date.parse(C.d)-T0)/D);if(days<0)return m.append(el('p','','考試日已經過了，請重新選。'));
+ var N=left.filter(function(q){return !(q.box>=1)}),A=[],k;for(k=0;k<days;k++)if(C.off.indexOf(new Date(T0+k*D).getUTCDay())<0&&(k<days-C.r))A.push(k);
+ var per=A.length?Math.ceil(N.length/A.length):N.length,due=S.questions.filter(function(q){return q.box>=1&&q.due&&q.due<=S.today});
+ var rest=A[0]!==0&&days>0;TODO=due.concat(rest?[]:N.slice(0,per));i=0;
+ m.append(el('p','big',days?'還有 '+days+' 天':'今天考試，加油！'),el('p','','還不會 '+N.length+' 題，平均每個讀書日 '+per+' 題。今天：複習 '+due.length+' 題'+(rest?'（今天不排新題）':'＋新題 '+Math.min(per,N.length)+' 題')));
+ if(TODO.length)m.append(el('button','p','開始今天的 '+TODO.length+' 題',card));
+ A.slice(0,60).forEach(function(k,j){var a=Math.max(0,Math.min(per,N.length-j*per));if(!a)return;var r=t.insertRow(),d=new Date(T0+k*D);r.insertCell().textContent=iso(d).slice(5)+'（'+W[d.getUTCDay()]+'）';r.insertCell().textContent=a+' 題'})}
+function card(){var q=TODO[i],m=$('m');$('t').textContent='';m.textContent='';if(!q){m.append(el('p','big','今天的做完了 🎉'),el('button','','看計畫',plan));return}
+ m.append(el('p','',(i+1)+' / '+TODO.length),el('div','q',q.q));var O=q.opts.map(function(o,k){var e=el('div','o','ABCDE'[k]+'. '+o);m.append(e);return e});
+ var r=el('div','row');r.append(el('button','p','看答案',function(){O.forEach(function(e,k){if(q.ans.indexOf('ABCDE'[k])>=0)e.className='o r'});r.textContent='';if(q.exp)m.insertBefore(el('div','e',q.exp),r);[['會了',true,'p'],['還不會',false,'']].forEach(function(x){r.append(el('button',x[2],x[0],function(){S.mark(q.id,x[1]);i++;card()}))})}));m.append(r)}
+plan();
+</script>
