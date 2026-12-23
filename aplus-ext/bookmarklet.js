@@ -5,6 +5,10 @@
    直接從頁面連 Apps Script（和交班網站一樣的跨網域 POST）。 */
 (async function () {
   const root = document.getElementById('hox-root');
+  const tk = window.__hoxTok; window.__hoxTok = null;   // 已登入的書籤帶來的登入憑證
+  const old = () => alert('這個書籤的登入已經過期。\n請在交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」重新產生；這次可以先用「快速登入」或登入碼。');
+  // 頁面上已經有面板（裝了外掛但沒登入，或前一個書籤登出了）：把書籤的登入交給它，不然會又要登入
+  if (root && tk && tk.token) { if (tk.exp > Date.now()) window.postMessage({ src: 'hox-bm', tok: { token: tk.token, exp: tk.exp, me: tk.me || null } }, location.origin); else old(); }
   if (root) { const b = root.shadowRoot && root.shadowRoot.querySelector('[data-open]'); if (b) b.click(); return; } // 已經開過（或裝了外掛）
   if (!/巡房大聯盟|%E5%B7%A1%E6%88%BF%E5%A4%A7%E8%81%AF%E7%9B%9F/.test(location.href)) { alert('請在 A+巡房大聯盟 頁面點這個書籤。'); return; }
   const SYNC_URL = 'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
@@ -33,10 +37,9 @@
     }
   };
   // 交班單側邊欄產生的書籤（已含登入）：把短效登入憑證放進這個分頁的登入狀態，不用再登入
-  const tk = window.__hoxTok; window.__hoxTok = null;
   if (tk && tk.token) {
     if (tk.exp > Date.now()) { try { SS.setItem(K + 'auth', JSON.stringify({ token: tk.token, exp: tk.exp, me: tk.me || null })); } catch (e) {} }
-    else alert('這個書籤的登入已經過期。\n請在交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」重新產生；這次可以先用「快速登入」或登入碼。');
+    else old();
   }
   window.__hoxBM = 1;
   new Function(core + '\n;window.HOX = HOX;')();
