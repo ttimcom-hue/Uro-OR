@@ -849,6 +849,28 @@ t('影像判讀：連結檢查（https、不收 IP／院內）、Drive 連結轉
   assert.ok(E.sheets['影像'].data.some(r => r[0] === 'ipub'));
 });
 
+t('內建公開影像題：沒上傳也有題、欄位與授權齊全、可依種類類別挑、試算表同 id 可以停用、沒裝新檔也不壞', () => {
+  const E = makeEnv({ img: true }); E.studySetup();
+  const L = plain(E.studyImgSeed_()), cats = E.STUDY_CATS.map(c => c[0]), ids = {};
+  assert.ok(L.length >= 60);
+  L.forEach(x => {
+    assert.ok(!ids[x.id], '重複 ' + x.id); ids[x.id] = 1;
+    assert.ok(cats.includes(x.topic), x.id + ' 類別 ' + x.topic); assert.strictEqual(E.studyImgKind_(x.kind), x.kind);
+    assert.strictEqual(E.studyImgUrl_(x.url), x.url); assert.ok(/^https:\/\/pmc-oa-opendata\.s3\.amazonaws\.com\/PMC\d+\.\d+\/[^\/]+\.(jpe?g|png|gif)$/i.test(x.url), x.url);
+    assert.ok(x.q && /\n看圖：.+\n考點：/.test(x.ans), x.id);
+    assert.ok(/https:\/\/doi\.org\/10\..+（CC (BY \d\.\d|BY|0)，/.test(x.src) || /（CC0，/.test(x.src), '出處與授權 ' + x.src);
+  });
+  cats.forEach(c => assert.ok(L.some(x => x.topic === c), '沒有 ' + c));
+  ['KUB', '尿路攝影', 'VCUG', '超音波', 'CT', 'MRI', '血管攝影', '尿路動力學', '核醫', '病理'].forEach(k => {
+    const x = E.api('me', 'img', { kind: k }); assert.strictEqual(x.kind, k); assert.ok(!('ans' in x) && !('src' in x), '看答案前不給答案和出處（論文題目會洩題）');
+  });
+  const x = E.api('me', 'img', { topic: '移植' }), a = E.api('me', 'imgAnswer', { id: x.id, ok: true });
+  assert.ok(a.ans && a.src && a.box === 1); assert.strictEqual(E.api('me', 'bank').imgsPublic, L.length); assert.strictEqual(E.api('me', 'bank').imgs, 0);
+  const row = E.sheets['影像'].data[0].map(() => ''); row[0] = L[0].id; row[1] = L[0].url; row[5] = 'x'; row[8] = '暫停'; E.sheets['影像'].data.push(row);
+  assert.strictEqual(E.api('me', 'img', {}).total, L.length - 1);
+  const E2 = makeEnv(); E2.studySetup(); assert.throws(() => E2.api('me', 'img', {}), /沒有符合/);
+});
+
 const qRow = (id, topic, ans, owner, q) => [id, 'mcq', '', '', topic, q || ('假題目 ' + id + ' -blocker 12'), JSON.stringify(['甲', '乙', '丙', '丁']), ans, '', '', '考古題 999', '2026-12-01', '啟用', '', '999', 130, '考古題', '999', '否', owner || ''];
 t('更正答案 A/C 兩個都算對；Symbol 字元轉 α、→；筆記系統的分類對到 12 類', () => {
   const E = makeEnv(); E.studySetup();

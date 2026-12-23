@@ -46,6 +46,7 @@ function makeEnv(opt) {
     emails_: s => String(s || '').split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(x => /@/.test(x))
   };
   vm.createContext(ctx);
+  if (opt && opt.img) vm.runInContext(fs.readFileSync(path.join(root, 'StudyImg.gs'), 'utf8'), ctx, { filename: 'StudyImg.gs' });  // 內建影像題（預設不載入，其他測試從空的影像題庫開始）
   vm.runInContext(fs.readFileSync(path.join(root, 'Study.gs'), 'utf8') + '\nthis.STUDY_TABS=STUDY_TABS;this.STUDY_CAMPBELL=STUDY_CAMPBELL;this.STUDY_BOX_DAYS=STUDY_BOX_DAYS;this.STUDY_CATS=STUDY_CATS;', ctx, { filename: 'Study.gs' });
   ctx.setToday = d => { today = d; };
   ctx.sheets = sheets;
