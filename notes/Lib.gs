@@ -1601,6 +1601,89 @@ function blankJpeg_(len, w, h) {
   return (len - 600) / (w * h) < 0.025;
 }
 
+// ---------- 太大的 .pptx 瘦身（.pptx 就是 zip）：影片、聲音換成空檔，其他原封不動搬過去 ----------
+
+// 讀 zip 目錄。read(offset, length) 回傳位元組（可以是有號的）。[{ name, off, end, csize, cd: 目錄項目的位元組 }]
+function zipDirectory_(read, size) {
+  const tailLen = Math.min(size, 65557);
+  const u = a => { const b = new Uint8Array(a.length); for (let i = 0; i < a.length; i++) b[i] = a[i] & 255; return b; };
+  const tail = u(read(size - tailLen, tailLen));
+  const n2 = (b, i) => b[i] | (b[i + 1] << 8);
+  const n4 = (b, i) => (n2(b, i) + n2(b, i + 2) * 65536);
+  let e = tail.length - 22;
+  while (e >= 0 && n4(tail, e) !== 0x06054b50) e--;
+  if (e < 0) throw new Error('不是有效的 .pptx（可能有密碼或檔案損壞）');
+  const cdSize = n4(tail, e + 12);
+  const cdOff = n4(tail, e + 16);
+  if (cdOff === 0xFFFFFFFF || n2(tail, e + 10) === 0xFFFF) throw new Error('zip64 格式不支援');
+  const cd = u(read(cdOff, cdSize));
+  const list = [];
+  for (let i = 0; i + 46 <= cd.length && n4(cd, i) === 0x02014b50;) {
+    const nl = n2(cd, i + 28);
+    const len = 46 + nl + n2(cd, i + 30) + n2(cd, i + 32);
+    let name = '';
+    for (let k = 0; k < nl; k++) name += String.fromCharCode(cd[i + 46 + k]);
+    list.push({ name: name, off: n4(cd, i + 42), csize: n4(cd, i + 20), cd: cd.slice(i, i + len) });
+    i += len;
+  }
+  if (!list.length || list.length !== n2(tail, e + 10)) throw new Error('.pptx 的目錄讀不完整');
+  const byOff = list.slice().sort((a, b) => a.off - b.off);
+  byOff.forEach((x, i) => { x.end = i + 1 < byOff.length ? byOff[i + 1].off : cdOff; });
+  return byOff;
+}
+
+// 決定換掉哪些：影片、聲音全部；還是太大才換圖（先找一張就夠的裡面最小的，沒有就從最大的開始）
+function planSlimZip_(dir, size, limit) {
+  const drop = {};
+  let total = size;
+  const take = (x, kind) => { drop[x.name] = kind; total -= x.end - x.off; };
+  dir.forEach(x => { if (/^ppt\/media\/.+\.(mp4|m4v|mov|avi|wmv|mpe?g|mkv|webm|flv|3gp|asf|ts|mp3|m4a|wav|wma|aac|aiff?|ogg|au)$/i.test(x.name)) take(x, 'av'); });
+  const imgs = dir.filter(x => /^ppt\/media\/.+\.(png|jpe?g|gif|bmp|tiff?|emf|wmf|wdp|hdp)$/i.test(x.name)).sort((a, b) => a.csize - b.csize);
+  while (total > limit && imgs.length) {
+    const i = imgs.findIndex(x => x.end - x.off >= total - limit);
+    take(imgs.splice(i < 0 ? imgs.length - 1 : i, 1)[0], 'img');
+  }
+  const kinds = Object.keys(drop).map(k => drop[k]);
+  return { drop: drop, ok: total <= limit, av: kinds.filter(k => k === 'av').length, img: kinds.filter(k => k === 'img').length };
+}
+
+// 新 zip 的內容：[{ from, len }（照抄原檔這一段）或 { bytes }]，size＝總長度
+function slimZipSegments_(dir, drop) {
+  const PNG1 = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84,
+    120, 156, 99, 248, 255, 255, 255, 127, 0, 9, 251, 3, 253, 5, 67, 69, 202, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130];   // 1×1 白點
+  const le = (n, k) => { const a = []; for (let i = 0; i < k; i++) { a.push(n % 256); n = Math.floor(n / 256); } return a; };
+  const segs = [];
+  const cds = [];
+  let at = 0;
+  const push = (seg, len) => {
+    const last = segs[segs.length - 1];
+    if (seg.from != null && last && last.from != null && last.from + last.len === seg.from) last.len += len;
+    else segs.push(seg.from != null ? { from: seg.from, len: len } : seg);
+    at += len;
+  };
+  dir.forEach(x => {
+    const cd = Array.from(x.cd);
+    const put = (i, a) => a.forEach((v, k) => { cd[i + k] = v; });
+    put(42, le(at, 4));
+    if (drop[x.name]) {
+      const data = drop[x.name] === 'img' ? PNG1 : [0];
+      const crc = le(crc32_([data]), 4);
+      const len = le(data.length, 4);
+      const name = cd.slice(46, 46 + cd[28] + cd[29] * 256);
+      const flag = [0, cd[9] & 8];                                  // 只留 UTF-8 檔名的標記
+      put(8, flag); put(10, [0, 0]); put(16, crc); put(20, len); put(24, len);
+      const head = [0x50, 0x4b, 3, 4, 20, 0].concat(flag, [0, 0], cd.slice(12, 16), crc, len, len, le(name.length, 2), [0, 0], name, data);
+      push({ bytes: head }, head.length);
+    } else push({ from: x.off }, x.end - x.off);
+    cds.push(cd);
+  });
+  const cdAt = at;
+  const dirBytes = [].concat.apply([], cds);
+  const tail = dirBytes.concat([0x50, 0x4b, 5, 6, 0, 0, 0, 0], le(dir.length, 2), le(dir.length, 2), le(dirBytes.length, 4), le(cdAt, 4), [0, 0]);
+  push({ bytes: tail }, tail.length);
+  return { segs: segs, size: at };
+}
+
 // PDF（latin1 字串）→ { pages: 頁數, images: [{ p: 頁碼, o: 位移, l: 長度, w, h }] }
 // 收 JPEG（DCTDecode，RGB／灰階）與 PNG 類（FlateDecode，多一個 z＝解碼要用的參數，貼圖時由 pdfFlatePng_ 轉成 PNG）；
 // 寬高 ≥ minPx；同一張圖出現在 ≥ 3 頁（頁首 logo、簡報背景）不收
