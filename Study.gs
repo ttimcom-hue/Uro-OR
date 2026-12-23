@@ -94,6 +94,8 @@ const STUDY_TABS = {
   '口試': ['時間', '使用者', '主題', '病例摘要', '問答紀錄', '5 項分數', '總評', '病例id', '模式', '6 項分數'],
   '錯題筆記': ['使用者', '題目 id', '盲點', '更新日期'],
   '影像': ['id', '圖片連結', '類別', '影像種類', '題目', '答案', '出處', '建立者', '狀態', '建立日期'],
+  // 有版權的圖（教科書、考古題），只給科內帳號；圖片連結填 drive:檔案ID 或 drive:壓縮檔ID/檔名.jpg（檔案不分享連結，由後端讀出來）
+  '科內影像': ['id', '圖片連結', '類別', '影像種類', '題目', '答案', '出處', '建立者', '狀態', '建立日期'],
   '病例': ['id', '類別', '標題', '主訴與病史', '鑑別診斷', '檢查與理由', '影像／檢驗判讀', '分期分級', '治療選擇', '併發症處理', '追蹤', '出處', '建立者', '狀態', '建立日期'],
   '設定': ['考試日期', '每日題數', '每日新題上限', '模考題數', '每題秒數', '主題權重', '口試每站分鐘', '口試站數', '口試考官人數', '每日新卡數'],
   '卡片': ['id', '類型', '正面', '背面', '主題', '章號', '出處', '建立日期', '建立者'],   // AI 從 Notion 知識庫產生的單字卡（全科共用）；類型改「停用」就不再出現
@@ -648,6 +650,7 @@ function studyApi_(b) {
   if (op === 'planSet') return studyPlanSet_(email, b);
   if (op === 'bank') return studyBankInfo_(email);
   if (op === 'img') return studyImgNext_(email, b);
+  if (op === 'imgPic') return studyImgPic_(email, b);
   if (op === 'imgAnswer') return studyImgAnswer_(email, b);
   if (op === 'upload') return studyUpload_(email, b);
   if (op === 'qgen') return studyQGen_(email, b);
@@ -2203,13 +2206,16 @@ function studyCaseSet_(email, b) {
 
 // ---------- 影像判讀練習（規格 9.7） ----------
 // 圖片連結只存網址（放在使用者自己的 Drive 或公開教學網站），不存圖片本身。只用教科書圖片或公開教學影像；醫院 PACS 影像不得上傳。
-const STUDY_IMG_KINDS = ['KUB', '尿路攝影', 'VCUG', '超音波', 'CT', 'MRI', '血管攝影', '尿路動力學', '核醫', '病理'];
+const STUDY_IMG_KINDS = ['KUB', '尿路攝影', 'VCUG', '超音波', 'CT', 'MRI', '血管攝影', '尿路動力學', '核醫', '病理', '結石分析', '尿液鏡檢', '內視鏡', '圖表'];
 function studyImgKind_(t) {
   const k = String(t || '').trim().toLowerCase();
   for (let i = 0; i < STUDY_IMG_KINDS.length; i++) if (STUDY_IMG_KINDS[i].toLowerCase() === k) return STUDY_IMG_KINDS[i];
   if (/動力學|urodynamic/.test(k)) return '尿路動力學';
   if (/核醫|nuclear|scan|dmsa|mag3/.test(k)) return '核醫';
   if (/病理|patholog/.test(k)) return '病理';
+  if (/結石|stone|crystal|繞射|xrd|紅外線|ftir/.test(k)) return '結石分析';
+  if (/尿沉渣|尿液|鏡檢|urinalysis|sediment/.test(k)) return '尿液鏡檢';
+  if (/內視鏡|膀胱鏡|輸尿管鏡|cystosc|ureterosc|endosc/.test(k)) return '內視鏡';
   if (/超音波|ultraso|sono/.test(k)) return '超音波';
   if (/血管攝影|angiogra/.test(k)) return '血管攝影';
   if (/尿路攝影|尿道攝影|腎盂攝影|ivu|ivp|urogra|pyelogra|urethrogra|^r[up]g$/.test(k)) return '尿路攝影';
@@ -2233,7 +2239,30 @@ function studyImgs_(ss, email) {
   const me = em_(email), rows = studyTab_(ss, '影像').rows.map(studyImg_), has = {};
   rows.forEach(x => { if (!x.owner) has[x.id] = 1; });
   const seed = typeof studyImgSeed_ === 'function' ? studyImgSeed_().filter(x => !has[x.id]) : [];
-  return rows.concat(seed).filter(x => x.id && x.url && x.status !== '暫停' && (!x.owner || x.owner === me));
+  const inside = studyInside_(email) ? studyTab_(ss, '科內影像').rows.map(studyImg_).filter(x => studyImgDrive_(x.url)) : [];
+  return inside.concat(rows, seed).filter(x => x.id && x.url && x.status !== '暫停' && (!x.owner || x.owner === me));
+}
+// 科內影像的圖片位置：drive:檔案ID 或 drive:壓縮檔ID/檔名
+function studyImgDrive_(u) { return String(u || '').match(/^drive:([\w-]{10,})(?:\/([\w.-]+\.(?:jpe?g|png)))?$/i); }
+// 科內影像的圖：檔案不開分享，由後端讀出來給科內帳號（外院帳號在 studyImgs_ 就看不到這些題）。只讀資料夾「專科讀書 科內影像…」裡的圖
+const STUDY_IMG_DIR = '專科讀書 科內影像';
+function studyImgPic_(email, b) {
+  if (!studyInside_(email)) throw new Error('找不到這張影像');
+  const x = studyImgs_(studySS_(), email).find(y => y.id === String(b.id || '')), m = x && studyImgDrive_(x.url);
+  if (!m) throw new Error('找不到這張影像');
+  let blob;
+  try {
+    const f = DriveApp.getFileById(m[1]), P = f.getParents();
+    let ok = false;
+    while (P.hasNext()) if (P.next().getName().indexOf(STUDY_IMG_DIR) === 0) ok = true;
+    if (!ok) throw new Error('不在科內影像資料夾');
+    blob = f.getBlob();
+    if (m[2]) blob = Utilities.unzip(blob.setContentType('application/zip')).find(z => z.getName().split('/').pop() === m[2]);
+  } catch (e) { throw new Error('圖片讀取失敗：' + e.message); }
+  if (!blob) throw new Error('圖片讀取失敗：壓縮檔裡沒有 ' + m[2]);
+  const type = /\.png$/i.test(m[2] || blob.getName()) ? 'image/png' : 'image/jpeg';
+  if (!m[2] && !/^image\/(png|jpe?g)$/.test(blob.getContentType())) throw new Error('圖片讀取失敗：不是圖片檔');
+  return { id: x.id, src: 'data:' + type + ';base64,' + Utilities.base64Encode(blob.getBytes()) };
 }
 // 下一張影像：到期的優先（Leitner，沿用「狀態」分頁），其次沒做過的，最後最早到期的。答案要按「看答案」才給
 function studyImgNext_(email, b) {
@@ -2249,7 +2278,8 @@ function studyImgNext_(email, b) {
   const fresh = studyShuffle_(L.filter(x => !st[x.id]));
   const rest = L.filter(x => st[x.id] && st[x.id].next > today).sort((a, b2) => st[a.id].next < st[b2.id].next ? -1 : 1);
   const x = (due.concat(fresh, rest))[0];
-  return { id: x.id, url: x.url, topic: x.topic, kind: x.kind, q: x.q, total: L.length, due: due.length, fresh: fresh.length };
+  const pic = !!studyImgDrive_(x.url);
+  return { id: x.id, url: pic ? '' : x.url, pic: pic, topic: x.topic, kind: x.kind, q: x.q, total: L.length, due: due.length, fresh: fresh.length };
 }
 function studyImgAnswer_(email, b) {
   const id = String(b.id || '');
