@@ -9,7 +9,7 @@ const ok = name => { n++; console.log('✓ ' + name); };
 
 (async () => {
   let chromium; try { ({ chromium } = require('playwright')); } catch (e) { console.log('（沒有 playwright，略過瀏覽器測試）'); return; }
-  const E = makeEnv({ props: { STUDY_NOTION_TOKEN: 'tok', STUDY_NOTION_ROOT: 'abcd0000000000000000000000000001' } });
+  const E = makeEnv({ img: true, props: { STUDY_NOTION_TOKEN: 'tok', STUDY_NOTION_ROOT: 'abcd0000000000000000000000000001' } });
   E.studySetup();
   E.sessEmail_ = s => (s === 'sess1' ? 'r3@example.com' : '');
   E.sheets['必背'].data.push([0, '尿酸結石', '鹼化尿液 pH 6.0–6.5（假資料）', '', 'AI 整理', '結石'], [0, '🧠 COLA 口訣', 'Cystine、Ornithine、Lysine、Arginine', '', '口訣', '結石'],
@@ -28,6 +28,7 @@ const ok = name => { n++; console.log('✓ ' + name); };
   await page.route('**/*', async route => {
     const u = new URL(route.request().url());
     if (u.protocol === 'file:') return route.continue();
+    if (/pmc-oa-opendata/.test(u.hostname)) return route.fulfill(process.env.GIMG ? { path: process.env.GIMG } : { contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>' });
     if (u.hostname !== 'script.google.com') return route.abort();
     const J = v => route.fulfill({ contentType: 'application/json', body: JSON.stringify(v) });
     if (route.request().method() === 'POST') {
@@ -181,6 +182,19 @@ const ok = name => { n++; console.log('✓ ' + name); };
   assert.ok(/20 天/.test(await page.textContent('#hsub')));
   if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-sprint.png', fullPage: true });
   ok('考前衝刺：填自己的考試日期，今日出現總複習');
+
+  // 影像：不用先上傳就有內建的公開影像；看答案前不顯示出處，答案分行、原論文可以點
+  await page.evaluate(() => { location.hash = 'img'; }); await page.waitForSelector('text=不用先上傳');
+  await page.selectOption('#imk', '超音波'); await page.selectOption('#imt', '外傷'); await page.click('[data-act=imgnext]');
+  await page.waitForSelector('img[alt=練習影像]');
+  assert.ok(!/doi\.org|原論文/.test(await page.innerHTML('#main')), '看答案前不洩漏論文');
+  await page.click('[data-act=imgshow]'); await page.waitForSelector('text=看圖：');
+  assert.ok(/^https:\/\/doi\.org\/10\./.test(await page.getAttribute('#main .src a', 'href')));
+  assert.ok(/CC BY/.test(await page.textContent('#main .src')));
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-img.png', fullPage: true });
+  await page.click('[data-act=imgok][data-ok="1"]'); await page.waitForSelector('[data-act=imgshow]');
+  assert.ok(E.sheets['狀態'].data.some(r => /^pmc/.test(r[1]) && r[2] === 1), '記進複習排程');
+  ok('影像：內建公開影像、看答案才給出處、記進複習');
 
   assert.deepStrictEqual(errs, [], '沒有 JS 錯誤');
   await browser.close();

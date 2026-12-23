@@ -71,4 +71,17 @@ assert.strictEqual(g(['已討論-待手術', 'A', '20000001', day(3), 'RARP', da
 assert.strictEqual(g(['已討論-待手術', 'A', '20000001', '', '', day(-7)]), 'todo', '沒手術日照舊放待手術');
 assert.strictEqual(g(['待討論', 'A', '20000001', day(9), 'RARP', '']), 'pend');
 assert.strictEqual(g(['已開刀', 'A', '20000001', day(-9), 'RARP', day(-14)]), '');
+// 這次不討論就來不及；術前缺項
+const late = ['待討論', 'A', '20000001', day(5), 'RARP', '', day(1)];
+assert.strictEqual(ctx.item(late, new Map(), t0, ymd(day(2))).g, 'late'); assert.strictEqual(ctx.item(late, new Map(), t0, ymd(day(0))).g, 'pend');
+const dv = Array(19).fill(''); dv[4] = 'RARP'; dv[8] = '9.9'; dv[13] = 45;
+const pre = JSON.parse(JSON.stringify(ctx.item(late, new Map([['20000001', dv]]), t0).pre));
+assert.deepStrictEqual(pre.filter(x => x[1]), [['PSA', '9.9'], ['攝護腺體積', '45 cc']]); assert.strictEqual(pre.length, 7);
+// 網頁儲存：改手術日、診斷；日期格式不對擋下；別人先改過不寫
+vm.runInContext('this.save=ccSave_;csSyncSoon_=()=>{};SpreadsheetApp.flush=()=>{};', ctx);
+const gr = trk.getRange; trk.getRange = (...a) => Object.assign(gr(...a), { getValue: () => gr(...a).getValues()[0][0] });
+let sv = ctx.save({ mrn: '10000008', set: { d: ymd(day(20)), dx: '=假診斷' }, prev: { d: ymd(day(10)), dx: '' } }, '測試');
+assert.ok(sv.ok && sv.changed === 2 && sv.item.d === ymd(day(20))); assert.strictEqual(trk.cells['9,10'], '假診斷', '不變成公式'); assert.ok(trk.cells['9,4'] instanceof Date);
+assert.throws(() => ctx.save({ mrn: '10000008', set: { d: '12/3' }, prev: {} }, ''), /date/);
+sv = ctx.save({ mrn: '10000008', set: { d: '' }, prev: { d: ymd(day(10)) } }, ''); assert.deepStrictEqual([...sv.conflict], ['d']); assert.ok(trk.cells['9,4'] instanceof Date);
 console.log('癌症討論會：狀態自動更新測試通過');

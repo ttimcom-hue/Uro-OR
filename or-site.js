@@ -107,7 +107,8 @@ function rep(s,L){L.forEach(function(w){s=s.replace(w[0],w[1])});return s}
 function walk(n){if(n.nodeType===3){var s=rep(n.data,WORDS);if(n.parentNode&&n.parentNode.closest&&n.parentNode.closest('svg'))s=rep(s,EX);if(s!==n.data)n.data=s;return}
  if(n.nodeType===1&&n.placeholder){var h=rep(rep(n.placeholder,EX),WORDS);if(h!==n.placeholder)n.placeholder=h}
  if(n.nodeType!==1||/^(SCRIPT|STYLE|TEXTAREA)$/.test(n.nodeName))return;for(var c=n.firstChild;c;c=c.nextSibling)walk(c)}
-function bar(){var d=document.getElementById('siteBar');if(!d){d=document.createElement('div');d.id='siteBar';document.body.insertBefore(d,document.body.firstChild);d.addEventListener('click',click)}
+function bar(){if(!document.body)return;   // 設定比網頁先回來：start() 會再畫
+ var d=document.getElementById('siteBar');if(!d){d=document.createElement('div');d.id='siteBar';document.body.insertBefore(d,document.body.firstChild);d.addEventListener('click',click)}
  d.style.cssText='background:#e8f1fb;color:#123a5c;border-bottom:1px solid #b9d3ea;padding:6px 12px;font:13.5px/1.6 system-ui,sans-serif;display:flex;gap:4px 12px;align-items:center;justify-content:center;flex-wrap:wrap';
  var A='style="color:#0b4a7a;font-weight:700"';
  d.innerHTML='<b>🏥 '+esc(title)+'</b><span>'+(cur.be?(ROS?'班表':'刀表')+'同步到你們自己的試算表':(ROS?'班表':'刀表')+'只存在這台裝置')+'</span>'+(ROS?'<a href="index.html?site='+code+'#res" '+A+'>👥 改人員（刀房版）</a>':'<a href="roster.html?site='+code+'" '+A+'>🧮 排班</a>')+(pend?'<a href="#" data-sget '+A+'>⬇ 套用同事改的新設定</a>':'')+(ROS?'':'<a href="#" data-sput '+A+'>💾 把設定存回平台</a>')+'<a href="open.html#board" '+A+'>共用工具站</a><span id="siteMsg"></span>'}

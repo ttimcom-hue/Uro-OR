@@ -9,12 +9,12 @@
 - 科務入口首頁（`hub.html` 的 `home`）：同一件事只放一個地方，新功能先併進現有的卡；改完跑 `node test/hub-home-test.js`。
 - 科務入口「👤 我的今天」（`hub.html` 的 `myCard`；住院醫師刀房來自調度板存檔時寫的 `days/….out`，指紋算法 `site.js` 的 `daySig`）：改完跑 `node test/hub-my-test.js`。
 - 科務入口「🔎 全站搜尋」（`hub.html` 的 `qItems`）：改完跑 `node test/hub-search-test.js`；**不能把刀表、急診刀、交班、癌症討論會放進搜尋**。
-- 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試；自動紀錄（`csAutoGet_`／`csAutoSet_`）改完跑 `node test/cancer-auto-test.js`；A+ 加入病理（`ccPath_`）跑 `node test/cancer-path-test.js`；狀態自動更新（`csAdvance_`）與手機版分組（`ccItem_`）跑 `node test/cancer-advance-test.js`。
+- 癌症討論會追蹤表：讀 `cancer/開發說明.md`。結構與公式在 `cancer/CancerSheet.gs`，刀表解析規則可用 `node cancer/parse.js cancer/sample-or.txt` 測試；自動紀錄（`csAutoGet_`／`csAutoSet_`）改完跑 `node test/cancer-auto-test.js`；A+ 加入病理（`ccPath_`）跑 `node test/cancer-path-test.js`；狀態自動更新（`csAdvance_`）與手機版分組（`ccItem_`）跑 `node test/cancer-advance-test.js`；網站頁面（`cancer.html`）跑 `node test/cancer-page-test.js`。
 - 登入與「📨 申請存取權」（`auth.js`、`Code.gs` 的登入部分）：說明在 `docs/登入與權限.md`。改完跑 `node test/access-request-test.js` 與 `node test/gas-login-test.js`。Google 網址版網頁（`Code.gs` 的 `gasPage_`，`?page=study` 等）改完跑 `node test/gas-page-test.js`。
 - 展示版（`demo.html`、`demo.js`，給外院看的假資料版本）：說明在 `docs/共用架構.md`「展示版」。新增網站要在 `<head>` 載入 `demo.js`；程式裡加了真名要同步加進 `demo.js` 的 `NAMES`。改完跑 `node test/demo-test.js`。
 - Apps Script 自動更新（`Updater.gs`，含科務入口「🔄 立即更新」，說明在 `docs/共用架構.md`）：改完跑 `node test/gh-update-test.js`；其他主治在自己交班單建立側邊欄（`ghSidebarFor_`／`ghDocPush_`）跑 `node test/gh-sidebar-test.js`。
 - 每日備份（`Code.gs` 的 `dailyBackup`）：說明在 `docs/共用架構.md`「每日備份」。改完跑 `node test/backup-test.js`。
-- 泌尿科科會網站（`meeting.html`）的事項追蹤：改完跑 `node test/meeting-todo-test.js`。
+- 泌尿科科會網站（`meeting.html`）：改完跑 `node test/meeting-todo-test.js`（事項追蹤）與 `node test/meeting-layout-test.js`（版面、重複會議合併）；說明在 `docs/科會.md`。
 - 交班單小幫手（Google 文件側邊欄）：`HandoffDoc.gs`，改完跑 `node test/handoff-doc.js`；交班網站伺服器程式改完跑 `node test/handoff-server.js`；交班網站頁面（`handoff.html`）的貼上流程跑 `node test/handoff-split-test.js` 與 `node test/handoff-paste-test.js`。
 - 住院醫師排班：`roster.html`（說明在 `docs/排班.md`）。改完跑 `node test/roster-test.js` 與 `node test/roster-page-test.js`（整頁瀏覽器測試：預班、換班申請、方案、版本）。
 - A+ 交班小幫手（Chrome 外掛，`aplus-ext/`）：說明在 `docs/A+交班小幫手.md`。改完跑 `node test/aplus-ext-test.js`、`node test/aplus-remind-test.js`（入院提醒 `remind.js`）、`node test/aplus-bg-test.js`、`node test/aplus-cfg-test.js`（個人提示詞與自己的交班單，`Code.gs` 的 `hoApCfg*`）與 `node test/aplus-flow-test.js`（面板整套流程），並把 `aplus-ext/manifest.json` 的 version 加一（院內電腦靠版本號自動更新）。
