@@ -166,7 +166,7 @@ const OUT=()=>!!QS||!!(I&&I.inside===false);
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-outlogout]')){e.preventDefault();AUTH.logout()}});
 function head(){
  $('#ex').hidden=EXAMS.length<2;$('#ex').style.display=EXAMS.length<2?'none':'';$('#ex').innerHTML=EXAMS.map(([k,n])=>`<button class="${exam===k?'on':''}" data-exam="${k}">${n}</button>`).join('');
- const fv=LS.get('fav');$('#tabs').innerHTML=(fv&&fv.id?`<a href="${runU(fv.id)}">★ ${esc(fv.t)}</a>`:'')+TL().map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(QS?'<span class="sep"></span><a href="open.html#study">其他讀書網站</a>':(SX?`<span class="sep"></span><a href="surg.html?exam=${SX.other[0]}">換到${SX.other[0]==="atls"?" ":""}${SX.other[1]}</a>`:'')+(OUT()?'':(SX?'':'<span class="sep"></span>')+'<a href="hub.html">科務入口</a>'));
+ $('#tabs').innerHTML=TL().map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(QS?'<span class="sep"></span><a href="open.html#study">其他讀書網站</a>':(SX?`<span class="sep"></span><a href="surg.html?exam=${SX.other[0]}">換到${SX.other[0]==="atls"?" ":""}${SX.other[1]}</a>`:'')+(OUT()?'':(SX?'':'<span class="sep"></span>')+'<a href="hub.html">科務入口</a>'));
  $('#tools').innerHTML=(window.AUTH?(OUT()?AUTH.badge('#').replace('<a href="#"','<a href="#" data-outlogout title="登出"'):AUTH.badge('hub.html#me')):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  $('#hsub').innerHTML=QS?esc(QS.d||[QS.by,'背題・刷題・模考・錯題本'].filter(Boolean).join('｜')):exam==='atls'?'ATLS 考古題刷題・模考・重點':'外科專科考古題刷題・模考・重點｜詳解與重點整理：神經外科 黃國勛醫師（他的網站：'+CREDIT.map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener">${n}</a>`).join('、')+'）'}
 function gate(){
@@ -412,10 +412,9 @@ function viewProg(){if(!I.total)return empty();
 let MY=null;
 const runU=id=>'open-run.html?t='+encodeURIComponent(id)+'&exam='+encodeURIComponent(exam);
 async function loadMine(){const B=[['b-sprint','25 分鐘衝刺','設一段時間連續刷題，不會的和到期的先出'],['b-weak','弱點優先輪讀','從最弱的主題開始，題目直接看、點開才有答案'],['b-plan','考前倒數計畫','填考試日和休息日，把還不會的題目分到每一天']].map(([id,t,d])=>({id,t,d,by:'內建'}));
- MY={list:B,wait:true};render();try{const j=await api('op.list');MY={list:(j.tools||[]).filter(t=>t.cat==='讀書方式'&&t.app).sort((a,b)=>(b.can-a.can)||(b.like-a.like)||(b.ts-a.ts)).concat(B)}}catch(e){MY={list:B,err:e.message}}render()}
-function viewMine(){if(!I.total)return empty();if(!MY)return '<p class="muted">載入中…</p>';const fav=LS.get('fav');
- return `<div class="card"><h2>選一種適合自己的讀法</h2><p class="muted">都是用你現在的題庫和進度，標「會／不會」會和背題、刷題一起算。題目只在你的裝置上，寫程式的人看不到。</p><div class="row"><a class="btn" href="open.html?new=study#tools">＋ 用 AI 設計我的讀法</a></div></div>
- ${MY.list.map(t=>`<div class="card"><h2>${esc(t.t)}${t.can?' <span class="tag">我的</span>':''}</h2><p class="muted">${t.d?esc(t.d)+'｜':''}${esc(t.by||'匿名')}${t.like?'・👍 '+(+t.like||0):''}</p><div class="row"><a class="btn" href="${runU(t.id)}">開始</a><button class="btn ghost" data-act="fav" data-k="${esc(t.id)}" aria-pressed="${!!fav&&fav.id===t.id}">${fav&&fav.id===t.id?'★ 已放在最上面':'☆ 放在最上面'}</button><a class="btn ghost" href="open.html?edit=${encodeURIComponent(t.id)}#tools">${t.can?'編輯':'改成我的'}</a></div></div>`).join('')}${MY.wait?'<p class="muted">讀取大家的讀法…</p>':MY.err?`<p class="muted">讀不到大家的讀法（${esc(MY.err)}），內建的可以先用。</p>`:''}`}
+ MY={list:B};render();try{const j=await api('op.list');MY={list:(j.tools||[]).filter(t=>t.cat==='讀書方式'&&t.app).sort((a,b)=>(b.can-a.can)||(b.ts-a.ts)).concat(B)}}catch(e){MY={list:B,err:e.message}}render()}
+function viewMine(){if(!I.total)return empty();if(!MY)return '<p class="muted">載入中…</p>';
+ return `<div class="card"><h2>換一種讀法</h2><p class="muted">用同一份題庫和進度。</p>${MY.list.map(t=>`<div class="row" style="justify-content:space-between;border-top:1px solid var(--line);padding:10px 0;margin:0"><div style="flex:1 1 220px"><a href="${runU(t.id)}"><b>${esc(t.t)}</b></a>${t.can?' <span class="tag">我的</span>':''}<div class="muted">${esc(t.d)}${t.by==='內建'?'':(t.d?'・':'')+esc(t.by||'匿名')}</div></div><a class="btn ghost" href="open.html?edit=${encodeURIComponent(t.id)}#tools">${t.can?'編輯':'改成我的'}</a></div>`).join('')}${MY.err?`<p class="muted">讀不到大家的讀法（${esc(MY.err)}），內建的可以先用。</p>`:''}<div class="row"><a class="btn" href="open.html?new=study#tools">＋ 設計我的讀法</a></div></div>`}
 function viewBank(){
  return (QS?`<div class="notice">📌 只上傳你有權使用的題目。國家考試的試題依著作權法第 9 條可以自由使用；學會考題、教科書、補習班講義通常有著作權，<b>不要公開</b>。沒有公開也沒有投稿的，只有你自己看得到。請勿放病人資料。</div>`:`<div class="notice">📌 考古題、ATLS 手冊和補習班講義都有著作權：只上傳<b>自己整理、自己使用</b>的內容。題目存在私人的 Google 試算表，<b>沒有投稿的只有你自己看得到</b>，GitHub 公開網站上沒有任何題目。請勿放病人資料（病歷號、身分證號、電話會被擋下）。</div>`)+`
  <div class="card"><h2>${ename()}題庫</h2><p class="muted">你上傳的 ${I.mine} 題${I.pub?`・公用 ${I.pub} 題`:''}${I.give&&I.give.wait?`・投稿待審 ${I.give.wait} 題`:''}${I.give&&I.give.ok?`・投稿已公開 ${I.give.ok} 題`:''}${I.review?`・<b>待查 ${I.review} 題</b>（沒有答案，補上後重傳同一題就會更新）`:''}</p>
@@ -500,7 +499,6 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  else if(a==='msend'){const L=(tab==='wrong'?W:D).list,q=L[cur];if(q&&msel[q.id])pick(msel[q.id],L,tab==='wrong'?'wrong':'today')}
  else if(a==='uexp'||a==='uno'){const q=((tab==='wrong'?W:D)||{list:[]}).list[cur];if(!q)return;und[q.id]=a==='uno'?2:1;render();if(a==='uno'){const x={id:q.id,known:false,op:'mark'};try{await api('surg.mark',x)}catch(e){if(e.message==='auth')return;const Q=LS.get(QK)||[];Q.push(Object.assign({exam},x));LS.set(QK,Q)}}}
  else if(a==='ptop'){topic=k;D=null;cur=0;picked={};loadToday()}
- else if(a==='fav'){const f=LS.get('fav'),x=MY.list.find(y=>y.id===k);LS.set('fav',f&&f.id===k||!x?null:{id:x.id,t:String(x.t).slice(0,12)});render()}
  else if(a==='fkey')fkey(k);
  else if(a[0]==='x'&&XA[a])XA[a](t);
  else if(a==='fyes')fmark(true);
