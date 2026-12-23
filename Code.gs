@@ -773,6 +773,7 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.action==='meetingCal'){if(!canPHI_(p.sess))return deny();return run(meetingCal)}
   if(p.action==='confRefresh'){if(authOn()&&!sessEmail_(p.sess))return deny();return run(()=>{if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');const log=confRefresh_(true);return{log,cal:meetingCalRead()}})}
   // 🔔 手機通知（Push.gs）：公鑰公開；pushmsg 要帶訂閱代號，只回這台裝置最近一則一般文字通知
+  if(p.action==='linebot')return run(()=>linePub_());  // 科務入口「LINE 小幫手」：機器人名稱和加好友 ID
   if(p.action==='vapid')return run(()=>pushPub_());
   if(p.action==='pushmsg')return run(()=>pushMsg_(p.id));
   if(p.action==='cancerStatus')return run(cancerStatus);

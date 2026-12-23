@@ -9,11 +9,13 @@
   2. 把 Channel ID 和 Channel secret 貼到設定頁（或改貼長期的 Channel access token）。`lineSetup_` 先向 LINE 確認金鑰，再產生 `LINE_HOOK`、用 LINE 的 API 填好 Webhook 網址。每存一次就換一組 `LINE_HOOK`，網址外流時重存一次即可。
   3. LINE 後台的開關（LINE 沒有開放 API，要自己按）：Webhook 開、自動回應訊息關、歡迎訊息關、加入群組接受。
   4. 加好友私訊「選單」測試，再邀進群組；大家按「👤 我的」選自己的名字（或打「我是 名字」）。
+- **科務入口「LINE 小幫手」頁**（`hub.html#bot`，`botPage()`，首頁工具圖示）：加好友連結、QR code（LINE 官方的 `qr-official.line.me`，讀不到就不顯示）、怎麼用；不用登入。名稱和 ID 來自 `?action=linebot`（`linePub_`，只回這兩個公開的值，記在 `LINE_BID`／`LINE_NAME`）。測試：`node test/line-bot-test.js`。
 - **伺服器**：`doPost` 的 `line.state`／`line.test`／`line.save`／`line.off` → `lineAdmin_`（要登入而且是管理員；沒啟用登入時一律拒絕）。指令碼屬性 `LINE_CID`、`LINE_SECRET`（或 `LINE_TOKEN`）、`LINE_HOOK`，**不寫進 repo、不回傳、不記在 log**。送訊息一律用 `lineTok_()` 拿金鑰（用 ID＋secret 換 15 分鐘的，快取 13 分鐘），不要直接讀 `LINE_TOKEN`。
 - `lineHook_` 要用 `HtmlService` 回應：`ContentService` 會先回 302 轉址，LINE 會當成失敗。設定頁「最近收到訊息」只記時間和回覆代碼（快取 6 小時），不記內容。
 - **按鈕**（2026-12-22 使用者：希望用按的，不要打字）：每顆按鈕送 postback `do|動作|參數`，由 `lineDo_` 處理；三個地方共用同一組動作：
   - **選單卡片** `lineMenuCard_`（打「選單」或 @機器人；群組、電腦版都能用）、「更多」`lineMoreCard_`（公告列表、讀書、我是誰、說明、各網站連結）。
-  - **底部選單**（圖文選單，LINE 只在私訊顯示）：圖片 `img/line-menu.png`，用 `node img/make-line-menu.js` 產生；按鈕順序 `LINE_MENU_ACTS` 要跟圖片一樣。機器人收到訊息時 `lineMenuAuto_` 自動安裝（失敗 30 分鐘後再試，設定頁「重新檢查」會馬上試），**改圖或改按鈕要把 `LINE_MENU_VER` 加一**。
+  - **圖片**都是 `img/make-line-menu.js` 自己畫的（吉祥物「小腎」、粉圓字型 OFL；字型不放 repo，用法在檔頭）：`line-menu.png` 底部選單、`line-hero.png` 選單卡片橫幅、`line-bot.png` 大頭貼（LINE 後台要自己上傳，API 不能換）、`line-icon-192.png` 科務入口。**不用醫院院徽、照片或網路圖片**（沒有授權，repo 是公開的）。
+  - **底部選單**（圖文選單，LINE 只在私訊顯示；最上面的橫幅開科務入口）：圖片 `img/line-menu.png`；按鈕順序 `LINE_MENU_ACTS` 要跟圖片一樣。機器人收到訊息時 `lineMenuAuto_` 自動安裝（失敗 30 分鐘後再試，設定頁「重新檢查」會馬上試），**改圖或改按鈕要把 `LINE_MENU_VER` 加一**。
   - **快速按鈕** `lineQuick_`：附在每次回覆下面，只有手機看得到。
   - 今天（刀房台數、值班、今明活動、3 天內公告；**不放刀的內容**）、值班（前一天／後一天／選日期）、我的（值班、要報告的與預報日、科會待辦、還沒回覆的活動）、出席（卡片多「誰還沒回」：`lineNoReply_`，邀請對象和休假／值班規則同 `calendar.html`）、發公告（手機自動打開鍵盤並填好「#公告 」）、傳會議圖（群組：按的那個人 10 分鐘內的下一張圖才處理，一次一張）。
   - **選「我是誰」** `lineWhoCards_`：沒綁定的人按「我的」或「參加」就出現名冊按鈕，選完直接登記剛剛的出席；已綁定的人按到別人的名字會先問。

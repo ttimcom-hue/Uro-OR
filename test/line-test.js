@@ -148,14 +148,16 @@ assert.ok(!ctx.cal['l:m2']);
   assert.strictEqual(hook([img('m8', 'U2')]).length, 0); assert.ok(/會議 1 場/.test(reply(hook([img('m9', 'U1')])))); assert.strictEqual(hook([img('m10', 'U1')]).length, 0);
   assert.ok(ctx.cal['l:m9'] && !ctx.cal['l:m8'] && !ctx.cal['l:m10']);
   // 底部選單：前面的訊息已經自動裝好一次，之後不再裝
-  assert.strictEqual(props.LINE_MENU_V, '1'); const mk = menu.filter(x => /bot\/richmenu$/.test(x.url)); assert.strictEqual(mk.length, 1);
-  const A = mk[0].b.areas; assert.strictEqual(A.length, 9); assert.strictEqual(A.reduce((n, a) => n + a.bounds.width * a.bounds.height, 0), 2500 * 1686); A.forEach(a => walk(a)); assert.strictEqual(A[6].action.fillInText, '#公告 ');
+  const MV = vm.runInContext('LINE_MENU_VER', ctx); assert.strictEqual(props.LINE_MENU_V, MV); const mk = menu.filter(x => /bot\/richmenu$/.test(x.url)); assert.strictEqual(mk.length, 1);
+  const A = mk[0].b.areas; assert.strictEqual(A.length, 10); assert.strictEqual(A[0].action.type, 'uri'); A.forEach((a, i) => A.slice(i + 1).forEach(b => assert.ok(a.bounds.x + a.bounds.width <= b.bounds.x || b.bounds.x + b.bounds.width <= a.bounds.x || a.bounds.y + a.bounds.height <= b.bounds.y, '格子重疊'))); assert.strictEqual(A.reduce((n, a) => n + a.bounds.width * a.bounds.height, 0), 2500 * 1686); A.forEach(a => walk(a)); assert.strictEqual(A[7].action.fillInText, '#公告 ');
   assert.ok(menu.some(x => /user\/all\/richmenu\//.test(x.url)));
   // 圖片上傳失敗：刪掉建到一半的選單、不影響回覆、30 分鐘內不重試
   props.LINE_MENU_V = 'old'; delete cache.linemenutry; menuBad = /content$/; menu.length = 0;
   assert.ok(/☀️/.test(reply(hook([pb('do|today')])))); assert.strictEqual(props.LINE_MENU_V, 'old'); assert.ok(menu.some(x => x.m === 'delete'));
-  menu.length = 0; hook([pb('do|today')]); assert.strictEqual(menu.length, 0); menuBad = null; delete cache.linemenutry; hook([pb('do|today')]); assert.strictEqual(props.LINE_MENU_V, '1');
+  menu.length = 0; hook([pb('do|today')]); assert.strictEqual(menu.length, 0); menuBad = null; delete cache.linemenutry; hook([pb('do|today')]); assert.strictEqual(props.LINE_MENU_V, MV);
   // 圖片大小符合 LINE 規定（1 MB、2500×1686）
+  { const c = msgs(hook([pb('do|menu')]))[0].contents; assert.strictEqual(c.body.contents.reduce((n, r) => n + r.contents.length, 0), 9); assert.ok(/^https:.*img\/line-hero\.png/.test(c.hero.url)); }
+  for (const [f, max] of [['line-hero', 1e6], ['line-icon-192', 6e4]]) assert.ok(fs.statSync(path.join(__dirname, '..', 'img', f + '.png')).size < max, f);
   const png = fs.readFileSync(path.join(__dirname, '..', 'img', 'line-menu.png')); assert.ok(png.length < 1e6); assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2500, 1686]);
   store['meeting/plan'] = null; store['common/people'].people.length = 2; delete store['days/' + today]; props.LINE_USERS = JSON.stringify({ U1: 'r1' });
 }
@@ -226,6 +228,13 @@ assert.ok(/還沒開放/.test(reply(hook([text('讀書', { type: 'user', userId:
   const post = (action, o, sess) => JSON.parse(ctx.T.doPost({ parameter: {}, postData: { contents: JSON.stringify(Object.assign({ action, sess: sess === undefined ? 'b' : sess }, o)) } }).t);
   vm.runInContext("out=o=>({t:JSON.stringify(o)})", ctx);
   ['LINE_TOKEN', 'LINE_HOOK', 'LINE_CID', 'LINE_SECRET'].forEach(k => delete props[k]);
+  // 科務入口的加好友資訊：沒設定就沒有；問過一次就記住、問不到不會一直問；不含金鑰
+  const pub = () => vm.runInContext('linePub_()', ctx);
+  assert.strictEqual(pub().on, false); assert.strictEqual(calls.length, 0);
+  Object.assign(props, { LINE_HOOK: 'h', LINE_CID: '2001234567', LINE_SECRET: 'f'.repeat(32) }); delete cache.linetok;
+  assert.strictEqual(pub().on, false); const n0 = calls.length; pub(); assert.strictEqual(calls.length, n0, '10 分鐘內不重問');
+  props.LINE_SECRET = SEC; delete cache.linepubtry; assert.strictEqual(JSON.stringify(pub()), '{"on":true,"bid":"@123abcde","name":"泌尿科小幫手"}'); const n1 = calls.length; pub(); assert.strictEqual(calls.length, n1);
+  ['LINE_HOOK', 'LINE_CID', 'LINE_SECRET', 'LINE_BID', 'LINE_NAME'].forEach(k => delete props[k]); delete cache.linetok; delete cache.linepubtry; calls.length = 0;
   // 沒登入、不是管理員、沒啟用登入：全部擋下
   for (const a of ['line.state', 'line.save', 'line.off', 'line.test', 'line.xxx']) for (const s of ['', 'r']) assert.strictEqual(post(a, { id: '2001234567', secret: SEC }, s).err, 'admin', a);
   ctx.auth = false; assert.strictEqual(post('line.save', { id: '2001234567', secret: SEC }).err, 'admin'); ctx.auth = true;
