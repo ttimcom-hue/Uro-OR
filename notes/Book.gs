@@ -32,8 +32,10 @@ function slidesToPdf_(fileId) {
   const src = DriveApp.getFileById(fileId);
   let gid = fileId;
   let temp = '';
+  let slim = null;
   if (src.getMimeType() !== 'application/vnd.google-apps.presentation') {
-    const r = UrlFetchApp.fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/copy?supportsAllDrives=true`, {
+    if (src.getSize() > SLIDES_CONVERT_MAX) slim = slimPptx_(src);   // 太大：先做一份拿掉影片的暫存檔再轉
+    const r = UrlFetchApp.fetch(`https://www.googleapis.com/drive/v3/files/${slim ? slim.id : fileId}/copy?supportsAllDrives=true`, {
       method: 'post',
       contentType: 'application/json',
       headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
@@ -41,18 +43,76 @@ function slidesToPdf_(fileId) {
       payload: JSON.stringify({ name: '轉檔暫存_' + src.getName(), mimeType: 'application/vnd.google-apps.presentation', parents: [secret_('PROCESSED_FOLDER_ID')] }),
       muteHttpExceptions: true
     });
-    if (r.getResponseCode() !== 200) throw fileError_(`簡報轉檔失敗（${r.getResponseCode()}）：檔案可能損壞、有密碼或超過 100 MB。${r.getContentText().slice(0, 200)}`);
+    if (slim) { try { DriveApp.getFileById(slim.id).setTrashed(true); } catch (e) {} }
+    if (r.getResponseCode() !== 200) throw fileError_(`簡報轉檔失敗（${r.getResponseCode()}）：檔案可能損壞、有密碼或太大。請用 PowerPoint 開啟 →「另存新檔」選 PDF，改上傳那份 PDF。${r.getContentText().slice(0, 200)}`);
     gid = temp = JSON.parse(r.getContentText()).id;
   }
   try {
     const pdf = DriveApp.getFileById(gid).getAs('application/pdf');
     pdf.setName('投影片PDF_' + src.getName().replace(/\.[^/.]+$/, '') + '.pdf');
     const out = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID')).createFile(pdf);
+    if (slim && slim.note) out.setDescription(slim.note);
     Logger.log(`簡報已轉成 PDF：${out.getName()}（${(out.getSize() / 1048576).toFixed(1)} MB）`);
     return out.getId();
   } finally {
     if (temp) { try { DriveApp.getFileById(temp).setTrashed(true); } catch (e) {} }
   }
+}
+
+// Google 轉檔上限 100 MB：.pptx 超過時另做一份瘦身的暫存檔（影片、聲音換成空檔，還不夠才拿掉最少的圖），原檔不動
+const SLIDES_CONVERT_MAX = 100 * 1024 * 1024;
+
+function slimPptx_(src) {
+  const id = src.getId();
+  const size = src.getSize();
+  const mb = (size / 1048576).toFixed(0);
+  const help = '請用 PowerPoint 開啟 →「另存新檔」選 PDF，改上傳那份 PDF。';
+  if (!/\.pptx$/i.test(src.getName())) throw fileError_(`簡報 ${mb} MB，超過 Google 轉檔上限 100 MB。${help}`);
+  let dir;
+  try { dir = zipDirectory_((o, l) => driveBytes_(id, o, l), size); } catch (e) { throw fileError_(`簡報 ${mb} MB，超過 Google 轉檔上限 100 MB，自動瘦身失敗（${e.message}）。${help}`); }
+  const plan = planSlimZip_(dir, size, SLIDES_CONVERT_MAX - 1024 * 1024);
+  if (!plan.ok) throw fileError_(`簡報 ${mb} MB，拿掉影片和圖片後仍超過 Google 轉檔上限 100 MB。${help}`);
+  const out = slimZipSegments_(dir, plan.drop);
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+    method: 'post',
+    contentType: 'application/json; charset=UTF-8',
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': src.getMimeType(), 'X-Upload-Content-Length': String(out.size) },
+    payload: JSON.stringify({ name: '轉檔暫存_' + src.getName(), mimeType: src.getMimeType(), parents: [secret_('PROCESSED_FOLDER_ID')] }),
+    muteHttpExceptions: true
+  });
+  const url = headerOf_(res, 'location');
+  if (!url) throw new Error('建立瘦身暫存檔失敗：' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 200));
+  const CHUNK = 8 * 1024 * 1024;   // Drive 分段上傳要是 256 KB 的倍數
+  let si = 0;
+  let so = 0;
+  for (let at = 0; at < out.size;) {
+    const want = Math.min(CHUNK, out.size - at);
+    const buf = new Int8Array(want);
+    for (let n = 0; n < want;) {
+      const g = out.segs[si];
+      const len = g.bytes ? g.bytes.length : g.len;
+      const k = Math.min(want - n, len - so);
+      const part = g.bytes ? g.bytes.slice(so, so + k) : driveBytes_(id, g.from + so, k);
+      if (part.length !== k) throw new Error('讀取簡報時長度不對');
+      buf.set(part, n);
+      n += k;
+      so += k;
+      if (so >= len) { si++; so = 0; }
+    }
+    const r = UrlFetchApp.fetch(url, {
+      method: 'put', contentType: 'application/octet-stream', headers: { 'Content-Range': `bytes ${at}-${at + want - 1}/${out.size}` },
+      payload: Array.from(buf), followRedirects: false, muteHttpExceptions: true
+    });
+    at += want;
+    const code = r.getResponseCode();
+    if (code === 200 || code === 201) {
+      const what = [plan.av ? `${plan.av} 個影片或聲音檔` : '', plan.img ? `${plan.img} 張圖` : ''].filter(Boolean).join('、');
+      Logger.log(`簡報 ${mb} MB 超過轉檔上限：先拿掉 ${what}（${(out.size / 1048576).toFixed(0)} MB）再轉，原檔不動。`);
+      return { id: JSON.parse(r.getContentText()).id, note: plan.img ? `簡報超過 100 MB，轉檔時少了 ${plan.img} 張圖，請對照原檔。` : '' };
+    }
+    if (code !== 308) throw new Error(`上傳瘦身暫存檔失敗（${code}）：${r.getContentText().slice(0, 200)}`);
+  }
+  throw new Error('上傳瘦身暫存檔沒有完成');
 }
 
 // ---------- prepare ----------
@@ -1099,6 +1159,8 @@ function attachSlidesFile_(job, s, ctxs) {
   const name = f.getName();
   const size = f.getSize();
   const mime = f.getMimeType() || 'application/octet-stream';
+  let slimNote = '';   // 轉檔時拿掉了幾張圖（slidesToPdf_ 寫在 PDF 的說明欄）
+  try { if (office && job.pdfId) slimNote = (String(DriveApp.getFileById(job.pdfId).getDescription() || '').match(/簡報超過 100 MB.*/) || [''])[0]; } catch (e) {}
   ctxs.forEach((c, i) => {
     const k = c.t.key;
     const pg = s.pages[k];
@@ -1114,7 +1176,7 @@ function attachSlidesFile_(job, s, ctxs) {
       tail = textBlocks_('paragraph', `投影片原檔沒有上傳到 Notion（${(size / 1048576).toFixed(1)} MB；Notion 免費版單檔上限 5 MB）。原檔在 Google Drive「已處理」資料夾：${name}`);
     }
     try {
-      appendBlocks_(pg.id, [nb_('divider', {}), nb_('heading_2', { rich_text: richText_('📎 投影片原檔') })].concat(tail));
+      appendBlocks_(pg.id, [nb_('divider', {}), nb_('heading_2', { rich_text: richText_('📎 投影片原檔') })].concat(slimNote ? textBlocks_('paragraph', '⚠️ ' + slimNote) : [], tail));
     } catch (e) {
       if (i === 0) throw e;
       s.off[k] = 1;

@@ -468,7 +468,7 @@ function fetchMock(url, opt) {
   if (url.startsWith('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable')) {
     const meta = JSON.parse(opt.payload);
     const sid = 's' + (Object.keys(driveUploads).length + 1);
-    driveUploads[sid] = { meta, size: +opt.headers['X-Upload-Content-Length'], got: 0 };
+    driveUploads[sid] = { meta, size: +opt.headers['X-Upload-Content-Length'], got: 0, keep: /^轉檔暫存_/.test(meta.name) ? [] : null };
     return resp(200, {}, { Location: 'https://drive-up.example/' + sid });
   }
   if (url.startsWith('https://drive-up.example/')) {
@@ -478,13 +478,15 @@ function fetchMock(url, opt) {
     assert.strictEqual(b - a + 1, opt.payload.length, 'Content-Range 和資料長度一致');
     assert.strictEqual(opt.followRedirects, false, '308 不能當成轉址');
     u.got = b + 1;
-    if (u.got < total) return resp(308, '');
+    if (u.keep) u.keep.push(Buffer.from(opt.payload));
+    if (u.got < total) { assert.strictEqual((b + 1) % 262144, 0, '分段要是 256 KB 的倍數'); return resp(308, ''); }
     const f = mkFile(u.meta.name, u.meta.parents[0], total, '', 'application/octet-stream');
     return resp(200, { id: f.id });
   }
   let cm;
   if ((cm = url.match(/drive\/v3\/files\/(\w+)\/copy/))) {        // 簡報轉成 Google 簡報
     const body = JSON.parse(opt.payload);
+    if (files[cm[1]].size > 100 * 1024 * 1024) return resp(413, { error: { code: 413, message: 'Request Too Large' } });
     const g = mkFile(body.name, (body.parents && body.parents[0]) || files[cm[1]].folder, 1000, '', body.mimeType);
     converted.push(g.id);
     return resp(200, { id: g.id });
@@ -873,6 +875,32 @@ function checkSlides(out) {
   const pdfs = Object.values(files).filter(f => f.name.startsWith('投影片PDF_'));
   assert.ok(pdfs.length === 3 && pdfs.every(f => f.folder === 'done'), '三份簡報都轉成 PDF（含錄音附的）');
   assert.ok(converted.length === 3 && converted.every(id => files[id].trashed), '暫存的 Google 簡報刪掉');
+  // 超過 100 MB 的 .pptx（2026-12-23 實際發生：105 MB → 413）：影片換成空檔再轉，原檔不動
+  const zip = list => {
+    const parts = []; const cds = []; let at = 0;
+    list.forEach(([name, data]) => {
+      const n = Buffer.from(name); const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(n.length, 26);
+      const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42);
+      parts.push(h, n, data); cds.push(c, n); at += 30 + n.length + data.length;
+    });
+    const cd = Buffer.concat(cds); const e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(list.length, 8); e.writeUInt16LE(list.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(at, 16);
+    return Buffer.concat(parts.concat([cd, e]));
+  };
+  const M = 1024 * 1024;
+  const PPTX2 = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  const big = (name, list) => { const raw = zip(list); const f = mkFile(name, 'in', raw.length, '', PPTX2); f.raw = raw; return f; };
+  const b1 = big('大檔.pptx', [['ppt/slides/slide1.xml', Buffer.from('<p:sld>內容</p:sld>')], ['ppt/media/media1.mp4', Buffer.alloc(92 * M)], ['ppt/media/image1.png', Buffer.alloc(9 * M, 7)]]);
+  assert.ok(ctx.slidesToPdf_(b1.id), '超過 100 MB 也轉得出 PDF');
+  const slimUp = Object.values(driveUploads).filter(u => u.keep).pop();
+  const slim = Buffer.concat(slimUp.keep);
+  assert.ok(slim.length === slimUp.size && slim.length > 9 * M && slim.length < 10 * M, '只拿掉影片 ' + slim.length);
+  assert.ok(slim.includes(Buffer.from('<p:sld>內容</p:sld>')) && slim.includes(Buffer.alloc(9 * M, 7)), '文字和圖原封不動');
+  assert.strictEqual(b1.size, b1.raw.length, '原檔不動');
+  assert.ok(Object.values(files).filter(f => /^轉檔暫存_大檔/.test(f.name)).every(f => f.trashed), '暫存檔都刪掉');
+  const b2 = big('都是文字.pptx', [['ppt/slides/slide1.xml', Buffer.alloc(101 * M)]]);
+  assert.throws(() => ctx.slidesToPdf_(b2.id), /另存新檔/, '真的縮不下來：告訴使用者改存 PDF');
+  delete files[b1.id];
+  delete files[b2.id];
   assert.ok(Object.values(files).filter(f => /\.pptx$/.test(f.name)).every(f => f.folder === 'done'), '簡報原檔歸檔');
   const mail = sent.find(m => m.to === 'resident@example.com' && m.subj.includes('院際研討會'));
   assert.ok(mail && mail.subj.includes('課程筆記完成') && mail.body.includes('原始簡報檔附在頁面最後'), '通知上傳者');
