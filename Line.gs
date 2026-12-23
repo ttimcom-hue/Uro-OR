@@ -153,7 +153,7 @@ function lineRsvpCards_(uid) {
   if (!L.length) return [lineText_('近期沒有要調查出席的活動。\n（在科務入口 › 📆 行事曆新增活動時，分類選「Seminar」或「學會／研討會」）')];
   const bubbles = L.map(({ key, e, att }) => {
     const v = Object.values(att), y = v.filter(x => x === 'y').length, n = v.filter(x => x === 'n').length, mine = me ? att[me.id] : '';
-    const btn = (label, s, style) => ({ type: 'button', style, height: 'sm', action: { type: 'postback', label, data: 'att|' + key + '|' + s, displayText: label + '：' + e.title.slice(0, 20) } });
+    const btn = (label, s, style) => ({ type: 'button', style, height: 'sm', ...(s === 'y' ? { color: LINE_TEAL } : {}), action: { type: 'postback', label, data: 'att|' + key + '|' + s, displayText: label + '：' + e.title.slice(0, 20) } });
     const row = L => ({ type: 'box', layout: 'horizontal', spacing: 'sm', contents: L });
     return { type: 'bubble', size: 'kilo',
       body: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [
@@ -260,8 +260,9 @@ function lineDo_(op, arg, uid, src, dm) {
 }
 const lineWaitKey_ = s => 'linewait:' + (s.groupId || s.roomId || '') + ':' + (s.userId || '');
 /* #公告 按鈕：手機按了直接打開鍵盤、先填好「#公告 」 */
+const LINE_TEAL = '#0f7d86';
 const LINE_POST_ACT = { type: 'postback', label: '📢 發公告', data: 'do|post', inputOption: 'openKeyboard', fillInText: '#公告 ' };
-function lineBtn_(label, data, style) { return { type: 'button', style: style || 'secondary', height: 'sm', action: typeof data === 'string' ? { type: 'postback', label: label.slice(0, 20), data } : data }; }
+function lineBtn_(label, data, style) { return { type: 'button', style: style || 'secondary', height: 'sm', ...(style === 'primary' ? { color: LINE_TEAL } : {}), action: typeof data === 'string' ? { type: 'postback', label: label.slice(0, 20), data } : data }; }
 function lineQ_(label, data) { return { type: 'action', action: { type: 'postback', label: label.slice(0, 20), data } }; }
 /* 在最後一則訊息下面加快速按鈕（只有手機看得到，有新訊息就消失；電腦版請用選單卡片） */
 function lineQuick_(msgs, q) {
@@ -281,9 +282,13 @@ function lineCard_(title, sub, rows) {
     rows.map(r => ({ type: 'box', layout: 'horizontal', spacing: 'sm', contents: r }))) } } };
 }
 function lineMenuCard_() {
-  return lineCard_('泌尿科小幫手', '按一下就會回覆', [
-    [lineBtn_('☀️ 今天', 'do|today'), lineBtn_('🌙 值班', 'do|duty')], [lineBtn_('👤 我的', 'do|mine'), lineBtn_('✅ 出席', 'do|att')],
-    [lineBtn_('🗓 行程', 'do|cal'), lineBtn_('🕣 晨會', 'do|mtg')], [lineBtn_('📢 發公告', LINE_POST_ACT), lineBtn_('🖼 傳會議圖', 'do|img')], [lineBtn_('⋯ 更多', 'do|more')]]);
+  const E = { 今天: ['☀️', '#fdf1d8'], 值班: ['🌙', '#e6e8f7'], 我的: ['👤', '#dcf0f1'], 出席: ['✅', '#e0f2e7'], 行程: ['🗓', '#eee7fa'], 晨會: ['🕣', '#fbe8dc'], 發公告: ['📢', '#fae2e5'], 傳會議圖: ['📷', '#e0eef7'], 更多: ['⋯', '#e9eef0'] };
+  const tile = ([label, a]) => ({ type: 'box', layout: 'vertical', flex: 1, backgroundColor: E[label][1], cornerRadius: '12px', paddingTop: '10px', paddingBottom: '10px', alignItems: 'center', action: typeof a === 'string' ? { type: 'postback', label, data: a } : a,
+    contents: [{ type: 'text', text: E[label][0], size: 'xl', align: 'center' }, { type: 'text', text: label, size: 'sm', weight: 'bold', color: '#1c343a', align: 'center', margin: 'sm' }] });
+  const rows = [0, 3, 6].map(i => ({ type: 'box', layout: 'horizontal', spacing: 'sm', contents: LINE_MENU_ACTS.slice(i, i + 3).map(tile) }));
+  return { type: 'flex', altText: '泌尿科小幫手選單', contents: { type: 'bubble', size: 'mega',
+    hero: { type: 'image', url: LINE_SITE + 'img/line-hero.png?v=' + LINE_MENU_VER, size: 'full', aspectRatio: '1040:400', aspectMode: 'cover', action: { type: 'uri', label: '科務入口', uri: LINE_SITE + 'hub.html?openExternalBrowser=1' } },
+    body: { type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '12px', contents: rows } } };
 }
 function lineMoreCard_() {
   const u = (label, f) => lineBtn_(label, { type: 'uri', label, uri: LINE_SITE + f + (f.indexOf('?') < 0 ? '?' : '&') + 'openExternalBrowser=1' });
@@ -554,6 +559,18 @@ function lineCall_(tk, method, path, body) {
   try { j = JSON.parse(r.getContentText()) || {}; } catch (e) { }
   return { code: r.getResponseCode(), j };
 }
+/* 給科務入口「LINE 小幫手」頁：只有名稱和加好友用的 ID（本來就公開），不用登入。第一次問 LINE，之後記在指令碼屬性 */
+function linePub_() {
+  if (!lineProp_('LINE_HOOK') || !(lineProp_('LINE_TOKEN') || lineProp_('LINE_CID'))) return { on: false };
+  let bid = lineProp_('LINE_BID'), name = lineProp_('LINE_NAME');
+  const C = CacheService.getScriptCache();
+  if (!bid && !C.get('linepubtry')) {
+    C.put('linepubtry', '1', 600);   // 問不到就 10 分鐘後再問，不讓外面的人一直觸發
+    const tk = lineTok_(), me = tk ? lineCall_(tk, 'get', 'info') : { code: 401, j: {} };
+    if (me.code < 300 && me.j.basicId) { bid = me.j.basicId; name = me.j.displayName || ''; const P = PropertiesService.getScriptProperties(); P.setProperty('LINE_BID', bid); P.setProperty('LINE_NAME', name); }
+  }
+  return bid ? { on: true, bid, name } : { on: false };
+}
 /* doPost 的 line.*：一定要登入而且是管理員。回傳只有狀態，金鑰和秘密字串都不回傳 */
 function lineAdmin_(b) {
   if (!authOn() || !admin_(sessEmail_(b.sess))) throw new Error('admin');
@@ -562,7 +579,7 @@ function lineAdmin_(b) {
   if (op === 'off') {
     const P = PropertiesService.getScriptProperties();
     ['LINE_TOKEN', 'LINE_CID', 'LINE_SECRET', 'LINE_HOOK'].forEach(k => P.deleteProperty(k));
-    P.deleteProperty('LINE_MENU_V'); P.deleteProperty('LINE_MENU_ID');
+    ['LINE_MENU_V', 'LINE_MENU_ID', 'LINE_BID', 'LINE_NAME'].forEach(k => P.deleteProperty(k)); CacheService.getScriptCache().remove('linepubtry');
     CacheService.getScriptCache().remove('linetok');
     return lineState_(false);
   }
@@ -589,6 +606,7 @@ function lineSetup_(b) {
     }
     if (tk) { P.setProperty('LINE_TOKEN', tk); P.deleteProperty('LINE_CID'); P.deleteProperty('LINE_SECRET'); }
     else { P.setProperty('LINE_CID', id); P.setProperty('LINE_SECRET', sec); P.deleteProperty('LINE_TOKEN'); }
+    P.deleteProperty('LINE_BID'); P.deleteProperty('LINE_NAME'); CacheService.getScriptCache().remove('linepubtry');
     P.deleteProperty('LINE_MENU_V');   // 可能換了一個機器人：底部選單重裝一次
     CacheService.getScriptCache().remove('linetok'); CacheService.getScriptCache().remove('linemenutry');
   } finally { L.releaseLock(); }
@@ -615,13 +633,13 @@ function lineState_(test) {
 }
 
 // ---------- 底部選單（圖文選單，只在私訊出現；群組用「選單」卡片）----------
-/* 圖片 img/line-menu.png（2500×1686，3×3）用 node img/make-line-menu.js 產生。改圖或改按鈕要把 LINE_MENU_VER 加一，機器人收到下一則訊息時自動換上 */
-const LINE_MENU_VER = '1';
+/* 圖片 img/line-menu.png（2500×1686，上面橫幅開科務入口＋3×3）用 node img/make-line-menu.js 產生。改圖或改按鈕要把 LINE_MENU_VER 加一，機器人收到下一則訊息時自動換上 */
+const LINE_MENU_VER = '2';
 const LINE_MENU_ACTS = [['今天', 'do|today'], ['值班', 'do|duty'], ['我的', 'do|mine'], ['出席', 'do|att'], ['行程', 'do|cal'], ['晨會', 'do|mtg'], ['發公告', LINE_POST_ACT], ['傳會議圖', 'do|img'], ['更多', 'do|more']];
 function lineMenuBody_() {
-  const X = [0, 833, 1667, 2500], Y = [0, 562, 1124, 1686];
+  const X = [0, 834, 1666, 2500], Y = [306, 772, 1221, 1686];
   return { size: { width: 2500, height: 1686 }, selected: true, name: 'uro-menu-' + LINE_MENU_VER, chatBarText: '選單',
-    areas: LINE_MENU_ACTS.map(([label, a], i) => { const c = i % 3, r = Math.floor(i / 3); return { bounds: { x: X[c], y: Y[r], width: X[c + 1] - X[c], height: Y[r + 1] - Y[r] }, action: typeof a === 'string' ? { type: 'postback', label, data: a } : a }; }) };
+    areas: [{ bounds: { x: 0, y: 0, width: 2500, height: 306 }, action: { type: 'uri', label: '科務入口', uri: LINE_SITE + 'hub.html?openExternalBrowser=1' } }].concat(LINE_MENU_ACTS.map(([label, a], i) => { const c = i % 3, r = Math.floor(i / 3); return { bounds: { x: X[c], y: Y[r], width: X[c + 1] - X[c], height: Y[r + 1] - Y[r] }, action: typeof a === 'string' ? { type: 'postback', label, data: a } : a }; })) };
 }
 function lineMenuAuto_() {
   if (lineProp_('LINE_MENU_V') === LINE_MENU_VER) return;

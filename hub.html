@@ -82,6 +82,7 @@ tr.off td{opacity:.5}
 @media (min-width:900px){#app:has(.home){max-width:1280px}.home{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);align-items:start}#dept .kpis{grid-template-columns:1fr 1fr}.kpis .kpi:last-child:nth-child(odd){grid-column:1/-1}}
 #dept .kpis{margin-top:10px}#dept .kpi{background:var(--bg);box-shadow:none}
 .hb{border-top:1px solid var(--line);padding:8px 0 0;margin-top:8px}.hb summary{cursor:pointer}
+.bot{display:flex;gap:20px;align-items:center;flex-wrap:wrap}.bot>div{flex:1;min-width:230px}.bot>img{border-radius:28px}.bot figure{margin:0;text-align:center}.bot figure img{background:#fff;border-radius:10px;padding:6px}.btn.botadd{background:#06c755;border-color:#06c755;color:#04250f;font-weight:700;text-decoration:none}.botuse{display:flex;gap:20px;align-items:center;flex-wrap:wrap}.botuse ol{flex:1;min-width:240px;margin:0}.botuse img{width:300px;max-width:100%;height:auto;border-radius:12px;border:1px solid var(--line,#ddd)}
 .apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}.app{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 2px;border-radius:12px;color:inherit;text-decoration:none;text-align:center;font-size:14px;line-height:1.3}.app:hover{background:var(--soft)}.app img,.app .em{transition:transform .15s,box-shadow .15s;box-shadow:0 3px 10px rgba(15,38,43,.16)}.app:hover img,.app:hover .em{transform:translateY(-2px) scale(1.04)}.app img,.app .em{width:52px;height:52px;border-radius:12px}.app .em{display:flex;align-items:center;justify-content:center;font-size:28px;background:var(--soft)}
 .sb{row-gap:2px;margin-top:6px}.sb dd{display:flex;flex-wrap:wrap}.sb a{padding:6px 14px 6px 0;color:var(--lnk)}.lk{text-decoration:none;display:inline-flex;align-items:center;min-height:36px}
 @media (max-width:700px){.kpis .kpi:last-child:nth-child(odd){grid-column:1/-1}}.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:8px}.mini{display:flex;align-items:center;gap:8px;min-height:48px;padding:6px 12px;border-radius:12px;background:var(--soft);color:inherit;text-decoration:none;font-size:15px;line-height:1.25}.mini:hover{outline:2px solid var(--scrub)}.mini span{font-size:22px}#sites h3{font-size:16px;margin-bottom:0}#sites h3 a{color:inherit}
@@ -178,6 +179,7 @@ const TOOLS=[
  {i:'🧰',n:'院內小工具',u:'aplus.html',big:1,d:'給院內電腦的小工具：🔎 快速開啟病歷、📋 病歷匯出（EPR 病歷存成文字檔／Excel／新病人交班單）、📝 A+ 病歷（A+ 寫 Progress／Discharge note）、🧩 A+ 交班小幫手（A+ 整理病人寫進黃部長交班單）、🤖 院內 AI（批次整理交班、報告、癌症討論會病例摘要）',sub:[['open','🔎 快速開啟病歷'],['epr','📋 病歷匯出'],['note','📝 A+ 病歷'],['aplus','🧩 A+ 交班小幫手'],['hai','🤖 院內 AI'],['or-sync','🔄 刀表同步']]},
  {i:'🏥',n:'醫院共用工具站',s:'共用工具站',svg:['#2f7fb8','#174a70','M4 21V6l8-3 8 3v15M2 21h20M12 7.5v5M9.5 10h5M10 21v-4h4v4'],u:'open.html',d:'開放給所有醫院：用 AI 寫自己的網頁或改別人的，放上來交流；也能建讀書網站、各院自己的刀房調度板和排班',sub:[['tools','作品交流'],['study','讀書網站'],['board','刀房與排班']]},
  {i:'📒',n:'Notion 科內筆記',s:'Notion',svg:['#5b6168','#25292d','M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6zM6 3v18M3.5 7.5H7M3.5 12H7M3.5 16.5H7M10 8h5M10 12h5'],u:NOTION_URL,d:'科內共筆、規範與教學資料',ext:1}]
+ .concat([{i:'🤖',n:'LINE 小幫手',u:'#bot',img:'img/line-icon-192.png?v=2',d:'LINE 機器人：按按鈕看值班、行程、晨會，回覆出席，發公告，傳會議圖片進行事曆'}])
  .concat(NOTES_API_URL?[{i:'📤',n:'錄音・投影片・PDF 轉筆記',s:'AI 轉筆記',svg:['#7a5af0','#4a2fa8','M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18'],u:'#notes',d:'直接上傳課程錄音、PPT 投影片或教科書／論文／指引 PDF，AI 整理成 Notion 筆記，完成後寄信通知；可以看處理進度。請勿上傳含病人資料的內容'}]:[])
  .concat(!NOTES_API_URL&&NOTE_FORM_URL?[{i:'🎙️',n:'錄音轉筆記',u:NOTE_FORM_URL,d:'上傳課程／演講錄音（可附投影片），AI 整理成 Notion 筆記，完成後寄信通知；請勿上傳含病人資料的內容',ext:1}]:[])
  .concat(!NOTES_API_URL&&PDF_FORM_URL?[{i:'📖',n:'PDF 轉筆記',u:PDF_FORM_URL,d:'上傳教科書章節（例如 Campbell 的 Chapter (12).pdf）、論文或指引，AI 整理成 Notion 泌尿醫學知識庫的筆記（自動放進對應章節、貼圖、螢光筆、Key Points），完成後寄信通知；已經有筆記的章節不會覆蓋',ext:1}]:[]);
@@ -539,6 +541,18 @@ function linePage(){if(!window.AUTH||!AUTH.on()||!AUTH.me())return '<section cla
   <li>${s.bid?`手機打開 ${A('https://line.me/R/ti/p/'+encodeURIComponent(s.bid),'加機器人好友')}`:'加機器人好友（第 2 步做完這裡會出現連結）'}，私訊它「選單」，按「值班」。聊天畫面下面也會出現九格選單（第一次要關掉聊天室再打開）。</li>
   <li>有回覆，就在科內群組按「邀請」，選機器人。一個群組只能有一個官方帳號。</li><li>在群組打「選單」，請大家按「👤 我的」選自己的名字，選一次就記住了。</li></ol></section>
  ${s.set?'<p style="margin-top:14px"><button class="btn s" data-act="lnoff">停用機器人（刪掉金鑰）</button></p>':''}`}
+/* LINE 小幫手（#bot，大家都能看）：加好友、QR code、怎麼用。機器人的名稱和 ID 問 Apps Script（action=linebot，不用登入），上次的存在本機先畫 */
+let BOT=LS.get('linebot'),BOTB=0;
+function botLoad(){if(BOTB)return;BOTB=1;fetch(gs.url+(gs.url.includes('?')?'&':'?')+'action=linebot&token='+encodeURIComponent(gs.token||'')).then(r=>r.json()).then(j=>{if(j.ok&&j.value){BOT=j.value;LS.set('linebot',BOT)}}).catch(()=>{}).then(()=>{BOTB=2;if(page()==='bot')render()})}
+function botPage(){setTimeout(botLoad,0);const id=BOT&&BOT.on&&/^@[\w.-]{3,30}$/.test(BOT.bid||'')?BOT.bid:'',add='https://line.me/R/ti/p/'+encodeURIComponent(id),adm=window.AUTH&&AUTH.on()&&AUTH.me()&&AUTH.isAdmin();
+ const F=[['☀️','今天','刀房台數、值班、活動、公告'],['🌙','值班','今晚誰值班，可以換日期'],['👤','我的','我的值班、要報告的、待辦'],['✅','出席','回覆參加，看誰還沒回'],['🗓️','行程','接下來兩週的活動'],['🕣','晨會','下次晨會議程'],['📢','發公告','同步到科務入口和科會網站'],['📷','傳會議圖','AI 讀日期，放進行事曆']];
+ return `<section class="card bot"><img src="img/line-icon-192.png?v=2" alt="" width="132" height="132"><div><h2 style="margin:0">LINE 小幫手</h2><p style="margin:6px 0 12px">在 LINE 按按鈕，就能看值班、行程，回覆出席。</p>
+  ${id?`<div class="row"><a class="btn botadd" href="${esc(add)}" target="_blank" rel="noopener">加入 LINE 好友</a><span class="note">或在 LINE 搜尋 <b>${esc(id)}</b></span></div>`:`<p class="note">${BOTB===2?'讀不到加好友連結，請稍後再打開這頁。':'讀取加好友連結…'}</p>`}</div>
+  ${id?`<figure><img src="https://qr-official.line.me/gs/M_${encodeURIComponent(id.slice(1))}_GW.png" alt="加好友 QR code" width="132" height="132" onerror="this.parentNode.remove()"><figcaption class="note">手機掃描</figcaption></figure>`:''}</section>
+ <section class="card" style="margin-top:14px"><h2>怎麼用</h2><div class="botuse"><ol><li>加好友，打開和小幫手的聊天室。</li><li>畫面最下面就是按鈕選單，直接按。收起來了就按「選單」再打開。</li><li>第一次按「我的」或「參加」，選自己的名字，之後就記住了。</li></ol><img src="img/line-menu.png?v=2" alt="聊天室下面的按鈕選單" width="300" height="202" loading="lazy"></div>
+  <p class="note" style="margin-bottom:0"><b>在科內群組：</b>LINE 不讓群組顯示下面那排按鈕，請打「選單」，按鈕會出現在對話裡。在群組按「我的」，大家都看得到；想私下看就私訊小幫手。</p></section>
+ <section class="card" style="margin-top:14px"><h2>可以做什麼</h2><dl class="dl">${F.map(([e,n,d])=>`<dt>${e} ${n}</dt><dd>${d}</dd>`).join('')}</dl><p class="note" style="margin-bottom:0">群組的一般聊天不會讀也不會存。請不要傳病人資料。</p></section>
+ ${adm?'<p style="margin-top:14px"><a class="btn s" href="#line">管理員：機器人設定</a></p>':''}`}
 document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.ln;if(k)LNF[k]=e.target.value});
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act^=ln]');if(!b||!/^ln(test|save|mode|off)$/.test(b.dataset.act))return;e.stopPropagation();const k=b.dataset.act;if(LNB)return;
  if(k==='lnmode'){LNT=!LNT;LNF={};render();return}
@@ -575,6 +589,7 @@ const GUIDE=[
  ['calendar.html','calendar-icon-192.png?v=3','📆 行事曆','晨會、癌症討論會、Seminar、學會、科內活動。',['先在右上選「我是」','點某一天看活動，回覆要不要參加','「📅 Google 日曆」把會議放進自己的日曆']],
  ['roster.html','roster-icon-192.png?v=2','🧮 住院醫師排班','每月的值班、門診、輪訓班表。',['先選「我是」，班表會標出你那一欄','到「🙋 預班・換班」填不可值班的日子、找人換班','班表公告後會自動帶進刀房調度板']],
  ['meeting.html','meeting-icon-192.png?v=2','🕣 泌尿科科會','下次晨會議程、重要公告與規定、重要會議。',['首頁看下次晨會','「晨會規劃」看下次晨會和之後 12 週的安排','「公告／規定」看科內規定','「事項追蹤」看科會決定的事、誰負責、做到哪','重要會議可以一鍵加進行事曆']],
+ ['hub.html#bot','img/line-icon-192.png?v=2','🤖 LINE 小幫手','在 LINE 按按鈕查值班、行程，回覆出席。',['在「LINE 小幫手」頁按「加入 LINE 好友」','聊天室最下面就是按鈕選單；科內群組打「選單」','第一次按「我的」選自己的名字']],
  ['handoff.html','handoff-icon-192.png?v=2','📝 交班','住院病人交班、即將入院、出院、特殊個案（要登入）。',['用 Google 帳號登入','沒權限就按「📨 申請存取權」','「📄 交班單」打開原本的 Google 文件']],
  ['cancer.html','cancer-icon-192.png?v=2','🎗️ 癌症討論會','挑個案、填討論結論、追蹤到開刀（要登入）。',['「討論會」挑個案，按「＋ 排入」排進下次討論會','點病人那一列填討論結論，按「儲存」會同步到交班單','「要確認」補手術日、改狀態；按錯可以「復原」']],
  ['study.html','study-icon-192.png?v=2','📚 專科讀書','題庫、單字卡、模考、讀書計畫（要登入）。',['「今日」照著做今天的題目，答題賺經驗值升級、完成每日任務開寶箱','「錯題」複習答錯的','「進度」看自己的準備狀況與成就','「加分」貼論文連結自動算分，按「產生附件4」下載填好的甄審表格']],
@@ -857,7 +872,7 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  $('#inst').innerHTML=(window.AUTH?AUTH.badge('#me')+' ':'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a> '+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
  if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntF={f:'',q:'',more:false,old:''};ntDraw();ntStatus();ntNotes();ntConf().then(w=>{ntFillTypes(w.types);const bb=$('#nt-brbtn');if(bb)bb.hidden=!w.browse;const e=$('#nt-owner');if(e&&w.owner)e.innerHTML=`別人的檔案要先共用給 <b>${esc(w.owner)}</b>`}).catch(()=>{})}return}
- $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():pg==='line'?linePage():home();
+ $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():pg==='line'?linePage():pg==='bot'?botPage():home();
  if(pg==='fb'&&fbFocus){const f=fbFocus;fbFocus='';const el=f==='vers'?$('#vers'):$('#fbText');if(el){el.scrollIntoView({block:'start'});if(f==='wish')el.focus({preventScroll:true})}}
  if($('#q')&&$('#q').value)qDraw()}
 
