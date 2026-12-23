@@ -201,7 +201,7 @@ const ok = name => { n++; console.log('✓ ' + name); };
   let fails = 1; const B = { getName: () => 'a.jpg', getBytes: () => '', setContentType() { return this; } };
   E.DriveApp = { getFileById: () => { if (fails-- > 0) throw new Error('暫時忙線'); let n = 0; return { getParents: () => ({ hasNext: () => !n, next: () => { n = 1; return { getName: () => '專科讀書 科內影像' }; } }), getBlob: () => B }; } };
   E.Utilities.unzip = () => [B]; E.Utilities.base64Encode = () => process.env.GIMG ? require('fs').readFileSync(process.env.GIMG).toString('base64') : 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-  await page.click('[data-act=imgback]'); await page.selectOption('#imt', ''); await page.selectOption('#imk', '圖表'); await page.click('[data-act=imgnext]');
+  await page.click('[data-act=imgback]'); await page.selectOption('#imt', '結石'); await page.selectOption('#imk', '圖表'); await page.click('[data-act=imgnext]');
   await page.click('[data-act=imgpic]'); await page.waitForSelector('img[alt=練習影像][src^="data:image/jpeg"]');
   assert.ok(/何者正確？\n\(A\) 甲\n/.test(await page.innerText('#main')), '選項分行');
   assert.ok(!/data:image/.test(await page.evaluate(() => JSON.stringify(localStorage))), '圖不存手機');
