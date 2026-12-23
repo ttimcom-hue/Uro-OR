@@ -15,6 +15,7 @@ const GH_FILES = [
   ['cancer/CancerSheet.gs', 'CancerSheet', 'SERVER_JS', /^function setupCancerSheet\b/m],
   ['Line.gs', 'Line', 'SERVER_JS', /^function lineHook_\b/m],
   ['Study.gs', 'Study', 'SERVER_JS', /^function studyApi_\b/m],
+  ['StudyImg.gs', 'StudyImg', 'SERVER_JS', /^function studyImgSeed_\b/m],  // 專科讀書內建的公開影像題
   ['Surg.gs', 'Surg', 'SERVER_JS', /^function surgApi_\b/m],
   ['Push.gs', 'Push', 'SERVER_JS', /^function pushApi_\b/m],
   ['Research.gs', 'Research', 'SERVER_JS', /^function rsApi_\b/m],

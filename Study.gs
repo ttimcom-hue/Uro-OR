@@ -2203,13 +2203,16 @@ function studyCaseSet_(email, b) {
 
 // ---------- 影像判讀練習（規格 9.7） ----------
 // 圖片連結只存網址（放在使用者自己的 Drive 或公開教學網站），不存圖片本身。只用教科書圖片或公開教學影像；醫院 PACS 影像不得上傳。
-const STUDY_IMG_KINDS = ['KUB', 'CT', 'MRI', 'VCUG', '尿路動力學', '核醫', '病理'];
+const STUDY_IMG_KINDS = ['KUB', '尿路攝影', 'VCUG', '超音波', 'CT', 'MRI', '血管攝影', '尿路動力學', '核醫', '病理'];
 function studyImgKind_(t) {
   const k = String(t || '').trim().toLowerCase();
   for (let i = 0; i < STUDY_IMG_KINDS.length; i++) if (STUDY_IMG_KINDS[i].toLowerCase() === k) return STUDY_IMG_KINDS[i];
   if (/動力學|urodynamic/.test(k)) return '尿路動力學';
   if (/核醫|nuclear|scan|dmsa|mag3/.test(k)) return '核醫';
   if (/病理|patholog/.test(k)) return '病理';
+  if (/超音波|ultraso|sono/.test(k)) return '超音波';
+  if (/血管攝影|angiogra/.test(k)) return '血管攝影';
+  if (/尿路攝影|尿道攝影|腎盂攝影|ivu|ivp|urogra|pyelogra|urethrogra|^r[up]g$/.test(k)) return '尿路攝影';
   return k ? '其他' : '';
 }
 // 網址整理：只收 https；不收 IP 或沒有網域的院內網址（醫院 PACS）；Google Drive 分享連結轉成可顯示的縮圖網址。不合格回傳 ''
@@ -2225,9 +2228,12 @@ function studyImg_(r) {
   const g = i => String(r[i] == null ? '' : r[i]).trim();
   return { id: g(0), url: g(1), topic: g(2), kind: g(3), q: g(4), ans: g(5), src: g(6), owner: g(7).toLowerCase(), status: g(8) || '啟用' };
 }
+// 試算表的影像題＋內建的公開影像題（StudyImg.gs；還沒裝到專案時略過）。試算表有同一個 id 時以試算表為準（要停用某張內建的，加一列同 id、狀態「暫停」）
 function studyImgs_(ss, email) {
-  const me = em_(email);
-  return studyTab_(ss, '影像').rows.map(studyImg_).filter(x => x.id && x.url && x.status !== '暫停' && (!x.owner || x.owner === me));
+  const me = em_(email), rows = studyTab_(ss, '影像').rows.map(studyImg_), has = {};
+  rows.forEach(x => { if (!x.owner) has[x.id] = 1; });
+  const seed = typeof studyImgSeed_ === 'function' ? studyImgSeed_().filter(x => !has[x.id]) : [];
+  return rows.concat(seed).filter(x => x.id && x.url && x.status !== '暫停' && (!x.owner || x.owner === me));
 }
 // 下一張影像：到期的優先（Leitner，沿用「狀態」分頁），其次沒做過的，最後最早到期的。答案要按「看答案」才給
 function studyImgNext_(email, b) {
@@ -2236,7 +2242,7 @@ function studyImgNext_(email, b) {
   let L = studyImgs_(ss, email);
   if (kind) L = L.filter(x => x.kind === kind);
   if (topic) L = L.filter(x => studyCatName_(x.topic) === topic);
-  if (!L.length) throw new Error('影像題庫裡沒有符合的影像。到「題庫」分頁上傳影像（圖片連結），或換個條件');
+  if (!L.length) throw new Error('沒有符合的影像。換個影像種類或類別，或到「題庫」分頁上傳影像（圖片連結）');
   const st = {};
   studyTab_(ss, '狀態').rows.forEach(r => { if (em_(r[0]) === em_(email)) st[String(r[1])] = { box: +r[2] || 0, next: studyD_(r[3]) }; });
   const due = L.filter(x => st[x.id] && st[x.id].next <= today).sort((a, b2) => st[a.id].next < st[b2.id].next ? -1 : 1);
