@@ -97,6 +97,15 @@ if (opt.shelf) {
   props['FM_' + form.id] = JSON.stringify({ email: 'resident@example.com', title: '院際研討會：BPH 新藥', speaker: '王醫師', date: '2026-12-02', tags: ['排尿障礙與婦女泌尿'], bookKind: 'slides', slides: [] });
   mkFile('20261203 結石治療.m4a', 'in', 5 * 1024 * 1024, '', 'audio/mp4');         // 錄音＋同名簡報：簡報當作錄音的投影片
   mkFile('20261203 結石治療.pptx', 'in', 1024 * 1024, '', PPTX);
+  // 課程講義檔名開頭是數字：以前會配到 Campbell 第 3 章的圖片資料夾（2026-12-23 實際發生過）
+  props.BOOK_FOLDER_ID = 'book';
+  props.BOOK_IMAGE_FOLDER_ID = 'imgs';
+  subfolders.if3 = { name: 'Chapter (3)', parent: 'imgs' };
+  mkFile('p1_img0.png', 'if3', 2000, '', 'image/png');
+  const deckPdf = require('./testpdf.js').makeSlidePdf();
+  const lec = mkFile('03 老年尿失禁.pdf', 'book', deckPdf.latin1.length, deckPdf.latin1, 'application/pdf');
+  lec.raw = deckPdf.buf;
+  props['FM_' + lec.id] = JSON.stringify({ email: 'r2@example.com', bookKind: 'slides', redo: true, title: '', speaker: '', date: '', tags: [], slides: [] });
 } else if (opt.drive) {
   // 雲端硬碟裡別人的檔案：用捷徑、資料夾捷徑放進 PDF 資料夾；也可以直接放子資料夾
   props.BOOK_FOLDER_ID = 'book';
@@ -198,6 +207,15 @@ if (opt.shelf) {
   mk('dcu', 'Campbell Urology', [cp('dc12', 'Ch 12 : Fundamentals of Intraoperative Patient Safety')], 'db2');
   mk('dc12', 'Ch 12', [], 'db2');
 }
+if (opt.slides) {
+  // 上次做的投影片筆記（圖貼錯）和同一堂課的錄音筆記，標題相同
+  const seed = (id, emoji, text) => {
+    pages[id] = { id, db: 'db1', url: 'u/' + id, icon: { type: 'emoji', emoji }, last_edited_time: '1', properties: { Name: { type: 'title', title: [{ plain_text: '老年尿失禁', text: { content: '老年尿失禁' } }] }, '上課日期': { date: null } } };
+    children[id] = [{ id: id + '_1', type: 'paragraph', paragraph: { rich_text: [{ type: 'text', plain_text: text, text: { content: text }, annotations: {} }] } }];
+  };
+  seed('oldrec', '🎙️', '錄音筆記內容');
+  seed('oldlec', '📊', '舊的投影片筆記');
+}
 const sheets = { '工作表1': [] };
 const uploads = [];
 const patched = [];
@@ -230,7 +248,7 @@ function notion(method, url, body, auth) {
     let list = Object.values(pages).filter(x => !x.archived && x.db === qdb);
     const f = body.filter;
     if (f && f.date && f.date.equals) list = list.filter(x => { const d = (x.properties[f.property] || x.properties['上課日期'] || {}).date; return d && d.start === f.date.equals; });
-    if (f && f.title) list = list.filter(x => x.properties.Name.title[0].plain_text === f.title.equals);
+    if (f && f.title) list = list.filter(x => x.properties.Name && x.properties.Name.title[0].plain_text === f.title.equals);
     return { results: list, has_more: false };
   }
   if (method === 'post' && p === '/pages') {
@@ -239,7 +257,7 @@ function notion(method, url, body, auth) {
     const tk = pr.Name ? 'Name' : Object.keys(pr).find(k => pr[k].title) || 'title';
     pr[tk].title[0].plain_text = pr[tk].title[0].text.content;
     if (!pr['上課日期'] && tk === 'Name') pr['上課日期'] = { date: null };
-    pages[id] = { id, db: body.parent.database_id || pageDb(body.parent.page_id), parentPage: body.parent.page_id, url: 'https://notion.example/' + id, properties: pr, last_edited_time: String(Date.now()) };
+    pages[id] = { id, db: body.parent.database_id || pageDb(body.parent.page_id), parentPage: body.parent.page_id, url: 'https://notion.example/' + id, icon: body.icon, properties: pr, last_edited_time: String(Date.now()) };
     checkBlocks(body.children || []);
     children[id] = withIds(id, body.children);
     return pages[id];
@@ -298,6 +316,7 @@ let detailOk = 0;
 let kpCalls = 0;
 let dayLimited = false;
 let minuteLimited = false;
+const checkPrompts = [];
 const TRANSCRIPT_A = Array.from({ length: 30 }, (_, i) => `[00:${String(i * 2).padStart(2, '0')}:00] ${i === 5 ? '【強調】' : ''}今天介紹攝護腺癌的篩檢與治療，第 ${i + 1} 段，tamsulosin 0.4 mg。${'講課內容'.repeat(30)}`).join('\n');
 function gemini(model, body) {
   const text = body.contents[0].parts.map(x => x.text || '').join('');
@@ -307,6 +326,8 @@ function gemini(model, body) {
   const hasPdf = body.contents[0].parts.some(x => x.file_data && x.file_data.mime_type === 'application/pdf');
   if (text.includes('請掃描附上 PDF 的全文') && opt.slides) {
     assert.ok(text.includes('使用者已指定是 slides'), '簡報檔直接指定是投影片');
+    if (/^03 /.test(JSON.parse(props.NOTE_JOB_V3 || '{}').fileName || '')) return ok(JSON.stringify({ doc_type: 'slides', doc_title: '老年尿失禁', book_title: '', speaker: '', chapter_number: 3, short_cite: '',
+      tags: ['腫瘤'], total_pages: 3, tasks: [{ title: '機轉', sections: ['DO'], from_page: 1, to_page: 3 }] }));
     return ok(JSON.stringify({ doc_type: 'slides', doc_title: '攝護腺癌新知', book_title: 'GU 年會', speaker: '陳醫師', chapter_number: 0, short_cite: '',
       tags: ['腫瘤'], total_pages: 12, tasks: [{ title: '診斷', sections: ['PSA', 'MRI'], from_page: 1, to_page: 6 }, { title: '治療', sections: ['ADT'], from_page: 7, to_page: 12 }] }));
   }
@@ -344,7 +365,8 @@ function gemini(model, body) {
     ] }));
   }
   if (text.includes('教科書筆記的校對編輯')) {
-    return ok(JSON.stringify({ corrections: [{ wrong: '劑量 2 mg', right: '劑量 0.2 mg' }], missing: [{ term: 'Pneumaturia', note: '尿中有氣體' }, { term: 'hematuria', note: '重複' }], tables: [] }));
+    checkPrompts.push(text);
+    return ok(JSON.stringify({ extras: ['若 PSA > 10 → MRI'], corrections: [{ wrong: '劑量 2 mg', right: '劑量 0.2 mg' }], missing: [{ term: 'Pneumaturia', note: '尿中有氣體' }, { term: 'hematuria', note: '重複' }], tables: [] }));
   }
   if (text.includes('還沒人工補強的筆記')) {
     assert.ok(hasPdf, '補強分析要附 PDF');
@@ -469,6 +491,8 @@ function fetchMock(url, opt) {
   }
   if (url.startsWith('https://www.googleapis.com/drive/v3/files/')) {
     const [a, b] = opt.headers.Range.replace('bytes=', '').split('-').map(Number);
+    const src = files[url.split('/files/')[1].split('?')[0]];
+    if (src && src.raw) return resp(206, Array.from(src.raw.subarray(a, b + 1)).map(x => (x > 127 ? x - 256 : x)));
     return resp(206, new Array(b - a + 1));
   }
   let m;
@@ -507,7 +531,8 @@ const ctx = vm.createContext({
   UrlFetchApp: { fetch: fetchMock },
   Utilities: { getUuid: () => 'uuid' + (++uuidN), computeDigest: (a, s) => Array.from(Buffer.from(String(s))), DigestAlgorithm: { SHA_256: 'sha' },
     base64EncodeWebSafe: b => Buffer.from(b).toString('base64'), base64Encode: b => Buffer.from(typeof b === 'string' ? b : b.map(x => x || 0)).toString('base64'), Charset: { UTF_8: 'utf8' }, base64Decode: s => Array.from(Buffer.from(s, 'base64')),
-    sleep: () => {}, newBlob: (bytes, mime, name) => ({ bytes, mime, name, getName: () => name }), formatDate: (d) => new Date(d).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4}-\d{2}-\d{2}) 00:00$/, '$1') },
+    sleep: () => {}, newBlob: (bytes, mime, name) => ({ bytes, mime, name, getName: () => name, getBytes: () => bytes }),
+    gzip: b => ({ getBytes: () => Array.from(require('zlib').gzipSync(Buffer.from(b.bytes))).map(x => (x > 127 ? x - 256 : x)) }), formatDate: (d) => new Date(d).toISOString().slice(0, 16).replace('T', ' ').replace(/^(\d{4}-\d{2}-\d{2}) 00:00$/, '$1') },
   Session: { getScriptTimeZone: () => 'Asia/Taipei', getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }), getActiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
   MailApp: { sendEmail: (to, subj, body) => sent.push({ to, subj, body }) },
   ScriptApp: { getOAuthToken: () => 'tok', getService: () => ({ getUrl: () => '' }) },
@@ -801,7 +826,7 @@ for (let i = 0; i < 30 && (i === 0 || props.NOTE_JOB_V3 || ((opt.book || opt.sli
 function checkSlides(out) {
   assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
   assert.ok(!props.NOTE_BREAKER_V3 || !JSON.parse(props.NOTE_BREAKER_V3).paused, '不應該暫停');
-  const T = p => p.properties.Name.title[0].plain_text;
+  const T = p => (p.properties.Name || p.properties.title).title[0].plain_text;
   const deck = Object.values(pages).filter(p => p.db === 'db1' && T(p) === '攝護腺癌新知');
   const form = Object.values(pages).filter(p => p.db === 'db1' && T(p) === '院際研討會：BPH 新藥');
   assert.strictEqual(deck.length, 1, '只有投影片也能做成課程筆記');
@@ -824,6 +849,22 @@ function checkSlides(out) {
   assert.ok(partsSent.length >= 3 && completes.length >= 1, '分段上傳完要 complete');
   assert.ok(uploads.some(u => u.name === '院際研討會.pptx' && u.mode === 'single_part'), '小檔一次上傳');
   assert.ok(detailPrompts.some(t => t.includes('課程／演講投影片') && t.includes('每一頁是一張投影片')), '投影片用投影片的整理規則');
+  // 03 開頭的講義：圖從自己的 PDF 拆，不拿 Campbell 第 3 章的；重做寫回原本那頁，不多一頁、不動同名錄音筆記
+  const old = pages.oldlec;
+  const same = Object.values(pages).filter(p => p.db === 'db1' && T(p) === '老年尿失禁');
+  assert.deepStrictEqual(same.map(p => p.id).sort(), ['oldlec', 'oldrec'], '重做不多一頁');
+  const lb = JSON.stringify(children.oldlec);
+  assert.ok(!lb.includes('舊的投影片筆記') && lb.includes('核心重點'), '舊內容換成新的');
+  assert.ok(JSON.stringify(children.oldrec).includes('錄音筆記內容'), '同名的錄音筆記不動');
+  assert.ok(Object.values(pages).some(p => p.parentPage === 'oldlec' && JSON.stringify(children[p.id]).includes('舊的投影片筆記')), '舊內容有備份');
+  const imgs = children.oldlec.filter(b => b.type === 'image');
+  assert.strictEqual(imgs.length, 3, '三頁的圖都從講義本身拆出來');
+  const up = uploads.filter(u => /^p\d+_\d+\.(png|jpg)$/.test(u.name)).map(u => u.name);
+  assert.deepStrictEqual([...new Set(up)], ['p1_1.png', 'p2_2.png', 'p3_3.jpg'], '沒有 Campbell 資料夾的圖 ' + up);
+  assert.ok(!out.includes('圖片來自資料夾'), '投影片不用圖片資料夾');
+  assert.ok(detailPrompts.every(t => t.includes('嚴格依照來源') && !t.includes('整理表')), '投影片：嚴格依照來源、不另外做整理表');
+  assert.ok(checkPrompts.length && checkPrompts.every(t => t.includes('extras')), '檢查有沒有來源以外的內容');
+  assert.ok(!lb.includes('若 PSA > 10'), '來源沒有的內容拿掉');
   const pdfs = Object.values(files).filter(f => f.name.startsWith('投影片PDF_'));
   assert.ok(pdfs.length === 3 && pdfs.every(f => f.folder === 'done'), '三份簡報都轉成 PDF（含錄音附的）');
   assert.ok(converted.length === 3 && converted.every(id => files[id].trashed), '暫存的 Google 簡報刪掉');
