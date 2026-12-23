@@ -2239,16 +2239,17 @@ function studyImgs_(ss, email) {
   const me = em_(email), rows = studyTab_(ss, '影像').rows.map(studyImg_), has = {};
   rows.forEach(x => { if (!x.owner) has[x.id] = 1; });
   const seed = typeof studyImgSeed_ === 'function' ? studyImgSeed_().filter(x => !has[x.id]) : [];
-  const inside = studyInside_(email) ? studyTab_(ss, '科內影像').rows.map(studyImg_).filter(x => studyImgDrive_(x.url)) : [];
+  // 科內影像：外院帳號只看得到狀態「公開」的（考古題）；教科書的圖有版權，狀態留「啟用」
+  const isIn = studyInside_(email), inside = studyTab_(ss, '科內影像').rows.map(studyImg_).filter(x => studyImgDrive_(x.url) && (isIn || x.status === '公開'));
   return inside.concat(rows, seed).filter(x => x.id && x.url && x.status !== '暫停' && (!x.owner || x.owner === me));
 }
 // 科內影像的圖片位置：drive:檔案ID 或 drive:壓縮檔ID/檔名
 function studyImgDrive_(u) { return String(u || '').match(/^drive:([\w-]{10,})(?:\/([\w.-]+\.(?:jpe?g|png)))?$/i); }
-// 科內影像的圖：檔案不開分享，由後端讀出來給科內帳號（外院帳號在 studyImgs_ 就看不到這些題）。只讀資料夾「專科讀書 科內影像…」裡的圖
+// 科內影像的圖：檔案不開分享，由後端讀出來（外院帳號在 studyImgs_ 只看得到狀態「公開」的題）。只讀資料夾「專科讀書 科內影像…」裡的圖
 const STUDY_IMG_DIR = '專科讀書 科內影像';
 function studyImgPic_(email, b) {
-  if (!studyInside_(email)) throw new Error('找不到這張影像');
-  const x = studyImgs_(studySS_(), email).find(y => y.id === String(b.id || '')), m = x && studyImgDrive_(x.url);
+  // 只認「科內影像」分頁的 drive: 連結，「影像」分頁就算被填了 drive: 也不讀
+  const ss = studySS_(), x = studyImgs_(ss, email).find(y => y.id === String(b.id || '')), m = x && studyTab_(ss, '科內影像').rows.some(r => String(r[0]) === x.id && String(r[1]).trim() === x.url) && studyImgDrive_(x.url);
   if (!m) throw new Error('找不到這張影像');
   let blob;
   try {
