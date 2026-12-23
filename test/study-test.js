@@ -893,6 +893,9 @@ t('科內影像：只有科內帳號抽得到、讀得到圖；不洩漏答案�
   assert.throws(() => E.api('guest', 'img', {}), /沒有符合/); assert.throws(() => E.api('guest', 'imgPic', { id: 'z1' }), /找不到/); assert.throws(() => E.api('guest', 'imgAnswer', { id: 'z1' }));
   assert.strictEqual(reads, 0, '外院帳號不能碰到檔案');
   const up = E.api('me', 'upload', { kind: 'img', rows: [Object.assign({}, IMG, { url: 'drive:' + Z + '/b.jpg' })] }); assert.strictEqual(up.added, 0);
+  add('pub', 'drive:' + F, '公開');
+  const g = E.api('guest', 'img', {}); assert.strictEqual(g.id, 'pub'); assert.strictEqual(g.total, 1);
+  assert.ok(/b64FF$/.test(E.api('guest', 'imgPic', { id: 'pub' }).src)); assert.throws(() => E.api('guest', 'imgPic', { id: 'z1' }), /找不到/);
   E.sheets['影像'].data.push(['u1', 'drive:' + F, '結石', 'CT', 'q', 'a', '', 'x@gmail.com', '啟用', '']);
   assert.throws(() => E.api('guest', 'imgPic', { id: 'u1' }), /找不到/);
 });
