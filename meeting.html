@@ -81,6 +81,16 @@ h3.mon{color:var(--ink);font-size:17px;margin:18px 2px 8px}
 .wkc{margin-bottom:10px}.chip.b{background:light-dark(#e6ecff,#1c2850);color:light-dark(#2f4fb5,#9fb4ff)}
 .ibox label{display:block;margin:6px 0;font-size:13.5px;color:var(--mut)}.ibox label input{display:block;margin-top:2px;color:var(--ink)}.ibox .row label{flex:1}
 .foot{margin-top:20px}
+.seg a{padding:6px 14px;color:var(--ink);text-decoration:none;min-height:36px;background:var(--card)}.seg a.on{background:var(--scrub);color:#fff}
+.bl{margin:4px 0;padding-left:20px}.bl li{margin:3px 0}
+.det{border-top:1px solid var(--line)}.det:first-of-type,h2+.det{border-top:0}.det>summary,.det.plain{padding:9px 0;min-height:42px}.det>summary{cursor:pointer;list-style:none;display:flex;gap:4px 8px;align-items:baseline;flex-wrap:wrap;padding-right:22px;position:relative}
+.det>summary::-webkit-details-marker{display:none}.det>summary::after{content:'›';position:absolute;right:4px;top:6px;font-size:20px;color:var(--mut);transition:transform .15s}.det[open]>summary::after{transform:rotate(90deg)}
+.det>summary:focus-visible{outline:2px solid var(--scrub);outline-offset:2px;border-radius:6px}.detb{padding:0 0 12px}.det .cnt{margin-left:auto}
+.wkr>summary{flex-wrap:nowrap;gap:12px}.wkr .wd{flex:none;width:50px;font:700 16px Figtree,sans-serif;font-variant-numeric:tabular-nums}.wkr .wt{flex:1}.wkr i{font-style:normal;color:var(--mut)}.dim{color:var(--mut)}.wev{display:block;font-size:13px;color:var(--mut)}.wkr>.detb{padding-left:62px}
+.pl{list-style:none;margin:0;padding:0}.pl li{padding:7px 0;border-bottom:1px dashed var(--line)}.pl li:last-child{border:0}.pt{font-size:13.5px;color:var(--mut);line-height:1.45}
+.calm{flex:none;position:relative}.calm>summary{list-style:none;white-space:nowrap}.calm>summary::-webkit-details-marker{display:none}.calmb{position:absolute;right:0;top:36px;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;display:grid;gap:6px;box-shadow:0 6px 20px rgba(0,0,0,.18);white-space:nowrap}.calmb .btn{text-decoration:none;text-align:center}
+.mo section.card,.mo .card{border-width:1px 0 0;border-radius:0;box-shadow:none;padding:10px 0;margin:0!important;background:none}
+@media (max-width:700px){.wkr>.detb{padding-left:0}.det .cnt{margin-left:0;width:100%}}
 @media (max-width:700px){.ev{gap:8px}.evd{width:50px}.big{font-size:22px}}
 </style>
 </head>
@@ -125,7 +135,7 @@ const until=d=>{const n=days(today,d);return n===0?'今天':n===1?'明天':n>0?`
 const MTG_DOW=2;
 const MT=[['notice','公告／規定','r'],['event','會議活動','a'],['people','人事',''],['mm','MM','b'],['pre','預報','b'],['share','心得分享',''],['teach','教學／影像',''],['vendor','廠商',''],['other','其他','']];
 const MTN=Object.fromEntries(MT.map(x=>[x[0],x[1]])),NOTICE=['notice','event','people'],RPT=['mm','pre','share','teach'];
-const mcls=t=>{t=String(t);return /自我介紹|新進|甄審|歡送|到職|離職/.test(t)?'people':/\bMM\b|Mortality|Morbidity|再入院|事件檢討/i.test(t)?'mm':/預報/.test(t)?'pre':/注意事項|須知|決議|規定|公告|排刀|人力|抽籤|值班|流程|政策|提醒|連假|業務調整|改善|機制|評核|CCC/.test(t)?'notice':/心得|分享|參訪|觀摩|交流|visiting/i.test(t)?'share':/會議|月會|年會|研討|討論會|Masterclass|課程|投稿|報名|Congress|Meeting/i.test(t)?'event':/廠商|產品|介紹/.test(t)?'vendor':/journal|book reading|chart run|口試|教學|review|論文|影像|\bCT\b|MRI|case/i.test(t)?'teach':'other'};
+const mcls=t=>{t=String(t);return /自我介紹|新進|甄審|歡送|到職|離職/.test(t)?'people':/\bMM\b|Mortality|Morbidity|再入院|事件檢討/i.test(t)?'mm':/預報/.test(t)?'pre':/注意事項|須知|決議|規定|公告|排刀|人力|抽籤|值班|流程|政策|提醒|連假|業務調整|改善|機制|評核|CCC|計價|衛材|更動|異動|故障|送修|維修|新系統|試行|啟用/.test(t)?'notice':/心得|分享|參訪|觀摩|交流|visiting/i.test(t)?'share':/會議|月會|年會|研討|討論會|Masterclass|課程|投稿|報名|Congress|Meeting/i.test(t)?'event':/廠商|產品|介紹/.test(t)?'vendor':/journal|book reading|chart run|口試|教學|review|論文|影像|\bCT\b|MRI|case/i.test(t)?'teach':'other'};
 /* 報告人：題目最後「- 某某醫師」「：某某醫師」，或結尾括號裡的名字「預報(甲、乙)」 */
 const mwho=t=>{t=String(t);const m=t.match(/[-－–—：:]\s*([^-－–—：:]+)$/),pm=t.match(/[(（]([^)）]+)[)）]\s*$/);
  const pick=s=>s.replace(/[(（][^)）]*[)）]/g,'').split(/[、,，\/／&]/).map(x=>x.replace(/醫師|主任|部長|教授|^\s*(CR|VS|R\d)\s*/g,'').trim()).filter(x=>/^[\u4e00-\u9fff]{2,4}$/.test(x));
@@ -159,6 +169,8 @@ const prevMtg=d=>{let x=addD(d,-1);for(let i=0;i<14;i++){if(isMtg(x))return x;x=
 const preMtg=d=>{let x=addD(d,-14);for(let i=0;i<7;i++){if(isMtg(x))return x;x=addD(x,-1)}return x};
 /* 開會行程表（meeting/cal）的會議：主講人在人員名冊、不是主治，而且不是例行會議或 Journal reading、Chart run → 自動排預報 */
 const NOPRE=/科務會議|新知介紹|Combined Conference|多專科討論會|Orientation|CR teaching|住院醫師討論|Journal|Chart run|Book reading|Opening|Closing|^Discussion$/i;
+/* 有主講人但不用預報的：期限、CCC 評核、本身就是預報 */
+const NOPRE2=/截止|截稿|繳交|預報|CCC|評核/;
 const mcWho=x=>NOPRE.test(x.title)?[]:[...new Set(String(x.who||'').split(/[、,，\/／&]/).map(n=>mcanon(n.replace(/醫師|主任|部長|教授|院長/g,'').trim())).filter(n=>{const p=mpers(n);return p&&p.on!==false&&(p.role==='R'||p.role==='F')}))];
 const FREQ=[['last','每月最後一個週二'],['1','每月第 1 個週二'],['2','每月第 2 個週二'],['3','每月第 3 個週二'],['4','每月第 4 個週二'],['w','每週二'],['2w','每兩週（從起始日算）']];
 const ruleHit=(r,d)=>{if(!isMtg(d)||r.del||r.on===false||(r.from&&d<r.from))return false;const n=Math.ceil(+d.slice(8)/7);
@@ -167,7 +179,7 @@ const ruleHit=(r,d)=>{if(!isMtg(d)||r.del||r.on===false||(r.from&&d<r.from))retu
 
 /* ---------- 所有議程項目：Drive 議程＋網站填的 ---------- */
 function mItems(){const M=MP(),out=[];
- ((S.md&&S.md.weeks)||[]).forEach(w=>(w.outline||[]).forEach(t=>{const k=w.d+'|'+t,o=M.ov[k]||{};out.push({k,d:w.d,title:t,t:o.t||mcls(t),who:(o.who!=null?String(o.who).split(/[、,，]/).map(mcanon):mwho(t).split('、').map(mname)).filter(Boolean).join('、'),src:'drive',hide:!!o.hide})}));
+ ((S.md&&S.md.weeks)||[]).forEach(w=>(w.outline||[]).forEach(t=>{if(/^[‹<]?#[›>]?$/.test(String(t).trim()))return;/* 投影片頁碼的佔位符號，不是議程 */const k=w.d+'|'+t,o=M.ov[k]||{};out.push({k,d:w.d,title:t,t:o.t||mcls(t),who:(o.who!=null?String(o.who).split(/[、,，]/).map(mcanon):mwho(t).split('、').map(mname)).filter(Boolean).join('、'),src:'drive',hide:!!o.hide})}));
  M.items.filter(x=>!x.del).forEach(x=>{const who=names(x.who);
   const dup=x.d&&out.some(y=>y.src==='drive'&&y.d===x.d&&y.t===x.t&&(!who||y.who.split('、').some(n=>n&&who.includes(n))));out.push({...x,k:'p:'+x.id,who,src:'plan',dup})});
  return out}
@@ -189,21 +201,35 @@ function autoEvents(all){const M=MP(),map={};
  /* 同一天名稱相近 → 補上時間地點；不同的會議（同一天也可能有兩場）各自一筆 */
  const nrm=t=>String(t||'').toLowerCase().replace(/[\s\-–+＋、,，.()（）]/g,''),near=(a,b)=>{const x=nrm(a),y=nrm(b);return x&&y&&(x.includes(y)||y.includes(x)||(x.length>=4&&y.length>=4&&x.slice(0,4)===y.slice(0,4)))};
  const add=(x,o)=>{const hit=Object.values(map).find(e=>e.date===x.d&&near(e.title,x.title));
-  if(hit){if(o.pre&&!hit.pre){hit.pre=true;hit.preWho=o.preWho}if(!hit.time&&x.t)hit.time=x.t;if(!hit.place&&x.place)hit.place=x.place;if(!hit.end&&x.end)hit.end=x.end;if(!hit.url&&x.url)hit.url=x.url;if(!hit.kind&&o.kind)hit.kind=o.kind;return}
+  if(hit){if(o.pre&&!hit.pre){hit.pre=true;hit.preWho=o.preWho}if(!hit.time&&x.t)hit.time=x.t;if(!hit.place&&x.place)hit.place=x.place;if(!hit.end&&x.end)hit.end=x.end;if(!hit.url&&x.url)hit.url=x.url;if(!hit.kind&&o.kind)hit.kind=o.kind;if(!hit.ck&&o.ck){hit.ck=o.ck;hit.alt=o.alt}return}
   map[x.d+'|'+x.title]={id:'auto:'+x.d+'|'+x.title.slice(0,20),date:x.d,end:x.end||'',time:x.t||'',place:x.place||'',title:x.title,auto:true,pre:false,preDone:[],...o}};
  ((S.md&&S.md.weeks)||[]).forEach(w=>(w.img||[]).forEach(x=>{if(x&&x.d&&x.title)add(x,{src:w.d,img:true,kind:x.kind||''})}));
  /* 開會行程 PDF、重要醫學會與投稿截止（meeting/cal）：科內的例行會議不列在這裡（在行事曆看） */
  /* 科內例行的只在行事曆；但有住院醫師要上台報告的（例如心得分享），也列在這裡並排預報 */
- ((S.mc&&S.mc.items)||[]).forEach(x=>{if(!x||!x.d||!x.title||!x.kind)return;if(/報名|錄取/.test(x.kind)&&(x.d>addD(today,45)||x.d<addD(today,-14)))return;const w=mcWho(x);if(x.kind!=='科內會議'||w.length)add(x,{src:'',cal:x.src||'',kind:x.kind,url:x.url||'',note:x.note||'',ck:x.ck||'',pre:!!w.length,preWho:w.join('、')})});
+ ((S.mc&&S.mc.items)||[]).forEach(x=>{if(!x||!x.d||!x.title||!x.kind)return;if(/報名|錄取/.test(x.kind)&&(x.d>addD(today,45)||x.d<addD(today,-14)))return;const w=mcWho(x);if(x.kind!=='科內會議'||w.length)add(x,{src:'',cal:x.src||'',kind:x.kind,url:x.url||'',note:x.note||'',ck:x.ck||'',alt:x.ck?x.title:'',...(NOPRE2.test(x.title)?{pre:false}:{pre:!!w.length,preWho:w.join('、')})})});
  return Object.values(map).filter(e=>!M.hideAuto[e.date+'|'+e.title])}
 /* 行事曆的單次活動（晨會、癌症討論會這類例行除外）也算重要會議；同一天同名的泌尿科科會網站會議優先 */
 const CAL_SKIP=['mtg','cc'];
 function calEvents(){const M=MP();return((S.cal&&S.cal.events)||[]).filter(e=>e&&!e.del&&e.date&&!CAL_SKIP.includes(e.cat)&&!M.events.some(m=>!m.del&&m.date===e.date&&m.title===e.title))
  .map(e=>({id:'cal:'+e.id,cid:e.id,fromCal:true,title:e.title,date:e.date,end:e.end||'',time:e.time||'',place:e.place||'',note:e.note||'',pre:!!e.pre,preWho:e.preWho||''}))}
-function allEvents(all){const M=MP(),man=M.events.filter(e=>!e.del&&e.date).concat(calEvents()),au=autoEvents(all).filter(a=>!man.some(e=>e.date===a.date));
+/* 同一個會議從簡報、截圖、TUA 行事曆、內建清單各抓到一次時併成一筆：日期相同（或落在對方的期間內）、性質相同（會議／截止／報名／錄取／預報），
+   而且名稱去掉年份、第幾屆、括號後互相包含，或有同樣的英文縮寫（TUA、EAU、CCC…）。手動登記的兩筆不會互相併。 */
+const evType=t=>/報名/.test(t)?'reg':/錄取/.test(t)?'acc':/截止|截稿|繳交/.test(t)?'dl':/預報/.test(t)?'pre':'ev';
+const evCore=t=>gnrm(String(t).replace(/（[^）]*）|\([^)]*\)/g,'').replace(/20\d\d|第\s*\d+\s*[屆回]/g,''));
+const evAcr=t=>String(t).match(/\b[A-Z]{3,}(?=\d|\b)/g)||[];
+const evSame=(a,b)=>{const ea=evEnd(a),eb=evEnd(b);if(evType(a.title)!==evType(b.title)||!(a.date===b.date||(b.date>=a.date&&eb<=ea)||(a.date>=b.date&&ea<=eb)))return false;
+ const x=evCore(a.title),y=evCore(b.title);return!!(x&&y&&(x.includes(y)||y.includes(x)))||evAcr(a.title).some(k=>evAcr(b.title).includes(k))};
+function mergeEv(L){const rank=e=>e.auto?(e.ck?1:0):2,out=[];
+ L.slice().sort((a,b)=>rank(b)-rank(a)||days(b.date,evEnd(b))-days(a.date,evEnd(a))).forEach(e=>{const h=e.auto&&out.find(o=>evSame(o,e));if(!h){out.push({...e,dups:e.auto?[e.date+'|'+e.title]:[]});return}
+  ['time','place','url','kind','ck','alt','note'].forEach(k=>{if(!h[k]&&e[k])h[k]=e[k]});if(e.auto)h.dups.push(e.date+'|'+e.title);
+  if(h.auto){if(e.date<h.date){h.end=evEnd(h);h.date=e.date}if(evEnd(e)>evEnd(h))h.end=evEnd(e)}
+  if(e.pre&&!h.pre&&h.auto)h.pre=true;if(!h.preWho&&e.preWho)h.preWho=e.preWho;
+  h.preDone=(h.preDone||[]).concat((e.preDone||[]).filter(p=>!(h.preDone||[]).some(q=>q.d===p.d&&q.who===p.who)))});
+ out.forEach(e=>{if(e.auto&&e.alt)e.title=e.alt});return out}
+function allEvents(all){const M=MP(),man=M.events.filter(e=>!e.del&&e.date).concat(calEvents()),au=autoEvents(all);
  const pres=all.filter(x=>x.t==='pre'&&x.d);
  man.forEach(e=>{e.preDone=pres.filter(x=>x.d<=e.date&&days(x.d,e.date)<=35&&(x.title.includes(e.title)||x.title.includes(`${+e.date.slice(5,7)}/${+e.date.slice(8)}`))).map(x=>({d:x.d,who:x.who}))});
- return man.concat(au).map(confPre).sort((a,b)=>a.date<b.date?-1:1)}
+ return mergeEv(man.concat(au)).map(confPre).sort((a,b)=>a.date<b.date?-1:1)}
 /* 醫學會：投稿狀況表裡有人投稿 → 排預報（錄取後只排口頭、討論式海報；非討論式海報、未錄取不排）；國內的年會／半年會／外科醫學會沒登記也先排預報 */
 const subsOf=(ck,title)=>MP().subs.filter(x=>!x.del&&SUB_OK(x.st)&&(ck&&x.ck===ck||gnear(x.conf,title)));
 function confPre(e){if(e.kind!=='醫學會'||e.date<today)return e;const all=MP().subs.filter(x=>!x.del&&(e.ck&&x.ck===e.ck||gnear(x.conf,e.title)));
@@ -266,33 +292,31 @@ function timeline(n,all){const M=MP(),EV=allEvents(all),W=mWeeks(),ds=mtgFrom(ne
   return{d,L,evs,w:W[d]}})}
 
 /* ---------- 畫面 ---------- */
-const TABS=[['home','首頁'],['notice','公告／規定'],['plan','未來規劃'],['next','下次晨會'],['todo','事項追蹤'],['log','紀錄'],['stat','統計']];
-const page=()=>{const p=(location.hash||'#home').slice(1);return TABS.some(t=>t[0]===p)?p:'home'};
+const TABS=[['home','首頁'],['plan','晨會規劃'],['notice','公告／規定'],['todo','事項追蹤'],['subs','投稿・論文'],['log','紀錄・統計']];
+/* 舊網址與頁內位置：#next（下次晨會，已併入規劃）、#events、#paper、#stat；後面是要捲到的區塊 id */
+const ALIAS={next:'plan',events:'plan',paper:'subs',stat:'log'};
+const rawPage=()=>(location.hash||'#home').slice(1);
+const page=()=>{const r=rawPage(),p=ALIAS[r]||r;return TABS.some(t=>t[0]===p)?p:'home'};
 let edit=!!LS.get('mtgEdit'),mq='',mtf='',mrange='6m',evForm=null,tf='open',tw='';
 const chip=t=>{const x=MT.find(y=>y[0]===t)||MT[MT.length-1];return `<span class="chip ${x[2]}">${x[1]}</span>`};
 const typeSel=(v,attr)=>`<select ${attr}>${MT.map(([k,n])=>`<option value="${k}" ${v===k?'selected':''}>${n}</option>`).join('')}</select>`;
 const pplList=()=>`<datalist id="mppl">${P().filter(p=>p.on!==false).map(p=>`<option value="${esc(p.full||p.n)}">`).join('')}</datalist>`;
 const pinned=(M,k)=>{const p=M.pins[k];return p&&p.on&&(!p.until||p.until>=today)};
 const pinBtn=(M,x)=>edit&&NOTICE.includes(x.t)?`<button class="btn s ${pinned(M,x.k)?'p':''}" data-act="pin" data-k="${esc(x.k)}">${pinned(M,x.k)?'📌 已釘選':'📌 釘選'}</button>`:'';
-const evCal=e=>`<a class="btn s" href="${esc(gcal(e))}" target="_blank" rel="noopener">＋ Google 日曆</a><button class="btn s" data-act="ics" data-id="${esc(e.id)}">⬇ .ics（iPhone／Outlook）</button>`;
-const evLine=(e,full)=>`<div class="ev"><div class="evd"><b class="t">${+e.date.slice(5,7)}/${+e.date.slice(8)}</b><span>${DOW[dow(e.date)]}${e.end&&e.end>e.date?'–'+(+e.end.slice(5,7))+'/'+(+e.end.slice(8)):''}</span></div>
- <div class="evb"><b>${esc(e.title)}</b> <span class="chip ${days(today,e.date)<=7?'r':'a'}">${until(e.date)}</span>${e.kind&&e.kind!=='其他'?` <span class="chip ${/截止/.test(e.kind)?'r':/錄取|報名/.test(e.kind)?'a':'b'}">${esc(e.kind)}</span>`:''}${e.auto?` <span class="note">（${e.cal?esc(e.cal):e.img?'簡報截圖辨識':'議程提到'}）</span>`:''}${e.fromCal?' <span class="note">（📆 行事曆）</span>':''}${e.url?` <a class="note" href="${esc(e.url)}" target="_blank" rel="noopener">官網 ↗</a>`:''}
-  <div class="note">${[e.time,e.place].filter(Boolean).map(esc).join('・')}${e.pre?`${e.time||e.place?'・':''}需預報：${md(preMtg(e.date))}晨會${names(e.preWho)?'（'+esc(names(e.preWho))+'）':''}${e.preDone&&e.preDone.length?e.preDone.map(p=>(p.d<=today?' ✓ 已預報 ':' 已排 ')+md(p.d)+(p.who?' '+esc(p.who):'')).join('、'):''}`:''}${e.note?'<br>'+esc(e.note):''}</div>
-  ${full?`<div class="row" style="margin-top:6px">${evCal(e)}${edit?(e.auto?`<button class="btn s" data-act="evadopt" data-id="${esc(e.id)}">✏️ 補上時間地點</button><button class="btn s" data-act="evhide" data-id="${esc(e.id)}">不顯示</button>`:`<button class="btn s" data-act="evedit" data-id="${esc(e.id)}">✏️ 編輯</button><button class="btn s" data-act="evdel" data-id="${esc(e.id)}">刪除</button>`):''}</div>`:''}</div></div>`;
 const whoX=x=>x.who&&!x.title.includes(x.who.split('、')[0].slice(-2))?` <span class="note">${esc(x.who)}</span>`:'';
 const tlItem=x=>x.k==='have'?`<li>${chip(x.t)} ${esc(x.title)}${whoX(x)}</li>`
- :x.k==='rule'?`<li class="todo">${chip(x.t)} <b>${esc(x.title)}</b> <span class="note">例行（${esc((FREQ.find(f=>f[0]===x.freq)||[,''])[1])}）${x.sug&&x.sug.fixed?'':'・'+(whoTip(x.sug)||'待安排')}</span></li>`
- :x.k==='remind'?`<li class="todo">${chip('event')} <b>各式會議提醒</b> <span class="note">${x.list.map(e=>`${md(e.date)} ${esc(e.title)}`).join('、')}</span></li>`
- :x.k==='subs'?`<li class="todo">${chip('event')} <b>${esc(x.title)}</b> <span class="note">投稿狀況表已登記 ${x.n} 人（<a href="#plan" data-subs="1">填寫</a>）</span></li>`
+ :x.k==='rule'?`<li class="todo">${chip(x.t)} <b>${esc(x.title)}</b> <span class="note">${esc(shortT((FREQ.find(f=>f[0]===x.freq)||[,''])[1]))}${x.sug&&x.sug.fixed?'':'・'+(whoTip(x.sug)||'待安排')}</span></li>`
+ :x.k==='remind'?`<li class="todo">${chip('event')} <b>各式會議提醒</b> <span class="note">${x.list.map(e=>`${+e.date.slice(5,7)}/${+e.date.slice(8)} ${esc(shortT(e.title))}`).join('、')}</span></li>`
+ :x.k==='subs'?`<li class="todo">${chip('event')} <b>${esc(x.title)}</b> <span class="note">投稿狀況表已登記 ${x.n} 人（<a href="#subs">填寫</a>）</span></li>`
  :`<li class="todo">${chip('pre')} <b>${esc(x.title)}</b> <span class="note">${x.who?esc(x.who):'報告人待定'}</span></li>`;
 
 /* 「各式會議」這類公告：列出那週簡報截圖辨識到的會議（名稱、日期、時間、地點） */
 function imgSub(x){if(x.src!=='drive'||!/會議|月會|年會|研討|課程|活動|masterclass|meeting|congress/i.test(x.title))return'';
- const w=((S.md&&S.md.weeks)||[]).find(v=>v.d===x.d),L=((w&&w.img)||[]).filter(e=>e&&e.d&&e.title);if(!L.length)return'';
+ const w=((S.md&&S.md.weeks)||[]).find(v=>v.d===x.d),L=((w&&w.img)||[]).filter(e=>e&&e.d&&e.title&&(/各式會議/.test(x.title)||evCore(x.title).includes(evCore(e.title))||evCore(e.title).includes(evCore(x.title.replace(/^\s*\d+\/\d+/,'')))||evAcr(x.title).some(k=>evAcr(e.title).includes(k))));if(!L.length)return'';
  return `<ul class="sub">${L.map(e=>`<li><b>${esc(e.title)}</b> <span class="note">${md(e.d)}${e.end&&e.end>e.d?'–'+md(e.end):''}${e.t?' '+esc(e.t):''}${e.place?'・'+esc(e.place):''}</span></li>`).join('')}</ul>`}
 /* 公告細項：Drive 公告投影片的內文（weeks[].notes），網站填的用「備註」（一行一項） */
 function noteLines(x){if(x.src==='plan')return String(x.note||'').split(/\n+/).map(t=>t.trim()).filter(Boolean);
- const w=((S.md&&S.md.weeks)||[]).find(v=>v.d===x.d),N=(w&&w.notes)||[];const n=N.find(v=>gnrm(v.title)===gnrm(x.title))||N.find(v=>gnear(v.title,x.title));return n?n.lines:[]}
+ const w=((S.md&&S.md.weeks)||[]).find(v=>v.d===x.d),N=(w&&w.notes)||[];const n=N.find(v=>gnrm(v.title)===gnrm(x.title))||N.find(v=>gnear(v.title,x.title));return n?n.lines.filter(t=>!/^[‹<]?#[›>]?$/.test(t)):[]}
 function linesHtml(L,max){if(!L.length)return'';const a=L.slice(0,max),b=L.slice(max);const li=t=>`<li>${esc(t).replace(/ ｜ /g,'<span class="pipe">｜</span>')}</li>`;
  return `<ul class="sub">${a.map(li).join('')}</ul>${b.length?`<details><summary class="note">還有 ${b.length} 項</summary><ul class="sub">${b.map(li).join('')}</ul></details>`:''}`}
 let nq='',nf='';
@@ -306,7 +330,7 @@ function noticePage(){const all=mItems(),M=MP(),q=nq.toLowerCase();
   ${edit?`<button class="btn s p" data-act="nadd">＋ 新增公告</button>`:''}</div>
   <p class="note" style="margin:6px 0 0">每週簡報的公告投影片內容會自動整理在這裡。${edit?'按「📌 釘選」把長期有效的規定放到最上面與首頁，可設定有效到哪天。':'長期有效的規定由總醫師釘選在最上面。'}</p></section>
  <section class="card"><h2>📌 目前有效的規定 <small>${pins.length} 則</small></h2>${pins.length?`<ul class="nl">${pins.map(x=>item(x).replace('<li>',`<li><span class="note">${md(x.d)}</span> `)).join('')}</ul>`:'<p class="note">還沒有釘選的規定。</p>'}</section>
- ${ds.map(d=>`<section class="card"><h2>${md(d)} 晨會 <small>${d.slice(0,4)}</small></h2><ul class="nl">${L.filter(x=>x.d===d).map(item).join('')}</ul></section>`).join('')||'<p class="note">沒有符合的公告。</p>'}`}
+ ${byMonth(ds,d=>`<section class="card"><h2>${md(d)} <small>${d.slice(0,4)}</small></h2><ul class="nl">${L.filter(x=>x.d===d).map(item).join('')}</ul></section>`,!!(q||nf),'nm')||'<p class="note">沒有符合的公告。</p>'}`}
 /* 投稿狀況表：每個醫學會一張表（報告醫師、職級、題目、指導主治、狀態） */
 /* 論文進度報告追蹤：科會議程裡「論文進度」的報告（Drive 議程＋網站填的）依報告人整理：報告過哪幾次、最近一次的投影片內容、下次排在哪天。
    各篇論文的階段（構想、IRB、收案、投稿…）在研究論文網站（research.html，要登入）維護，這裡只連過去。 */
@@ -326,74 +350,96 @@ function subsSection(){const M=MP(),items=(S.mc&&S.mc.items)||[];
  const conf=items.filter(x=>x&&x.kind==='醫學會'&&x.d&&evEnd({date:x.d,end:x.end})>=today).map(x=>({ck:x.ck||'',title:x.title,d:x.d,dl:items.filter(y=>y.kind==='投稿截止'&&(x.ck&&y.ck===x.ck||gnear(y.title,x.title))).map(y=>y.d).sort()}));
  M.subs.filter(x=>!x.del&&!conf.some(c=>c.ck&&c.ck===x.ck||gnear(c.title,x.conf))).forEach(x=>{if(!conf.some(c=>c.title===x.conf))conf.push({ck:x.ck||'',title:x.conf,d:'',dl:[]})});
  const lv=n=>{const p=mpers(names(n));return p?(p.role==='R'?p.lv:p.role==='F'?'Fellow':''):''};
- return `<section class="card" id="subs"><h2>📝 投稿狀況 <small>截稿前 2–3 週的晨會會自動排「投稿狀況統計」；有投稿的人會自動排在會議前預報</small></h2>
- ${conf.length?conf.map(c=>{const L=M.subs.filter(x=>!x.del&&(c.ck&&x.ck===c.ck||x.conf===c.title||gnear(x.conf,c.title)));const cnt=SUB_ST.map(t=>[t,L.filter(x=>(x.st||'準備中')===t).length]).filter(z=>z[1]);
+ const mine=c=>M.subs.filter(x=>!x.del&&(c.ck&&x.ck===c.ck||x.conf===c.title||gnear(x.conf,c.title)));
+ const uq=[];conf.forEach(c=>{const h=uq.find(o=>o.d===c.d&&(o.ck&&o.ck===c.ck||evSame({date:o.d||today,title:o.title},{date:c.d||today,title:c.title})));if(!h)uq.push(c);else{if(!h.ck&&c.ck)Object.assign(h,{ck:c.ck,title:c.title});h.dl=[...new Set(h.dl.concat(c.dl))].sort()}});
+ const full=uq.filter(c=>mine(c).length||((S.mc&&S.mc.acc)||{})[c.ck]).sort((a,b)=>(a.d||'9')<(b.d||'9')?-1:1),none=uq.filter(c=>!full.includes(c)).sort((a,b)=>(a.d||'9')<(b.d||'9')?-1:1);
+ return `<section class="card" id="subs"><h2>📝 投稿狀況 <small>點一個會議看名單；簡報公布投稿、錄取結果後會自動更新</small></h2>
+ ${full.length?full.map((c,ci)=>{const L=mine(c);const cnt=SUB_ST.map(t=>[t,L.filter(x=>(x.st||'準備中')===t).length]).filter(z=>z[1]);
   const A=((S.mc&&S.mc.acc)||{})[c.ck],its=(S.mc&&S.mc.items)||[],nt=its.find(y=>y.kind==='錄取公告'&&y.ck===c.ck),reg=its.filter(y=>/報名/.test(y.kind)&&y.ck===c.ck&&y.d>=today);
   const banner=A?`<div class="acc">📣 錄取名單已公布${A.url?` <a href="${esc(A.url)}" target="_blank" rel="noopener">看名單 ↗</a>`:''}：${A.found.length?`AI 在名單裡找到奇美 ${A.found.length} 篇——${A.found.map(f=>`${esc(f.name)}〈${esc(f.title)}〉${f.type?'（'+esc(f.type)+'）':''}`).join('；')}。${edit?'請在下面更新狀態。':'請總醫師更新狀態。'}`:'名單裡沒找到奇美的作者，請自行確認。'}</div>`
    :nt?`<div class="note">錄取結果${nt.d<=today?'應已於':'預計'} ${md(nt.d)} 公布${nt.url?` <a href="${esc(nt.url)}" target="_blank" rel="noopener">官網 ↗</a>`:''}</div>`:'';
-  return `<div class="wkc" style="border-top:1px solid var(--line);padding-top:8px">${banner}${reg.length?`<div class="note">${reg.map(y=>`${esc(y.title.replace(c.title,'').trim())} ${md(y.d)}`).join('・')}</div>`:''}<b>${esc(c.title)}</b> <span class="note">${c.d?md(c.d):'日期待公布'}${c.dl.length?'・截稿 '+c.dl.map(d=>`<span class="${d<today?'':'hot'}">${md(d)}</span>`).join('、'):''}${cnt.length?'・'+cnt.map(([t,n])=>t+' '+n).join('、'):''}</span>
-  ${L.length?`<table class="stack"><thead><tr><th>報告醫師</th><th>職級</th><th>題目</th><th>指導主治</th><th>狀態</th>${edit?'<th></th>':''}</tr></thead><tbody>${L.map(x=>edit?`<tr><td data-l="報告醫師"><input data-ch="sub" data-id="${x.id}" data-f="who" value="${esc(x.who||'')}" list="mppl" style="width:100px"></td><td data-l="職級">${esc(lv(x.who))}</td><td data-l="題目"><input data-ch="sub" data-id="${x.id}" data-f="title" value="${esc(x.title||'')}" style="width:100%"></td><td data-l="指導主治"><input data-ch="sub" data-id="${x.id}" data-f="sup" value="${esc(x.sup||'')}" list="mppl" style="width:100px"></td><td data-l="狀態"><select data-ch="sub" data-id="${x.id}" data-f="st">${SUB_ST.map(t=>`<option ${(x.st||'準備中')===t?'selected':''}>${t}</option>`).join('')}</select></td><td><button class="btn s" data-act="subdel" data-id="${x.id}">✕</button></td></tr>`
-   :`<tr><td data-l="報告醫師"><b>${esc(names(x.who))}</b></td><td data-l="職級">${esc(lv(x.who))}</td><td data-l="題目">${esc(x.title||'')}</td><td data-l="指導主治">${esc(names(x.sup))}</td><td data-l="狀態">${esc(x.st||'準備中')}</td></tr>`).join('')}</tbody></table>`:'<p class="note">還沒有人登記。</p>'}
+  const ndl=c.dl.filter(d=>d>=today);
+  return det('s:'+(c.ck||c.title),`<b>${esc(shortT(c.title))}</b> <span class="note">${c.d?md(c.d):'日期待公布'}${ndl.length?'・截稿 '+ndl.map(d=>`<span class="hot">${md(d)}</span>`).join('、'):''}</span><span class="cnt">${cnt.map(([t,n])=>`<span class="chip ${/^接受/.test(t)?'g':''}">${t.replace('接受－','')} ${n}</span>`).join(' ')}</span>`,`${banner}${reg.length?`<div class="note">${reg.map(y=>`${esc(y.title.replace(c.title,'').trim())} ${md(y.d)}`).join('・')}</div>`:''}
+  ${L.length&&!edit?`<ul class="pl">${L.map(x=>`<li><div><b>${esc(names(x.who))}</b> <span class="note">${esc(lv(x.who))}</span> <span class="chip ${/^接受/.test(x.st||'')?'g':''}">${esc((x.st||'準備中').replace('接受－',''))}</span>${x.sup?` <span class="note">指導 ${esc(names(x.sup))}</span>`:''}</div>${x.title?`<div class="pt">${esc(x.title)}</div>`:''}</li>`).join('')}</ul>`:L.length?`<table class="stack"><thead><tr><th>報告醫師</th><th>職級</th><th>題目</th><th>指導主治</th><th>狀態</th><th></th></tr></thead><tbody>${L.map(x=>`<tr><td data-l="報告醫師"><input data-ch="sub" data-id="${x.id}" data-f="who" value="${esc(x.who||'')}" list="mppl" style="width:100px"></td><td data-l="職級">${esc(lv(x.who))}</td><td data-l="題目"><input data-ch="sub" data-id="${x.id}" data-f="title" value="${esc(x.title||'')}" style="width:100%"></td><td data-l="指導主治"><input data-ch="sub" data-id="${x.id}" data-f="sup" value="${esc(x.sup||'')}" list="mppl" style="width:100px"></td><td data-l="狀態"><select data-ch="sub" data-id="${x.id}" data-f="st">${SUB_ST.map(t=>`<option ${(x.st||'準備中')===t?'selected':''}>${t}</option>`).join('')}</select></td><td><button class="btn s" data-act="subdel" data-id="${x.id}">✕</button></td></tr>`).join('')}</tbody></table>`:'<p class="note">還沒有人登記。</p>'}
   ${edit?`<button class="btn s" data-act="subadd" data-ck="${esc(c.ck)}" data-conf="${esc(c.title)}">＋ 登記投稿</button>`:''}
-  ${L.length?`<button class="btn s" data-act="subcopy" data-conf="${esc(c.title)}" data-ck="${esc(c.ck)}">📋 複製投稿狀況表</button>`:''}</div>`}).join(''):'<p class="note">目前沒有即將到來的醫學會（醫學會清單由行事曆「例行與匯入」維護）。</p>'}</section>`}
-function home(){const all=mItems(),M=MP(),d=nextMtg(),ag=agenda(d,all),tl=timeline(4,all),EV=allEvents(all).filter(e=>evEnd(e)>=today&&days(today,e.date)<=120);
+  ${L.length?`<button class="btn s" data-act="subcopy" data-conf="${esc(c.title)}" data-ck="${esc(c.ck)}">📋 複製投稿狀況表</button>`:''}`,ci===0)}).join(''):'<p class="note">還沒有人登記投稿。</p>'}
+ ${none.length?`<h3>還沒有人登記</h3>${edit?none.map(c=>`<div class="row" style="padding:4px 0">${esc(shortT(c.title))} <span class="note">${c.d?md(c.d):''}</span><button class="btn s" data-act="subadd" data-ck="${esc(c.ck)}" data-conf="${esc(c.title)}">＋ 登記投稿</button></div>`).join(''):`<ul class="bl">${none.map(c=>{const n=c.dl.filter(d=>d>=today);return `<li>${esc(shortT(c.title))} <span class="note">${c.d?md(c.d):'日期待公布'}${n.length?`・截稿 <span class="hot">${n.map(md).join('、')}</span>`:c.dl.length?'・已截稿':''}</span></li>`}).join('')}</ul>`}`:''}</section>`}
+
+/* 收合區塊：開或關記在 detSt（重畫時保留），def＝預設要不要打開 */
+const detSt={};
+const det=(k,sum,body,def,cls)=>`<details class="det ${cls||''}" data-det="${esc(k)}" ${(k in detSt?detSt[k]:def)?'open':''}><summary>${sum}</summary><div class="detb">${body}</div></details>`;
+document.addEventListener('toggle',e=>{const k=e.target&&e.target.dataset&&e.target.dataset.det;if(k)detSt[k]=e.target.open},true);
+/* 會議名稱的短版：拿掉括號、年份 */
+/* 依週列出的長清單：最近 6 週直接列，更早的按月份收起來；搜尋、篩選時全部展開 */
+const byMonth=(ds,one,all,key)=>{const cut=addD(today,-42),R=all?ds:ds.filter(d=>d>=cut),O=all?[]:ds.filter(d=>d<cut),mo=[...new Set(O.map(d=>d.slice(0,7)))];
+ return R.map(one).join('')+(mo.length?`<section class="card"><h2>🗄 更早的</h2>${mo.map(m=>{const D=O.filter(d=>d.startsWith(m)),h=D.map(one).join('');return h?det(key+m,`<b>${m.slice(0,4)} 年 ${+m.slice(5)} 月</b> <span class="note">${D.length} 次</span>`,h,false,'mo'):''}).join('')}</section>`:'')};
+const shortT=t=>String(t).replace(/（[^）]*）|\([^)]*\)/g,' ').replace(/\s+/g,' ').trim();
+/* 一行版的議程項目（首頁、之後的晨會） */
+const brief=x=>x.k==='remind'?`會議提醒 ${x.list.length} 場`:x.k==='pre'?esc(shortT(x.title))+(x.who?`（${esc(x.who)}）`:''):x.k==='subs'?esc(shortT(x.title).replace(/・截稿.*/,'')):esc(shortT(x.title))+(x.k==='have'?whoX(x):'');
+const evRow=e=>`<div class="ev"><div class="evd"><b class="t">${+e.date.slice(5,7)}/${+e.date.slice(8)}</b><span>${DOW[dow(e.date)]}${e.end&&e.end>e.date?'–'+(+e.end.slice(5,7))+'/'+(+e.end.slice(8)):''}</span></div>
+ <div class="evb"><b>${esc(e.title)}</b> <span class="chip ${days(today,e.date)<=7?'r':''}">${until(e.date)}</span>${/截止|報名|錄取/.test(e.kind||'')&&!e.title.includes(e.kind)?` <span class="chip a">${esc(e.kind)}</span>`:''}
+  ${e.time||e.place||e.url?`<div class="note">${[esc(e.time||''),esc(e.place||''),e.url?`<a href="${esc(e.url)}" target="_blank" rel="noopener">官網 ↗</a>`:''].filter(Boolean).join('・')}</div>`:''}
+  ${e.pre?`<div class="note">🎤 ${e.preDone&&e.preDone.length?e.preDone.map(p=>(p.d<=today?'已預報 ':'已排 ')+md(p.d)+(p.who?' '+esc(p.who):'')).join('、'):`${md(preMtg(e.date))} 晨會預報${names(e.preWho)?'：'+esc(names(e.preWho)):''}`}</div>`:''}
+  ${e.note&&(edit||!/^TUA 行事曆/.test(e.note))?`<div class="note">${esc(e.note)}</div>`:''}
+  ${edit?`<div class="row" style="margin-top:6px">${e.auto?`<button class="btn s" data-act="evadopt" data-id="${esc(e.id)}">✏️ 補上時間地點</button><button class="btn s" data-act="evhide" data-id="${esc(e.id)}">不顯示</button>`:`<button class="btn s" data-act="evedit" data-id="${esc(e.id)}">✏️ 編輯</button><button class="btn s" data-act="evdel" data-id="${esc(e.id)}">刪除</button>`}<span class="note">來源：${e.fromCal?'行事曆':!e.auto?'這裡登記':/^文字：/.test(e.cal||'')?'貼上的公告':esc((e.cal||(e.img?'簡報截圖':'簡報議程')).slice(0,20))}</span></div>`:''}</div>
+ <details class="calm"><summary class="btn s" aria-label="把「${esc(e.title)}」加入日曆">＋日曆</summary><div class="calmb"><a class="btn s" href="${esc(gcal(e))}" target="_blank" rel="noopener">Google 日曆</a><button class="btn s" data-act="ics" data-id="${esc(e.id)}">iPhone／Outlook</button></div></details></div>`;
+
+/* ---------- 首頁：只放這週要知道的，其他用連結帶過去 ---------- */
+function home(){const all=mItems(),M=MP(),d=nextMtg(),w=timeline(1,all)[0],have=w.L.filter(x=>x.k==='have'),L=have.length?have:w.L;
+ const EV=allEvents(all).filter(e=>evEnd(e)>=today&&days(today,e.date)<=60);
  const pins=all.filter(x=>NOTICE.includes(x.t)&&!x.hide&&!x.dup&&pinned(M,x.k)).sort((a,b)=>a.d<b.d?1:-1);
- const recent=all.filter(x=>NOTICE.includes(x.t)&&!x.hide&&!x.dup&&x.d&&x.d<=d&&days(x.d,today)<=28&&!pinned(M,x.k)).sort((a,b)=>a.d<b.d?1:-1);
- const t0=tl[0]||{L:[]};
- return `<section class="hero card"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><span class="note">下次晨會</span><h2 class="big">${md(d)} <span class="chip r">${until(d)}</span></h2></div><a class="btn" href="#next">看議程與建議 →</a></div>
-  ${t0.L.length?`<ul class="tl">${t0.L.slice(0,8).map(tlItem).join('')}</ul>`:'<p class="note">還沒有議程。</p>'}</section>
+ const recent=all.filter(x=>x.t==='notice'&&!x.hide&&!x.dup&&x.d&&x.d<=d&&days(x.d,today)<=28&&!pinned(M,x.k)).sort((a,b)=>a.d<b.d?1:-1);
+ const ln=((S.ln&&S.ln.items)||[]).filter(x=>x&&x.text&&Date.now()-x.t<28*864e5).slice(0,3);
+ const nt=x=>{const li=noteLines(x),h=`${pinned(M,x.k)?'📌 ':''}<b>${esc(x.title)}</b> <span class="note">${md(x.d)}${pinned(M,x.k)&&M.pins[x.k].until?`・到 ${md(M.pins[x.k].until)}`:''}</span>`;
+  return li.length||edit?det('n:'+x.k,h,linesHtml(li,8)+pinBtn(M,x),false,'line'):`<div class="det line plain">${h}</div>`};
+ return `<section class="hero card"><div class="row" style="justify-content:space-between"><div><span class="note">下次晨會</span><h2 class="big">${md(d)} <span class="chip r">${until(d)}</span></h2></div><a class="btn" href="#plan">看規劃 →</a></div>
+  ${L.length?`<p class="note" style="margin:4px 0 0">${have.length?'議程':'簡報還沒上傳，建議安排：'}</p><ul class="bl">${L.slice(0,6).map(x=>`<li>${brief(x)}</li>`).join('')}${L.length>6?`<li class="note">還有 ${L.length-6} 項</li>`:''}</ul>`:'<p class="note">還沒有議程。</p>'}</section>
  ${todoHome()}
- <section class="card"><h2>📌 重要公告與規定 <small><a href="#notice">看全部公告與細項 →</a>　長期有效的規定；${edit?'在「紀錄」或下方按「📌 釘選」加入':'由總醫師整理'}</small></h2>
-  ${pins.length?`<ul class="nl">${pins.map(x=>`<li><b>${esc(x.title)}</b>${linesHtml(noteLines(x),3)}<div class="note">${md(x.d)}晨會公告${M.pins[x.k].until?`・有效到 ${md(M.pins[x.k].until)}`:''} ${pinBtn(M,x)}</div></li>`).join('')}</ul>`:'<p class="note">還沒有釘選的規定。</p>'}
-  ${(()=>{/* LINE 群組「#公告」（Line.gs 存在 line/notices） */const L=((S.ln&&S.ln.items)||[]).filter(x=>x&&x.text&&Date.now()-x.t<28*864e5).slice(0,5);return L.length?`<h3>📢 公告</h3><ul class="nl">${L.map(x=>`<li><span style="white-space:pre-wrap">${esc(x.text)}</span> <span class="note">${new Date(x.t).getMonth()+1}/${new Date(x.t).getDate()}${x.by?'・'+esc(x.by):''}</span></li>`).join('')}</ul>`:''})()}
-  ${recent.length?`<h3>最近 4 週的公告</h3><ul class="nl">${recent.map(x=>`<li>${chip(x.t)} ${esc(x.title)}${x.note?` <span class="note">${esc(x.note)}</span>`:''}${imgSub(x)} <span class="note">${md(x.d)}</span> ${pinBtn(M,x)}</li>`).join('')}</ul>`:''}
-  ${edit?`<div class="row" style="margin-top:8px"><button class="btn s p" data-act="nadd">＋ 新增公告（記在下次晨會）</button></div>`:''}</section>
- <section class="card"><h2>📅 重要會議 <small>按「Google 日曆」或「.ics」加到自己的行事曆，前一天會提醒</small>${EV.length>1?`<button class="btn s" data-act="icsall">⬇ 全部加入日曆（.ics）</button>`:''}</h2>
-  ${EV.length?EV.map(e=>evLine(e,true)).join(''):'<p class="note">接下來 4 個月沒有登記的會議。</p>'}
-  ${edit?`<div class="row" style="margin-top:8px"><button class="btn s p" data-act="evnew">＋ 新增會議</button></div>`:''}</section>
- <section class="card"><h2>🗓 接下來的時程 <small><a href="#plan">看 12 週 →</a></small></h2>${tl.slice(1).map(w=>`<div class="wk"><b>${md(w.d)}</b>${w.L.length?`<ul class="tl">${w.L.map(tlItem).join('')}</ul>`:'<span class="note">　還沒有安排</span>'}${w.evs.map(e=>`<div class="note">📅 ${md(e.date)} ${esc(e.title)}</div>`).join('')}</div>`).join('')}</section>
+ <section class="card"><h2>📢 公告與規定 <small><a href="#notice">看全部 →</a></small></h2>
+  ${ln.map(x=>`<div class="det line plain"><span style="white-space:pre-wrap">${esc(x.text)}</span> <span class="note">LINE ${new Date(x.t).getMonth()+1}/${new Date(x.t).getDate()}${x.by?'・'+esc(x.by):''}</span></div>`).join('')}
+  ${pins.concat(recent.slice(0,5)).map(nt).join('')||(ln.length?'':'<p class="note">最近 4 週沒有新公告。</p>')}
+  ${edit?`<div class="row" style="margin-top:8px"><button class="btn s p" data-act="nadd">＋ 新增公告</button></div>`:''}</section>
+ <section class="card"><h2>📅 近期會議 <small>兩個月內　<a href="#events">看全部 →</a></small></h2>${EV.slice(0,5).map(evRow).join('')||'<p class="note">兩個月內沒有登記的會議。</p>'}${EV.length>5?`<p class="note" style="margin:6px 0 0"><a href="#events">還有 ${EV.length-5} 場 →</a></p>`:''}</section>
  ${evForm?evDialog():''}`}
 
-function planPage(){const all=mItems(),M=MP(),tl=timeline(12,all),EV=allEvents(all).filter(e=>evEnd(e)>=today);let mo='';
- const pend=all.filter(x=>x.src==='plan'&&!x.d),ds=tl.map(w=>w.d);
- return `<section><h2>未來 12 次晨會 <small>📌 例行項目、🎤 會議前的預報會自動排上；虛線框＝還沒有人報告／還沒放進簡報</small></h2>
- ${tl.map(w=>{const m=w.d.slice(0,7),h=m!==mo?`<h3 class="mon">${+m.slice(5)} 月</h3>`:'';mo=m;const its=all.filter(x=>x.src==='plan'&&x.d===w.d);
-  return h+`<div class="card wkc"><div class="row" style="justify-content:space-between"><b>${md(w.d)} <span class="note">${until(w.d)}</span></b><span class="note">${w.w?`簡報已上傳（${w.w.files.length} 個檔案）`:'簡報還沒上傳'}</span></div>
-  ${w.L.length?`<ul class="tl">${w.L.map(x=>tlItem(x)+(edit&&x.k!=='have'?`<button class="btn s" data-act="adopt" data-d="${w.d}" data-t="${x.t}" data-title="${esc(x.title)}" data-who="${esc(x.who||(x.sug&&x.sug.n)||'')}">＋ 排入</button>`:'')).join('')}</ul>`:'<p class="note">還沒有安排</p>'}
-  ${w.evs.map(e=>`<div class="note">📅 這週：${md(e.date)} ${esc(e.title)}</div>`).join('')}
-  ${edit&&its.length?`<table class="stack"><tbody>${its.map(x=>prow(x)).join('')}</tbody></table>`:''}
-  ${edit?`<button class="btn s" data-act="add" data-d="${w.d}">＋ 加項目</button>`:''}</div>`}).join('')}</section>
- <section class="card"><h2>📅 重要會議 <small>勾「需預報」的會議，會在會議前最後一次晨會排上預報</small></h2>${EV.length?EV.map(e=>evLine(e,true)).join(''):'<p class="note">沒有登記的會議。</p>'}${edit?`<button class="btn s p" data-act="evnew">＋ 新增會議</button>`:''}</section>
- <section class="card"><h2>🔁 例行項目</h2>${edit?`<table class="stack"><thead><tr><th>名稱</th><th>類型</th><th>時間</th><th>固定報告人</th><th>起始日</th><th>啟用</th><th></th></tr></thead><tbody>${M.rules.filter(r=>!r.del).map(r=>`<tr><td data-l="名稱"><input data-ch="rule" data-id="${r.id}" data-f="title" value="${esc(r.title)}"></td><td data-l="類型">${typeSel(r.t,`data-ch="rule" data-id="${r.id}" data-f="t"`)}</td><td data-l="時間"><select data-ch="rule" data-id="${r.id}" data-f="freq">${FREQ.map(([k,v])=>`<option value="${k}" ${r.freq===k?'selected':''}>${v}</option>`).join('')}</select></td><td data-l="固定報告人"><input data-ch="rule" data-id="${r.id}" data-f="who" value="${esc(r.who||'')}" list="mppl" placeholder="空白＝自動建議" style="width:110px"></td><td data-l="起始日"><input type="date" data-ch="rule" data-id="${r.id}" data-f="from" value="${esc(r.from||'')}"></td><td data-l="啟用"><input type="checkbox" data-ch="rule" data-id="${r.id}" data-f="on" ${r.on!==false?'checked':''} style="min-height:0"></td><td><button class="btn s" data-act="rdel" data-id="${r.id}">✕</button></td></tr>`).join('')}</tbody></table><button class="btn s p" data-act="radd">＋ 新增例行項目</button>`
-  :`<ul>${M.rules.filter(r=>!r.del&&r.on!==false).map(r=>`<li>${esc((FREQ.find(f=>f[0]===r.freq)||[,''])[1])}：${esc(r.title)}${r.who?'（'+esc(names(r.who))+'）':''}</li>`).join('')||'<li class="note">沒有</li>'}</ul>`}</section>
- ${subsSection()}
- ${paperSection()}
- <section class="card"><h2>🗂 待排主題 <small>還沒決定日期的報告、要宣布的事</small></h2>${pend.length?(edit?`<table class="stack"><tbody>${pend.map(x=>prow(x,ds)).join('')}</tbody></table>`:`<ul>${pend.map(x=>`<li>${chip(x.t)} ${esc(x.title)} <span class="note">${esc(x.who)}</span></li>`).join('')}</ul>`):'<p class="note">目前沒有。</p>'}${edit?`<button class="btn s p" data-act="add" data-d="">＋ 新增待排主題</button>`:''}</section>
+/* ---------- 晨會規劃：下次晨會（展開）＋之後每週一行（點開看細節、編輯）＋重要會議＋排程設定 ---------- */
+function planPage(){const all=mItems(),M=MP(),tl=timeline(12,all),EV=allEvents(all).filter(e=>evEnd(e)>=today),w0=tl[0],d=w0.d,ds=tl.map(w=>w.d);
+ const have=w0.L.filter(x=>x.k==='have'),todo=w0.L.filter(x=>x.k!=='have'),pend=all.filter(x=>x.src==='plan'&&!x.d);
+ const exp=all.filter(x=>pinned(M,x.k)&&M.pins[x.k].until&&days(today,M.pins[x.k].until)<=14),T=todos().filter(x=>todoOpen(x)&&x.due&&x.due<=d);
+ const ado=(x,dd)=>edit?`<button class="btn s" data-act="adopt" data-d="${dd}" data-t="${x.t}" data-title="${esc(x.title)}" data-who="${esc(x.who||(x.sug&&x.sug.n)||'')}">＋ 排入</button>`:'';
+ const sug=[...todo.map(x=>tlItem(x).replace(/<\/li>$/,ado(x,d)+'</li>')),
+  ...exp.map(x=>`<li class="todo">${chip('notice')} <b>${esc(x.title)}</b> <span class="note">有效到 ${md(M.pins[x.k].until)}，要延長嗎？</span>${ado({t:'notice',title:x.title},d)}</li>`),
+  ...(T.length?[`<li class="todo">${chip('notice')} 科會事項追蹤：<b>${T.length} 項到期</b> <span class="note">${T.slice(0,3).map(x=>esc(shortT(x.title).slice(0,24))).join('、')}${T.length>3?'…':''}（<a href="#todo">看清單</a>）</span>${ado({t:'notice',title:'科會事項追蹤進度'},d)}</li>`]:[]),
+  ...pend.map(x=>`<li class="todo">${chip(x.t)} <b>${esc(x.title)}</b> <span class="note">待排主題${x.who?'・'+esc(x.who):''}</span>${edit?`<button class="btn s" data-act="pmove" data-id="${esc(x.id)}" data-d="${d}">＋ 排入</button>`:''}</li>`)];
+ const txt=`${md(d)}晨會議程\n`+have.map((x,i)=>`${i+1}. ${x.title}`).join('\n');
+ const eds=dd=>{const its=all.filter(x=>x.src==='plan'&&x.d===dd);return edit?`${its.length?`<table class="stack"><tbody>${its.map(x=>prow(x)).join('')}</tbody></table>`:''}<button class="btn s" data-act="add" data-d="${dd}">＋ 加項目</button>`:''};
+ const wk=w=>{const L=w.L.filter(x=>x.k!=='remind'),sum=`<span class="wd"><b>${+w.d.slice(5,7)}/${+w.d.slice(8)}</b></span><span class="wt">${L.length?L.map(x=>`<span class="${x.k==='have'?'':'dim'}">${brief(x)}</span>`).join('<i>・</i>'):'<span class="dim">還沒有安排</span>'}${w.evs.length?`<span class="wev">📅 ${w.evs.map(e=>`${+e.date.slice(5,7)}/${+e.date.slice(8)} ${esc(shortT(e.title))}`).join('、')}</span>`:''}</span>`;
+  return det('w:'+w.d,sum,`<p class="note" style="margin:0 0 4px">${until(w.d)}・${w.w?'簡報已上傳':'簡報還沒上傳'}</p>${w.L.length?`<ul class="tl">${w.L.map(x=>x.k==='have'?tlItem(x):tlItem(x).replace(/<\/li>$/,ado(x,w.d)+'</li>')).join('')}</ul>`:''}${eds(w.d)}`,false,'wkr')};
+ const rules=M.rules.filter(r=>!r.del),rOn=rules.filter(r=>r.on!==false);
+ return `<section class="hero card"><div class="row" style="justify-content:space-between"><div><span class="note">下次晨會</span><h2 class="big">${md(d)} <span class="chip r">${until(d)}</span></h2></div><span class="chip ${w0.w?'g':''}">${w0.w?'✓ 簡報已上傳':'簡報還沒上傳'}</span></div>
+  ${have.length?`<h3>議程</h3><ol class="tl">${have.map(x=>`<li>${chip(x.t)} ${esc(x.title)}${whoX(x)}</li>`).join('')}</ol><div class="row"><button class="btn s" data-act="copy" data-txt="${esc(txt)}">📋 複製議程（貼到 LINE）</button><span class="note" id="cpmsg"></span></div>`:''}
+  ${sug.length?`<h3>${have.length?'還可以加':'建議安排'}</h3><ul class="tl">${sug.join('')}</ul>${edit?'':'<p class="note">按右上「✏️ 編輯」可以排進議程。</p>'}`:have.length?'':'<p class="note">還沒有議程。</p>'}
+  ${eds(d)}</section>
+ <section class="card"><h2>🗓 之後的晨會 <small>灰字＝建議、還沒排定；點一週看細節</small></h2>${tl.slice(1,5).map(wk).join('')}${det('wmore','<span class="note">再看後面 '+(tl.length-5)+' 週</span>',tl.slice(5).map(wk).join(''),false,'more')}</section>
+ <section class="card" id="events"><h2>📅 重要會議 <small>自動從簡報、行事曆與學會網站整理</small></h2>${EV.slice(0,6).map(evRow).join('')||'<p class="note">沒有登記的會議。</p>'}${EV.length>6?det('evmore','<span class="note">還有 '+(EV.length-6)+' 場（'+md(EV[6].date)+' 以後）</span>',EV.slice(6).map(evRow).join(''),false,'more'):''}
+  <div class="row" style="margin-top:8px">${edit?`<button class="btn s p" data-act="evnew">＋ 新增會議</button>`:''}${EV.length>1?`<button class="btn s" data-act="icsall">⬇ 全部加入日曆</button>`:''}</div></section>
+ <section class="card"><h2>⚙️ 排程設定與參考</h2>
+ ${det('rules',`🔁 例行項目 <span class="note">${rOn.map(r=>esc(shortT(r.title))).join('、')||'沒有'}</span>`,edit?`<table class="stack"><thead><tr><th>名稱</th><th>類型</th><th>時間</th><th>固定報告人</th><th>起始日</th><th>啟用</th><th></th></tr></thead><tbody>${rules.map(r=>`<tr><td data-l="名稱"><input data-ch="rule" data-id="${r.id}" data-f="title" value="${esc(r.title)}"></td><td data-l="類型">${typeSel(r.t,`data-ch="rule" data-id="${r.id}" data-f="t"`)}</td><td data-l="時間"><select data-ch="rule" data-id="${r.id}" data-f="freq">${FREQ.map(([k,v])=>`<option value="${k}" ${r.freq===k?'selected':''}>${v}</option>`).join('')}</select></td><td data-l="固定報告人"><input data-ch="rule" data-id="${r.id}" data-f="who" value="${esc(r.who||'')}" list="mppl" placeholder="空白＝自動建議" style="width:110px"></td><td data-l="起始日"><input type="date" data-ch="rule" data-id="${r.id}" data-f="from" value="${esc(r.from||'')}"></td><td data-l="啟用"><input type="checkbox" data-ch="rule" data-id="${r.id}" data-f="on" ${r.on!==false?'checked':''} style="min-height:0"></td><td><button class="btn s" data-act="rdel" data-id="${r.id}" aria-label="刪除">✕</button></td></tr>`).join('')}</tbody></table><button class="btn s p" data-act="radd">＋ 新增例行項目</button>`
+  :`<ul class="bl">${rOn.map(r=>`<li>${esc((FREQ.find(f=>f[0]===r.freq)||[,''])[1])}：${esc(r.title)}${r.who?'（'+esc(names(r.who))+'）':''}</li>`).join('')||'<li class="note">沒有</li>'}</ul>`)}
+ ${det('pend',`🗂 待排主題 <span class="note">${pend.length?pend.length+' 項':'沒有'}</span>`,`${pend.length?(edit?`<table class="stack"><tbody>${pend.map(x=>prow(x,ds)).join('')}</tbody></table>`:`<ul class="bl">${pend.map(x=>`<li>${esc(x.title)} <span class="note">${esc(x.who)}</span></li>`).join('')}</ul>`):'<p class="note">還沒決定日期的報告、要宣布的事，可以先放這裡。</p>'}${edit?`<button class="btn s p" data-act="add" data-d="">＋ 新增待排主題</button>`:''}`)}
+ ${det('rot','👥 輪值參考 <span class="note">每位住院醫師各類報告最近一次</span>',rotation(all))}</section>
  ${evForm?evDialog():''}`}
+
+/* ---------- 投稿・論文 ---------- */
+const subsPage=()=>subsSection()+paperSection()+(evForm?evDialog():'');
+/* ---------- 紀錄・統計（#log、#stat） ---------- */
+const segLog=k=>`<div class="seg" style="margin-bottom:12px"><a href="#log" class="${k==='log'?'on':''}">📚 歷次紀錄</a><a href="#stat" class="${k==='stat'?'on':''}">📊 統計</a></div>`;
 
 function prow(x,dates){return `<tr><td data-l="類型">${typeSel(x.t,`data-ch="mi" data-id="${esc(x.id)}" data-f="t"`)}${x.dup?'<div class="chip g" style="margin-top:4px">✓ 簡報已有</div>':''}</td>
  <td data-l="題目"><input data-ch="mi" data-id="${esc(x.id)}" data-f="title" value="${esc(x.title)}" placeholder="例：MM 報告、12/26 月會預報" style="width:100%"></td>
  <td data-l="報告人"><input data-ch="mi" data-id="${esc(x.id)}" data-f="who" value="${esc(x.who||'')}" list="mppl" style="width:110px"></td>
  <td data-l="${dates?'排到':'備註'}">${dates?`<select data-ch="mi" data-id="${esc(x.id)}" data-f="d"><option value="">（待排）</option>${dates.map(d=>`<option value="${d}" ${x.d===d?'selected':''}>${md(d)}</option>`).join('')}</select>`:`<input data-ch="mi" data-id="${esc(x.id)}" data-f="note" value="${esc(x.note||'')}" placeholder="備註" style="width:100%">`}</td>
  <td><button class="btn s" data-act="del" data-id="${esc(x.id)}" aria-label="刪除">✕</button></td></tr>`}
-
-function nextPage(){const all=mItems(),M=MP(),d=nextMtg(),w=timeline(1,all)[0],its=all.filter(x=>x.src==='plan'&&x.d===d),EV=allEvents(all);
- const have=w.L.filter(x=>x.k==='have'),todo=w.L.filter(x=>x.k!=='have');
- const pend=all.filter(x=>x.src==='plan'&&!x.d);
- const exp=all.filter(x=>pinned(M,x.k)&&M.pins[x.k].until&&days(today,M.pins[x.k].until)<=14);
- const sug=[...todo.map(x=>({h:tlItem(x),t:x.t,title:x.title,who:x.who||(x.sug&&x.sug.n)||''})),
-  ...exp.map(x=>({h:`<li class="todo">${chip('notice')} 規定即將到期：<b>${esc(x.title)}</b> <span class="note">有效到 ${md(M.pins[x.k].until)}，要延長嗎？</span></li>`,t:'notice',title:x.title,who:''})),
-  ...(()=>{const T=todos().filter(x=>todoOpen(x)&&x.due&&x.due<=d);return T.length?[{h:`<li class="todo">${chip('notice')} 科會事項追蹤：<b>${T.length} 項到期</b> <span class="note">${T.slice(0,3).map(x=>esc(x.title)).join('、')}${T.length>3?'…':''}（<a href="#todo">看清單</a>）</span></li>`,t:'notice',title:'科會事項追蹤進度',who:''}]:[]})(),
-  ...pend.map(x=>({h:`<li class="todo">${chip(x.t)} 待排主題：<b>${esc(x.title)}</b> <span class="note">${esc(x.who)}</span></li>`,t:x.t,title:x.title,who:x.who,pid:x.id}))];
- const txt=`${md(d)}晨會議程\n`+have.map((x,i)=>`${i+1}. ${x.title}`).join('\n');
- return `<section class="card"><h2>${md(d)} 晨會 <small>${until(d)}・${w.w?`簡報已上傳（${esc(w.w.mn||'')}）`:'簡報還沒上傳'}</small></h2>
-  <h3>已排定</h3>${have.length?`<ol class="tl">${have.map(x=>`<li>${chip(x.t)} ${esc(x.title)}${whoX(x)}</li>`).join('')}</ol>
-  <div class="row"><button class="btn s" data-act="copy" data-txt="${esc(txt)}">📋 複製議程（貼到 LINE）</button><span class="note" id="cpmsg"></span></div>`:'<p class="note">還沒有。</p>'}
-  ${edit&&its.length?`<table class="stack" style="margin-top:8px"><tbody>${its.map(x=>prow(x)).join('')}</tbody></table>`:''}${edit?`<button class="btn s" data-act="add" data-d="${d}">＋ 加項目</button>`:''}</section>
- <section class="card"><h2>💡 建議這次要報告／宣布 <small>例行項目、會議預報、近 4 週的會議、快到期的規定、待排主題</small></h2>
-  ${sug.length?`<ul class="tl">${sug.map(s=>s.h.replace('</li>','')+(edit?(s.pid?`<button class="btn s" data-act="pmove" data-id="${s.pid}" data-d="${d}">＋ 排入</button>`:`<button class="btn s" data-act="adopt" data-d="${d}" data-t="${s.t}" data-title="${esc(s.title)}" data-who="${esc(s.who)}">＋ 排入</button>`):'')+'</li>').join('')}</ul>`:'<p class="note">沒有其他建議。</p>'}
-  ${edit?'':'<p class="note">按右上「✏️ 編輯」可以把建議排進議程。</p>'}</section>
- <section class="card"><h2>👥 輪值參考 <small>各類報告最近一次；近 6 個月報告少的在上面</small></h2>${rotation(all)}</section>`}
 
 function rotation(all){const rs=P().filter(p=>p.on!==false&&(p.role==='R'||p.role==='F')),past=all.filter(x=>!x.hide&&!x.dup&&x.d&&x.d<=today),fut=all.filter(x=>x.d>today&&!x.dup);
  if(!rs.length)return '<p class="note">人員名冊還沒有住院醫師。</p>';
@@ -406,11 +452,11 @@ function rotation(all){const rs=P().filter(p=>p.on!==false&&(p.role==='R'||p.rol
 function logPage(){const W=mWeeks(),all=mItems(),M=MP(),q=mq.toLowerCase();
  const ds=[...new Set(all.filter(x=>x.d&&x.d<=nextMtg()).map(x=>x.d).concat(Object.keys(W)))].sort().reverse();
  const hit=x=>(!mtf||(mtf==='notices'?NOTICE.includes(x.t):x.t===mtf))&&(!q||(x.title+' '+x.who+' '+(x.note||'')).toLowerCase().includes(q));
- const body=ds.map(d=>{const w=W[d],its=all.filter(x=>x.d===d&&!x.dup&&(edit||!x.hide)&&hit(x));if((q||mtf)&&!its.length)return'';
+ const body=byMonth(ds,d=>{const w=W[d],its=all.filter(x=>x.d===d&&!x.dup&&(edit||!x.hide)&&hit(x));if((q||mtf)&&!its.length)return'';
   return `<div class="card" style="margin-bottom:10px"><h2 style="font-size:17px">${md(d)} <small>${d.slice(0,4)}</small></h2>
-  ${its.length?`<table><tbody>${its.map(x=>`<tr class="${x.hide?'off':''}"><td style="width:1%">${edit&&x.src==='drive'?typeSel(x.t,`data-ch="mo" data-k="${esc(x.k)}" data-f="t"`):chip(x.t)}</td><td>${esc(x.title)}${x.note?` <span class="note">${esc(x.note)}</span>`:''}${x.src==='plan'?' <span class="note">（網站填寫）</span>':''} ${pinBtn(M,x)}</td>
-   <td style="white-space:nowrap">${edit&&x.src==='drive'?`<input data-ch="mo" data-k="${esc(x.k)}" data-f="who" value="${esc(x.who)}" list="mppl" style="width:110px"> <label class="note"><input type="checkbox" data-ch="mo" data-k="${esc(x.k)}" data-f="hide" ${x.hide?'checked':''} style="min-height:0">不列入</label>`:esc(x.who)}</td></tr>`).join('')}</tbody></table>`:`<p class="note">${w&&w.err?'讀不到簡報：'+esc(w.err):'沒有議程'}</p>`}
-  ${w&&w.files.length?`<details style="margin-top:6px"><summary class="note">檔案 ${w.files.length} 個</summary><ul style="margin:4px 0;padding-left:20px">${w.files.map(f=>`<li>${esc(f.n)}</li>`).join('')}</ul></details>`:''}</div>`}).join('');
+  ${its.length?`<table><tbody>${its.map(x=>`<tr class="${x.hide?'off':''}"><td style="width:1%">${edit&&x.src==='drive'?typeSel(x.t,`data-ch="mo" data-k="${esc(x.k)}" data-f="t"`):chip(x.t)}</td><td>${esc(x.title)}${x.note?` <span class="note">${esc(x.note)}</span>`:''}${x.src==='plan'?' <span class="note">（網站填寫）</span>':''}${edit?'':whoX(x)} ${pinBtn(M,x)}</td>
+   ${edit?`<td>${x.src==='drive'?`<input data-ch="mo" data-k="${esc(x.k)}" data-f="who" value="${esc(x.who)}" list="mppl" style="width:110px"> <label class="note"><input type="checkbox" data-ch="mo" data-k="${esc(x.k)}" data-f="hide" ${x.hide?'checked':''} style="min-height:0">不列入</label>`:esc(x.who)}</td>`:''}</tr>`).join('')}</tbody></table>`:`<p class="note">${w&&w.err?'讀不到簡報：'+esc(w.err):'沒有議程'}</p>`}
+  ${w&&w.files.length?`<details style="margin-top:6px"><summary class="note">檔案 ${w.files.length} 個</summary><ul style="margin:4px 0;padding-left:20px">${w.files.map(f=>`<li>${esc(f.n)}</li>`).join('')}</ul></details>`:''}</div>`},!!(q||mtf),'lm');
  return `<section class="card" style="margin-bottom:12px"><div class="row"><input id="mq" data-ch="mq" value="${esc(mq)}" placeholder="搜尋題目或報告人" style="flex:1;min-width:200px">
   <select data-ch="mtf"><option value="">全部類型</option><option value="notices" ${mtf==='notices'?'selected':''}>所有公告類</option>${MT.map(([k,n])=>`<option value="${k}" ${mtf===k?'selected':''}>${n}</option>`).join('')}</select></div>
   ${edit?'<p class="note" style="margin:6px 0 0">編輯中：可修正自動判斷的分類與報告人；「不列入」＝不算進統計與公告；公告類可按「📌 釘選」放到首頁。</p>':''}</section>
@@ -465,8 +511,12 @@ function autoTodos(){const out=[],seen=new Set(),src=new Set(MP().todos.filter(x
  ((S.ln&&S.ln.items)||[]).forEach(x=>{if(!x||!x.text||!x.t)return;const d=new Date(x.t),ds=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   String(x.text).split(/\n+|。/).forEach(l=>add(l,ds,'LINE 公告'))});
  return out}
+/* 同一次科會、期限相同（或 AI 沒抓到期限）、負責人有重疊，而且 AI 那筆的內容有一半以上在自己登記的裡面 → 同一件事 */
+const tdBi=t=>{const x=atNorm(String(t||'').replace(/（[^）]*）|\([^)]*\)/g,m=>/^[（(][A-Za-z]+[）)]$/.test(m)?m:'').replace(/20\d\d年?|進行|參加|準備/g,''));const o=new Set();for(let i=0;i<x.length-1;i++)o.add(x.slice(i,i+2));return o};
+const tdSame=(a,o)=>{if(a.d!==o.d||(a.due&&a.due!==o.due))return false;const w=names(a.who).split('、').filter(Boolean),v=names(o.who).split('、').filter(Boolean),G=/全體|各位|住院醫師|總醫師/;
+ if(w.length&&v.length&&!w.some(n=>v.includes(n))&&!(G.test(a.who)||G.test(o.who)))return false;const x=tdBi(a.title),y=tdBi(o.title);if(x.size<4)return false;let n=0;x.forEach(k=>{if(y.has(k))n++});return n/x.size>=.45};
 const autoFind=id=>autoTodos().find(x=>x.id===id);
-const todos=()=>MP().todos.filter(x=>x&&!x.del).concat(autoTodos()).sort(todoSort);
+const todos=()=>{const own=MP().todos.filter(x=>x&&!x.del);return own.concat(autoTodos().filter(a=>!own.some(o=>tdSame(a,o)))).sort(todoSort)};
 const stChip=st=>{const x=TODO_ST.find(y=>y[0]===st)||TODO_ST[0];return `<span class="chip ${x[2]}">${x[1]}</span>`};
 const dueChip=x=>!x.due?'<span class="note">沒有期限</span>':!todoOpen(x)?`<span class="note">${md(x.due)}</span>`:x.due<today?`${md(x.due)} <span class="chip r">逾期 ${days(x.due,today)} 天</span>`:days(today,x.due)<=7?`${md(x.due)} <span class="chip a">${until(x.due)}</span>`:md(x.due);
 const todoTxt=L=>`科會事項追蹤（${md(today)}）\n`+L.map((x,i)=>`${i+1}. ${x.title||'（未命名）'}｜${names(x.who)||'負責人未定'}｜${x.due?'期限 '+md(x.due):'沒有期限'}｜${(TODO_ST.find(y=>y[0]===x.st)||TODO_ST[0])[1]}`).join('\n');
@@ -513,7 +563,9 @@ function render(){const pg=page();
  $('#tools').innerHTML=`${window.AUTH?AUTH.badge():''}${edit?'<button class="hbtn" data-act="scan">🔄 從 Drive 更新</button>':''}<button class="hbtn ${edit?'on':''}" data-act="edit">${edit?'✓ 完成編輯':'✏️ 編輯'}</button><a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
  if(!on()){$('#app').innerHTML=setupCard();return}
  if(S.loading&&!S.mp&&!S.md){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
- const y=scrollY;$('#app').innerHTML=pplList()+(pg==='notice'?noticePage():pg==='plan'?planPage():pg==='next'?nextPage():pg==='todo'?todoPage():pg==='log'?logPage():pg==='stat'?statPage():home())+`<p class="note foot">議程由每週主簡報的 OUTLINE 頁自動讀取，只有標題，不含簡報內容。請勿在這裡填病人姓名、病歷號。</p>`;scrollTo(0,y)}
+ const y=scrollY;$('#app').innerHTML=pplList()+(pg==='notice'?noticePage():pg==='plan'?planPage():pg==='subs'?subsPage():pg==='todo'?todoPage():pg==='log'?(rawPage()==='stat'?segLog('stat')+statPage():segLog('log')+logPage()):home())+`<p class="note foot">議程由每週主簡報的 OUTLINE 頁自動讀取，只有標題，不含簡報內容。請勿在這裡填病人姓名、病歷號。</p>`;scrollTo(0,y);
+ if(goTo&&!S.loading){const el=$('#'+goTo);goTo='';if(el&&el.scrollIntoView)el.scrollIntoView()}}
+let goTo=/^(events|paper)$/.test(rawPage())?rawPage():'';
 
 async function load(){S.loading=true;render();if(!on()){S.loading=false;render();return}
  const k=['common/people','meeting/drive','meeting/plan','calendar/events','meeting/cal','line/notices'];const r=await getMany(k);const v=i=>r[i].status==='fulfilled'?r[i].value:null;S.mc=v(4);S.ln=v(5);
@@ -550,7 +602,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  if(k==='evnew'){evForm={};render()}
  if(k==='evedit'){const id=b.dataset.id,ev=id.startsWith('cal:')?calEvents().find(x=>x.id===id):MP().events.find(x=>x.id===id);if(ev){evForm={...ev};render()}}
  if(k==='evadopt'){const ev=findEv(b.dataset.id);if(ev){evForm={title:ev.title,date:ev.date,pre:ev.pre};render()}}
- if(k==='evhide'){const ev=findEv(b.dataset.id);if(ev)savePlan(M=>{M.hideAuto[ev.date+'|'+ev.title]=true})}
+ if(k==='evhide'){const ev=findEv(b.dataset.id);if(ev)savePlan(M=>{[ev.date+'|'+ev.title,...(ev.dups||[])].forEach(k=>{M.hideAuto[k]=true})})}
  if(k==='evdel'){if(!confirm('刪除這個會議？'))return;const id=b.dataset.id;if(id.startsWith('cal:'))return saveCalEv(id.slice(4),x=>{x.del=true});savePlan(M=>{const x=M.events.find(y=>y.id===id);if(x){x.del=true;x.ts=Date.now()}})}
  if(k==='tf'){tf=b.dataset.v;render()}
  if(k==='tadd'){const x={id:nid(),title:'',who:'',due:'',st:'todo',d:lastMtg(),note:'',ts:Date.now()};if(tf==='done')tf='open';savePlan(M=>M.todos.push(x))}
@@ -582,7 +634,7 @@ document.addEventListener('change',e=>{const el=e.target,c=el.dataset.ch;if(!c)r
   const a=id.startsWith('a:')?autoFind(id):null;
   savePlan(M=>{let x=M.todos.find(y=>y.id===id);if(!x&&a){x={id:nid(),src:a.id,title:a.title,who:a.who,due:a.due,st:a.st,d:a.d,note:'',from:a.auto};M.todos.push(x)}if(!x)return;x[f]=v;if(f==='st')x.fin=v==='done'?(x.fin||today):'';x.ts=Date.now()})}
  if(c==='rule'){const id=el.dataset.id,f=el.dataset.f;savePlan(M=>{const r=M.rules.find(x=>x.id===id);if(r){r[f]=v;r.ts=Date.now()}})}});
-addEventListener('hashchange',()=>{evForm=null;scrollTo(0,0);render()});
+addEventListener('hashchange',()=>{evForm=null;goTo=/^(events|paper)$/.test(rawPage())?rawPage():'';scrollTo(0,0);render()});
 const isStand=()=>{try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}};
 load();setInterval(()=>{if(!document.hidden&&!saving&&!edit)load()},300000);
 if(window.AUTH){AUTH.init(gs.url,gs.token);addEventListener('auth:change',()=>render())}
