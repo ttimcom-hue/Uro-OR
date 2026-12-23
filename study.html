@@ -724,7 +724,9 @@ document.addEventListener('keydown',e=>{if(tab==='mock'&&X&&!/INPUT|TEXTAREA|SEL
  if(e.key===' '&&e.target.closest&&e.target.closest('[data-act=anki]')){e.preventDefault();toggleAnki()}});
 
 /* ===== 影像判讀練習（規格 9.7） ===== */
-const IMG_KINDS=['KUB','CT','MRI','VCUG','尿路動力學','核醫','病理'];
+const IMG_KINDS=['KUB','尿路攝影','VCUG','超音波','CT','MRI','血管攝影','尿路動力學','核醫','病理'];
+/* 出處裡的 doi 連結變成可以點（先跳脫再加連結） */
+const imgSrc=s=>esc(s).replace(/https:\/\/doi\.org\/[\w.\/()-]+/g,u=>`<a href="${u}" target="_blank" rel="noopener">原論文</a>`);
 async function nextImg(){imBusy=true;imErr='';IMR=null;render();
  try{IM=await api('study.img',Object.assign({},imKind?{kind:imKind}:{},imTopic?{topic:imTopic}:{}))}catch(e){imErr=e.message;IM=null}imBusy=false;render()}
 async function revealImg(ok){imBusy=true;render();
@@ -732,11 +734,11 @@ async function revealImg(ok){imBusy=true;render();
 function imgView(){const g=gate();if(g&&!D)return g;
  const f=`<div class="row"><label>影像種類 <select id="imk"><option value="">全部</option>${IMG_KINDS.map(k=>`<option ${k===imKind?'selected':''}>${k}</option>`).join('')}</select></label>
  <label>類別 <select id="imt"><option value="">全部</option>${TOPICS.map(k=>`<option ${k===imTopic?'selected':''}>${esc(k)}</option>`).join('')}</select></label></div>`;
- if(!IM)return `<div class="card"><h2>🩻 影像判讀練習</h2><p class="muted" style="margin-top:0">看圖回答，再看答案自評。答對的間隔拉長、答錯明天再出（和每日練習同一套排程）。圖片要先在「題庫」分頁上傳連結。</p>${f}${imErr?`<p class="warn">${esc(imErr)}</p>`:''}<div class="row"><button class="btn" data-act="imgnext" ${imBusy?'disabled':''}>${imBusy?'載入中…':'開始'}</button></div></div>`;
+ if(!IM)return `<div class="card"><h2>🩻 影像判讀練習</h2><p class="muted" style="margin-top:0">看圖回答，再看答案自評。答對的間隔拉長、答錯明天再出（和每日練習同一套排程）。內建的圖來自公開授權的論文，不用先上傳；自己的圖可以在「題庫」分頁加。</p>${f}${imErr?`<p class="warn">${esc(imErr)}</p>`:''}<div class="row"><button class="btn" data-act="imgnext" ${imBusy?'disabled':''}>${imBusy?'載入中…':'開始'}</button></div></div>`;
  return `<div class="card"><div class="qmeta"><span class="tag">${esc(IM.kind||'影像')}</span><span class="tag">${esc(IM.topic||'未分類')}</span><span class="muted">到期 ${IM.due}｜新 ${IM.fresh}｜共 ${IM.total}</span></div>
  <img src="${esc(IM.url)}" alt="練習影像" referrerpolicy="no-referrer" style="max-width:100%;border-radius:12px;margin:8px 0;background:#111" onerror="this.alt='圖片載入失敗：連結失效或沒有開放檢視';this.style.minHeight='80px'">
  <p><b>${esc(IM.q)}</b></p>
- ${IMR?`<div class="rv"><b>答案：</b>${esc(IMR.ans)}${IMR.src?`<div class="src">📖 ${esc(IMR.src)}</div>`:''}</div><div class="row"><button class="btn" data-act="imgok" data-ok="1" ${imBusy?'disabled':''}>✅ 我答對了</button><button class="btn ghost" data-act="imgok" data-ok="0" ${imBusy?'disabled':''}>❌ 我答錯了</button></div>`
+ ${IMR?`<div class="rv" style="white-space:pre-line"><b>答案：</b>${esc(IMR.ans)}${IMR.src?`<div class="src">📖 ${imgSrc(IMR.src)}</div>`:''}</div><div class="row"><button class="btn" data-act="imgok" data-ok="1" ${imBusy?'disabled':''}>✅ 我答對了</button><button class="btn ghost" data-act="imgok" data-ok="0" ${imBusy?'disabled':''}>❌ 我答錯了</button></div>`
  :`<div class="row"><button class="btn" data-act="imgshow" ${imBusy?'disabled':''}>看答案</button><button class="btn ghost small" data-act="imgnext">換一張（不記錄）</button></div>`}
  ${imErr?`<p class="warn">${esc(imErr)}</p>`:''}</div>`}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act^=img]');if(!b||tab!=='img')return;const k=b.dataset.act;
@@ -936,7 +938,7 @@ function bankView(){const g=gate();if(g&&!D)return g;
  ${sec('mcq','筆試題（選擇題）','CSV 第一列是欄位名稱：<b>題目、A、B、C、D、E、答案</b>（必填），主題、年度、題號、解析、來源（選填）。主題寫學會 12 類之一；題號大於 120 會當成考古題區。同一題再傳一次是更新，不會重複。')}
  ${sec('oral','口試題','CSV 第一列是欄位名稱：<b>題目</b>（必填），類別、要點、出處、年份（選填）。口試模擬時，這些題會當成「考官曾經問過」的題目，AI 出病例與追問會參考。')}
  ${sec('case','口試病例（病例庫）','CSV 第一列是欄位名稱：<b>標題、主訴與病史</b>（必填），類別、鑑別診斷、檢查與理由、影像／檢驗判讀、分期分級、治療選擇、併發症處理、追蹤、出處、狀態（已審／草稿，不填＝已審）。要點可以用換行或分號分開。出處寫「回憶錄 113」的會優先抽到。請先去識別化，不要放病歷號、日期。')}
- ${sec('img','影像判讀題（圖片連結）','CSV 第一列是欄位名稱：<b>圖片連結、答案</b>（必填），類別、影像種類（KUB／CT／MRI／VCUG／尿路動力學／核醫／病理）、題目、出處（選填）。圖片放在你自己的 Google Drive（分享給「知道連結的人」）或公開的教學網站，這裡只存網址。<b>只用教科書圖片或公開教學影像，醫院 PACS 影像不可以上傳</b>；院內網址、IP 會被擋下。')}
+ ${sec('img','影像判讀題（圖片連結）','CSV 第一列是欄位名稱：<b>圖片連結、答案</b>（必填），類別、影像種類（KUB／尿路攝影／VCUG／超音波／CT／MRI／血管攝影／尿路動力學／核醫／病理）、題目、出處（選填）。圖片放在你自己的 Google Drive（分享給「知道連結的人」）或公開的教學網站，這裡只存網址。<b>只用教科書圖片或公開教學影像，醫院 PACS 影像不可以上傳</b>；院內網址、IP 會被擋下。')}
  ${caseList()}
  <div class="card"><h3 style="margin:0 0 6px">刪除</h3><p class="muted" style="margin:0 0 8px">只刪你自己上傳的題目，不影響公用題庫和別人。</p>
   <button class="btn ghost small" data-b2="del" data-k="mcq">刪除我的筆試題</button> <button class="btn ghost small" data-b2="del" data-k="oral">刪除我的口試題</button> <button class="btn ghost small" data-b2="del" data-k="case">刪除我的病例</button> <button class="btn ghost small" data-b2="del" data-k="img">刪除我的影像</button></div>
