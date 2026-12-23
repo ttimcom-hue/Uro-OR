@@ -518,7 +518,7 @@ function linePage(){if(!window.AUTH||!AUTH.on()||!AUTH.me())return '<section cla
  const s=LN||{},ok=s.set&&!s.bad&&s.url,ck=(v,t,f)=>`<li>${v?'<span class="chip g">✓ 好了</span>':'<span class="chip a">還沒</span>'} ${v?t:f}</li>`,A=(u,t)=>`<a href="${u}" target="_blank" rel="noopener">${t} ↗</a>`;
  const st=!LN?'<p class="note">讀取中…</p>':s.err?'':`<ul class="fbl">
   ${ck(ok,`金鑰和 Webhook 網址${s.name?`：<b>${esc(s.name)}</b> ${esc(s.bid||'')}`:''}`,s.bad?'LINE 不接受存著的金鑰，請重做第 2 步':s.set?'Webhook 網址不對，請重做第 2 步':'金鑰：做第 1、2 步')}
-  ${s.set&&!s.bad?ck(s.active,'Webhook 開關','Webhook 開關：做第 3 步')+(s.test?ck(s.test.ok,'LINE 連得到網站',`LINE 連不到網站（代碼 ${esc(String(s.test.code||'')+' '+(s.test.why||''))}）`):'')+ck(!!s.msg,`最近收到訊息：${lnT(s.msg)}${s.reply?s.reply.v<300?'，回覆成功':`，但回覆失敗（代碼 ${esc(String(s.reply.v))}）`:''}`,'6 小時內沒有收到訊息：做第 4 步'):''}</ul>
+  ${s.set&&!s.bad?ck(s.active,'Webhook 開關','Webhook 開關：做第 3 步')+(s.test?ck(s.test.ok,'LINE 連得到網站',`LINE 連不到網站（代碼 ${esc(String(s.test.code||'')+' '+(s.test.why||''))}）`):'')+ck(!!s.msg,`最近收到訊息：${lnT(s.msg)}${s.reply?s.reply.v<300?'，回覆成功':`，但回覆失敗（代碼 ${esc(String(s.reply.v))}）`:''}`,'6 小時內沒有收到訊息：做第 4 步')+(s.menu===undefined?'':ck(s.menu,'私訊畫面下面的按鈕選單',`私訊畫面下面的按鈕選單：按「重新檢查」安裝${s.menuWhy?`（上次：${esc(s.menuWhy)}）`:''}`)):''}</ul>
   <p class="note">已綁定名字 ${+s.users||0} 人，去過 ${+s.groups||0} 個群組。主動推播：${s.push?'開（會用掉 LINE 每月免費則數）':'關（只回覆，不用錢）'}。</p>`;
  setTimeout(()=>['lnid','lnsec','lntk'].forEach(k=>{const e=$('#'+k);if(e&&LNF[k]&&!e.value)e.value=LNF[k]}),0);
  const inp=(k,ph,pw)=>`<input id="${k}" data-ln="${k}" ${pw?'type="password"':'inputmode="numeric"'} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${ph}" aria-label="${ph}" style="flex:1;min-width:220px">`;
@@ -536,8 +536,8 @@ function linePage(){if(!window.AUTH||!AUTH.on()||!AUTH.me())return '<section cla
   <li>「設定」→「帳號設定」：<b>加入群組或多人聊天室</b>改成接受。</li></ol>
   <p class="note">按完回來按最上面的「重新檢查」。Webhook 還是顯示「還沒」的話，到 ${A(LN_DEV,'LINE Developers')} 點進機器人的「Messaging API」分頁，打開「Use webhook」。</p></section>
  <section class="card" style="margin-top:14px"><h2>4. 用手機試一次，再加進群組</h2><ol>
-  <li>${s.bid?`手機打開 ${A('https://line.me/R/ti/p/'+encodeURIComponent(s.bid),'加機器人好友')}`:'加機器人好友（第 2 步做完這裡會出現連結）'}，私訊它「說明」，再打「值班」。</li>
-  <li>有回覆，就在科內群組按「邀請」，選機器人。一個群組只能有一個官方帳號。</li><li>大家在群組各打一次「我是 自己的名字」。</li></ol></section>
+  <li>${s.bid?`手機打開 ${A('https://line.me/R/ti/p/'+encodeURIComponent(s.bid),'加機器人好友')}`:'加機器人好友（第 2 步做完這裡會出現連結）'}，私訊它「選單」，按「值班」。聊天畫面下面也會出現九格選單（第一次要關掉聊天室再打開）。</li>
+  <li>有回覆，就在科內群組按「邀請」，選機器人。一個群組只能有一個官方帳號。</li><li>在群組打「選單」，請大家按「👤 我的」選自己的名字，選一次就記住了。</li></ol></section>
  ${s.set?'<p style="margin-top:14px"><button class="btn s" data-act="lnoff">停用機器人（刪掉金鑰）</button></p>':''}`}
 document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.ln;if(k)LNF[k]=e.target.value});
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act^=ln]');if(!b||!/^ln(test|save|mode|off)$/.test(b.dataset.act))return;e.stopPropagation();const k=b.dataset.act;if(LNB)return;
