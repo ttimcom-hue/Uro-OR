@@ -580,12 +580,16 @@ function sessEmail_(t){if(!t)return '';const h=sessHash_(t),C=CacheService.getSc
 const em_=e=>String(e||'').trim().toLowerCase();
 const emails_=s=>String(s||'').split(/[,;\s]+/).map(em_).filter(e=>/@/.test(e));
 // 交班單共用名單：{all:核可帳號, admins:管理員}，快取 10 分鐘
+// 讀不到共用名單（Drive 暫時出錯）時不能當成「沒有人有權限」（大家會被登出）：用 24 小時內上次成功讀到的（指令碼屬性 ALLOW_LAST），1 分鐘後重試；都沒有就回「暫時讀不到」，不回 auth
 function shareList_(){const C=CacheService.getScriptCache(),c=C.get('allow2');if(c)return JSON.parse(c);
-  const all={},adm={},P=PropertiesService.getScriptProperties();
-  try{const f=DriveApp.getFileById(hoMainId_());try{const o=em_(f.getOwner().getEmail());all[o]=adm[o]=1}catch(e){}
-    f.getEditors().forEach(u=>{const e=em_(u.getEmail());if(e)all[e]=adm[e]=1});f.getViewers().forEach(u=>{const e=em_(u.getEmail());if(e)all[e]=1})}catch(e){console.log('shareList',e)}
-  emails_(P.getProperty('AUTH_EXTRA')).forEach(e=>all[e]=1);emails_(P.getProperty('AUTH_ADMIN')).forEach(e=>all[e]=adm[e]=1);
-  const r={all:Object.keys(all),admins:Object.keys(adm)};try{C.put('allow2',JSON.stringify(r),600)}catch(e){}return r}
+  const P=PropertiesService.getScriptProperties();let d,ttl=600;
+  try{const a={},m={},f=DriveApp.getFileById(hoMainId_());try{const o=em_(f.getOwner().getEmail());if(o)a[o]=m[o]=1}catch(e){}
+    f.getEditors().forEach(u=>{const e=em_(u.getEmail());if(e)a[e]=m[e]=1});f.getViewers().forEach(u=>{const e=em_(u.getEmail());if(e)a[e]=1});
+    d={at:Date.now(),all:Object.keys(a),admins:Object.keys(m)};try{P.setProperty('ALLOW_LAST',JSON.stringify(d))}catch(e){}}
+  catch(e){console.log('shareList',e);try{d=JSON.parse(P.getProperty('ALLOW_LAST')||'null')}catch(x){}
+    if(!d||!(Date.now()-d.at<864e5))throw new Error('暫時讀不到交班單共用名單，請稍後再試');ttl=60}
+  const ex=emails_(P.getProperty('AUTH_EXTRA')),ad=emails_(P.getProperty('AUTH_ADMIN'));
+  const r={all:[...new Set([...d.all,...ex,...ad])],admins:[...new Set([...d.admins,...ad])]};try{C.put('allow2',JSON.stringify(r),ttl)}catch(e){}return r}
 function allowList_(){return shareList_().all}
 function approved_(email){return !!email&&allowList_().indexOf(em_(email))>=0}
 function admin_(email){return !!email&&shareList_().admins.indexOf(em_(email))>=0}

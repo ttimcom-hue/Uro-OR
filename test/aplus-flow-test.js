@@ -23,9 +23,11 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   const b = await chromium.launch(), ctx = await b.newContext(), errs = [];
   await ctx.route('https://raw.githubusercontent.com/**', r => { const f = new URL(r.request().url()).pathname.replace('/ttimcom-hue/Uro-OR/main/', '');
     r.fulfill({ body: f === 'aplus-ext/page.js' ? FAKE_PAGE : fs.readFileSync(R + f), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' } }); });
+  let DEAD = '';
   const reqs = [], CFG = { prompt: '', doc: '', title: '' };
   await ctx.route('https://script.google.com/**', async r => { const bd = JSON.parse(r.request().postData() || '{}'); let v = {};
     if (bd.action === 'ho') reqs.push(bd);
+    if (DEAD && bd.sess === DEAD) { r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ ok: false, err: 'auth' }) }); return; }
     if (bd.action === 'ho' && bd.op === 'cfg') v = { prompt: CFG.prompt, doc: CFG.doc, title: CFG.title };
     else if (bd.action === 'ho' && bd.op === 'cfgput') { if (bd.prompt != null) CFG.prompt = bd.prompt; if (bd.doc != null) { CFG.doc = bd.doc ? 'MYDOCID' : ''; CFG.title = bd.doc ? 'B 主治交班單' : ''; } v = Object.assign({}, CFG); }
     else if (bd.action === 'ho' && bd.op === 'sidebar') { CFG.bar = true; v = Object.assign({}, CFG, { made: true, msg: '已建立' }); }
@@ -110,6 +112,14 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   await sh('[data-tp]').click(); await sh('[data-maindoc]').click();
   await p.waitForFunction(() => /已改用黃部長交班單/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
   assert.strictEqual(CFG.doc, '');
+  // 另一個分頁續期後，這頁的舊憑證失效：改用新的，不登出；真的失效（沒有新的）才登出
+  await p.evaluate(() => sessionStorage.setItem('hoxbm:auth', JSON.stringify({ token: 'TOK2', exp: Date.now() + 3600e3 })));
+  DEAD = 'TOK'; reqs.length = 0; await sh('[data-load]').click();
+  await p.waitForFunction(() => { const x = document.getElementById('hox-root').shadowRoot.querySelector('[data-load]'); return x && !x.disabled; }, null, { timeout: 8000 });
+  assert.deepStrictEqual(reqs.filter(x => x.op === 'load').map(x => x.sess), ['TOK', 'TOK2'], '改用新憑證重試');
+  assert.ok(await p.evaluate(() => /TOK2/.test(sessionStorage.getItem('hoxbm:auth'))), '新憑證沒被刪掉');
+  DEAD = 'TOK2'; await sh('[data-load]').click(); await sh('[data-claim]').waitFor({ timeout: 8000 });
+  assert.strictEqual(await p.evaluate(() => sessionStorage.getItem('hoxbm:auth')), null);
   assert.deepStrictEqual(errs, []);
   await b.close(); console.log('A+ 面板流程測試通過');
 })().catch(e => { console.error(e); process.exit(1); });
