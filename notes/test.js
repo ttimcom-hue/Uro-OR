@@ -267,7 +267,7 @@ t('同一個 H1 不重複；核心重點加螢光筆；補漏區塊', () => {
 });
 
 t('教科書 Prompt 變數都有填到', () => {
-  const v = { TASK_WORDS: 2000, CATEGORIES: 'a', CHAPTER: 'c', OUTLINE: 'o', N: 1, FROM: 1, TO: 2, SECTIONS: 's', PREV_H1: '', LANGUAGE: 'zh', NOTES: 'n' };
+  const v = { TASK_WORDS: 2000, CATEGORIES: 'a', CHAPTER: 'c', OUTLINE: 'o', N: 1, FROM: 1, TO: 2, SECTIONS: 's', PREV_H1: '', LANGUAGE: 'zh', NOTES: 'n', HIGHLIGHT_RULE: 'h', SEEN_HEADS: '' };
   ['BOOK_OUTLINE', 'BOOK_DETAIL', 'BOOK_CHECK', 'BOOK_KEYPOINTS'].forEach(k => assert.ok(!/\{\{\w+\}\}/.test(L.fill_(L.PROMPTS[k], v)), k));
   ['BOOK_OUTLINE', 'BOOK_CHECK'].forEach(k => assert.ok(L.SCHEMAS[k], k));
   assert.ok(L.SCHEMAS.BLOCKS.properties.blocks.items.properties.t.enum.includes('fig'));
@@ -667,6 +667,80 @@ t('筆記清單：兩個 workspace 合成一筆、處理紀錄補上教科書、
   assert.ok(ad.items[1].links.main && ad.items[1].links.dept && ad.items[1].speaker === '甲' && ad.items[1].type === 'VS lecture', '兩邊合成一筆、欄位互補');
   assert.deepStrictEqual(ad.failed.map(x => x.name), ['bad.m4a']);
   assert.deepStrictEqual(run({ email: 'me@x', admin: false, see: k => k === 'dept', q: 'bph' }).items.map(x => x.title), ['BPH  新藥'], '搜尋時處理紀錄也要符合');
+});
+
+t('PNG 類內嵌圖片（投影片常見）：濾鏡、透明遮罩、調色盤都還原正確，轉出的 PNG 有效', () => {
+  const zlib = require('zlib');
+  const pdf = require('./testpdf.js').makeSlidePdf();
+  const r = L.pdfImageIndex_(pdf.latin1);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.images.map(x => [x.p, x.w, x.h, x.mime || 'jpg']))), [[1, 200, 160, 'image/png'], [2, 200, 160, 'image/png'], [3, 400, 300, 'jpg']]);
+  const cut = o => pdf.buf.subarray(o.o, o.o + o.l);
+  const signed = b => Array.from(b).map(x => (x > 127 ? x - 256 : x));   // Apps Script 的位元組是有號的
+  const png = (im, edge) => {
+    const z = JSON.parse(JSON.stringify(im.z));                          // 索引會存成 JSON 再讀回來
+    const out = Buffer.from(L.pdfFlatePng_(signed(cut(im)), z, z.m ? signed(cut(z.m)) : null, edge, u => signed(zlib.deflateRawSync(u))));
+    assert.strictEqual(out.slice(1, 4).toString(), 'PNG');
+    const w = out.readUInt32BE(16);
+    const h = out.readUInt32BE(20);
+    const len = out.readUInt32BE(33);
+    if (zlib.crc32) assert.strictEqual(out.readUInt32BE(41 + len), zlib.crc32(out.subarray(37, 41 + len)), 'CRC');
+    const raw = zlib.inflateSync(out.subarray(41, 41 + len));            // 同時檢查 adler32
+    const px = (x, y) => [0, 1, 2].map(c => { let v = 0; for (let i = 0; i <= x; i++) v += raw[y * (w * 3 + 1) + 1 + i * 3 + c]; return v & 255; });
+    return { w: w, h: h, px: px };
+  };
+  const a = png(r.images[0], 1200);
+  for (let y = 0; y < 160; y += 7) {
+    assert.deepStrictEqual(a.px(37, y), [37, y, (37 * y) & 255], '第 ' + y + ' 列');
+    assert.deepStrictEqual(a.px(150, y), [255, 255, 255], '透明的地方是白底');
+  }
+  const b = png(r.images[1], 1200);
+  assert.deepStrictEqual([0, 1, 2, 3].map(x => b.px(x, 5)), [[0, 0, 0], [255, 0, 0], [0, 255, 0], [0, 0, 255]], '調色盤');
+  const small = png(r.images[0], 100);
+  assert.deepStrictEqual([small.w, small.h], [100, 80], '太大會縮小');
+});
+
+t('圖片資料夾只給 Campbell：課程講義檔名開頭有數字也不會配到', () => {
+  const ok = (f, b) => L.isImageFolderBook_(f, b, ['Campbell']);
+  assert.ok(ok('Chapter (15).pdf', 'Campbell-Walsh-Wein Urology'));
+  assert.ok(ok('Chapter (12).pdf', 'Basics of Urologic Surgery'), 'AI 把分篇名稱當書名');
+  assert.ok(ok('[腫瘤] Campbell ch12.pdf', ''));
+  assert.ok(!ok('Chapter (12).pdf', 'Hinman Atlas of Urologic Surgery'));
+  assert.ok(!ok('Smith ch3.pdf', 'Smith & Tanagho'));
+  assert.ok(!ok('03 老年尿失禁.pdf', 'GU 年會'));
+  assert.ok(!ok('Ch 3 腎臟生理 王醫師.pdf', '住院醫師課程'));
+  assert.ok(L.isBareChapterName_('Ch 15.pdf') && L.isBareChapterName_('Chapter (15) (1).pdf') && !L.isBareChapterName_('15.pdf'));
+});
+
+t('嚴格依照來源：補漏檢查列出沒有根據的內容才拿掉', () => {
+  const base = [{ t: 'h2', x: '治療' }, { t: 'ul', x: '**Mirabegron** 50 mg' }, { t: 'ul', lv: 1, x: '每日一次服用' }, { t: 'p', x: 'AI 自己補的背景知識' },
+    { t: 'ul', x: '投影片有寫的第二點' }, { t: 'fig', x: 'AI 自己補的背景知識', pg: 2 }];
+  const r = L.removeUnsupported_(base, ['AI  自己補的背景知識', 'Mirabegron 50 mg', '治療', '筆記裡沒有這句話']);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.removed)), ['AI 自己補的背景知識'], '標題、圖、有下一層的項目不刪');
+  assert.strictEqual(r.blocks.length, 5);
+  const many = Array.from({ length: 10 }, (_, i) => ({ t: 'ul', x: '這是第 ' + i + ' 個重點' }));
+  assert.strictEqual(L.removeUnsupported_(many, many.map(b => b.x)).blocks.length, 10, '比例太高不可信，不刪');
+});
+
+t('架構：投影片大主題固定當 h1、螢光筆不會整頁都是、圖放進對的小節', () => {
+  const j = x => JSON.parse(JSON.stringify(x));
+  const a = L.applyMainHeading_([{ t: 'h1', x: '第三部分：DU' }, { t: 'h2', x: '診斷' }, { t: 'ul', x: 'a' }, { t: 'h1', x: '治療' }, { t: 'ul', x: 'b' }], '逼尿肌無力');
+  assert.deepStrictEqual(j(a.map(b => b.t + b.x)), ['h1逼尿肌無力', 'h2診斷', 'ula', 'h2治療', 'ulb']);
+  assert.strictEqual(L.applyMainHeading_([{ t: 'h1', x: 'X' }], '').length, 1, '沒有大主題（教科書）不動');
+  const five = [1, 2, 3, 4, 5].map(i => ({ t: 'ul', x: `==重點 ${i}==` }));
+  const th = L.thinHighlights_([{ t: 'h2', x: 'A' }].concat(five, [{ t: 'h2', x: 'B' }, { t: 'ul', x: '==唯一重點==' }, { t: 'table', rows: [['==x==']] }]));
+  assert.strictEqual(th.filter(b => /==/.test(b.x || '')).length, 2, '畫太多只留第一處，正常的不動');
+  assert.strictEqual(th[8].rows[0][0], 'x');
+  assert.strictEqual(th.length, 9, '不刪內容');
+  const il = L.interleaveImages_([{ t: 'h2', x: 'A', pg: 1 }, { t: 'ul', x: 'a' }, { t: 'h2', x: 'B', pg: 4 }, { t: 'ul', x: 'b' }], [{ k: 0, p: 2 }, { k: 1, p: 5 }]);
+  assert.deepStrictEqual(j(il.blocks.map(b => b.t + (b.t === 'img' ? b.k : ''))), ['h2', 'ul', 'img0', 'h2', 'ul', 'img1']);
+  assert.strictEqual(j(L.normalizeBookTasks_([{ title: 'x', main: '**診斷**', from_page: 1, to_page: 2 }], 5))[0].m, '診斷');
+});
+
+t('整章重做：標題只是檔名的一部分也找得到原本那頁', () => {
+  const ps = [{ id: 'a', title: 'DO_BOO_DU_treatment' }, { id: 'b', title: 'Geriatric_UI' }, { id: 'c', title: 'DU' }];
+  assert.strictEqual(L.pickPageByFileName_(ps, '3_講者_2026_DO_BOO_DU_treatment_Send_clear').id, 'a');
+  assert.strictEqual(L.pickPageByFileName_(ps, '5_DU'), null, '太短不配');
+  assert.strictEqual(L.pickPageByFileName_(ps.concat({ id: 'd', title: 'DO BOO DU treatment' }), '3_DO_BOO_DU_treatment'), null, '兩頁一樣就不猜');
 });
 
 console.log(`\n全部通過（${n} 項）`);

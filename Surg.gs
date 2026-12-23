@@ -250,6 +250,7 @@ function surgApi_(b) {
   surgUse_(b.exam);
   const email = surgUser_(b.sess);
   if (op === 'info') return surgInfo_(email, b);
+  if (op === 'all') return surgAll_(email, b);
   if (op === 'today') return surgTodayApi_(email, b);
   if (op === 'answer') return surgAnswer_(email, b);
   if (op === 'flash') return surgFlash_(email, b);
@@ -383,6 +384,15 @@ function surgMark_(email, b) {
   });
 }
 
+// 「我的讀法」（別人或自己寫的讀書方式，在 open-run.html 的隔離框裡跑）：整份題庫＋自己的進度＋重點。看得到的範圍和其他功能一樣
+function surgAll_(email, b) {
+  const exam = surgExam_(b.exam), ss = surgSS_(), st = surgStates_(ss, email), E = SURG_EXAMS[exam];
+  const L = surgQs_(ss, email, exam).filter(surgUsable_);
+  return { name: E.name, pass: E.pass, today: surgToday_(), total: L.length,
+    questions: L.slice(0, 5000).map(q => { const s = st[q.id]; return { id: q.id, q: q.q, opts: q.opts, ans: q.ans, exp: q.exp, topic: q.topic, year: q.year, no: q.no, multi: surgMulti_(q), box: s ? s.box : null, due: s ? s.due : '', seen: s ? s.n : 0, ok: s ? s.ok : 0 }; }),
+    notes: surgNoteRows_(ss, email, exam).map(r => ({ topic: String(r[3] || '未分類'), text: String(r[4]), src: String(r[5] || '') })) };
+}
+
 // 速背：一輪的成績一次送（題庫三千題，一題送一次太慢）。同一題可以出現兩次（先錯後對），照順序算
 function surgMarks_(email, b) {
   const exam = surgExam_(b.exam), list = (Array.isArray(b.list) ? b.list : []).slice(0, 200);
@@ -396,7 +406,7 @@ function surgMarks_(email, b) {
       const o = st[id] || { box: 0, n: 0, ok: 0 }, nx = surgNext_(o, known, today);
       st[id] = { row: o.row, box: nx.box, due: known ? nx.due : today, n: o.n + 1, ok: o.ok + (known ? 1 : 0) };
       dirty[id] = 1;
-      log.push([now, email, exam, id, '速背', known ? '會' : '不會', known ? '對' : '錯']);
+      log.push([now, email, exam, id, b.mode === 'app' ? '讀法' : '速背', known ? '會' : '不會', known ? '對' : '錯']);
     });
     const sh = ss.getSheetByName('狀態'), add = [];
     Object.keys(dirty).forEach(id => {

@@ -117,6 +117,7 @@ const CONFIG = {
   BOOK_PAGE_TAGS: false,           // true：每個 h2 後面加「（p.起頁–迄頁）」、圖片圖說寫頁碼、考點卡題目附（p.X）與頁碼欄；false＝筆記裡都不寫頁碼
   BOOK_CITE_NUMBERS: false,        // 劑量、切點、分期條件、HR／CI／p 值後面標 [p.X] 或 [Table X]；看不清楚的數值標「⚠️ 需核對原檔 [p.X]」不猜
   BOOK_SUMMARY_TABLES: true,       // 除了原文表格，AI 自己把可並排比較的內容（鑑別、治療選項、分級、器械）整理成「整理表」，放在小節最後；內容只來自原文
+  BOOK_TOC: true,                  // 筆記最上面放 Notion 目錄（點標題直接跳過去）
   BOOK_WARN_CALLOUT: true,         // 絕對禁忌症、急症處理順序、臨床紅旗做成紅底 ⚠️ 警示框（Notion Callout）
   BOOK_DETAIL_CHAPTERS: [],        // 空陣列＝全部章節照舊；有列章號（例如 [12, 130]）時，不在清單的章節跳過 ③④，只做 ⑥⑦
   BOOK_MAX_MB: 50,                 // Gemini 讀 PDF 的上限是 50 MB
@@ -133,7 +134,9 @@ const CONFIG = {
   BOOK_REDO_MIN_COVERAGE: 0.6,     // 涵蓋率門檻（0.6＝原文 Key Points 與粗體都要有六成以上寫在舊筆記裡，才只補強）
   BOOK_QUIZ_BATCH: 5,              // 'quiz'／'auto' 模式每天最多補做幾份舊章節（避免 Gemini 額度用完；做滿了 PDF 留到明天）
   BOOK_CHAPTER_TITLE: 'Ch {{N}} : {{TITLE}}',   // 新建章節分頁的標題格式（和 Campbell Urology 現有分頁一致）
-  BOOK_IMAGES: true,               // 自動貼圖：有 BOOK_IMAGE_FOLDER_ID 就用裡面事先拆好的圖（p8_img0.jpeg），否則從 PDF 拆內嵌的 JPEG
+  BOOK_IMAGES: true,               // 自動貼圖：Campbell 用 BOOK_IMAGE_FOLDER_ID 裡事先拆好的圖（p8_img0.jpeg）；其他檔案一律從原檔拆圖（JPEG、PNG）
+  BOOK_IMAGE_BOOKS: ['Campbell'],  // 只有這些教科書可以用圖片資料夾（檔名或書名有這個字，或檔名只有章號如 Chapter (12).pdf）
+  BOOK_IMAGE_MAX_EDGE: 1200,       // 原檔裡的 PNG 類圖片轉檔時，長邊最多幾個像素（太大 Apps Script 會太慢）
   BOOK_IMAGE_PAGE_BASE: 1,         // 事先拆好的圖檔名 p 後面的數字：1＝第一頁是 p1；0＝第一頁是 p0
   BOOK_IMAGE_MAX_UPLOAD_MB: 5,     // 單張圖上限（Notion 免費版 5 MB，付費版可改 20）
   BOOK_IMAGE_MIN_PX: 150,          // 寬或高小於這個像素的圖（圖示、裝飾）不貼

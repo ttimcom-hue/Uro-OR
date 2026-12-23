@@ -1,0 +1,23 @@
+<title>25 分鐘衝刺</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;padding:16px;max-width:760px;margin-inline:auto;font:16px/1.65 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;background:light-dark(#fff,#11181d);color:light-dark(#14242e,#e4edf2)}h1{font-size:22px;margin:0 0 6px}p{margin:6px 0 12px;color:light-dark(#566873,#94a7b2);font-size:14.5px}input,textarea,select,button{font:inherit;color:inherit;border:1px solid light-dark(#c9d4db,#33454f);border-radius:10px;padding:9px 11px;background:light-dark(#fff,#18222a)}textarea{width:100%;resize:vertical}button{cursor:pointer;min-height:44px}button.p{background:#1d5a86;border-color:#1d5a86;color:#fff}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}label{display:block;font-size:14.5px} .q{font-size:18px;font-weight:600;margin:14px 0;white-space:pre-wrap}.o{display:flex;gap:10px;width:100%;text-align:left;margin:8px 0}.o.r{background:light-dark(#e2f3e8,#173a26);border-color:#2f8f56}.o.w{background:light-dark(#fbe6e6,#43201f);border-color:#c0443c}.o.s{border-color:#1d5a86;box-shadow:0 0 0 2px #1d5a8655}.e{border-left:3px solid #1d5a86;padding:4px 12px;white-space:pre-wrap;margin:10px 0}.big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}</style>
+<h1>25 分鐘衝刺</h1>
+<p>專心一段時間連續刷題：先出不會的、到期的，再出新題。時間到看成績。</p>
+<div id="m"></div>
+<script>
+// 題庫在 window.STUDY：questions（題目）、mark(id, 會不會)、right(題目, 選的答案)
+var S=STUDY,m=document.getElementById('m'),L=[],i=0,ok=0,n=0,best=0,run=0,end=0,pick='',done=false,T=0;
+function el(t,c,x,f){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;if(f)e.onclick=f;return e}
+function rank(q){return q.box===0?0:q.due&&q.due<=S.today?1:q.box==null?2:9}
+function home(){m.textContent='';var r=el('div','row'),a=el('input');a.type='number';a.min=1;a.max=120;a.value=localStorage.getItem('min')||25;a.style.width='90px';a.setAttribute('aria-label','分鐘');r.append(a,'分鐘',el('button','p','開始',function(){var v=Math.max(1,+a.value||25);localStorage.setItem('min',v);start(v)}));m.append(r);
+ var h=JSON.parse(localStorage.getItem('log')||'[]');if(h.length)m.append(el('p','','最近：'+h.slice(-5).reverse().map(function(x){return x.d+' '+x.n+' 題對 '+x.ok}).join('；')))}
+function start(v){L=S.questions.filter(function(q){return rank(q)<9}).map(function(q){return[rank(q),Math.random(),q]}).sort(function(a,b){return a[0]-b[0]||a[1]-b[1]}).map(function(x){return x[2]});i=ok=n=best=run=0;end=Date.now()+v*6e4;pick='';done=false;clearInterval(T);T=setInterval(tick,500);draw()}
+function tick(){var s=Math.max(0,Math.round((end-Date.now())/1000)),e=document.getElementById('t');if(e)e.textContent=Math.floor(s/60)+':'+('0'+s%60).slice(-2);if(!s)finish()}
+function finish(){clearInterval(T);var h=JSON.parse(localStorage.getItem('log')||'[]');h.push({d:S.today.slice(5),n:n,ok:ok});localStorage.setItem('log',JSON.stringify(h.slice(-30)));m.textContent='';m.append(el('p','big',n?n+' 題，答對 '+ok+'（'+Math.round(ok/n*100)+'%）':'這次沒有作答'),el('p','','最長連對 '+best+' 題'),el('button','p','再一輪',home))}
+function answer(q){done=true;n++;var r=S.right(q,pick);if(r){ok++;run++;best=Math.max(best,run)}else run=0;S.mark(q.id,r);draw()}
+function draw(){var q=L[i];if(!q)return finish();m.textContent='';var r=el('div','row'),t=el('span','big','');t.id='t';r.append(t,el('span','',n+' 題・對 '+ok+(run>2?'・連對 '+run+' 🔥':'')),el('button','','結束',finish));m.append(r,el('div','q',(q.multi?'（複選）':'')+q.q));
+ q.opts.forEach(function(o,k){var A='ABCDE'[k],c='o';if(done)c+=q.ans.indexOf(A)>=0?' r':pick.indexOf(A)>=0?' w':'';else if(pick.indexOf(A)>=0)c+=' s';var b=el('button',c,A+'. '+o,function(){if(done)return;if(q.multi){pick=pick.indexOf(A)>=0?pick.replace(A,''):pick+A;draw()}else{pick=A;answer(q)}});m.append(b)});
+ if(q.multi&&!done)m.append(el('button','p','送出',function(){if(pick)answer(q)}));
+ if(done){if(q.exp)m.append(el('div','e',q.exp));m.append(el('button','p','下一題 →',function(){i++;pick='';done=false;draw();scrollTo(0,0)}))}tick()}
+S.questions.length?home():m.append(el('p','','題庫還是空的，先到讀書網站上傳題目。'));
+</script>

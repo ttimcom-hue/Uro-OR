@@ -1,0 +1,21 @@
+<title>弱點優先輪讀</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>:root{color-scheme:light dark}*{box-sizing:border-box}body{margin:0;padding:16px;max-width:760px;margin-inline:auto;font:16px/1.65 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;background:light-dark(#fff,#11181d);color:light-dark(#14242e,#e4edf2)}h1{font-size:22px;margin:0 0 6px}p{margin:6px 0 12px;color:light-dark(#566873,#94a7b2);font-size:14.5px}input,textarea,select,button{font:inherit;color:inherit;border:1px solid light-dark(#c9d4db,#33454f);border-radius:10px;padding:9px 11px;background:light-dark(#fff,#18222a)}textarea{width:100%;resize:vertical}button{cursor:pointer;min-height:44px}button.p{background:#1d5a86;border-color:#1d5a86;color:#fff}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}label{display:block;font-size:14.5px} .q{font-size:18px;font-weight:600;margin:14px 0;white-space:pre-wrap}.o{display:flex;gap:10px;width:100%;text-align:left;margin:8px 0}.o.r{background:light-dark(#e2f3e8,#173a26);border-color:#2f8f56}.o.w{background:light-dark(#fbe6e6,#43201f);border-color:#c0443c}.o.s{border-color:#1d5a86;box-shadow:0 0 0 2px #1d5a8655}.e{border-left:3px solid #1d5a86;padding:4px 12px;white-space:pre-wrap;margin:10px 0}.big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums} details{border-bottom:1px solid light-dark(#d9e1e6,#28363f);padding:10px 0}summary{cursor:pointer;font-weight:600;min-height:32px}.bar{height:6px;border-radius:9px;background:light-dark(#e3eaee,#24323b);overflow:hidden}.bar i{display:block;height:100%;background:#2f8f56}</style>
+<h1>弱點優先輪讀</h1>
+<p>主題照「還不會的比例」排，從最弱的開始。題目直接看，點開才有答案，標會或不會。</p>
+<div class="row"><select id="s" aria-label="主題"></select><label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="h" checked>只看還不會的</label></div>
+<div class="bar"><i id="b"></i></div><div id="n"></div><div id="m"></div>
+<script>
+var S=STUDY,$=function(x){return document.getElementById(x)},G={};
+function el(t,c,x,f){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;if(f)e.onclick=f;return e}
+var good=function(q){return q.box>=1};
+S.questions.forEach(function(q){(G[q.topic]=G[q.topic]||[]).push(q)});
+var K=Object.keys(G).map(function(k){return[G[k].filter(good).length/G[k].length,k]}).sort(function(a,b){return a[0]-b[0]||G[b[1]].length-G[a[1]].length}).map(function(x){return x[1]});
+function menu(v){$('s').textContent='';K.forEach(function(k){$('s').add(new Option(k+'（會 '+G[k].filter(good).length+' / '+G[k].length+'）',k,false,k===v))})}
+function draw(){var k=$('s').value,L=G[k]||[],N=S.notes.filter(function(n){return n.topic===k});$('b').style.width=(L.length?L.filter(good).length/L.length*100:0)+'%';$('m').textContent='';$('n').textContent='';
+ if(N.length){var d=el('details');d.append(el('summary','','📒 這個主題的重點（'+N.length+'）'));N.forEach(function(n){d.append(el('div','e',n.text+(n.src?'\n— '+n.src:'')))});$('n').append(d)}
+ var W=L.filter(function(q){return !$('h').checked||!good(q)}).slice(0,60);if(!W.length)$('m').append(el('p','','這個主題都會了，換下一個。'));
+ W.forEach(function(q){var d=el('details'),s=el('summary','',q.q),r=el('div','row'),mk=function(v){return function(){S.mark(q.id,v);d.open=false;s.textContent=(v?'✓ ':'✗ ')+q.q;s.style.opacity=v?.55:1;menu(k);$('b').style.width=L.filter(good).length/L.length*100+'%'}};d.append(s);
+  q.opts.forEach(function(o,i){d.append(el('div','o'+(q.ans.indexOf('ABCDE'[i])>=0?' r':''),'ABCDE'[i]+'. '+o))});if(q.exp)d.append(el('div','e',q.exp));r.append(el('button','p','會了',mk(true)),el('button','','還不會',mk(false)));d.append(r);$('m').append(d)})}
+$('s').onchange=$('h').onchange=draw;K.length?(menu(K[0]),draw()):$('m').append(el('p','','題庫還是空的，先到讀書網站上傳題目。'));
+</script>
