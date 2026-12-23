@@ -7,8 +7,9 @@
 // 安全：各院設定是外人寫的，又和科內網站同一個網域，所以字串裡的 < > " ' ` & \ 一律去掉（or-site.js 讀取時再清一次）。
 
 const OP_MAX = { tools: 400, perUser: 30, hosp: 200, perHosp: 3, members: 30, html: 400000, how: 1500, say: 60, like: 200, cfg: 120000, quiz: 150, perQuiz: 3, exams: 8, cats: 40 };
-const OP_CATS = ['臨床', '刀房', '值班', '研究', '教學', '行政', '讀書方式', '其他'];   // 讀書方式＝可以拿到題庫的作品（open-run.html?exam=，見 docs/共用工具站.md）
-const OP_VIS = ['public', 'hosp', 'me'];
+const OP_CATS = ['臨床', '護理', '藥師', '醫技', '刀房', '值班', '研究', '教學', '行政', '讀書方式', '其他'];   // 讀書方式＝可以拿到題庫的作品（open-run.html?exam=，見 docs/共用工具站.md）
+const OP_VIS = ['public', 'grp', 'hosp', 'me'];
+const OP_GRP = { code: 'grp', name: '奇美', key: 'open/group', max: 2000 };   // 院內群組：用管理員的邀請連結加入，成員看得到 vis==='grp' 的作品（只能改自己的）。{inv, mem:[email]}，成員名單不回傳
 const OP_QUIZ = 'open/quiz';   // 讀書網站目錄（題庫在 q.ss 那份試算表）
 const OP_TOOLS = 'open/tools', OP_HOSP = 'open/hosp';   // OP_HOSP＝目錄（沒有設定內容）；每家的設定在 open/cfg/<代碼>
 
@@ -73,6 +74,8 @@ function opApi_(b) {
   if (op === 'say') return opSay_(email, b);
   if (op === 'sayDel') return opSayDel_(email, b);
   if (op === 'toolOk') return opToolOk_(email, b);
+  if (op === 'grpJoin') return opGrpJoin_(email, b);
+  if (op === 'grpLink') return opGrpLink_(email, b);
   if (op === 'hospNew') return opHospNew_(email, b);
   if (op === 'hospSave') return opHospSave_(email, b);
   if (op === 'hospJoin') return opHospJoin_(email, b);
@@ -88,24 +91,27 @@ function opApi_(b) {
 // 首頁：公開的工具＋（有登入）我的、我們醫院的；我的醫院；可以套用的範本
 function opList_(b) {
   const e0 = b.sess ? sessEmail_(b.sess) : '', email = e0 ? em_(e0) : '', adm = !!email && admin_(email);
-  const hs = opRead_(OP_HOSP, []), mine = email ? hs.filter(h => h.mem.indexOf(email) >= 0) : [], codes = mine.map(h => h.code);
+  const hs = opRead_(OP_HOSP, []), mine = email ? hs.filter(h => h.mem.indexOf(email) >= 0) : [], codes = mine.map(h => h.code), grp = !!email && opInGrp_(email);
+  if (grp) codes.push(OP_GRP.code);
   const nameOf = {};
   hs.forEach(h => { nameOf[h.code] = h.name + (h.dept ? ' ' + h.dept : ''); });
   const tools = opRead_(OP_TOOLS, []).filter(t => (t.app || t.url) && opSeeTool_(t, email, codes, adm))
     .map(t => ({ id: t.id, t: t.t, cat: t.cat, d: t.d, app: !!t.app, url: t.url || '', base: t.base || '', by: t.by || nameOf[t.hosp] || '', hosp: codes.indexOf(t.hosp) >= 0 ? t.hosp : '', vis: t.vis, ts: t.ts, how: t.how || '', like: (t.like || []).length, liked: !!email && (t.like || []).indexOf(email) >= 0, say: t.say || 0,
       wait: !!t.wait, flags: adm ? (t.flag || []).length : 0, own: !!email && t.own === email, can: opCanTool_(t, email, codes) }));
-  return { me: !!email, admin: adm, cats: OP_CATS, tools: tools, quiz: opQuizList_(email, adm),
+  return { me: !!email, admin: adm, grp: grp ? OP_GRP.name : '', cats: OP_CATS, tools: tools, quiz: opQuizList_(email, adm),
     hosp: mine.map(h => ({ code: h.code, name: h.name, dept: h.dept, be: h.be || '', share: !!h.share, inv: h.inv, n: h.mem.length, own: h.mem[0] === email, ts: h.ts })),
     tpls: hs.filter(h => h.share).map(h => ({ tid: h.tid, name: h.name, dept: h.dept })) };
 }
 // 看得到這個工具嗎：自己的、醫院的、公開而且審核過的；管理員看得到公開的（含待審、被檢舉）
 function opSeeTool_(t, email, codes, adm) {
-  if ((email && t.own === email) || (adm && t.vis === 'public')) return true;
+  if ((email && t.own === email) || (adm && (t.vis === 'public' || t.vis === 'grp'))) return true;
+  if (t.vis === 'grp') return codes.indexOf(OP_GRP.code) >= 0 && !t.wait && (t.flag || []).length < 3;
   if (t.vis === 'hosp') return codes.indexOf(t.hosp) >= 0;
   return t.vis === 'public' && !t.wait && (t.flag || []).length < 3;
 }
 function opCanTool_(t, email, codes) { return !!email && (t.own === email || (t.vis === 'hosp' && codes.indexOf(t.hosp) >= 0)); }
-function opCodes_(email) { return opRead_(OP_HOSP, []).filter(h => h.mem.indexOf(email) >= 0).map(h => h.code); }
+function opCodes_(email) { return opRead_(OP_HOSP, []).filter(h => h.mem.indexOf(email) >= 0).map(h => h.code).concat(opInGrp_(email) ? [OP_GRP.code] : []); }
+function opInGrp_(email) { return admin_(email) || (opRead_(OP_GRP.key, {}).mem || []).indexOf(email) >= 0; }
 
 function opToolSave_(email, b) {
   const x = b.tool || {}, t = opStr_(x.t, 60), html = String(x.html == null ? '' : x.html), url = opStr_(x.url, 300);
@@ -117,8 +123,9 @@ function opToolSave_(email, b) {
   opNoPHI_([t, x.d, x.by, x.how].join(' '));
   if (/[^A-Za-z0-9][A-Z][12]\d{8}(?!\d)|(?:^|[^\d.])09\d{2}[-\s]?\d{3}[-\s]?\d{3}(?!\d)/.test(html)) throw new Error('程式裡疑似有身分證號或電話，這裡不能放病人資料');
   return opLock_(() => {
-    const L = opRead_(OP_TOOLS, []), codes = opCodes_(email), hosp = codes.indexOf(String(x.hosp || '')) >= 0 ? String(x.hosp) : '';
+    const L = opRead_(OP_TOOLS, []), codes = opCodes_(email), hosp = x.hosp !== OP_GRP.code && codes.indexOf(String(x.hosp || '')) >= 0 ? String(x.hosp) : '';
     if (vis === 'hosp' && !hosp) throw new Error('要先建立或加入醫院');
+    if (vis === 'grp' && codes.indexOf(OP_GRP.code) < 0) throw new Error('要先用邀請連結加入' + OP_GRP.name);
     const i = x.id ? L.findIndex(q => q.id === String(x.id)) : -1;
     if (x.id && i < 0) throw new Error('找不到這個工具');
     if (i >= 0 && !opCanTool_(L[i], email, codes)) throw new Error('只能改自己或自己醫院的工具，請用「改成我們的版本」');
@@ -130,7 +137,9 @@ function opToolSave_(email, b) {
     if (!o.app && !o.url) throw new Error('要放程式碼或網址');
     // 公開的程式和外部連結要管理員看過才給大家用；內容沒改就不用重審
     const same = old.vis === 'public' && !old.wait && old.url === url && (!html.trim() || html === opAppRead_(o.id));
-    if (vis === 'public' && !admin_(email) && !same) o.wait = 1;
+    // 給群組看的程式不用審（隔離框裡跑）；外部連結還是要審
+    const okUrl = !url || (!old.wait && (old.vis === 'public' || old.vis === 'grp') && old.url === url);
+    if (!admin_(email) && (vis === 'public' ? !same : vis === 'grp' && !okUrl)) o.wait = 1;
     if (html.trim()) opAppWrite_(o.id, html);
     if (i >= 0) L[i] = o; else L.push(o);
     opWrite_(OP_TOOLS, L);
@@ -153,7 +162,7 @@ function opToolDel_(email, b) {
 // 檢舉：3 個不同帳號檢舉就先下架，等管理員看
 function opToolFlag_(email, b) {
   return opLock_(() => {
-    const L = opRead_(OP_TOOLS, []), t = L.filter(q => q.id === String(b.id) && q.vis === 'public')[0];
+    const L = opRead_(OP_TOOLS, []), t = L.filter(q => q.id === String(b.id) && (q.vis === 'public' || q.vis === 'grp') && opSeeTool_(q, email, opCodes_(email), admin_(email)))[0];
     if (!t) throw new Error('找不到這個工具');
     t.flag = t.flag || [];
     if (t.flag.indexOf(email) < 0) t.flag.push(email);
@@ -224,6 +233,32 @@ function opToolOk_(email, b) {
     delete t.wait; t.flag = [];
     opWrite_(OP_TOOLS, L);
     return { ok: 1 };
+  });
+}
+
+// ---------- 院內群組 ----------
+// 邀請連結：只有管理員拿得到；reset＝換新的（舊連結失效，已加入的人不受影響）
+function opGrpLink_(email, b) {
+  if (!admin_(email)) throw new Error('只有管理員可以發邀請連結');
+  return opLock_(() => {
+    const g = opRead_(OP_GRP.key, {});
+    g.mem = g.mem || [];
+    if (!g.inv || b.reset) { g.inv = opId_(20); opWrite_(OP_GRP.key, g); }
+    return { inv: g.inv, n: g.mem.length };
+  });
+}
+function opGrpJoin_(email, b) {
+  const C = CacheService.getScriptCache(), K = 'op:gjoin:' + email, n = +C.get(K) || 0;
+  if (n >= 8) throw new Error('試太多次了，請 10 分鐘後再試');
+  return opLock_(() => {
+    const g = opRead_(OP_GRP.key, {}), inv = String(b.inv || '');
+    if (!g.inv || inv !== g.inv) { C.put(K, String(n + 1), 600); throw new Error('邀請連結不對或已經換新，請向同事要新的連結'); }
+    if (g.mem.indexOf(email) < 0) {
+      if (g.mem.length >= OP_GRP.max) throw new Error('成員已達上限，請聯絡管理者');
+      g.mem.push(email);
+      opWrite_(OP_GRP.key, g);
+    }
+    return { name: OP_GRP.name };
   });
 }
 
