@@ -578,7 +578,9 @@ function bookDetailPrompt_(job, s, task, prevH1) {
     FROM: task.f,
     TO: task.e,
     SECTIONS: task.sec || task.t,
-    PREV_H1: prevH1 === null
+    SEEN_HEADS: s.hs ? `前面 Task 已經寫過的小節（不要再寫一次；有新資料才補，並且只寫新的部分）：${s.hs}。` : '',
+    HIGHLIGHT_RULE: s.kind === 'slides' ? BOOK_SLIDE_BOLD_RULE : BOOK_BOLD_RULE,
+    PREV_H1: task.m ? `本 Task 屬於大主題「${task.m}」（h1 由程式放，不要輸出）。` : prevH1 === null
       ? (n === 1 ? '這是第一個 Task：第一個區塊是 h1。' : '第一個區塊寫本 Task 所屬的大標題（h1，就算和上一個 Task 相同也照寫，程式會自動去掉重複），接著從 h2 開始。')
       : prevH1 ? `上一個 Task 的大標題（h1）是「${prevH1}」：本 Task 如果還在同一個大標題底下，第一個區塊照樣寫這個 h1（程式會自動去掉重複），接著從 h2 開始。` : '這是第一個 Task：第一個區塊是 h1。',
     STRUCTURE: kr.structure,
@@ -603,8 +605,10 @@ function runBookDetail_(job, s, task) {
 function bookDetailFinish_(job, s, task, raw, check) {
   const strict = !usesImageFolder_(job);   // Campbell 以外：嚴格依照來源
   const n = s.tasks.indexOf(task) + 1;
-  const d = dropRepeatedH1_(raw, s.h1);
+  const slides = s.kind === 'slides';
+  const d = dropRepeatedH1_(slides ? thinHighlights_(applyMainHeading_(raw, task.m)) : raw, s.h1);
   let blocks = d.blocks;
+  const heads = blocks.filter(b => b.t === 'h2').map(b => String(b.x || '').replace(/[*=]/g, '').trim().slice(0, 24)).filter(Boolean);
   if (CONFIG.BOOK_PAGE_TAGS !== false) blocks = addPageTags_(blocks, task.f, task.e);   // h2 後面加（p.起–迄）
   if (n === 1 && s.cite) blocks.unshift({ t: 'p', x: '**出處**：' + s.cite });
 
@@ -625,7 +629,7 @@ function bookDetailFinish_(job, s, task, raw, check) {
         if (rm.removed.length) Logger.log(`拿掉來源沒有的內容 ${rm.removed.length} 項：` + rm.removed.join('；').slice(0, 300));
         else if (rm.distrust) Logger.log(`補漏檢查說有 ${rm.distrust} 項來源沒有，比例太高不可信，沒有刪。`);
       }
-      const sup = bookSupplementBlocks_(blocks, j.missing, j.tables, bookSeen_(job));
+      const sup = bookSupplementBlocks_(blocks, slides ? [] : j.missing, j.tables, bookSeen_(job));
       blocks = blocks.concat(sup);
       if (corr.length || sup.length) {
         Logger.log(`補漏檢查：修正 ${fixed}/${corr.length} 處，補粗體 ${(j.missing || []).length} 項、表格 ${(j.tables || []).length} 個｜`
@@ -648,7 +652,11 @@ function bookDetailFinish_(job, s, task, raw, check) {
     blocks = il.blocks;
     used = il.used;
   }
-  return { blocks: blocks, h1: d.lastH1, used: used, idx: idx };
+  // 頁面最上面放 Notion 目錄：先看架構，點了直接跳過去
+  if (n === 1 && CONFIG.BOOK_TOC !== false && blocks.length) blocks.unshift({ t: 'raw', block: nb_('table_of_contents', { color: 'gray' }) });
+  // 寫過的小節（給後面的 Task 避免重複）：寫進 Notion 成功後才由 writeNotes_ 存進進度，重試時才不會把自己當成寫過的
+  const hs = (s.hs ? s.hs.split('、') : []).concat(heads).slice(-20).join('、');
+  return { blocks: blocks, h1: d.lastH1, hs: hs, used: used, idx: idx };
 }
 
 // 同一批區塊寫到每個目標；圖片要用各自的 token 上傳，所以每個目標各自轉換
