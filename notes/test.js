@@ -669,4 +669,56 @@ t('筆記清單：兩個 workspace 合成一筆、處理紀錄補上教科書、
   assert.deepStrictEqual(run({ email: 'me@x', admin: false, see: k => k === 'dept', q: 'bph' }).items.map(x => x.title), ['BPH  新藥'], '搜尋時處理紀錄也要符合');
 });
 
+t('PNG 類內嵌圖片（投影片常見）：濾鏡、透明遮罩、調色盤都還原正確，轉出的 PNG 有效', () => {
+  const zlib = require('zlib');
+  const pdf = require('./testpdf.js').makeSlidePdf();
+  const r = L.pdfImageIndex_(pdf.latin1);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.images.map(x => [x.p, x.w, x.h, x.mime || 'jpg']))), [[1, 200, 160, 'image/png'], [2, 200, 160, 'image/png'], [3, 400, 300, 'jpg']]);
+  const cut = o => pdf.buf.subarray(o.o, o.o + o.l);
+  const signed = b => Array.from(b).map(x => (x > 127 ? x - 256 : x));   // Apps Script 的位元組是有號的
+  const png = (im, edge) => {
+    const z = JSON.parse(JSON.stringify(im.z));                          // 索引會存成 JSON 再讀回來
+    const out = Buffer.from(L.pdfFlatePng_(signed(cut(im)), z, z.m ? signed(cut(z.m)) : null, edge, u => signed(zlib.deflateRawSync(u))));
+    assert.strictEqual(out.slice(1, 4).toString(), 'PNG');
+    const w = out.readUInt32BE(16);
+    const h = out.readUInt32BE(20);
+    const len = out.readUInt32BE(33);
+    if (zlib.crc32) assert.strictEqual(out.readUInt32BE(41 + len), zlib.crc32(out.subarray(37, 41 + len)), 'CRC');
+    const raw = zlib.inflateSync(out.subarray(41, 41 + len));            // 同時檢查 adler32
+    const px = (x, y) => [0, 1, 2].map(c => { let v = 0; for (let i = 0; i <= x; i++) v += raw[y * (w * 3 + 1) + 1 + i * 3 + c]; return v & 255; });
+    return { w: w, h: h, px: px };
+  };
+  const a = png(r.images[0], 1200);
+  for (let y = 0; y < 160; y += 7) {
+    assert.deepStrictEqual(a.px(37, y), [37, y, (37 * y) & 255], '第 ' + y + ' 列');
+    assert.deepStrictEqual(a.px(150, y), [255, 255, 255], '透明的地方是白底');
+  }
+  const b = png(r.images[1], 1200);
+  assert.deepStrictEqual([0, 1, 2, 3].map(x => b.px(x, 5)), [[0, 0, 0], [255, 0, 0], [0, 255, 0], [0, 0, 255]], '調色盤');
+  const small = png(r.images[0], 100);
+  assert.deepStrictEqual([small.w, small.h], [100, 80], '太大會縮小');
+});
+
+t('圖片資料夾只給 Campbell：課程講義檔名開頭有數字也不會配到', () => {
+  const ok = (f, b) => L.isImageFolderBook_(f, b, ['Campbell']);
+  assert.ok(ok('Chapter (15).pdf', 'Campbell-Walsh-Wein Urology'));
+  assert.ok(ok('Chapter (12).pdf', 'Basics of Urologic Surgery'), 'AI 把分篇名稱當書名');
+  assert.ok(ok('[腫瘤] Campbell ch12.pdf', ''));
+  assert.ok(!ok('Chapter (12).pdf', 'Hinman Atlas of Urologic Surgery'));
+  assert.ok(!ok('Smith ch3.pdf', 'Smith & Tanagho'));
+  assert.ok(!ok('03 老年尿失禁.pdf', 'GU 年會'));
+  assert.ok(!ok('Ch 3 腎臟生理 王醫師.pdf', '住院醫師課程'));
+  assert.ok(L.isBareChapterName_('Ch 15.pdf') && L.isBareChapterName_('Chapter (15) (1).pdf') && !L.isBareChapterName_('15.pdf'));
+});
+
+t('嚴格依照來源：補漏檢查列出沒有根據的內容才拿掉', () => {
+  const base = [{ t: 'h2', x: '治療' }, { t: 'ul', x: '**Mirabegron** 50 mg' }, { t: 'ul', lv: 1, x: '每日一次服用' }, { t: 'p', x: 'AI 自己補的背景知識' },
+    { t: 'ul', x: '投影片有寫的第二點' }, { t: 'fig', x: 'AI 自己補的背景知識', pg: 2 }];
+  const r = L.removeUnsupported_(base, ['AI  自己補的背景知識', 'Mirabegron 50 mg', '治療', '筆記裡沒有這句話']);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.removed)), ['AI 自己補的背景知識'], '標題、圖、有下一層的項目不刪');
+  assert.strictEqual(r.blocks.length, 5);
+  const many = Array.from({ length: 10 }, (_, i) => ({ t: 'ul', x: '這是第 ' + i + ' 個重點' }));
+  assert.strictEqual(L.removeUnsupported_(many, many.map(b => b.x)).blocks.length, 10, '比例太高不可信，不刪');
+});
+
 console.log(`\n全部通過（${n} 項）`);

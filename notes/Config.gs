@@ -133,7 +133,9 @@ const CONFIG = {
   BOOK_REDO_MIN_COVERAGE: 0.6,     // 涵蓋率門檻（0.6＝原文 Key Points 與粗體都要有六成以上寫在舊筆記裡，才只補強）
   BOOK_QUIZ_BATCH: 5,              // 'quiz'／'auto' 模式每天最多補做幾份舊章節（避免 Gemini 額度用完；做滿了 PDF 留到明天）
   BOOK_CHAPTER_TITLE: 'Ch {{N}} : {{TITLE}}',   // 新建章節分頁的標題格式（和 Campbell Urology 現有分頁一致）
-  BOOK_IMAGES: true,               // 自動貼圖：有 BOOK_IMAGE_FOLDER_ID 就用裡面事先拆好的圖（p8_img0.jpeg），否則從 PDF 拆內嵌的 JPEG
+  BOOK_IMAGES: true,               // 自動貼圖：Campbell 用 BOOK_IMAGE_FOLDER_ID 裡事先拆好的圖（p8_img0.jpeg）；其他檔案一律從原檔拆圖（JPEG、PNG）
+  BOOK_IMAGE_BOOKS: ['Campbell'],  // 只有這些教科書可以用圖片資料夾（檔名或書名有這個字，或檔名只有章號如 Chapter (12).pdf）
+  BOOK_IMAGE_MAX_EDGE: 1200,       // 原檔裡的 PNG 類圖片轉檔時，長邊最多幾個像素（太大 Apps Script 會太慢）
   BOOK_IMAGE_PAGE_BASE: 1,         // 事先拆好的圖檔名 p 後面的數字：1＝第一頁是 p1；0＝第一頁是 p0
   BOOK_IMAGE_MAX_UPLOAD_MB: 5,     // 單張圖上限（Notion 免費版 5 MB，付費版可改 20）
   BOOK_IMAGE_MIN_PX: 150,          // 寬或高小於這個像素的圖（圖示、裝飾）不貼

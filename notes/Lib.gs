@@ -947,6 +947,38 @@ function chapterNo_(title) {
   return m ? +(m[1] || m[2] || m[3]) : 0;
 }
 
+// 檔名整個就是章號（「Chapter (15).pdf」「Ch 15」，拆好的教科書單章）；「Ch 3 腎臟生理 王醫師.pdf」不算
+function isBareChapterName_(fileName) {
+  return /^\s*(?:chapter|chap\.?|ch\.?)\s*[(（]?\s*\d{1,3}\s*[)）]?(?:\s*\(\d+\))?\s*$/i.test(baseNameKey_(fileName));
+}
+
+// 這份教科書是不是事先拆好圖片的那本（CONFIG.BOOK_IMAGE_BOOKS，預設只有 Campbell）：
+// 檔名或 AI 讀到的書名有書名關鍵字；或檔名只有章號、而且書名不是其他書（AI 常把分篇名稱當成書名）
+function isImageFolderBook_(fileName, bookTitle, books) {
+  const has = t => (books || []).some(b => b && String(t || '').toLowerCase().includes(String(b).toLowerCase()));
+  if (has(fileName) || has(bookTitle)) return true;
+  return isBareChapterName_(fileName) && !/smith|tanagho|hinman|oxford|glenn|wein.?s voiding|handbook|atlas|課程|講義|lecture|course/i.test(String(bookTitle || ''));
+}
+
+// 補漏檢查列出「來源沒有根據」的內容 → 拿掉。x 要和筆記的一個區塊（或區塊裡的一段）一字不差；標題、圖不刪；
+// 有下一層條列的項目不刪（會讓下一層變成孤兒）；列出的超過三成時不可信，整批不刪
+function removeUnsupported_(blocks, extras) {
+  const norm = t => String(t == null ? '' : t).replace(/\*\*|==/g, '').replace(/\s+/g, ' ').trim();
+  const list = (extras || []).map(norm).filter(x => x.length >= 6);
+  if (!list.length) return { blocks: blocks, removed: [] };
+  const removed = [];
+  const out = [];
+  (blocks || []).forEach((b, i) => {
+    if (!b || typeof b.x !== 'string' || ['p', 'ul', 'ol', 'quote', 'warn'].indexOf(b.t) < 0) { out.push(b); return; }
+    const next = blocks[i + 1];
+    const parent = next && (next.t === 'ul' || next.t === 'ol') && (+next.lv || 0) > (+b.lv || 0);
+    if (!parent && list.indexOf(norm(b.x)) >= 0) { removed.push(norm(b.x)); return; }
+    out.push(b);
+  });
+  if (removed.length > Math.max(3, (blocks || []).length * 0.3)) return { blocks: blocks, removed: [], distrust: removed.length };
+  return { blocks: out, removed: removed };
+}
+
 function titleWords_(t) {
   return String(t || '').toLowerCase()
     .replace(/(?:chapter|chap\.?|ch\.?)\s*[(（]?\s*\d+[)）]?|第\s*\d+\s*章|^\s*\d+[\s.:：、\-_]*/gi, ' ')
@@ -1017,14 +1049,17 @@ function matchContainerPage_(pages, name) {
 
 // ---------- PDF 內嵌圖片（只取 JPEG：Notion 可以直接顯示，不用解碼） ----------
 
-// zlib／deflate 解壓（PDF 的 FlateDecode）：只用來解物件串流（ObjStm），資料量小
-function inflate_(src) {
+// zlib／deflate 解壓（PDF 的 FlateDecode）：物件串流（ObjStm）與 PNG 類的圖。
+// size：已知解開後的位元組數（圖片）→ 寫進 Uint8Array，滿了就停，比陣列快、省記憶體
+function inflate_(src, size) {
   const d = src;
   let pos = 0;
   if (d.length > 2 && ((d[0] & 255) & 0x0f) === 8 && ((((d[0] & 255) << 8) | (d[1] & 255)) % 31 === 0)) pos = 2;
   let bitbuf = 0;
   let bitcnt = 0;
-  const out = [];
+  const typed = size > 0 ? new Uint8Array(size) : null;
+  const out = typed || [];
+  let op = 0;
   const bits = n => {
     while (bitcnt < n) {
       if (pos >= d.length) throw new Error('inflate：資料不完整');
@@ -1077,7 +1112,7 @@ function inflate_(src) {
       if (pos + 4 > d.length) throw new Error('inflate：資料不完整');
       const len = (d[pos] & 255) | ((d[pos + 1] & 255) << 8);
       pos += 4;
-      for (let i = 0; i < len; i++) out.push(d[pos++] & 255);
+      for (let i = 0; i < len; i++) out[op++] = d[pos++] & 255;
       continue;
     }
     let lh;
@@ -1116,8 +1151,9 @@ function inflate_(src) {
       throw new Error('inflate：區塊類型錯誤');
     }
     for (;;) {
+      if (typed && op >= size) return out;
       const sym = decode(lh);
-      if (sym < 256) out.push(sym);
+      if (sym < 256) out[op++] = sym;
       else if (sym === 256) break;
       else {
         const li = sym - 257;
@@ -1125,8 +1161,8 @@ function inflate_(src) {
         const len = LB[li] + bits(LE[li]);
         const ds = decode(dh);
         const dist = DB[ds] + bits(DE[ds]);
-        if (dist > out.length) throw new Error('inflate：距離錯誤');
-        for (let i = 0; i < len; i++) out.push(out[out.length - dist]);
+        if (dist > op) throw new Error('inflate：距離錯誤');
+        for (let i = 0; i < len; i++) { out[op] = out[op - dist]; op++; }
       }
     }
   }
@@ -1137,6 +1173,24 @@ function bytesToLatin1_(arr) {
   let s = '';
   for (let i = 0; i < arr.length; i += 8192) s += String.fromCharCode.apply(null, arr.slice(i, i + 8192));
   return s;
+}
+
+// 陣列的結尾（支援巢狀 [ ]、字串 ( )）
+function pdfArrayEnd_(s, i) {
+  let depth = 0;
+  for (let j = i; j < s.length; j++) {
+    const c = s[j];
+    if (c === '(') {
+      let p = 0;
+      for (; j < s.length; j++) {
+        if (s[j] === '\\') j++;
+        else if (s[j] === '(') p++;
+        else if (s[j] === ')' && !--p) break;
+      }
+    } else if (c === '[') depth++;
+    else if (c === ']' && !--depth) return j + 1;
+  }
+  return s.length;
 }
 
 // 取出 dict 字串裡某個 key 的值（巢狀 << >>、[ ]、間接參照 n g R、數字、名稱）
@@ -1153,8 +1207,7 @@ function pdfDictValue_(dict, key) {
     return dict.slice(i);
   }
   if (dict[i] === '[') {
-    const k = dict.indexOf(']', i);
-    return dict.slice(i, k < 0 ? dict.length : k + 1);
+    return dict.slice(i, pdfArrayEnd_(dict, i));
   }
   const ref = dict.slice(i).match(/^(\d+)\s+(\d+)\s+R/);
   if (ref) return ref[0];
@@ -1244,8 +1297,249 @@ function jpegInfo_(s, so, sl) {
   return null;
 }
 
+// ---------- PDF 裡的 PNG 類圖片（FlateDecode）→ PNG ----------
+
+// 色彩空間 → { n: 每點幾個分量（1 灰階、3 RGB、4 CMYK）, pal: 調色盤（RGB 十六進位字串） }；不支援回傳 null
+function pdfColorSpace_(s, objs, v, depth) {
+  v = String(v || '').trim();
+  if ((depth || 0) > 4 || !v) return null;
+  const ref = v.match(/^(\d+)\s+\d+\s+R$/);
+  if (ref) return objs[+ref[1]] ? pdfColorSpace_(s, objs, objs[+ref[1]].dict, (depth || 0) + 1) : null;
+  if (/^\[?\s*\/(DeviceRGB|RGB|CalRGB)\b/.test(v)) return { n: 3 };
+  if (/^\[?\s*\/(DeviceGray|G|CalGray)\b/.test(v)) return { n: 1 };
+  if (/^\[?\s*\/(DeviceCMYK|CMYK)\b/.test(v)) return { n: 4 };
+  const icc = v.match(/^\[\s*\/ICCBased\s+(\d+)\s+\d+\s+R/);
+  if (icc) { const n = objs[+icc[1]] ? +pdfDictValue_(objs[+icc[1]].dict, 'N') : 0; return [1, 3, 4].indexOf(n) >= 0 ? { n: n } : null; }
+  const ix = v.match(/^\[\s*\/(?:Indexed|I)\s*/);
+  if (!ix) return null;
+  let rest = v.slice(ix[0].length);
+  let base;
+  if (rest[0] === '[') { const e = pdfArrayEnd_(rest, 0); base = rest.slice(0, e); rest = rest.slice(e); }
+  else { const m = rest.match(/^(\d+\s+\d+\s+R|\/\w+)/); if (!m) return null; base = m[0]; rest = rest.slice(m[0].length); }
+  const bc = pdfColorSpace_(s, objs, base, (depth || 0) + 1);
+  const hm = rest.match(/^\s*(\d+)\s*/);
+  if (!bc || bc.pal || !hm) return null;
+  const count = +hm[1] + 1;
+  let look = rest.slice(hm[0].length);
+  let bytes = null;
+  const lr = look.match(/^(\d+)\s+\d+\s+R/);
+  if (lr) {
+    const lo = objs[+lr[1]];
+    if (!lo) return null;
+    if (lo.so != null) {
+      const raw = pdfBytes_(s, lo.so, lo.sl);
+      const lf = pdfDictValue_(lo.dict, 'Filter') || '';
+      if (lf && !/^\[?\s*\/FlateDecode\s*\]?$/.test(lf.trim())) return null;
+      bytes = lf ? inflate_(raw) : raw;
+    } else look = lo.dict.trim();
+  }
+  if (!bytes) bytes = pdfStringBytes_(look);
+  if (!bytes) return null;
+  let pal = '';
+  for (let i = 0; i < count && i < 256; i++) pal += pdfRgb_(bytes, i * bc.n, bc.n).map(x => (x < 16 ? '0' : '') + x.toString(16)).join('');
+  return { n: 1, pal: pal };
+}
+
+function pdfBytes_(s, o, l) {
+  const a = new Uint8Array(l);
+  for (let i = 0; i < l; i++) a[i] = s.charCodeAt(o + i) & 255;
+  return a;
+}
+
+// <hex> 或 (literal) 字串 → 位元組
+function pdfStringBytes_(t) {
+  t = String(t || '');
+  if (t[0] === '<') {
+    const h = t.slice(1, t.indexOf('>')).replace(/\s+/g, '');
+    const a = [];
+    for (let i = 0; i < h.length; i += 2) a.push(parseInt((h.substr(i, 2) + '0').slice(0, 2), 16));
+    return a;
+  }
+  if (t[0] !== '(') return null;
+  const ESC = { n: 10, r: 13, t: 9, b: 8, f: 12 };
+  const a = [];
+  let depth = 1;
+  for (let i = 1; i < t.length; i++) {
+    let c = t[i];
+    if (c === '\\') {
+      c = t[++i];
+      const oct = t.slice(i, i + 3).match(/^[0-7]{1,3}/);
+      if (oct) { a.push(parseInt(oct[0], 8) & 255); i += oct[0].length - 1; }
+      else if (c === '\r') { if (t[i + 1] === '\n') i++; }
+      else if (c !== '\n') a.push(ESC[c] || t.charCodeAt(i) & 255);
+      continue;
+    }
+    if (c === '(') depth++;
+    if (c === ')' && !--depth) break;
+    a.push(t.charCodeAt(i) & 255);
+  }
+  return a;
+}
+
+function pdfRgb_(a, i, n) {
+  const v = k => a[i + k] || 0;
+  if (n === 1) return [v(0), v(0), v(0)];
+  if (n === 3) return [v(0), v(1), v(2)];
+  return [0, 1, 2].map(k => 255 - Math.min(255, v(k) + v(3)));
+}
+
+// FlateDecode 圖片的解碼參數（存進圖片索引）；不支援回傳 null。m＝透明遮罩（SMask）的位置與參數
+function pdfFlateInfo_(s, objs, o, isMask) {
+  const d = o.dict;
+  const num = k => {
+    const v = String(pdfDictValue_(d, k) || '');
+    const r = v.match(/^(\d+)\s+\d+\s+R$/);
+    return +(r ? (objs[+r[1]] ? objs[+r[1]].dict.trim() : 0) : v) || 0;
+  };
+  if (/\/ImageMask\s+true/.test(d)) return null;
+  const dec = pdfDictValue_(d, 'Decode');
+  const w = num('Width');
+  const h = num('Height');
+  const bpc = num('BitsPerComponent') || 8;
+  const cs = pdfColorSpace_(s, objs, pdfDictValue_(d, 'ColorSpace'));
+  if (!cs || !w || !h || [1, 2, 4, 8].indexOf(bpc) < 0) return null;
+  if (dec && !/^\[\s*(0(\.0*)?\s+1(\.0*)?\s*)+\]$/.test(dec) && !(cs.pal && /^\[\s*0\s+\d+\s*\]$/.test(dec))) return null;
+  if (w * h * cs.n * bpc / 8 > 24e6) return null;                 // 太大：Apps Script 記憶體不夠
+  let parm = pdfDictValue_(d, 'DecodeParms') || '';
+  const pr = parm.match(/^\[?\s*(\d+)\s+\d+\s+R/);
+  if (pr) parm = objs[+pr[1]] ? objs[+pr[1]].dict : '';
+  const z = { w: w, h: h, b: bpc, n: cs.n, r: +((parm.match(/\/Predictor\s+(\d+)/) || [])[1] || 1) };
+  if (z.r === 2 && bpc !== 8) return null;
+  if (cs.pal) z.pal = cs.pal;
+  if (!isMask) {
+    const sm = pdfRefs_(pdfDictValue_(d, 'SMask'))[0];
+    const mo = sm && objs[sm];
+    if (mo && mo.so != null && /^\[?\s*\/FlateDecode\s*\]?$/.test(String(pdfDictValue_(mo.dict, 'Filter') || '').trim())) {
+      const mz = pdfFlateInfo_(s, objs, mo, true);
+      if (mz && mz.n === 1 && !mz.pal) z.m = { o: mo.so, l: mo.sl, z: mz };
+    }
+  }
+  return z;
+}
+
+// 解壓、還原 predictor → 每點每分量一個位元組（調色盤是索引，灰階放大到 0–255）
+function pdfFlatePixels_(bytes, z) {
+  const row = Math.ceil(z.w * z.n * z.b / 8);
+  const png = z.r >= 10;
+  const raw = inflate_(bytes, (row + (png ? 1 : 0)) * z.h);
+  const bpp = Math.max(1, z.n * z.b >> 3);
+  const px = new Uint8Array(row * z.h);
+  for (let y = 0; y < z.h; y++) {
+    const src = y * (row + (png ? 1 : 0)) + (png ? 1 : 0);
+    const f = png ? raw[src - 1] : z.r === 2 ? 1 : 0;
+    const at = y * row;
+    for (let x = 0; x < row; x++) {
+      const a = x >= bpp ? px[at + x - bpp] : 0;
+      const b = y ? px[at + x - row] : 0;
+      const c = x >= bpp && y ? px[at + x - row - bpp] : 0;
+      let add = 0;
+      if (f === 1) add = a;
+      else if (f === 2) add = b;
+      else if (f === 3) add = (a + b) >> 1;
+      else if (f === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        add = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      px[at + x] = (raw[src + x] + add) & 255;
+    }
+  }
+  if (z.b === 8) return px;
+  const out = new Uint8Array(z.w * z.h * z.n);
+  const max = (1 << z.b) - 1;
+  const per = z.w * z.n;
+  for (let y = 0; y < z.h; y++) {
+    for (let x = 0; x < per; x++) {
+      const v = (px[y * row + (x * z.b >> 3)] >> (8 - z.b - (x * z.b & 7))) & max;
+      out[y * per + x] = z.pal ? v : v * 255 / max;
+    }
+  }
+  return out;
+}
+
+// 圖片位元組（mask＝遮罩位元組，可省略）→ PNG（Uint8Array）。長邊超過 maxEdge 會縮小；透明的地方墊白底
+// deflate(Uint8Array) 回傳 raw deflate（不含標頭）的位元組
+function pdfFlatePng_(bytes, z, mask, maxEdge, deflate) {
+  const px = pdfFlatePixels_(bytes, z);
+  let mp = null;
+  if (mask && z.m) { try { mp = pdfFlatePixels_(mask, z.m.z); } catch (e) {} }
+  const k = Math.max(1, Math.ceil(Math.max(z.w, z.h) / (maxEdge || 1200)));
+  const W = Math.max(1, Math.floor(z.w / k));
+  const H = Math.max(1, Math.floor(z.h / k));
+  const pal = z.pal ? pdfStringBytes_('<' + z.pal + '>') : null;
+  const line = 1 + W * 3;
+  const out = new Uint8Array(line * H);
+  const c = [0, 0, 0];
+  for (let y = 0; y < H; y++) {
+    out[y * line] = 1;                                              // PNG 的 Sub 濾鏡：比較好壓
+    let l0 = 0; let l1 = 0; let l2 = 0;
+    for (let x = 0; x < W; x++) {
+      c[0] = c[1] = c[2] = 0;
+      for (let dy = 0; dy < k; dy++) {
+        for (let dx = 0; dx < k; dx++) {
+          const sx = x * k + dx;
+          const sy = y * k + dy;
+          const i = (sy * z.w + sx) * z.n;
+          let r; let g; let b;
+          if (pal) { const q = px[i] * 3; r = pal[q] || 0; g = pal[q + 1] || 0; b = pal[q + 2] || 0; }
+          else if (z.n === 3) { r = px[i]; g = px[i + 1]; b = px[i + 2]; }
+          else if (z.n === 1) { r = g = b = px[i]; }
+          else { const q = pdfRgb_(px, i, 4); r = q[0]; g = q[1]; b = q[2]; }
+          if (mp) {
+            const mz = z.m.z;
+            const al = mp[Math.floor(sy * mz.h / z.h) * mz.w + Math.floor(sx * mz.w / z.w)];
+            r = 255 + (r - 255) * al / 255; g = 255 + (g - 255) * al / 255; b = 255 + (b - 255) * al / 255;
+          }
+          c[0] += r; c[1] += g; c[2] += b;
+        }
+      }
+      const r = Math.round(c[0] / (k * k));
+      const g = Math.round(c[1] / (k * k));
+      const b = Math.round(c[2] / (k * k));
+      const at = y * line + 1 + x * 3;
+      out[at] = r - l0; out[at + 1] = g - l1; out[at + 2] = b - l2;   // Uint8Array 自動取 mod 256
+      l0 = r; l1 = g; l2 = b;
+    }
+  }
+  return pngBytes_(W, H, out, deflate);
+}
+
+let CRC_T_ = null;
+function crc32_(parts) {
+  if (!CRC_T_) {
+    CRC_T_ = [];
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_T_[n] = c >>> 0; }
+  }
+  let c = 0xFFFFFFFF;
+  parts.forEach(a => { for (let i = 0; i < a.length; i++) c = CRC_T_[(c ^ a[i]) & 255] ^ (c >>> 8); });
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+function pngBytes_(w, h, scan, deflate) {
+  const be = n => [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255];
+  let a = 1;
+  let b = 0;
+  for (let i = 0; i < scan.length; i++) { a = (a + scan[i]) % 65521; b = (b + a) % 65521; }
+  const body = deflate(scan);
+  const chunk = (type, datas) => {
+    const t = type.split('').map(c => c.charCodeAt(0));
+    return [be(datas.reduce((n, d) => n + d.length, 0)), t].concat(datas, [be(crc32_([t].concat(datas)))]);
+  };
+  const parts = [[137, 80, 78, 71, 13, 10, 26, 10]].concat(
+    chunk('IHDR', [be(w).concat(be(h), [8, 2, 0, 0, 0])]),
+    chunk('IDAT', [[0x78, 0x9C], body, be(((b << 16) | a) >>> 0)]),
+    chunk('IEND', []));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  parts.forEach(p => { for (let i = 0; i < p.length; i++) out[at + i] = p[i] & 255; at += p.length; });
+  return out;
+}
+
 // PDF（latin1 字串）→ { pages: 頁數, images: [{ p: 頁碼, o: 位移, l: 長度, w, h }] }
-// 只收 JPEG（DCTDecode）、RGB／灰階、寬高 ≥ minPx；同一張圖出現在 ≥ 3 頁（頁首 logo）不收
+// 收 JPEG（DCTDecode，RGB／灰階）與 PNG 類（FlateDecode，多一個 z＝解碼要用的參數，貼圖時由 pdfFlatePng_ 轉成 PNG）；
+// 寬高 ≥ minPx；同一張圖出現在 ≥ 3 頁（頁首 logo、簡報背景）不收
 function pdfImageIndex_(s, opt) {
   opt = opt || {};
   const minPx = opt.minPx || 150;
@@ -1291,6 +1585,13 @@ function pdfImageIndex_(s, opt) {
     const o = objs[n];
     if (pagesOf[n].length >= 3 || o.so == null) return;
     const f = pdfDictValue_(o.dict, 'Filter') || '';
+    if (/^\[?\s*\/(FlateDecode|Fl)\s*\]?$/.test(f.trim())) {
+      let z = null;
+      try { z = pdfFlateInfo_(s, objs, o); } catch (e) {}
+      if (!z || z.w < minPx || z.h < minPx || o.sl > maxBytes * 2) return;
+      images.push({ p: pagesOf[n][0], o: o.so, l: o.sl, w: z.w, h: z.h, mime: 'image/png', z: z });
+      return;
+    }
     if (!/DCTDecode/.test(f) || /\[.*\/(?!DCTDecode)\w+.*\]/.test(f.replace('/DCTDecode', '')) || /\/Decode\s*\[/.test(o.dict)) return;
     if (o.sl > maxBytes) return;
     const info = jpegInfo_(s, o.so, o.sl);
