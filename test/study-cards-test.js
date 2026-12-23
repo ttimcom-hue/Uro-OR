@@ -175,7 +175,13 @@ const ok = name => { n++; console.log('✓ ' + name); };
 
   // 計畫填考試日期 → 今日出現衝刺
   await page.evaluate(() => { location.hash = 'plan'; }); await page.waitForSelector('#gexam');
-  await page.fill('#gexam', E.studyAddDays_(E.studyToday_(), 20)); await page.click('[data-act=examsave]');
+  const exam = E.studyAddDays_(E.studyToday_(), 20);
+  await page.fill('#gexam', exam); await page.click('summary:has-text("調整每週目標")'); await page.fill('#gq', '33');
+  await page.evaluate(() => render());   // 背景更新剛好在填寫途中重畫頁面
+  assert.strictEqual(await page.inputValue('#gexam'), exam, '重畫後還沒儲存的考試日期要留著');
+  assert.strictEqual(await page.inputValue('#gq'), '33', '重畫後還沒儲存的每週題數要留著');
+  await page.evaluate(() => { load(); });   // 今日還在讀取時儲存，也要再讀一次
+  await page.click('[data-act=examsave]');
   await page.waitForSelector('text=改回科內預設');
   if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-plan.png', fullPage: true });
   await page.evaluate(() => { location.hash = 'today'; }); await page.waitForSelector('text=考前總複習：剩 20 天');

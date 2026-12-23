@@ -237,8 +237,9 @@ ok(/^\[obj\]\nsn = \nihospital = 10[\s\S]*txts = json:\[\]$/.test(H.iniObj(cfg))
     const [ho] = await Promise.all([ctx.waitForEvent('page'), sh('[data-a=toho]').click()]);
     await ho.waitForSelector('#haiIn [data-hai=up]', { timeout: 8000 });
     ok(/收到院內 AI 送來的 2 位/.test(await ho.locator('#haiIn').innerText()), '交班網站收到院內 AI 送來的 2 位');
+    await ho.waitForSelector('[data-act=newopen]', { timeout: 8000 });   // 等交班單讀完，沒讀完按了只會跳提示
     await ho.click('#haiIn [data-hai=up]');
-    await ho.waitForTimeout(800);
+    for (let i = 0; i < 80 && (rows.length < 2 || await ho.locator('#haiIn').count()); i++) await ho.waitForTimeout(100);
     ok(rows.length === 2 && rows.every(r => r.op === 'add' && r.tab === 'up') && /90000003/.test(JSON.stringify(rows)), '按一下就加進即將入院（2 位）');
     ok(!(await ho.locator('#haiIn').count()), '加完提示消失');
     ok(!errs.length, '不用複製貼上流程沒有錯誤: ' + errs.join('; '));
