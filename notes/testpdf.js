@@ -3,11 +3,11 @@
 // compress：頁面物件放進物件串流（ObjStm，FlateDecode），像新版 PDF 一樣
 const zlib = require('zlib');
 
-function fakeJpeg(w, h, comps, fill) {
+function fakeJpeg(w, h, comps, fill, blank) {
   const sof = [0xFF, 0xC0, 0, 8 + 3 * comps, 8, h >> 8, h & 255, w >> 8, w & 255, comps];
   for (let i = 0; i < comps; i++) sof.push(i + 1, 0x11, 0);
   const app0 = [0xFF, 0xE0, 0, 16, 0x4A, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0];
-  const body = Buffer.alloc(300, fill || 0x55);
+  const body = Buffer.alloc(blank ? 300 : Math.ceil(600 + w * h * 0.05), fill || 0x55);   // blank：純色圖，壓縮後很小
   return Buffer.concat([Buffer.from([0xFF, 0xD8]), Buffer.from(app0), Buffer.from(sof), body, Buffer.from([0xFF, 0xD9])]);
 }
 
@@ -39,14 +39,16 @@ function makeSlidePdf() {
       pred[y * (row + 1) + 1 + x] = rgb[y * row + x] - [0, a, b, (a + b) >> 1, paeth][f];
     }
   }
-  const pal = Buffer.alloc((W / 4) * H, 0x1B);   // 2 bit：0,1,2,3 重複
+  const pal = Buffer.alloc((W / 4) * H, 0x1B);   // 2 bit：0,1,2,3 重複；下半部放雜點（不然會被當成純色圖）
+  for (let i = pal.length / 2; i < pal.length; i++) pal[i] = (i * 7919 >> 3) & 255;
   obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
   obj(2, '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>');
-  [[3, 10], [4, 12], [5, 13]].forEach(([n, im]) => obj(n, `<< /Type /Page /Parent 2 0 R /Resources << /XObject << /X${im} ${im} 0 R >> >> >>`));
+  [[3, 10], [4, 12], [5, 13]].forEach(([n, im]) => obj(n, `<< /Type /Page /Parent 2 0 R /Resources << /XObject << /X${im} ${im} 0 R /Shadow${im} ${im + 10} 0 R >> >> >>`));
   stream(10, `/Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 11 0 R /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 /Columns ${W} >>`, zlib.deflateSync(pred));
   stream(11, `/Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode`, zlib.deflateSync(mask));
   stream(12, `/Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace [/Indexed /DeviceRGB 3 <000000FF000000FF000000FF>] /BitsPerComponent 2 /Filter /FlateDecode`, zlib.deflateSync(pal));
   stream(13, '/Type /XObject /Subtype /Image /Width 400 /Height 300 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode', fakeJpeg(400, 300, 3, 0x77));
+  [20, 22, 23].forEach(n => stream(n, '/Type /XObject /Subtype /Image /Width 1000 /Height 298 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode', fakeJpeg(1000, 298, 3, 0, true)));   // 文字框陰影：全黑，不收
   parts.push(Buffer.from('trailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1'));
   const buf = Buffer.concat(parts);
   return { buf: buf, latin1: buf.toString('latin1'), rgb: rgb, W: W, H: H };

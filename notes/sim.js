@@ -103,7 +103,7 @@ if (opt.shelf) {
   subfolders.if3 = { name: 'Chapter (3)', parent: 'imgs' };
   mkFile('p1_img0.png', 'if3', 2000, '', 'image/png');
   const deckPdf = require('./testpdf.js').makeSlidePdf();
-  const lec = mkFile('03 老年尿失禁.pdf', 'book', deckPdf.latin1.length, deckPdf.latin1, 'application/pdf');
+  const lec = mkFile('03_講者_老年尿失禁機轉_v3.pdf', 'book', deckPdf.latin1.length, deckPdf.latin1, 'application/pdf');
   lec.raw = deckPdf.buf;
   props['FM_' + lec.id] = JSON.stringify({ email: 'r2@example.com', bookKind: 'slides', redo: true, title: '', speaker: '', date: '', tags: [], slides: [] });
 } else if (opt.drive) {
@@ -210,7 +210,7 @@ if (opt.shelf) {
 if (opt.slides) {
   // 上次做的投影片筆記（圖貼錯）和同一堂課的錄音筆記，標題相同
   const seed = (id, emoji, text) => {
-    pages[id] = { id, db: 'db1', url: 'u/' + id, icon: { type: 'emoji', emoji }, last_edited_time: '1', properties: { Name: { type: 'title', title: [{ plain_text: '老年尿失禁', text: { content: '老年尿失禁' } }] }, '上課日期': { date: null } } };
+    pages[id] = { id, db: 'db1', url: 'u/' + id, icon: { type: 'emoji', emoji }, last_edited_time: '1', properties: { Name: { type: 'title', title: [{ plain_text: '老年尿失禁機轉', text: { content: '老年尿失禁機轉' } }] }, '上課日期': { date: null } } };
     children[id] = [{ id: id + '_1', type: 'paragraph', paragraph: { rich_text: [{ type: 'text', plain_text: text, text: { content: text }, annotations: {} }] } }];
   };
   seed('oldrec', '🎙️', '錄音筆記內容');
@@ -326,7 +326,7 @@ function gemini(model, body) {
   const hasPdf = body.contents[0].parts.some(x => x.file_data && x.file_data.mime_type === 'application/pdf');
   if (text.includes('請掃描附上 PDF 的全文') && opt.slides) {
     assert.ok(text.includes('使用者已指定是 slides'), '簡報檔直接指定是投影片');
-    if (/^03 /.test(JSON.parse(props.NOTE_JOB_V3 || '{}').fileName || '')) return ok(JSON.stringify({ doc_type: 'slides', doc_title: '老年尿失禁', book_title: '', speaker: '', chapter_number: 3, short_cite: '',
+    if (/^03_/.test(JSON.parse(props.NOTE_JOB_V3 || '{}').fileName || '')) return ok(JSON.stringify({ doc_type: 'slides', doc_title: 'AI 這次取了別的標題', book_title: '', speaker: '', chapter_number: 3, short_cite: '',
       tags: ['腫瘤'], total_pages: 3, tasks: [{ title: '機轉', sections: ['DO'], from_page: 1, to_page: 3 }] }));
     return ok(JSON.stringify({ doc_type: 'slides', doc_title: '攝護腺癌新知', book_title: 'GU 年會', speaker: '陳醫師', chapter_number: 0, short_cite: '',
       tags: ['腫瘤'], total_pages: 12, tasks: [{ title: '診斷', sections: ['PSA', 'MRI'], from_page: 1, to_page: 6 }, { title: '治療', sections: ['ADT'], from_page: 7, to_page: 12 }] }));
@@ -851,7 +851,7 @@ function checkSlides(out) {
   assert.ok(detailPrompts.some(t => t.includes('課程／演講投影片') && t.includes('每一頁是一張投影片')), '投影片用投影片的整理規則');
   // 03 開頭的講義：圖從自己的 PDF 拆，不拿 Campbell 第 3 章的；重做寫回原本那頁，不多一頁、不動同名錄音筆記
   const old = pages.oldlec;
-  const same = Object.values(pages).filter(p => p.db === 'db1' && T(p) === '老年尿失禁');
+  const same = Object.values(pages).filter(p => p.db === 'db1' && T(p) === '老年尿失禁機轉');
   assert.deepStrictEqual(same.map(p => p.id).sort(), ['oldlec', 'oldrec'], '重做不多一頁');
   const lb = JSON.stringify(children.oldlec);
   assert.ok(!lb.includes('舊的投影片筆記') && lb.includes('核心重點'), '舊內容換成新的');

@@ -721,4 +721,11 @@ t('嚴格依照來源：補漏檢查列出沒有根據的內容才拿掉', () =>
   assert.strictEqual(L.removeUnsupported_(many, many.map(b => b.x)).blocks.length, 10, '比例太高不可信，不刪');
 });
 
+t('整章重做：標題只是檔名的一部分也找得到原本那頁', () => {
+  const ps = [{ id: 'a', title: 'DO_BOO_DU_treatment' }, { id: 'b', title: 'Geriatric_UI' }, { id: 'c', title: 'DU' }];
+  assert.strictEqual(L.pickPageByFileName_(ps, '3_講者_2026_DO_BOO_DU_treatment_Send_clear').id, 'a');
+  assert.strictEqual(L.pickPageByFileName_(ps, '5_DU'), null, '太短不配');
+  assert.strictEqual(L.pickPageByFileName_(ps.concat({ id: 'd', title: 'DO BOO DU treatment' }), '3_DO_BOO_DU_treatment'), null, '兩頁一樣就不猜');
+});
+
 console.log(`\n全部通過（${n} 項）`);
