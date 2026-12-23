@@ -203,11 +203,18 @@ let pw; try { pw = require('playwright'); } catch (e) { console.log('（沒有 p
   // 側邊欄入院：游標在即將入院的測試乙 → 填床號 → 入院
   pg.on('dialog', d => d.accept());
   active = tUp; cursorEl = up.rows[1].cells[0].paras[0];
-  await pg.waitForSelector('#mvbed', { timeout: 5000 }); await pg.fill('#mvbed', '7001'); await pg.click('button[data-mv="admit"]');
+  await pg.waitForFunction(() => /測試乙/.test(document.getElementById('here').innerText) && document.getElementById('mvbed'), null, { timeout: 5000 });   // 等側邊欄換到這一列，不能填到上一列的格子
+  await pg.fill('#mvbed', '7001');
+  // 打床號途中側邊欄重畫同一列（按 ↻ 重新讀取）：床號要留著
+  await pg.evaluate(() => { document.getElementById('mvbed').dataset.old = '1'; document.getElementById('rl').click(); });
+  await pg.waitForFunction(() => { const e = document.getElementById('mvbed'); return e && !e.dataset.old; }, null, { timeout: 5000 });
+  assert.strictEqual(await pg.inputValue('#mvbed'), '7001', '重畫後床號要留著');
+  await pg.click('button[data-mv="admit"]');
   await pg.waitForFunction(() => /已搬到「目前住院中」/.test(document.body.innerText), null, { timeout: 5000 });
   assert.ok(curT.rows.some(r => r.cells[0].getText().startsWith('7001\n測試乙')), '側邊欄入院成功');
   active = tCur; cursorEl = curT.rows[curT.rows.length - 1].cells[0].paras[0];
-  await pg.waitForSelector('#mvdcd', { timeout: 5000 }); await pg.fill('#mvdcd', '2026-10-15'); await pg.click('button[data-mv="dc"]');
+  await pg.waitForFunction(() => /7001/.test(document.getElementById('here').innerText) && document.getElementById('mvdcd'), null, { timeout: 5000 });
+  await pg.fill('#mvdcd', '2026-10-15'); await pg.click('button[data-mv="dc"]');
   await pg.waitForFunction(() => /已搬到「2026-10」/.test(document.body.innerText), null, { timeout: 5000 });
   assert.ok(m10.rows.some(r => r.cells[0].getText().startsWith('7001')), '側邊欄出院成功');
   // ⚡ A+ 交班書籤對話框：產生後有可以拖的書籤（href 是 javascript: 書籤網址）

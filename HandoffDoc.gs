@@ -362,7 +362,7 @@ function hdClient_() {
   var COLS = ['床號／姓名', 'Past history', 'Present illness', 'Drain', 'Treatment', 'Exam, lab', 'Plan'];
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
-  var H = null, LK = {}, busy = false, slow = 0, lastKey = null;
+  var H = null, LK = {}, busy = false, slow = 0, lastKey = null, mvKey = null;
   var GUIDE = '<ol class="steps"><li>在交班單表格裡<b>點一下病人那一列</b></li><li>有舊住院／癌症討論會會跳 <b>🔔 找到紀錄</b>，按「↧ 帶入」</li>' +
     '<li>即將入院 → <b>🛏 入院</b>；目前住院中 → <b>🏠 出院</b></li></ol>';
   function call(fn, args, ok, bad) { var r = google.script.run.withSuccessHandler(ok).withFailureHandler(bad || function (e) { msg('err', e.message || e); }); r[fn].apply(r, args || []); }
@@ -374,12 +374,14 @@ function hdClient_() {
   function onHere(h) {
     var key = h && h.key != null ? h.tab + '|' + h.t + '|' + h.r + '|' + h.key : (h ? 'none' : 'null');
     if (key === lastKey) { slow++; return; } lastKey = key; slow = 0; H = h;
+    // 同一位病人重畫（接受 A+ 建議、重新讀取後）：已經打的床號、出院日期、追蹤要留著
+    var keep = {}; if (key === mvKey) ['mvbed', 'mvdcd', 'mvnote'].forEach(function (id) { if ($(id)) keep[id] = $(id).value; }); mvKey = key;
     $('mv').innerHTML = '';
     if (!h || h.none) { $('here').innerHTML = (h ? '<p class="note">游標不在病人表格裡。</p>' : '') + GUIDE; $('res').innerHTML = ''; return; }
     var name = String(h.c[0] || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).join(' ');
     $('here').innerHTML = '<h3>' + esc(name || '（空白列）') + '</h3><div class="note">' + esc(h.title) + ' 第 ' + h.r + ' 列' + (h.mrn ? '' : '・第一格沒有病歷號') + '</div>' +
       (h.mrn ? '<button class="btn" data-epr="' + esc(h.mrn) + '" title="在病歷系統打開（院內電腦）；按住 Shift 再點可以改人事號">🔗 開病歷</button>' : '');
-    $('mv').innerHTML = mvBox(h);
+    $('mv').innerHTML = mvBox(h); Object.keys(keep).forEach(function (id) { if ($(id)) $(id).value = keep[id]; });
     if (!h.mrn) { $('res').innerHTML = ''; return; }
     if (LK[h.mrn]) draw(); else { $('res').innerHTML = '<p class="note">查詢 ' + esc(h.mrn) + ' 中…</p>'; var m = h.mrn; call('hdLookup', [m], function (v) { LK[m] = v; if (H && H.mrn === m) draw(); }); }
   }
@@ -396,7 +398,7 @@ function hdClient_() {
     if (op === 'admit') { opt.bed = $('mvbed').value.trim(); if (!confirm('把 ' + nm + ' 搬到「目前住院中」？' + (opt.bed ? '\n第一行改成床號 ' + opt.bed : ''))) return; }
     else { opt.dcd = $('mvdcd').value; opt.note = $('mvnote').value.trim(); if (!opt.dcd) { msg('err', '請選出院日期'); return; } if (!confirm('把 ' + nm + ' 搬到「已出院名單 ' + opt.dcd.slice(0, 7) + '」？')) return; }
     b.disabled = true;
-    call('hdMove', [ref(), op, opt], function (v) { msg('ok', '已搬到「' + v.to + '」'); if (op === 'dc') LK = {}; lastKey = null; sgScan(); poll(); },
+    call('hdMove', [ref(), op, opt], function (v) { msg('ok', '已搬到「' + v.to + '」'); mvKey = null; if (op === 'dc') LK = {}; lastKey = null; sgScan(); poll(); },
       function (er) { b.disabled = false; msg('err', er.message || er); });
   }
   function short(s, n) { return String(s || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, n).join('\n'); }
