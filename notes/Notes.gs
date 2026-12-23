@@ -742,6 +742,7 @@ function writeNotes_(job, ctxs, sp) {
       if (book) { appendBookAll_(job, s, ctxs, res); try { bookSeenAdd_(job, res.blocks); } catch (e) { Logger.log('記錄已寫過的粗體與表格失敗（只影響補充去重）：' + e); } }
       else appendAll_(s, ctxs, removeEmptyHeadings_(jsonBlocksToNotion_(res.blocks)));
       if (res.h1 != null) s.h1 = res.h1;
+      if (res.hs != null) s.hs = res.hs;
       s.next++;
       saveJob_(sp, job);
     }

@@ -267,7 +267,7 @@ t('同一個 H1 不重複；核心重點加螢光筆；補漏區塊', () => {
 });
 
 t('教科書 Prompt 變數都有填到', () => {
-  const v = { TASK_WORDS: 2000, CATEGORIES: 'a', CHAPTER: 'c', OUTLINE: 'o', N: 1, FROM: 1, TO: 2, SECTIONS: 's', PREV_H1: '', LANGUAGE: 'zh', NOTES: 'n' };
+  const v = { TASK_WORDS: 2000, CATEGORIES: 'a', CHAPTER: 'c', OUTLINE: 'o', N: 1, FROM: 1, TO: 2, SECTIONS: 's', PREV_H1: '', LANGUAGE: 'zh', NOTES: 'n', HIGHLIGHT_RULE: 'h', SEEN_HEADS: '' };
   ['BOOK_OUTLINE', 'BOOK_DETAIL', 'BOOK_CHECK', 'BOOK_KEYPOINTS'].forEach(k => assert.ok(!/\{\{\w+\}\}/.test(L.fill_(L.PROMPTS[k], v)), k));
   ['BOOK_OUTLINE', 'BOOK_CHECK'].forEach(k => assert.ok(L.SCHEMAS[k], k));
   assert.ok(L.SCHEMAS.BLOCKS.properties.blocks.items.properties.t.enum.includes('fig'));
@@ -719,6 +719,21 @@ t('嚴格依照來源：補漏檢查列出沒有根據的內容才拿掉', () =>
   assert.strictEqual(r.blocks.length, 5);
   const many = Array.from({ length: 10 }, (_, i) => ({ t: 'ul', x: '這是第 ' + i + ' 個重點' }));
   assert.strictEqual(L.removeUnsupported_(many, many.map(b => b.x)).blocks.length, 10, '比例太高不可信，不刪');
+});
+
+t('架構：投影片大主題固定當 h1、螢光筆不會整頁都是、圖放進對的小節', () => {
+  const j = x => JSON.parse(JSON.stringify(x));
+  const a = L.applyMainHeading_([{ t: 'h1', x: '第三部分：DU' }, { t: 'h2', x: '診斷' }, { t: 'ul', x: 'a' }, { t: 'h1', x: '治療' }, { t: 'ul', x: 'b' }], '逼尿肌無力');
+  assert.deepStrictEqual(j(a.map(b => b.t + b.x)), ['h1逼尿肌無力', 'h2診斷', 'ula', 'h2治療', 'ulb']);
+  assert.strictEqual(L.applyMainHeading_([{ t: 'h1', x: 'X' }], '').length, 1, '沒有大主題（教科書）不動');
+  const five = [1, 2, 3, 4, 5].map(i => ({ t: 'ul', x: `==重點 ${i}==` }));
+  const th = L.thinHighlights_([{ t: 'h2', x: 'A' }].concat(five, [{ t: 'h2', x: 'B' }, { t: 'ul', x: '==唯一重點==' }, { t: 'table', rows: [['==x==']] }]));
+  assert.strictEqual(th.filter(b => /==/.test(b.x || '')).length, 2, '畫太多只留第一處，正常的不動');
+  assert.strictEqual(th[8].rows[0][0], 'x');
+  assert.strictEqual(th.length, 9, '不刪內容');
+  const il = L.interleaveImages_([{ t: 'h2', x: 'A', pg: 1 }, { t: 'ul', x: 'a' }, { t: 'h2', x: 'B', pg: 4 }, { t: 'ul', x: 'b' }], [{ k: 0, p: 2 }, { k: 1, p: 5 }]);
+  assert.deepStrictEqual(j(il.blocks.map(b => b.t + (b.t === 'img' ? b.k : ''))), ['h2', 'ul', 'img0', 'h2', 'ul', 'img1']);
+  assert.strictEqual(j(L.normalizeBookTasks_([{ title: 'x', main: '**診斷**', from_page: 1, to_page: 2 }], 5))[0].m, '診斷');
 });
 
 t('整章重做：標題只是檔名的一部分也找得到原本那頁', () => {

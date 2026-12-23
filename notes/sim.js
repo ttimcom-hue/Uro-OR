@@ -327,7 +327,7 @@ function gemini(model, body) {
   if (text.includes('請掃描附上 PDF 的全文') && opt.slides) {
     assert.ok(text.includes('使用者已指定是 slides'), '簡報檔直接指定是投影片');
     if (/^03_/.test(JSON.parse(props.NOTE_JOB_V3 || '{}').fileName || '')) return ok(JSON.stringify({ doc_type: 'slides', doc_title: 'AI 這次取了別的標題', book_title: '', speaker: '', chapter_number: 3, short_cite: '',
-      tags: ['腫瘤'], total_pages: 3, tasks: [{ title: '機轉', sections: ['DO'], from_page: 1, to_page: 3 }] }));
+      tags: ['腫瘤'], total_pages: 3, tasks: [{ title: '機轉', main: '致病機轉', sections: ['DO'], from_page: 1, to_page: 2 }, { title: '機轉二', main: '致病機轉', sections: ['DU'], from_page: 3, to_page: 3 }] }));
     return ok(JSON.stringify({ doc_type: 'slides', doc_title: '攝護腺癌新知', book_title: 'GU 年會', speaker: '陳醫師', chapter_number: 0, short_cite: '',
       tags: ['腫瘤'], total_pages: 12, tasks: [{ title: '診斷', sections: ['PSA', 'MRI'], from_page: 1, to_page: 6 }, { title: '治療', sections: ['ADT'], from_page: 7, to_page: 12 }] }));
   }
@@ -857,6 +857,11 @@ function checkSlides(out) {
   assert.ok(!lb.includes('舊的投影片筆記') && lb.includes('核心重點'), '舊內容換成新的');
   assert.ok(JSON.stringify(children.oldrec).includes('錄音筆記內容'), '同名的錄音筆記不動');
   assert.ok(Object.values(pages).some(p => p.parentPage === 'oldlec' && JSON.stringify(children[p.id]).includes('舊的投影片筆記')), '舊內容有備份');
+  const lh1 = children.oldlec.filter(b => b.type === 'heading_1').map(b => b.heading_1.rich_text.map(r => r.text.content).join(''));
+  assert.deepStrictEqual(lh1, ['致病機轉', '核心重點 (Key Points)'], '大主題固定、只出現一次 ' + lh1);
+  assert.strictEqual(children.oldlec.filter(b => b.type === 'table_of_contents').length, 1, '最上面有一個目錄');
+  assert.ok(children.oldlec.findIndex(b => b.type === 'table_of_contents') < children.oldlec.findIndex(b => b.type === 'heading_1'), '目錄在最前面');
+  assert.ok(detailPrompts.some(t => t.includes('大主題「致病機轉」') && t.includes('前面 Task 已經寫過的小節')), '後面的 Task 知道前面寫過什麼');
   const imgs = children.oldlec.filter(b => b.type === 'image');
   assert.strictEqual(imgs.length, 3, '三頁的圖都從講義本身拆出來');
   const up = uploads.filter(u => /^p\d+_\d+\.(png|jpg)$/.test(u.name)).map(u => u.name);

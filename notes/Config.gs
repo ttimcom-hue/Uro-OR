@@ -117,6 +117,7 @@ const CONFIG = {
   BOOK_PAGE_TAGS: false,           // true：每個 h2 後面加「（p.起頁–迄頁）」、圖片圖說寫頁碼、考點卡題目附（p.X）與頁碼欄；false＝筆記裡都不寫頁碼
   BOOK_CITE_NUMBERS: false,        // 劑量、切點、分期條件、HR／CI／p 值後面標 [p.X] 或 [Table X]；看不清楚的數值標「⚠️ 需核對原檔 [p.X]」不猜
   BOOK_SUMMARY_TABLES: true,       // 除了原文表格，AI 自己把可並排比較的內容（鑑別、治療選項、分級、器械）整理成「整理表」，放在小節最後；內容只來自原文
+  BOOK_TOC: true,                  // 筆記最上面放 Notion 目錄（點標題直接跳過去）
   BOOK_WARN_CALLOUT: true,         // 絕對禁忌症、急症處理順序、臨床紅旗做成紅底 ⚠️ 警示框（Notion Callout）
   BOOK_DETAIL_CHAPTERS: [],        // 空陣列＝全部章節照舊；有列章號（例如 [12, 130]）時，不在清單的章節跳過 ③④，只做 ⑥⑦
   BOOK_MAX_MB: 50,                 // Gemini 讀 PDF 的上限是 50 MB

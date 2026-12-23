@@ -440,7 +440,10 @@ function normalizeBookTasks_(raw, totalPages) {
     if (!(e >= f)) e = f;
     f = Math.min(f, N);
     e = Math.min(Math.max(e, f), N);
-    out.push({ t: (title || secs[0]).slice(0, 60), sec: secs.join('／').slice(0, 160), f: f, e: e });
+    const o = { t: (title || secs[0]).slice(0, 60), sec: secs.join('／').slice(0, 160), f: f, e: e };
+    const main = String(r.main || '').replace(/[#*=]/g, '').trim().slice(0, 24);
+    if (main) o.m = main;   // 投影片：所屬的大主題（h1）
+    out.push(o);
     prevEnd = e;
   });
   return out;
@@ -467,6 +470,35 @@ function normHeading_(x) {
 
 // 每個 Task 都從章節大標題 h1 開始：和上一個 Task 的 h1 相同就拿掉，避免同一個 H1 重複出現
 // 回傳 { blocks, lastH1 }
+// 投影片：h1 固定用結構導覽決定的大主題（各 Task 分開做，讓 AI 自己寫會出現兩個「第三部分」）；AI 寫的 h1 降成 h2，和大主題同名就拿掉
+function applyMainHeading_(blocks, main) {
+  const list = (Array.isArray(blocks) ? blocks : []).filter(b => b && b.t);
+  if (!main || !list.length) return list;
+  return [{ t: 'h1', x: main }].concat(list
+    .filter(b => !(b.t === 'h1' && normHeading_(b.x) === normHeading_(main)))
+    .map(b => (b.t === 'h1' ? Object.assign({}, b, { t: 'h2' }) : b))
+    .filter((b, i, a) => !(b.t === 'h2' && a[i + 1] && a[i + 1].t === 'h2')));   // 降級後底下沒有內容的標題
+}
+
+// 投影片的螢光筆：一節裡超過 3 處、又超過一半都畫了，等於沒畫 → 只留第一處；表格不畫
+function thinHighlights_(blocks) {
+  const list = Array.isArray(blocks) ? blocks : [];
+  const strip = x => String(x == null ? '' : x).replace(/==/g, '');
+  const out = [];
+  let sec = [];
+  const flush = () => {
+    const body = sec.filter(b => ['p', 'ul', 'ol', 'quote'].indexOf(b.t) >= 0);
+    const hl = body.filter(b => /==/.test(b.x || ''));
+    const over = hl.length > 3 && hl.length > body.length / 2;
+    sec.forEach(b => out.push(over && hl.indexOf(b) > 0 ? Object.assign({}, b, { x: strip(b.x) })
+      : b.t === 'table' ? Object.assign({}, b, { rows: (b.rows || []).map(r => (r || []).map(strip)) }) : b));
+    sec = [];
+  };
+  list.forEach(b => { if (b && /^h[12]$/.test(b.t)) flush(); if (b) sec.push(b); });
+  flush();
+  return out;
+}
+
 function dropRepeatedH1_(blocks, lastH1) {
   const list = (Array.isArray(blocks) ? blocks : []).filter(b => b && b.t);
   if (list.length && list[0].t === 'h1' && lastH1 && normHeading_(list[0].x) === normHeading_(lastH1)) list.shift();
@@ -934,10 +966,26 @@ function interleaveImages_(blocks, imgs) {
     const take = seen[pg] >= figCount[pg] ? byPage[pg].splice(0) : byPage[pg].splice(0, 1);
     take.forEach(im => { out.push({ t: 'img', k: im.k, p: im.p }); used.push(im.k); });
   });
-  Object.keys(byPage).map(Number).sort((a, b) => a - b).forEach(pg => {
-    byPage[pg].forEach(im => { out.push({ t: 'img', k: im.k, p: im.p }); used.push(im.k); });
+  // 沒有對到圖像描述的圖：放在涵蓋那一頁的小節最後（h2／h3 的 pg＝那一節從第幾頁開始）；沒有頁碼資訊才放整段最後
+  const rest = [];
+  Object.keys(byPage).map(Number).sort((a, b) => a - b).forEach(pg => byPage[pg].forEach(im => rest.push(im)));
+  const heads = [];
+  out.forEach((b, i) => { if (b && /^h[23]$/.test(b.t) && +b.pg > 0) heads.push({ i: i, pg: +b.pg }); });
+  const at = {};
+  rest.forEach(im => {
+    let best = null;
+    heads.forEach(h => { if (h.pg <= im.p && (!best || h.pg >= best.pg)) best = h; });
+    let end = out.length;
+    if (best) { for (end = best.i + 1; end < out.length && !(out[end] && /^h[123]$/.test(out[end].t)); end++); }
+    (at[end] = at[end] || []).push({ t: 'img', k: im.k, p: im.p });
+    used.push(im.k);
   });
-  return { blocks: out, used: used };
+  const placed = [];
+  for (let i = 0; i <= out.length; i++) {
+    (at[i] || []).forEach(x => placed.push(x));
+    if (i < out.length) placed.push(out[i]);
+  }
+  return { blocks: placed, used: used };
 }
 
 // ---------- Notion 頁面配對（教科書章節 → 既有分頁） ----------
