@@ -33,7 +33,16 @@
     cfg: { prompt: '', doc: '', title: '', bar: false }   // 個人設定（跟著 Google 帳號，存在伺服器）：自己的提示詞、自己的交班單
   };
   // cfg.doc 有設定＝讀寫自己的交班單（伺服器 b.mine，每次確認是擁有者／編輯者）；沒有＝黃部長交班單
-  const ho = (op, extra) => gs(Object.assign({ action: 'ho', op, sess: S.auth && S.auth.token }, S.cfg.doc ? { mine: true } : {}, extra || {}));
+  const ho = async (op, extra) => {
+    const go = () => gs(Object.assign({ action: 'ho', op, sess: S.auth && S.auth.token }, S.cfg.doc ? { mine: true } : {}, extra || {}));
+    try { return await go(); } catch (e) { if (!/^auth$/.test(e.message) || !await adopt()) throw e; return go(); }
+  };
+  // 另一個分頁已經換過登入憑證（自動續期會讓舊的失效）：改用新的。有換到回 true
+  async function adopt() {
+    const a = await store.get('auth');
+    if (!a || !a.token || !(a.exp > Date.now()) || (S.auth && a.token === S.auth.token)) return false;
+    S.auth = a; return true;
+  }
   const docName = () => S.cfg.doc ? '我的交班單' + (S.cfg.title ? '「' + S.cfg.title + '」' : '') : '黃部長交班單';
   // 讀個人設定；伺服器還沒有提示詞、這台電腦有舊的（以前只存在電腦）就搬上去
   async function loadCfg() {
@@ -92,6 +101,7 @@
 
   // 自動續期：剩不到 25 天就用目前的憑證換一組新的 30 天憑證（伺服器的登入碼 code → claim），使用者不用再登入
   async function renew() {
+    if (S.auth) await adopt();
     const a = S.auth;
     if (BM || !a || a.exp - Date.now() > 25 * 864e5) return;   // 書籤版不續期：登入只到關掉分頁，交班單書籤的短效憑證也不延長
     try {
