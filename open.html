@@ -23,7 +23,11 @@ main{padding:18px max(3vw,12px) 80px}
 h2{font-size:19px;margin:22px 0 10px}h2:first-child{margin-top:0}h3{font-size:16.5px;margin:0}
 p{margin:6px 0}a{color:var(--acc)}
 .muted{color:var(--mut);font-size:14px}.bad{color:var(--bad)}.okc{color:var(--ok)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:12px}
+
+.list{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:0 0 14px}
+.list article{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 16px}.list article+article{border-top:1px solid var(--line)}
+.list article>div:first-child{flex:1 1 170px}.list h3 a{display:inline-block;padding:4px 0;text-decoration:none}.list h3 a:hover{text-decoration:underline}.list p{margin:0}
+.x{font:inherit;font-size:14px;background:none;border:0;color:var(--mut);text-decoration:underline;cursor:pointer;min-height:42px;padding:0 4px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:4px}
 .card+.card.w{margin-top:14px}.card .row{margin-top:auto;padding-top:8px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -35,13 +39,11 @@ input,textarea,select{font:inherit;color:inherit;background:var(--card);border:1
 input[type=checkbox]{width:auto}textarea{resize:vertical}
 label.f{display:block;font-size:14px;color:var(--mut);margin-top:10px}label.f>*{margin-top:3px;color:var(--ink)}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 16px}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border-radius:10px;padding:10px 12px;font:13.5px/1.6 ui-monospace,monospace;max-height:260px;overflow:auto;margin:8px 0}
 .note{background:var(--soft);border-radius:12px;padding:10px 14px;font-size:14.5px;margin-bottom:14px}
 ol{padding-left:22px;margin:6px 0}
-.site{border-top:5px solid var(--c,var(--acc))}details>summary{cursor:pointer;min-height:36px;padding:6px 0}
+details>summary{cursor:pointer;min-height:36px;padding:6px 0}
 fieldset{border:1px solid var(--line);border-radius:12px;padding:4px 14px 12px;margin:12px 0 0}legend{font-weight:700;padding:0 6px}
 textarea.code{font:13.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto}
-.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:10px;margin:0 0 16px;padding:0;list-style:none;counter-reset:s}.steps li{counter-increment:s;background:var(--soft);border-radius:12px;padding:10px 14px;font-size:14.5px}.steps li:before{content:counter(s) ". ";font-weight:700;color:var(--acc)}
 </style>
 </head>
 <body>
@@ -49,15 +51,15 @@ textarea.code{font:13.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;o
 <main id="m"><p class="muted">載入中…</p></main>
 <script>window.AUTH_NOTE="任何 Google 帳號都可以。登入後就能放作品、改別人的作品、建讀書網站；不會公開你的 email。"</script>
 <script src="auth.js?v=1"></script>
-<script src="open-tools.js?v=3"></script>
+<script src="open-tools.js?v=4"></script>
 <script>
 {
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
-const TABS=[['tools','作品交流'],['study','讀書網站'],['board','刀房與排班'],['others','別人做的']];
+const TABS=[['tools','作品交流'],['study','讀書網站'],['board','刀房與排班']];
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const COL=['#17616e','#1d5a86','#2f6b3c','#7a4b1e','#8a3040','#5b4a8a','#3f4f5c'];
 const VIS={public:'公開給所有人',hosp:'只有我們醫院',me:'只有我自己'};
-let D=null,err='',cat='',q='',ed=null,qe=null,msg='',tok='',dt=null,talk=null,sort='new';
+let D=null,err='',cat='',ed=null,qe=null,msg='',tok='',dt=null,talk=null;
 const tab=()=>{const h=location.hash.slice(1);return TABS.some(t=>t[0]===h)?h:'tools'};
 async function api(op,b){const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action:'op.'+op},b||{})))});const j=await r.json();if(!j.ok){if(j.err==='auth')AUTH.expired();throw new Error(j.err==='auth'?'請先登入':j.err||'連線失敗')}return j.value}
 async function load(){try{D=await api('list');err=''}catch(e){err=e.message}render()}
@@ -70,59 +72,48 @@ const problem=()=>err?`<div class="note bad">現在讀不到大家分享的內�
 
 /* ---------- 讀書網站 ---------- */
 const QZ=()=>D&&D.quiz||[],qurl=c=>`surg.html?site=${encodeURIComponent(c)}`;
-function qcard(q){return `<article class="card site" style="--c:${esc(q.color)}"><h3>${esc(q.name)}</h3><p class="muted">${esc(q.d||q.exams.map(e=>e.name).join('、'))}</p><p class="muted">${esc(q.by||'')}${q.by?'・':''}${q.exams.length} 個考試${q.can?`・${q.vis==='public'?'公開':'知道網址才看得到'}・${q.n} 位編輯`:''}${q.flags?`・<b class="bad">${q.flags} 人檢舉</b>`:''}</p>
- <div class="row"><a class="btn" href="${qurl(q.code)}">${q.can?'打開':'開始練習'}</a>${q.can?`<a class="btn g" href="${qurl(q.code)}#bank">上傳題目</a><button class="btn g" data-a="link" data-u="${qurl(q.code)}">🔗 複製網址</button><button class="btn g" data-a="qedit" data-c="${esc(q.code)}">設定</button>`:`${q.copy?`<button class="btn g" data-a="qcopy" data-c="${esc(q.code)}">複製成我的</button>`:''}`}</div>
- ${q.can?'':`<details><summary class="muted">更多</summary>${inn()?`<button class="btn d" data-a="qflag" data-c="${esc(q.code)}">檢舉（侵權、有病人資料）</button>${D&&D.admin?` <button class="btn d" data-a="qdel" data-c="${esc(q.code)}">管理員下架</button>`:''}`:'登入後可以檢舉有問題的題庫。'}</details>`}</article>`}
-function vStudy(){if(qe)return vQEdit();const mine=QZ().filter(q=>q.can),pub=QZ().filter(q=>!q.can&&q.vis==='public');
- return `${problem()}<div class="card"><h2>建你自己的讀書網站</h2><p>任何專科或國考都可以：背題、刷題（自動安排複習）、限時模考、錯題本、重點筆記，手機電腦都能用。不用寫程式，<b>不用 AI</b>。</p><ol class="steps"><li>選考試，取個名字</li><li>貼上考古題文字，自動拆成一題一題</li><li>把網址給同學，每個人的進度分開記</li></ol><p>不喜歡內建的背法？在讀書網站的「🎨 讀法」挑別人設計的，或<a href="open.html?new=study#tools">用 AI 設計最適合自己的讀書方式</a>。</p><div class="row"><button class="btn" data-a="qnew">＋ 建立讀書網站</button>${inn()?'':'<span class="muted">要用 Google 帳號登入</span>'}</div></div>
- ${msg?`<div class="note okc" style="margin-top:14px" role="status">${msg}</div>`:''}${mine.length?`<h2>我的讀書網站</h2><div class="grid">${mine.map(qcard).join('')}</div>`:''}
- <h2>大家的讀書網站</h2><div class="grid">
- <article class="card site" style="--c:#17616e"><h3>🩺 外科讀書</h3><p class="muted">外專公用題庫開放給所有醫院，也可以投稿；ATLS 用自己上傳的題目。</p><div class="row"><a class="btn" href="surg.html?exam=surg">外專</a><a class="btn" href="surg.html?exam=atls">ATLS</a></div></article>
- <article class="card site" style="--c:#1d5a86"><h3>📚 泌尿專科讀書</h3><p class="muted">歷屆筆試題、間隔複習、單字卡、甄審加分試算。</p><div class="row"><a class="btn" href="study.html">開始練習</a></div></article>${pub.map(qcard).join('')}</div>
- ${inn()?`<form id="qj" class="card w" style="margin-top:14px"><h3>一起編同一個網站</h3><p class="muted">跟建立的人要邀請碼，加入後可以改設定、上傳公開題目、審核投稿。</p><div class="row"><input name="inv" maxlength="8" placeholder="輸入 8 碼邀請碼" aria-label="邀請碼" style="flex:1 1 200px"><button class="btn g">加入</button><span id="qjm" role="status"></span></div></form>`:''}`}
+function qrow(q){return `<article><div><h3><a href="${qurl(q.code)}">${esc(q.name)}</a>${q.can?` <span class="tag">我的</span>`:''}</h3><p class="muted">${esc(q.d||q.exams.map(e=>e.name).join('、'))}${q.by?'・'+esc(q.by):''}${q.flags?`・<b class="bad">${q.flags} 人檢舉</b>`:''}</p></div>
+ <div class="row">${q.can?`<a class="btn g" href="${qurl(q.code)}#bank">上傳題目</a><button class="btn g" data-a="qedit" data-c="${esc(q.code)}">設定</button>`:`${q.copy?`<button class="btn g" data-a="qcopy" data-c="${esc(q.code)}">複製成我的</button>`:''}${inn()?`<button class="x" data-a="qflag" data-c="${esc(q.code)}">檢舉</button>`:''}${D&&D.admin?`<button class="x" data-a="qdel" data-c="${esc(q.code)}">下架</button>`:''}`}</div></article>`}
+const okMsg=()=>msg?`<div class="note okc" role="status">${msg}</div>`:'';
+function vStudy(){if(qe)return vQEdit();const L=QZ().filter(q=>q.can).concat(QZ().filter(q=>!q.can&&q.vis==='public')),fix=(n,d,u)=>`<article><div><h3><a href="${u}">${n}</a></h3><p class="muted">${d}</p></div></article>`;
+ return `${problem()}${okMsg()}<p>選考試、貼上考古題，就能背題、刷題、模考。網址給同學，每個人的進度分開記。</p><div class="row" style="margin:12px 0 18px"><button class="btn" data-a="qnew">＋ 建立讀書網站</button></div>
+ <div class="list">${L.map(qrow).join('')}${fix('外科專科','公用題庫，所有醫院都能用','surg.html?exam=surg')}${fix('ATLS','用自己上傳的題目','surg.html?exam=atls')}${fix('泌尿專科','歷屆筆試題、單字卡','study.html')}</div>
+ ${inn()?`<details><summary class="muted">有邀請碼？加入別人的網站一起編輯</summary><form id="qj" class="row"><input name="inv" maxlength="8" placeholder="8 碼邀請碼" aria-label="邀請碼" style="flex:0 1 200px"><button class="btn g">加入</button><span id="qjm" role="status"></span></form></details>`:''}`}
 const exRow=(e,i)=>`<fieldset data-ex="${esc(e.k||'')}"><legend>考試 ${i+1}</legend><div class="two"><label class="f">名稱<input data-x="name" maxlength="30" required value="${esc(e.name)}" placeholder="例如 內科專科筆試"></label><div class="two" style="grid-template-columns:1fr 1fr;gap:0 10px"><label class="f">模考題數<input data-x="mockN" type="number" min="5" max="200" value="${esc(e.mockN||50)}"></label><label class="f">及格分數<input data-x="pass" type="number" min="1" max="100" value="${esc(Math.round(e.pass<=1?e.pass*100:e.pass||60))}"></label></div></div>
  <label class="f">主題（用逗號分開，統計弱項用）<textarea data-x="cats" rows="2" placeholder="例如 心臟、胸腔、腸胃、腎臟">${esc((e.cats||[]).join('、'))}</textarea></label>${qe.exams.length>1?`<button type="button" class="btn d" data-a="exdel" data-i="${i}" style="margin-top:8px">拿掉這個考試</button>`:''}</fieldset>`;
 function vQEdit(){if(!inn())return `<p><a href="#study" data-a="back">← 讀書網站</a></p><div class="card"><h3>登入後就能建立讀書網站</h3><p class="muted">任何 Google 帳號都可以，不會公開你的 email。</p><div class="row">${loginBtn()}</div></div>`;
  const q=qe;return `<p><a href="#study" data-a="back">← 讀書網站</a></p><h2>${q.code?'網站設定':q.from?'複製成我的讀書網站':'建立讀書網站'}</h2><form id="qf" class="card">
- ${q.code||q.from?'':`<div class="row" style="margin:0 0 4px;padding:0" role="group" aria-label="從哪個考試開始">${OPEN_TOOLS.PRESETS.map(p=>`<button type="button" class="chip ${q.preset===p.id?'on':''}" data-a="preset" data-p="${p.id}">${esc(p.t)}</button>`).join('')}</div><p class="muted">分科、題數和及格分數是練習用的預設，都可以改；正式規定請看當年簡章。</p>`}
- <div class="two"><label class="f">網站名稱<input name="name" maxlength="30" required value="${esc(q.name)}" placeholder="例如 內科專科讀書"></label><label class="f">誰做的（會公開，可以只寫醫院或科別）<input name="by" maxlength="40" value="${esc(q.by)}"></label></div>
- <label class="f">一句話說明（選填）<input name="d" maxlength="120" value="${esc(q.d)}"></label>
- ${q.from?`<p class="note" style="margin:12px 0 0">會複製考試設定和已公開的題目、重點。之後兩邊各改各的，不會互相影響。</p>`:`<div id="exs">${q.exams.map(exRow).join('')}</div>${q.exams.length<8?'<div class="row"><button type="button" class="btn g" data-a="exadd">＋ 再加一個考試</button></div>':''}`}
- <label class="f">顏色</label><div class="row" style="padding:0" role="radiogroup" aria-label="顏色">${COL.map(c=>`<label style="display:inline-flex;align-items:center;gap:4px;min-height:40px"><input type="radio" name="color" value="${c}" style="width:auto" ${c===q.color?'checked':''}><span style="width:30px;height:30px;border-radius:8px;background:${c}" title="${c}"></span></label>`).join('')}</div>
- <p><label><input type="checkbox" name="pub" ${q.vis==='public'?'checked':''}> 列在「大家的讀書網站」（不勾＝知道網址的人才找得到）</label></p><p><label><input type="checkbox" name="copy" ${q.copy?'checked':''}> 開放別人複製整個網站和公開題目</label></p>
- <p class="muted">題目請放自己出的或有權分享的。國家考試試題依著作權法第 9 條可以自由使用；學會考題、教科書、補習班講義通常不行。</p>
+ ${q.code||q.from?'':`<div class="row" style="margin:0;padding:0" role="group" aria-label="哪個考試">${OPEN_TOOLS.PRESETS.map(p=>`<button type="button" class="chip ${q.preset===p.id?'on':''}" data-a="preset" data-p="${p.id}">${esc(p.t)}</button>`).join('')}</div>`}
+ <div class="two"><label class="f">網站名稱<input name="name" maxlength="30" required value="${esc(q.name)}" placeholder="例如 內科專科讀書"></label><label class="f">誰做的（會公開，可以只寫科別）<input name="by" maxlength="40" value="${esc(q.by)}"></label></div>
+ <p style="margin-top:12px"><label><input type="checkbox" name="pub" ${q.vis==='public'?'checked':''}> 公開在清單上（不勾，只有知道網址的人找得到）</label></p>
+ <details id="exd" ${q.exo?'open':''}><summary>${q.from?'更多設定':'考試分科、題數和更多設定'}</summary>${q.from?'':`<div id="exs">${q.exams.map(exRow).join('')}</div>${q.exams.length<8?'<div class="row"><button type="button" class="btn g" data-a="exadd">＋ 再加一個考試</button></div>':''}`}
+ <label class="f">一句話說明<input name="d" maxlength="120" value="${esc(q.d)}"></label><p><label><input type="checkbox" name="copy" ${q.copy?'checked':''}> 讓別人複製整個網站和公開題目</label></p></details>
+ <p class="muted">國家考試試題可以自由使用；學會考題、教科書、補習班講義通常不能公開。</p>
  <div class="row"><button class="btn">${q.code?'儲存':'建立'}</button>${q.code?`<button type="button" class="btn g" data-a="inv" data-w="study" data-v="${esc(q.inv)}">邀請共同編輯</button><button type="button" class="btn d" data-a="qdel" data-c="${esc(q.code)}">${q.own?'刪除網站':'退出編輯'}</button>`:''}<span id="qm" role="status"></span></div></form>`}
 // 畫面上改到一半的內容收回來（增減考試前）
-function grabQ(){const f=$('#qf');if(!f)return;const v=Object.fromEntries(new FormData(f));Object.assign(qe,{name:v.name,by:v.by,d:v.d,color:v.color||qe.color,vis:v.pub?'public':'link',copy:!!v.copy});if(qe.from)return;
+function grabQ(){const f=$('#qf');if(!f)return;const v=Object.fromEntries(new FormData(f));Object.assign(qe,{name:v.name,by:v.by,d:v.d,exo:$('#exd').open,vis:v.pub?'public':'link',copy:!!v.copy});if(qe.from)return;
  qe.exams=[...f.querySelectorAll('[data-ex]')].map(x=>{const g=k=>x.querySelector(`[data-x=${k}]`).value;return{k:x.dataset.ex,name:g('name'),mockN:+g('mockN'),pass:+g('pass'),cats:names(g('cats'))}})}
 
 /* ---------- 作品交流：大家用 AI 寫的網頁、小工具、讀書方式 ---------- */
 const kids=id=>all().filter(t=>t.base===id),runU=t=>`open-run.html?t=${encodeURIComponent(t.id)}`;
-const openB=t=>t.app?`<a class="btn" href="${runU(t)}">打開</a>`:`<a class="btn" href="${esc(t.url)}" ${t.builtin?'':'target="_blank" rel="noopener noreferrer"'}>打開${t.builtin?'':'網站 ↗'}</a>`;
-const editB=t=>t.can?`<button class="btn g" data-a="edit" data-id="${esc(t.id)}">編輯</button>`:t.app?`<button class="btn g" data-a="fork" data-id="${esc(t.id)}">改成我的版本</button>`:t.src?`<a class="btn g" href="${esc(t.src)}" target="_blank" rel="noopener">程式碼 ↗</a>`:'';
-const meta=t=>`${esc(t.by||'匿名')}${t.builtin?'':'・'+VIS[t.vis]}${t.wait?'・<b class="bad">等管理員看過才公開</b>':''}${t.flags?`・<b class="bad">${t.flags} 人檢舉</b>`:''}`;
-function card(t){const k=kids(t.id).length;return `<article class="card"><div class="row" style="margin:0;padding:0;justify-content:space-between;flex-wrap:nowrap"><h3>${t.builtin?esc(t.t):`<a href="#tools" data-a="see" data-id="${esc(t.id)}">${esc(t.t)}</a>`}</h3><span class="tag" style="flex:none">${esc(t.cat)}</span></div><p class="muted">${esc(t.d)}${t.ai?' <span class="tag">會用到 AI</span>':''}</p>
- <p class="muted">${meta(t)}${k?`・被改成 ${k} 個版本`:''}</p>
- <div class="row">${openB(t)}${editB(t)}${t.builtin?'':`<button class="btn g" data-a="see" data-id="${esc(t.id)}" aria-label="讚和留言">👍 ${t.like||0}　💬 ${t.say||0}</button>`}${D&&D.admin&&(t.wait||t.flags)?`<button class="btn g" data-a="ok" data-id="${esc(t.id)}">審核通過</button>`:''}</div></article>`}
-function vTools(){if(ed)return vEdit();if(dt)return vOne();
- const L=all().filter(t=>(!cat||(cat==='我的'?t.can:t.cat===cat))&&(!q||(t.t+t.d+t.by).toLowerCase().includes(q.toLowerCase())));if(sort==='like')L.sort((a,b)=>(b.like||0)-(a.like||0));
- const C=[...new Set(all().map(t=>t.cat))],g=[...new Set(OPEN_TOOLS.PROGS.map(x=>x.g))],W=D&&D.admin?D.tools.filter(t=>t.wait).length:0;
- return `${problem()}<div class="card"><h2>用 AI 寫自己的網頁，放上來一起用</h2><p>不會寫程式也可以。說出你想要什麼，讓 AI 寫；或拿別人的作品來改。上傳後有自己的網址，傳給同事就能打開。</p><ol class="steps"><li>從空白開始，或挑一個作品按「改成我的版本」</li><li>寫下想要的樣子，複製給 Claude、ChatGPT 或 Gemini</li><li>把它寫好的程式貼回來試跑，再分享</li></ol><div class="row"><button class="btn" data-a="new">＋ 做一個新的</button><button class="btn g" data-a="newup">📂 上傳做好的網頁</button><button class="btn g" data-a="newstudy">🎨 設計我的讀書方式</button></div></div>
- ${msg?`<div class="note okc" style="margin-top:14px" role="status">${msg}</div>`:''}${W?`<div class="note" style="margin-top:14px">有 ${W} 個作品等你審核（標紅字的）。</div>`:''}
- <h2>大家的作品</h2><div class="row" style="margin:10px 0 12px">${['',...(inn()?['我的']:[]),...C].map(c=>`<button class="chip ${cat===c?'on':''}" data-a="cat" data-c="${esc(c)}">${c||'全部'}</button>`).join('')}</div>
- <div class="row" style="margin-bottom:12px;padding:0"><input id="q" type="search" placeholder="搜尋作品" aria-label="搜尋作品" value="${esc(q)}" style="flex:1 1 220px"><select id="sort" aria-label="排序" style="width:auto"><option value="new">新的在前</option><option value="like" ${sort==='like'?'selected':''}>讚多的在前</option></select></div><div class="grid">${L.map(card).join('')||'<p class="muted">沒有符合的作品。</p>'}</div>
- <h2 style="margin-top:34px">我們科在用的網站</h2><p>歡迎複製、改成你們的版本（<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/LICENSE" target="_blank" rel="noopener">MIT 授權</a>，作者 江亭易：保留作者聲明就能自由修改）。只分享程式，沒有病人資料。</p><p><a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">⬇️ 下載全部程式碼（ZIP）</a>・<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/docs/%E5%A4%96%E9%99%A2%E8%87%AA%E5%BB%BA.md" target="_blank" rel="noopener">整套架設步驟</a></p>
- ${g.map(k=>`<h2>${esc(k)}</h2><div class="grid">${OPEN_TOOLS.PROGS.filter(x=>x.g===k).map(x=>`<article class="card"><h3>${esc(x.n)}</h3><p class="muted">${esc(x.d)}</p><div class="row">${x.make?`<a class="btn" href="${x.make}">建立我的版本</a>`:''}${x.use?`<a class="btn g" href="${x.use}">${/demo/.test(x.use)?'假資料試用':'看範例'}</a>`:''}<a class="btn g" href="${encodeURI(x.src)}" target="_blank" rel="noopener">程式碼 ↗</a></div></article>`).join('')}</div>`).join('')}`}
-/* 一個作品的頁面：做法、改自誰、讚、留言。網址 open.html?w=代號#tools */
+const openA=t=>t.app?`href="${runU(t)}"`:`href="${esc(t.url)}"${t.builtin?'':' target="_blank" rel="noopener noreferrer"'}`;
+const editB=t=>t.can?`<button class="btn g" data-a="edit" data-id="${esc(t.id)}">編輯</button>`:t.app?`<button class="btn g" data-a="fork" data-id="${esc(t.id)}">改成我的</button>`:t.src?`<a class="btn g" href="${esc(t.src)}" target="_blank" rel="noopener">程式碼</a>`:'';
+const meta=t=>`${esc(t.by||'匿名')}${t.vis==='public'?'':'・'+VIS[t.vis]}${t.wait?'・<b class="bad">等管理員看過才公開</b>':''}${t.flags?`・<b class="bad">${t.flags} 人檢舉</b>`:''}`;
+const okB=t=>D&&D.admin&&(t.wait||t.flags)?`<button class="btn g" data-a="ok" data-id="${esc(t.id)}">審核通過</button>`:'';
+const row=t=>`<article><div><h3><a ${openA(t)}>${esc(t.t)}</a></h3><p class="muted">${esc(t.d)}${t.builtin?'':`${t.d?'・':''}${meta(t)}`}</p></div><div class="row">${t.builtin?'':`<button class="x" data-a="see" data-id="${esc(t.id)}">留言${t.say?' '+t.say:''}</button>`}${editB(t)}${okB(t)}</div></article>`;
+function vTools(){if(ed)return vEdit();if(dt)return vOne();const A=all(),C=[...new Set(A.map(t=>t.cat))],has=A.some(t=>t.can);if(cat&&cat!=='我的'&&!C.includes(cat)||cat==='我的'&&!has)cat='';
+ const L=A.filter(t=>!cat||(cat==='我的'?t.can:t.cat===cat));
+ return `${problem()}${okMsg()}<p>說出想要的網頁，讓 AI 寫好貼上來；也可以拿下面的來改。</p><div class="row" style="margin:12px 0 18px"><button class="btn" data-a="new">＋ 做一個新的</button></div>
+ <div class="row" style="margin:0 0 12px" role="group" aria-label="分類">${['',...(has?['我的']:[]),...C].map(c=>`<button class="chip ${cat===c?'on':''}" aria-pressed="${cat===c}" data-a="cat" data-c="${esc(c)}">${c||'全部'}</button>`).join('')}</div>
+ <div class="list">${L.map(row).join('')}</div>
+ <details><summary class="muted">我們科網站的程式碼</summary><p class="muted">可以自由修改，保留作者聲明就好（<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/LICENSE" target="_blank" rel="noopener">MIT 授權</a>，作者 江亭易）。<a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">下載全部</a>・<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/docs/%E5%A4%96%E9%99%A2%E8%87%AA%E5%BB%BA.md" target="_blank" rel="noopener">架設步驟</a></p><div class="list">${OPEN_TOOLS.PROGS.map(x=>`<article><div><h3>${esc(x.n)}</h3><p class="muted">${esc(x.d)}</p></div><div class="row">${x.use?`<a class="btn g" href="${x.use}">試用</a>`:''}<a class="btn g" href="${encodeURI(x.src)}" target="_blank" rel="noopener">程式碼</a></div></article>`).join('')}</div></details>`}
+/* 一個作品的頁面：做法、改自誰、留言。網址 open.html?w=代號#tools */
 function vOne(){const t=find(dt);if(!t)return `<p><a href="#tools" data-a="back">← 作品交流</a></p><p>${D?`找不到這個作品，可能還沒公開或已經刪除。${inn()?'':'如果是還沒公開的，請先登入。'}`:'載入中…'}</p>`;
- const b=t.base&&find(t.base),k=kids(t.id),me=inn();
- return `<p><a href="#tools" data-a="back">← 作品交流</a></p><div class="card"><div class="row" style="margin:0;padding:0;justify-content:space-between;flex-wrap:nowrap"><h2 style="margin:0">${esc(t.t)}</h2><span class="tag" style="flex:none">${esc(t.cat)}</span></div><p>${esc(t.d)}</p><p class="muted">${meta(t)}・${new Date(t.ts).toLocaleDateString('zh-TW')} 更新${b?`・改自「${b.builtin?esc(b.t):`<a href="#tools" data-a="see" data-id="${esc(b.id)}">${esc(b.t)}</a>`}」`:''}</p>
- ${t.how?`<h3>怎麼做的、怎麼用</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.how)}</p>`:''}
- <div class="row">${openB(t)}${editB(t)}<button class="btn g" data-a="like" data-id="${esc(t.id)}" aria-pressed="${!!t.liked}">${t.liked?'👍 已按讚':'👍 讚'} ${t.like||0}</button><button class="btn g" data-a="link" data-u="open.html?w=${encodeURIComponent(t.id)}#tools">🔗 複製連結</button></div>
- <div class="row">${me&&!t.own&&t.vis==='public'?`<button class="btn d" data-a="flag" data-id="${esc(t.id)}">檢舉</button>`:''}${D.admin&&(t.wait||t.flags)?`<button class="btn g" data-a="ok" data-id="${esc(t.id)}">審核通過</button>`:''}${D.admin&&!t.can?`<button class="btn d" data-a="tdel" data-id="${esc(t.id)}">刪除</button>`:''}</div></div>
- ${k.length?`<h2>從這個改出來的版本</h2><div class="grid">${k.map(card).join('')}</div>`:''}
- <h2>留言</h2><div class="card">${!talk?'<p class="muted">載入留言…</p>':talk.map(s=>`<div style="border-bottom:1px solid var(--line);padding:8px 0"><b>${esc(s.by)}</b>${s.au?' <span class="tag">作者</span>':''} <span class="muted">${new Date(s.ts).toLocaleDateString('zh-TW')}</span>${s.can?` <button class="btn d" style="padding:2px 10px" data-a="saydel" data-s="${esc(s.id)}">刪除</button>`:''}<div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(s.x)}</div></div>`).join('')||'<p class="muted">還沒有人留言。用過的心得、想要的功能都可以寫。</p>'}
- ${me?`<form id="sf"><label class="f">留言<textarea name="x" rows="3" maxlength="500" required></textarea></label><label class="f">名字（會公開，可以只寫科別）<input name="by" maxlength="30" value="${esc(nick())}"></label><div class="row"><button class="btn">送出</button><span id="sm" role="status"></span></div></form>`:`<div class="row">${loginBtn('登入後留言、按讚')}</div>`}</div>`}
+ const b=t.base&&find(t.base),me=inn();
+ return `<p><a href="#tools" data-a="back">← 作品交流</a></p><div class="card"><h2 style="margin:0">${esc(t.t)}</h2><p>${esc(t.d)}</p>${t.how?`<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.how)}</p>`:''}<p class="muted">${meta(t)}${b?`・改自「${esc(b.t)}」`:''}</p>
+ <div class="row"><a class="btn" ${openA(t)}>打開</a>${editB(t)}<button class="btn g" data-a="link" data-u="open.html?w=${encodeURIComponent(t.id)}#tools">複製連結</button>${okB(t)}${me&&!t.own&&t.vis==='public'?`<button class="x" data-a="flag" data-id="${esc(t.id)}">檢舉</button>`:''}${D.admin&&!t.can?`<button class="x" data-a="tdel" data-id="${esc(t.id)}">刪除</button>`:''}</div></div>
+ <h2>留言</h2><div class="card">${!talk?'<p class="muted">載入留言…</p>':talk.map(s=>`<div style="border-bottom:1px solid var(--line);padding:8px 0"><b>${esc(s.by)}</b>${s.au?' <span class="tag">作者</span>':''} <span class="muted">${new Date(s.ts).toLocaleDateString('zh-TW')}</span>${s.can?` <button class="x" data-a="saydel" data-s="${esc(s.id)}">刪除</button>`:''}<div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(s.x)}</div></div>`).join('')||'<p class="muted">還沒有人留言。</p>'}
+ ${me?`<form id="sf"><textarea name="x" rows="2" maxlength="500" required aria-label="留言" placeholder="用過的心得、想要的功能"></textarea><div class="row"><input name="by" maxlength="30" value="${esc(nick())}" placeholder="名字（會公開）" aria-label="名字（會公開）" style="flex:0 1 220px"><button class="btn">送出</button><span id="sm" role="status"></span></div></form>`:`<div class="row">${loginBtn('登入後留言')}</div>`}</div>`}
 const nick=()=>{try{return localStorage.getItem('open:nick')||''}catch(e){return ''}};
 function see(id){ed=null;dt=id;talk=null;msg='';top_();api('talk',{id}).then(r=>{if(dt===id){talk=r.list;render()}}).catch(()=>{if(dt===id){talk=[];render()}})}
 
@@ -132,24 +123,24 @@ const RULES2='\n\n這是讀書方式，會在讀書網站裡打開，題庫已�
 const isS=t=>t.cat==='讀書方式';
 const askT=t=>(t.html?'請幫我改下面這個網頁。':'請幫我寫一個網頁。')+'\n\n我想要的：\n'+(t.want||'（在這裡寫）')+'\n\n'+RULE+(isS(t)?RULES2:'')+(t.html?'\n\n目前的程式：\n'+t.html:'');
 function vEdit(){if(!inn())return `<p><a href="#tools" data-a="back">← 作品交流</a></p><div class="card"><h3>登入後就能做自己的版本</h3><p class="muted">任何 Google 帳號都可以，不會公開你的 email。</p><div class="row">${loginBtn()}</div></div>`;
- const t=ed;if(t.load)return '<p class="muted">讀取程式碼…</p>';const ai=[['Claude','https://claude.ai/new'],['ChatGPT','https://chatgpt.com/'],['Gemini','https://gemini.google.com/app']];
- return `<p><a href="#tools" data-a="back">← 作品交流</a></p><h2>${t.id?'編輯作品':t.base?'改成我的版本':isS(t)?'設計我的讀書方式':'做一個新的'}</h2><form id="ef">
- <div class="card"><h3>1. 請 AI 寫</h3>${isS(t)?'<p class="muted">你的讀書方式會拿到自己的題庫，標「會／不會」也會存回原本的進度。題目只在你的裝置上，傳不出去。</p>':''}<label class="f">${t.html?'想改哪裡':'想做什麼'}<textarea name="want" rows="4" maxlength="4000" placeholder="${isS(t)?'例如：像滑卡片一樣，右滑會、左滑不會；每 20 題休息一下；答錯的隔 5 題再出現':'例如：門診衛教單產生器，選術式就帶出注意事項，可以改字、列印成一張 A4'}">${esc(t.want||'')}</textarea></label>
- <div class="row"><button type="button" class="btn" data-a="ask">📋 複製給 AI</button>${ai.map(([n,u])=>`<a class="btn g" href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}<span id="am" class="okc" role="status"></span></div><p class="muted">已經包含平台的規則${t.html?'和目前的程式':''}，貼上就好。</p></div>
- <div class="card" style="margin-top:14px"><h3>2. 貼回來試跑</h3><label class="f">程式碼<textarea name="html" class="code" rows="14" maxlength="400000" spellcheck="false" placeholder="把 AI 給的整份程式貼在這裡">${esc(t.html||'')}</textarea></label>
- <div class="row"><button type="button" class="btn" data-a="prev">▶ 試跑</button><label class="btn g">📂 從檔案放進來<input type="file" id="hfile" accept=".html,.htm,.css,.js,.png,.jpg,.jpeg,.gif,.svg,.webp" multiple hidden></label><span id="fm" role="status"></span></div><p class="muted">網頁有分開的 CSS、JavaScript、圖片，就一次全選，會合成一個檔。上限 400 KB。跑起來不對，把錯誤的樣子告訴 AI 再改。</p></div>
- <div class="card" style="margin-top:14px"><h3>3. 分享</h3><div class="two"><label class="f">名稱<input name="t" maxlength="60" required value="${esc(t.t)}"></label><label class="f">分類<select name="cat">${(D&&D.cats||['其他']).map(c=>`<option ${c===t.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label></div>
- <label class="f">一句話說明<input name="d" maxlength="200" value="${esc(t.d)}"></label>
- <label class="f">怎麼做的、怎麼用（選填，給想學的人看）<textarea name="how" rows="3" maxlength="1500" placeholder="例如：用哪個 AI、改了幾次、實際用起來怎樣">${esc(t.how||'')}</textarea></label>
- <div class="two"><label class="f">作者（會公開，可以只寫科別）<input name="by" maxlength="40" value="${esc(t.by&&t.by!=='內建'?t.by:nick()||(my().name||'')+(my().dept||''))}"></label>
- <label class="f">誰看得到<select name="vis">${Object.keys(VIS).filter(v=>v!=='hosp'||H().length).map(v=>`<option value="${v}" ${v===t.vis?'selected':''}>${VIS[v]}</option>`).join('')}</select></label>${H().length>1?`<label class="f">哪一家<select name="hosp">${H().map(h=>`<option value="${esc(h.code)}" ${h.code===t.hosp?'selected':''}>${esc(h.name+' '+h.dept)}</option>`).join('')}</select></label>`:''}</div>
- <details ${t.url?'open':''}><summary>作品已經架在別的網站</summary><label class="f">網址<input name="url" type="url" maxlength="300" placeholder="https://" value="${esc(t.url||'')}"></label></details>
- <p class="muted">公開的作品，管理員看過才會出現在清單；別人可以拿去改。程式在隔離的框裡執行，不能連網，也讀不到登入資料。不要放病人資料。</p>
+ const t=ed;if(t.load)return '<p class="muted">讀取程式碼…</p>';
+ return `<p><a href="#tools" data-a="back">← 作品交流</a></p><h2>${t.id?'編輯作品':t.base?'改成我的版本':isS(t)?'設計我的讀法':'做一個新的'}</h2><form id="ef">
+ <div class="card"><h3>1. 請 AI 寫</h3><textarea name="want" rows="3" maxlength="4000" aria-label="${t.html?'想改哪裡':'想做什麼'}" placeholder="${t.html?'想改哪裡':isS(t)?'例如：像滑卡片一樣，右滑會、左滑不會；答錯的隔 5 題再出現':'例如：衛教單產生器，選術式就帶出注意事項，可以列印成一張 A4'}">${esc(t.want||'')}</textarea>
+ <div class="row"><button type="button" class="btn" data-a="ask">複製給 AI</button><span id="am" class="muted" role="status">貼到 Claude、ChatGPT 或 Gemini</span></div></div>
+ <div class="card" style="margin-top:14px"><h3>2. 貼回來試跑</h3><textarea name="html" class="code" rows="8" maxlength="400000" spellcheck="false" aria-label="程式碼" placeholder="把 AI 給的整份程式貼在這裡">${esc(t.html||'')}</textarea>
+ <div class="row"><button type="button" class="btn" data-a="prev">試跑</button><label class="btn g" title="有分開的 CSS、JavaScript、圖片就一次全選，會合成一個檔">或選檔案<input type="file" id="hfile" accept=".html,.htm,.css,.js,.png,.jpg,.jpeg,.gif,.svg,.webp" multiple hidden></label><span id="fm" role="status"></span></div></div>
+ <div class="card" style="margin-top:14px"><h3>3. 分享</h3><div class="two"><label class="f">名稱<input name="t" maxlength="60" required value="${esc(t.t)}"></label><label class="f">一句話說明<input name="d" maxlength="200" value="${esc(t.d)}"></label>
+ <label class="f">作者（會公開，可以只寫科別）<input name="by" maxlength="40" value="${esc(t.by&&t.by!=='內建'?t.by:nick()||(my().name||'')+(my().dept||''))}"></label>
+ <label class="f">誰看得到<select name="vis">${Object.keys(VIS).filter(v=>v!=='hosp'||H().length).map(v=>`<option value="${v}" ${v===t.vis?'selected':''}>${VIS[v]}</option>`).join('')}</select></label></div>
+ <details id="efm" ${t.more||t.url?'open':''}><summary>更多設定</summary><div class="two"><label class="f">分類<select name="cat">${(D&&D.cats||['其他']).map(c=>`<option ${c===t.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label>${H().length>1?`<label class="f">哪一家醫院<select name="hosp">${H().map(h=>`<option value="${esc(h.code)}" ${h.code===t.hosp?'selected':''}>${esc(h.name+' '+h.dept)}</option>`).join('')}</select></label>`:''}</div>
+ <label class="f">怎麼做的、怎麼用<textarea name="how" rows="3" maxlength="1500">${esc(t.how||'')}</textarea></label>
+ <label class="f">已經架在別的網站，填網址就好<input name="url" type="url" maxlength="300" placeholder="https://" value="${esc(t.url||'')}"></label></details>
+ <p class="muted">公開前管理員會先看過。程式不能連網，也不要放病人資料。</p>
  <div class="row"><button class="btn">儲存</button>${t.id&&t.own?'<button type="button" class="btn d" data-a="del">刪除</button>':''}<span id="em" role="status"></span></div></div></form>`}
 async function openEd(t,fork){msg='';ed=fork?{t:t.t+'（我的版本）',cat:t.cat,d:t.d,vis:'me',base:t.id,html:'',load:1}:Object.assign({},t,{load:t.app});top_();const me=ed;if(!inn()||!t.app){if(!inn())pend=[t.id,fork];me.load=0;render();return}
  try{let h;if(t.builtin){const r=await fetch('apps/'+t.id.slice(2)+'.html');if(!r.ok)throw new Error('讀不到程式碼');h=await r.text()}else h=(await api('app',{id:t.id})).html;if(ed===me){me.html=h;me.load=0;render()}}catch(e){if(ed===me){ed=null;render()}alert(e.message)}}
 let pend=null;
-function grabT(){const f=$('#ef');if(f)Object.assign(ed,Object.fromEntries(new FormData(f)));return ed}
+function grabT(){const f=$('#ef');if(f)Object.assign(ed,Object.fromEntries(new FormData(f)),{more:$('#efm').open});return ed}
 const fresh=c=>{msg='';dt=null;ed={t:'',cat:c||'其他',d:'',html:'',want:'',vis:'public'};top_()};
 /* 選了好幾個檔：把 CSS、JavaScript、圖片塞進 HTML，變成一個檔。回傳 {h, miss 找不到的檔名} */
 async function packF(F){F=[...F];const H1=F.filter(f=>/\.html?$/i.test(f.name)),m=H1.find(f=>/^index\./i.test(f.name))||H1[0];if(!m)throw new Error('至少要選一個 .html 檔');
@@ -164,43 +155,37 @@ async function packF(F){F=[...F];const H1=F.filter(f=>/\.html?$/i.test(f.name)),
 /* ---------- 刀房版 ---------- */
 const names=s=>String(s||'').split(/[、,，\n]/).map(x=>x.trim()).filter(Boolean);
 function vBoard(){
- const intro=`<div class="note">我們科正在用的刀房調度板和住院醫師排班，填好你們的房間和人員就能用。調度板有時間軸、接刀順序、人力分派、急診刀、術前準備；排班可以一鍵排好、算公平性、換班、匯出。刀表和班表<b>不會存在這個平台</b>，預設只存在你的裝置；想和同事同步，就接你們自己的 Google 試算表。</div>`;
- const list=H().map(h=>{const u=`index.html?site=${encodeURIComponent(h.code)}`;return `<section class="card w"><h3>🏥 ${esc(h.name)} ${esc(h.dept)}</h3><p class="muted">${h.n} 位成員・${h.be?'<span class="okc">已接你們自己的試算表</span>':'刀表只存在各自的裝置'}</p>
- <div class="row"><a class="btn" href="${u}">打開刀房版</a><a class="btn" href="${u.replace('index','roster')}">打開排班</a><button class="btn g" data-a="link" data-u="${u}">🔗 複製網址給同事</button><button class="btn g" data-a="inv" data-v="${esc(h.inv)}">邀請同事一起改設定</button></div>
- <details style="margin-top:8px"><summary>和同事同步刀表（接自己的試算表）</summary><ol><li>開一份新的 Google 試算表 → 擴充功能 → Apps Script</li><li><button class="btn g" data-a="code">📋 複製程式</button> 整份貼上取代原本的內容，儲存<span id="ck" class="okc"></span></li><li>右上「部署」→ 新增部署作業 → 網頁應用程式 → 執行身分「我」、存取「所有人」→ 部署並授權</li><li>把 /exec 結尾的網址貼在這裡：</li></ol><form data-be="${esc(h.code)}" class="row"><input name="be" type="url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(h.be)}" style="flex:1 1 280px"><button class="btn">儲存</button></form><p class="muted">同事第一次打開要輸入通行碼（複製程式時會給你），平台不會存通行碼。</p></details>
- <details><summary>刀表欄位名稱、其他設定</summary><p class="muted">匯入時會自動認「日期、時間、房間、主刀、手術名稱、備註」這類標題。你們的標題不一樣才要填，好幾種用逗號分開。</p><form data-cols="${esc(h.code)}"><div class="two">${[['date','日期'],['time','時間或台序'],['room','房間'],['surgeon','主刀'],['name','手術名稱'],['special','備註']].map(([k,n])=>`<label class="f">${n}<input name="${k}" maxlength="80"></label>`).join('')}</div><div class="row" style="padding-top:10px"><button class="btn">儲存欄位</button></div></form>
- <p><label><input type="checkbox" data-share="${esc(h.code)}" ${h.share?'checked':''}> 分享給別院當範本（房間、術式時間、規則；不含任何人名和每週刀房分配）</label></p><button class="btn d" data-a="hdel" data-c="${esc(h.code)}">${h.own?'刪除這家醫院':'退出'}</button></details></section>`}).join('');
- const add=inn()?`<h2>${H().length?'再建一個':'建立你們醫院的版本'}</h2><form id="hf" class="card"><div class="two"><label class="f">醫院名稱<input name="name" required maxlength="30"></label><label class="f">科別<input name="dept" maxlength="20" placeholder="例如 一般外科"></label></div>
- <label class="f">刀房（用逗號分開；機器人手術房在後面加 *；只要排班可以不填）<input name="rooms" placeholder="例如 1、2、3、5*"></label>
- <div class="two"><label class="f">主治醫師（逗號分開，可以之後再填）<textarea name="sur" rows="3"></textarea></label><label class="f">住院醫師（姓名加級職，例如 王小明R3、李小華CR）<textarea name="res" rows="3"></textarea></label></div>
- <div class="two"><label class="f">第一台開始時間<input name="start" type="time" value="08:30"></label><label class="f">從哪一份開始<select name="tid"><option value="">預設（我們科的術式時間與規則）</option>${(D&&D.tpls||[]).map(t=>`<option value="${esc(t.tid)}">${esc(t.name+' '+t.dept)}的範本</option>`).join('')}</select></label></div>
- <p class="muted">知道網址的人都看得到你們的醫師名單和房間設定，不想公開姓名可以用代號。</p><div class="row"><button class="btn">建立</button><span id="hm" role="status"></span></div></form>
- <form id="jf" class="card w"><h3>同事已經建好了？</h3><div class="row"><input name="inv" maxlength="8" placeholder="輸入 8 碼邀請碼" style="flex:1 1 200px"><button class="btn g">加入</button><span id="jm" role="status"></span></div></form>`
- :`<div class="card w"><h3>建立你們醫院的版本</h3><p class="muted">填房間和人員就能用，不用寫程式。</p><div class="row">${loginBtn()}<a class="btn g" href="index.html?demo=1">試用刀房版（假資料）</a><a class="btn g" href="roster.html?demo=1">試用排班（假資料）</a></div></div>`;
- return problem()+intro+(msg?`<div class="note okc">${msg}</div>`:'')+list+add}
-
-/* ---------- 別人做的 ---------- */
-const vOthers=()=>{const g=[...new Set(OPEN_TOOLS.EXT.map(x=>x.g))];return `<p>我們找過類似的平台。各醫院有自己的院內平台，但沒找到能讓不同醫院各自建讀書網站、又能改刀房排程的。</p>${g.map(k=>`<h2>${esc(k)}</h2><div class="grid">${OPEN_TOOLS.EXT.filter(x=>x.g===k).map(x=>`<article class="card"><h3>${esc(x.n)}</h3><p>${esc(x.d)}</p><p class="muted">授權：${esc(x.l)}</p><div class="row"><a class="btn g" href="${esc(x.u)}" target="_blank" rel="noopener noreferrer">打開網站</a></div></article>`).join('')}</div>`).join('')}<h2>你也做了一個？</h2><p>在「作品交流」按「做一個新的」，貼程式或填網址，管理員看過後會公開。</p><p class="muted">外部工具由原作者負責，用在病人資料前請先問過你們醫院的資訊室。資料整理日期：2026-12-22。</p>`};
+ const demo='<a class="btn g" href="index.html?demo=1">試用刀房</a><a class="btn g" href="roster.html?demo=1">試用排班</a>';
+ const list=H().map(h=>{const u=`index.html?site=${encodeURIComponent(h.code)}`;return `<section class="card" style="margin-bottom:14px"><h3>${esc(h.name)} ${esc(h.dept)}</h3>
+ <div class="row"><a class="btn" href="${u}">刀房</a><a class="btn" href="${u.replace('index','roster')}">排班</a><button class="btn g" data-a="link" data-u="${u}">複製網址</button></div>
+ <details style="margin-top:8px"><summary>設定</summary><div class="row"><button class="btn g" data-a="inv" data-v="${esc(h.inv)}">邀請同事一起管理</button><button class="btn d" data-a="hdel" data-c="${esc(h.code)}">${h.own?'刪除':'退出'}</button></div>
+ <h3 style="margin-top:18px">和同事同步刀表 ${h.be?'<span class="tag">已接上</span>':''}</h3><ol><li>開一份新的 Google 試算表 → 擴充功能 → Apps Script</li><li><button class="btn g" data-a="code">複製程式</button> 整份貼上取代原本的內容，儲存<span id="ck" class="okc"></span></li><li>部署 → 新增部署作業 → 網頁應用程式 → 執行身分「我」、存取「所有人」</li><li>貼上 /exec 結尾的網址。同事第一次打開要輸入通行碼。</li></ol><form data-be="${esc(h.code)}" class="row"><input name="be" type="url" aria-label="部署網址" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(h.be)}" style="flex:1 1 280px"><button class="btn g">儲存</button></form>
+ <h3 style="margin-top:18px">刀表欄位名稱</h3><p class="muted">匯入時認不出來才要填，好幾種用逗號分開。</p><form data-cols="${esc(h.code)}"><div class="two">${[['date','日期'],['time','時間或台序'],['room','房間'],['surgeon','主刀'],['name','手術名稱'],['special','備註']].map(([k,n])=>`<label class="f">${n}<input name="${k}" maxlength="80"></label>`).join('')}</div><div class="row" style="padding-top:10px"><button class="btn g">儲存</button></div></form></details></section>`}).join('');
+ const form=`<form id="hf" class="card"><div class="two"><label class="f">醫院名稱<input name="name" required maxlength="30"></label><label class="f">科別<input name="dept" maxlength="20" placeholder="例如 一般外科"></label></div>
+ <label class="f">刀房（逗號分開，機器人手術房加 *；只要排班可以不填）<input name="rooms" placeholder="例如 1、2、3、5*"></label>
+ <div class="two"><label class="f">主治醫師（可以之後再填）<textarea name="sur" rows="2" placeholder="逗號分開"></textarea></label><label class="f">住院醫師（姓名加級職）<textarea name="res" rows="2" placeholder="例如 王小明R3、李小華CR"></textarea></label></div>
+ <p class="muted">知道網址的人都看得到名單，不想公開可以用代號。</p><div class="row"><button class="btn">建立</button><span id="hm" role="status"></span></div></form>`;
+ const join=`<details style="margin-top:10px"><summary class="muted">有邀請碼？加入同事建好的</summary><form id="jf" class="row"><input name="inv" maxlength="8" placeholder="8 碼邀請碼" aria-label="邀請碼" style="flex:0 1 200px"><button class="btn g">加入</button><span id="jm" role="status"></span></form></details>`;
+ return `${problem()}${okMsg()}<p>填醫院和人員，就有你們的刀房調度板和住院醫師排班。刀表和班表不會存在這裡，只在你的裝置。</p>`+(inn()?list+(H().length?`<details><summary class="muted">再建一個</summary>${form}</details>`:`<div class="row" style="margin:12px 0 18px">${demo}</div>${form}`)+join:`<div class="row" style="margin:12px 0">${loginBtn('登入後建立')}${demo}</div>`)}
 
 function render(){const t=tab(),m=AUTH.me();$('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${k===t?'aria-current="page"':''}>${n}</a>`).join('');
  $('#who').innerHTML=m?`<span style="font-size:14px">${esc(AUTH.name())}</span><button class="chip" data-a="out">登出</button>`:'<button class="chip" data-alogin>🔑 登入</button>';
- $('#m').innerHTML=(t==='tools'?vTools:t==='board'?vBoard:t==='study'?vStudy:vOthers)()}
+ $('#m').innerHTML=(t==='tools'?vTools:t==='board'?vBoard:vStudy)()}
 const say=(id,t,bad)=>{const e=$(id);if(e){e.textContent=t;e.className=bad?'bad':'okc'}};
 const go=(fn,id)=>fn().catch(e=>id&&$(id)?say(id,e.message,1):alert(e.message));
 function top_(){render();scrollTo(0,0)}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,t=b.dataset.id&&find(b.dataset.id);if(b.tagName==='A'||b.type==='button')e.preventDefault();
  if(a==='reload')load();else if(a==='out')AUTH.logout();else if(a==='cat'){cat=b.dataset.c;render()}
- else if(a==='back'){ed=qe=pend=dt=null;history.replaceState(null,'',location.pathname+location.hash);top_()}else if(a==='new'||a==='newup')fresh();else if(a==='newstudy')fresh('讀書方式');else if(a==='see')see(b.dataset.id)
- else if(a==='like'){if(!inn())return AUTH.login?AUTH.login():0;go(async()=>{const x=await api('toolLike',{id:t.id});Object.assign(t,x);render()})}
+ else if(a==='back'){ed=qe=pend=dt=null;history.replaceState(null,'',location.pathname+location.hash);top_()}else if(a==='new')fresh();else if(a==='see')see(b.dataset.id)
  else if(a==='saydel'){if(confirm('刪除這則留言？'))go(async()=>{const x=await api('sayDel',{id:dt,sid:b.dataset.s});const o=find(dt);if(o)o.say=x.n;talk=talk.filter(s=>s.id!==b.dataset.s);render()})}
  else if(a==='edit')openEd(t);else if(a==='fork')openEd(t,true)
  else if(a==='prev'){const x=grabT();if(!String(x.html||'').trim())return say('#em','先放程式碼',1);localStorage.setItem('open:draft',JSON.stringify({t:x.t||'試跑',by:'試跑',cat:x.cat,html:x.html}));window.open('open-run.html?draft=1','_blank')}
  else if(a==='ask'){const x=grabT();if(!String(x.want||'').trim()){say('#am','先寫想要什麼',1);return}copy(askT(x)).then(k=>say('#am',k?'✓ 已複製，貼給 AI':'複製失敗',!k))}
  else if(a==='flag'){if(confirm('檢舉這個作品（內容不當、有病人資料、釣魚連結）？'))go(async()=>{await api('toolFlag',{id:t.id});alert('謝謝，管理員會看。')})}
  else if(a==='tdel'){if(confirm('刪除「'+t.t+'」？'))go(async()=>{await api('toolDel',{id:t.id});dt=null;load()})}
- else if(a==='qnew'){msg='';qe={preset:'',name:'',by:'',d:'',color:COL[0],vis:'link',copy:false,exams:JSON.parse(JSON.stringify(OPEN_TOOLS.PRESETS[0].exams))};top_()}
- else if(a==='preset'){grabQ();const p=OPEN_TOOLS.PRESETS.find(x=>x.id===b.dataset.p);qe.preset=p.id;qe.exams=JSON.parse(JSON.stringify(p.exams));if(!qe.name&&p.id)qe.name=p.t+'讀書';render()}
- else if(a==='exadd'){grabQ();qe.exams.push({name:'',cats:[],mockN:50,pass:60});render()}
+ else if(a==='qnew'){msg='';qe={preset:'',name:'',by:'',d:'',color:COL[QZ().filter(x=>x.can).length%COL.length],vis:'link',copy:false,exo:true,exams:JSON.parse(JSON.stringify(OPEN_TOOLS.PRESETS[0].exams))};top_()}
+ else if(a==='preset'){grabQ();const p=OPEN_TOOLS.PRESETS.find(x=>x.id===b.dataset.p);qe.preset=p.id;qe.exo=!p.id;qe.exams=JSON.parse(JSON.stringify(p.exams));if(!qe.name&&p.id)qe.name=p.t+'讀書';render()}
+ else if(a==='exadd'){grabQ();qe.exo=true;qe.exams.push({name:'',cats:[],mockN:50,pass:60});render()}
  else if(a==='exdel'){grabQ();if(confirm('拿掉這個考試？裡面的題目會看不到。')){qe.exams.splice(+b.dataset.i,1);render()}}
  else if(a==='qedit'){msg='';qe=JSON.parse(JSON.stringify(QZ().find(x=>x.code===b.dataset.c)));top_()}
  else if(a==='qcopy'){const o=QZ().find(x=>x.code===b.dataset.c);msg='';qe={from:o.code,name:o.name+'（我的）',by:'',d:o.d,color:o.color,vis:'link',copy:false,exams:o.exams};top_()}
@@ -212,18 +197,19 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
  else if(a==='inv')copy('到 '+location.href.split(/[?#]/)[0]+'#'+(b.dataset.w||'board')+' 登入後輸入邀請碼：'+b.dataset.v).then(()=>{b.textContent='邀請碼 '+b.dataset.v+'（已複製）'})
  else if(a==='code')go(async()=>{const r=await fetch('open-backend.gs');if(!r.ok)throw new Error('讀不到程式，請重新整理再試');tok=tok||Array.from(crypto.getRandomValues(new Uint8Array(9)),x=>'abcdefghjkmnpqrstuvwxyz23456789'[x%31]).join('');const s=(await r.text()).replace("const TOKEN = '';","const TOKEN = '"+tok+"';");const k=await copy(s);b.parentElement.querySelector('#ck').textContent=k?` ✓ 已複製。通行碼：${tok}（請記下來）`:' 複製失敗'})
  else if(a==='hdel'){if(confirm('確定？已經存在各自裝置或試算表的刀表不會被刪。'))go(async()=>{await api('hospDel',{code:b.dataset.c});msg='';load()})}});
-document.addEventListener('input',e=>{if(e.target.id==='q'){q=e.target.value;const p=e.target.selectionStart;render();const i=$('#q');i.focus();i.setSelectionRange(p,p)}});
-document.addEventListener('change',e=>{if(e.target.id==='sort'){sort=e.target.value;render();return}if(e.target.name==='cat'&&e.target.form&&e.target.form.id==='ef'){const w=isS(ed);grabT();if(w!==isS(ed))render();return}if(e.target.id==='hfile'&&e.target.files.length){packF(e.target.files).then(({h,miss})=>{if(h.length>400000)throw new Error('合起來 '+Math.round(h.length/1000)+' KB，超過 400 KB。圖片縮小一點再試。');grabT();ed.html=h;if(!ed.t)ed.t=((h.match(/<title>([^<]*)/i)||[])[1]||'').trim().slice(0,60);render();say('#fm',miss.length?'有檔案沒選到或是外部網址，這些不會動：'+miss.slice(0,5).join('、'):'✓ 放好了',miss.length)}).catch(x=>say('#fm',x.message,1));return}const s=e.target.dataset.share;if(s)go(async()=>{await api('hospSave',{code:s,share:e.target.checked})})});
+/* 收起來的設定裡有欄位沒填好：先打開，才看得到提示 */
+document.addEventListener('invalid',e=>{const d=e.target.closest('details');if(d)d.open=true},true);
+document.addEventListener('change',e=>{if(e.target.name==='cat'&&e.target.form&&e.target.form.id==='ef'){const w=isS(ed);grabT();if(w!==isS(ed))render();return}if(e.target.id==='hfile'&&e.target.files.length){packF(e.target.files).then(({h,miss})=>{if(h.length>400000)throw new Error('合起來 '+Math.round(h.length/1000)+' KB，超過 400 KB。圖片縮小一點再試。');grabT();ed.html=h;if(!ed.t)ed.t=((h.match(/<title>([^<]*)/i)||[])[1]||'').trim().slice(0,60);render();say('#fm',miss.length?'有檔案沒選到或是外部網址，這些不會動：'+miss.slice(0,5).join('、'):'✓ 放好了',miss.length)}).catch(x=>say('#fm',x.message,1));return}});
 document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,v=Object.fromEntries(new FormData(f)),btn=f.querySelector('button.btn:not([type=button])');btn.disabled=true;const end=()=>{btn.disabled=false};
  if(f.id==='ef')go(async()=>{const w=await api('toolSave',{tool:Object.assign({},v,{hfile:undefined,want:undefined,id:ed.id,base:ed.base,hosp:v.hosp||ed.hosp||my().code||''})});ed=null;cat='';msg=w.wait?'✓ 已儲存。管理員看過後就會公開（已經寄信通知），在那之前只有你自己看得到。':'✓ 已儲存';await load();scrollTo(0,0)},'#em').finally(end);
  if(f.id==='sf')go(async()=>{try{localStorage.setItem('open:nick',v.by||'')}catch(e){}const id=dt,x=await api('say',{id,x:v.x,by:v.by}),o=find(id);if(o)o.say=x.n;talk=(await api('talk',{id})).list;render()},'#sm').finally(end);
  if(f.id==='qj')go(async()=>{await api('quizJoin',{inv:v.inv});msg='✓ 已加入';await load()},'#qjm').finally(end);
  if(f.id==='qf'){grabQ();say('#qm',qe.code?'儲存中…':'建立中，要等十幾秒…');go(async()=>{const z={name:qe.name,by:qe.by,d:qe.d,color:qe.color,vis:qe.vis,copy:qe.copy,exams:qe.from?undefined:qe.exams},r=qe.code?await api('quizSave',{code:qe.code,quiz:z}):await api('quizNew',{quiz:z,from:qe.from});msg=qe.code?'✓ 已儲存':`✓ 建立好了${r.n?`，複製了 ${r.n} 題`:'。下一步：按「上傳題目」，把考古題貼上去'}。`;qe=null;await load();scrollTo(0,0)},'#qm').finally(end)}
  if(f.id==='jf')go(async()=>{await api('hospJoin',{inv:v.inv});msg='✓ 已加入';await load()},'#jm').finally(end);
- if(f.id==='hf')go(async()=>{let c={};if(v.tid)c=(await api('tpl',{tid:v.tid})).cfg||{};
+ if(f.id==='hf')go(async()=>{const c={};
   const rms=names(v.rooms);if(rms.length)c.rooms=rms.map(r=>{const rb=/[*＊]$/.test(r),id=r.replace(/[*＊]$/,'').trim();return Object.assign({id,tower:'',need:1,opn:rb?0:1},rb?{robot:true}:{})});
   c.sur=names(v.sur).map(n=>({n,p:5,sp:1}));c.res=names(v.res).map((r,i)=>{const x=r.match(/^(.*?)\s*(CR|R[0-6]|PGY\d?)?$/i);return{id:'r'+(i+1)+Math.random().toString(36).slice(2,5),n:x[1]||r,lv:(x[2]||'R1').toUpperCase(),on:true}});
-  c.set=Object.assign({},c.set,{start:v.start||'08:30'});await api('hospNew',{name:v.name,dept:v.dept,cfg:c});msg='✓ 建立好了，按「打開刀房版」或「打開排班」就能用。';await load();scrollTo(0,0)},'#hm').finally(end);
+  c.set={start:'08:30'};await api('hospNew',{name:v.name,dept:v.dept,cfg:c});msg='✓ 建立好了，按「刀房」或「排班」就能用。';await load();scrollTo(0,0)},'#hm').finally(end);
  if(f.dataset.be)go(async()=>{await api('hospSave',{code:f.dataset.be,be:v.be.trim()});msg=v.be?'✓ 已接上你們的試算表':'✓ 已改回只存在各自的裝置';await load()}).finally(end);
  if(f.dataset.cols)go(async()=>{const cols={};for(const k in v)if(v[k].trim())cols[k]=v[k].trim();await api('hospSave',{code:f.dataset.cols,merge:true,cfg:{cols}});btn.textContent='✓ 已儲存'}).finally(end)});
 document.addEventListener('toggle',e=>{const f=e.target.open&&e.target.querySelector('form[data-cols]');if(!f||f.dataset.ok)return;f.dataset.ok=1;api('site',{code:f.dataset.cols}).then(s=>{const c=s.cfg&&s.cfg.cols||{};for(const k in c)if(f.elements[k]&&!f.elements[k].value)f.elements[k].value=c[k]}).catch(()=>{})},true);
