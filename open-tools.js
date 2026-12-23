@@ -1,6 +1,6 @@
 /* 醫院共用工具站（open.html）的內建清單。這裡只放「程式」，不放提示詞（使用者 2026-12-22 要求：不要讓人覺得只是提供提示詞的地方）。
-   - APPS：可以直接用、也可以改程式碼的小工具，程式在 apps/<id>.html（單一檔、不連網、不用 AI，在 open-run.html 的隔離框裡跑）。
-   - PROGS：我們科做的網站和小程式，開放複製修改。ai:1＝會用到 AI；local:1＝綁我們醫院的病歷系統，別院要改才能用。
+   - APPS：內建的作品，程式在 apps/<id>.html（單一檔、不連網、不用 AI，在 open-run.html 的隔離框裡跑）；cat:'讀書方式' 的拿得到題庫。有 url 的是我們自己的整頁網站（錄音轉筆記要連 Gemini，不能放進隔離框）。
+   - PROGS：我們科做的網站和小程式，開放複製修改。ai:1＝會用到 AI；綁我們醫院病歷系統的程式不列（使用者 2026-12-23 要求）。
    - PRESETS：建讀書網站時的科目範本（可以改）。
    - EXT：別人做的，只放查得到公開網頁的；授權沒查到就寫「未確認」。不要把別人的程式或內容複製進來，只放連結。 */
 (function(root){
@@ -8,7 +8,11 @@ var APPS=[
  {id:'b-check',t:'檢查清單',cat:'臨床',d:'術前準備、值班交接、開診前都能用，清單自己改'},
  {id:'b-days',t:'術後天數與回診日',cat:'臨床',d:'選手術日，算 POD 和各次回診是哪一天'},
  {id:'b-calc',t:'臨床計算機',cat:'臨床',d:'PSA density、攝護腺體積、肌酸酐清除率、BMI，可以加自己科的公式'},
- {id:'b-deid',t:'去識別化檢查',cat:'研究',d:'貼上文字，找出身分證號、電話、病歷號、姓名欄並換成代號'}].map(function(x){return Object.assign({by:'內建',builtin:1,app:true},x)});
+ {id:'b-deid',t:'去識別化檢查',cat:'研究',d:'貼上文字，找出身分證號、電話、病歷號、姓名欄並換成代號'},
+ {id:'b-sprint',t:'25 分鐘衝刺',cat:'讀書方式',d:'設一段時間連續刷題，不會的和到期的先出，看連對幾題'},
+ {id:'b-weak',t:'弱點優先輪讀',cat:'讀書方式',d:'從最弱的主題開始，題目直接看、點開才有答案'},
+ {id:'b-plan',t:'考前倒數計畫',cat:'讀書方式',d:'填考試日和休息日，把還不會的題目分到每一天'},
+ {id:'b-gnotes',t:'錄音轉筆記',cat:'教學',d:'上課錄音加投影片，轉成逐字稿和筆記。用自己的 Gemini 金鑰，有免費額度',url:'gemini-notes.html',ai:1,src:'https://github.com/ttimcom-hue/Uro-OR/blob/main/gemini-notes.html'}].map(function(x){return Object.assign({by:'內建',builtin:1,app:!x.url},x)});
 var SRC='https://github.com/ttimcom-hue/Uro-OR/blob/main/',TREE='https://github.com/ttimcom-hue/Uro-OR/tree/main/';
 var PROGS=[
  {g:'填資料就有自己的版本',n:'📚 讀書網站',d:'背題、刷題、模考、錯題本、重點。每個專科或國考各建一個。',make:'#study',use:'surg.html',src:SRC+'surg.html'},
@@ -19,11 +23,7 @@ var PROGS=[
  {g:'複製程式碼來改',n:'🏠 科務入口',d:'今日總覽、人員名冊、常用連結、手機通知、許願與回報。',use:'hub.html?demo=1',src:SRC+'hub.html'},
  {g:'複製程式碼來改',n:'📑 研究論文追蹤',d:'IRB 文件清單、論文進度、資料集目錄。',src:SRC+'research.html'},
  {g:'複製程式碼來改',n:'📝 交班網站',d:'住院交班、即將入院、出院，和 Google 文件同步。只分享程式，沒有任何病人資料。',src:SRC+'handoff.html'},
- {g:'複製程式碼來改',n:'🎗️ 癌症討論會追蹤',d:'Google 試算表加手機頁：名單、注意事項、統計。只分享程式。',src:TREE+'cancer'},
- {g:'綁我們醫院系統，要改才能用',n:'📋 病歷匯出書籤',d:'把電子病歷存成文字檔或研究用 Excel，自動去掉姓名和身分證號。',src:TREE+'epr'},
- {g:'綁我們醫院系統，要改才能用',n:'🔄 刀表同步、報告批次',d:'醫院系統匯出刀表後自動整理；報告批次下載。',src:TREE+'his-tools'},
- {g:'綁我們醫院系統，要改才能用',n:'🧩 A+ 交班外掛',d:'Chrome 外掛，把病人新資料整理進交班單。',ai:1,src:TREE+'aplus-ext'},
- {g:'綁我們醫院系統，要改才能用',n:'🎙️ 上課錄音轉筆記',d:'Google Apps Script，錄音、投影片轉成 Notion 筆記。',ai:1,src:TREE+'notes'}];
+ {g:'複製程式碼來改',n:'🎗️ 癌症討論會追蹤',d:'Google 試算表加手機頁：名單、注意事項、統計。只分享程式。',src:TREE+'cancer'}];
 /* 科目照現行考試的分科整理，題數與及格線是練習用的預設，建立後都能改 */
 var ex=function(name,cats,mockN,pass){return{name:name,cats:cats,mockN:mockN||80,pass:pass||60}};
 var PRESETS=[
