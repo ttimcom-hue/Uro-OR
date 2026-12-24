@@ -10,7 +10,12 @@
   3. LINE 後台的開關（LINE 沒有開放 API，要自己按）：Webhook 開、自動回應訊息關、歡迎訊息關、加入群組接受。
   4. 加好友私訊「選單」測試，再邀進群組；大家按「👤 我的」選自己的名字（或打「我是 名字」）。
 - **科務入口「LINE 小幫手」頁**（`hub.html#bot`，`botPage()`，首頁工具圖示）：加好友連結、QR code（LINE 官方的 `qr-official.line.me`，讀不到就不顯示）、怎麼用；不用登入。名稱和 ID 來自 `?action=linebot`（`linePub_`，只回這兩個公開的值，記在 `LINE_BID`／`LINE_NAME`）。測試：`node test/line-bot-test.js`。
-- **伺服器**：`doPost` 的 `line.state`／`line.test`／`line.save`／`line.off` → `lineAdmin_`（要登入而且是管理員；沒啟用登入時一律拒絕）。指令碼屬性 `LINE_CID`、`LINE_SECRET`（或 `LINE_TOKEN`）、`LINE_HOOK`，**不寫進 repo、不回傳、不記在 log**。送訊息一律用 `lineTok_()` 拿金鑰（用 ID＋secret 換 15 分鐘的，快取 13 分鐘），不要直接讀 `LINE_TOKEN`。
+- **速度**（2026-12-24 使用者：按鈕很慢）：Apps Script 啟動本身約 1–2 秒省不掉，其他能省的都省：
+  - 資料快取 `lineWarm_`：一次備好多個鍵（快取鍵 `ln:鍵`，精簡成機器人要用的欄位，**刀的內容不進快取**）。`dataSetMany_`、`calWrite_`、`meetingWrite_` 存檔後呼叫 `lineStale_` 換版本號，只有改過的那份會重讀；`ghAutoUpdate` 每小時用 `lineWarmAll_` 先備好。**要改資料的地方一定用 `lineFresh_`，不能用 `lineJson_`**；直接在試算表手動改，最多一小時後機器人才看得到。新增會寫這些資料的程式，記得呼叫 `lineStale_`。
+  - 金鑰 `LINE_TK`：用 ID＋secret 換 30 天的，25 天換一次；LINE 回 401 會重換一次再送。指令碼屬性一次 webhook 只讀一次（`LINE_P`）。
+  - 底部選單兩頁（`LINE_MENU_PAGES`，別名 `uro-main`／`uro-more`）：換頁和開網站在手機上直接完成。私訊按按鈕有 `displayText`，馬上看得到按了什麼。
+  - 設定頁「最近收到訊息」會顯示伺服器處理了幾秒（不含 Apps Script 啟動）。
+- **伺服器**：`doPost` 的 `line.state`／`line.test`／`line.save`／`line.off` → `lineAdmin_`（要登入而且是管理員；沒啟用登入時一律拒絕）。指令碼屬性 `LINE_CID`、`LINE_SECRET`（或 `LINE_TOKEN`）、`LINE_TK`、`LINE_HOOK`，**不寫進 repo、不回傳、不記在 log**。送訊息一律用 `lineTok_()` 拿金鑰（用 ID＋secret 換，見「速度」），不要直接讀 `LINE_TOKEN`。
 - `lineHook_` 要用 `HtmlService` 回應：`ContentService` 會先回 302 轉址，LINE 會當成失敗。設定頁「最近收到訊息」只記時間和回覆代碼（快取 6 小時），不記內容。
 - **按鈕**（2026-12-22 使用者：希望用按的，不要打字）：每顆按鈕送 postback `do|動作|參數`，由 `lineDo_` 處理；三個地方共用同一組動作：
   - **選單卡片** `lineMenuCard_`（打「選單」或 @機器人；群組、電腦版都能用）、「更多」`lineMoreCard_`（公告列表、讀書、我是誰、說明、各網站連結）。

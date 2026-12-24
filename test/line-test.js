@@ -4,40 +4,44 @@ const fs = require('fs'), vm = require('vm'), path = require('path'), assert = r
 const props = { LINE_TOKEN: 'dummy', LINE_HOOK: 'secret123', GEMINI_KEY: 'dummy' }, cache = {}, sent = [], store = {};
 const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 const addD = n => new Date(Date.parse(today) + n * 864e5).toISOString().slice(0, 10);
+let reads = [], flushed = 0;
 let uu = 0, menuBad = null; const menu = [];
 const ctx = {
   console, JSON,
-  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, getProperties: () => Object.assign({}, props), setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
   HtmlService: { createHtmlOutput: t => ({ t, html: 1 }) }, ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/X/exec' }) },
-  CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
+  CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, getAll: L => { const o = {}; L.forEach(k => { if (cache[k] != null) o[k] = cache[k]; }); return o; }, putAll: o => { Object.assign(cache, o); }, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
   LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
   ContentService: { createTextOutput: t => ({ t }), MimeType: { JSON: 'json' } },
-  Utilities: { formatDate: (d, tz, f) => new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10), base64Encode: () => 'B64', getUuid: () => 'aaaaaaaa-bbbb-4ccc-8ddd-' + String(++uu).padStart(12, '0') },
+  SpreadsheetApp: { flush() { flushed++; } },
+  Utilities: { newBlob: s => ({ getBytes: () => Buffer.from(s) }), formatDate: (d, tz, f) => new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10), base64Encode: () => 'B64', getUuid: () => 'aaaaaaaa-bbbb-4ccc-8ddd-' + String(++uu).padStart(12, '0') },
   UrlFetchApp: { fetch: (url, o) => {
     if (/api-data\.line\.me.*message/.test(url)) return { getResponseCode: () => 200, getBlob: () => ({ getContentType: () => 'image/jpeg', getBytes: () => [1, 2, 3] }) };
     if (/richmenu|githubusercontent|loading\/start/.test(url)) { menu.push({ url, m: o.method || 'get', b: o.contentType === 'application/json' ? JSON.parse(o.payload) : o.payload }); return { getResponseCode: () => (menuBad && menuBad.test(url) ? 500 : 200), getContentText: () => '{"richMenuId":"rm' + menu.length + '"}', getBlob: () => ({ getBytes: () => [9] }) }; }
     if (/profile\//.test(url)) return { getResponseCode: () => 200, getContentText: () => '{"displayName":"小明LINE"}' };
-    if (ctx.line && (/oauth2|bot\/info|channel\/webhook/.test(url))) return ctx.line(url, o);
+    if (ctx.line && (/oauth2?|bot\/info|channel\/webhook/.test(url))) return ctx.line(url, o);
     sent.push({ url, body: JSON.parse(o.payload), auth: o.headers.Authorization }); return { getResponseCode: () => 200, getContentText: () => '{}' }; } },
 };
 ctx.GH_RAW = 'https://raw.githubusercontent.com/x/main/';   // 正式環境在 Updater.gs
 vm.createContext(ctx);
 const src = ['Code.gs', 'Line.gs', 'Study.gs'].map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
 vm.runInContext(src + `
-dataGet_=k=>this.store[k]?JSON.stringify(this.store[k]):'';
-dataSet_=(k,v)=>{this.store[k]=JSON.parse(v)};
-meetingCalRead=()=>this.mc; meetingRead=()=>({weeks:[]});
+dataGet_=k=>{this.reads(k);return this.store[k]?JSON.stringify(this.store[k]):''};
+dataGetMany_=L=>{this.reads('many:'+L.length);return Object.fromEntries(L.map(k=>[k,this.store[k]?JSON.parse(JSON.stringify(this.store[k])):null]))};
+dataSet_=(k,v)=>{this.store[k]=JSON.parse(v);lineStale_([k])};
+meetingCalRead=()=>{this.reads('cal');return this.mc}; meetingRead=()=>({weeks:[]});
 calDocRun_=(doc,name)=>this.ai; attSave_=()=>({id:'f1',own:1}); calWrite_=(k,o)=>{this.cal[k]=o};
 studySS_=()=>this.studySS; studyUserKeys_=()=>Object.keys(this.store).filter(k=>k.indexOf('user/')===0);
 approved_=e=>String(e).slice(-12)==='@example.com';
 admin_=e=>e==='boss@example.com'; authOn=()=>this.auth!==false; sessEmail_=t=>({b:'boss@example.com',r:'r1@example.com'})[t]||'';
-this.T={lineHook_,doPost,lineTok_,studyLineDaily,studyLineWeekly,studyDailyText_,studyWeekText_};`, Object.assign(ctx, { store, cal: {} }));
+this.T={lineHook_,doPost,lineTok_,studyLineDaily,studyLineWeekly,studyDailyText_,studyWeekText_};`, Object.assign(ctx, { store, cal: {}, reads: k => reads.push(k) }));
 store['common/people'] = { people: [{ id: 'r1', n: '小明', full: '王小明', role: 'R', on: true }, { id: 'r2', n: '大華', full: '李大華', role: 'R', on: true }] };
 store['calendar/events'] = { events: [{ id: 'x1', title: '某主任蒞臨演講', cat: 'sem', date: addD(3), time: '18:30', place: '554', aud: 'all' }, { id: 'x2', title: '科部晨會', cat: 'mtg', date: addD(2) }], att: {} };
 store['config/main'] = { cfg: { res: [{ id: 'r1', n: '小明' }], duty: { [today]: ['r1:sec'] }, leaves: [], vsLeaves: [] } };
 ctx.mc = { items: [], leaves: [{ name: '李大華', from: today, to: today, reason: '年休', subs: [{ from: today, to: today, name: '王小明' }] }],
   duty: { [today.slice(0, 7)]: { er: { [today.slice(8)]: { er1: '王小明', er2: '李大華', vs: '趙主治', tot: '' } }, eswl: {}, ward: {} } } };
-const hook = (events, secret) => { sent.length = 0; ctx.T.lineHook_({ parameter: { line: secret || 'secret123' }, postData: { contents: JSON.stringify({ events }) } }); return sent; };
+/* 測試直接改 store（不經過存檔），所以每次先清快取；keep＝保留快取，測快取用 */
+const hook = (events, secret, keep) => { sent.length = 0; reads = []; if (!keep) Object.keys(cache).filter(k => /^ln/.test(k)).forEach(k => delete cache[k]); ctx.T.lineHook_({ parameter: { line: secret || 'secret123' }, postData: { contents: JSON.stringify({ events }) } }); return sent; };
 const text = (t, o) => ({ type: 'message', replyToken: 'rt', source: o || { type: 'group', groupId: 'g1', userId: 'U1' }, message: { type: 'text', text: t } });
 const reply = s => s.map(x => (x.body.messages || []).map(m => m.text || m.altText).join('\n')).join('\n');
 
@@ -148,16 +152,33 @@ assert.ok(!ctx.cal['l:m2']);
   assert.strictEqual(hook([img('m8', 'U2')]).length, 0); assert.ok(/會議 1 場/.test(reply(hook([img('m9', 'U1')])))); assert.strictEqual(hook([img('m10', 'U1')]).length, 0);
   assert.ok(ctx.cal['l:m9'] && !ctx.cal['l:m8'] && !ctx.cal['l:m10']);
   // 底部選單：前面的訊息已經自動裝好一次，之後不再裝
-  const MV = vm.runInContext('LINE_MENU_VER', ctx); assert.strictEqual(props.LINE_MENU_V, MV); const mk = menu.filter(x => /bot\/richmenu$/.test(x.url)); assert.strictEqual(mk.length, 1);
-  const A = mk[0].b.areas; assert.strictEqual(A.length, 10); assert.strictEqual(A[0].action.type, 'uri'); A.forEach((a, i) => A.slice(i + 1).forEach(b => assert.ok(a.bounds.x + a.bounds.width <= b.bounds.x || b.bounds.x + b.bounds.width <= a.bounds.x || a.bounds.y + a.bounds.height <= b.bounds.y, '格子重疊'))); assert.strictEqual(A.reduce((n, a) => n + a.bounds.width * a.bounds.height, 0), 2500 * 1686); A.forEach(a => walk(a)); assert.strictEqual(A[7].action.fillInText, '#公告 ');
+  const MV = vm.runInContext('LINE_MENU_VER', ctx); assert.strictEqual(props.LINE_MENU_V, MV); const mk = menu.filter(x => /bot\/richmenu$/.test(x.url)); assert.strictEqual(mk.length, 2);
+  mk.forEach(x => { const A = x.b.areas; assert.strictEqual(A.length, 10); walk(A); A.forEach((a, i) => A.slice(i + 1).forEach(b => assert.ok(a.bounds.x + a.bounds.width <= b.bounds.x || b.bounds.x + b.bounds.width <= a.bounds.x || a.bounds.y + a.bounds.height <= b.bounds.y, '格子重疊'))); assert.strictEqual(A.reduce((n, a) => n + a.bounds.width * a.bounds.height, 0), 2500 * 1686); });
+  const A = mk[0].b.areas, A2 = mk[1].b.areas; assert.strictEqual(A[0].action.type, 'uri'); assert.strictEqual(A[1].action.displayText, '今天');
+  assert.strictEqual(A[9].action.type + A[9].action.richMenuAliasId, 'richmenuswitchuro-more'); assert.strictEqual(A2[0].action.richMenuAliasId, 'uro-main');
+  assert.deepStrictEqual([...A2.slice(1).map(a => a.action.data).filter(Boolean)], ['do|note', 'do|myduty', 'do|study', 'do|who', 'do|help']);
+  assert.strictEqual(menu.filter(x => /richmenu\/alias$/.test(x.url)).length, 2); assert.strictEqual(hook([pb('do|sw')]).length, 0, '換頁不回話');
+  assert.strictEqual(props.LINE_MENU_ID.split(',').length, 2); assert.strictEqual(A[7].action.fillInText, '#公告 ');
   assert.ok(menu.some(x => /user\/all\/richmenu\//.test(x.url)));
   // 圖片上傳失敗：刪掉建到一半的選單、不影響回覆、30 分鐘內不重試
   props.LINE_MENU_V = 'old'; delete cache.linemenutry; menuBad = /content$/; menu.length = 0;
   assert.ok(/☀️/.test(reply(hook([pb('do|today')])))); assert.strictEqual(props.LINE_MENU_V, 'old'); assert.ok(menu.some(x => x.m === 'delete'));
   menu.length = 0; hook([pb('do|today')]); assert.strictEqual(menu.length, 0); menuBad = null; delete cache.linemenutry; hook([pb('do|today')]); assert.strictEqual(props.LINE_MENU_V, MV);
+  // 快取：第一次一次讀完，第二次完全不讀試算表；資料改了只重讀那一份；讀出來的內容一樣
+  const same = a => { const x = reply(hook([pb(a)])), n1 = reads.slice(), y = reply(hook([pb(a)], '', 1)); assert.strictEqual(x, y); assert.deepStrictEqual(reads, [], a + ' 第二次還在讀：' + reads); return n1; };
+  for (const a of ['today', 'duty', 'mine', 'myduty', 'cal', 'mtg', 'note', 'att', 'who']) { const n = same('do|' + a); assert.ok(n.length <= 2, a + ' 讀太多次：' + n); }
+  same('nr|' + key); same('do|duty|' + addD(-40));
+  hook([pb('do|mine')]); hook([pb('att|' + key + '|m')], '', 1); assert.ok(/我：未定/.test(JSON.stringify(hook([pb('do|att')], '', 1)[0].body))); assert.deepStrictEqual(reads, ['calendar/events'], '只重讀改過的那份'); assert.ok(flushed > 0);
+  assert.ok(!Object.keys(cache).some(k => /機密術式/.test(cache[k])), '刀的內容不進快取');
+  // 快取是昨天的、壞掉、超過 100 KB：都當作沒有，答案照樣對
+  Object.keys(cache).filter(k => /^ln:/.test(k)).forEach(k => { cache[k] = cache[k].replace(/"d":"[\d-]+"/, '"d":"2020-01-01"'); }); assert.ok(/☀️/.test(reply(hook([pb('do|today')], '', 1)))); assert.ok(reads.length > 0);
+  Object.keys(cache).filter(k => /^ln:/.test(k)).forEach(k => { cache[k] = '{壞'; }); assert.ok(/☀️/.test(reply(hook([pb('do|today')], '', 1))));
+  store['line/notices'].items.push({ id: 'big', t: Date.now(), text: '長'.repeat(40000), by: '' }); hook([pb('do|note')]); assert.ok(!cache['ln:line/notices']); store['line/notices'].items.pop();
+  // 每小時先備好 → 第一個按的人就不用讀
+  hook([]); vm.runInContext('lineWarmAll_()', ctx); for (const a of ['today', 'mine', 'duty', 'cal']) { hook([pb('do|' + a)], '', 1); assert.deepStrictEqual(reads, [], a); }
   // 圖片大小符合 LINE 規定（1 MB、2500×1686）
   { const c = msgs(hook([pb('do|menu')]))[0].contents; assert.strictEqual(c.body.contents.reduce((n, r) => n + r.contents.length, 0), 9); assert.ok(/^https:.*img\/line-hero\.png/.test(c.hero.url)); }
-  for (const [f, max] of [['line-hero', 1e6], ['line-icon-192', 6e4]]) assert.ok(fs.statSync(path.join(__dirname, '..', 'img', f + '.png')).size < max, f);
+  for (const [f, max] of [['line-hero', 1e6], ['line-menu2', 1e6], ['line-icon-192', 6e4]]) assert.ok(fs.statSync(path.join(__dirname, '..', 'img', f + '.png')).size < max, f);
   const png = fs.readFileSync(path.join(__dirname, '..', 'img', 'line-menu.png')); assert.ok(png.length < 1e6); assert.deepStrictEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2500, 1686]);
   store['meeting/plan'] = null; store['common/people'].people.length = 2; delete store['days/' + today]; props.LINE_USERS = JSON.stringify({ U1: 'r1' });
 }
@@ -214,12 +235,13 @@ assert.ok(/還沒開放/.test(reply(hook([text('讀書', { type: 'user', userId:
 // ---------- 管理員設定（hub.html#line）：貼 Channel ID＋secret → 換金鑰、填 Webhook、檢查 ----------
 {
   const SEC = '0123456789abcdef0123456789abcdef', TOK = 'STATELESS-TOKEN-1', calls = [];
-  let endpoint = '', active = false, goodSec = SEC, putCode = 200, testMode = 'ok';
+  let endpoint = '', active = false, goodSec = SEC, long = false, longN = 0, putCode = 200, testMode = 'ok';
   const res = (c, j) => ({ getResponseCode: () => c, getContentText: () => JSON.stringify(j) });
   ctx.line = (url, o) => {
     calls.push(url);
+    if (/v2\/oauth\/accessToken/.test(url)) return long && o.payload.client_secret === goodSec ? res(200, { access_token: 'LONG-' + (++longN), expires_in: 2592000 }) : res(400, {});
     if (/oauth2\/v3\/token/.test(url)) return o.payload.client_secret === goodSec && o.payload.client_id === '2001234567' ? res(200, { access_token: TOK, expires_in: 900 }) : res(400, { error: 'invalid_client' });
-    if (!/^Bearer (STATELESS-TOKEN-1|L{80})$/.test(o.headers.Authorization)) return res(401, {});
+    if (!/^Bearer (STATELESS-TOKEN-1|LONG-\d+|L{80})$/.test(o.headers.Authorization)) return res(401, {});
     if (/bot\/info/.test(url)) return res(200, { displayName: '泌尿科小幫手', basicId: '@123abcde', userId: 'Ubot' });
     if (/webhook\/test/.test(url)) { if (testMode !== 'dead') ctx.T.lineHook_({ parameter: { line: endpoint.split('?line=')[1] }, postData: { contents: '{"destination":"x","events":[]}' } }); return res(200, testMode === 'ok' ? { success: true, statusCode: 200 } : { success: false, statusCode: testMode === '302' ? 302 : 500, reason: 'ERROR_STATUS_CODE' }); }
     if (o.method === 'put') { if (putCode < 300) endpoint = JSON.parse(o.payload).endpoint; return res(putCode, {}); }
@@ -266,11 +288,19 @@ assert.ok(/還沒開放/.test(reply(hook([text('讀書', { type: 'user', userId:
   hook([text('值班', dm)], h); assert.strictEqual(calls.filter(u => /oauth2/.test(u)).length, 0);
   v = post('line.state').value; assert.ok(v.msg && v.msg.t && v.reply.v === 200 && !JSON.stringify(v).includes('說明'));
   assert.strictEqual(ctx.T.lineHook_({ parameter: { line: h }, postData: { contents: '{}' } }).html, 1);   // HtmlService：不會 302
+  // 換得到 30 天的金鑰：記起來、25 天內不再換；LINE 說無效就重換一次再送；不回傳給網頁
+  long = true; delete cache.linetok; calls.length = 0;
+  r = hook([text('值班', dm)], h); assert.strictEqual(r[0].auth, 'Bearer LONG-1'); delete cache.linetok; hook([text('值班', dm)], h); assert.strictEqual(calls.filter(u => /oauth/.test(u)).length, 1);
+  assert.ok(!JSON.stringify(post('line.state')).includes('LONG-1'));
+  { const f = ctx.UrlFetchApp.fetch; ctx.UrlFetchApp.fetch = (u, o) => { if (/message\/reply/.test(u) && /LONG-1$/.test(o.headers.Authorization)) { sent.push({ url: u, body: {}, bad: 1 }); return res(401, {}); } return f(u, o); };
+    r = hook([text('值班', dm)], h); assert.ok(r.length === 2 && r[0].bad && r[1].auth === 'Bearer LONG-2'); ctx.UrlFetchApp.fetch = f; }
+  props.LINE_TK = JSON.stringify(Object.assign(JSON.parse(props.LINE_TK), { t: Date.now() - 26 * 864e5 })); r = hook([text('值班', dm)], h); assert.strictEqual(r[0].auth, 'Bearer LONG-3');
+  long = false;
   // 重存一次：換新的秘密字串，舊網址失效
   assert.ok(post('line.save', { id: '2001234567', secret: SEC }).ok); assert.notStrictEqual(props.LINE_HOOK, h); assert.strictEqual(hook([text('說明')], h).length, 0);
   // 改用長期 token：清掉 ID＋secret
   assert.ok(post('line.save', { token: 'L'.repeat(80) }).ok); assert.ok(props.LINE_TOKEN && !props.LINE_SECRET && !props.LINE_CID); assert.strictEqual(ctx.T.lineTok_(), 'L'.repeat(80));
   // 停用
-  assert.strictEqual(post('line.off').value.set, false); assert.ok(!props.LINE_TOKEN && !props.LINE_HOOK);
+  assert.strictEqual(post('line.off').value.set, false); assert.ok(!props.LINE_TOKEN && !props.LINE_HOOK && !props.LINE_TK);
 }
 console.log('✓ 通過');
