@@ -100,7 +100,8 @@ const STUDY_TABS = {
   '設定': ['考試日期', '每日題數', '每日新題上限', '模考題數', '每題秒數', '主題權重', '口試每站分鐘', '口試站數', '口試考官人數', '每日新卡數'],
   '卡片': ['id', '類型', '正面', '背面', '主題', '章號', '出處', '建立日期', '建立者'],   // AI 從 Notion 知識庫產生的單字卡（全科共用）；類型改「停用」就不再出現
   '卡片狀態': ['使用者', '卡片 id', '決定', '難度係數', '間隔天數', '下次日期', '複習次數', '忘記次數', '最後複習'],
-  '卡片紀錄': ['時間', '使用者', '卡片 id', '評分']
+  '卡片紀錄': ['時間', '使用者', '卡片 id', '評分'],
+  '新證據': ['id', '種類', '名稱', '主題', '日期', '內容', '更新時間']   // 科內同事的 UroTrial 週報快照（公開資料），程式自動更新，不要手改
 };
 const STUDY_DEFAULTS = { examDate: '2028-08-01', daily: 10, newMax: 5, mockN: 50, mockSec: 60, weights: '', oralMin: 15, oralN: 1, oralEx: 1, cardNew: 20 };
 const STUDY_BOX_DAYS = [0, 1, 3, 7, 14, 30, 60];          // 盒號 0～6 對應的間隔天數
@@ -672,6 +673,7 @@ function studyApi_(b) {
   if (op === 'cardChs') return studyCardChs_(email);
   if (op === 'cardGen') return studyCardGen_(email, b);
   if (op === 'game') return studyGameApi_(email);
+  if (op === 'news') return studyNewsApi_();
   throw new Error('未知的動作：' + op);
 }
 
@@ -1943,7 +1945,9 @@ function studyRelated_(email, b) {
     .map(c => ({ c: c, s: studyOverlap_(key, studyKeys_(c.name)) + (c.ch === q.ch ? 10 : 0) + (c.link ? 1 : 0) }))
     .filter(x => x.s >= 2).sort((x, y) => y.s - x.s).slice(0, 3)
     .map(x => ({ ch: x.c.ch, name: x.c.name, link: x.c.link }));
-  return { topic: topic, facts: plainF, mnemos: mnemos, chapters: chapters };
+  let trials = [];
+  try { trials = studyNewsMatch_(studyNewsRows_(ss), topic, q.q + ' ' + q.opts.join(' ')); } catch (e) { }   // 新證據只是附加，讀不到不影響相關必背
+  return { topic: topic, facts: plainF, mnemos: mnemos, chapters: chapters, trials: trials };
 }
 
 // ---------- 補主題（考卷第 121～150 題、筆記系統的題目常沒有 12 類主題，統計會全算到「手術及併發症」） ----------
@@ -3145,4 +3149,137 @@ function studyGameApi_(email) {
       const r = F[h % F.length]; g.gift = { title: String(r[1]), body: String(r[2]).slice(0, 400), topic: String(r[5] || '') }; }
   }
   return g;
+}
+
+// ---------- 新證據（科內同事做的 UroTrial 泌尿臨床試驗週報） ----------
+// 來源網站的公開 JSON（沒有開放跨網域，所以由這裡抓）→「新證據」分頁存一份快照 → 網頁、單字卡、錯題本都讀快照。
+// 有人打開「新證據」分頁而且距離上次超過 6 小時才去抓；來源網站停擺就繼續用上次的快照，30 分鐘後再試。
+const STUDY_NEWS_URL = 'https://urotrial-weekly-tw.shady-knoll-9572.chatgpt.site';
+const STUDY_NEWS_KEY = 'study:news:try';
+function studyNewsCat_(d) {
+  const s = String(d || '');
+  const M = [[/小兒/, '小兒泌尿'], [/射精|男性生殖|性功能|不孕/, '男性學（含生殖）'], [/膀胱功能|尿失禁|過動/, '排尿功能障礙＆女性泌尿'], [/手術安全|尿道重建/, '手術及併發症'],
+    [/感染/, '感染'], [/結石/, '結石'], [/攝護腺|前列腺|骨盆疼痛/, '前列腺疾病含癌症'], [/睪丸|陰莖|腎上腺/, '腎上腺＆外生殖器腫瘤'], [/移植/, '移植'], [/外傷/, '外傷'], [/膀胱|MIBC|腎癌|尿上皮/i, '腎臟／輸尿管／膀胱腫瘤']];
+  // 「尿路結石｜…無感染結石疑慮」這類標題以｜前面的疾病為準
+  const h = s.split(/[｜|]/)[0];
+  for (let i = 0; i < M.length; i++) if (M[i][0].test(h)) return M[i][1];
+  for (let i = 0; i < M.length; i++) if (M[i][0].test(s)) return M[i][1];
+  return '';
+}
+function studyNewsTxt_(v, n) { return v == null || typeof v === 'object' ? '' : String(v).trim().slice(0, n || 1500); }
+function studyNewsSrc_(L) {
+  return (Array.isArray(L) ? L : []).filter(x => x && /^https:\/\/[^\s"'<>]+$/.test(String(x.url || ''))).slice(0, 6).map(x => ({ label: studyNewsTxt_(x.label, 60) || '來源', url: String(x.url) }));
+}
+function studyNewsTrial_(t, core) {
+  const o = { name: studyNewsTxt_(t.name, 120), disease: studyNewsTxt_(t.disease, 40), date: studyNewsTxt_(t.date, 10), core: core ? 1 : 0, sources: studyNewsSrc_(t.sources) };
+  ['title', 'phase', 'n', 'inclusion', 'exclusion', 'intervention', 'control', 'followup', 'result', 'caveat', 'metric', 'publication'].forEach(k => { o[k] = studyNewsTxt_(t[k]); });
+  o.unit = studyNewsTxt_(t.unit, 20);
+  const v = Array.isArray(t.values) ? t.values : [], a = Array.isArray(t.arms) ? t.arms : [];
+  if (v.length && v.length === a.length && v.every(x => typeof x === 'number' && isFinite(x) && x >= 0)) { o.values = v.slice(0, 5); o.arms = a.slice(0, 5).map(x => studyNewsTxt_(x, 80)); }
+  o.topic = studyNewsCat_(o.disease);
+  return o;
+}
+function studyNewsGuide_(g) {
+  const o = { id: studyNewsTxt_(g.id, 80), sources: studyNewsSrc_(g.sources), trials: (Array.isArray(g.trials) ? g.trials : []).slice(0, 6).map(x => studyNewsTxt_(x, 120)) };
+  ['org', 'prev', 'version'].forEach(k => { o[k] = studyNewsTxt_(g[k], 40); });
+  ['question', 'before', 'after', 'evidence', 'attribution', 'pearl'].forEach(k => { o[k] = studyNewsTxt_(g[k]); });
+  o.disease = studyNewsTxt_(g.topic, 80);
+  o.topic = studyNewsCat_(o.disease);
+  o.card = 'g' + studyHash_(o.id);
+  return o;
+}
+// 三份 JSON → 分頁的列（純計算）
+function studyNewsBuild_(T, G, H, now) {
+  const rows = [], seen = {};
+  const add = (t, core) => {
+    if (!t || !t.name || !t.title) return;
+    const o = studyNewsTrial_(t, core);
+    if (seen[o.name]) { if (core) seen[o.name].core = 1; return; }
+    seen[o.name] = o;
+  };
+  ((T && T.trials) || []).forEach(t => add(t, false));
+  (Array.isArray(H) ? H : []).forEach(t => add(t, true));   // 精華（經典試驗）
+  const wk = (T && T.weeklyReviews) || {}, last = Object.keys(wk).sort().pop(), names = last && Array.isArray(wk[last].currentWeek || wk[last].records) ? (wk[last].currentWeek || wk[last].records) : [];
+  const meta = { reviewed: studyNewsTxt_(T && T.reviewed, 10), week: studyNewsTxt_(last, 10), added: names.slice(0, 50).map(x => studyNewsTxt_(x, 120)) };
+  rows.push(['meta', '說明', 'UroTrial', '', meta.reviewed, JSON.stringify(meta), now]);
+  Object.keys(seen).forEach(k => { const o = seen[k]; rows.push(['t' + studyHash_(k), '試驗', o.name, o.topic, o.date, JSON.stringify(o), now]); });
+  ((G && G.items) || []).forEach(g => { if (!g || !g.id || !g.question || !g.after) return; const o = studyNewsGuide_(g); rows.push([o.card, '指引', o.question, o.topic, '', JSON.stringify(o), now]); });
+  return rows.map(r => r.map(studyNewsCell_));
+}
+// 文字開頭是 = + - @ 會被試算表當公式，前面補一個空格
+function studyNewsCell_(x) { return /^[=+\-@]/.test(String(x)) ? ' ' + x : x; }
+function studyNewsFetch_(path) {
+  const r = UrlFetchApp.fetch(STUDY_NEWS_URL + path, { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('UroTrial ' + path + ' ' + r.getResponseCode());
+  return JSON.parse(r.getContentText('UTF-8'));
+}
+function studyNewsSync_() {
+  const T = studyNewsFetch_('/api/trials'), G = studyNewsFetch_('/api/guidelines');
+  let H = []; try { H = studyNewsFetch_('/highlight-details.json'); } catch (e) { }
+  const rows = studyNewsBuild_(T, G, H, studyNow_());
+  return studyLock_(() => {
+    const ss = studySS_(), cur = studyTab_(ss, '新證據'), W = STUDY_TABS['新證據'].length;
+    // 抓到的突然少一半以上＝對方網站改版或壞掉，不蓋掉舊快照
+    const n = (L, k) => L.filter(r => r[1] === k).length;
+    ['試驗', '指引'].forEach(k => { if (!n(rows, k) || n(rows, k) * 2 < n(cur.rows, k)) throw new Error('UroTrial 的' + k + '資料不完整，保留上次的'); });
+    cur.sh.getRange(2, 1, rows.length, W).setValues(rows);
+    if (cur.rows.length > rows.length) cur.sh.getRange(2 + rows.length, 1, cur.rows.length - rows.length, W).clearContent();
+    studyNewsCards_(ss, rows);
+    return rows.length;
+  });
+}
+// 指引更新 → 單字卡（卡片分頁，類型「指引」，id 固定：內容更新就改同一張，複習進度不變；被停用的不動）
+function studyNewsCards_(ss, rows) {
+  const tab = studyTab_(ss, '卡片'), at = {}, add = [];
+  tab.rows.forEach((r, i) => { at[String(r[0])] = i; });
+  rows.filter(r => r[1] === '指引').forEach(r => {
+    const g = JSON.parse(r[5]);
+    const front = '【' + (g.version || g.org) + '】' + g.question;
+    const back = studyNewsCell_(g.after) + (g.pearl ? '\n重點：' + g.pearl : '') + (g.before ? '\n' + (g.prev || '前版') + '：' + g.before : '');
+    const row = [g.card, '指引', front, back, g.topic, '', 'UroTrial 週報' + (g.version ? '｜' + g.version : ''), studyToday_(), 'UroTrial'];
+    const i = at[g.card];
+    if (i == null) add.push(row);
+    else if (String(tab.rows[i][1]) !== '停用' && (String(tab.rows[i][2]) !== front || String(tab.rows[i][3]) !== back)) tab.sh.getRange(i + 2, 1, 1, row.length).setValues([row]);
+  });
+  if (add.length) tab.sh.getRange(tab.sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
+}
+function studyNewsRows_(ss) {
+  const o = { meta: null, trials: [], guides: [], synced: '' };
+  studyTab_(ss, '新證據').rows.forEach(r => {
+    if (!r[0]) return;
+    let j; try { j = JSON.parse(String(r[5])); } catch (e) { return; }
+    if (r[1] === '說明') { o.meta = j; o.synced = studyD_(r[6]); } else if (r[1] === '試驗') o.trials.push(j); else if (r[1] === '指引') o.guides.push(j);
+  });
+  return o;
+}
+function studyNewsApi_() {
+  const C = CacheService.getScriptCache();
+  let err = '';
+  if (!C.get(STUDY_NEWS_KEY)) {
+    C.put(STUDY_NEWS_KEY, '1', 1800);   // 先佔住，避免同時很多人一起抓；失敗也等 30 分鐘
+    try { studyNewsSync_(); C.put(STUDY_NEWS_KEY, '1', 21600); } catch (e) { err = String(e.message || e); Logger.log('新證據更新失敗：' + err); }
+  }
+  const o = studyNewsRows_(studySS_());
+  if (!o.trials.length) throw new Error('還沒有資料，請半小時後再試' + (err ? '（' + err + '）' : ''));
+  o.trials.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const m = o.meta || {};
+  return { site: STUDY_NEWS_URL, reviewed: m.reviewed || '', week: m.week || '', added: m.added || [], synced: o.synced, stale: err ? 1 : 0, trials: o.trials, guides: o.guides };
+}
+// 錯題對應的試驗：同一主題，而且題目（含選項）和試驗的治療／對照提到同一種藥才算，最多 2 個；寧可沒有也不要張冠李戴
+const STUDY_NEWS_DRUG = /^(bcg|psma|thiazide|\w*(mab|nib|lutamide|terone|platin|taxel|vedotin|relix|rolimus|rafenib|citabine|thiazide|begron|parib|rubicin|mycin|cabtagene|osin|asteride|nacin|dafil|citrate|purinol|leuprolide|goserelin|zifan|zutifan))$/;
+function studyNewsDrugs_(s) {
+  const o = {};
+  (String(s || '').toLowerCase().match(/[a-z]{3,}/g) || []).forEach(w => { if (STUDY_NEWS_DRUG.test(w)) o[w] = 1; });
+  return o;
+}
+// 同一類主題裡有好幾種癌：題目要提到試驗的那一種病
+const STUDY_NEWS_DIS = [[/腎癌/, /腎(細胞)?癌|腎(臟)?(惡性)?腫瘤|\bRCC\b|renal (cell|mass|tumor|cancer)/i], [/上泌尿/, /上泌尿|腎盂|輸尿管.{0,4}(癌|腫瘤)|UTUC|upper tract/i], [/膀胱癌|晚期泌尿上皮/, /膀胱.{0,6}(癌|腫瘤)|尿路?上皮|[MB]IBC|bladder (cancer|tumor)|urothelial|\bBCG\b/i],
+  [/攝護腺癌/, /(攝護|前列|摄护)腺.{0,4}癌|prostat\w+ (cancer|adenocarcinoma)|CRPC|HSPC|Gleason|\bADT\b/i], [/攝護腺肥大/, /肥大|增生|BPH|LUTS|hyperplasia/i]];
+function studyNewsSameDis_(d, text) { const m = STUDY_NEWS_DIS.find(x => x[0].test(d)); return !m || m[1].test(text); }
+function studyNewsMatch_(N, topic, text) {
+  const k = studyNewsDrugs_(text);
+  if (!Object.keys(k).length) return [];
+  return N.trials.filter(t => t.topic === topic && studyNewsSameDis_(t.disease, text)).map(t => ({ t: t, s: Object.keys(studyNewsDrugs_([t.name, t.title, t.intervention].join(' '))).filter(w => k[w]).length }))
+    .filter(x => x.s).sort((a, b) => b.s - a.s || (b.t.core || 0) - (a.t.core || 0) || (a.t.date < b.t.date ? 1 : -1)).slice(0, 2)
+    .map(x => ({ name: x.t.name, title: x.t.title, result: x.t.result, date: x.t.date }));
 }

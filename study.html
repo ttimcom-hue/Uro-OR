@@ -250,7 +250,7 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--acc);box-sh
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TABS=[['today','今日'],['cards','單字卡'],['plan','計畫'],['mock','模考'],['oral','口試'],['img','影像'],['wrong','錯題'],['nb','讀書室'],['prog','進度'],['bonus','加分'],['bank','題庫']];
+const TABS=[['today','今日'],['cards','單字卡'],['plan','計畫'],['mock','模考'],['oral','口試'],['img','影像'],['wrong','錯題'],['news','新證據'],['nb','讀書室'],['prog','進度'],['bonus','加分'],['bank','題庫']];
 const OK_='study:oral';
 const TOPICS=['結石','前列腺疾病含癌症','腎臟／輸尿管／膀胱腫瘤','腎上腺＆外生殖器腫瘤','生理解剖','排尿功能障礙＆女性泌尿','男性學（含生殖）','小兒泌尿','移植','感染','手術及併發症','外傷'];
 const MK='study:mock';
@@ -669,7 +669,7 @@ function oralResult(){const S=OS,st=['鑑別診斷','檢查','判讀與分期','
 function oralView(){const g=gate();if(g&&!D)return g;if(OS)return oralResult();if(OR)return oralRun();return oralSetup()}
 
 
-function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():tab==='wrong'?wrongView():tab==='nb'?nbView():tab==='cards'?cardsView():oralView()}
+function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():tab==='wrong'?wrongView():tab==='nb'?nbView():tab==='cards'?cardsView():tab==='news'?newsView():oralView()}
 
 function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=isAns(L,it.ans),sec=Math.round((Date.now()-t0)/1000);
  ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();saveToday();gAnswer(ok,it.topic);render();
@@ -988,10 +988,11 @@ function relCore(it){const r=REL[it.id];
  if(!r)return `<button class="btn ghost small" data-rel="${esc(it.id)}">📚 相關必背與筆記</button>`;
  if(r==='busy')return '<p class="muted">找相關必背中…</p>';
  if(r.err)return `<p class="warn">${esc(r.err)}</p>`;
- const mn=r.mnemos||[];
+ const mn=r.mnemos||[],tr=relTrials(r.trials||[]);
+ if(tr&&!r.facts.length&&!r.chapters.length&&!mn.length)return tr;
  if(!r.facts.length&&!r.chapters.length&&!mn.length)return '<p class="muted">必背表裡沒有找到相關的條目（筆記流程補了考點卡之後會變多）。</p>';
  return `${mn.map(m=>`<div class="rv" style="border-left:4px solid var(--gold)"><b>🧠 ${esc(m.item)}</b><div>${esc(m.content)}</div></div>`).join('')}<div class="rv"><b>📚 相關必背</b>${r.facts.map(f=>`<div style="margin:6px 0"><b>${esc(f.item)}</b>：${esc(f.content)}<div class="src">${f.link?`<a href="${esc(f.link)}" target="_blank" rel="noopener">`:''}${esc([f.src,f.ch?'Ch '+f.ch:'',f.pg?'p.'+f.pg:''].filter(Boolean).join('｜')||'筆記')}${f.link?' ↗ 打開筆記</a>':''}</div></div>`).join('')}
-  ${r.chapters.length?`<div class="src">📖 讀這幾章：${r.chapters.map(c=>c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch} ${esc(c.name)}</a>`:`Ch ${c.ch} ${esc(c.name)}`).join('、')}</div>`:''}</div>`}
+  ${r.chapters.length?`<div class="src">📖 讀這幾章：${r.chapters.map(c=>c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch} ${esc(c.name)}</a>`:`Ch ${c.ch} ${esc(c.name)}`).join('、')}</div>`:''}</div>${tr}`}
 async function loadRel(id){REL[id]='busy';render();try{REL[id]=await api('study.related',{id})}catch(e){REL[id]={err:'找不到：'+e.message}}render()}
 function wrongView(){const g=gate();if(g&&!D)return g;
  if(wErr)return `<div class="card"><p class="warn">讀不到：${esc(wErr)}</p><button class="btn ghost" data-w="reload">重新載入</button></div>`;
@@ -1143,16 +1144,51 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
   const bad=nbBad(t+' '+g+' '+d);if(bad)return alert(bad);if(!$('#nbok').checked)return alert('請先確認筆記本沒有病人資料');
   const tp=[...document.querySelectorAll('.nbtp:checked')].map(x=>x.value).filter(x=>TOPICS.indexOf(x)>=0);
   nbSave({id:nbEdit.id||('n'+Date.now().toString(36)),title:t,tag:g,desc:d,url:u,topics:tp,ord:nbEdit.ord||Date.now(),ts:Date.now()})}});
-function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
+/* ===== 新證據：科內同事的 UroTrial 週報（公開資料，後端 study.news 存快照） ===== */
+let NW=null,nwErr='',nwBusy=false,nwTab='guide',nwTopic='',nwQ='',nwNew=false,nwMax=20,nwAdded={};
+const nwUrl=u=>/^https:\/\//.test(String(u||''))?u:'';
+async function loadNews(){if(nwBusy)return;nwBusy=true;nwErr='';try{NW=await api('study.news');cSet('news',NW)}catch(e){nwErr=e.message}nwBusy=false;if(tab==='news')render()}
+const nwLinks=L=>`<div class="src">${(L||[]).filter(x=>nwUrl(x.url)).map(x=>`<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.label)} ↗</a>`).join('　')}</div>`;
+const nwRow=(h,v)=>v?`<p style="margin:6px 0"><b>${h}</b>　${esc(v)}</p>`:'';
+function nwBars(t){if(!t.values||!t.arms)return '';const m=t.unit==='%'?100:Math.max(...t.values)||1;
+ return `<div style="margin:8px 0"><div class="muted">${esc(t.metric)}</div>${t.values.map((v,i)=>`<div style="margin:4px 0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:14px"><span>${esc(t.arms[i])}</span><b>${esc(v)}${esc(t.unit)}</b></div><div style="height:8px;border-radius:4px;background:var(--soft)"><div style="height:8px;border-radius:4px;background:${i?'var(--mut)':'var(--acc)'};width:${Math.min(100,v/m*100)}%"></div></div></div>`).join('')}</div>`}
+function nwTrial(t){return `<details class="card nwt"><summary style="cursor:pointer"><span class="tag">${esc(t.disease)}</span> ${NW.added.indexOf(t.name)>=0?'<span class="tag warnt">🆕 本週</span> ':''}${t.core?'<span class="tag">⭐ 精華</span> ':''}<span class="muted">${esc(t.date)}</span><br><b>${esc(t.name)}</b>　${esc(t.title)}</summary>
+ ${nwRow('結果',t.result)}${nwBars(t)}${nwRow('解讀限制',t.caveat)}${nwRow('設計',[t.phase,t.n?t.n+' 人':'',t.publication].filter(Boolean).join('・'))}${nwRow('收案',t.inclusion)}${nwRow('排除',t.exclusion)}${nwRow('治療組',t.intervention)}${nwRow('對照組',t.control)}${nwRow('追蹤',t.followup)}${nwLinks(t.sources)}</details>`}
+function nwGuide(g){return `<details class="card nwg"><summary style="cursor:pointer"><span class="tag">${esc(g.version||g.org)}</span> <span class="muted">${esc(g.disease)}</span><br><b>${esc(g.question)}</b></summary>
+ ${nwRow('新版',g.after)}${nwRow(esc(g.prev||'前版'),g.before)}${nwRow('證據',g.evidence)}${nwRow('證據和指引的關係',g.attribution)}${g.pearl?`<div class="rv" style="border-left:4px solid var(--gold)"><b>💡 晨會帶走的一點</b><div>${esc(g.pearl)}</div></div>`:''}
+ <div class="row" style="flex-wrap:wrap">${nwAdded[g.card]==='ok'?'<span class="muted">✓ 已加入單字卡</span>':`<button class="btn small" data-nw="card" data-id="${esc(g.card)}" ${nwAdded[g.card]?'disabled':''}>＋ 加入單字卡</button>`}${(g.trials||[]).filter(n=>NW.trials.some(t=>t.name===n)).map(n=>`<button class="btn ghost small" data-nw="trial" data-n="${esc(n)}">看 ${esc(n)}</button>`).join('')}</div>${nwLinks(g.sources)}</details>`}
+function nwList(){const q=nwQ.trim().toLowerCase(),T=nwTab==='trial',hit=x=>(!nwTopic||x.topic===nwTopic)&&(!q||q.split(/\s+/).every(w=>JSON.stringify(x).toLowerCase().includes(w)))&&(!T||!nwNew||NW.added.indexOf(x.name)>=0);
+ const L=(T?NW.trials:NW.guides).filter(hit);
+ return `<p class="muted">${L.length} ${T?'個試驗':'則指引更新'}</p>${L.slice(0,nwMax).map(T?nwTrial:nwGuide).join('')||'<p class="muted">沒有符合的，換個主題或關鍵字。</p>'}${L.length>nwMax?`<button class="btn ghost" data-nw="more">再看 20 個（還有 ${L.length-nwMax}）</button>`:''}`}
+function newsView(){const g=gate();if(g&&!D&&!NW)return g;
+ if(nwErr&&!NW)return `<div class="card"><p class="warn">讀不到：${esc(nwErr)}</p><button class="btn ghost" data-nw="reload">重新載入</button></div>`;
+ if(!NW)return '<p class="muted">載入中…（第一次要抓資料，可能要十幾秒）</p>';
+ const T=nwTab==='trial',tp=TOPICS.filter(t=>(T?NW.trials:NW.guides).some(x=>x.topic===t));
+ return `<div class="card"><h2>📰 新證據</h2><p style="margin:4px 0">指引改了什麼、哪些試驗支持。內容來自科內同事整理的 <a href="${esc(nwUrl(NW.site))}" target="_blank" rel="noopener noreferrer">UroTrial 泌尿臨床試驗週報 ↗</a>，最近查核 ${esc(NW.reviewed||'—')}。</p>
+  <p class="muted" style="margin:4px 0">不是完整的系統性回顧；臨床決策和考試答案請看原文與指引。${NW.stale?'（這次更新失敗，先顯示 '+esc(NW.synced)+' 的資料）':''}</p>
+  <div class="row" style="flex-wrap:wrap"><button class="btn small ${T?'ghost':''}" data-nw="tab" data-t="guide">指引更新 ${NW.guides.length}</button><button class="btn small ${T?'':'ghost'}" data-nw="tab" data-t="trial">試驗 ${NW.trials.length}</button>${T&&NW.added.length?`<button class="btn small ${nwNew?'':'ghost'}" data-nw="new">🆕 本週新增 ${NW.added.length}</button>`:''}</div>
+  <div class="row" style="flex-wrap:wrap;margin-top:8px"><select id="nwtopic" aria-label="主題"><option value="">全部主題</option>${tp.map(t=>`<option ${t===nwTopic?'selected':''}>${esc(t)}</option>`).join('')}</select><input id="nwq" type="search" placeholder="試驗、藥名或關鍵字" aria-label="搜尋新證據" value="${esc(nwQ)}" style="flex:1;min-width:160px"></div></div>
+ <div id="nwlist">${nwList()}</div>`}
+function relTrials(L){return L.length?`<div class="rv"><b>📰 相關試驗</b>${L.map(t=>`<div style="margin:6px 0"><b>${esc(t.name)}</b>（${esc(String(t.date).slice(0,4))}）${esc(t.result)}<div class="src"><a href="#news" data-nw="trial" data-n="${esc(t.name)}">看完整摘要</a></div></div>`).join('')}</div>`:''}
+document.addEventListener('input',e=>{if(e.target.id==='nwq'){nwQ=e.target.value;nwMax=20;$('#nwlist').innerHTML=nwList()}});
+document.addEventListener('change',e=>{if(e.target.id==='nwtopic'){nwTopic=e.target.value;nwMax=20;$('#nwlist').innerHTML=nwList()}});
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-nw]');if(!b)return;const a=b.dataset.nw;
+ if(a==='reload')loadNews();
+ else if(a==='tab'){nwTab=b.dataset.t;nwTopic='';nwNew=false;nwMax=20;render()}
+ else if(a==='new'){nwNew=!nwNew;nwMax=20;render()}
+ else if(a==='more'){nwMax+=20;$('#nwlist').innerHTML=nwList()}
+ else if(a==='trial'){e.preventDefault();nwTab='trial';nwTopic='';nwNew=false;nwQ=b.dataset.n;nwMax=20;if(tab==='news')render();else location.hash='news';scrollTo(0,0)}
+ else if(a==='card'){const id=b.dataset.id;nwAdded[id]='busy';b.disabled=true;try{const r=await api('study.cardDecide',{ids:[id],keep:true});if(!r.n)throw new Error('卡片還沒準備好，稍後再試');nwAdded[id]='ok';if(CD)CD._c=1;b.outerHTML='<span class="muted">✓ 已加入單字卡</span>'}catch(x){delete nwAdded[id];b.disabled=false;alert('加不進去：'+x.message)}}});
+function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb();if(tab==='news'&&stale(NW)&&AUTH.signedIn())loadNews();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
 // 圖表的滑過提示
 document.addEventListener('pointerover',e=>{const g=e.target.closest&&e.target.closest('[data-tip]'),t=$('#tip');if(!t)return;if(!g){t.style.display='none';return}t.textContent=g.dataset.tip;t.style.display='block';const r=g.getBoundingClientRect();t.style.left=Math.min(innerWidth-t.offsetWidth-6,Math.max(6,r.left+r.width/2-t.offsetWidth/2))+'px';t.style.top=Math.max(6,r.top-t.offsetHeight-6)+'px'});
 window.addEventListener('hashchange',route);
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-outlogout]')){e.preventDefault();AUTH.logout()}});
-window.addEventListener('auth:change',()=>{if(!AUTH.signedIn())cClr();if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='prog')loadProg();if(tab==='cards')loadCards();if(tab==='plan')loadPlan();if(tab==='bank')loadBank()}else render()});
+window.addEventListener('auth:change',()=>{if(!AUTH.signedIn())cClr();if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='prog')loadProg();if(tab==='cards')loadCards();if(tab==='news')loadNews();if(tab==='plan')loadPlan();if(tab==='bank')loadBank()}else render()});
 // 本機上次的資料先放進來（只有同一個帳號的），route() 會在背景更新
-if(AUTH.signedIn()){P=cGet('prog');PL=cGet('plan');WR=cGet('wrong');CD=cGet('cards');const b=cGet('bank');if(b&&b.BI){BI=b.BI;BI._c=1;CL=b.CL||null;QD=b.QD||null}
+if(AUTH.signedIn()){P=cGet('prog');PL=cGet('plan');WR=cGet('wrong');CD=cGet('cards');NW=cGet('news');const b=cGet('bank');if(b&&b.BI){BI=b.BI;BI._c=1;CL=b.CL||null;QD=b.QD||null}
  const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items))D=c}
 try{NB=NB||JSON.parse(localStorage.getItem('study:nbc')||'null')}catch(e){}
 route();
@@ -1161,7 +1197,7 @@ nbGet().then(v=>{NB=v;render()}).catch(()=>{});
 // 已經登入過（本機有登入設定和憑證）就馬上讀，不用先等伺服器的登入設定回來（省掉一次 1–3 秒的來回）
 const early=AUTH.known()&&AUTH.on()&&AUTH.signedIn();
 if(early){load();if(X)tick()}
-AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){if(!early){load();if(tab==='prog')loadProg();if(tab==='cards'&&stale(CD))loadCards();if(X)tick()}}else render()});
+AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){if(!early){load();if(tab==='prog')loadProg();if(tab==='cards'&&stale(CD))loadCards();if(tab==='news'&&stale(NW))loadNews();if(X)tick()}}else render()});
 t0=Date.now();
 /* 加到主畫面、分享、toast() 在共用的 site.js */
 window.SITE=Object.assign(window.SITE||{},{page:'study.html',title:'泌尿專科讀書',icon:'study-apple-touch-icon.png?v=2'});
