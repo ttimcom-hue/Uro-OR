@@ -48,11 +48,16 @@ label.f{display:block;font-size:14px;color:var(--mut);margin-top:10px}label.f>*{
 ol{padding-left:22px;margin:6px 0}
 details>summary{cursor:pointer;min-height:36px;padding:6px 0}
 fieldset{border:1px solid var(--line);border-radius:12px;padding:4px 14px 12px;margin:12px 0 0}legend{font-weight:700;padding:0 6px}
+dialog{border:0;border-radius:18px;padding:20px;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.35)}dialog::backdrop{background:rgba(8,18,26,.55)}
+.shr{display:grid;grid-template-columns:190px 1fr;gap:18px;align-items:center}.shr img{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:12px}.shr .btn{width:100%;justify-content:center;margin-top:8px}
+.shl{display:flex;flex-wrap:wrap;gap:0 14px;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:4px 0}
+@media(max-width:480px){.sub{display:none}#who>span{max-width:4.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shr{grid-template-columns:1fr}.shr img{width:min(190px,100%);margin:auto}}
 textarea.code{font:13.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto}
 </style>
 </head>
 <body>
 <header><div class="hrow"><div><h1>醫院共用工具站</h1><div class="sub">用 AI 寫自己的網頁，或改別人的，放上來一起用</div></div><div class="row" id="who" style="flex:none"></div></div><nav class="tabs" id="tabs" aria-label="分頁"></nav></header>
+<dialog id="shd" aria-labelledby="sht"></dialog>
 <main id="m"><p class="muted">載入中…</p></main>
 <script>window.AUTH_NOTE="任何 Google 帳號都可以。登入後就能放作品、改別人的作品、建讀書網站；不會公開你的 email。"</script>
 <script src="auth.js?v=1"></script>
@@ -71,7 +76,7 @@ async function load(){try{D=await api('list');err=''}catch(e){err=e.message}rend
 const inn=()=>AUTH.signedIn(),H=()=>D&&D.hosp||[],my=()=>H()[0]||{};
 const all=()=>D?D.tools.slice().sort((a,b)=>b.ts-a.ts):[];
 const find=id=>all().concat(OPEN_TOOLS.MODES).find(t=>t.id===id);
-const copy=async t=>{try{await navigator.clipboard.writeText(t);return true}catch(e){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();const k=document.execCommand('copy');a.remove();return k}};
+const copy=async t=>{try{await navigator.clipboard.writeText(t);return true}catch(e){const a=document.createElement('textarea');a.value=t;(document.querySelector('dialog[open]')||document.body).appendChild(a);a.select();const k=document.execCommand('copy');a.remove();return k}};
 /* 圖示：有圖用圖，沒有就用名稱第一個字 */
 const ico=(t,href,c,i)=>`<${href?'a '+href:'span'} class="ic" style="--c:${esc(c||COL[[...String(t)].reduce((n,x)=>n+x.codePointAt(0),0)%COL.length])}" ${href?'tabindex="-1" ':''}aria-hidden="true">${i?`<img src="${i}" alt="" width="52" height="52" loading="lazy">`:esc([...String(t).trim()][0]||'·')}</${href?'a':'span'}>`;
 const hero=(t,b)=>`<div class="hero"><p>${t}</p>${b?`<div class="row">${b}</div>`:''}</div>`;
@@ -115,7 +120,7 @@ function vTools(){if(ed)return vEdit();if(dt)return vOne();const A=all(),C=[...n
  const L=A.filter(t=>!cat||(cat==='我的'?t.can:G&&cat===G?t.vis==='grp':t.cat===cat));
  return `${problem()}${okMsg()}${ginv&&!inn()?`<div class="note"><b>你收到奇美群組的邀請。</b>用 Google 帳號登入就加入，不會公開你的 email。<div class="row" style="margin-top:8px">${loginBtn()}</div></div>`:''}${hero('說出想要的網頁，讓 AI 寫好貼上來，就能分享給大家。','<button class="btn" data-a="new">＋ 做一個新的</button>')}
  ${A.length||G?`<div class="row" style="margin:0 0 12px" role="group" aria-label="分類">${['',...(G?[G]:[]),...(has?['我的']:[]),...C].map(c=>`<button class="chip ${cat===c?'on':''}" aria-pressed="${cat===c}" data-a="cat" data-c="${esc(c)}">${c||'全部'}</button>`).join('')}</div>`:''}
- ${G&&cat===G&&D.admin?`<div class="row" style="margin:0 0 12px"><button class="btn g" data-a="ginv">複製邀請連結</button><button class="x" data-a="ginv" data-reset="1">換新連結</button><span id="gm" class="muted" role="status">傳給院內同事，點開登入就加入</span></div>`:''}
+ ${G&&cat===G&&D.admin?`<div class="row" style="margin:0 0 12px"><button class="btn g" data-a="share">邀請同事加入</button></div>`:''}
  ${L.length||!cat?`${L.length?`${cat?'':'<h2 class="sec">大家上傳的</h2>'}<div class="list">${L.map(row).join('')}</div>`:''}${cat?'':[...new Set(OPEN_TOOLS.PROGS.map(x=>x.g))].map(g=>`<h2 class="sec">${g}</h2><div class="list">${OPEN_TOOLS.PROGS.filter(x=>x.g===g).map(prow).join('')}</div>`).join('')}`:`<p class="muted">還沒有只給${esc(G)}看的作品。按「做一個新的」，就是第一個。</p>`}
  <p class="muted" style="margin-top:28px;border-top:1px solid var(--line);padding-top:14px">我們科的作品可以自由修改，保留作者聲明就好（<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/LICENSE" target="_blank" rel="noopener">MIT 授權</a>，作者 江亭易）。<a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">下載全部程式碼</a>・<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/docs/%E5%A4%96%E9%99%A2%E8%87%AA%E5%BB%BA.md" target="_blank" rel="noopener">架設步驟</a></p>`}
 /* 一個作品的頁面：做法、改自誰、留言。網址 open.html?w=代號#tools */
@@ -179,17 +184,31 @@ function vBoard(){
  const join=`<details style="margin-top:10px"><summary class="muted">有邀請碼？加入同事建好的</summary><form id="jf" class="row"><input name="inv" maxlength="8" placeholder="8 碼邀請碼" aria-label="邀請碼" style="flex:0 1 200px"><button class="btn g">加入</button><span id="jm" role="status"></span></form></details>`;
  return `${problem()}${okMsg()}${hero('填醫院和人員，就有你們的刀房調度板和住院醫師排班。刀表和班表不會存在這裡，只在你的裝置。',inn()&&H().length?'':(inn()?'':loginBtn('登入後建立'))+demo)}`+(inn()?list+(H().length?`<details><summary class="muted">再建一個</summary>${form}</details>`:form)+join:'')}
 
+/* 分享：網址、QR code（open-share-qr.png，網址改了要重做）、介紹文字、單頁連結、奇美邀請連結都放這裡 */
+const PUB='https://ttimcom-hue.github.io/Uro-OR/',SHP=[['讀書網站','open.html#study'],['刀房與排班','open.html#board'],['錄音轉筆記','gemini-notes.html']];
+const SHT=`分享「醫院共用工具站」，免費，打開就能看：
+📚 讀書網站：選考試、貼上考古題，就能背題、刷題、模考
+🗓️ 刀房調度板和住院醫師排班：可以建你們醫院自己的版本
+🎙️ 錄音轉筆記：上課錄音變成逐字稿和筆記（用自己的 Gemini 金鑰）
+也可以把你用 AI 寫的小工具放上來一起用。
+${PUB}open.html
+建立或上傳要用 Google 帳號登入。請不要放病人資料。`;
+function vShare(){return `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 id="sht" style="margin:0">分享這個網站</h2><button class="chip" data-a="shx">關閉</button></div>
+ <div class="shr"><img src="open-share-qr.png" alt="醫院共用工具站的 QR code" width="1080" height="1300"><div><button class="btn" data-a="shc" data-u="open.html">複製網址</button><a class="btn g" href="https://line.me/R/share?text=${encodeURIComponent(SHT)}" target="_blank" rel="noopener">用 LINE 傳</a><button class="btn g" data-a="shc">複製介紹文字</button><a class="btn g" href="open-share-qr.png" download="醫院共用工具站-QRcode.png">下載 QR code</a></div></div>
+ <p id="shm" class="muted" role="status" style="min-height:24px;margin:10px 0"></p>
+ ${D&&D.admin&&D.grp?`<div class="shl"><span><b>邀請${esc(D.grp)}同事</b><br><span class="muted">點開登入就加入群組</span></span><span class="row"><button class="lk" data-a="ginv">複製邀請連結</button><button class="lk m" data-a="ginv" data-reset="1">換新連結</button></span></div>`:''}
+ ${SHP.map(([n,u])=>`<div class="shl"><span>只分享「${n}」</span><button class="lk" data-a="shc" data-u="${u}">複製網址</button></div>`).join('')}`}
 function render(){const t=tab(),m=AUTH.me();$('#tabs').innerHTML=TABS.map(([k,n])=>`<a href="#${k}" ${k===t?'aria-current="page"':''}>${n}</a>`).join('');
- $('#who').innerHTML=m?`<span style="font-size:14px">${esc(AUTH.name())}</span><button class="chip" data-a="out">登出</button>`:'<button class="chip" data-alogin>🔑 登入</button>';
+ $('#who').innerHTML='<button class="chip" data-a="share">分享</button>'+(m?`<span style="font-size:14px">${esc(AUTH.name())}</span><button class="chip" data-a="out">登出</button>`:'<button class="chip" data-alogin>🔑 登入</button>');
  $('#m').innerHTML=(t==='tools'?vTools:t==='board'?vBoard:vStudy)()}
 const say=(id,t,bad)=>{const e=$(id);if(e){e.textContent=t;e.className=bad?'bad':'okc'}};
 const go=(fn,id)=>fn().catch(e=>id&&$(id)?say(id,e.message,1):alert(e.message));
 function top_(){render();scrollTo(0,0)}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,t=b.dataset.id&&find(b.dataset.id);if(b.tagName==='A'||b.type==='button')e.preventDefault();
- if(a==='reload')load();else if(a==='out')AUTH.logout();else if(a==='cat'){cat=b.dataset.c;render()}
+ if(a==='reload')load();else if(a==='out')AUTH.logout();else if(a==='share'){const d=$('#shd');d.innerHTML=vShare();d.showModal()}else if(a==='shx')$('#shd').close();else if(a==='shc')copy(b.dataset.u?PUB+b.dataset.u:SHT).then(k=>say('#shm',k?'✓ 已複製，貼給對方就好':'複製失敗，請再按一次',!k));else if(a==='cat'){cat=b.dataset.c;render()}
  else if(a==='back'){ed=qe=pend=dt=null;history.replaceState(null,'',location.pathname+location.hash);top_()}else if(a==='new')fresh();else if(a==='see')see(b.dataset.id)
  else if(a==='saydel'){if(confirm('刪除這則留言？'))go(async()=>{const x=await api('sayDel',{id:dt,sid:b.dataset.s});const o=find(dt);if(o)o.say=x.n;talk=talk.filter(s=>s.id!==b.dataset.s);render()})}
- else if(a==='ginv'){const z=!!b.dataset.reset;if(z&&!confirm('換新的邀請連結？舊連結會失效，已經加入的人不受影響。'))return;go(async()=>{const x=await api('grpLink',{reset:z}),k=await copy(new URL('open.html?join='+x.inv+'#tools',location.href).href);say('#gm',(k?'✓ 已複製':'複製失敗，請再按一次')+`（目前 ${x.n} 人加入）`,!k)},'#gm')}
+ else if(a==='ginv'){const z=!!b.dataset.reset;if(z&&!confirm('換新的邀請連結？舊連結會失效，已經加入的人不受影響。'))return;go(async()=>{const x=await api('grpLink',{reset:z}),k=await copy(new URL('open.html?join='+x.inv+'#tools',location.href).href);say('#shm',(k?'✓ 已複製':'複製失敗，請再按一次')+`（目前 ${x.n} 人加入）`,!k)},'#shm')}
  else if(a==='edit')openEd(t);else if(a==='fork')openEd(t,true)
  else if(a==='prev'){const x=grabT();if(!String(x.html||'').trim())return say('#em','先放程式碼',1);localStorage.setItem('open:draft',JSON.stringify({t:x.t||'試跑',by:'試跑',cat:x.cat,html:x.html}));window.open('open-run.html?draft=1','_blank')}
  else if(a==='ask'){const x=grabT();if(!String(x.want||'').trim()){say('#am','先寫想要什麼',1);return}copy(askT(x)).then(k=>say('#am',k?'✓ 已複製，貼給 AI':'複製失敗',!k))}
@@ -229,6 +248,7 @@ addEventListener('hashchange',()=>{ed=qe=pend=dt=null;msg='';render();scrollTo(0
 /* 奇美群組的邀請連結 ?join=：還沒登入就先記著（登入可能會換頁），登入後自動加入 */
 {const u=new URL(location.href),j=(u.searchParams.get('join')||'').replace(/\W/g,'').slice(0,40);try{if(j)localStorage.setItem('open:join',j);ginv=localStorage.getItem('open:join')||''}catch(e){ginv=j}if(j){u.searchParams.delete('join');history.replaceState(null,'',u.pathname+u.search+u.hash)}}
 async function joinG(){if(!ginv||!inn())return;const v=ginv;ginv='';try{localStorage.removeItem('open:join')}catch(e){}try{const x=await api('grpJoin',{inv:v});await load();cat=x.name;msg='✓ 已加入'+esc(x.name)+'。上面多了「'+esc(x.name)+'」，存作品時也可以選「只有奇美的人」看得到。'}catch(e){msg='<span class="bad">'+esc(e.message)+'</span>'}render()}
+$('#shd').addEventListener('click',e=>{if(e.target===e.currentTarget)e.currentTarget.close()});
 let was=null;addEventListener('auth:change',()=>{const n=AUTH.me()&&AUTH.me().email||'';if(n!==was){was=n;load().then(joinG).then(()=>{if(pend&&n){const p=pend;pend=null;const t=find(p[0]);if(t)openEd(t,p[1])}})}else if(!ed&&!qe)render()});
 was=AUTH.me()&&AUTH.me().email||'';render();AUTH.init(SYNC_URL,'');load().then(joinG).then(()=>{const U=new URLSearchParams(location.search),w=(U.get('w')||'').replace(/[^\w-]/g,'');if(w)return see(w);if(U.get('new')){history.replaceState(null,'',location.pathname+'#tools');return fresh(U.get('new')==='study'?'讀書方式':'')}const id=U.get('edit');if(!id)return;history.replaceState(null,'',location.pathname+'#tools');if(id==='draft')return render();const t=find(id);if(t)openEd(t,!t.can)});
 }
