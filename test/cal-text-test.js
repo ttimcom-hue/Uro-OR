@@ -8,7 +8,7 @@ ctx.calRead_ = () => JSON.parse(JSON.stringify(rows));
 ctx.calWrite_ = (k, o) => { if (o) rows[k] = JSON.parse(JSON.stringify(o)); else delete rows[k]; };
 ctx.meetingCalRead = () => ({}); ctx.dataGet_ = k => data[k] || ''; ctx.dataSet_ = (k, v) => { data[k] = v; };
 ctx.aiCall_ = (c, o) => { asked = { text: c[1].text, schema: o.schema }; return reply; };
-data['common/people'] = JSON.stringify({ people: [{ id: 'a', n: '甲', full: '王甲甲', role: 'R', lv: 'R4' }, { id: 'b', n: '乙', full: '李乙乙', role: 'R', lv: 'R1' }, { id: 'v', n: '丙', full: '趙丙丙', role: 'VS', lv: '主任' }] });
+data['common/people'] = JSON.stringify({ people: [{ id: 'a', n: '甲', full: '王甲甲', role: 'R', lv: 'R4' }, { id: 'b', n: '乙', full: '李乙乙', role: 'R', lv: 'R1' }, { id: 'v', n: '丙', full: '趙丙丙', role: 'VS', lv: '主任' }, { id: 'd', n: '丁', full: '陳丁丁', role: 'R', lv: 'R2', on: false }] });
 const ev = (title, date, who, note = '') => ({ title, date, end: '', time: '', tend: '', place: '', who, kind: '科內會議', note });
 const live = () => Object.values(rows).flatMap(r => r.items).map(x => `${x.d} ${x.title} ${x.who}`).sort();
 
@@ -21,7 +21,7 @@ data['calendar/events'] = JSON.stringify({ who: { 'a:CCC 報告@2027-01-08': ['b
 
 reply = { events: [ev('CCC 報告', '2027-01-08', '王甲甲', '5–7 頁 PPT'), ev('CCC 報告', '2027-01-15', '李乙乙、陳丁丁')], replaces: [1, 2, 2, 99] };
 const T2 = '更新公告 R3-R5 01/08 R1-R2 01/15', B = ctx.meetingText_({ text: T2 });
-assert.ok(/1\. 2027-01-08｜CCC 報告｜李乙乙/.test(asked.text) && /王甲甲（R4）/.test(asked.text) && !/趙丙丙（/.test(asked.text));
+assert.ok(/1\. 2027-01-08｜CCC 報告｜李乙乙/.test(asked.text) && /王甲甲（R4）/.test(asked.text) && /陳丁丁（R2，本月不在科）/.test(asked.text) && !/趙丙丙（/.test(asked.text));
 assert.ok(asked.schema.required.includes('replaces') && asked.schema.properties.events.items.required.includes('note'));
 assert.strictEqual(B.replaced.length, 2);
 const after = ['2027-01-05 半年會預報 李乙乙', '2027-01-08 CCC 報告 王甲甲', '2027-01-15 CCC 報告 李乙乙、陳丁丁'];
