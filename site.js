@@ -14,7 +14,7 @@ try{const st=document.createElement('style');st.textContent='.imodal{position:fi
 /* ===== 介面共用（手機與電腦）=====
    手機（≤700px）：標題列的「分享」「加到主畫面」只留圖示、標題字小一點、副標題只佔一行，內容不會被標題列擠到下面；
    輸入框字 16px（iPhone 點輸入框不會自動放大）；調度板的人員名冊、常用連結連結省略（科務入口就有）。
-   分頁列：手機上固定在畫面最下面（底部導覽列）；可以左右滑時右邊淡出提示，目前分頁不在畫面內時自動捲過去；不顯示捲軸。鍵盤操作有清楚的焦點框。 */
+   分頁列：在標題列下面；手機放不下時可以左右滑，右邊淡出提示，目前分頁不在畫面內時自動捲過去；不顯示捲軸。鍵盤操作有清楚的焦點框。 */
 try{const st=document.createElement('style');st.textContent=`
 :focus-visible{outline:2px solid #2f80ed;outline-offset:2px}
 /* 內文連結用各站主色（--lnk，深色模式自動變亮）；:where 不搶頁面自己的設定 */
@@ -51,14 +51,10 @@ header h1{letter-spacing:.02em}header .hrow{align-items:center}
  header .hbtn,.cats .cat{min-height:36px}header a.hbtn{display:inline-flex;align-items:center}
  input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px!important}
  .hub a[href="hub.html#people"],.hub a[href="hub.html#links"]{display:none!important}
- /* 底部導覽列：分頁列固定在畫面最下面（像一般 App），單手拇指就按得到，捲到下面也不用回頂端換頁 */
- header{padding-bottom:12px!important}
- header .tabs{position:fixed!important;left:0;right:0;bottom:0;z-index:900;margin:0!important;max-width:none!important;background:linear-gradient(light-dark(transparent,rgba(0,0,0,.4)),light-dark(transparent,rgba(0,0,0,.4))) var(--scrub,#0b5563);padding:5px 6px calc(5px + env(safe-area-inset-bottom))!important;gap:2px!important;box-shadow:0 -2px 14px rgba(0,0,0,.2)}
- header .tabs a,header .tabs button{border-radius:10px!important;padding:8px 12px!important;min-height:42px;font-size:14px!important;display:inline-flex!important;align-items:center}
- header .tabs .sep{margin:8px 4px!important}
- body{padding-bottom:calc(66px + env(safe-area-inset-bottom))!important}
- .ertoast{bottom:calc(76px + env(safe-area-inset-bottom))!important}
- .tabs.tabs-more::after{content:'';position:sticky;right:0;flex:none;width:32px;margin-left:-32px;pointer-events:none;background:linear-gradient(to right,transparent,light-dark(var(--scrub,#0b5563),color-mix(in srgb,var(--scrub,#0b5563) 60%,#000)))}
+ /* 分頁列在標題列下面（2026-12-24 從畫面最下面移回來）；放不下時可以左右滑，右邊淡出 */
+ header .tabs{margin-top:10px!important}
+ header .tabs a,header .tabs button{padding:9px 12px!important;font-size:14px!important}
+ .tabs.tabs-more{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent)}
 }`;(document.head||document.documentElement).appendChild(st)}catch(e){}
 /* 標題列圖示：檔名對應的 App 圖示；Google 網址版沒有圖檔路徑，就只顯示標題 */
 try{const f=(location.pathname.split('/').pop()||'index.html').replace('.html',''),p={index:'',hub:'hub-',meeting:'meeting-',calendar:'calendar-',roster:'roster-',cancer:'cancer-',handoff:'handoff-',study:'study-',surg:'surg-',research:'research-'}[f];
@@ -71,7 +67,7 @@ function tabsFix(){document.querySelectorAll('.tabs').forEach(t=>{const upd=()=>
  upd()})}
 try{new MutationObserver(()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,60)}).observe(document.documentElement,{childList:true,subtree:true});addEventListener('resize',()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,120)})}catch(e){}
 /* 提示訊息與複製（頁面直接呼叫 toast()、copyText()） */
-window.toast=function(t){const d=document.createElement('div');d.textContent=t;d.setAttribute('role','status');d.style.cssText='position:fixed;left:50%;bottom:'+(matchMedia('(max-width:700px)').matches?'calc(80px + env(safe-area-inset-bottom))':'24px')+';transform:translateX(-50%);background:#0f262b;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;z-index:10000;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)};
+window.toast=function(t){const d=document.createElement('div');d.textContent=t;d.setAttribute('role','status');d.style.cssText='position:fixed;left:50%;bottom:'+(matchMedia('(max-width:700px)').matches?'calc(24px + env(safe-area-inset-bottom))':'24px')+';transform:translateX(-50%);background:#0f262b;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;z-index:10000;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)};
 window.copyText=async function(t){try{await navigator.clipboard.writeText(t);return true}catch(e){const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}a.remove();return ok}};
 /* 刀房分配的指紋：調度板存刀表時算好每位住院醫師的刀房（days/日期.out={sig,r}），科務入口「我的今天」用同一個算法比對；
    刀表、名單、值班、休假或設定之後又改過就對不上，入口改寫「請看調度板」，不會顯示過期的分配。 */
@@ -188,7 +184,7 @@ function tourPos(){if(!TS)return;const st=TS.L[TS.i],hl=TS.el.querySelector('.tr
  bx.style.left=bx.style.right=bx.style.top=bx.style.bottom='';
  if(!e){Object.assign(bx.style,{left:'50%',top:'50%',transform:'translate(-50%,-50%)'});return}
  bx.style.transform='';const r=e.getBoundingClientRect(),bh=bx.offsetHeight,bw=bx.offsetWidth;
- if(phone){if(r.top+r.height/2>innerHeight/2){bx.style.top='12px'}else{bx.style.bottom='calc(84px + env(safe-area-inset-bottom))'}bx.style.left='12px';bx.style.right='12px';return}
+ if(phone){if(r.top+r.height/2>innerHeight/2){bx.style.top='12px'}else{bx.style.bottom='calc(12px + env(safe-area-inset-bottom))'}bx.style.left='12px';bx.style.right='12px';return}
  let top=r.bottom+14;if(top+bh>innerHeight-10)top=Math.max(10,r.top-bh-14);
  let left=Math.min(Math.max(10,r.left),innerWidth-bw-10);Object.assign(bx.style,{top:top+'px',left:left+'px'})}
 function tourShow(){if(!TS)return;const st=TS.L[TS.i],e=st.s?tfind(st.s):null;
@@ -213,7 +209,7 @@ try{const st=document.createElement('style');st.textContent=`
 .tr-b .tr-go{background:var(--scrub,#0b5563);border-color:var(--scrub,#0b5563);color:#fff;font-weight:700}.tr-b .tr-skip{border:0;color:var(--mut,#587076);padding-left:0}
 #tourBtn{position:fixed;right:18px;bottom:18px;z-index:950;width:44px;height:44px;border-radius:50%;border:0;background:var(--scrub,#0b5563);color:#fff;font:700 20px/1 system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);cursor:pointer;opacity:.85}
 #tourBtn:hover{opacity:1}#tourBtn.off{transform:translateX(70px);opacity:0;pointer-events:none}#tourBtn{transition:transform .2s,opacity .2s}
-@media (max-width:700px){.tr-box{max-width:none;width:calc(100% - 24px)}#tourBtn{bottom:calc(78px + env(safe-area-inset-bottom));right:12px;width:40px;height:40px;font-size:18px}}
+@media (max-width:700px){.tr-box{max-width:none;width:calc(100% - 24px)}#tourBtn{bottom:calc(16px + env(safe-area-inset-bottom));right:12px;width:40px;height:40px;font-size:18px}}
 @media print{#tourBtn{display:none}}`;(document.head||document.documentElement).appendChild(st)}catch(e){}
 function tourInit(){if(!TOURS[page()])return;
  if(!document.getElementById('tourBtn')){const b=document.createElement('button');b.id='tourBtn';b.type='button';b.textContent='?';b.title='使用導覽';b.setAttribute('aria-label','使用導覽');b.addEventListener('click',tourStart);b.addEventListener('focus',()=>b.classList.remove('off'));document.body.appendChild(b);
