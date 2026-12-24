@@ -14,10 +14,12 @@ function defaults(){return{
  caps:{total:10,ol:3,otherMeeting:0.5,localMeeting:0.4,cite:1},  // 0＝沒有上限；ol＝其它國際＋國內合計
  items:[]}}
 var num=function(x){x=parseFloat(x);return isFinite(x)&&x>0?x:0};
+// 共同（第一／通訊）作者人數；勾了「共同第一作者」卻沒填人數，至少當 2 位
+function share(it){return Math.max(it.cofirst?2:1,Math.floor(num(it.authors))||1)}
 function itemPts(it,pts,caps){caps=caps||{};
  var p=0;
  if(it.sec==='journal'){var c=Math.min(num(pts.cite)*num(it.cites),num(caps.cite)||1e9);
-  p=(num(((pts.journal||[])[it.kind]||[])[SEC.journal.grp[it.cat]])+c)/Math.max(1,Math.floor(num(it.authors))||1)}
+  p=(num(((pts.journal||[])[it.kind]||[])[SEC.journal.grp[it.cat]])+c)/share(it)}
  else p=num((pts[it.sec]||[])[it.mode]);
  if(it.dup)return 0;            // 重複送審：皆不計分
  if(it.half)p/=2;               // 會議報告與雜誌同一篇：會議折半
@@ -67,7 +69,7 @@ function fromShared(o){o=o||{};
   meets.push({sec:m.sec,mode:m.mode,title:String(x.title||''),meet:String(x.conf||''),year:y?y[1]:'',place:'',src:'科會投稿狀況'})});
  return{papers:papers,meets:meets}}
 /* ---- 大家目前的加分（估算）：從過去學會題目與刊登（research-past.js 的 RSPAST）、研究論文目錄、科會投稿狀況整理每個人的項目 ---- */
-// 期刊 JCR 分級（JIF 排名百分位，2026-12 查公開網頁：Life Biology 26/109、J Endourol 34/134、Front Nutr Nutrition Q1、BMC Urol 約 45%、Int Arch Allergy Immunol Allergy 24/40、
+// 期刊 JCR 分級（JIF 排名百分位，2026-12 查公開網頁：Life Biology 22/106、J Endourol 34/134、Front Nutr Nutrition Q1、BMC Urol 約 45%、Int Arch Allergy Immunol Allergy 24/40、
 // Int Urol Nephrol 只查到約中段）；沒列到的先當最低一級。都要本人用當年 JCR 確認（ju），Urological Science 依簡章固定前 34%
 var JCR=[[/^urol(ogical)?\.? sci/i,0,1],[/^life\b/i,0],[/^j(ournal of)? endourol/i,0],[/^front(iers in)? nutr/i,0],[/^bmc urol/i,1],[/^int(ernational)? arch(ives of)? allergy/i,1],[/^int(ernational)? urol(ogy and)? nephrol/i,1]];
 function jcrOf(j){j=String(j||'').trim();for(var i=0;i<JCR.length;i++)if(JCR[i][0].test(j))return{kind:JCR[i][1],ju:!JCR[i][2]};return{kind:2,ju:true}}
@@ -83,15 +85,15 @@ function meetItem(conf,how,title){how=String(how||'');if(/待確認|已投稿/.t
  if(amb&&m.sec==='other')m.mode=3;if(amb&&m.sec==='local')m.mode=2;
  return{sec:m.sec,mode:m.mode,title:title,meet:String(conf).replace(/（.*$/,''),year:y,place:'',note:amb?'報告形式不清楚，先算最低，請本人確認':''}}
 /* o={past:RSPAST, papers:rs.load 的論文, subs:meeting/plan.subs, who:{full,n}, now:毫秒, pts}
-   規則（甄審簡章）：論文要第一或通訊作者；同一篇在不同會議只算最高的一場；和自己計分的論文同一篇，會議折半；只算近 5 年。
+   規則（甄審簡章）：論文要第一或通訊作者，共同第一（past.cf）或共同通訊（past.co）除以人數；SCI 論文引用 Urological Science 每篇加分（past.us，被引用不算；登在 Urol Sci 本身的不是 SCI，不加）；同一篇在不同會議只算最高的一場；和自己計分的論文同一篇，會議折半；只算近 5 年。
    回傳加分項目，soon＝已錄取但還沒報告 */
 function records(o){var P=o.past||{},now=o.now||Date.now(),Y=new Date(now).getFullYear(),nn=[o.who.full,o.who.n].map(function(x){return String(x||'').replace(/悦/g,'悅').replace(/醫師|\s/g,'')}).filter(function(x){return x.length>1});
  var me=function(s){s=String(s||'').replace(/悦/g,'悅').replace(/醫師|\s/g,'');return!!s&&nn.some(function(n){return s.indexOf(n)>=0})},pts=o.pts||defaults().pts,old=function(y){return y&&+y<Y-5};
  var J=[],M=[],keyOf=function(c){return[(String(c).match(/PMID:?\s*(\d+)/i)||[])[1]||'',((String(c).match(/10\.\d{4,}\/[^\s，。；]+/)||[])[0]||'').toLowerCase().replace(/\.$/,'')]};
- var paper=function(t,cite,jn,first,own,extra){var k=keyOf(cite),corr=(P.corr||{})[k[0]]||(P.corr||{})[k[1]]||[],c=corr.some(me);if(!first&&!c)return false;
+ var paper=function(t,cite,jn,first,own,extra){var k=keyOf(cite),corr=(P.corr||{})[k[0]]||(P.corr||{})[k[1]]||[],c=corr.some(me),cf=(P.cf||{})[k[0]]||(P.cf||{})[k[1]],eq=!!cf&&cf.length>1&&cf.some(me),us=(P.us||{})[k[0]];if(us===undefined)us=(P.us||{})[k[1]];first=first||eq;if(!first&&!c)return false;
   var y=(String(cite).match(/\b20\d\d\b/)||[])[0]||'';if(old(y))return false;if(J.some(function(x){return x.k[1]&&x.k[1]===k[1]||same(x.title,t)}))return true;
-  var g=jcrOf(jn),n=first?1:((P.co||{})[k[0]]||1);
-  J.push(Object.assign({sec:'journal',kind:g.kind,cat:catByTitle(own||t),authors:n,title:t,jname:jn,year:y,k:k,cite:cite,role:first?'第一作者':'通訊作者',note:[g.ju?'JCR 分級待確認':'',n>1?n+' 位共同通訊，除以人數':''].filter(Boolean).join('；')},extra||{}));return true};
+  var g=jcrOf(jn),n=first?(eq?cf.length:1):((P.co||{})[k[0]]||(P.co||{})[k[1]]||1),uj=/^urol(ogical)?\.? sci/i.test(jn);
+  J.push(Object.assign({sec:'journal',kind:g.kind,cat:catByTitle(own||t),authors:n,cofirst:eq,cites:uj?0:us||0,title:t,jname:jn,year:y,k:k,cite:cite,role:eq?'共同第一作者':first?'第一作者':'通訊作者',note:[g.ju?'JCR 分級待確認':'',!uj&&us===undefined?'引用 Urol Sci 的篇數沒查到，先算 0':'',first&&!cf?'有沒有共同第一作者還沒查到，有的話要除以人數':''].filter(Boolean).join('；')},extra||{}));return true};
  var add=function(list,half){var b=null;list.forEach(function(x){if(!x||old(x.year))return;var p=itemPts(x,pts);if(!b||p>b.p)b={p:p,x:x}});if(b){if(half)b.x.half=true;if(list.filter(Boolean).length>1)b.x.note=[b.x.note,'同一題報告多場，只算最高的一場'].filter(Boolean).join('；');M.push(b.x)}};
  var past=(P.items||[]).slice(),subs=(o.subs||[]).filter(function(s){return s&&!s.del&&/^接受/.test(s.st||'')&&me(s.who)}),used={};
  past.forEach(function(x){var u=x.pub,got=false;if(u)got=paper(u.t,u.cite,String(u.cite).replace(/\s+20\d\d.*$/,'').trim(),me((u.au||[])[0]),u.t);
@@ -107,6 +109,6 @@ function records(o){var P=o.past||{},now=o.now||Date.now(),Y=new Date(now).getFu
 // 每個人的總分：now＝已報告、已刊登的；all＝再加上已錄取還沒報告的
 function board(o){return(o.people||[]).map(function(p){var it=records(Object.assign({},o,{who:p})),d=defaults(),c=function(L){return calc({pts:d.pts,caps:d.caps,items:L})};
  return{p:p,items:it,now:c(it.filter(function(x){return!x.soon})),all:c(it)}})}
-var api={records:records,board:board,jcrOf:jcrOf,SEC:SEC,defaults:defaults,calc:calc,itemPts:itemPts,meetSec:meetSec,fromShared:fromShared};
+var api={share:share,records:records,board:board,jcrOf:jcrOf,SEC:SEC,defaults:defaults,calc:calc,itemPts:itemPts,meetSec:meetSec,fromShared:fromShared};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.BONUS=api;
 })(typeof window!=='undefined'?window:this);
