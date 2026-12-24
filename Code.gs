@@ -14,6 +14,7 @@ function dataSetMany_(pairs){const L=LockService.getScriptLock();L.waitLock(2800
    const parts=[];for(let i=0;i<v.length||i===0;i+=CHUNK_)parts.push(v.slice(i,i+CHUNK_));
    const vals=[parts[0],now].concat(parts.slice(1).map(x=>'~'+x));const w=Math.max(vals.length,lc-1);while(vals.length<w)vals.push('');
    const rg=s.getRange(r,2,1,w);if(parts.length>1)rg.setNumberFormat('@');rg.setValues([vals])}}finally{L.releaseLock()}
+  if(typeof lineStale_==='function')try{lineStale_(pairs.map(p=>String(p[0])))}catch(e){console.log('lineStale',e)}  // LINE 機器人的快取作廢（Line.gs）
   if(typeof pushHook_==='function')try{pushHook_(pairs)}catch(e){console.log('pushHook',e)}  // 新急診刀／公告 → 手機通知（Push.gs）
   return true}
 function dataGetMany_(keys){const s=sh(),n=s.getLastRow(),m={};if(n)s.getRange(1,1,n,Math.max(3,s.getLastColumn())).getValues().forEach(r=>{if(r[0])m[r[0]]=joinRow_(r.slice(1))});
@@ -85,7 +86,7 @@ function meetingRead(){const sh=mtgSheet_(),n=sh.getLastRow();let ts=0,left=0;co
   weeks.sort((a,b)=>a.d<b.d?1:-1);return{ts,left,weeks}}
 function meetingWrite_(o){const sh=mtgSheet_();sh.clearContents();
   const rows=[['ts',String(o.ts)],['left',String(o.left||0)]].concat(o.weeks.map(w=>[w.d,JSON.stringify(w)]));
-  const rg=sh.getRange(1,1,rows.length,2);rg.setNumberFormat('@');rg.setValues(rows);SpreadsheetApp.flush()}
+  const rg=sh.getRange(1,1,rows.length,2);rg.setNumberFormat('@');rg.setValues(rows);SpreadsheetApp.flush();if(typeof lineStale_==='function')try{lineStale_(['meeting/drive'])}catch(e){}}
 // 一次最多跑 4.5 分鐘（Apps Script 上限 6 分鐘）；沒讀完的 1 分鐘後自動接著讀，讀過且沒改的簡報不會重讀
 function meetingScan(){const t0=Date.now();
   const old=meetingRead(),cache={},byFolder={};
@@ -440,7 +441,8 @@ function calSheet_(){const ss=SpreadsheetApp.getActiveSpreadsheet();return ss.ge
 function calRead_(){const sh=calSheet_(),n=sh.getLastRow(),R={};if(n)sh.getRange(1,1,n,2).getDisplayValues().forEach(r=>{if(r[0]){try{R[r[0]]=JSON.parse(r[1])}catch(e){}}});return R}
 function calWrite_(k,obj,dropPrefix){const L=LockService.getScriptLock();L.waitLock(20000);try{const sh=calSheet_(),n=sh.getLastRow();
   const rows=n?sh.getRange(1,1,n,3).getValues():[];for(let i=rows.length-1;i>=0;i--){const key=String(rows[i][0]);if(key===k||(dropPrefix&&key.indexOf(dropPrefix)===0))sh.deleteRow(i+1)}
-  if(obj){const r=sh.getLastRow()+1,rg=sh.getRange(r,1,1,3);rg.setNumberFormat('@');rg.setValues([[k,JSON.stringify({ts:Date.now(),...obj}),new Date().toISOString()]])}}finally{L.releaseLock()}}
+  if(obj){const r=sh.getLastRow()+1,rg=sh.getRange(r,1,1,3);rg.setNumberFormat('@');rg.setValues([[k,JSON.stringify({ts:Date.now(),...obj}),new Date().toISOString()]])}}finally{L.releaseLock()}
+  if(typeof lineStale_==='function')try{lineStale_(['meeting/cal'])}catch(e){}}
 /* meeting/cal：行事曆的補充活動 {ts, ai:有沒有金鑰, items:[{sk 來源鍵, src 來源說明, kind, title, d, end, t, tend, place, who, url}],
    duty:{'YYYY-MM':{ts,src,ward:{DD:{w1,sec,icu,tot}},er:{DD:{er1,er2,vs,tot}},eswl:{DD:{r,vs}},sat:{DD:{or:[名],opd:[名]}},staff:{vs:[名],r:[名],np:[名]}}}, leaves:[{name,from,to,reason,subs:[{from,to,name}],src}]}
    班表：同一個月較新的檔案蓋過較舊的（逐日）；休假：同一人同一天開始的只留較新的一筆 */

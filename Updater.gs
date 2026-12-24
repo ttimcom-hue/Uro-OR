@@ -84,6 +84,8 @@ function ghAutoUpdate() {
   try { if (typeof meetingCal === 'function') meetingCal(); } catch (e) { console.log(e); }
   // 行事曆：同步到大家訂閱的 Google 日曆（Code.gs gcalSyncAll_，要先授權日曆權限）
   try { if (typeof gcalSyncAll_ === 'function') gcalSyncAll_(); } catch (e) { console.log(e); }
+  // LINE 機器人：先把班表、行程備進快取，按按鈕才快（Line.gs，沒設定機器人就不做）
+  try { if (typeof lineWarmAll_ === 'function') lineWarmAll_(); } catch (e) { console.log(e); }
 }
 
 // 交班單小幫手（HandoffDoc.gs）裝在交班單 Google 文件自己的 Apps Script 專案；
