@@ -418,6 +418,7 @@ function setupPage(){const C=CAL(),R=C.rules.filter(r=>!r.del);
   ${mev.length?`<table class="stack"><tbody>${mev.map(e=>`<tr><td data-l="會議"><b>${esc(e.title)}</b> <span class="note">${md(e.date)}${e.end&&e.end>e.date?' ～ '+md(e.end):''}</span></td><td data-l="分類"><select data-ch="mcat" data-id="${esc(e.id)}">${ECATS.map(([k,n])=>`<option value="${k}" ${(C.mcat[e.id]||mDefCat(e.title))===k?'selected':''}>${n}</option>`).join('')}</select></td><td data-l="顯示"><label class="row" style="gap:4px"><input type="checkbox" data-ch="hideM" data-id="${esc(e.id)}" ${C.hideM[e.id]?'':'checked'} style="min-height:0">顯示在行事曆</label></td></tr>`).join('')}</tbody></table>`:'<p class="note">泌尿科科會目前沒有登記的會議。</p>'}
   <p class="note"><a href="meeting.html#plan">到泌尿科科會新增會議 →</a></p></section>`}
 let aiTxtMsg='';
+const repTxt=v=>(v.replaced||[]).length?`。取代舊的 ${v.replaced.length} 筆：${v.replaced.map(x=>`${md(x.d)} ${x.title}${x.who?'（'+x.who+'）':''}`).join('；')}（刪除這則公告會還原）`:'';
 function aiSection(){const M=S.mc||{},L=M.items||[],src={};L.forEach(x=>{if(/^[ufwlt]:/.test(x.sk||'')){(src[x.sk]=src[x.sk]||{n:0,label:x.src}).n++}});
  /* 新版 Apps Script 有 files（含只有班表、沒有會議的檔案） */
  (M.files||[]).forEach(f=>{const o=src[f.k]=src[f.k]||{n:f.n,label:f.src};o.extra=[f.duty?`值班 ${f.dn} 天（${+f.duty.slice(0,4)}/${+f.duty.slice(5)}）`:'',f.lv?`休假代理 ${f.lv} 筆`:'',f.err?`⚠ 有部分沒讀到（${f.err.slice(0,40)}）${f.retry?'，下個小時自動重讀':'，請重新上傳'}`:''].filter(Boolean).join('、')});
@@ -677,7 +678,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(k==='mdel'){const o=findOcc(b.dataset.k);if(o&&confirm(`刪除「${o.title}」？（泌尿科科會也會一起刪除）`)){openKey='';savePlanM(M=>{const x=M.events.find(y=>y.id===o.id);if(x){x.del=true;x.ts=Date.now()}})}}
  else if(k==='confnow'){const m=$('#confmsg');if(m)m.textContent='上網查詢中…（約 1–3 分鐘）';fetch(q_('action=confRefresh')).then(r=>r.json()).then(j=>{if(!j.ok)throw new Error(j.err==='auth'?'請先登入（右上角）':j.err);S.mc=j.value.cal;render();toast('已更新：'+(j.value.log.join('、')||'沒有變更'))}).catch(e=>{const m=$('#confmsg');if(m)m.textContent='失敗：'+e.message})}
  else if(k==='aitxt'){const t=($('#aitxt')||{}).value||'',m=$('#aitxtmsg');if(t.trim().length<6)return alert('請先貼上公告文字');if(m)m.textContent='AI 辨識中…（約 20 秒）';
-  aiPost({action:'meetingText',text:t}).then(v=>{S.mc=v.cal;const msg=v.n?`✓ ${v.n} 筆：${(v.items||[]).map(x=>`${md(x.d)} ${x.title}${x.who?'（'+x.who+'）':''}`).join('；')}`:'✗ 沒有讀到會議或日期';aiTxtMsg=msg;render();toast(msg.slice(0,60))},e=>{aiTxtMsg='失敗：'+e.message;render()})}
+  aiPost({action:'meetingText',text:t}).then(v=>{S.mc=v.cal;const msg=(v.n?`✓ ${v.n} 筆：${(v.items||[]).map(x=>`${md(x.d)} ${x.title}${x.who?'（'+x.who+'）':''}`).join('；')}`:(v.replaced||[]).length?'✓':'✗ 沒有讀到會議或日期')+repTxt(v);aiTxtMsg=msg;render();toast(msg.slice(0,60))},e=>{aiTxtMsg='失敗：'+e.message;render()})}
  else if(k==='aidel'){if(confirm('刪除這份行程匯入的所有活動？'))aiPost({action:'calDel',k:b.dataset.k}).then(v=>{S.mc=v;render()},e=>alert('刪除失敗：'+e.message))}
  else if(k==='hidem'){const id=b.dataset.id;saveCal(C=>{if(C.hideM[id])delete C.hideM[id];else C.hideM[id]=1})}
  else if(k==='ics'){const pg=page(),[a,z]=rangeOf(pg==='setup'?'list':pg);let O=occs(a,z);if(pg==='list'&&noRoutine)O=O.filter(o=>o.src!=='r');if(!O.length)return alert('這個畫面沒有活動');dlIcs(O,'泌尿科行事曆_'+a)}
