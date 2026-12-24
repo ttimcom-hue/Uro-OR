@@ -799,7 +799,7 @@ async function bonusImport(){bImpBusy=true;bImpMsg='';render();
 /* 大家目前的加分（估算）：科內登入才看得到；資料來自 research-past.js、研究論文目錄、科會投稿狀況，計算在 BONUS.board */
 let BB=null,bbBusy=false,bbErr='';
 async function boardLoad(){if(bbBusy||OUT()||!(AUTH.signedIn&&AUTH.signedIn()))return;bbBusy=true;bbErr='';
- try{const past=window.RSPAST||await new Promise((ok,no)=>{const s=document.createElement('script');s.src=(location.protocol==='https:'&&/googleusercontent/.test(location.host)?BCDN:'')+'research-past.js?v=3';s.onload=()=>ok(window.RSPAST);s.onerror=()=>no(new Error('過去的學會題目抓不到'));document.head.appendChild(s)});
+ try{const past=window.RSPAST||await new Promise((ok,no)=>{const s=document.createElement('script');s.src=(location.protocol==='https:'&&/googleusercontent/.test(location.host)?BCDN:'')+'research-past.js?v=4';s.onload=()=>ok(window.RSPAST);s.onerror=()=>no(new Error('過去的學會題目抓不到'));document.head.appendChild(s)});
   const j=await(await fetch(SYNC_URL+'?keys='+encodeURIComponent('common/people,meeting/plan'))).json();if(!j||!j.ok)throw new Error('名冊讀不到');
   const v=j.value||{},all=((v['common/people']||{}).people||[]).filter(p=>p&&p.role==='R'),subs=(v['meeting/plan']||{}).subs||[];let papers=[],w='';
   try{papers=((await api('rs.load'))||{}).papers||[]}catch(e){w='研究論文目錄讀不到，只算已整理的刊登'}
