@@ -302,8 +302,8 @@ function rosterAliases_(){const out=[];try{const R=JSON.parse(dataGet_('common/p
   ALIAS_DEF.forEach(d=>{if(!out.some(x=>x[0]===d[0]))out.push(d)});return out}
 /* who 欄位裡的英文名／暱稱換成中文名（AI 沒換到時補救）：「Gary」「@Gary」「Jeremy Lin（林仁傑）」 */
 function aliasWho_(who,A){return String(who||'').split(/[、,，]/).map(s=>s.trim().replace(/^@/,'')).filter(Boolean).map(s=>{const zh=s.match(/[（(]\s*([\u4e00-\u9fff]{2,4})\s*[)）]/);if(zh)return zh[1];const a=A.find(x=>x[0]===s.toLowerCase());return a?a[1]:s}).filter((v,i,L)=>L.indexOf(v)===i).join('、')}
-/* 名冊級別（貼上公告寫「R3-R5」時用）：「高偉鈞（R4）」；主治不列 */
-function rosterLevels_(){try{const R=JSON.parse(dataGet_('common/people')||'null');return((R&&R.people)||[]).filter(p=>p&&p.on!==false&&(p.role==='R'||p.role==='F')&&p.lv).map(p=>(p.full||p.n)+'（'+p.lv+'）').slice(0,60)}catch(e){return[]}}
+/* 名冊級別（貼上公告寫「R3-R5」時用）：「姓名（R4）」；主治不列；本月不在科的也列（外訓中的人一樣要報告） */
+function rosterLevels_(){try{const R=JSON.parse(dataGet_('common/people')||'null');return((R&&R.people)||[]).filter(p=>p&&(p.role==='R'||p.role==='F')&&p.lv).map(p=>(p.full||p.n)+'（'+p.lv+(p.on===false?'，本月不在科':'')+'）').slice(0,60)}catch(e){return[]}}
 function rosterNames_(){try{const R=JSON.parse(dataGet_('common/people')||'null');return((R&&R.people)||[]).filter(p=>p&&p.on!==false).map(p=>p.full||p.n).filter(Boolean).slice(0,80)}catch(e){return[]}}
 function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
   /* 分兩次問：①會議＋休假代理 ②三張班表。一次全部問，四頁的人力表 PDF 回覆太長會被截斷、整份失敗；分開後一次失敗也保留另一次 */
@@ -324,7 +324,7 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
     +((opt.levels||[]).length?'住院醫師級別：'+opt.levels.join('、')+'。\n':'')
     +((opt.prior||[]).length?'行事曆上已有的公告活動（編號. 日期｜名稱｜人員）：\n'+opt.prior.map((x,i)=>(i+1)+'. '+x.d+'｜'+x.title+'｜'+(x.who||'')).join('\n')
       +'\n這則公告可能是在更改上面的活動（改日期、互換、換人、加要求、取消）。有更改時：replaces 列出被更改或取消的編號，events 列出更改後的完整內容（名稱沿用原本的寫法，沒改到的時間、地點、人員照舊）；沒有關係或沒改到的活動不要放進 replaces，也不要重複列。\n':'replaces 給空陣列。\n')
-    +'公告用級別分組（例如「R3-R5 01/08」）時，who 寫出每個人的名字：先從已有活動的同一批名單裡挑符合級別的人，沒有名單才用級別表；公告另外點名改日期的人（例如「@某某 你 1/15 報告」）以點名為準，只放在點名的那天，就算跟公告寫的人數不合也一樣。\n':'';
+    +'公告用級別分組（例如「R3-R5 01/08」）時，who 寫出每個人的名字：先從已有活動的同一批名單裡挑符合級別的人，沒有名單才用級別表（CR 算最高年級，「R3-R5」包含 CR；本月不在科的人也算）；公告另外點名改日期的人（例如「@某某 你 1/15 報告」）以點名為準，只放在點名的那天，就算跟公告寫的人數不合也一樣。\n':'';
   try{Object.assign(r,aiCall_([doc,{type:'text',text:head+txtHint
     +'請只讀「開會行程表」、研討會邀請函或會議時程（events），以及人力表下方的休假、出國、訓練與代理說明（leaves）。\n'
     +'events：每一場會議：日期（YYYY-MM-DD，年份看文件標題）、開始與結束時間、名稱、主講人或負責人（who，人名去掉稱謂、多人用「、」）、地點、類別。'
