@@ -477,7 +477,8 @@ function lineDoc_(ev, id, name) {
 function lineTextCal_(ev, text) {
   let msg;
   lineLoad_(ev);
-  try { const v = meetingText_({ text }, true); msg = v.n ? lineResult_(v.n, 0, '', 0, '公告') + '\n' + v.items.slice(0, 8).map(x => `・${x.d.slice(5).replace('-', '/')} ${x.title}${x.who ? '（' + x.who + '）' : ''}`).join('\n') : '這段文字沒有讀到會議或日期。'; } catch (e) { msg = '辨識失敗：' + String(e.message || e).slice(0, 120); }
+  try { const v = meetingText_({ text }, true); msg = v.n ? lineResult_(v.n, 0, '', 0, '公告') + '\n' + v.items.slice(0, 8).map(x => `・${x.d.slice(5).replace('-', '/')} ${x.title}${x.who ? '（' + x.who + '）' : ''}`).join('\n') : (v.replaced || []).length ? '✓ 已更新行事曆' : '這段文字沒有讀到會議或日期。';
+    if ((v.replaced || []).length) msg += '\n取代舊的 ' + v.replaced.length + ' 筆：\n' + v.replaced.slice(0, 8).map(x => `・${x.d.slice(5).replace('-', '/')} ${x.title}${x.who ? '（' + x.who + '）' : ''}`).join('\n'); } catch (e) { msg = '辨識失敗：' + String(e.message || e).slice(0, 120); }
   lineReply_(ev, lineQuick_([lineText_(msg)], [lineQ_('🗓 看行程', 'do|cal'), lineQ_('🖼 再傳一張', 'do|img'), lineQ_('📋 選單', 'do|menu')]));
 }
 function lineUrl_(ev, url) {

@@ -236,7 +236,7 @@ const AI_EV_SCHEMA={type:'object',additionalProperties:false,required:['events']
   place:{type:'string'},who:{type:'string',description:'主講人／負責人／主辦單位，沒有就空字串'},kind:{type:'string',enum:AI_KINDS}}}}}};
 const aiD_=s=>/^20\d\d-\d\d-\d\d$/.test(String(s||''))?String(s):'',aiT_=s=>{const m=String(s||'').match(/^(\d{1,2}):(\d\d)/);return m&&+m[1]<24?m[1].padStart(2,'0')+':'+m[2]:''};
 function aiEvents_(content){const r=Array.isArray(content)?aiCall_(content,{schema:AI_EV_SCHEMA}):content;
-  return ((r&&r.events)||[]).map(e=>({title:String(e.title||'').trim().slice(0,60),d:aiD_(e.date),end:aiD_(e.end),t:aiT_(e.time),tend:aiT_(e.tend),place:String(e.place||'').slice(0,60),who:String(e.who||'').slice(0,40),kind:AI_KINDS.indexOf(e.kind)>=0?e.kind:'其他'}))
+  return ((r&&r.events)||[]).map(e=>({title:String(e.title||'').trim().slice(0,60),d:aiD_(e.date),end:aiD_(e.end),t:aiT_(e.time),tend:aiT_(e.tend),place:String(e.place||'').slice(0,60),who:String(e.who||'').slice(0,40),kind:AI_KINDS.indexOf(e.kind)>=0?e.kind:'其他',...(e.note?{note:String(e.note).slice(0,120)}:{})}))
     .filter(e=>e.title&&e.d).map(e=>{if(e.end&&e.end<=e.d)e.end='';return e}).slice(0,60)}
 const AI_IMG=/\.(png|jpe?g|gif|webp)$/i,AI_CLIN=/預報|\bMM\b|Mortality|Morbidity|case|個案|病例|再入院|事件|影像學|術後|併發/i;
 const aiMime_=n=>/\.png$/i.test(n)?'image/png':/\.gif$/i.test(n)?'image/gif':/\.webp$/i.test(n)?'image/webp':'image/jpeg';
@@ -301,6 +301,8 @@ function rosterAliases_(){const out=[];try{const R=JSON.parse(dataGet_('common/p
   ALIAS_DEF.forEach(d=>{if(!out.some(x=>x[0]===d[0]))out.push(d)});return out}
 /* who 欄位裡的英文名／暱稱換成中文名（AI 沒換到時補救）：「Gary」「@Gary」「Jeremy Lin（林仁傑）」 */
 function aliasWho_(who,A){return String(who||'').split(/[、,，]/).map(s=>s.trim().replace(/^@/,'')).filter(Boolean).map(s=>{const zh=s.match(/[（(]\s*([\u4e00-\u9fff]{2,4})\s*[)）]/);if(zh)return zh[1];const a=A.find(x=>x[0]===s.toLowerCase());return a?a[1]:s}).filter((v,i,L)=>L.indexOf(v)===i).join('、')}
+/* 名冊級別（貼上公告寫「R3-R5」時用）：「姓名（R4）」；主治不列；本月不在科的也列（外訓中的人一樣要報告） */
+function rosterLevels_(){try{const R=JSON.parse(dataGet_('common/people')||'null');return((R&&R.people)||[]).filter(p=>p&&(p.role==='R'||p.role==='F')&&p.lv).map(p=>(p.full||p.n)+'（'+p.lv+(p.on===false?'，本月不在科':'')+'）').slice(0,60)}catch(e){return[]}}
 function rosterNames_(){try{const R=JSON.parse(dataGet_('common/people')||'null');return((R&&R.people)||[]).filter(p=>p&&p.on!==false).map(p=>p.full||p.n).filter(Boolean).slice(0,80)}catch(e){return[]}}
 function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
   /* 分兩次問：①會議＋休假代理 ②三張班表。一次全部問，四頁的人力表 PDF 回覆太長會被截斷、整份失敗；分開後一次失敗也保留另一次 */
@@ -309,20 +311,27 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
   const tail=(als.length?'英文名／LINE 暱稱對照（看到這些名字一律寫成中文名）：'+als.map(a=>a[0]+'＝'+a[1]).join('、')+'\n':'')+(ros.length?'本科人員名冊（表上的人名若跟其中一位只差一個字、字形相近，多半是讀錯字，請寫成名冊上的寫法；差兩個字以上就是別人，照原文；其他科的人照原文）：'+ros.join('、')+'\n':'')
     +'沒有的表給空陣列。不要輸出電話分機、平日的門診與刀房人力（只有「星期六住院醫師開刀房人力」要輸出，放在 sat），也不要輸出任何病人資料。';
   const pick=(ks)=>({type:'object',additionalProperties:false,required:ks,properties:Object.fromEntries(ks.map(k=>[k,AI_DOC_SCHEMA.properties[k]]))});
+  const txtSchema=()=>{const s=JSON.parse(JSON.stringify(pick(['events','year','month','leaves']))),it=s.properties.events.items;it.properties.note={type:'string'};it.required=it.required.concat('note');
+    s.properties.replaces={type:'array',items:{type:'integer'},description:'被這則公告更改或取消的已有活動編號，沒有就空陣列'};s.required=s.required.concat('replaces');return s};
   const r={},errs=[];
   /* 貼上的 LINE 公告／文字（opt.text）：只讀會議與截止日，不讀班表；沒寫年份的日期取今天以後最近的那天 */
   const txtHint=opt.text?'這是 LINE 群組貼上的公告文字。今天是 '+Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd')+'；沒寫年份的日期（例如「1/5」「01/08」）取今天以後最近的那一天（12 月貼的 1/5 是明年 1/5）。'
     +'「@名字」是被標記的人：去掉 @，括號裡有中文名就用中文名（「@Jeremy Lin（林仁傑）」→ 林仁傑），只有英文名就查下面的英文名對照換成中文名，對照裡沒有才照寫；「@All」不是人名。'
     +'同一件事在不同日期分批（例如「四位 2027/01/08」「五位 2027/01/15」，或「@甲 12/29」「@乙 @丙 1/5」）就每個日期各列一筆，who＝那天的人。'
-    +'「X 月 X 日前繳交／交給我」這類期限也各列一筆，名稱寫成「（事情）繳交截止（給誰、哪一批）」，類別「其他」。名稱要看得出是什麼會議（例如「半年會預報」「CCC 報告」），沒寫時間、地點就空白；公告重複貼兩次的只列一次。\n':'';
+    +'「X 月 X 日前繳交／交給我」這類期限也各列一筆，名稱寫成「（事情）繳交截止（給誰、哪一批）」，類別「其他」。名稱要看得出是什麼會議（例如「半年會預報」「CCC 報告」），沒寫時間、地點就空白；公告重複貼兩次的只列一次。\n'
+    +'note＝這場要準備什麼、報告時間限制等重點（60 字內，沒有就空字串）。\n'
+    +((opt.levels||[]).length?'住院醫師級別：'+opt.levels.join('、')+'。\n':'')
+    +((opt.prior||[]).length?'行事曆上已有的公告活動（編號. 日期｜名稱｜人員）：\n'+opt.prior.map((x,i)=>(i+1)+'. '+x.d+'｜'+x.title+'｜'+(x.who||'')).join('\n')
+      +'\n這則公告可能是在更改上面的活動（改日期、互換、換人、加要求、取消）。有更改時：replaces 列出被更改或取消的編號，events 列出更改後的完整內容（名稱沿用原本的寫法，沒改到的時間、地點、人員照舊）；沒有關係或沒改到的活動不要放進 replaces，也不要重複列。\n':'replaces 給空陣列。\n')
+    +'公告用級別分組（例如「R3-R5 01/08」）時，who 寫出每個人的名字：先從已有活動的同一批名單裡挑符合級別的人，沒有名單才用級別表（CR 算最高年級，「R3-R5」包含 CR；本月不在科的人也算）；公告另外點名改日期的人（例如「@某某 你 1/15 報告」）以點名為準，只放在點名的那天，就算跟公告寫的人數不合也一樣。\n':'';
   try{Object.assign(r,aiCall_([doc,{type:'text',text:head+txtHint
     +'請只讀「開會行程表」、研討會邀請函或會議時程（events），以及人力表下方的休假、出國、訓練與代理說明（leaves）。\n'
     +'events：每一場會議：日期（YYYY-MM-DD，年份看文件標題）、開始與結束時間、名稱、主講人或負責人（who，人名去掉稱謂、多人用「、」）、地點、類別。'
     +'類別：本科的晨會、科務會議、Journal reading、討論會、教學等是「科內會議」；他院、聯合、線上聯合討論會是「院際會議」；研討會邀請函是「醫學會」或「課程」。\n'
     +'研討會、邀請函、演講這類有議程表的活動，整場只列一筆：名稱＝研討會主題，時間＝整場的開始到結束，who＝講者（多位用「、」），地點照原文；議程裡的 Opening、Closing、Discussion、各個講題都不要各列一筆。\n'
-    +'leaves：每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'+tail}],{schema:pick(['events','year','month','leaves'])})||{})}
+    +'leaves：每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'+tail}],{schema:opt.text?txtSchema():pick(['events','year','month','leaves'])})||{})}
   catch(e){errs.push('會議／休假：'+String(e.message||e).slice(0,100))}
-  if(opt.text){if(errs.length)throw new Error(errs[0]);return{items:aiEvents_({events:r.events}).map(x=>({...x,who:aliasWho_(x.who,als)})),duty:null,leaves:[],err:''}}
+  if(opt.text){if(errs.length)throw new Error(errs[0]);return{items:aiEvents_({events:r.events}).map(x=>({...x,who:aliasWho_(x.who,als)})),replaces:(Array.isArray(r.replaces)?r.replaces:[]).map(Number),duty:null,leaves:[],err:''}}
   try{const d=aiCall_([doc,{type:'text',text:head
     +'請只讀值班表：ward＝「外科部病房值班表」（欄位有 GS/PDS、GU/CS/CVS、NS/PS、總值、4BI、3BI…）每天一筆；er＝「泌尿外科急診值班表」每天一筆；eswl＝「碎石人力表」每天一筆（整列空白的日子不要列）。'
     +'staff＝人力表第一頁「病房工作責任表」上本月在科的人：vs＝專任主治醫師、r＝住院醫師與總醫師、np＝專科護理師（各列一次，見習醫師、實習醫師不要列；沒有這張表就給空陣列）。\n'
@@ -483,13 +492,25 @@ function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請
 /* 貼上文字（LINE 公告等）：交給 AI 辨識會議與繳交期限，存成 t:文字MD5（同一段文字重貼會蓋過） */
 function meetingText_(b,internal){if(!internal&&authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');
   const txt=String(b.text||'').replace(/\r/g,'').trim().slice(0,8000);if(txt.length<6)throw new Error('文字太短');
-  const got=calDocRun_({type:'text',text:'以下是貼上的公告文字：\n'+txt},'LINE 公告',{text:true});
-  const first=txt.split('\n').map(s=>s.trim()).find(Boolean)||'公告';
   const k='t:'+Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,txt).map(x=>(x+256).toString(16).slice(-2)).join('');
-  if(got.items.length)calWrite_(k,{src:'文字：'+first.slice(0,30),v:5,...got});
-  return{k,n:got.items.length,duty:0,lv:0,items:got.items,cal:meetingCalRead()}}
+  /* 更新公告：把之前貼的、今天以後的活動給 AI 對照（同一段重貼時，先當作那段還沒貼過） */
+  const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd'),R0=calRead_();calUnrep_(R0,k);
+  const prior=[];Object.keys(R0).filter(q=>/^t:/.test(q)&&q!==k).forEach(q=>(R0[q].items||[]).forEach(x=>{if((x.end||x.d)>=today)prior.push({k:q,d:x.d,title:x.title,who:x.who})}));prior.splice(60);
+  const{replaces,...got}=calDocRun_({type:'text',text:'以下是貼上的公告文字：\n'+txt},'LINE 公告',{text:true,prior,levels:rosterLevels_()});
+  const first=txt.split('\n').map(s=>s.trim()).find(Boolean)||'公告';
+  const hit=[...new Set(replaces||[])].map(n=>prior[n-1]).filter(Boolean),rep=[];
+  if(got.items.length||hit.length){const R=calRead_(),ch=calUnrep_(R,k);
+    hit.forEach(h=>{const o=R[h.k],n=o?(o.items||[]).findIndex(x=>x.d===h.d&&x.title===h.title&&x.who===h.who):-1;if(n>=0){rep.push({k:h.k,x:o.items.splice(n,1)[0]});ch[h.k]=1}});
+    calWrite_(k,{src:'文字：'+first.slice(0,30),v:5,...got,...(rep.length?{rep}:{})});  // 先存新的（含被取代的原內容），再改舊的
+    Object.keys(ch).forEach(q=>calWrite_(q,R[q]));
+    /* 被取代那場手動選過的報告人員不再適用，改看新公告的名單 */
+    if(rep.length)try{const C=JSON.parse(dataGet_('calendar/events')||'null');let c=0;if(C&&C.who)rep.forEach(({x})=>{const a='a:'+x.title.replace(/@/g,'').slice(0,30)+'@'+x.d;if(C.who[a]){delete C.who[a];c=1}});if(c){C.ts=Date.now();dataSet_('calendar/events',JSON.stringify(C))}}catch(e){console.log('who',e)}}
+  return{k,n:got.items.length,duty:0,lv:0,items:got.items,replaced:rep.map(r=>r.x),cal:meetingCalRead()}}
+/* 還原公告 k 取代掉的活動（刪除或重貼 k 時）；只改傳入的 R，回傳有改到的鍵 */
+function calUnrep_(R,k){const ch={};((R[k]&&R[k].rep)||[]).forEach(r=>{const o=R[r.k];if(!o)return;(o.items=o.items||[]).push(r.x);ch[r.k]=1});return ch}
 function calDel_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');const k=String(b.k||'');if(!/^[ufwlt]:/.test(k))throw new Error('只能刪除上傳、網址、貼上文字、LINE 或 Drive 的行程');
-  const o=calRead_()[k];if(o&&o.file&&o.file.own)attTrash_(o.file.id);calWrite_(k,null);return meetingCalRead()}
+  const R=calRead_(),o=R[k];if(o&&o.file&&o.file.own)attTrash_(o.file.id);
+  Object.keys(calUnrep_(R,k)).forEach(q=>calWrite_(q,R[q]));calWrite_(k,null);return meetingCalRead()}
 /* 會議網址（學會、研討會、報名頁）：Apps Script 抓網頁文字交給 AI，只存辨識出的會議；網頁要登入或靠 JavaScript 才顯示內容的讀不到 */
 function meetingUrl_(b,internal){if(!internal&&authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');  // internal＝LINE 機器人呼叫if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');
   const url=String(b.url||'').trim();if(!/^https?:\/\/[^\s]+$/i.test(url))throw new Error('網址格式不對');
@@ -1104,7 +1125,7 @@ function icsFeed_(me,withR,all,raw){
       if(!withR&&x.t&&x.kind==='科內會議')return;
       const r=x.t&&!/院際會議|醫學會|課程/.test(x.kind||'')&&out.find(o=>/^r:/.test(o.uid)&&o.date===x.d&&mins(o.time)!=null&&Math.abs(mins(o.time)-mins(x.t))<=40);
       if(r){if(!near(r.title,x.title))r.title+=(r.title.includes('：')?'、':'：')+x.title;if(x.who)r.note=(r.note?r.note+'；':'')+x.title+'：'+x.who;return}
-      add1(k,{title:x.title,date:x.d,end:x.end,time:x.t,tend:x.tend,place:x.place,note:x.who?'報告：'+x.who:''})})}
+      add1(k,{title:x.title,date:x.d,end:x.end,time:x.t,tend:x.tend,place:x.place,note:[x.who?'報告：'+x.who:'',x.note].filter(Boolean).join('；')})})}
   if(raw)return{out,nm:P?(P.full||P.n):''};
   const tx=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);
   const ymd=s=>s.replace(/-/g,''),hm=t=>t.replace(':','')+'00',p1=t=>String(Math.min(+t.slice(0,2)+1,23)).padStart(2,'0')+t.slice(2);
