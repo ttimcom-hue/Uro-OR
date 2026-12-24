@@ -958,7 +958,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  if(text.length<6){alert('請先貼上公告文字');return}upMsg='辨識文字中…（約 20 秒）';render();
  try{const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',action:'meetingText',text}))});const j=await r.json();
   if(!j.ok)throw new Error(j.err==='請先登入'||j.err==='auth'?'請先登入（右上角「👤 我的帳號」）':j.err||'fail');const v=j.value||{};if(v.cal)S.mc=v.cal;
-  upMsg=v.n?`✓ 公告：會議／期限 ${v.n} 筆——${(v.items||[]).map(x=>`${+x.d.slice(5,7)}/${+x.d.slice(8)} ${x.title}${x.who?'（'+x.who+'）':''}`).join('；')}。讀錯的話在下方清單刪除。`:'✗ 這段文字沒有讀到會議或日期';toast(v.n?'已加進行事曆':'沒有讀到會議')}
+  upMsg=v.n?`✓ 公告：會議／期限 ${v.n} 筆——${(v.items||[]).map(x=>`${+x.d.slice(5,7)}/${+x.d.slice(8)} ${x.title}${x.who?'（'+x.who+'）':''}`).join('；')}。讀錯的話在下方清單刪除。`:(v.replaced||[]).length?'✓ 已更新行事曆':'✗ 這段文字沒有讀到會議或日期';
+  if((v.replaced||[]).length)upMsg+=` 取代舊的 ${v.replaced.length} 筆：${v.replaced.map(x=>`${+x.d.slice(5,7)}/${+x.d.slice(8)} ${x.title}${x.who?'（'+x.who+'）':''}`).join('；')}（刪除這則公告會還原）`;toast(v.n||(v.replaced||[]).length?'已加進行事曆':'沒有讀到會議')}
  catch(x){upMsg='失敗：'+String(x.message||x).slice(0,120)}render()});
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-act=upDel]');if(!b)return;if(!confirm('刪除這份檔案讀到的值班、休假與會議？'))return;
  try{const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',action:'calDel',k:b.dataset.k}))});const j=await r.json();

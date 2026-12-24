@@ -13,6 +13,7 @@
   - 人名讀錯字：`calDocRun_` 把人員名冊（只有姓名）附在提示裡，請 AI 把只差一個字的校正成名冊寫法；調度板 `applyDutyRows` 與行事曆 `nmIs` 也容許三個字以上錯一個字（`near1`，調度板要只對到一個人）。
   - 會議網址：入口「讀取網址」→ `action=meetingUrl`（`meetingUrl_`，要登入）抓網頁文字（或網址直接是 PDF／圖片）交給 AI，存成 `w:` 來源；要登入或靠 JavaScript 才顯示的網頁讀不到。
   - 貼上文字（LINE 公告）：行事曆「⚙ 例行與匯入」、入口上傳卡片「📋 貼上 LINE 公告文字」→ `action=meetingText`（`meetingText_`，要登入；LINE 機器人「#會議 文字」走 `lineTextCal_`）。`calDocRun_(doc,name,{text:true})` 只問一次（會議，不讀班表），提示今天日期（沒寫年份取今天以後最近的那天）、@英文名（中文名）用中文名、分批日期各列一筆、繳交期限列成「…繳交截止」；有讀到才存成 `t:文字MD5` 來源（`src:'文字：第一行'`，可刪除）。
+  - 更新公告（改日期、互換、換人、取消）：`meetingText_` 把之前貼的、今天以後的 `t:` 活動編號交給 AI，AI 回 `replaces`（被更改的編號）＋更改後的完整活動。被取代的從原本那列拿掉、存進新公告那列的 `rep:[{k,x}]`，並清掉那場手動選的 `calendar/events.who`；刪除或重貼新公告時 `calUnrep_` 還原活動。只會取代貼上文字的活動，不動 PDF、晨會網站、已轉成正式活動的。「R3-R5」用名冊級別（`rosterLevels_`）對人名；報告要求存 `items[].note`。測試 `node test/cal-text-test.js`。
   - 會議附件：上傳的檔案有讀到會議、而且沒有班表／休假時，`attSave_` 用 Drive REST（drive.file）存到 Apps Script 自己建立的「泌尿科 行事曆附件」資料夾（`ATT_FOLDER`），設成知道連結可檢視；Drive 收件匣的檔案直接連到原檔。行事曆活動詳細顯示「📎 附件」與圖片縮圖；刪除上傳時一起刪附件。
   - 調度板：`inboxDuty()` 把 `duty[月].ward` 套進 `cfg.duty`（同「上傳值班表圖片」規則，只留對得到本科住院醫師的名字）；每月 ts 變大才套一次（記在 `cfg.dutyAuto`），之後手動修改不會被蓋掉。
   - 人力表「星期六住院醫師開刀房人力」：`calDocRun_` 第二次（班表）一起讀成 `sat`（`{d, or:[名], opd:[名]}`，「宛妤/又瑄(OPD)」拆成兩人；專師週六值班不讀），存在 `meeting/cal.duty[月].sat`。Drive 檔案 `v:3`：檔名含「人力表」、v2 讀過的會重讀一次。調度板 `inboxSat()` 套進週六人力 `cfg.sat`（上刀房＝報一天，當天值班＝值班；(OPD)＝上午 OPD；`src:'人力表'`），每月 ts 變大才套一次（`cfg.satAuto`），之後手動改不會被蓋掉。只寫名字（兩個字）讀錯一個字也算（`resMatch(name,true)`，要只對到一個人）。
