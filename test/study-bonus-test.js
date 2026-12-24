@@ -68,4 +68,15 @@ eq(B.calc(B.defaults()).total,0,'空表');
  eq([/共同第一作者還沒查到/.test(R[0].items[0].note),/共同第一作者還沒查到/.test(R[0].items[1].note),/共同第一作者還沒查到/.test(R[0].items[2].note)],[false,false,true],'沒查到全文的才提醒');
  const d=B.defaults();eq(B.itemPts({sec:'journal',kind:0,cat:0,authors:1,cofirst:true},d.pts,d.caps),1.5,'勾共同第一作者但沒填人數，當 2 位');
 }
+{ // 筆試當日前 5 年：從每個人的考試年往回算
+ const now=Date.UTC(2026,11,24);eq(['CR','R4','R1','VS'].map(l=>B.examYear(l,now)),[2027,2028,2031,0],'級別推算考試年');eq(B.examYear('CR',Date.UTC(2027,5,1)),2027,'8 月前還是同一個學年');
+ const mk=(id,t,y)=>({id,who:'（假）丙',title:t,at:[['TUA 年會 2025','口頭 PD1']],pub:{t,cite:'BMC Urol '+y+';1:1. PMID: '+id+' doi:10.2/'+id,doi:'10.2/'+id,au:['（假）丙']}});
+ const P={corr:{},co:{},cf:{},us:{},ym:{'31':'2024-06','32':'2025-03/2025-09'},items:[mk('31','Expired ureter stent paper',2024),mk('32','Borderline adrenal gland paper',2025)]},who=[{id:'c',full:'（假）丙',lv:'R2'}];
+ const R=B.board({past:P,papers:[],subs:[],now,people:who})[0];
+ eq([R.exam,R.items.filter(x=>x.sec==='journal').length,R.exp.length],[2030,1,1],'2030 考：2024 的過期、2025-09 還算');
+ eq(/期限邊緣/.test(R.items.find(x=>x.sec==='journal').note),true,'邊緣要提醒');
+ eq(R.items.filter(x=>x.sec==='local').map(x=>!!x.half).sort(),[false,true],'論文過期就不報，會議不用折半');
+ eq(R.today>R.now.total,true,'今天就考的總分比較高');
+ eq(B.board({past:P,papers:[],subs:[],now,people:who,exams:{c:2028}})[0].exp.length,0,'可以改考試年');
+}
 console.log('study-bonus-test: '+n+' 項通過');
