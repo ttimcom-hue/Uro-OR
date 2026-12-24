@@ -1,5 +1,6 @@
 // 產生 LINE 機器人的圖片（自己畫的，不用醫院院徽或網路照片）：
 //   img/line-menu.png  底部選單 2500×1686（LINE 規定小於 1 MB；上面橫幅＋3×3，格子位置要跟 Line.gs 的 lineMenuBody_、順序跟 LINE_MENU_ACTS 一樣，改完把 LINE_MENU_VER 加一）
+//   img/line-menu2.png 按「更多」換到的第二頁（順序跟 LINE_MENU_PAGES[1] 一樣）
 //   img/line-bot.png   機器人大頭貼 640×640（LINE 後台要自己上傳）；img/line-icon-192.png 是科務入口用的小圖
 //   img/line-hero.png  選單卡片上面的橫幅 1040×400
 // 用法：npm i --no-save playwright @fontsource/huninn，再 node img/make-line-menu.js（字型在別的資料夾：FONTS=那個 node_modules）
@@ -31,18 +32,25 @@ const I = {
   more: '<g fill="currentColor" stroke="none"><rect x="4" y="4" width="6.800" height="6.800" rx="2"/><rect x="13.200" y="4" width="6.800" height="6.800" rx="2"/><rect x="4" y="13.200" width="6.800" height="6.800" rx="2"/><rect x="13.200" y="13.200" width="6.800" height="6.800" rx="2"/></g>',
 };
 const B = [['sun', '今天', '#e39a1b'], ['moon', '值班', '#4a56b0'], ['me', '我的', '#0f7d86'], ['check', '出席', '#2f8f5b'], ['cal', '行程', '#7a57c2'], ['mtg', '晨會', '#d9702b'], ['horn', '發公告', '#cf4a5a'], ['pic', '傳會議圖', '#2f7fb8'], ['more', '更多', '#5d6f76']];
+const B2 = [['horn', '看公告', '#cf4a5a'], ['moon', '我的值班', '#4a56b0'], ['book', '讀書', '#b5476f'], ['cal', '行事曆', '#7a57c2'], ['grid', '排班', '#2f8f5b'], ['mtg', '科會', '#d9702b'], ['room', '刀房調度板', '#0f7d86'], ['me', '我是誰', '#2f7fb8'], ['ask', '說明', '#5d6f76']];
+Object.assign(I, {
+  book: '<path d="M12 6.500C10 5 7 4.500 3.500 4.800V18c3.500-.3 6.500.2 8.500 1.700 2-1.500 5-2 8.500-1.700V4.800C17 4.500 14 5 12 6.500ZM12 6.500v13.200"/>',
+  grid: '<rect x="3.500" y="4" width="17" height="16" rx="2.500"/><path d="M3.500 9.500h17M3.500 14.700h17M9.300 4v16M14.900 4v16"/>',
+  room: '<path d="M3 20.500h18M5 20.500V9M19 20.500V9M3 9h18M12 3v6"/><path d="M8.500 13.500h7v3h-7z" fill="currentColor"/>',
+  ask: '<path d="M8.300 9a3.800 3.800 0 1 1 5.500 3.400c-1.200.6-1.800 1.300-1.800 2.600" stroke-width="2.600"/><circle cx="12" cy="19" r="1.700" fill="currentColor" stroke="none"/>',
+});
 const base = `<meta charset="utf-8"><style>${css}*{box-sizing:border-box;margin:0}body{font-family:Huninn,sans-serif;overflow:hidden}b{font-weight:400;-webkit-text-stroke:2.500px currentColor}</style>`;
 const drops = [[1180, 60, 46], [1330, 190, 30], [1520, 80, 24], [1660, 210, 40], [2030, 40, 28]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" opacity=".07"/>`).join('');
-const menu = base + `<style>body{width:2500px;height:1686px;background:#e4eef0}.h{height:306px;background:linear-gradient(100deg,#0c4f5c,#13808a);color:#fff;position:relative;display:flex;align-items:center;padding-left:360px}.h .m{position:absolute;left:56px;top:18px;width:272px}.h b{font-size:118px}.h span{margin-left:auto;margin-right:70px;font-size:74px;background:#fff;color:#0c4f5c;border-radius:70px;padding:16px 54px 20px}
+const page = (title, pill, L) => base + `<style>body{width:2500px;height:1686px;background:#e4eef0}.h{height:306px;background:linear-gradient(100deg,#0c4f5c,#13808a);color:#fff;position:relative;display:flex;align-items:center;padding-left:360px}.h .m{position:absolute;left:56px;top:18px;width:272px}.h b{font-size:118px}.h span{margin-left:auto;margin-right:70px;font-size:74px;background:#fff;color:#0c4f5c;border-radius:70px;padding:16px 54px 20px}
 .h>svg.d{position:absolute;inset:0;width:100%;height:100%}.g{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:26px;padding:30px;height:1380px}.g div{background:#fff;border-radius:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;box-shadow:0 8px 0 #cbdadd}
 i{width:196px;height:196px;border-radius:62px;display:flex;align-items:center;justify-content:center;color:#fff}i svg{width:122px;height:122px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.g b{font-size:122px;color:#1c343a;margin-top:22px;line-height:1.150}</style>
-<div class="h"><svg class="d" viewBox="0 0 2500 306">${drops}</svg><div class="m">${BOT}</div><b>奇美泌尿科小幫手</b><span>打開科務入口</span></div><div class="g">`
-  + B.map(([i, t, c]) => `<div><i style="background:${c}"><svg viewBox="0 0 24 24">${I[i]}</svg></i><b>${t}</b></div>`).join('') + '</div>';
+<div class="h"><svg class="d" viewBox="0 0 2500 306">${drops}</svg><div class="m">${BOT}</div><b>${title}</b><span>${pill}</span></div><div class="g">`
+  + L.map(([i, t, c]) => `<div><i style="background:${c}"><svg viewBox="0 0 24 24">${I[i]}</svg></i><b>${t}</b></div>`).join('') + '</div>';
 const bot = base + `<style>body{width:640px;height:640px;background:radial-gradient(circle at 35% 25%,#dff3f3,#8fd0d3);display:flex;align-items:center;justify-content:center}svg{width:470px}</style>${BOT}`;
 const hero = base + `<style>body{width:1040px;height:400px;background:linear-gradient(100deg,#0c4f5c,#13808a);color:#fff;display:flex;align-items:center;gap:36px;padding:0 46px}svg{width:310px;flex:none}b{font-size:86px;display:block;line-height:1.250;-webkit-text-stroke-width:1.500px}span{font-size:44px;opacity:.9}</style>${BOT}<div><b>奇美泌尿科<br>小幫手</b><span>按一下就會回覆</span></div>`;
 (async () => {
   const b = await chromium.launch();
-  await Promise.all([['line-menu', menu, 2500, 1686], ['line-bot', bot, 640, 640], ['line-hero', hero, 1040, 400], ['line-icon-192', bot.replace(/640px/g, '192px').replace('470px', '150px'), 192, 192]].map(async ([n, h, w, ht]) => {
+  await Promise.all([['line-menu', page('奇美泌尿科小幫手', '打開科務入口', B), 2500, 1686], ['line-menu2', page('更多功能', '‹ 回主選單', B2), 2500, 1686], ['line-bot', bot, 640, 640], ['line-hero', hero, 1040, 400], ['line-icon-192', bot.replace(/640px/g, '192px').replace('470px', '150px'), 192, 192]].map(async ([n, h, w, ht]) => {
     const p = await b.newPage({ viewport: { width: w, height: ht } }), f = path.join(__dirname, n + '.png');
     await p.setContent(h); await p.evaluate(() => document.fonts.ready); await p.screenshot({ path: f });
     console.log(n, Math.round(fs.statSync(f).size / 1024) + ' KB', await p.evaluate(() => document.fonts.check('20px Huninn', '泌')));
