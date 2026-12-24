@@ -69,9 +69,9 @@ function fromShared(o){o=o||{};
   meets.push({sec:m.sec,mode:m.mode,title:String(x.title||''),meet:String(x.conf||''),year:y?y[1]:'',place:'',src:'科會投稿狀況'})});
  return{papers:papers,meets:meets}}
 /* ---- 大家目前的加分（估算）：從過去學會題目與刊登（research-past.js 的 RSPAST）、研究論文目錄、科會投稿狀況整理每個人的項目 ---- */
-// 期刊 JCR 分級（JIF 排名百分位，2026-12 查公開網頁：Life Biology 22/106、J Endourol 34/134、Front Nutr Nutrition Q1、BMC Urol 約 45%、Int Arch Allergy Immunol Allergy 24/40、
+// 期刊 JCR 分級（JIF 排名百分位，2026-12 查公開網頁：Life Biology 22/106、J Endourol 34/134、Front Nutr Nutrition Q1、Sci Rep Multidisciplinary Q1、BMC Urol 約 45%、Int Arch Allergy Immunol Allergy 24/40、
 // Int Urol Nephrol 只查到約中段）；沒列到的先當最低一級。都要本人用當年 JCR 確認（ju），Urological Science 依簡章固定前 34%
-var JCR=[[/^urol(ogical)?\.? sci/i,0,1],[/^life\b/i,0],[/^j(ournal of)? endourol/i,0],[/^front(iers in)? nutr/i,0],[/^bmc urol/i,1],[/^int(ernational)? arch(ives of)? allergy/i,1],[/^int(ernational)? urol(ogy and)? nephrol/i,1]];
+var JCR=[[/^urol(ogical)?\.? sci/i,0,1],[/^life\b/i,0],[/^j(ournal of)? endourol/i,0],[/^front(iers in)? nutr/i,0],[/^sci(entific)? rep/i,0],[/^bmc urol/i,1],[/^int(ernational)? arch(ives of)? allergy/i,1],[/^int(ernational)? urol(ogy and)? nephrol/i,1]];
 function jcrOf(j){j=String(j||'').trim();for(var i=0;i<JCR.length;i++)if(JCR[i][0].test(j))return{kind:JCR[i][1],ju:!JCR[i][2]};return{kind:2,ju:true}}
 function catByTitle(t){t=String(t||'');return/systematic review|scoping review|meta-analysis|literature review|文獻回顧/i.test(t)?1:/case report|a case of|a rare case|病例報告/i.test(t)?4:0}
 var SW=/^(the|and|for|with|from|after|case|report|series|review|literature|study|rare|patients|patient|our|during|following|using|initial|early|experience|clinical|outcomes)$/;
