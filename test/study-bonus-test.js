@@ -59,4 +59,13 @@ eq(B.calc(B.defaults()).total,0,'空表');
  eq(B.meetSec('TUA 半年會','接受－非討論式海報'),{sec:'local',mode:2},'非討論式海報是 0.1 分那一種');
  eq([B.jcrOf('Urol Sci').ju,B.jcrOf('Unknown J')],[false,{kind:2,ju:true}],'沒列到的期刊先算最低並要確認');
 }
+{ // 共同第一作者除以人數、引用 Urol Sci 加分（全部假資料）
+ const now=Date.UTC(2026,11,22),pub=(pmid,j,au,t)=>({id:pmid,who:'（假）外人',title:t,at:[],pub:{t,cite:j+' 2025;1:1. PMID: '+pmid+' doi:10.1/x'+pmid,doi:'10.1/x'+pmid,au}});
+ const P={corr:{},co:{},cf:{'21':['（假）甲','（假）乙'],'22':[]},us:{'21':1,'22':5,'23':4},items:[pub('21','BMC Urol',['（假）甲','（假）乙'],'Shared first kidney tumor paper'),pub('22','BMC Urol',['（假）甲'],'Solo bladder stone laser'),pub('23','Urol Sci',['（假）甲'],'Prostate enucleation learning curve')]};
+ const R=B.board({past:P,papers:[],subs:[],now,people:[{full:'（假）甲'},{full:'（假）乙'}]}),pts=r=>r.now.rows.map(x=>Math.round(x.pts*100)/100);
+ eq(pts(R[0]),[1.15,3,3],'共同第一 (2+0.3)/2；引用 5 篇封頂 1 分；Urol Sci 本身不是 SCI，不加引用分');
+ eq([pts(R[1]),R[1].items[0].role,R[1].items[0].authors],[[1.15],'共同第一作者',2],'掛第二位的共同第一作者也算到');
+ eq([/共同第一作者還沒查到/.test(R[0].items[0].note),/共同第一作者還沒查到/.test(R[0].items[1].note),/共同第一作者還沒查到/.test(R[0].items[2].note)],[false,false,true],'沒查到全文的才提醒');
+ const d=B.defaults();eq(B.itemPts({sec:'journal',kind:0,cat:0,authors:1,cofirst:true},d.pts,d.caps),1.5,'勾共同第一作者但沒填人數，當 2 位');
+}
 console.log('study-bonus-test: '+n+' 項通過');

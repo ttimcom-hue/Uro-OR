@@ -240,7 +240,7 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--acc);box-sh
 <nav class="tabs" id="tabs"></nav></header>
 <main id="main"><p class="muted">載入中…</p></main><div class="tip" id="tip" role="tooltip"></div>
 <script src="auth.js?v=1"></script>
-<script src="study-bonus.js?v=2"></script>
+<script src="study-bonus.js?v=3"></script>
 <script src="study-bonus-doc.js?v=1"></script>
 <script src="study-bank.js?v=2"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
@@ -762,7 +762,7 @@ const bExamYear=()=>+String((typeof D!=='undefined'&&D&&D.exam&&D.exam.date)||ne
 function refBox(){return `<div class="card" style="padding:10px"><b>🔍 貼上論文自動帶入</b> <span class="muted">PubMed／期刊網址、DOI、PMID 或篇名，一行一篇（可一次貼多篇）</span>
   <textarea id="bref" rows="3" style="width:100%;margin-top:6px" placeholder="https://pubmed.ncbi.nlm.nih.gov/12345678/&#10;10.1016/j.eururo.2025.01.001"></textarea>
   <div class="row" style="align-items:center;gap:8px"><button class="btn" data-b="ref" ${bRefBusy?'disabled':''}>${bRefBusy?'查詢中…':'查詢並加入'}</button><span class="muted">${esc(bRefMsg)}</span></div></div>`}
-function refInfo(it,r){const S=BONUS.SEC,a=Math.max(1,Math.floor(+it.authors||1)),g=S.journal.grp[it.cat],base=(BS.pts.journal[it.kind]||[])[g]||0,c=Math.min((+BS.pts.cite||0)*(+it.cites||0),+BS.caps.cite||1e9);
+function refInfo(it,r){const S=BONUS.SEC,a=BONUS.share(it),g=S.journal.grp[it.cat],base=(BS.pts.journal[it.kind]||[])[g]||0,c=Math.min((+BS.pts.cite||0)*(+it.cites||0),+BS.caps.cite||1e9);
  const w=[],f=it.info;
  if(!it.jcrOk&&!BONUSDOC.isUS(it.jname))w.push('⚠️ JCR 分級要自己確認（期刊在所屬分類的排名百分位）');
  if(f){
@@ -799,7 +799,7 @@ async function bonusImport(){bImpBusy=true;bImpMsg='';render();
 /* 大家目前的加分（估算）：科內登入才看得到；資料來自 research-past.js、研究論文目錄、科會投稿狀況，計算在 BONUS.board */
 let BB=null,bbBusy=false,bbErr='';
 async function boardLoad(){if(bbBusy||OUT()||!(AUTH.signedIn&&AUTH.signedIn()))return;bbBusy=true;bbErr='';
- try{const past=window.RSPAST||await new Promise((ok,no)=>{const s=document.createElement('script');s.src=(location.protocol==='https:'&&/googleusercontent/.test(location.host)?BCDN:'')+'research-past.js?v=2';s.onload=()=>ok(window.RSPAST);s.onerror=()=>no(new Error('過去的學會題目抓不到'));document.head.appendChild(s)});
+ try{const past=window.RSPAST||await new Promise((ok,no)=>{const s=document.createElement('script');s.src=(location.protocol==='https:'&&/googleusercontent/.test(location.host)?BCDN:'')+'research-past.js?v=3';s.onload=()=>ok(window.RSPAST);s.onerror=()=>no(new Error('過去的學會題目抓不到'));document.head.appendChild(s)});
   const j=await(await fetch(SYNC_URL+'?keys='+encodeURIComponent('common/people,meeting/plan'))).json();if(!j||!j.ok)throw new Error('名冊讀不到');
   const v=j.value||{},all=((v['common/people']||{}).people||[]).filter(p=>p&&p.role==='R'),subs=(v['meeting/plan']||{}).subs||[];let papers=[],w='';
   try{papers=((await api('rs.load'))||{}).papers||[]}catch(e){w='研究論文目錄讀不到，只算已整理的刊登'}
@@ -808,11 +808,11 @@ async function boardLoad(){if(bbBusy||OUT()||!(AUTH.signedIn&&AUTH.signedIn()))r
  catch(e){bbErr=e.message;BB={rows:[]}}bbBusy=false;if(tab==='bonus')render()}
 function boardView(){if(OUT()||!(AUTH.signedIn&&AUTH.signedIn()))return'';if(!BB){setTimeout(boardLoad,0);return'<div class="card"><h2>👥 大家目前的加分</h2><p class="muted">計算中…</p></div>'}
  if(!BB.rows.length)return bbErr?`<div class="card"><h2>👥 大家目前的加分</h2><p class="muted">${esc(bbErr)} <a href="#" data-b="bbre">再試一次</a></p></div>`:'';
- const S=BONUS.SEC,c=(r,k)=>r.now.secs[k].capped,how=x=>x.sec==='journal'?`${x.jname}${x.year?' '+x.year:''}・${x.role}・${S.journal.cats[x.cat]}・${S.journal.kinds[x.kind].replace(/（.*/,'')}`:`${x.meet}・${S[x.sec].modes[x.mode]}`;
+ const S=BONUS.SEC,c=(r,k)=>r.now.secs[k].capped,how=x=>x.sec==='journal'?`${x.jname}${x.year?' '+x.year:''}・${x.role}・${S.journal.cats[x.cat]}・${S.journal.kinds[x.kind].replace(/（.*/,'')}${x.cites?`・引用 Urol Sci ${x.cites} 篇 +${Math.round(Math.min(BONUS.defaults().pts.cite*x.cites,BONUS.defaults().caps.cite)*100)/100}`:''}${x.authors>1?`・${x.authors} 位${x.cofirst?'共同第一':'共同通訊'}，÷${x.authors}`:''}`:`${x.meet}・${S[x.sec].modes[x.mode]}`;
  return `<div class="card"><h2>👥 大家目前的加分 <small class="muted">估算，上限 10 分</small></h2>
  <p class="muted">用學會報告、已刊登論文、研究論文目錄和科會投稿狀況自動算，依 115 年簡章。點名字看每一項怎麼算。</p>
  <table class="bbt"><tr><th></th><th>目前</th><th>期刊</th><th>AUA<br>EAU</th><th>其它<br>國際</th><th>國內</th><th>加上<br>已錄取</th></tr>${BB.rows.map((r,i)=>`<tr><td><a href="#" data-b="bbo" data-ix="${i}"><b>${esc(r.name)}</b></a> <span class="muted">${esc(r.p.lv||'')}</span></td><td><b>${r.now.total}</b></td><td>${c(r,'journal')}</td><td>${c(r,'intl')}</td><td>${c(r,'other')}</td><td>${c(r,'local')}</td><td class="muted">${r.all.total!==r.now.total?r.all.total:''}</td></tr>${r.open?`<tr><td colspan="7" class="bbd">${r.all.rows.map(x=>`<div><b>${Math.round(x.used*100)/100}</b> ${esc(x.title)}<br><span class="muted">${esc(how(x))}${x.half?'・和論文同一篇，折半':''}${x.acc?'・已接受':''}${x.soon?'・<b>已錄取，還沒報告</b>':''}${x.used<x.pts?'・同一次會議有上限':''}${x.note?`<br>⚠️ ${esc(x.note)}`:''}</span></div>`).join('')||'<span class="muted">還沒有查到可以加分的項目</span>'}${BB.pid&&r.p.id===BB.pid&&r.items.length?`<button class="btn small" data-b="bbimp" data-ix="${i}">帶入我的試算表</button>`:''}</td></tr>`:''}`).join('')}</table>
- <p class="muted">只算第一作者或通訊作者的論文、近 5 年的報告；同一題報告多場只算最高的一場，又發表成論文的會議分數折半。JCR 分級是查公開資料的估計，實際以報名當年 JCR 和資格審核委員認定為準。沒登錄的論文或報告算不到，請補到 <a href="research.html#papers">研究論文</a> 或 <a href="meeting.html#subs">科會投稿狀況</a>。${BB.w?'<br>⚠️ '+esc(BB.w):''}</p></div>`}
+ <p class="muted">只算第一作者或通訊作者的論文、近 5 年的報告；共同第一或共同通訊作者除以人數；SCI 論文每引用 1 篇 Urological Science 加 0.3 分（每篇論文最多 1 分），被別人引用不加分；同一題報告多場只算最高的一場，又發表成論文的會議分數折半。JCR 分級是查公開資料的估計，實際以報名當年 JCR 和資格審核委員認定為準。沒登錄的論文或報告算不到，請補到 <a href="research.html#papers">研究論文</a> 或 <a href="meeting.html#subs">科會投稿狀況</a>。${BB.w?'<br>⚠️ '+esc(BB.w):''}</p></div>`}
 /* 把自己那一列的項目放進下面的試算表，已經有同一篇的不重複 */
 function boardImport(r){const k=t=>String(t||'').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g,''),has=x=>BS.items.some(y=>(y.sec==='journal')===(x.sec==='journal')&&k(y.title)===k(x.title));let n=0;
  r.items.filter(x=>!has(x)).forEach(x=>{const y=Object.assign({},x,{src:'大家目前的加分'});['k','role','note','soon','acc','cite'].forEach(f=>delete y[f]);BS.items.push(y);n++});if(!BS.name)BS.name=r.name;bSave();bImpMsg=n?`帶入 ${n} 筆，類別、JCR 與作者順序請逐筆確認`:'都已經在表上了';render()}
@@ -870,7 +870,7 @@ function bonusView(){
   <div class="row" style="align-items:center;gap:8px;margin-top:6px"><button class="btn" data-b="imp" ${bImpBusy?'disabled':''}>${bImpBusy?'帶入中…':'帶入我的成果'}</button><span class="muted">${esc(bImpMsg)}</span></div></div>`}
  ${['journal','intl','other','local'].map(secBlock).join('')}
  <details class="card" ${noPts?'open':''}><summary><b>各項分數與上限（照簡章填）</b></summary>
-  <p><b>期刊</b>（共同作者加分會除以人數）</p>
+  <p><b>期刊</b>（共同第一／通訊作者除以人數；引用 Urological Science 才加分，被引用不加）</p>
   ${S.journal.kinds.map((k,ki)=>`<div>${esc(k)}：${ptsRow('journal',S.journal.grpNames,BS.pts.journal[ki],ki)}</div>`).join('')}<div>引用加分（每篇引用，上限見下）：<input type="number" step="0.01" min="0" style="width:70px" value="${BS.pts.cite}" data-b="cite"></div>
   <p><b>國際（AUA、EAU）</b></p>${ptsRow('intl',S.intl.modes,BS.pts.intl)}
   <p><b>其它國際會議</b></p>${ptsRow('other',S.other.modes,BS.pts.other)}

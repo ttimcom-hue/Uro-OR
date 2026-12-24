@@ -236,7 +236,7 @@ const tick = () => new Promise(r => setImmediate(r));
     {
       const sh = plain(shared); sh['common/people'].people.push({ id: 'aw', n: '丁丁', full: '（假）停用丁丁', role: 'R', lv: 'R1', on: false }, { id: 'aw2', n: '戊戊', full: '（假）停用戊戊', role: 'R', lv: 'R1', on: false });
       sh['meeting/plan'].subs.push({ id: 's9', ck: 'aua', conf: '（假）AUA 年會', who: '（假）停用丁丁', title: '（假）Prostate Abscess Drainage Story', st: '已投稿' });
-      const past2 = { src: {}, corr: {}, items: [{ id: 'past-9', who: '（假）離開的人', title: '（假）Renal Tumor Freeze', at: [], pub: { t: '（假）Renal Tumor Freeze', cite: 'Fake J 2024. doi:10.1234/fake.9', doi: '10.1234/fake.9', au: ['（假）離開的人', '（假）住院醫師甲'] } }] };
+      const past2 = { src: {}, corr: {}, cf: {}, items: [{ id: 'past-9', who: '（假）離開的人', title: '（假）Renal Tumor Freeze', at: [], pub: { t: '（假）Renal Tumor Freeze', cite: 'Fake J 2024. doi:10.1234/fake.9', doi: '10.1234/fake.9', au: ['（假）離開的人', '（假）住院醫師甲'] } }] };
       const Y = page({ hash: '#papers', signed: 1, shared: sh, past: past2 }); await Y.X.load(); await tick(); await tick();
       t('名冊停用但科會有投稿的住院醫師列入主名單；共同作者的論文也算成就', () => {
         const R0 = Y.X.residents().map(p => p.n); assert.ok(R0.includes('丁丁') && !R0.includes('戊戊'), R0.join());
@@ -248,7 +248,9 @@ const tick = () => new Promise(r => setImmediate(r));
         assert.ok(/\|1\|0\|1\|1\|/.test(row(Y.main())), '第一 1、通訊 0、合計 1、其他掛名 1：' + row(Y.main()));
         assert.ok(/通訊作者查不到的 2 篇/.test(Y.main()));
         Y.w.RSPAST.corr['10.1234/fake.9'] = ['（假）住院醫師甲']; Y.X.render();
-        assert.ok(/\|1\|1\|2\|0\|/.test(row(Y.main())), row(Y.main())); Y.X.R().papers = k2;
+        assert.ok(/\|1\|1\|2\|0\|/.test(row(Y.main())), row(Y.main()));
+        Y.w.RSPAST.cf['10.1234/fake.9'] = ['（假）離開的人', '（假）住院醫師甲']; Y.X.render();
+        assert.ok(/\|2\|1\|2\|0\|/.test(row(Y.main())), '共同第一作者也算第一：' + row(Y.main())); Y.X.R().papers = k2;
       });
       t('貼上匯入：相近的更新、其他新增，格式錯和像病人資料的擋下', () => {
         const { parseImp, R } = Y.X, keep = R().papers;
@@ -275,7 +277,9 @@ const tick = () => new Promise(r => setImmediate(r));
     }
     t('research-past.js：欄位齊全、id 不重複、沒有像病人資料的數字', () => {
       const w = { window: {} }; vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'research-past.js'), 'utf8'), w);
-      const { src, items } = w.window.RSPAST; assert.ok(items.length > 50);
+      const { src, items, cf, us } = w.window.RSPAST; assert.ok(items.length > 50);
+      for (const k in cf) assert.ok(Array.isArray(cf[k]) && cf[k].length !== 1, '共同第一作者要列全部：' + k);
+      for (const k in us) assert.ok(Number.isInteger(us[k]) && us[k] >= 0, k);
       assert.strictEqual(new Set(items.map(x => x.id)).size, items.length);
       for (const x of items) {
         assert.ok(x.who && x.title && !/@@/.test(x.title) && (x.at.length || x.pub) && x.at.every(a => a.length === 2 && (!/^TUA/.test(a[0]) || src[a[0]])), x.id);
