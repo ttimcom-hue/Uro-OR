@@ -70,8 +70,8 @@ function fromShared(o){o=o||{};
  return{papers:papers,meets:meets}}
 /* ---- 大家目前的加分（估算）：從過去學會題目與刊登（research-past.js 的 RSPAST）、研究論文目錄、科會投稿狀況整理每個人的項目 ---- */
 // 期刊 JCR 分級（JIF 排名百分位，2026-12 查公開網頁：Life Biology 22/106、J Endourol 34/134、Front Nutr Nutrition Q1、Sci Rep Multidisciplinary Q1、BMC Urol 約 45%、Int Arch Allergy Immunol Allergy 24/40、
-// Int Urol Nephrol 只查到約中段）；沒列到的先當最低一級。都要本人用當年 JCR 確認（ju），Urological Science 依簡章固定前 34%
-var JCR=[[/^urol(ogical)?\.? sci/i,0,1],[/^life\b/i,0],[/^j(ournal of)? endourol/i,0],[/^front(iers in)? nutr/i,0],[/^sci(entific)? rep/i,0],[/^bmc urol/i,1],[/^int(ernational)? arch(ives of)? allergy/i,1],[/^int(ernational)? urol(ogy and)? nephrol/i,1]];
+// Toxins Toxicology Q2、Neurourol Urodyn 約 54%、Int Urol Nephrol 只查到約中段）；沒列到的先當最低一級。都要本人用當年 JCR 確認（ju），Urological Science 依簡章固定前 34%
+var JCR=[[/^urol(ogical)?\.? sci/i,0,1],[/^life\b/i,0],[/^j(ournal of)? endourol/i,0],[/^front(iers in)? nutr/i,0],[/^sci(entific)? rep/i,0],[/^toxins/i,1],[/^neurourol/i,1],[/^bmc urol/i,1],[/^int(ernational)? arch(ives of)? allergy/i,1],[/^int(ernational)? urol(ogy and)? nephrol/i,1]];
 function jcrOf(j){j=String(j||'').trim();for(var i=0;i<JCR.length;i++)if(JCR[i][0].test(j))return{kind:JCR[i][1],ju:!JCR[i][2]};return{kind:2,ju:true}}
 function catByTitle(t){t=String(t||'');return/systematic review|scoping review|meta-analysis|literature review|文獻回顧/i.test(t)?1:/case report|a case of|a rare case|病例報告/i.test(t)?4:0}
 var SW=/^(the|and|for|with|from|after|case|report|series|review|literature|study|rare|patients|patient|our|during|following|using|initial|early|experience|clinical|outcomes)$/;
@@ -85,15 +85,18 @@ function meetItem(conf,how,title){how=String(how||'');if(/待確認|已投稿/.t
  if(amb&&m.sec==='other')m.mode=3;if(amb&&m.sec==='local')m.mode=2;
  return{sec:m.sec,mode:m.mode,title:title,meet:String(conf).replace(/（.*$/,''),year:y,place:'',note:amb?'報告形式不清楚，先算最低，請本人確認':''}}
 /* o={past:RSPAST, papers:rs.load 的論文, subs:meeting/plan.subs, who:{full,n}, now:毫秒, pts}
-   規則（甄審簡章）：論文要第一或通訊作者，共同第一（past.cf）或共同通訊（past.co）除以人數；SCI 論文引用 Urological Science 每篇加分（past.us，被引用不算；登在 Urol Sci 本身的不是 SCI，不加）；同一篇在不同會議只算最高的一場；和自己計分的論文同一篇，會議折半；只算近 5 年。
+   規則（甄審簡章）：論文要第一或通訊作者，共同第一（past.cf）或共同通訊（past.co）除以人數；SCI 論文引用 Urological Science 每篇加分（past.us，被引用不算；登在 Urol Sci 本身的不是 SCI，不加）；同一篇在不同會議只算最高的一場；和自己計分的論文同一篇，會議折半。論文只收筆試當日前 5 年內的（七(六)1）：有給 o.exam（考試年，筆試在 9 月）就從那年往回算，過期的標 exp、不計分，會議也就不用折半；沒給就從今年算。
    回傳加分項目，soon＝已錄取但還沒報告 */
+// 級別 → 考試年（推算）：本科 R5（總醫師）考，念完 R5 的那個夏天到 9 月（規格.md：2026 學年的 R4 是 2028 年考）；學年 8 月開始
+function examYear(lv,now){var n={CR:0,R5:0,R4:1,R3:2,R2:3,R1:4}[lv];if(n===undefined)return 0;var d=new Date(now||Date.now());return d.getFullYear()+(d.getMonth()>=7?1:0)+n}
 function records(o){var P=o.past||{},now=o.now||Date.now(),Y=new Date(now).getFullYear(),nn=[o.who.full,o.who.n].map(function(x){return String(x||'').replace(/悦/g,'悅').replace(/醫師|\s/g,'')}).filter(function(x){return x.length>1});
  var me=function(s){s=String(s||'').replace(/悦/g,'悅').replace(/醫師|\s/g,'');return!!s&&nn.some(function(n){return s.indexOf(n)>=0})},pts=o.pts||defaults().pts,old=function(y){return y&&+y<Y-5};
  var J=[],M=[],keyOf=function(c){return[(String(c).match(/PMID:?\s*(\d+)/i)||[])[1]||'',((String(c).match(/10\.\d{4,}\/[^\s，。；]+/)||[])[0]||'').toLowerCase().replace(/\.$/,'')]};
  var paper=function(t,cite,jn,first,own,extra){var k=keyOf(cite),corr=(P.corr||{})[k[0]]||(P.corr||{})[k[1]]||[],c=corr.some(me),cf=(P.cf||{})[k[0]]||(P.cf||{})[k[1]],eq=!!cf&&cf.length>1&&cf.some(me),us=(P.us||{})[k[0]];if(us===undefined)us=(P.us||{})[k[1]];first=first||eq;if(!first&&!c)return false;
-  var y=(String(cite).match(/\b20\d\d\b/)||[])[0]||'';if(old(y))return false;if(J.some(function(x){return x.k[1]&&x.k[1]===k[1]||same(x.title,t)}))return true;
+  var y=(String(cite).match(/\b20\d\d\b/)||[])[0]||'';if(!o.exam&&old(y))return false;var d0=J.filter(function(x){return x.k[1]&&x.k[1]===k[1]||same(x.title,t)})[0];if(d0)return!d0.exp;
+  var ym=String((P.ym||{})[k[0]]||(P.ym||{})[k[1]]||y||'').split('/'),cut=o.exam?(o.exam-5)+'-09':'',last=ym[ym.length-1],exp=!!cut&&!!last&&(last.length>4?last<cut:last<cut.slice(0,4)),edge=!!cut&&!!last&&!exp&&(ym[0]<=cut);
   var g=jcrOf(jn),n=first?(eq?cf.length:1):((P.co||{})[k[0]]||(P.co||{})[k[1]]||1),uj=/^urol(ogical)?\.? sci/i.test(jn);
-  J.push(Object.assign({sec:'journal',kind:g.kind,cat:catByTitle(own||t),authors:n,cofirst:eq,cites:uj?0:us||0,title:t,jname:jn,year:y,k:k,cite:cite,role:eq?'共同第一作者':first?'第一作者':'通訊作者',note:[g.ju?'JCR 分級待確認':'',!uj&&us===undefined?'引用 Urol Sci 的篇數沒查到，先算 0':'',first&&!cf?'有沒有共同第一作者還沒查到，有的話要除以人數':''].filter(Boolean).join('；')},extra||{}));return true};
+  J.push(Object.assign({sec:'journal',kind:g.kind,cat:catByTitle(own||t),authors:n,cofirst:eq,cites:uj?0:us||0,title:t,jname:jn,year:y,k:k,cite:cite,role:eq?'共同第一作者':first?'第一作者':'通訊作者',exp:exp,note:[exp?'考試時已超過 5 年，不計分':edge?'剛好在 5 年期限邊緣，看學會認哪個日期':'',g.ju?'JCR 分級待確認':'',!uj&&us===undefined?'引用 Urol Sci 的篇數沒查到，先算 0':'',first&&!cf?'有沒有共同第一作者還沒查到，有的話要除以人數':''].filter(Boolean).join('；')},extra||{}));return!exp};
  var add=function(list,half){var b=null;list.forEach(function(x){if(!x||old(x.year))return;var p=itemPts(x,pts);if(!b||p>b.p)b={p:p,x:x}});if(b){if(half)b.x.half=true;if(list.filter(Boolean).length>1)b.x.note=[b.x.note,'同一題報告多場，只算最高的一場'].filter(Boolean).join('；');M.push(b.x)}};
  var past=(P.items||[]).slice(),subs=(o.subs||[]).filter(function(s){return s&&!s.del&&/^接受/.test(s.st||'')&&me(s.who)}),used={};
  past.forEach(function(x){var u=x.pub,got=false;if(u)got=paper(u.t,u.cite,String(u.cite).replace(/\s+20\d\d.*$/,'').trim(),me((u.au||[])[0]),u.t);
@@ -107,8 +110,9 @@ function records(o){var P=o.past||{},now=o.now||Date.now(),Y=new Date(now).getFu
  subs.forEach(function(s,i){if(used[i])return;var t=s.title,h=J.some(function(j){return same(j.title,t)})||(o.papers||[]).some(function(p){return p&&/^(接受|發表)$/.test(p.st||'')&&me(p.who)&&(same(p.title,t)||same(p.abs,t))});add([subItem(s)],h)});
  return J.concat(M)}
 // 每個人的總分：now＝已報告、已刊登的；all＝再加上已錄取還沒報告的
-function board(o){return(o.people||[]).map(function(p){var it=records(Object.assign({},o,{who:p})),d=defaults(),c=function(L){return calc({pts:d.pts,caps:d.caps,items:L})};
- return{p:p,items:it,now:c(it.filter(function(x){return!x.soon})),all:c(it)}})}
-var api={share:share,records:records,board:board,jcrOf:jcrOf,SEC:SEC,defaults:defaults,calc:calc,itemPts:itemPts,meetSec:meetSec,fromShared:fromShared};
+// exam＝推算（或 o.exams[id] 指定）的考試年，超過 5 年的論文放 exp；today＝不管考試年、今天就考的總分
+function board(o){return(o.people||[]).map(function(p){var ex=+(o.exams||{})[p.id]||examYear(p.lv,o.now),L0=records(Object.assign({},o,{who:p,exam:ex})),it=L0.filter(function(x){return!x.exp}),d=defaults(),c=function(L){return calc({pts:d.pts,caps:d.caps,items:L})};
+ return{p:p,exam:ex,items:it,exp:L0.filter(function(x){return x.exp}),now:c(it.filter(function(x){return!x.soon})),all:c(it),today:c(records(Object.assign({},o,{who:p,exam:0})).filter(function(x){return!x.soon})).total}})}
+var api={examYear:examYear,share:share,records:records,board:board,jcrOf:jcrOf,SEC:SEC,defaults:defaults,calc:calc,itemPts:itemPts,meetSec:meetSec,fromShared:fromShared};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.BONUS=api;
 })(typeof window!=='undefined'?window:this);
