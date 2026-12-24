@@ -104,7 +104,7 @@ a{color:var(--acc)}
 <header><div class="hrow"><div><h1>研究論文</h1><div class="sub">IRB 申請・論文進度・資料集目錄・寫作教學</div></div><div class="hside" id="tools"></div></div>
 <nav class="tabs" id="tabs"></nav></header>
 <main id="main"><p class="muted">載入中…</p></main>
-<script src="research-past.js?v=1"></script>
+<script src="research-past.js?v=3"></script>
 <script src="auth.js?v=1"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script>
@@ -207,7 +207,7 @@ const isVS=c=>!!c&&SH.people.some(p=>p.role==='VS'&&isBy(c,p));
 /* 本科作者裡第一個不是主治醫師的；對不到中文名的也算（寧可列出來讓人判斷） */
 const pmRes=p=>(p.d||[]).find(n=>!isVS(enName(n)));
 /* 通訊作者：先看 research-past.js 的 corr（PMC 全文標示的），沒有再看 email；null＝查不到 */
-const CORR=(window.RSPAST&&window.RSPAST.corr)||{};
+const CORR=(window.RSPAST&&window.RSPAST.corr)||{},CF=(window.RSPAST&&window.RSPAST.cf)||{}; /* CF：共同第一作者，每位都算第一 */
 const pmCorr=p=>CORR[p.pmid]||(p.ck?p.d.filter(n=>n[3]).map(n=>enName(n)||n[1]+' '+n[0]):null);
 const pmCite=p=>`${p.journal} ${p.year}. PMID: ${p.pmid}${p.doi?' doi:'+p.doi:''}`.trim();
 const pmTerm=()=>`Chi Mei[ad] AND urolog*[ad] AND ${new Date().getFullYear()-2}:3000[dp]`;
@@ -436,11 +436,11 @@ function ideas(){const SD=shDl().filter(x=>days(x.date)>=-3).sort((a,b)=>a.date<
 /* 這個人在這篇已接受／發表論文的角色：f 第一作者、c 通訊作者（null＝查不到）。依序看舊題目整理的作者、PubMed；都沒有就把目錄的負責人當第一作者 */
 function roleOf(t,p){const u=t.pub,q=t.p||{},cite=(u&&u.cite)||q.cite||'',id=(String(cite).match(/PMID:?\s*(\d+)/i)||[])[1]||'',doi=String((u&&u.doi)||(String(cite).match(/10\.\d{4,}\/[^\s，。；]+/)||[])[0]||'').toLowerCase();
  const m=(PM.found||[]).find(x=>id&&x.pmid===id||doi&&String(x.doi||'').toLowerCase()===doi||tnorm(x.title)===tnorm(u?u.t:q.title)),c=CORR[id]||CORR[doi]||(m?pmCorr(m):null);
- return{f:u?isBy(u.au[0],p):m?m.d.some(n=>n[2]===1&&isBy(enName(n),p)):true,c:c&&c.some(w=>isBy(w,p))}}
+ const cf=CF[id]||CF[doi]||[];return{f:cf.some(w=>isBy(w,p))||(u?isBy(u.au[0],p):m?m.d.some(n=>n[2]===1&&isBy(enName(n),p)):true),c:c&&c.some(w=>isBy(w,p))}}
 function winTable(){const R0=residents();if(!R0.length)return'';const unk=new Set();
  const rows=R0.map(p=>{const T=topicsOf(p),D=T.filter(topDone).map(t=>{const r=roleOf(t,p);if(r.c===null)unk.add(t.p?t.p.title:t.pub.t);return Object.assign(r,{ac:!t.pub&&t.p.st==='接受'})}),m=D.filter(r=>r.f||r.c);
   return `<tr><td><b>${esc(pName(p))}</b> <span class="muted">${esc(p.lv||'')}</span></td><td>${D.filter(r=>r.f).length}</td><td>${D.filter(r=>r.c).length}</td><td><b>${m.length}</b></td><td class="muted">${D.length-m.length}</td><td>${SH.subs.filter(s=>SUB_OK(s.st)&&isBy(s.who,p)).length+PAST.filter(x=>isBy(x.who,p)).reduce((n,x)=>n+x.at.filter(a=>!/待確認/.test(a[1])).length,0)}</td><td><a href="#papers">${T.filter(topAct).length}</a></td></tr>`});
- return `<div class="card"><h2>👥 每位住院醫師的篇數 <small class="muted">第一或通訊作者，已接受和已發表</small></h2><table class="doclist"><tr><th>住院醫師</th><th>第一</th><th>通訊</th><th>合計</th><th class="muted">其他掛名</th><th>學會報告</th><th>進行中</th></tr>${rows.join('')}</table><p class="muted">同一篇又是第一又是通訊，合計只算一次。查不到作者資料的論文，把「論文進度」的負責人當第一作者；負責人沒填就算不到。學會報告是場次，含已錄取還沒報告的。</p>
+ return `<div class="card"><h2>👥 每位住院醫師的篇數 <small class="muted">第一或通訊作者，已接受和已發表</small></h2><table class="doclist"><tr><th>住院醫師</th><th>第一</th><th>通訊</th><th>合計</th><th class="muted">其他掛名</th><th>學會報告</th><th>進行中</th></tr>${rows.join('')}</table><p class="muted">同一篇又是第一又是通訊，合計只算一次；共同第一作者每位都算一篇。查不到作者資料的論文，把「論文進度」的負責人當第一作者；負責人沒填就算不到。學會報告是場次，含已錄取還沒報告的。</p>
  ${unk.size?`<details class="sec"><summary>通訊作者查不到的 ${unk.size} 篇（通訊篇數可能少算）</summary><ul>${[...unk].map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>`:''}</div>`}
 /* 主治醫師的論文：只做統計，不進論文進度（資料來自 PubMed 自動查詢 pmAuto） */
 const vsItem=p=>{const c=pmCorr(p)||[];return`<div class="item"><div class="t">${esc(p.title)}</div><div class="m"><span>${esc(p.journal)} ${esc(p.year)}</span><span>${esc(p.d.map(n=>{const w=enName(n)||n[1]+' '+n[0],t=[n[2]===1?'第一':'',c.includes(w)?'通訊':''].filter(Boolean).join('、');return w+(t?`（${t}）`:'')}).join('、'))}</span><a href="https://pubmed.ncbi.nlm.nih.gov/${esc(p.pmid)}/" target="_blank" rel="noopener">PubMed</a></div></div>`};
