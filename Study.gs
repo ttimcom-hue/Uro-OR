@@ -90,7 +90,8 @@ const STUDY_TABS = {
   '作答': ['時間', '使用者', '題目 id', '模式', '作答', '對錯', '用時秒'],
   '每日': ['日期', '使用者', '完成題數', '正確率', 'Anki 已完成', '讀書分鐘', '備註'],
   '模考': ['時間', '使用者', '題數', '分數', '各主題分數', '用時', '模式', '分區與信心'],
-  '計畫': ['使用者', '每週章數', '每週題數', '已讀章節', '我的考試日期'],
+  '計畫': ['使用者', '每週章數', '每週題數', '已讀章節', '我的考試日期', '考點打勾'],
+  '考點': ['主題', '梯隊', '難度', '投報率', '準備', '考點', '提醒'],   // 前輩的準備經驗（考點一行一個）；只給科內帳號看，內容不進 repo
   '口試': ['時間', '使用者', '主題', '病例摘要', '問答紀錄', '5 項分數', '總評', '病例id', '模式', '6 項分數'],
   '錯題筆記': ['使用者', '題目 id', '盲點', '更新日期'],
   '影像': ['id', '圖片連結', '類別', '影像種類', '題目', '答案', '出處', '建立者', '狀態', '建立日期'],
@@ -130,6 +131,8 @@ function studyRight_(c, ans) { return !!c && String(ans || '').split('/').indexO
 const STUDY_PRIORITY = { '結石': '高', '移植': '高', '感染': '高', '外傷': '高' };   // 其他類別：中
 const STUDY_LOW_CH = [1, 9, 10];
 // 舊版預設的優先級（遷移用：只有還是舊預設的章節才改，自己調過的不動）
+// 準備順序（前輩經驗的梯隊）：同一級優先的章節先讀投報率高的類別；沒列的算 3
+const STUDY_TIER = { '外傷': 1, '結石': 1, '移植': 1, '前列腺疾病含癌症': 2, '腎上腺＆外生殖器腫瘤': 2, '腎臟／輸尿管／膀胱腫瘤': 2, '小兒泌尿': 4 };
 const STUDY_OLD_PRIORITY = { '攝護腺癌': '高', 'BPH': '高', '膀胱癌': '高', '腎腫瘤': '高', 'UTUC': '高', '結石': '高', '排尿障礙': '高', '小兒': '中', '男科': '中', '感染': '中', '外傷': '中' };
 const STUDY_TZ = 'Asia/Taipei';
 
@@ -674,6 +677,8 @@ function studyApi_(b) {
   if (op === 'cardGen') return studyCardGen_(email, b);
   if (op === 'game') return studyGameApi_(email);
   if (op === 'news') return studyNewsApi_();
+  if (op === 'focus') return studyFocusApi_(email);
+  if (op === 'focusTick') return studyFocusTick_(email, b);
   throw new Error('未知的動作：' + op);
 }
 
@@ -1708,7 +1713,7 @@ function studyPlanBuild_(o) {
   const reading = ph.goal === 'read1' || ph.goal === 'read';
   const rank = { '高': 0, '中': 1, '低': 2 };
   const pool = (o.chs || []).filter(c => c.ch && (ph.goal === 'read' || c.pri === '高' || c.pri === '中'));
-  const queue = pool.filter(c => !c.read).sort((a, b) => (rank[a.pri] != null ? rank[a.pri] : 2) - (rank[b.pri] != null ? rank[b.pri] : 2) || a.ch - b.ch);
+  const queue = pool.filter(c => !c.read).sort((a, b) => (rank[a.pri] != null ? rank[a.pri] : 2) - (rank[b.pri] != null ? rank[b.pri] : 2) || (STUDY_TIER[a.topic] || 3) - (STUDY_TIER[b.topic] || 3) || a.ch - b.ch);
   const doneWk = pool.filter(c => c.read && c.doneOn && c.doneOn >= wk).sort((a, b) => a.ch - b.ch);
   const weeksLeft = Math.max(1, Math.ceil((studyDiff_(wk, ph.to) + 1) / 7));
   const auto = Math.ceil((queue.length + doneWk.length) / weeksLeft);
@@ -1799,6 +1804,36 @@ function studyPlanSet_(email, b) {
     if (exam !== null) T.sh.getRange((i >= 0 ? i : T.rows.length) + 2, 5, 1, 1).setValues([[exam]]);
     const set = studyMySet_(ss, email);
     return studyPlanLoad_(ss, email, studyToday_(), { set: set });
+  });
+}
+
+// ---------- 前輩考點清單（「考點」分頁；計畫分頁顯示，每個人自己打勾「講得出來」） ----------
+function studyFocusList_(ss) {
+  return studyTab_(ss, '考點').rows.filter(r => String(r[0]).trim()).map(r => {
+    const topic = studyCatName_(r[0]) || String(r[0]).trim();
+    return { topic: topic, tier: +r[1] || 3, hard: String(r[2] || ''), roi: String(r[3] || ''), prep: String(r[4] || ''), tip: String(r[6] || ''),
+      points: String(r[5] || '').split('\n').map(x => x.trim()).filter(Boolean).map(x => ({ id: studyHash_(topic + studyNorm_(x)), t: x })) };
+  }).sort((a, b) => a.tier - b.tier);   // 同梯隊照分頁裡的順序
+}
+function studyFocusMine_(r) { try { const m = JSON.parse(String((r || [])[5] || '') || '{}'); return m && typeof m === 'object' && !Array.isArray(m) ? m : {}; } catch (e) { return {}; } }
+function studyFocusApi_(email) {
+  if (!studyInside_(email)) return { list: [], done: {} };
+  const ss = studySS_();
+  return { list: studyFocusList_(ss), done: studyFocusMine_(studyTab_(ss, '計畫').rows.find(r => em_(r[0]) === email)) };
+}
+function studyFocusTick_(email, b) {
+  if (!studyInside_(email)) throw new Error('只開放科內帳號');
+  const id = String(b.id || '');
+  return studyLock_(() => {
+    const ss = studySS_(), known = {};
+    studyFocusList_(ss).forEach(x => x.points.forEach(p => { known[p.id] = 1; }));
+    if (!known[id]) throw new Error('找不到這個考點，請重新整理');
+    const T = studyTab_(ss, '計畫'), i = T.rows.findIndex(r => em_(r[0]) === email), m = studyFocusMine_(T.rows[i]);
+    if (b.on) m[id] = studyToday_(); else delete m[id];
+    Object.keys(m).forEach(k => { if (!known[k]) delete m[k]; });   // 考點改了字，舊的勾清掉
+    if (i < 0) T.sh.appendRow([email, 0, 0, '', '', JSON.stringify(m)]);
+    else T.sh.getRange(i + 2, 6, 1, 1).setValues([[JSON.stringify(m)]]);
+    return { done: m };
   });
 }
 
