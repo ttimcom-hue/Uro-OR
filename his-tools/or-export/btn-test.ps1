@@ -66,8 +66,8 @@ function ClassOf([IntPtr]$h) { $sb = New-Object Text.StringBuilder 256; [void][W
 function TextOf([IntPtr]$h) { $sb = New-Object Text.StringBuilder 512; [void][W]::GetWindowTextW($h, $sb, 512); $sb.ToString() }
 function Norm($s) { ([string]$s -replace '\s', '') }
 function Mask($s) { $t = [regex]::Replace([string]$s, '\d{6,}', { param($m) '#' * $m.Value.Length }); if ($t.Length -gt 24) { $t = $t.Substring(0, 24) + '…' }; $t }
-function Tops { $script:tt = New-Object Collections.ArrayList; $cb = [W+EnumProc]{ param($h, $l); if ([W]::IsWindowVisible($h)) { [void]$script:tt.Add($h) }; $true }; [void][W]::EnumWindows($cb, [IntPtr]::Zero); , $script:tt }
-function Kids([IntPtr]$p) { $script:kk = New-Object Collections.ArrayList; $cb = [W+EnumProc]{ param($h, $l); [void]$script:kk.Add($h); $true }; [void][W]::EnumChildWindows($p, $cb, [IntPtr]::Zero); , $script:kk }
+function Tops { $script:tt = New-Object Collections.ArrayList; $cb = [W+EnumProc]{ param($h, $l); if ([W]::IsWindowVisible($h)) { [void]$script:tt.Add($h) }; $true }; [void][W]::EnumWindows($cb, [IntPtr]::Zero); $script:tt.ToArray() }
+function Kids([IntPtr]$p) { $script:kk = New-Object Collections.ArrayList; $cb = [W+EnumProc]{ param($h, $l); [void]$script:kk.Add($h); $true }; [void][W]::EnumChildWindows($p, $cb, [IntPtr]::Zero); $script:kk.ToArray() }
 function IsBtn([IntPtr]$h) { (ClassOf $h) -match '(?i)button' }
 function FindBtn([IntPtr]$top, [string]$label) { foreach ($k in (Kids $top)) { if ((IsBtn $k) -and (Norm (TextOf $k)) -eq (Norm $label)) { return $k } }; [IntPtr]::Zero }
 function MenuHas([IntPtr]$h, [string]$label) { $m = [W]::GetMenu($h); if ($m -eq [IntPtr]::Zero) { return $false }; $n = [W]::GetMenuItemCount($m); for ($i = 0; $i -lt $n; $i++) { $sb = New-Object Text.StringBuilder 256; [void][W]::GetMenuStringW($m, $i, $sb, 256, 0x400); if ((Norm $sb.ToString()) -eq (Norm $label)) { return $true } }; $false }
