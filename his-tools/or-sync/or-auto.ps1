@@ -74,12 +74,12 @@ function Log($m) {
   $l = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $m; Write-Host $l
   try { if (-not (Test-Path (Split-Path $Log))) { New-Item -ItemType Directory -Path (Split-Path $Log) | Out-Null }; Add-Content -LiteralPath $Log -Value $l -Encoding UTF8 } catch { }
 }
-function Mask($s) { $t = [regex]::Replace([string]$s, '\d{6,}', { param($m) '#' * $m.Value.Length }); if ($t.Length -gt 30) { $t = $t.Substring(0, 30) + '…' }; $t }
+function Mask($s) { $t = [regex]::Replace([string]$s, '\d{8,}', { param($m) '#' * $m.Value.Length }); if ($t.Length -gt 30) { $t = $t.Substring(0, 30) + '…' }; $t }
 function ClassOf([IntPtr]$h) { $sb = New-Object Text.StringBuilder 256; [void][OA]::GetClassName($h, $sb, 256); $sb.ToString() }
 function TextOf([IntPtr]$h) { $sb = New-Object Text.StringBuilder 512; [void][OA]::GetWindowTextW($h, $sb, 512); $sb.ToString() }
 function Norm($s) { ([string]$s -replace '\s', '') }
-function Tops { $script:tt = New-Object Collections.ArrayList; $cb = [OA+EnumProc]{ param($h, $l); if ([OA]::IsWindowVisible($h)) { [void]$script:tt.Add($h) }; $true }; [void][OA]::EnumWindows($cb, [IntPtr]::Zero); , $script:tt }
-function Kids([IntPtr]$p) { $script:kk = New-Object Collections.ArrayList; $cb = [OA+EnumProc]{ param($h, $l); [void]$script:kk.Add($h); $true }; [void][OA]::EnumChildWindows($p, $cb, [IntPtr]::Zero); , $script:kk }
+function Tops { $script:tt = New-Object Collections.ArrayList; $cb = [OA+EnumProc]{ param($h, $l); if ([OA]::IsWindowVisible($h)) { [void]$script:tt.Add($h) }; $true }; [void][OA]::EnumWindows($cb, [IntPtr]::Zero); $script:tt.ToArray() }
+function Kids([IntPtr]$p) { $script:kk = New-Object Collections.ArrayList; $cb = [OA+EnumProc]{ param($h, $l); [void]$script:kk.Add($h); $true }; [void][OA]::EnumChildWindows($p, $cb, [IntPtr]::Zero); $script:kk.ToArray() }
 function FindBtn([IntPtr]$top, [string]$label) { foreach ($k in (Kids $top)) { if ((ClassOf $k) -match '(?i)button' -and (Norm (TextOf $k)) -eq (Norm $label)) { return $k } }; [IntPtr]::Zero }
 function TopSet { $s = @{}; foreach ($t in (Tops)) { $s[[string]$t] = $true }; $s }
 function Stop-Run([string]$why) { Log ('停止：' + $why); exit 3 }
@@ -289,7 +289,7 @@ if ($doc -and (Norm (ValueOf $doc)) -ne '') { Set-Combo $doc '^$' '' '手術醫�
 Set-Combo $dept ('^' + $A.Dept) $A.Dept '醫師科別'
 foreach ($d in $days) {
   if (++$n -gt $A.MaxQueries) { Log '已達每輪查詢上限'; break }
-  Set-Combo $date (Date-Rx $d) $null ('預定手術日 ' + $d.ToString('MM/dd'))
+  Set-Combo $date (Date-Rx $d) ('{0:000}{1:00}{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day) ('預定手術日 ' + $d.ToString('MM/dd'))
   Query-Export $main '科別查詢' ($d.ToString('MM/dd') + ' 科別')
   Start-Sleep -Seconds $A.GapSec
 }
