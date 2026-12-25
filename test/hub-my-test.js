@@ -17,11 +17,12 @@ hub(async ({ p, B, db, errs }) => {
     await p.evaluate(Q => { const e = document.querySelector(Q); e.value = 'R:6'; e.dispatchEvent(new Event('change', { bubbles: true })) }, Q); await p.waitForTimeout(1800);
     const out = db['days/' + T].out; assert(out && out.sig && out.r.a, '調度板有寫出刀房分配'); assert.deepStrictEqual(out.r.a, ['23', '6']);
     assert(!/SECRET/.test(JSON.stringify(out)), '分配裡沒有術式');
+    db['roster/rep'] = { m: { [D(6).slice(0, 7)]: { pub: 1, out: [{ d: D(6), t: 'AUA video', who: ['a'], kw: 'AUA ?video' }, { d: D(6), t: '假月會', who: ['a'], kw: '月會' }] }, '2000-01': { items: [{ d: D(7), t: 'x', who: ['a'] }] } } };
     const mine = async id => { await p.goto(B + 'hub.html'); await p.waitForTimeout(900); if (id) await p.selectOption('#mine select', id); await p.waitForTimeout(150); return p.evaluate(() => document.querySelector('#mine').innerText) };
     let t = await mine(''); assert(/選一次就好/.test(t) && !/科會待辦/.test(t), '還沒選人只有一行');
     t = await mine('a'); console.log(t.replace(/\n+/g, ' / ').slice(-330));
     assert(/上午 R23（主治一 2 台）/.test(t) && /下午 R6（主治一）/.test(t), '住院醫師的刀房'); assert(/二線/.test(t) && /之後值班[\s\S]*一線/.test(t), '值班');
-    assert(/MM 報告/.test(t) && /假月會演講/.test(t) && !/別人的報告|過去的/.test(t), '要報告的'); assert(!/科會待辦|交手冊|交清單/.test(t), '科會待辦不放首頁');
+    assert(/MM 報告/.test(t) && /假月會演講/.test(t) && !/別人的報告|過去的/.test(t), '要報告的'); assert(/AUA video/.test(t) && !/假月會(?!演講)/.test(t), '排班公告的報告，同一場不重複'); assert(!/科會待辦|交手冊|交清單/.test(t), '科會待辦不放首頁');
     assert(!/SECRET|TURP|TURBT/.test(t), '不顯示術式');
     t = await p.evaluate(() => { dispatchEvent(new Event('hashchange')); return document.querySelector('#mine').innerText }); assert(/上午 R23/.test(t), '重畫後還記得是誰');
     t = await mine('b'); assert(/年休/.test(t) && /請假/.test(t), '休假'); t = await mine('v'); assert(/3 台/.test(t) && /R23 ×2/.test(t) && /R6/.test(t), '主治的台數');

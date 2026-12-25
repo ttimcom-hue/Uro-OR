@@ -270,11 +270,14 @@ function suggestWho(t,d,all,skip){const rs=P().filter(p=>p.on!==false&&p.role===
  return c[0]||null}
 const whoTip=s=>s?`建議：${esc(s.n)}${s.last?`（上次 ${Math.round(days(s.last,today)/7)} 週前）`:'（還沒報過）'}`:'';
 
+/* 排班網站「🎤 報告」公告過的科內 MM 報告人（同一天），有就不用另外建議 */
+const repMM=d=>{const x=((((S.rep||{}).m||{})[d.slice(0,7)]||{}).out||[]).find(x=>x&&x.k==='mm'&&x.d===d);return x?x.who.map(id=>{const p=P().find(y=>y.id===id);return p?p.full||p.n:''}).filter(Boolean).join('、'):''};
+
 /* ---------- 未來時程：每次晨會要做的事 ---------- */
 function timeline(n,all){const M=MP(),EV=allEvents(all),W=mWeeks(),ds=mtgFrom(nextMtg(),n),used={};
  return ds.map((d,i)=>{const nx=ds[i+1]||addD(d,7),its=agenda(d,all),L=[];
   its.forEach(x=>L.push({k:'have',t:x.t,title:x.title,who:x.who,src:x.src,id:x.id}));
-  M.rules.filter(r=>!r.del&&ruleHit(r,d)).forEach(r=>{const fw=names(r.who);
+  M.rules.filter(r=>!r.del&&ruleHit(r,d)).forEach(r=>{const fw=names(r.who)||(r.t==='mm'?repMM(d):'');
    if(its.some(x=>fw?(x.who&&x.who.split('、').some(n=>fw.includes(n))&&x.t===r.t)||gnear(x.title,r.title):x.t===r.t))return;
    let sg;if(fw)sg={n:fw,fixed:1};else if(r.t==='people')sg={n:'',fixed:1};else{const u=used[r.t]=used[r.t]||new Set();sg=suggestWho(r.t,d,all,u);if(sg)u.add(sg.n)}
    L.push({k:'rule',t:r.t,title:r.title+(fw?'：'+fw:''),sug:sg,who:fw,freq:r.freq})});
@@ -568,7 +571,7 @@ function render(){const pg=page();
 let goTo=/^(events|paper)$/.test(rawPage())?rawPage():'';
 
 async function load(){S.loading=true;render();if(!on()){S.loading=false;render();return}
- const k=['common/people','meeting/drive','meeting/plan','calendar/events','meeting/cal','line/notices'];const r=await getMany(k);const v=i=>r[i].status==='fulfilled'?r[i].value:null;S.mc=v(4);S.ln=v(5);
+ const k=['common/people','meeting/drive','meeting/plan','calendar/events','meeting/cal','line/notices','roster/rep'];const r=await getMany(k);const v=i=>r[i].status==='fulfilled'?r[i].value:null;S.mc=v(4);S.ln=v(5);S.rep=v(6);
  S.err=r.every(x=>x.status==='rejected')?'conn':'';S.people=v(0);S.md=v(1);S.mp=v(2);S.cal=v(3);S.loading=false;lastLoad=Date.now();
  if(!S.err)LS.set('mtgcache',{people:S.people,md:S.md,mp:S.mp,cal:S.cal,mc:S.mc,ln:S.ln});render()}
 async function savePlan(mut){saving++;try{const fresh=(await get('meeting/plan'))||S.mp||{};S.mp=fresh;const M=MP();mut(M);M.ts=Date.now();await set('meeting/plan',M);syncPing('meeting/plan')}catch(e){alert('儲存失敗，請稍後再試')}saving--;render()}

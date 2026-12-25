@@ -17,6 +17,7 @@ const store={
   {sk:'conf',ck:'x',src:'學會（內建）',kind:'課程',title:'EAU 內視鏡課程',d:'2027-01-23'},
   {sk:'u:1',src:'文字：很長的貼上內容',kind:'科內會議',title:'CCC報告',d:'2027-01-08',who:'測乙二'},
   {sk:'u:1',src:'文字：很長的貼上內容',kind:'其他',title:'CCC資料繳交截止',d:'2027-01-05',who:'測乙二'}]},
+ 'roster/rep':{m:{'2026-12':{pub:1,out:[{d:'2026-12-29',t:'月底科內 MM',k:'mm',who:['p2']}]}}},
  'meeting/plan':{ts:1,items:[],events:[{id:'e1',title:'科內聚餐',date:'2027-01-16',ts:1}],
   todos:[{id:'t1',title:'TUA 半年會口頭報告預報（12/29 晨會）',who:'測甲一',due:'2026-12-29',st:'todo',d:'2026-12-15',ts:1}],
   subs:[['測甲一','接受－口頭'],['測乙二','接受－非討論式海報']].map(([who,st],i)=>({id:'s'+i,ck:'tua_mid',conf,who,title:'Fake title '+i,sup:'',st,ts:1}))}};
@@ -41,5 +42,6 @@ const store={
  await go('#plan');await p.click('[data-act=edit]');const wk=p.locator('details[data-det="w:2027-01-12"]');await wk.locator('summary').first().click();await wk.locator('[data-act=add]').click();await p.waitForFunction(()=>document.querySelector('details[data-det="w:2027-01-12"] input[data-f=title]'));
  assert(await wk.evaluate(e=>e.open),'加項目後那一週還是開著');assert.strictEqual(store['meeting/plan'].items[0].d,'2027-01-12');ok('點開一週加項目，存檔後維持展開');
  await p.locator('#events .ev',{hasText:'半年會'}).locator('[data-act=evhide]').click();await p.waitForFunction(()=>![...document.querySelectorAll('#events .evb>b')].some(x=>/半年會/.test(x.textContent)));ok('按「不顯示」，同一會議的其他來源也一起不顯示');
+ await go('#plan');assert(/MM[^\n]*測丙三/.test(await txt()),'排班公告的 MM 報告人');ok('排班「🎤 報告」公告的 MM 報告人會帶進規劃');
  for(const h of['#home','#plan','#notice','#todo','#subs','#log','#stat']){await go(h);assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),h+' 手機左右不會超出')}ok('手機每個分頁都不會左右捲');
  assert.deepStrictEqual(errs,[]);await b.close();console.log('全部通過')})().catch(e=>{console.error(e);process.exit(1)});

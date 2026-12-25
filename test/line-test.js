@@ -143,7 +143,8 @@ assert.ok(!ctx.cal['l:m2']);
   store['meeting/plan'] = { items: [{ id: 'i1', d: addD(6), title: '病例討論', who: '小明' }], events: [{ id: 'e1', title: '南區月會', date: ev, pre: true, preWho: '王小明' }], todos: [{ id: 't1', title: '更新流程', who: '王小明', due: addD(-1), st: 'doing' }, { id: 't2', title: '做完的', who: '王小明', st: 'done' }] };
   ctx.mc.items = [{ d: addD(5), title: '新知介紹 + 科務會議', who: '王小明', kind: '科內會議' }, { d: addD(7), title: 'Journal reading', who: '王小明、趙主治', kind: '科內會議' }];
   delete store['calendar/events'].att[key].r1;
-  r = reply(hook([pb('do|mine')])); assert.ok(/病例討論/.test(r) && /Journal reading/.test(r) && r.includes(f(pre)) && /預報：南區月會/.test(r) && /更新流程（.*已過期/.test(r) && !/做完的|科務會議/.test(r) && /還沒回覆的活動/.test(r) && /某主任/.test(r), r);
+  store['roster/rep'] = { m: { a: { pub: 1, out: [{ d: addD(8), t: '三院區', who: ['r1'], kw: '三院區' }, { d: addD(7), t: '期刊', who: ['r1'], kw: 'journal' }, { d: addD(8), t: '別人的', who: ['r2'], kw: '' }] }, b: { items: [{ d: addD(9), t: '草稿', who: ['r1'] }] } } };
+  r = reply(hook([pb('do|mine')])); assert.ok(/三院區/.test(r) && !/期刊|別人的|草稿/.test(r), r); assert.ok(/病例討論/.test(r) && /Journal reading/.test(r) && r.includes(f(pre)) && /預報：南區月會/.test(r) && /更新流程（.*已過期/.test(r) && !/做完的|科務會議/.test(r) && /還沒回覆的活動/.test(r) && /某主任/.test(r), r);
   ctx.mc.items = [];
   // 群組按「傳會議圖」→ 只有按的那個人的下一張圖會處理，一次一張
   ctx.ai = { items: [{ title: '會', d: addD(9) }], duty: null, leaves: [] };
