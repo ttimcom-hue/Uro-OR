@@ -69,6 +69,10 @@ hub(async ({ p, B, db, errs }) => {
   await p.setInputFiles('[data-ch=gapFile]', { name: 'icu.csv', mimeType: 'text/csv', buffer: Buffer.from('日期,4BI,3BI前\n2,GS,泌尿\n4,GU,') }); await p.waitForTimeout(300); assert.strictEqual(await p.inputValue('#gapTxt'), '4BI：4\n3BI前：2'); await shot('set3');
   await p.selectOption('[data-f=slv][data-id=r1]', 'R6'); await saved(); assert.strictEqual(await p.inputValue('[data-f=w][data-id=r1]'), '0.7');
   await go('grid'); if (!/編輯中/.test(await txt())) await p.click('[data-act=edit]'); if (await p.locator('#pvBox:not([open])').count()) await p.click('#pvBox summary'); assert(/請填最後 3 天/.test(await p.locator('#pvBox').innerText())); await p.fill('[data-ch=pv][data-k="0"]', '測丙'); await p.click('h1'); await saved(); assert.deepStrictEqual(db['roster/' + ym].pv[0], ['r2']); await shot('prev');
-  await go('sat'); assert(/外run/.test(await p.locator('table.g thead').innerText())); await shot('sat2'); await go('rep'); assert(/假測壬/.test(await txt()));
+  await go('sat'); assert(/外run/.test(await p.locator('table.g thead').innerText())); await shot('sat2'); assert(!/假測飛/.test(await p.locator('table.g thead').innerText()), 'Fellow 不排週六');
+  { const s1 = [...Array(nd)].map((_, i) => i + 1).filter(d => new Date(y, mo - 1, d).getDay() === 6)[1]; await p.fill(`[data-ch=satn][data-d="${s1}"][data-f=nf]`, '0'); await p.click('h1'); await p.click('[data-act=satRun]'); await saved(); assert.strictEqual(db['roster/' + ym].sat[s1].nf, 0); assert.strictEqual(db['roster/' + ym].sat[s1].f.filter(i => !db['roster/' + ym].sat[s1].m[i]).length, 0, '那天不需要全天'); await shot('sat3');
+    db['config/main'] = db['config/main'] || { cfg: { res: [] }, ts: 1 }; await p.click('[data-act=satBoard]'); await saved(); const b = db['config/main'].cfg.sat[ym + '-' + String(s1).padStart(2, '0')]; assert(b && Object.values(b.ppl).every(v => /^(full|opd|duty)$/.test(v)), '套用到調度板');
+    db['meeting/cal'] = { ts: 1, duty: { [ym]: { ts: 5, sat: { [s1]: { or: ['測甲', '測乙'], opd: ['測丙'] } } } } }; await p.reload(); await p.waitForSelector('[data-act=satImp]'); await p.click('[data-act=satImp]'); await saved(); const z = db['roster/' + ym].sat[s1]; assert.deepStrictEqual([z.f, z.h, z.nf, z.nh], [['r0', 'r1'], ['r2'], 2, 1], '帶入人力表') }
+  await go('rep'); assert(/假測壬/.test(await txt()));
   assert.deepStrictEqual(errs, []); console.log('排班整頁測試通過');
 });
