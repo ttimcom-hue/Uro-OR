@@ -91,7 +91,7 @@ assert.strictEqual(tot, 62); assert.strictEqual(hol, 2 * D.filter(d => d.t === '
 const bad = { 1: { icu: { '3BI全': '戊' }, or: ['甲'] }, 2: { icu: {}, or: ['甲'] }, 3: { icu: { '3BI全': '乙' }, or: [] } };
 const iss = RE.check(D.slice(0, 3), bad, { req: { 乙: { 3: 'x' }, 己: { 2: 'want' } }, ppl, prev: { 戊: [0] }, rules: { gap: 2 } });
 const has = re => iss.some(x => re.test(x.msg));
-assert.ok(has(/3BI全 沒有人/)); assert.ok(has(/刀班少 1 人/)); assert.ok(has(/甲 1 日、2 日值班間隔太近/)); assert.ok(has(/乙 這天不能值班/)); assert.ok(has(/想值 2 日/));
+assert.ok(has(/3BI全 沒有人/)); assert.ok(has(/二線（刀）少 1 人/)); assert.ok(has(/甲 1 日、2 日值班間隔太近/)); assert.ok(has(/乙 這天不能值班/)); assert.ok(has(/想值 2 日/));
 assert.ok(has(/戊 跟上個月底/));
 // 貼上 Excel 班表（格式同科內原本的表；黑格複製不過來，用「休」）
 const NM = { 王小一: 'a', 陳小二: 'b', 林小五: 'e', 蔡小九: 'i', 小九: 'i' };
@@ -144,4 +144,19 @@ assert.ok(pc.some(x => x.lv === 'err' && x.d === 4)); assert.ok(pc.some(x => x.l
 assert.ok(/不夠排/.test(RE.precheck(D, P8.map(p => ({ ...p, max: 2 })), {})[0].msg));
 // 方案比較的數字
 const q8 = RE.quality(D, r8.asg, { ppl: P8, req: {}, rules: R8 }, r8.T); assert.strictEqual(q8.empty, r8.unfilled.length); assert.ok(q8.off >= 0 && q8.hol >= 0);
+/* 二線自動、R0、備援、ICU 缺、週六人力 */
+{const tpl=Object.fromEntries(RE.TPL_KEYS.map(k=>[k,{icu:[],or:0}])),J=x=>JSON.parse(JSON.stringify(x)),U=['4BI','3BI前','3BI後','3BI全'];
+ const g=RE.parseGaps('4BI：3、5、9\n1/8 3BI後\n12(二) 3BI前、3BI後\n3BI全 20-22\n看不懂',U,31);
+ assert.deepStrictEqual(J(g),{days:{3:['4BI'],5:['4BI'],8:['3BI後'],9:['4BI'],12:['3BI前','3BI後'],20:['3BI全'],21:['3BI全'],22:['3BI全']},bad:['看不懂']});
+ const need={};for(let d=1;d<=31;d++)need[d]={icu:d%7===4?[]:['4BI']};
+ const D=RE.days('2027-01',{or2:{},tpl},{need}),q=d=>{const x=D[d-1];return[x.or,x.soft,x.spare]};
+ assert.deepStrictEqual([q(5),q(4),q(9),q(10),q(1)],[[1,1,0],[1,0,0],[0,0,1],[1,1,0],[0,0,1]]);
+ const P=[['a',false,true],['b',false,true],['c','b',true],['z',true,false,false],['e',true,true],['f',true,true],['g',true,false],['h',true,false]].map(([id,icu,or,solo])=>({id,icu,or,solo,w:1}));
+ const inp={days:D,ppl:P,req:{},rules:{gap:2,soft:3},seed:2,restarts:4,iters:1500},r=RE.solve(inp);assert.strictEqual(r.unfilled.length,0);
+ assert.deepStrictEqual(J(RE.check(D,r.asg,inp)).filter(x=>x.lv==='err'),[]);let z=0;for(const d in r.asg){const a=Object.values(r.asg[d].icu).concat(r.asg[d].or);if(a.includes('z')){z++;assert(a.length>1,'R0 不能單獨')}}assert(z>0);
+ const D1=D.slice(8,9);assert(RE.check(D1,{9:{icu:{'4BI':'z'},or:[]}},{ppl:P}).some(x=>/不能獨立/.test(x.msg)));assert(RE.canTake(D1,{9:{icu:{'4BI':'e'},or:[]}},{ppl:P},9,'icu','z',null,'e').bad.length,'換班也要擋');
+ const r0=RE.solve(Object.assign({},inp,{rules:{gap:2,soft:3,imp:{opt:0}}}));assert(Object.values(r0.asg).flatMap(a=>a.or).length<Object.values(r.asg).flatMap(a=>a.or).length,'強度「不管」要有作用');
+ const duty=d=>{const a=r.asg[d];return a?Object.values(a.icu).concat(a.or):[]},I={days:D,duty,ids:P.map(p=>p.id),off:(id,d)=>id==='a'&&d===16,rules:{},seed:1},S=RE.satPlan(I),c=RE.satCheck(I,S);
+ assert.deepStrictEqual(J(c.iss).filter(x=>x.lv==='err'),[]);for(const d in S){const L=S[d].f.concat(S[d].h);assert(!L.some(i=>duty(+d+1).includes(i)));assert.strictEqual(new Set(L.concat(duty(+d))).size,3)}
+ assert(!S[16].f.concat(S[16].h).includes('a'));assert(Object.values(c.cnt).every(n=>n<=2))}
 console.log('roster-test: 全部通過');
