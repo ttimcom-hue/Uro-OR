@@ -205,6 +205,15 @@ ok(require('fs').readFileSync(require('path').join(__dirname, '../epr/content.js
   const co = R.remind({ today: '2026-12-25', notes: [{ text: '10/29 W10 Hb12\nFOLFOX chemotherapy x12 in 2020' }] }).map(x => x.msg).find(m => /化療/.test(m)) || '';
   ok(/化療/.test(co) && !/10\/29/.test(co), '化療上次日期不拿上一行的抽血日期: ' + co);
 }
+// 最近半年住院過：前次住院診斷、手術、出院計畫／再入院原因放進 Present illness（假資料）
+{
+  const rs = [{ title: '基本資料', body: ['病歷號：90000777', '姓名：測試癸', '生日：1960-01-01', '性別：男'] },
+    { title: '就診1：2026-12-11 門診 泌尿科 A 1 醫師甲 ◆輸尿管結石', body: ['■ 2026-12-11 門診病歷', '鑑別診斷、病情及療效：', "R't ureter stone", '診療計劃：', 'URS-SM 12/29'] },
+    { title: '就診2：2026-11-03 住院 泌尿外科 醫師甲 ◆輸尿管結石', body: ['■ 出院病摘（簡易版）', '出院診斷：', "R't ureter stone with sepsis", '■ 手術病摘 2026-11-04', 'Operation：', "R't DJ insertion", '病程：', 'will re-admission for URS after infection controlled'] },
+    { title: '就診3：2025-01-03 住院 泌尿外科 醫師甲 ◆OLDADM', body: ['■ 出院病摘（簡易版）', '出院診斷：', 'OLDADM stone'] }];
+  const c = H.row(rs, { today: '2026-12-25' }).cells[2];
+  ok(/^11\/3 住院：R't ureter stone with sepsis, s\/p R't DJ insertion$/m.test(c) && /^再入院：will re-admission for URS/m.test(c) && !/OLDADM/.test(c), '近半年住院的診斷、手術、再入院原因: ' + c);
+}
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
