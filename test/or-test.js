@@ -141,6 +141,21 @@ const server = http.createServer((req, res) => {
     await p.waitForTimeout(500);
     assert.strictEqual(JSON.stringify(cases()), n1, '同一份不重複匯入');
   }
+  // 4f. 新版 ope1100（2026-12）的寫法：日期 12/08/2026、時 0830、TF1，手動貼上也要認得，結果和舊寫法一樣；舊寫法不變
+  {
+    const nw = txt.replace(/^(\d{3})(\d{2})(\d{2})$/gm, (m, y, mo, d) => `${mo}/${d}/${+y + 1911}`).replace(/^(\d{2}):(\d{2})$/gm, '$1$2').replace(/^TF:(\d+)$/gm, 'TF$1');
+    assert.ok(/12\/08\/2026/.test(nw) && /^0830$/m.test(nw) && /^TF1$/m.test(nw), '假資料換成新寫法');
+    const [a, b2] = await p.evaluate(([o, n]) => [parseText(o, '2026-12-01'), parseText(n, '2026-12-01')].map(L => L.map(r => [r.date, r.time, r.surgeon, r.room, r.name, !!r.del, r.src, r.kind, r.sent || '', r.sentD || ''])), [txt, nw]);
+    assert.ok(a.length >= 5, '舊寫法解析：' + a.length);
+    assert.deepStrictEqual(b2, a, '新寫法（一格一行）和舊寫法結果一樣');
+    // Tab 分隔的新寫法；預估失血 1000 不能被當成時間
+    const tab = '病歷號\t姓名\t床號\t手術日\t時\t手術師\t癌\t手術位置\t手術名稱\t特殊器械\t來源\t送單日\t送單時\t麻醉\t預估失血\tASA\t科別\t刀別\n' +
+      '90000001\t測試甲\t\t12/28/2026\t0830\t黃冠華\tN\t3F R5\tTURP(廠)\t\t住\t12/20/2026\t101010\tGA\t1000\t2\t泌尿外科\t常規\n' +
+      '90000002\t測試乙\t\t12/28/2026\tTF1\t黃冠華\tN\t3F R5\tURS\t\t住\t12/20/2026\t101011\tGA\t\t2\t泌尿外科\t已刪';
+    const tr = await p.evaluate(t => { const L = parseText(t, '2026-12-01'); return { r: L.map(r => [r.date, r.time, r.name, !!r.del]), fmt: hisNewFmt(t) }; }, tab);
+    assert.deepStrictEqual(tr.r, [['2026-12-28', '08:30', 'TURP(廠)', false], ['2026-12-28', 'TF:1', 'URS', true]], JSON.stringify(tr.r));
+    assert.ok(/\t1000\t/.test(tr.fmt) && /\t1151220\t101010\t/.test(tr.fmt), '只換手術日後面那格：' + tr.fmt.split('\n')[1]);
+  }
   // 4c. 點日期（透明日期欄蓋滿整格，點到的就是 input）要叫出日曆（2026-12-25：電腦版 Chrome 點了沒反應）
   await p.goto(BASE + 'index.html');
   await p.reload();
