@@ -304,4 +304,24 @@ assert.ok(/還沒開放/.test(reply(hook([text('讀書', { type: 'user', userId:
   // 停用
   assert.strictEqual(post('line.off').value.set, false); assert.ok(!props.LINE_TOKEN && !props.LINE_HOOK && !props.LINE_TK);
 }
+{ // 週六調查：外run 的 R1（名冊不在科）也能回答；寫進自己的文件；統計格式跟群組用的一樣
+  delete props.LINE_USERS; ['LINE_TOKEN', 'LINE_HOOK'].forEach((k, i) => { props[k] = ['dummy', 'secret123'][i]; });
+  store['common/people'] = { people: [{ id: 'r1', n: '小明', full: '王小明', role: 'R', lv: 'R3' }, { id: 'r3', n: '外外', full: '陳外外', role: 'R', lv: 'R1', on: false }, { id: 'v1', n: '主治', full: '趙主治', role: 'VS' }] };
+  const nx = new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7), 1)), mo = nx.toISOString().slice(0, 7), M = +mo.slice(5), sat = []; for (let d = 1; d <= new Date(Date.UTC(+mo.slice(0, 4), M, 0)).getUTCDate(); d++) if (new Date(Date.UTC(+mo.slice(0, 4), M - 1, d)).getUTCDay() === 6) sat.push(d);
+  ctx.mc.items = [{ d: mo + '-' + String(sat[2]).padStart(2, '0'), title: 'TUA 半年會', kind: '醫學會' }, { d: mo + '-' + String(sat[1]).padStart(2, '0'), title: 'TUA 半年會 投稿截止', kind: '投稿截止' }];
+  const who = u => ({ type: 'group', groupId: 'g1', userId: u }), pb = (data, u) => ({ type: 'postback', replyToken: 'rt', source: who(u), postback: { data } });
+  let q = hook([text('週六調查', who('U1'))]), j = JSON.stringify(q[0].body.messages[0]);
+  assert.ok(j.includes(`${M}/${sat[2]} 不能（半年會）`) && j.includes(`"${M}/${sat[1]} 不能"`) && /補休/.test(j));
+  assert.strictEqual(hook([text('週六要開刀嗎', who('U1'))]).length, 0, '聊天不回');
+  q = hook([pb(`sat|${mo}|${sat[0]}`, 'U1')]); j = JSON.stringify(q[0].body); assert.ok(j.includes(`who|r3|sat|${mo}|${sat[0]}`), '外run 的人也在名單');
+  assert.ok(/無法出勤/.test(reply(hook([pb(`who|r3|sat|${mo}|${sat[0]}`, 'U1')])))); assert.deepStrictEqual(store[`roster/${mo}/p/r3`].sx, { [sat[0]]: 1 });
+  store[`roster/${mo}/p/r3`].req = { 5: 'x' };
+  hook([pb(`sat|${mo}|${sat[1]}`, 'U1')]); hook([pb(`sat|${mo}|${sat[0]}`, 'U1')]); assert.deepStrictEqual([store[`roster/${mo}/p/r3`].sx, store[`roster/${mo}/p/r3`].req], [{ [sat[1]]: 1 }, { 5: 'x' }], '再按取消、預班不受影響');
+  assert.ok(/不是星期六/.test(reply(hook([pb(`sat|${mo}|${sat[0] + 1}`, 'U1')]))));
+  r = reply(hook([text('週六統計', who('U1'))])); assert.ok(r.includes(`${mo.slice(5)}/${String(sat[1]).padStart(2, '0')}: 陳外外`) && /還沒回覆 1：王小明/.test(r) && !/趙主治/.test(r), r);
+  hook([text('我是 王小明', who('U2'))]); r = reply(hook([text(`週六不能 ${M}/${sat[0]}、${M}/${sat[2]}`, who('U2'))])); assert.deepStrictEqual(store[`roster/${mo}/p/r1`].sx, { [sat[0]]: 1, [sat[2]]: 1 }, r);
+  hook([text('週六都可以', who('U2'))]); assert.deepStrictEqual(store[`roster/${mo}/p/r1`].sx, {});
+  store['roster/' + mo] = { sx: { r1: { [sat[0]]: '年休' } } }; r = reply(hook([text('週六統計', who('U2'))])); assert.ok(/王小明\(年休\)/.test(r) && /大家都回覆/.test(r), r);
+  hook([text('我是 趙主治', who('U3'))]); assert.ok(/只需要住院醫師/.test(reply(hook([pb(`sat|${mo}|ok`, 'U3')]))));
+}
 console.log('✓ 通過');

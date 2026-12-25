@@ -49,5 +49,8 @@ function run(rows,idOf,ay){const nm=s=>idOf(cell(s).replace(/[（(].*?[)）]|\bR
  const o={},bad=[];rows.map(r=>r.map(cell).filter(Boolean).join('、')).filter(Boolean).forEach(l=>{l=l.replace(/[（(]?R\d[)）]?/gi,' ');const m=l.match(/^([^\d:：、\s]+)[\s:：、]*(.*)$/);if(!m)return;const id=nm(m[1]);let s=m[2],L=[],y=0;if(!id){if(/\d/.test(s))bad.push(m[1]);return}
   s.replace(/(?:(20\d\d|1\d\d)\s*[\/.年]\s*)?(\d{1,2})\s*月?(?:\s*[-~～–至到]\s*(?:(?:20\d\d|1\d\d)\s*[\/.年]\s*)?(\d{1,2}))?/g,(x,Y,a,b)=>{a=+a;if(a<1||a>12||(b&&(+b<1||+b>12)))return x;let c=Y?roc(+Y)+'-'+pad(a):ymOf(a,ay);L.push(c);for(let k=0,q=a;b&&q!==+b&&k<12;k++){q=q%12+1;c=(+c.slice(0,4)+(q===1?1:0))+'-'+pad(q);L.push(c)}return x});
   if(!L.length)return;const e=o[id]=o[id]||{};for(let i=0;i<12;i++){const k=ymOf((7+i)%12+1,ay);if(e[k]==null)e[k]=0}L.forEach(k=>e[k]=1)});return{run:o,unknown:bad}}
-return{xlsx,tsv,gaps,gapText,run,dayOf,monTok,ymOf}})();
+/* LINE 週六調查「01/02: 甲 乙(年休)」→ [{m,d,names:[{n,why}]}]；不是「日期：」開頭的行略過，日期後面空白＝沒有人 */
+function satOff(t){const out=[];String(t||'').split(/\r?\n/).forEach(l=>{const m=l.match(/^[\s・•*-]*(\d{1,2})\s*[\/.月]\s*(\d{1,2})\s*日?\s*(?:[（(][^）)]*[）)])?\s*[:：]\s*(.*)$/);if(!m||+m[1]<1||+m[1]>12)return;
+ const names=m[3].replace(/\s+(?=[（(])/g,'').replace(/[（(]([^）)]*)[）)]/g,(x,w)=>'('+w.replace(/[\s、,，;；]+/g,'')+')').split(/[\s、,，;；]+/).map(w=>{const k=w.match(/^@?([^(]+)(?:\((.*)\))?$/);return k&&!/^(無|沒有|都可以?|-+)$/.test(k[1])?{n:k[1],why:(k[2]||'').slice(0,8)}:null}).filter(Boolean);out.push({m:+m[1],d:+m[2],names})});return out}
+return{satOff,xlsx,tsv,gaps,gapText,run,dayOf,monTok,ymOf}})();
 if(typeof module!=='undefined')module.exports=RF;
