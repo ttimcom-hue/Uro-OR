@@ -56,7 +56,7 @@ details>:not(summary){font-size:14px}
  <a href="#note"><b>📝 A+ 病歷</b><span>A+ 幫你寫 Progress／Discharge note</span></a>
  <a href="#aplus"><b>🧩 A+ 交班小幫手</b><span>A+ 整理病人，寫進黃部長交班單</span></a>
  <a href="#hai"><b>🤖 院內 AI</b><span>一鍵開啟院內 AI；整理病歷、報告，資料不出院</span></a>
- <a href="#or-sync"><b>🔄 刀表同步</b><span>HIS 匯出手術工作表後，自動複製到刀房調度板</span></a>
+ <a href="#or-sync"><b>🔄 刀表自動匯入</b><span>院內電腦自動查 HIS 刀表、轉檔，上傳到刀房調度板</span></a>
 </nav>
 <p class="tip">📌 <b>書籤怎麼放</b>：Chrome 按 <code>Ctrl+Shift+B</code> 叫出書籤列，用滑鼠把藍色按鈕<b>拖到書籤列放開</b>（不要用點的）。只要拖一次，之後工具更新會自動用最新版。</p>
 
@@ -258,15 +258,17 @@ details>:not(summary){font-size:14px}
 </section>
 
 <section id="or-sync">
- <h2>🔄 刀表同步<span class="where">院內電腦</span></h2>
- <p class="mut">在 HIS 按一次「匯出手術工作表」後，這支小工具會自動把刀表整理成調度板能吃的格式、去識別（只留房號／時段／術式／主治，拿掉病歷號和姓名）複製到剪貼簿，到<a href="index.html">刀房調度板</a>按 Ctrl+V 就匯入。固定間隔自動看檔案有沒有更新，不做隨機。</p>
- <div class="row"><button class="btn o" id="orSync">⬇ 下載刀表同步小工具（ZIP）</button><span class="mut" id="orSyncMsg"></span></div>
+ <h2>🔄 刀表自動匯入<span class="where">院內電腦</span></h2>
+ <p class="mut">在院內電腦自動查 HIS 刀表（ope1100 手術開單作業：泌尿外科今天前 2 天～後 3 天，加黃主任）、按「轉檔」，拿掉病歷號和姓名後上傳，<a href="index.html">刀房調度板</a>打開就自動匯入。也可以只用「你按轉檔、它自動上傳」的半自動。只按查詢和轉檔，不碰開單、存檔，不存帳密；主畫面有資料（正在開單）就跳過。</p>
+ <div class="row"><button class="btn o" id="orSync">⬇ 下載刀表自動匯入（ZIP）</button><span class="mut" id="orSyncMsg"></span></div>
  <ol>
-  <li>解壓縮到固定資料夾（例如 <code>D:\tools\or-sync</code>），雙擊 <code>setup.bat</code>：會先跑自我測試（看到 PASS）、設開機自動監看、在桌面放「複製刀表到調度板」捷徑。</li>
-  <li>校正一次：在那個資料夾開 PowerShell 跑下面這行，把畫面或 <code>out\or-structure.txt</code> 貼回來（只有欄位結構，沒有病人資料）：<br><code>powershell -ExecutionPolicy Bypass -File or-sync.ps1 -Describe</code></li>
-  <li>日常：HIS 按「匯出手術工作表」→ 到調度板按 <kbd>Ctrl</kbd>+<kbd>V</kbd>。中文變亂碼就把 <code>or-sync-config.ini</code> 的 <code>Encoding</code> 改成 <code>big5</code>。</li>
+  <li>解壓縮到固定資料夾（例如 <code>D:\tools\or-sync</code>，重新下載時解壓覆蓋同一個資料夾），雙擊 <code>setup.bat</code>：自我測試（看到 PASS）、開機自動監看匯出檔。</li>
+  <li>上傳金鑰：在調度板「📥 匯入刀表 › 🤖 自動匯入」產生，貼到同一個資料夾的 <code>or-sync-local.ini</code>（沒有就用記事本新建，存成 UTF-8），內容一行 <code>UploadKey = …</code>。這個檔重新下載不會被蓋掉。</li>
+  <li>先打開 ope1100 主畫面（不要開單），雙擊 <code>or-auto-dryrun.bat</code>：只看畫面、什麼都不填不按，把結果貼回給 Claude。</li>
+  <li>沒問題後雙擊 <code>or-auto-once.bat</code>，在旁邊看它查明天、轉檔一次並上傳。</li>
+  <li>都正常再雙擊 <code>install-or-auto.bat</code>，每天 07:30、12:30、16:30 自動跑（時間可在 <code>or-sync-local.ini</code> 寫 <code>AutoTimes = 07:30,12:30,16:30</code>）。要停：<code>uninstall-or-auto.bat</code>。</li>
  </ol>
- <p class="mut">跑在 Windows 電腦上：院內電腦，或家裡 24 小時開機、開著 Horizon 的 Windows 電腦；手機不行。不想自動監看了，雙擊 <code>uninstall-or-sync.bat</code>。</p>
+ <p class="mut">只在你登入 Windows、ope1100 開著時有效；螢幕鎖定、被登出、主畫面不是空的那一輪會自動跳過。紀錄在 <code>out\or-auto.log</code>（沒有病歷號姓名）。不想自動監看了，雙擊 <code>uninstall-or-sync.bat</code>。</p>
  <details>
   <summary>醫院下載不了？</summary>
   <p>醫院擋 github.io（放網站的主機）時，上面的下載鈕會失敗。改下載 <a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">整個 repo 的 ZIP</a>（從 github.com，通常不會被擋），解壓後裡面的 <code>his-tools/or-sync</code> 資料夾就是這個工具，一樣雙擊 <code>setup.bat</code>。</p>
@@ -449,7 +451,7 @@ $('#haiAhk').onclick=async()=>{const b=$('#haiAhk'),m=$('#haiAhkMsg');b.disabled
  b.disabled=false};
 /* ==/院內 AI== */
 /* ==刀表同步 or-sync ZIP（從 his-tools/or-sync 即時打包）== */
-const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.ps1','setup.bat','copy-or.ps1','copy-or.bat','install-or-sync.bat','uninstall-or-sync.bat','watch-hidden.vbs','README.txt'];
+const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.ps1','setup.bat','copy-or.ps1','copy-or.bat','install-or-sync.bat','uninstall-or-sync.bat','watch-hidden.vbs','README.txt','or-auto.ps1','or-auto-dryrun.bat','or-auto-once.bat','or-auto-run.bat','install-or-auto.ps1','install-or-auto.bat','uninstall-or-auto.bat'];
 (function(){const _b=$('#orSync');if(!_b)return;_b.onclick=async()=>{const b=$('#orSync'),m=$('#orSyncMsg');b.disabled=true;m.textContent='準備中…';
  try{let files=null,last;for(const base of ['his-tools/or-sync/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/his-tools/or-sync/']){try{const out=[];for(const f of OR_SYNC)out.push({name:'or-sync/'+f,data:await grab(base,f)});files=out;break}catch(e){last=e}}
   if(!files)throw last;const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='or-sync.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
