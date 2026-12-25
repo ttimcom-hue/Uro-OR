@@ -2,7 +2,7 @@
 const assert = require('assert'), hub = require('./hub-env.js');
 hub(async ({ p, B, db, errs }) => {
   const now = new Date(), nm = new Date(now.getFullYear(), now.getMonth() + 1, 1), ym = nm.getFullYear() + '-' + String(nm.getMonth() + 1).padStart(2, '0'), day = n => ym + '-' + String(n).padStart(2, '0');
-  const N = [['甲', 'CR'], ['乙', 'R4'], ['丙', 'R3'], ['丁', 'R3'], ['戊', 'R2'], ['己', 'R1']];
+  const N = [['甲', 'CR'], ['乙', 'R4'], ['丙', 'R3'], ['丁', 'R3'], ['戊', 'R3'], ['己', 'R1']];
   db['common/people'] = { ts: 1, people: N.map(([n, lv], i) => ({ id: 'r' + i, n: '測' + n, full: '假測' + n, role: 'R', lv, on: i !== 5 })) };
   db['meeting/cal'] = { items: [{ d: day(11), title: '三院區視訊會議', kind: '院際會議', who: '某主治' }, { d: day(20), title: 'Journal reading (AUA video)', who: '假測丙、某主治' }, { d: day(15), title: 'CCC報告', who: '假測乙、假測丁' }] };
   const shot = async n => { if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/' + n + '.png', fullPage: true }) }, txt = () => p.evaluate(() => document.querySelector('#app').innerText), saved = () => p.waitForTimeout(500), M = () => db['roster/rep'].m[ym], it = t => M().items.find(x => x.t === t && !x.del);
