@@ -3,7 +3,7 @@
 - 先讀 `開發說明.md`（短的總索引），**只再讀和這次修改有關的那一份 `docs/*.md`**，不要把 `docs/` 全部讀完。
 - 省額度：`index.html`、`Study.gs`、`study.html`、`Code.gs`、`hub.html`、`calendar.html` 等大檔不要整份讀，先 grep 找位置再讀附近幾十行；`changelog.js` 只看前 8 行，在 `window.CHANGELOG=[` 下一行插入新的一筆。
 - 改完可以一次平行跑全部測試：`node test/run-all.js`（約 20 秒；`node test/run-all.js hub study` 只跑檔名含這些字的）。每個 PR 在 GitHub 也會自動跑（`.github/workflows/test.yml`），紅色 ✗ 就先修好再合併。改 `.gs` 至少跑 `node test/syntax-test.js`（語法、合併衝突記號、字型、身分證字號）。
-- 刀房調度板（`index.html`，說明在 `docs/刀房調度板.md`）：改完跑 `node test/or-test.js`（瀏覽器整頁測試：匯入假刀表、重新匯入、各分頁、名冊同步）。住院醫師分派（OPD 需指導、達文西優先人力）跑 `node test/or-assign-test.js`。
+- 刀房調度板（`index.html`，說明在 `docs/刀房調度板.md`）：改完跑 `node test/or-test.js`（瀏覽器整頁測試：匯入假刀表、重新匯入、各分頁、名冊同步）。住院醫師分派（OPD 需指導、達文西優先人力）跑 `node test/or-assign-test.js`。自動匯入刀表（院內電腦 `his-tools/or-sync` 上傳，`Code.gs` 的 `orTok_`／`orUp_`／`orGet_`）跑 `node test/or-auto-test.js`。
 - 版本紀錄（`changelog.js`，科務入口「💬 回饋・更新」用；2026-12-17 從 `hub.html` 拆出來）：版本號用日期 `v:'2026.12.10'`（同一天第二筆 `2026.12.10-2`），不要用流水號；合併前先合併 main，CHANGELOG 衝突時兩筆都保留。較舊的在 `changelog-old.js`（點開才載入）；`changelog.js` 超過約 150 筆時把最舊的幾天移過去。改完跑 `node test/changelog-test.js`。版本紀錄會出現在科務入口「💬 回饋・更新」頁最上面的「🆕 這週新功能」、傍晚也會推播標題，所以標題 `t` 和摘要 `i` 寫「同事會看到什麼」（可以直接用 PR 說明的「使用者會看到什麼」）。科務入口「💡 許願／回報問題」與「🆕 這週新功能」（都在 `hub.html#fb`，首頁只有一行入口）改完跑 `node test/hub-wish-test.js`。
 - 同事協作流程見 `協作說明.md`：不需管理者審核，改好開 PR 後自己合併即可（不要直接推 main，留 PR 紀錄方便還原）；合併前先同步最新 main，一個 PR 只做一件事，PR 說明用白話寫影響哪個網站。改 `.gs` 檔要特別小心：合併後會以管理者帳號自動執行。
 - 貼上 LINE 公告進行事曆（`Code.gs` 的 `meetingText_`，說明在 `docs/AI辨識.md`）：改完跑 `node test/cal-text-test.js`。

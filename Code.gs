@@ -598,7 +598,7 @@ function mtgNotes_(slides,dec){const out=[],bad=s=>/\d{6,}|病歷|床號|\d\s*�
 // GOOGLE_CLIENT_ID：Google Cloud「OAuth 用戶端 ID（網頁應用程式）」，已授權的 JavaScript 來源要加 GitHub Pages 網址。
 //   留空＝不啟用登入（資料維持原本開放）。設定步驟見 docs/登入與權限.md。
 const GOOGLE_CLIENT_ID='271644198276-u9n58etp9ie1mu0o6f0i59c3tu763p6f.apps.googleusercontent.com';
-const PRIVATE_KEY=/^(user\/|sess|push\/|research\/|open\/)/;    // 只能經由登入 API 存取（push/＝手機通知訂閱清單，見 Push.gs；research/＝研究論文頁的進度與資料集目錄，見 Research.gs；open/＝醫院共用工具站，見 Open.gs）
+const PRIVATE_KEY=/^(user\/|sess|push\/|research\/|open\/|orauto\/)/;    // 只能經由登入 API 存取（orauto/＝院內電腦自動上傳的去識別化刀表，見 orUp_；push/＝手機通知訂閱清單，見 Push.gs；research/＝研究論文頁的進度與資料集目錄，見 Research.gs；open/＝醫院共用工具站，見 Open.gs）
 const SESSION_DAYS=30;
 const PAGES_URL='https://ttimcom-hue.github.io/Uro-OR/';
 function authOn(){return !!GOOGLE_CLIENT_ID}
@@ -839,6 +839,9 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='requests')return run(()=>authRequests_(b.sess,b.clear));
   if(b.action==='editors')return run(()=>authEditors_(b.sess,b.list));
   if(b.action==='ho')return run(()=>hoApi_(b));
+  if(b.action==='ortok')return run(()=>orTok_(b.sess));  // 刀房調度板自動匯入：產生院內電腦 or-sync 用的上傳金鑰
+  if(b.action==='orUp')return run(()=>orUp_(b));  // or-sync 上傳去識別化刀表（只收、不能讀）
+  if(b.action==='orGet')return run(()=>orGet_(b));  // 調度板讀最新自動上傳的刀表（核可帳號）
   if(/^line\./.test(String(b.action||'')))return run(()=>{if(typeof lineAdmin_!=='function')throw new Error('LINE 的伺服器程式還沒裝好，請管理者按「🔄 立即更新」再更新一次');return lineAdmin_(b)});  // 🤖 LINE 機器人設定（Line.gs，限管理員）
   if(/^study\./.test(String(b.action||'')))return run(()=>studyApi_(b));  // 專科讀書（Study.gs）
   if(/^surg\./.test(String(b.action||'')))return run(()=>surgApi_(b));
@@ -855,6 +858,19 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key)));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
   const k=String(b.key||'');if(!k||PRIVATE_KEY.test(k))return out({ok:false,err:'key'});
   dataSet_(k,JSON.stringify(b.value));return out({ok:true})}
+// ===== 刀房調度板自動匯入（院內電腦 his-tools/or-sync → 這裡 → 調度板） =====
+// 上傳金鑰只能上傳刀表（不是登入，讀不到任何資料）；每人一把，重新產生就取代舊的，365 天失效。
+// 刀表只收去識別化的文字（病歷號、姓名已換成「—」）：裡面還有 8–10 位數字（疑似病歷號）就拒收。存在私人 key orauto/latest，只有核可帳號讀得到。
+const OR_AUTO_KEY='orauto/latest',OR_TOK_DAYS=365;
+function orTok_(sess){const e=sessEmail_(sess);if(!e||!canPHI_(sess))throw new Error('auth');const P=PropertiesService.getScriptProperties();
+  const old=P.getProperty('orupE:'+e);if(old)P.deleteProperty('orup:'+old);
+  const tok='or'+Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),h=sessHash_(tok),exp=Date.now()+OR_TOK_DAYS*864e5;
+  P.setProperty('orup:'+h,JSON.stringify({e,exp}));P.setProperty('orupE:'+e,h);return{key:tok,exp}}
+function orTokEmail_(key){if(!key)return'';try{const v=JSON.parse(PropertiesService.getScriptProperties().getProperty('orup:'+sessHash_(key))||'null');if(!v||v.exp<Date.now())return'';if(authOn()&&!approved_(v.e))return'';return v.e}catch(x){return''}}
+function orHasMrn_(t){return String(t).split(/[\t\r\n]+/).some(x=>/^\s*\d{8,10}\s*$/.test(x))}
+function orUp_(b){const e=orTokEmail_(b.key);if(!e)throw new Error('auth');const t=String(b.text||'');if(!t.trim()||t.length>400000)throw new Error('size');if(orHasMrn_(t))throw new Error('mrn');
+  const me=meFor_(e),v={ts:Date.now(),txt:t,by:me.name||e.split('@')[0]};dataSet_(OR_AUTO_KEY,JSON.stringify(v));return{ts:v.ts}}
+function orGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const v=JSON.parse(dataGet_(OR_AUTO_KEY)||'null');if(!v)return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts};return v}
 // ===== 黃部長交班單 → 調度板術前資料（即時讀取，只回傳數值，不回傳姓名、病歷號、床號，也不存進同步資料） =====
 const HO_DOC_ID='1MUwbZVat96vpyil2ahjP6lIv-NzW_MHbOC99EXTx7Yk';
 // A+ 交班小幫手「用我自己的交班單」：這次請求（b.mine）改讀寫那個人設定的交班單（hoApCfgUse_ 設定 HO_ALT）。每次執行都是新的，不會影響別人
