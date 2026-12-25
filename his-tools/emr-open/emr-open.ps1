@@ -103,16 +103,16 @@ if ($main -eq [IntPtr]::Zero) { Log '找不到 inh8470 病人清單。請先從 
 Log ("病人清單視窗：類別 {0}，標題長度 {1}（不列內容）" -f (ClassOf $main), (TextOf $main).Length)
 
 if ($Describe) {
-  Log '控制項（類別、id、位置、大小、可用；按鈕列文字，輸入框、名單、下拉只列長度）：'
+  Log '控制項（類別、id、位置、大小、可用、看得到；按鈕列文字，輸入框、名單、下拉只列長度；看不到的也列）：'
   $mr = Rect $main
   foreach ($k in (Kids $main)) {
-    if (-not [EW]::IsWindowVisible($k)) { continue }
     $c = ClassOf $k; $p = Center $k
     if (IsBox $k) { $v = BoxText $k; $show = '[輸入框，長度 ' + $v.Length + $(if ($v -match '^\d+$') { '，數字' } else { '' }) + ']' }
     elseif ($c -match '(?i)list|grid|flex|spread|combo|mask|date|tree|view') { $show = '[長度 ' + (TextOf $k).Length + ']' }
     else { $show = Mask (Norm (TextOf $k)) }
-    Log ("  {0,-28} id={1,-5} 位置=({2},{3}) 大小={4}x{5} 可用={6} {7}" -f $c, [EW]::GetDlgCtrlID($k), ($p.x - $mr.Left), ($p.y - $mr.Top), $p.w, $p.h, [EW]::IsWindowEnabled($k), $show)
+    Log ("  {0,-28} id={1,-5} 位置=({2},{3}) 大小={4}x{5} 可用={6} 看得到={7} {8}" -f $c, [EW]::GetDlgCtrlID($k), ($p.x - $mr.Left), ($p.y - $mr.Top), $p.w, $p.h, [EW]::IsWindowEnabled($k), [EW]::IsWindowVisible($k), $show)
   }
+  Log ('名單：' + $(if (@(Kids $main | Where-Object { (ClassOf $_) -match '(?i)listview' -and [EW]::IsWindowVisible($_) }).Count) { '有' } else { '沒有' }) + ' ListView（筆數不列）')
   Log '列完了（沒有填、沒有按任何東西）。請把這整段（也存在 emr-open-result.txt）貼回給 Claude。'
   Done 0
 }
@@ -127,8 +127,9 @@ else {
   if ($top.Count -eq 1) { $box = $top[0] } else { Log ('視窗上方有 ' + $top.Count + ' 個輸入框，認不出哪個是病歷號。請跑 describe.bat 貼回給 Claude。'); Done 3 }
 }
 $qBtn = FindBtn $main '查詢'; $sBtn = FindBtn $main '病歷彙總'
-if ($qBtn -eq [IntPtr]::Zero -or $sBtn -eq [IntPtr]::Zero) { Log '找不到「查詢」或「病歷彙總」按鈕。請跑 describe.bat 貼回給 Claude。'; Done 3 }
-Log ("病歷號框 id={0}（{1}）；查詢鈕 {2}；病歷彙總鈕 {3}" -f [EW]::GetDlgCtrlID($box), (ClassOf $box), (ClassOf $qBtn), (ClassOf $sBtn))
+if ($qBtn -eq [IntPtr]::Zero) { Log '找不到「查詢」按鈕。請跑 describe.bat 貼回給 Claude。'; Done 3 }
+if ($sBtn -eq [IntPtr]::Zero -and -not $Test) { Log '找不到「病歷彙總」按鈕（可能要查到病人後才出現，或不是一般按鈕）。請先查一位病人，再跑 describe.bat 貼回給 Claude。'; Done 3 }
+Log ("病歷號框 id={0}（{1}）；查詢鈕 {2}；病歷彙總鈕 {3}" -f [EW]::GetDlgCtrlID($box), (ClassOf $box), (ClassOf $qBtn), $(if ($sBtn -ne [IntPtr]::Zero) { ClassOf $sBtn } else { "找不到" }))
 
 # 病歷號：參數 → 問（剪貼簿是病歷號就預填）
 if (-not $Mrn) {
