@@ -178,6 +178,14 @@ ok(hh.ext.length === 1 && /Testville Hospital/.test(hh.ext[0]), '外院（奇美
   const bt = H.build(ds, { today: '2026-12-01' }).text;
   ok(cnt(bt, '2026/10 PSA 12, bone scan neg') === 1 && /和較新的門診相同，略/.test(bt), '送 AI 的原文：較舊的門診只留新寫的行');
 }
+// 入院名單（2026-12-25）：入院日在最前面、病歷號在最後，標題列跳過；入院日放第一格第一行
+{
+  const al = H.admListOf('住院日\t序\t病歷號\n1151228\t0\t90000101\n1151228 0 90000102\n115/12/30\t1\t90000103\n2026-12-31 90000104\n1151229 0 90000101\n12341234');
+  ok(al.length === 4 && al[0].adm === '2026-12-28' && al[0].no === '90000101' && al[2].adm === '2026-12-30' && al[3].adm === '2026-12-31', '入院名單解析: ' + JSON.stringify(al));
+  ok(H.admListOf('12341234\n23456789').length === 0, '只有病歷號不是入院名單');
+  const ar = H.row([{ title: '基本資料', body: ['病歷號：90000101', '姓名：測試辛', '生日：1960-01-01', '性別：男'] }], { today: '2026-12-25', adm: '2026-12-28', or: [{ no: '90000101', date: '2026-12-29', time: 'TF:1', ops: ['TURP'] }] });
+  ok(ar.cells[0].split('\n')[0] === '12/28' && /12\/29 TURP/.test(ar.cells[4]), '第一格寫入院日、手術日在 Treatment: ' + JSON.stringify(ar.cells[0]));
+}
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
