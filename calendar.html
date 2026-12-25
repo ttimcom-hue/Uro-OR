@@ -13,7 +13,7 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
-<script src="or-site.js?v=6"></script>
+<script src="or-site.js?v=7"></script>
 <script>/* 各醫院的行事曆（?site=代碼）：or-site.js 沒載入成功就不要打開，免得外院看到、改到我們科的行事曆 */
 if(/[?&]site=/.test(location.search)&&!window.OR_SITE&&window.OR_HOST!=='gas'){location.replace('open.html#board');document.write('<plaintext style="display:none">')}</script>
 <script src="demo.js?v=2"></script>
@@ -172,7 +172,7 @@ const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8f
 const KEY='calendar/events';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('or:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('or:'+k,JSON.stringify(v))}catch(e){}}};
 let gs=LS.get('gsync');if(!gs||!gs.url)gs={url:SYNC_URL,token:'',on:true};
-/* 各院版（?site=代碼，or-site.js）：活動、例行、分類存在這台裝置（SLOC）或他們自己的試算表；「💾 存回平台」把活動和分類給同事（calOut／calIn），出席、休假、值班不上傳。
+/* 各院版（?site=代碼，or-site.js）：活動、例行、分類存在這台裝置（SLOC）或他們自己的試算表；「💾 存回平台」把活動和分類給同事（calOut；併進來在 or-site.js 的 merge），出席、休假、值班不上傳。
    我們科（沒有 OR_SITE）這些都不生效。 */
 const SITE_=!!window.OR_SITE,SLOC=SITE_&&!OR_SITE.be,SNAME=SITE_?(OR_SITE.name+' '+OR_SITE.dept).trim():'';
 const on=()=>SLOC||gs.on&&gs.url;
@@ -273,24 +273,10 @@ function siteCats(){if(!SITE_)return;const L=optCats().filter(x=>x&&x.k&&x.k!=='
  const m=((LS.get('roster/cfg')||{}).nm||{}).m||'住院醫師';AUD.find(x=>x[0]==='R')[1]=GRP.find(x=>x[0]==='R')[1]=m}
 const attNames=()=>ECATS.filter(c=>ATT_CATS.includes(c[0])).map(c=>c[1]).join('、')||'（還沒有選）';
 const saveOpt=f=>saveCal(C=>{const o=C.opt=C.opt||{};o.cats=(Array.isArray(o.cats)&&o.cats.length?o.cats:CATS0).map(x=>({...x}));f(o);o.ts=Date.now()});
-/* 存回平台：平台的設定知道網址的人都看得到，也會擋 7 位以上數字，所以會議連結、電話不送；時間戳記改成 36 進位的「秒」（u） */
-const U36=t=>Math.floor((+t||0)/1e3).toString(36),LONG=/\d{7,}|09\d{2}[-\s]?\d{3}/;
-function calOut(){const C=CAL(),lim=addD(today,-31);let cut=0;const F=['title','cat','date','end','time','tend','place','note','aud','freq','from','until'];
- const pk=x=>{if(LONG.test(x.id))return null;const o={id:x.id,u:U36(x.ts)};if(x.del){o.del=1;return o}if(LONG.test(x.title||'')){cut++;return null}let c=0;F.forEach(f=>{if(!x[f])return;if(LONG.test(x[f])){c=1;return}o[f]=x[f]});cut+=c;
-  if(x.dow!=null&&x.freq){o.dow=+x.dow;if(x.on===false)o.off=1}['ppl','who'].forEach(f=>{const L=(x[f]||[]).filter(i=>!LONG.test(i));if(L.length)o[f]=L});if(x.attOn)o.attOn=1;return o};
- const ev=C.events.filter(e=>e.date&&evEnd(e)>=lim).sort((a,b)=>a.date<b.date?-1:1),cal={events:ev.slice(0,300).map(pk).filter(Boolean),rules:C.rules.slice(0,80).map(pk).filter(Boolean),skip:Object.fromEntries(Object.keys(C.skip).filter(k=>k.slice(k.lastIndexOf('@')+1)>=lim&&!LONG.test(k)).slice(0,300).map(k=>[k,1]))};
- if(C.opt&&C.opt.ts)cal.opt={cats:C.opt.cats,all:C.opt.all?1:0,u:U36(C.opt.ts)};
- return{cal,cut,over:Math.max(0,ev.length-300)}}
-/* 平台上的活動併進來：同一筆以比較新的為準，不會蓋掉這台還沒存回的 */
-function calIn(x){if(!x||typeof x!=='object')return;const own=!SLOC;if(own&&(S.loading||S.err||S.cal&&(S.cal.ts||(S.cal.events||[]).length)))return;   // 有自己的試算表：以試算表為準，還是空的才拿平台的
- if(SLOC)S.cal=LS.get(KEY)||S.cal;const C=CAL(),D=/^\d{4}-\d\d-\d\d$/,T=/^\d\d:\d\d$/,ms=u=>(parseInt(u,36)||0)*1e3;let ch=0;
- const un=(o,rule)=>{const e={id:String(o.id),ts:ms(o.u)};if(o.del){e.del=true;return e}['title','cat','place','note','aud'].forEach(f=>e[f]=String(o[f]||''));['time','tend'].forEach(f=>e[f]=T.test(o[f]||'')?o[f]:'');['ppl','who'].forEach(f=>e[f]=Array.isArray(o[f])?o[f].map(String):[]);e.attOn=!!o.attOn;e.aud=e.aud||'all';
-  if(rule){e.freq=FREQ.some(f=>f[0]===o.freq)?o.freq:'w';e.dow=Math.min(6,Math.max(0,+o.dow||0));e.from=D.test(o.from||'')?o.from:today;e.until=D.test(o.until||'')?o.until:'';e.on=!o.off}else{if(!D.test(o.date||''))return null;e.date=o.date;e.end=D.test(o.end||'')?o.end:''}return e.title?e:null};
- [['events',false],['rules',true]].forEach(([k,rl])=>(Array.isArray(x[k])?x[k]:[]).forEach(o=>{if(!o||!o.id)return;const l=C[k].find(y=>y.id===o.id);if(l&&U36(l.ts)===o.u||l&&ms(U36(l.ts))>=ms(o.u))return;const e=un(o,rl);if(!e)return;if(l){if(e.del){l.del=true;l.ts=e.ts}else Object.assign(l,e,{del:false})}else if(!e.del)C[k].push(e);else return;ch=1}));
- Object.keys(x.skip||{}).forEach(k=>{if(!C.skip[k]){C.skip[k]=1;ch=1}});
- if(x.opt&&Array.isArray(x.opt.cats)&&ms(x.opt.u)>ms(U36((C.opt||{}).ts))){C.opt={cats:x.opt.cats.filter(c=>c&&c.k).slice(0,20),all:!!x.opt.all,ts:ms(x.opt.u)};ch=1}
- if(ch){if(SLOC){C.ts=C.ts||1;LS.set(KEY,C)}if(!form)render()}}
-if(SITE_)OR_SITE.cal={in:calIn,out:calOut};
+/* 存回平台：平台的設定知道網址的人都看得到，也會擋 7 位以上數字，所以會議連結、電話不送；時間戳記改成 36 進位的「秒」（u）；格式與合併在 or-site.js 的 SPEC／merge／pack */
+function calOut(){const C=CAL(),lim=addD(today,-31),ev=C.events.filter(e=>e.date&&evEnd(e)>=lim).sort((a,b)=>a.date<b.date?1:-1),up=new Set(ev.slice(0,300));
+ return{...OR_SITE.pack('cal',C,(k,x)=>k==='events'?up.has(x):k==='skip'?x.slice(x.lastIndexOf('@')+1)>=lim:true),over:Math.max(0,ev.length-300)}}
+if(SITE_){OR_SITE.out=calOut;OR_SITE.redraw=()=>{if(!saving){S.cal=LS.get(KEY)||S.cal;if(!form)render()}}}
 /* 設定卡：分類、出席、常用的例行會議 */
 const QUICK=[['晨會','mtg'],['科會','dept'],['Journal club','sem'],['併發症及死亡討論會','teach']];
 function siteCard(){const o=CAL().opt||{};return `<section class="card" id="calSet"><h2>🏥 你們的行事曆 <small>改好按最上面的「💾 存回平台」，同事打開就看得到</small></h2>
@@ -656,11 +642,11 @@ let evOpened=false;
 async function load(){S.loading=true;render();if(!on()){S.loading=false;render();return}
  const RM=[-1,0,1,2].map(n=>addM(today,n).slice(0,7));
  const k=['common/people','config/main','meeting/plan','meeting/drive',KEY,'meeting/cal',...RM.map(m=>'roster/'+m)];const r=await getMany(k);const v=i=>r[i].status==='fulfilled'?r[i].value:null;S.mc=v(5);S.ro={};RM.forEach((m,i)=>S.ro[m]=v(6+i));
- S.err=r.every(x=>x.status==='rejected')?'conn':'';S.people=v(0);S.cfg=v(1)&&v(1).cfg;if(SITE_&&!S.cfg)S.cfg=(LS.get('config/main')||{}).cfg;if(!pendingM)S.mp=v(2);S.md=v(3);if(!pending)S.cal=v(4);S.loading=false;lastLoad=Date.now();
+ S.err=r.every(x=>x.status==='rejected')?'conn':'';S.people=v(0);S.cfg=v(1)&&v(1).cfg;if(SITE_&&!S.cfg)S.cfg=(LS.get('config/main')||{}).cfg;if(!pendingM)S.mp=v(2);S.md=v(3);if(!pending)S.cal=v(4)||(SITE_&&!S.err&&!SLOC?OR_SITE.seed('cal'):null);S.loading=false;lastLoad=Date.now();
  if(!S.err)LS.set('calcache',{people:S.people,cfg:S.cfg,mp:S.mp,md:S.md,cal:S.cal,mc:S.mc,ro:S.ro});
  /* 從 LINE 的出席連結（?ev=場次鍵）打開：直接開那個活動 */
  if(!evOpened){evOpened=true;const ev=new URLSearchParams(location.search).get('ev');if(ev&&findOcc(ev)){openKey=ev;sel=ev.slice(ev.lastIndexOf('@')+1);cur=sel}}
- if(SITE_){OR_SITE.calReady&&OR_SITE.calReady();render();return}
+ if(SITE_){render();return}
  render();
  try{const x=await fetch(q_('action=cancerStatus'));const j=await x.json();if(j.ok&&j.value){S.cc=j.value;LS.set('cccache',j.value);render()}}catch(e){}}
 /* 同步：其他分頁（晨會、科務入口）存檔時馬上重讀；切回這個分頁、每 2 分鐘也重讀 */
@@ -675,9 +661,7 @@ async function savePlanM(mut){mut(MP());render();saving++;pendingM++;render();
 /* 先改本機畫面，再讀最新的雲端資料、套用同一個修改後存回（避免蓋掉別人剛存的） */
 let pending=0;
 function prune(C){const lim=addD(today,-180);Object.keys(C.att).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim||!Object.keys(C.att[k]||{}).length)delete C.att[k]});Object.keys(C.skip).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.skip[k]});Object.keys(C.who||{}).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.who[k]})}
-/* 各院版逐筆合併看時間：剛改的一定要比改之前新（同事的時鐘快幾分鐘、一秒內改兩次也不會輸） */
-const newer=mut=>C=>{const all=()=>C.events.concat(C.rules,C.opt?[Object.assign(C.opt,{id:C.opt.id||'opt'})]:[]),was=new Map(all().map(x=>[x.id,[JSON.stringify(x),+x.ts||0]]));mut(C);all().forEach(x=>{const w=was.get(x.id);if(w&&w[0]!==JSON.stringify(x)&&(+x.ts||0)<w[1]+1000)x.ts=w[1]+1000})};
-async function saveCal(mut){if(SITE_)mut=newer(mut);mut(CAL());render();saving++;pending++;render();
+async function saveCal(mut){if(SITE_)mut=OR_SITE.newer('cal',mut);mut(CAL());render();saving++;pending++;render();
  try{let fresh=null;try{fresh=await get(KEY)}catch(e){}if(fresh){S.cal=fresh;mut(CAL())}const C=CAL();prune(C);C.ts=Date.now();await set(KEY,C);syncPing(KEY)}catch(e){alert('儲存失敗，請稍後再試')}
  saving--;pending--;render()}
 async function aiPost(o){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',...o}))});const j=await r.json();if(!j.ok)throw new Error(j.err==='請先登入'||j.err==='auth'?'請先登入（右上角）':j.err||'fail');return j.value}

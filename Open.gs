@@ -6,7 +6,7 @@
 //   文字一律擋身分證號、電話、7 位以上數字；值班、請假不收；email 不回傳給別人。
 // 安全：各院設定是外人寫的，又和科內網站同一個網域，所以字串裡的 < > " ' ` & \ 一律去掉（or-site.js 讀取時再清一次）。
 
-const OP_MAX = { tools: 400, perUser: 30, hosp: 200, perHosp: 3, members: 30, html: 400000, how: 1500, say: 60, like: 200, cfg: 120000, quiz: 150, perQuiz: 3, exams: 8, cats: 40 };
+const OP_MAX = { tools: 400, perUser: 30, hosp: 200, perHosp: 3, members: 30, html: 400000, how: 1500, say: 60, like: 200, cfg: 160000, quiz: 150, perQuiz: 3, exams: 8, cats: 40 };
 const OP_CATS = ['臨床', '護理', '藥師', '醫技', '刀房', '值班', '研究', '教學', '行政', '讀書方式', '其他'];   // 讀書方式＝可以拿到題庫的作品（open-run.html?exam=，見 docs/共用工具站.md）
 const OP_VIS = ['public', 'grp', 'hosp', 'me'];
 const OP_GRP = { code: 'grp', name: '奇美', key: 'open/group', max: 2000 };   // 院內群組：用管理員的邀請連結加入，成員看得到 vis==='grp' 的作品（只能改自己的）。{inv, mem:[email]}，成員名單不回傳
@@ -47,13 +47,13 @@ function opCfg_(c) {
   c = opClean_(c);
   const s = JSON.stringify(c);
   if (s.length > OP_MAX.cfg) throw new Error('設定太大');
-  opNoPHI_(s);
+  opNoPHI_(s.replace(/"/g, ' " '));   // 引號前後加空白：檢查時會略過網址，不隔開的話網址後面的內容也會被略過
   return c;
 }
 // 給別院當範本：拿掉所有人名與每週刀房分配
 function opTpl_(c) {
   c = Object.assign({}, c);
-  ['sur', 'res', 'wl', 'help', 'leaves', 'vsLeaves', 'duty', 'tpl', 'topSur', 'nurses', 'cal'].forEach(k => { delete c[k]; });
+  ['sur', 'res', 'wl', 'help', 'leaves', 'vsLeaves', 'duty', 'tpl', 'topSur', 'nurses', 'cal', 'mtg', 'hub'].forEach(k => { delete c[k]; });
   if (c.roster) { c.roster = Object.assign({}, c.roster); ['res', 'xr', 'disp', 'run'].forEach(k => { delete c.roster[k]; }); }   // 排班：只留值班方式和規則，不帶個人設定和文字約定
   if (Array.isArray(c.prepRules)) c.prepRules = c.prepRules.filter(r => r && !r.s);
   return c;
