@@ -3,7 +3,7 @@ const assert = require('assert'), hub = require('./hub-env.js');
 hub(async ({ p, B, db, errs }) => {
   const now = new Date(), nm = new Date(now.getFullYear(), now.getMonth() + 1, 1), ym = nm.getFullYear() + '-' + String(nm.getMonth() + 1).padStart(2, '0'), day = n => ym + '-' + String(n).padStart(2, '0');
   const N = [['甲', 'CR'], ['乙', 'R4'], ['丙', 'R3'], ['丁', 'R3'], ['戊', 'R3'], ['己', 'R1']];
-  db['common/people'] = { ts: 1, people: N.map(([n, lv], i) => ({ id: 'r' + i, n: '測' + n, full: '假測' + n, role: 'R', lv, on: i !== 5 })) };
+  db['common/people'] = { ts: 1, people: N.map(([n, lv], i) => ({ id: 'r' + i, n: '測' + n, full: '假測' + n, role: 'R', lv, on: i !== 5 })).concat(['某主治', '假主治乙', '假主治丙'].map((n, i) => ({ id: 'v' + i, n, full: n, role: 'VS', on: true }))) };
   db['meeting/cal'] = { items: [{ d: day(11), title: '三院區視訊會議', kind: '院際會議', who: '某主治' }, { d: day(20), title: 'Journal reading (AUA video)', who: '假測丙、某主治' }, { d: day(15), title: 'CCC報告', who: '假測乙、假測丁' }] };
   // 主講人請假：住院醫師（調度板休假登記）與主治（人力表下方的休假）；科會網站的例行項目與預報
   db['meeting/cal'].leaves = [{ name: '某主治醫師', from: day(11), to: day(11), reason: '公假' }]; db['config/main'] = { cfg: { leaves: [{ r: 'r2', from: day(19), to: day(21), type: '年休', half: 'all' }] } };
@@ -12,6 +12,9 @@ hub(async ({ p, B, db, errs }) => {
   await p.goto(B + 'roster.html#t=rep&m=' + ym); await p.waitForSelector('#tabs [data-v=rep]'); await p.waitForFunction(() => /還沒有安排報告/.test(document.querySelector('#app').innerText));
   assert.strictEqual(await p.locator('[data-rp=auto]').count(), 0, '沒按編輯不能排'); await p.click('[data-act=edit]'); await p.click('[data-rp=auto]'); await saved();
   assert.strictEqual(it('tri').d, day(11)); assert.deepStrictEqual(it('vid').who, ['r2'], '行事曆已經寫的人照用'); assert(M().items.filter(x => x.t === 'cc').length >= 3); assert(M().items.every(x => x.who.length === 1 && x.who[0] !== 'r5'), '每場有人、外run中不排');
+  // VS lecture：每月 3 堂、主治輪流；可標 Journal／未上課
+  const vl = M().items.filter(x => x.t === 'vsl'); assert.strictEqual(vl.length, 3); assert.deepStrictEqual(vl.flatMap(x => x.who).sort(), ['v0', 'v1', 'v2']);
+  await p.selectOption(`[data-rpc=k][data-id="${vl[0].id}"]`, 'no'); await saved(); assert.strictEqual(it('vsl').k, 'no');
   // 所有晨會與會議：合併、請假標紅、建議換人（點了才換，鎖定的不會自己變）
   const ag = await p.locator('#agCard').innerText(); assert(/所有晨會與會議/.test(ag) && /MM 報告|月底科內 MM/.test(ag) && /新知介紹：假題目/.test(ag) && /新進人員自我介紹/.test(ag), ag);
   assert(/假測丙 當天年休/.test(ag) && /某主治 當天公假/.test(ag) && /2 場主講人請假/.test(ag), ag); assert(!/論文進度/.test(ag), '刪掉的例行項目不列'); assert.strictEqual((ag.match(/三院區/g) || []).length, 1, '同一場只列一次');

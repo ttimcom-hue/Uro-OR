@@ -8,12 +8,13 @@ assert.deepStrictEqual(E('cc', '2027-01'), ['2027-01-07', '2027-01-21', '2027-01
 assert.deepStrictEqual(E('mm', '2027-01'), ['2027-01-26']); assert.deepStrictEqual(E('mm', '2027-02'), ['2027-02-23']); assert.deepStrictEqual(E('tri', '2027-01'), ['']); assert.deepStrictEqual(E('tri', '2027-02'), ['2027-02-08']); assert.deepStrictEqual(E('sev', '2027-02'), []);
 assert.deepStrictEqual(RP.calHits(TY.ccc, '2027-02', cal).map(x => x.d), ['2027-02-12']); assert.deepStrictEqual(RP.calHits(TY.jr, '2027-02', cal).map(x => x.d), ['2027-02-15']);
 // 同步：第一次長出全部，再跑一次不重複；行事曆後來有日期就帶入；刪掉的、手動改過日期的不會再長出來
-const R = { m: { '2027-01': { items: [] } } }, J = R.m['2027-01']; J.items = RP.sync(R, '2027-01', [], hol, nid); assert.strictEqual(J.items.length, 7); assert.strictEqual(RP.sync(R, '2027-01', [], hol, nid).length, 0);
+const R = { m: { '2027-01': { items: [] } } }, J = R.m['2027-01']; J.items = RP.sync(R, '2027-01', [], hol, nid); assert.strictEqual(J.items.length, 10, '含 3 堂 VS lecture'); assert.strictEqual(RP.sync(R, '2027-01', [], hol, nid).length, 0);
 let u = RP.sync(R, '2027-01', [{ d: '2027-01-11', title: '三院區視訊會議' }], hol, nid); assert.deepStrictEqual(u.map(x => [x.t, x.d]), [['tri', '2027-01-11']]);
 const c0 = J.items.find(x => x.d === '2027-01-07'); c0.del = 1; Object.assign(J.items.find(x => x.d === '2027-01-21'), { d: '2027-01-22', dm: 1 }); assert.strictEqual(RP.sync(R, '2027-01', [], hol, nid).length, 0); c0.del = 0;
 // 半年：平均、總醫師少、外run 不排、回來優先固定報告
 const ppl = [['c', 'CR'], ['a', 'R4'], ['b', 'R4'], ['d', 'R3'], ['e', 'R3'], ['f', 'R2']].map(([i, lv]) => ({ id: i, lv, on: true })), Q = { m: {} };
-const run = (ym, o = {}) => { const M = Q.m[ym] = Q.m[ym] || { items: [] }; M.items.push(...RP.sync(Q, ym, [], hol, nid)); const r = RP.assign({ R: Q, ym, cur: '2027-01', ppl, mode: 'all', today: '2027-01-01', ...o }); M.items.forEach(x => { if (r[x.id]) x.who = r[x.id] }); return M };
+const VS = ['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7'].map(id => ({ id, sh: id === 'v7' ? 0 : id === 'v6' ? .5 : 1 }));
+const run = (ym, o = {}) => { const M = Q.m[ym] = Q.m[ym] || { items: [] }; M.items.push(...RP.sync(Q, ym, [], hol, nid)); const r = RP.assign({ R: Q, ym, cur: '2027-01', ppl, vs: VS, mode: 'all', today: '2027-01-01', ...o }); M.items.forEach(x => { if (r[x.id]) x.who = r[x.id] }); return M };
 ['2027-01', '2027-02', '2027-03'].forEach(m => { Q.m[m] = { items: [], st: { f: 'out' } }; run(m) });
 assert(!['2027-01', '2027-02', '2027-03'].some(m => Q.m[m].items.some(x => x.who.includes('f'))), '外run中不排'); assert(Q.m['2027-01'].items.every(x => x.who.length === 1));
 assert.strictEqual(RP.status(Q, ppl[5], '2027-04', '2027-01'), 'back'); run('2027-04'); const pri = Q.m['2027-04'].items.filter(x => x.who.includes('f')).map(x => x.t); assert.strictEqual(pri.filter(t => /tri|vid|upd/.test(t)).length, 2, '回來優先兩場固定：' + pri); assert(pri.length <= 3); assert.strictEqual(RP.status(Q, ppl[5], '2027-05', '2027-01'), 'back', 'R2 在科的月份都優先'); assert.strictEqual(RP.status({ m: { '2027-04': { st: { d: 'out' } } } }, ppl[3], '2027-05', '2027-01'), 'back'); assert.strictEqual(RP.status({ m: { '2027-04': { st: { d: 'out' } } } }, ppl[3], '2027-06', '2027-01'), 'in', 'R3 以上只有剛回來那個月');
@@ -43,4 +44,12 @@ const CQ = { m: { '2027-02': { items: [{ id: 'k1', t: 'cc', d: '2027-02-04', who
 const cd = RP.cands({ R: CQ, ym: '2027-02', cur: '2027-02', ppl, leave: { d: { '2027-02-04': 1 } }, today: '2027-02-01', skip: ['b'] }, 'k1', 3);
 assert.strictEqual(cd.length, 3); assert(!cd.includes('b') && !cd.includes('d') && cd[0] !== 'a', '不選本人、請假的；本月已排的排後面 ' + cd); assert.deepStrictEqual(CQ.m['2027-02'].items[0].who, ['b'], '建議不改原資料');
 assert.deepStrictEqual(RP.agMerge([{ d: '2027-02-08', title: 'AUA video', who: ['a'], src: '報告', rid: 'v', kw: TY.vid.kw }, { d: '2027-02-08', title: 'Journal reading (AUA video)', who: ['b', 'n:某主治'], src: '行程表' }], new Set(['a', 'b']))[0].who, ['a', 'n:某主治'], '報告換過人，以報告為準');
+// VS lecture：每月 3 堂、同月不重複、份量 0 不排、0.5 約一半；「未上課」不算，下個月優先補排
+const vc = {}; Object.values(Q.m).forEach(M => { const v = M.items.filter(x => x.t === 'vsl'); assert.strictEqual(v.length, 3); const w = v.flatMap(x => x.who); assert.strictEqual(new Set(w).size, 3, '同月不重複'); w.forEach(id => vc[id] = (vc[id] || 0) + 1) });
+assert(!vc.v7, '份量 0 不排'); assert(vc.v6 < Math.min(vc.v1, vc.v2, vc.v3, vc.v4, vc.v5), 'v6 份量一半 ' + JSON.stringify(vc));
+const VQ = { m: { '2027-01': { items: [{ id: 'a1', t: 'vsl', d: '2027-01-05', who: ['v1'], k: 'no' }, { id: 'a2', t: 'vsl', d: '2027-01-12', who: ['v2'] }, { id: 'a3', t: 'vsl', d: '2027-01-19', who: ['v3'], k: 'jr' }] }, '2027-02': { items: [{ id: 'b1', t: 'vsl', d: '', who: [] }] } } };
+assert.deepStrictEqual(RP.assign({ R: VQ, ym: '2027-02', cur: '2027-02', ppl: [], vs: VS.slice(0, 4), mode: 'fill', today: '2027-01-01' }).b1, ['v1'], '未上課的先補');
+VQ.m['2027-02'].items[0].d = '2027-02-02'; assert.notDeepStrictEqual(RP.assign({ R: VQ, ym: '2027-02', cur: '2027-02', ppl: [], vs: VS.slice(0, 4), mode: 'fill', today: '2027-01-01', leave: { v1: { '2027-02-02': 1 } } }).b1, ['v1'], '請假的主治不排');
+VQ.m['2027-01'].pub = 1; RP.norm(VQ); assert.deepStrictEqual(VQ.m['2027-01'].out.map(x => x.t), ['VS lecture', 'VS lecture（Journal）'], '未上課不公告');
+assert.strictEqual(TY.cc.w, 0, '週四討論會不算份量'); assert(RP.TYPES.some(t => t.id === 'eth' && t.n === '大外倫理'));
 console.log('排報告測試通過');
