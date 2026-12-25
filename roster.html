@@ -149,7 +149,7 @@ table.set input[type=checkbox]{min-height:0;width:18px;height:18px}
 .iss.swl{max-height:none}.iss li.swr{display:flex;gap:8px;justify-content:space-between;align-items:center;flex-wrap:wrap;cursor:default}.swr>div:first-child{flex:1 1 180px}
 .nb{background:#c62f35;color:#fff;border-radius:99px;padding:0 7px;font-size:12px;font-weight:700}
 .dlgb{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:60}.dlg{position:fixed;z-index:61;left:50%;top:50%;transform:translate(-50%,-50%);width:min(620px,94vw);max-height:88vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
-.rl>tbody>tr>td:first-child{width:6em;min-width:6em}.rl{table-layout:fixed}.rl select{max-width:100%}@media(max-width:560px){.rl>tbody>tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}.rl>tbody>tr>td,.rl>tbody>tr>td:first-child{display:block;width:auto;border:0;padding:2px 0}.rl>tbody>tr>td:first-child{font-weight:600}}.g td[data-sat]{height:42px;line-height:1.25}.g td[data-sat] small{font-size:10px;color:var(--mut);display:block;line-height:1}table.g .ok{color:var(--ok)}
+.rl>tbody>tr>td:first-child{width:6em;min-width:6em}.rl{table-layout:fixed}.rl select{max-width:100%}@media(max-width:560px){.rl>tbody>tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}.rl>tbody>tr>td,.rl>tbody>tr>td:first-child{display:block;width:auto;border:0;padding:2px 0}.rl>tbody>tr>td:first-child{font-weight:600}}.g td[data-sat]{height:42px;line-height:1.25}.sn{width:44px!important;padding:2px 4px!important;min-height:28px!important}.g td[data-sat] small{font-size:10px;color:var(--mut);display:block;line-height:1}table.g .ok{color:var(--ok)}
 .btn:disabled{opacity:.5;cursor:default}summary{cursor:pointer}
 @media (max-width:760px){.cal{gap:2px}.cal.big>div{padding:3px;min-height:76px;font-size:11.5px;border-radius:6px}.cal.big p i{display:block;margin:0}.cal.big em{display:block;margin:0}.cal.my i{font-size:11px}}
 </style>
@@ -385,19 +385,22 @@ function parseGaps(text,units,n){const U=units.slice().sort((a,b)=>b.length-a.le
 /* ---- 週六出勤人力 ----
    days：這個月；duty(d)→那天值班的 id（d 可為 0＝上個月最後一天、n+1＝下個月 1 日）；ids 名單；off(id,d) 不能出勤；no(id,d) 盡量不要；
    R：{satF 全天幾人, satH 半天幾人, satMax 每人每月幾次, satDuty 'or'＝二線算全天、ICU 不算（不能上刀）／'orh'＝ICU 另外算半天（支援門診）／'all'＝都算全天／'none'＝都不算}；dutyOr(d)＝那天的二線；pri(id,'f'|'h')＝少排的代價；fixed {日:{f:[],h:[]}}；hist {id:前幾個月次數}
+   free(id)＝不限次數（總醫師）；值 ICU 的人真的沒人時才支援半天門診。
    規則：週日值班的人不排（硬）、不能出勤的不排（硬）、每人盡量不超過 satMax 次（週六值班也算一次）、週五值班的人優先排隔天半天。 */
 const SAT={satF:2,satH:1,satMax:2,satDuty:'or',satSun:true,satFri:true};
 const satDays=D=>D.filter(dy=>dy.dow===6&&dy.t!=='hol');
 /* 值班的人抵掉幾個全天、半天 */
 function satCnt(R,n,nOr){const k=R.satDuty;return k==='none'?{f:0,h:0}:k==='all'?{f:n,h:0}:{f:nOr,h:k==='orh'?n-nOr:0}}
 function satNeed(R,n,nOr,x){x=x||{};const c=satCnt(R,n,nOr);return{f:Math.max(0,(x.nf!=null?+x.nf:+R.satF)-c.f),h:Math.max(0,(x.nh!=null?+x.nh:+R.satH)-c.h)}}
+/* 週六值班的人哪些算一次出勤：預設只有二線（值 ICU 的沒有來上刀、不佔次數） */
+const satWho=(R,I,d)=>R.satDuty==='or'?I.dutyOr(d):I.duty(d);
 function satPlan(I){const R=Object.assign({},SAT,I.rules||{}),S=satDays(I.days),slots=[],fx=I.fixed||{},cnt0={};
- I.ids.forEach(id=>cnt0[id]=0);S.forEach(dy=>{const du=I.duty(dy.d);du.forEach(id=>{if(id in cnt0)cnt0[id]++});const n=satNeed(R,du.length,I.dutyOr(dy.d).length,(I.need||{})[dy.d]),x=fx[dy.d]||{};
+ I.ids.forEach(id=>cnt0[id]=0);S.forEach(dy=>{const du=I.duty(dy.d);satWho(R,I,dy.d).forEach(id=>{if(id in cnt0)cnt0[id]++});const n=satNeed(R,du.length,I.dutyOr(dy.d).length,(I.need||{})[dy.d]),x=fx[dy.d]||{};
   ['f','h'].forEach(k=>{const L=x[k]||[];for(let i=0;i<Math.max(n[k],L.length);i++)slots.push({d:dy.d,k,fx:L[i]||null})})});
- const du={};S.forEach(dy=>du[dy.d]={t:I.duty(dy.d),s:I.duty(dy.d+1),f:I.duty(dy.d-1)});
- const cand=slots.map(s=>I.ids.filter(id=>!I.off(id,s.d)&&!(R.satSun&&du[s.d].s.includes(id))&&!du[s.d].t.includes(id)));
- const cost=A=>{const c=Object.assign({},cnt0);let v=0;slots.forEach((s,i)=>{const id=A[i];if(!id){v+=500;return}if(id in c)c[id]++;const f=R.satFri&&du[s.d].f.includes(id);if(s.k==='f'&&f)v+=25;if(s.k==='h'&&R.satFri&&!f)v+=12;if(I.no&&I.no(id,s.d))v+=20;if(I.pri)v+=I.pri(id,s.k)});
-  for(const id in c){v+=4*c[id]*c[id]+(c[id]>+R.satMax?60*sq(c[id]-R.satMax):0)+.4*c[id]*((I.hist||{})[id]||0)}return v};
+ const du={},icuOn=(d,id)=>du[d].t.includes(id)&&!I.dutyOr(d).includes(id);S.forEach(dy=>du[dy.d]={t:I.duty(dy.d),s:I.duty(dy.d+1),f:I.duty(dy.d-1)});
+ const cand=slots.map(s=>I.ids.filter(id=>!I.off(id,s.d)&&!(R.satSun&&du[s.d].s.includes(id))&&(!du[s.d].t.includes(id)||s.k==='h'&&R.satDuty==='or'&&icuOn(s.d,id))));
+ const cost=A=>{const c=Object.assign({},cnt0);let v=0;slots.forEach((s,i)=>{const id=A[i];if(!id){v+=500;return}if(id in c)c[id]++;const f=R.satFri&&du[s.d].f.includes(id);if(s.k==='f'&&f)v+=25;if(icuOn(s.d,id))v+=60;if(s.k==='h'&&R.satFri&&!f)v+=12;if(I.no&&I.no(id,s.d))v+=20;if(I.pri)v+=I.pri(id,s.k)});
+  for(const id in c){if(I.free&&I.free(id))continue;v+=4*c[id]*c[id]+(c[id]>+R.satMax?60*sq(c[id]-R.satMax):0)+.4*c[id]*((I.hist||{})[id]||0)}return v};
  const used=(A,i,id)=>slots.some((s,j)=>j!==i&&s.d===slots[i].d&&A[j]===id);let best=null,bc=Infinity;
  for(let r=0;r<20;r++){const rnd=rng((I.seed||1)*31+r*977),A=slots.map(s=>s.fx),fr=slots.map((s,i)=>i).filter(i=>!slots[i].fx);fr.slice().sort((a,b)=>cand[a].length-cand[b].length||rnd()-.5).forEach(i=>{let b=null,c=Infinity;cand[i].forEach(id=>{if(used(A,i,id))return;A[i]=id;const v=cost(A)+rnd();if(v<c){c=v;b=id}});A[i]=b});
   let cur=cost(A);for(let it=0;it<900&&fr.length;it++){const T=8*(1-it/900)+.05,i=fr[Math.floor(rnd()*fr.length)],o=A[i];let j=-1,oj;if(rnd()<.6){const id=cand[i][Math.floor(rnd()*cand[i].length)];if(!id||used(A,i,id))continue;A[i]=id}else{j=fr[Math.floor(rnd()*fr.length)];oj=A[j];if(!o||!oj||i===j||!cand[i].includes(oj)||!cand[j].includes(o))continue;A[i]=oj;A[j]=o;if(used(A,i,oj)||used(A,j,o)){A[i]=o;A[j]=oj;continue}}
@@ -405,11 +408,11 @@ function satPlan(I){const R=Object.assign({},SAT,I.rules||{}),S=satDays(I.days),
   if(cur<bc){bc=cur;best=A.slice()}}
  const out={};S.forEach(dy=>out[dy.d]={f:[],h:[]});slots.forEach((s,i)=>{if(best&&best[i])out[s.d][s.k].push(best[i])});return out}
 function satCheck(I,plan){const R=Object.assign({},SAT,I.rules||{}),out=[],cnt={},nm=I.name||(x=>x);I.ids.forEach(id=>cnt[id]=0);
- satDays(I.days).forEach(dy=>{const d=dy.d,p=plan[d]||{f:[],h:[]},t=I.duty(d),n=satNeed(R,t.length,I.dutyOr(d).length,(I.need||{})[d]),all=[...new Set((p.f||[]).concat(p.h||[],t))];all.forEach(id=>cnt[id]=(cnt[id]||0)+1);
+ satDays(I.days).forEach(dy=>{const d=dy.d,p=plan[d]||{f:[],h:[]},t=I.duty(d),n=satNeed(R,t.length,I.dutyOr(d).length,(I.need||{})[d]),all=[...new Set((p.f||[]).concat(p.h||[],satWho(R,I,d)))];all.forEach(id=>cnt[id]=(cnt[id]||0)+1);
   if((p.f||[]).length<n.f)out.push({lv:'err',d,msg:`全天少 ${n.f-(p.f||[]).length} 人`});if((p.h||[]).length<n.h)out.push({lv:'err',d,msg:`半天少 ${n.h-(p.h||[]).length} 人`});
   (p.f||[]).concat(p.h||[]).forEach(id=>{if(I.off(id,d))out.push({lv:'err',d,msg:`${nm(id)} 這天不能出勤`});if(R.satSun&&I.duty(d+1).includes(id))out.push({lv:'err',d,msg:`${nm(id)} 隔天（週日）值班，不排週六`})});
   (p.f||[]).forEach(id=>{if(R.satFri&&I.duty(d-1).includes(id))out.push({lv:'warn',d,msg:`${nm(id)} 週五值班，最好只排半天`})})});
- Object.entries(cnt).forEach(([id,c])=>{if(c>+R.satMax)out.push({lv:'warn',msg:`${nm(id)} 週六出勤 ${c} 次，超過 ${R.satMax} 次`})});return{iss:out,cnt}}
+ Object.entries(cnt).forEach(([id,c])=>{if(c>+R.satMax&&!(I.free&&I.free(id)))out.push({lv:'warn',msg:`${nm(id)} 週六出勤 ${c} 次，超過 ${R.satMax} 次`})});return{iss:out,cnt}}
 /* 貼上已經排好的班表（Excel／Google 試算表複製，或本工具「複製表格」的格式）。
    表頭一列：住院醫師名字（一人一欄），右邊可有 急診、刀、各 ICU 單位；之後每列第一格是日期（1、12/5、5（六）都可以）。
    人名欄：值＝刀班、值(ICU)／ICU＝ICU、休／X／不可／off＝不可值班；右邊欄：急診、刀填人名，ICU 單位欄填人名。
@@ -808,14 +811,15 @@ function calPage(D){const m=MON(),er=erNow(D),nm=id=>`<span class="${id===me?'hi
 /* ---------- 週六出勤人力 ----------
    roster/YYYY-MM.sat {日:{f:[全天],h:[半天],m:{id:1 手動},nf,nh 這天改人數}}；不能出勤：自己填 p.sx、總醫師填 m.sx（優先，0＝取消），加上當天的「不可」和休假 */
 const satOff=(id,d,q)=>{const v=((MON().sx||{})[id]||{})[d];if(v!=null)return!!v;return!!((((S.pd[id]||{}).sx)||{})[d]||((q||reqAll().req)[id]||{})[d]==='x')};
-/* 週六出勤優先順序：y 優先（在科）、s 偶爾（外run，回來練刀）、r 盡量不排（不能獨立的人）、n 不排。人員頁可以指定，空白＝自動 */
-const satP=p=>{const c=rc(p);return c.sat||(c.solo===false?'r':inDept(p)?'y':'s')},SATP={y:'優先',s:'偶爾',r:'盡量不排',n:'不排'};
+/* 預設照 2027/1 人力表：總醫師 a 每週都可以、不限次數；Fellow 不排；R1 只排半天（門診）。
+   週六出勤優先順序：y 優先（在科）、s 偶爾（外run，回來練刀）、r 盡量不排（不能獨立的人）、n 不排。人員頁可以指定，空白＝自動 */
+const satP=p=>{const c=rc(p);return c.sat||(p.role==='F'?'n':c.solo===false?'r':p.lv==='CR'?'a':inDept(p)?'y':'s')},SATP={a:'每週都可以',y:'優先',s:'偶爾',r:'盡量不排',n:'不排'};
 function satInp(D){const q=reqAll().req,n=RE.daysIn(ym),pv=prevDuty(),nx=((S.next||{}).asg||{})[1]||{},hist={};
  const duty=d=>d<1?Object.keys(pv).filter(id=>pv[id].includes(d)):d>n?Object.values(nx.icu||{}).concat(nx.or||[]).filter(Boolean):(a=>Object.values(a.icu||{}).concat(a.or||[]).filter(Boolean))((MON().asg||{})[d]||{});
  Object.values(S.hist||{}).forEach(m=>Object.values((m&&m.sat)||{}).forEach(x=>(x.f||[]).concat(x.h||[]).forEach(id=>hist[id]=(hist[id]||0)+1)));
- const P=shown().filter(p=>!pp(p.id).skip&&satP(p)!=='n'),PR=Object.fromEntries(P.map(p=>[p.id,{y:0,s:18,r:45}[satP(p)]]));
- return{days:D,duty,dutyOr:d=>d<1||d>n?[]:(((MON().asg||{})[d]||{}).or||[]).filter(Boolean),pri:(id,k)=>PR[id]===45&&k==='f'?150:PR[id]||0,ids:P.map(p=>p.id),off:(id,d)=>satOff(id,d,q)||!PR.hasOwnProperty(id),no:(id,d)=>(q[id]||{})[d]==='no',rules:rules(),need:MON().sat||{},hist,name:nameOf}}
-function satRun(){const D=DAYS(),I=satInp(D),old=MON().sat||{};if(!I.ids.length){toast(('名單裡沒有'+RE.N.m));return}
+ const P=shown().filter(p=>!pp(p.id).skip&&satP(p)!=='n'),PR=Object.fromEntries(P.map(p=>[p.id,{h:{a:12,y:0,s:5,r:45}[satP(p)],f:satP(p)==='r'?150:({a:0,y:0,s:18}[satP(p)])+(/R1$/.test(p.lv||'')?30:0),a:satP(p)==='a'}]));
+ return{days:D,duty,dutyOr:d=>d<1||d>n?[]:(((MON().asg||{})[d]||{}).or||[]).filter(Boolean),pri:(id,k)=>(PR[id]||{})[k]||0,free:id=>!!(PR[id]||{}).a,ids:P.map(p=>p.id),off:(id,d)=>satOff(id,d,q),no:(id,d)=>(q[id]||{})[d]==='no',rules:rules(),need:MON().sat||{},hist,name:nameOf}}
+function satRun(){const D=DAYS(),I=satInp(D),old=MON().sat||{};if(!I.ids.length){toast('名單裡沒有'+RE.N.m);return}
  I.fixed={};Object.entries(old).forEach(([d,x])=>{const k=L=>(L||[]).filter(id=>(x.m||{})[id]);I.fixed[d]={f:k(x.f),h:k(x.h)}});I.seed=Date.now()%9999;const P=RE.satPlan(I);
  mut(m=>{const o=m.sat=m.sat||{};Object.keys(P).forEach(d=>{const x=o[d]||{};o[d]=Object.assign({},x,P[d],{m:Object.fromEntries(Object.keys(x.m||{}).filter(id=>P[d].f.concat(P[d].h).includes(id)).map(id=>[id,1]))})})},'自動排週六人力');
  const e=RE.satCheck(satInp(D),MON().sat).iss.filter(x=>x.lv==='err').length;msg=e?`週六人力排好了，但還有 ${e} 個問題，請看下面。`:'✓ 週六人力排好了。手動點過的格子（左上小點）不會被重排。';render()}
@@ -824,17 +828,27 @@ function satSet(d,id){if(brush2==='off'){mut(m=>{m.sx=m.sx||{};const o=m.sx[id]=
 let brush2='set';
 const satTxt=D=>{const I=satInp(D),P=MON().sat||{};return[`🗓️ ${+ym.slice(5)} 月週六出勤`].concat(RE.satDays(D).map(dy=>{const x=P[dy.d]||{},t=I.duty(dy.d),o=I.dutyOr(dy.d),ic=t.filter(i=>!o.includes(i));return `${+ym.slice(5)}/${dy.d}　全天 ${(I.rules.satDuty==='none'?[]:I.rules.satDuty==='all'?t:o).concat(x.f||[]).map(id=>nameOf(id)+(t.includes(id)?'(值班)':'')).join('、')||'—'}｜半天 ${(x.h||[]).concat(I.rules.satDuty==='orh'?ic:[]).map(id=>nameOf(id)+(ic.includes(id)?('('+RE.N.i+'，支援門診)'):'')).join('、')||'—'}`})).join('\n')};
 const SATD={get or(){return '週六值'+RE.N.o2+'的人算一個全天；值 '+RE.N.i+' 的不算'+(SITE_?'':'，不能上刀')},get orh(){return '值'+RE.N.o2+'算全天、值 '+RE.N.i+' 算半天（支援門診）'},all:'值班的人都算一個全天',none:'值班的人都不算，另外排人'};
-function satPage(D){const I=satInp(D),P=MON().sat||{},S6=RE.satDays(D),c=RE.satCheck(I,P),R=I.rules,ppl=shown().filter(p=>!pp(p.id).skip),anyDuty=D.some(dy=>I.duty(dy.d).length);
+function satPage(D){const I=satInp(D),P=MON().sat||{},S6=RE.satDays(D),c=RE.satCheck(I,P),R=I.rules,ppl=shown().filter(p=>!pp(p.id).skip&&(satP(p)!=='n'||S6.some(dy=>I.duty(dy.d).includes(p.id)||((P[dy.d]||{}).f||[]).concat((P[dy.d]||{}).h||[]).includes(p.id)))),anyDuty=D.some(dy=>I.duty(dy.d).length);
  const cell=(dy,p)=>{const id=p.id,d=dy.d,x=P[d]||{},t=I.duty(d).includes(id),f=(x.f||[]).includes(id),h=(x.h||[]).includes(id),off=I.off(id,d),io=I.dutyOr(d).includes(id),sun=I.duty(d+1).includes(id),fri=I.duty(d-1).includes(id);
-  return `<td class="c ${me===id?'me':''} ${off&&!t&&!f&&!h?'x':''} ${(x.m||{})[id]?'lk':''} ${(f||h)&&(off||sun)?'bad':''}" data-sat="${d}|${esc(id)}" title="${off?'不能出勤 ':''}${fri?'週五值班 ':''}${sun?'週日值班':''}">${f?'<b class="ok">全天</b>':h?'半天':t?(io?RE.N.o2:RE.N.i):off?'不能':''}${!t&&(sun||fri)?`<small>${sun?'日值':'五值'}</small>`:''}</td>`};
+  return `<td class="c ${me===id?'me':''} ${off&&!t&&!f&&!h?'x':''} ${(x.m||{})[id]?'lk':''} ${(f||h)&&(off||sun)?'bad':''}" data-sat="${d}|${esc(id)}" title="${off?'不能出勤 ':''}${fri?'週五值班 ':''}${sun?'週日值班':''}">${f?'<b class="ok">全天</b>':h?(t?RE.N.i+'＋門診':'半天'):t?(io?RE.N.o2:RE.N.i):off?'不能':''}${!t&&(sun||fri)?`<small>${sun?'日值':'五值'}</small>`:''}</td>`};
  return `${edit?`<div class="pal noprint"><span class="lbl">點格子＝</span>${[['set','空 → 全天 → 半天'],['off','🚫 不能出勤']].map(([k,v])=>`<button class="${brush2===k?'on':''}" data-act="b2" data-v="${k}">${v}</button>`).join('')}<span class="lbl">｜</span><button data-act="satRun">⚡ 自動排週六</button><button data-act="undo" ${undo.length?'':'disabled'}>↩ 復原</button></div>`:'<p class="note">要排或修改按右上「✏️ 編輯」。自己哪個週六不能來，到「🙋 預班・換班」填「🚫 週六不能」。</p>'}
  ${anyDuty?'':'<p class="card">⚠️ 這個月還沒有值班表。週六人力要避開週日值班、照顧週五值班的人，請先排好值班再排。</p>'}
- <section class="card"><h2>🗓️ ${+ym.slice(5)} 月週六出勤人力 <small>每個週六 ${R.satF} 個全天＋${R.satH} 個半天（${SATD[R.satDuty]||SATD.or}）</small></h2><div class="gwrap"><table class="g ${edit?'ed':''}"><thead><tr><th class="dc">週六</th>${ppl.map(p=>`<th class="pc" style="background:${rc(p).color||'var(--soft)'};color:${rc(p).color?'#1b1830':'var(--ink)'}">${esc(nameOf(p.id))}${satP(p)==='y'?'':`<br><small>${rc(p).sat||rc(p).solo===false?SATP[satP(p)]:'外run'}</small>`}</th>`).join('')}<th class="rc">人力</th></tr></thead><tbody>
- ${S6.map(dy=>{const x=P[dy.d]||{},t=I.duty(dy.d),o=I.dutyOr(dy.d).length,n=RE.satNeed(R,t.length,o,x),f=(x.f||[]).length,h=(x.h||[]).length,k=RE.satCnt(R,t.length,o);return `<tr><td class="dc">${+ym.slice(5)}/${dy.d}</td>${ppl.map(p=>cell(dy,p)).join('')}<td class="rc ${f<n.f||h<n.h?'miss':''}">全 ${f+k.f}・半 ${h+k.h}</td></tr>`}).join('')}
- <tr><td class="dc">次數</td>${ppl.map(p=>`<td class="${c.cnt[p.id]>+R.satMax?'miss':''}"><b>${c.cnt[p.id]||''}</b></td>`).join('')}<td></td></tr></tbody></table></div>
- <p class="note">規則：週日值班的人不排；每人盡量不超過 ${R.satMax} 次（週六值班也算一次）；週五值班的人優先排隔天半天${SITE_?'。':'（門診或 3 樓刀房）；在科的人優先，外run 的偶爾排。'}人數和次數在「📜 規則」改。</p>
+ <section class="card"><h2>🗓️ ${+ym.slice(5)} 月週六出勤人力 <small>每個週六 ${R.satF} 個全天＋${R.satH} 個半天（${SATD[R.satDuty]||SATD.or}）</small></h2><div class="gwrap"><table class="g ${edit?'ed':''}"><thead><tr><th class="dc">週六</th>${ppl.map(p=>`<th class="pc" style="background:${rc(p).color||'var(--soft)'};color:${rc(p).color?'#1b1830':'var(--ink)'}">${esc(nameOf(p.id))}${satP(p)==='y'?'':`<br><small>${satP(p)==='s'&&!rc(p).sat?'外run':SATP[satP(p)]}</small>`}</th>`).join('')}<th class="rc">人力</th></tr></thead><tbody>
+ ${S6.map(dy=>{const x=P[dy.d]||{},t=I.duty(dy.d),o=I.dutyOr(dy.d).length,n=RE.satNeed(R,t.length,o,x),f=(x.f||[]).length,h=(x.h||[]).length,k=RE.satCnt(R,t.length,o);return `<tr><td class="dc">${+ym.slice(5)}/${dy.d}</td>${ppl.map(p=>cell(dy,p)).join('')}<td class="rc ${f<n.f||h<n.h?'miss':''}" style="white-space:nowrap">全 ${f+k.f}・半 ${h+k.h}${edit?`<br><span class="note">需要 <input type="number" min="0" max="9" class="sn" data-ch="satn" data-d="${dy.d}" data-f="nf" value="${x.nf??R.satF}" aria-label="${dy.d} 日全天需要幾人">＋<input type="number" min="0" max="9" class="sn" data-ch="satn" data-d="${dy.d}" data-f="nh" value="${x.nh??R.satH}" aria-label="${dy.d} 日半天需要幾人"></span>`:x.nf!=null||x.nh!=null?`<br><span class="note">需要 ${x.nf??R.satF}＋${x.nh??R.satH}</span>`:''}</td></tr>`}).join('')}
+ <tr><td class="dc">次數</td>${ppl.map(p=>`<td class="${c.cnt[p.id]>+R.satMax&&!I.free(p.id)?'miss':''}"><b>${c.cnt[p.id]||''}</b></td>`).join('')}<td></td></tr></tbody></table></div>
+ <p class="note">規則：週日值班的人不排；每人盡量不超過 ${R.satMax} 次（週六值${RE.N.o2}算一次、值 ${RE.N.i} 不算），總醫師不限；週五值班的人優先排隔天半天${SITE_?'':'（門診或 3 樓刀房）'}；R1 以半天門診為主；真的沒人時由值 ${RE.N.i} 的人支援門診。當天刀少（例如開學會），按「✏️ 編輯」改那天需要的人數。其他在「📜 規則」改。</p>
  ${c.iss.length?`<ul class="iss">${c.iss.map(x=>`<li class="${x.lv}">${x.d?`<b class="t">${md(x.d)}</b> `:''}${esc(x.msg)}</li>`).join('')}</ul>`:'<p><span class="chip g">✓ 人力都夠，沒有違反規則</span></p>'}
- <div class="row" style="margin-top:8px"><button class="btn" data-act="satCopy">💬 複製成 LINE 訊息</button></div></section>`}
+ <div class="row" style="margin-top:8px"><button class="btn" data-act="satCopy">💬 複製成 LINE 訊息</button>${edit&&satSheet()?'<button class="btn" data-act="satImp">📥 帶入已上傳的人力表</button>':''}${edit&&Object.keys(P).length?'<button class="btn" data-act="satBoard">🏥 套用到刀房調度板</button>':''}</div></section>`}
+/* 科務入口「上傳班表」讀到的「星期六住院醫師開刀房人力」（meeting/cal.duty[月].sat：{日:{or:[名],opd:[名]}}） */
+const satSheet=()=>{const s=((((S.mcal||{}).duty)||{})[ym]||{}).sat;return s&&Object.keys(s).length?s:null};
+function satImport(){const sh=satSheet(),D=DAYS(),I=satInp(D),bad=new Set(),o={};if(!sh)return;const ids=L=>(L||[]).map(n=>{const i=idByName(n);if(!i)bad.add(n);return i}).filter(Boolean);
+ RE.satDays(D).forEach(({d})=>{const x=sh[d]||sh[pad(d)];if(!x)return;const f=ids(x.or),h=ids(x.opd).filter(i=>!f.includes(i)),two=I.dutyOr(d),k=RE.satCnt(I.rules,I.duty(d).length,two.length),F=f.filter(i=>!(k.f&&two.includes(i)));o[d]={f:F,h,m:Object.fromEntries(F.concat(h).map(i=>[i,1])),nf:F.length+k.f,nh:h.length+k.h}});
+ const n=Object.keys(o).length;if(!n){toast('人力表裡沒有這個月的週六');return}if(!confirm(`帶入 ${n} 個週六？會取代目前排的。${bad.size?'名冊找不到、略過：'+[...bad].join('、'):''}`))return;mut(m=>{m.sat=Object.assign({},m.sat,o)},'帶入週六人力表');msg=`✓ 已帶入 ${n} 個週六，那天需要的人數也照人力表。`;render()}
+/* 週六人力 → 調度板 cfg.sat[日期].ppl（full 全天、opd 上午門診、duty 值班）；satAuto 記成目前人力表的時間，避免調度板再用舊的人力表蓋掉 */
+function satToBoard(c,D){const P=MON().sat||{},I=satInp(D);let n=0;c.sat=c.sat||{};RE.satDays(D).forEach(dy=>{const x=P[dy.d];if(!x)return;const o={};I.dutyOr(dy.d).forEach(i=>o[i]='duty');(x.h||[]).forEach(i=>o[i]='opd');(x.f||[]).forEach(i=>o[i]='full');c.sat[dy.ds]={ppl:o,src:'排班'};n++});
+ if(n){c.satAuto=c.satAuto||{};c.satAuto[ym]=Math.max(+c.satAuto[ym]||0,+(((((S.mcal||{}).duty)||{})[ym]||{}).ts)||0)}return n}
+async function satPush(D){if(!on()&&!SITE_){toast('未設定同步');return}if(!confirm(`把 ${+ym.slice(5)} 月的週六人力寫進刀房調度板？調度板同一天的週六人力會被取代。`))return;saving++;render0();
+ try{const v=on()?await get('config/main'):LS.get('config/main');if(!v||!v.cfg)throw new Error('讀不到調度板設定');const n=satToBoard(v.cfg,D),o={cfg:v.cfg,ts:Date.now()};if(on())await set('config/main',o);LS.set('config/main',o);S.board=v.cfg;msg=`✓ 已把 ${n} 個週六套用到刀房調度板。`}catch(e){msg='套用失敗：'+e.message}saving--;render()}
 /* 檔案 → 表格（Excel／CSV）；照片、PDF → AI 轉文字（Code.gs 的 rosterDoc_） */
 async function fileRows(f,kind){if(/\.xlsx$/i.test(f.name)){const L=await RF.xlsx(await f.arrayBuffer());return{sheets:L}}if(/\.(csv|txt|tsv)$/i.test(f.name)||/^text\//.test(f.type))return{sheets:[{name:f.name,rows:RF.tsv(await f.text())}]};
  if(/\.xls$/i.test(f.name))throw new Error('舊的 .xls 請先另存成 .xlsx');if(!/^image\/|pdf/.test(f.type))throw new Error('只能讀 .xlsx、.csv、照片或 PDF');if(f.size>15e6)throw new Error('檔案太大（上限 15 MB）');if(!on())throw new Error('照片要連線才能讀');
@@ -1004,9 +1018,9 @@ function rulePage(D){const c=CFG(),R=rules(),o2=c.or2,uro=!window.OR_SITE,P=show
   <tr><td>累計平衡</td><td><label><input type="checkbox" data-ch="rule" data-f="carry" ${R.carry!==false?'checked':''}> 前 6 個月多值的人這個月少排（最多 ±3 班）</label></td></tr>
   <tr><td>${uro?RE.N.e:'兼任的班（例如急診）'}由誰兼</td><td><select data-ch="rule" data-f="er"><option value="icu" ${R.er!=='or'?'selected':''}>${RE.N.i} 的人優先，沒有 ${RE.N.i} 才由${RE.N.ob}兼</option><option value="or" ${R.er==='or'?'selected':''}>${RE.N.ob}的人優先</option>${uro?'':`<option value="none" ${R.er==='none'?'selected':''}>不用，我們沒有兼任</option>`}</select><div class="note">好幾人可選時輪流；班表上點「${RE.N.e}」格子可以手動換人</div></td></tr>`)}
  ${!uro?card('🗓️ 週六白天人力',`<tr><td>另外排週六上班的人</td><td>${chk('satOn','使用週六人力表','需要（會多一個「🗓️ 週六人力」分頁）')}</td></tr>`):''}${satOn()?card('🗓️ 週六出勤',`<tr><td>人力</td><td>每個週六全天 ${num('satF','週六全天人數',0,9)} 人、半天 ${num('satH','週六半天人數',0,9)} 人<div><select data-ch="rule" data-f="satDuty" aria-label="週六值班算不算人力">${Object.entries(SATD).map(([k,t])=>`<option value="${k}" ${R.satDuty===k?'selected':''}>${t}</option>`).join('')}</select></div></td></tr>
-  <tr><td>次數</td><td>每人每月盡量不超過 ${num('satMax','週六出勤上限',1,5)} 次（週六值班也算一次）</td></tr>
+  <tr><td>次數</td><td>每人每月盡量不超過 ${num('satMax','週六出勤上限',1,5)} 次（值${RE.N.o2}算一次、值 ${RE.N.i} 不算；總醫師不限）</td></tr>
   <tr><td>週日值班的人</td><td>${chk('satSun','週日值班不排週六','前一天週六不排出勤')}</td></tr><tr><td>週五值班的人</td><td>${chk('satFri','週五值班優先半天','隔天優先排半天'+(uro?'（門診或 3 樓刀房）':''))}</td></tr>
-  <tr><td>先排誰</td><td>${uro?'在科的人優先；外run 的人偶爾回來練刀；不能獨立的人盡量不排，真的缺人才排半天（改成多排報告）':'不能獨立的人盡量不排，真的缺人才排半天'}<div class="note">每個人可以在「⚙️ 人員與需求」的「週六」欄另外指定</div></td></tr>
+  <tr><td>先排誰</td><td>總醫師${uro?'和在科的人優先；外run 的人偶爾回來練刀':'優先'}；R1 以半天門診為主；Fellow 不排；真的沒人時由值 ${RE.N.i} 的人支援門診；不能獨立的人盡量不排，真的缺人才排半天（改成多排報告）<div class="note">每個人可以在「⚙️ 人員與需求」的「週六」欄另外指定</div></td></tr>
   <tr><td>不能來的人</td><td>自己填的「不可」「週六不能」和休假一定不排</td></tr>`):''}
  ${card('🙋 預班與換班',`<tr><td>不可值班</td><td>自己填的「不可」和休假一定不排；「盡量不要」「想值」盡量配合</td></tr>
   <tr><td>預班</td><td>月初前 <input type="number" min="0" max="45" data-ch="rule" data-f="rqLead" value="${R.rqLead||''}" placeholder="—" aria-label="預班提前天數"> 天提醒填好（只提醒，不鎖）；前一個月 <input type="number" min="0" max="31" data-ch="rule" data-f="rqDay" value="${R.rqDay||''}" placeholder="不限" aria-label="預班截止日"> 號截止；每人最多 <input type="number" min="0" data-ch="rule" data-f="rqMax" value="${R.rqMax||''}" placeholder="不限" aria-label="不可天數上限"> 天「不可」；同一天最多 <input type="number" min="0" data-ch="rule" data-f="rqSame" value="${R.rqSame||''}" placeholder="不限" aria-label="同一天不可人數上限"> 人</td></tr>
@@ -1094,6 +1108,8 @@ document.addEventListener('click',e=>{
  if(k==='runPaste'){const t=($('#runTxt')||{}).value||'';if(t.trim())runTake([{rows:RF.tsv(t)}]);return}
  if(k==='runOn'){runOn();return}
  if(k==='satRun'){if(MON().pub&&!pubOk())return;satRun();return}
+ if(k==='satImp'){if(MON().pub&&!pubOk())return;satImport();return}
+ if(k==='satBoard'){satPush(D);return}
  if(k==='satCopy'){copyText(satTxt(D)).then(ok=>toast(ok?'✓ 已複製，貼到 LINE 即可':'複製失敗'));return}
  if(k==='gaps'){if(MON().pub&&!pubOk())return;gapApply();return}
  if(k==='dlgx'){dlg=null;plans=null;render();return}
@@ -1170,6 +1186,7 @@ document.addEventListener('change',e=>{const el=e.target,k=el.dataset.ch;if(!k)r
  if(k==='apart'){const bad=[],L=String(v).split(/[,，、;；\n]+/).map(x=>x.trim()).filter(Boolean).map(x=>{const t=x.split(/[+＋&]/).map(idByName);if(t.length!==2||!t[0]||!t[1]||t[0]===t[1]){bad.push(x);return null}return t}).filter(Boolean);saveCfg(c=>{c.rules.apart=L},elLog(el));if(bad.length)toast('看不懂：'+bad.join('、')+'（格式：王小明+李小華）');return}
  if(k==='pnote'){setP(me,p=>{p.note=String(v).slice(0,300)});return}
  if(k==='gapFile'||k==='runFile'){const f=el.files&&el.files[0];el.value='';if(f)(k==='gapFile'?gapFile:runFile)(f);return}
+ if(k==='satn'){const d=+el.dataset.d,f=el.dataset.f;if(MON().pub&&!pubOk()){render();return}mut(m=>{m.sat=m.sat||{};const x=m.sat[d]=Object.assign({f:[],h:[],m:{}},m.sat[d]);if(v==='')delete x[f];else x[f]=Math.max(0,Math.min(9,+v||0))},`週六人力 ${md(d)} 需要人數`);return}
  if(k==='pv'){const L=String(v).split(/[、,，\s]+/).filter(Boolean),ids=L.map(idByName),bad=L.filter((x,i)=>!ids[i]);if(bad.length)toast('名冊找不到：'+bad.join('、'));mut(m=>{m.pv=Object.assign({},m.pv,{[el.dataset.k]:ids.filter(Boolean)})},'上個月底值班');return}
  if(k==='rqEnd'){mut(m=>{if(v)m.rqEnd=v;else delete m.rqEnd});return}
  if(k==='pp'){const f=el.dataset.f;mut(m=>{m.pp=m.pp||{};const o=m.pp[el.dataset.id]=m.pp[el.dataset.id]||{};if(f==='skip')o.skip=v;else o[f]=v===''?null:+v});return}
