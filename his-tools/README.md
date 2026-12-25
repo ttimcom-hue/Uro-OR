@@ -20,7 +20,7 @@
 檢查報告的 Impression 只在桌面 HIS。給一份病歷號清單（自動讀檔或手動貼上），
 逐一（固定間隔）讓 HIS 查詢、抓出 Impression，寫成 CSV。內建：每次上限、稽核紀錄
 （不含病歷號）、手動清單必填用途、`-Deid` 去識別化版＋金鑰另存。
-**輸出含病歷號，只留本機。臨床照護用；研究收案需 IRB。** 詳見 `report-batch/README.txt`。
+**輸出含病歷號，只留本機。臨床照護用；研究收案需 IRB。** 全自動 `-Drive`（`drive-test.bat`／`drive.bat`）：在 inh8470 病人清單逐位填病歷號、按查詢，qrylab 換成這位才收（院外連線也能用）。詳見 `report-batch/README.txt`。
 
 HIS 查詢視窗的觸發（report-batch）尚未填入，需在院內跑 `-Describe` 校正後補上。
 兩支都可先跑 `-SelfTest` 離線驗證（全假資料）。

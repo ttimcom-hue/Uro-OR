@@ -56,8 +56,8 @@ function TextOf([IntPtr]$h) { $sb = New-Object Text.StringBuilder 512; [void][EW
 function BoxText([IntPtr]$h) { $sb = New-Object Text.StringBuilder 256; [void][EW]::GetText($h, 0x000D, [IntPtr]256, $sb); $sb.ToString() }   # WM_GETTEXT
 function Norm($s) { (([string]$s) -replace '[\s&]', '') }
 function Mask($s) { $t = [regex]::Replace([string]$s, '\d{4,}', { param($m) '#' * $m.Value.Length }); if ($t.Length -gt 20) { $t = $t.Substring(0, 20) + '…' }; $t }
-function Tops { $script:tt = New-Object Collections.ArrayList; $cb = [EW+EnumProc]{ param($h, $l); if ([EW]::IsWindowVisible($h)) { [void]$script:tt.Add($h) }; $true }; [void][EW]::EnumWindows($cb, [IntPtr]::Zero); , $script:tt }
-function Kids([IntPtr]$p) { $script:kk = New-Object Collections.ArrayList; $cb = [EW+EnumProc]{ param($h, $l); [void]$script:kk.Add($h); $true }; [void][EW]::EnumChildWindows($p, $cb, [IntPtr]::Zero); , $script:kk }
+function Tops { $script:tt = New-Object Collections.ArrayList; $cb = [EW+EnumProc]{ param($h, $l); if ([EW]::IsWindowVisible($h)) { [void]$script:tt.Add($h) }; $true }; [void][EW]::EnumWindows($cb, [IntPtr]::Zero); $script:tt.ToArray() }
+function Kids([IntPtr]$p) { $script:kk = New-Object Collections.ArrayList; $cb = [EW+EnumProc]{ param($h, $l); [void]$script:kk.Add($h); $true }; [void][EW]::EnumChildWindows($p, $cb, [IntPtr]::Zero); $script:kk.ToArray() }
 function IsBtn([IntPtr]$h) { (ClassOf $h) -match '(?i)button' }
 function IsBox([IntPtr]$h) { $c = ClassOf $h; ($c -match '(?i)textbox|^edit$|RichEdit') -and -not ((ClassOf ([EW]::GetParent($h))) -match '(?i)combo') }
 function Rect([IntPtr]$h) { $r = New-Object EW+RECT; [void][EW]::GetWindowRect($h, [ref]$r); $r }

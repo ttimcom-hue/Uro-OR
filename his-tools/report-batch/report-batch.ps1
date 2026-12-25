@@ -44,6 +44,8 @@ param(
   [switch]$Describe,
   [switch]$HisCheck,
   [switch]$Follow,
+  [switch]$Drive,          # 全自動：在 inh8470 病人清單逐位填病歷號、按查詢，qrylab 跟著換人就收報告（院外連線也能用）
+  [int]$Max = 0,            # 這次最多幾位（小測試用 1、2；0＝用設定的 MaxCount）
   [string]$ConfigPath
 )
 
@@ -260,6 +262,9 @@ public static class RbHis {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, StringBuilder l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l);
+  public static void SetText(IntPtr h, string s) { SendMessage(h, 0x000C, IntPtr.Zero, s); }   // WM_SETTEXT（VB6 TextBox 會觸發 Change）
+  public static void BmClick(IntPtr h) { PostMessage(h, 0x00F5, IntPtr.Zero, IntPtr.Zero); }    // BM_CLICK
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, uint pid);
@@ -530,6 +535,104 @@ function Invoke-HisFollow($Src, [string]$purpose, [string]$listPath) {
       if ($Deid) { Emit-Deid $rows $runId $Src.Name }
     } else { Write-Host ("結束：{0} 位病人，沒有收到報告" -f $patients) -ForegroundColor Yellow }
     Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'follow'; source = $srcLabel; requested = $patients; captured = $reports; note = 'done' }
+  }
+}
+
+# ================= -Drive：全自動（inh8470 病人清單換人 → qrylab 跟著換 → 收報告）=================
+# 院外連線沒有醫囑系統那一步；inh8470 查到病人後 qrylab（先手動按一次「檢驗檢查」打開）會跟著換人。
+# 只碰 inh8470 的病歷號框（id 5）和「查詢」鈕（id 6，文字要完全等於查詢），必要時點名單第一列；不碰住院醫囑、病歷彙總等。
+# 每位都要等 qrylab 的病歷號變成這位才收；收的途中換人 Collect-HisPatient 會停。逾時就跳過、記 SWITCH_FAIL。
+$Inh = @{ IdMrn = 5; IdQuery = 6; RowClickX = 60; WaitSec = 12 }
+function Get-InhControls {
+  Init-HisApi
+  $p = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and ($_.ProcessName -match '(?i)inh8470' -or $_.MainWindowTitle -match '(?i)inh8470|病人清單') } | Select-Object -First 1
+  if (-not $p) { return $null }
+  $w = $p.MainWindowHandle
+  $c = @{ Win = $w; Mrn = [RbHis]::FindById($w, $Inh.IdMrn); Query = [RbHis]::FindById($w, $Inh.IdQuery); List = [RbHis]::FindReportList($w) }
+  $cls = New-Object Text.StringBuilder 64
+  if ($c.Mrn -ne [IntPtr]::Zero) { [void][RbHis]::GetClassName($c.Mrn, $cls, 64); if ($cls.ToString() -notmatch '(?i)textbox|^edit$') { $c.Mrn = [IntPtr]::Zero } }
+  if ($c.Query -ne [IntPtr]::Zero -and ((([RbHis]::GetText($c.Query)) -replace '[\s&]', '') -ne '查詢')) { $c.Query = [IntPtr]::Zero }
+  return $c
+}
+function Get-QryMrn { $q = Get-HisControls; if (-not $q -or $q.Mrn -eq [IntPtr]::Zero) { return '' }; return ((([RbHis]::GetText($q.Mrn)) -replace '\s', '')) }
+function Wait-QryMrn([string]$mrn, [int]$sec) {
+  $deadline = (Get-Date).AddSeconds($sec)
+  while ((Get-Date) -lt $deadline) { if ((Get-QryMrn) -eq $mrn) { return $true }; Start-Sleep -Milliseconds 400 }
+  return $false
+}
+# 換到這位病人；回傳怎麼換成功的（query＝按查詢就換、row＝要點名單第一列、空字串＝沒換成）
+function Switch-InhPatient($inh, [string]$mrn) {
+  [RbHis]::SetText($inh.Mrn, $mrn); Start-Sleep -Milliseconds 250
+  if (((([RbHis]::GetText($inh.Mrn)) -replace '\s', '')) -ne $mrn) { return 'fillfail' }
+  [RbHis]::ClickButton($inh.Query)
+  if (Wait-QryMrn $mrn $Inh.WaitSec) { return 'query' }
+  [RbHis]::BmClick($inh.Query)
+  if (Wait-QryMrn $mrn $Inh.WaitSec) { return 'query-bm' }
+  $lv = [RbHis]::FindReportList($inh.Win)
+  if ($lv -ne [IntPtr]::Zero -and [RbHis]::ListCount($lv) -ge 1) {
+    if ([RbHis]::ClickRow($lv, 0, $Inh.RowClickX) -and (Wait-QryMrn $mrn $Inh.WaitSec)) { return 'row' }
+    [RbHis]::KeyToRow($lv, 0)
+    if (Wait-QryMrn $mrn $Inh.WaitSec) { return 'row-key' }
+  }
+  return ''
+}
+function Invoke-HisDrive($Src, [string]$purpose, [string[]]$ids, [string]$listSource) {
+  $limit = if ($Max -gt 0) { [Math]::Min($Max, $Cfg.MaxCount) } else { $Cfg.MaxCount }
+  $ids = @($ids | ForEach-Object { ($_ -replace '\s', '') } | Where-Object { $_ })
+  $bad = @($ids | Where-Object { -not (Is-Mrn $_) }).Count
+  $ids = @($ids | Where-Object { Is-Mrn $_ } | Select-Object -Unique)
+  if ($bad) { Write-Host ("有 {0} 行不是病歷號格式，略過" -f $bad) -ForegroundColor DarkYellow }
+  if (-not $ids.Count) { Write-Host '清單裡沒有病歷號，沒有動作。' -ForegroundColor Yellow; return }
+  if ($ids.Count -gt $limit) { Write-Host ("這次上限 {0} 位，只跑前 {0} 位" -f $limit) -ForegroundColor DarkYellow; $ids = @($ids[0..($limit - 1)]) }
+  if (-not (Test-Path $Src.QryDir)) { Write-Host ("找不到報告檔資料夾 {0}" -f $Src.QryDir) -ForegroundColor Red; return }
+  $inh = Get-InhControls
+  if (-not $inh) { Write-Host '找不到 inh8470 病人清單：請先從 HIS 打開病人清單（已登入）。' -ForegroundColor Yellow; return }
+  if ($inh.Mrn -eq [IntPtr]::Zero -or $inh.Query -eq [IntPtr]::Zero) { Write-Host '病人清單上找不到病歷號框（id 5）或「查詢」鈕（id 6）。請跑 emr-open 的 describe.bat 貼回給 Claude。' -ForegroundColor Red; return }
+  $c = Get-HisControls
+  if (-not $c) { Write-Host '找不到 qrylab：請在病人清單選一位病人，按一次「檢驗檢查」打開檢查報告視窗，再跑一次。' -ForegroundColor Yellow; return }
+  $miss = Get-HisMissing $c
+  if ($miss.Count) { Write-Host ('qrylab 找不到控制項：' + ($miss -join '、') + '。先跑 his-check.bat。') -ForegroundColor Red; return }
+  $runId = New-RunId
+  $outCsv = Join-Path $Cfg.OutDir ("{0}_drive_with_id.csv" -f ($Src.Name -replace '[^A-Za-z0-9_-]', '_'))
+  Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'drive'; source = $listSource; requested = $ids.Count; purpose = ('"' + $purpose + '"') }
+  $fieldNames = Get-FieldNames $Src
+  $rows = New-Object System.Collections.Generic.List[object]
+  $seen = @{}; $how = @{}; $ok = 0; $fail = 0; $reports = 0
+  $origCat = [RbHis]::ComboSel($c.Category); $origTime = [RbHis]::ComboSel($c.Time)
+  Write-Host ("全自動（主題 {0}，{1} 位，每位間隔 {2} 秒）：不要動 HIS 視窗；按 Q 停止。" -f $Src.Name, $ids.Count, $Cfg.FixedWaitSec) -ForegroundColor Cyan
+  try {
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+      if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true); if ($key.Key -eq 'Q') { Write-Host '你按了 Q，停止。' -ForegroundColor Yellow; break } }
+      $mrn = $ids[$i]
+      if (-not [RbHis]::IsWindow($inh.Win)) { $inh = Get-InhControls; if (-not $inh) { Write-Host '病人清單關掉了，停止。' -ForegroundColor Red; break } }
+      Write-Host ("  第 {0}/{1} 位：換病人…（病歷號不顯示）" -f ($i + 1), $ids.Count)
+      $h = Switch-InhPatient $inh $mrn
+      $how[$(if ($h) { $h } else { 'fail' })] = 1 + [int]$how[$(if ($h) { $h } else { 'fail' })]
+      $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; PatientId = $mrn; TimeRange = ''; SourceFile = '' }
+      if (-not $h -or $h -eq 'fillfail') {
+        $fail++; foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $(if ($h -eq 'fillfail') { 'FILL_FAIL' } else { 'SWITCH_FAIL' }); $rows.Add([PSCustomObject]$base)
+        Write-Host ("  第 {0} 位：qrylab 沒換成這位，跳過" -f ($i + 1)) -ForegroundColor DarkYellow
+      } else {
+        $c = Get-HisControls
+        $g = Collect-HisPatient $c $Src $mrn $runId $fieldNames $rows $seen
+        $reports += $g; $ok++
+        if (-not $g) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = 'NO_REPORT'; $rows.Add([PSCustomObject]$base) }
+        Write-Host ("  第 {0} 位完成（換人方式 {1}）：收 {2} 份報告" -f ($i + 1), $h, $g) -ForegroundColor Green
+      }
+      if ($i -lt $ids.Count - 1) { Start-Sleep -Seconds $Cfg.FixedWaitSec }
+    }
+  } finally {
+    $c2 = Get-HisControls
+    if ($c2 -and [RbHis]::IsWindow($c2.Win)) {
+      if ($origCat -ge 0) { [RbHis]::SelectCombo($c2.Category, $origCat) }
+      if ($origTime -ge 0) { [RbHis]::SelectCombo($c2.Time, $origTime) }
+    }
+    $hs = (($how.Keys | Sort-Object | ForEach-Object { $_ + '=' + $how[$_] }) -join ' ')
+    if ($rows.Count -gt 0) { $written = Save-Rows $rows $outCsv $runId; Write-Host ("寫入（本機）{0}" -f $written) -ForegroundColor Green; if ($Deid) { Emit-Deid $rows $runId $Src.Name } }
+    Write-Host ''
+    Write-Host ("結果：換成功 {0} 位、沒換成 {1} 位、共 {2} 份報告；換人方式 {3}" -f $ok, $fail, $reports, $hs) -ForegroundColor Cyan
+    Write-Host '請把這段「結果」貼回給 Claude（不含病歷號）。打開 CSV 核對報告是不是這位病人的。' -ForegroundColor Cyan
+    Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'drive'; source = $listSource; requested = $ids.Count; captured = $reports; note = ('done ok=' + $ok + ' fail=' + $fail + ' ' + $hs) }
   }
 }
 
@@ -815,6 +918,15 @@ if ($ListSources) { Show-Sources; return }
 if ($SelfTest)    { Invoke-SelfTest; return }
 if ($Describe)    { $src = Resolve-Source $Source; if ($src) { Invoke-Describe $src }; return }
 if ($HisCheck)    { $src = Resolve-Source $Source; if ($src) { Invoke-HisCheck $src }; return }
+if ($Drive) {
+  $src = Resolve-Source $Source; if (-not $src) { return }
+  if ([string]::IsNullOrWhiteSpace($Purpose)) { $Purpose = Read-Host '用途（照護說明，或研究收案的 IRB 編號）' }
+  if ([string]::IsNullOrWhiteSpace($Purpose) -or $Purpose.Trim().Length -lt 3) { Write-Host '一定要填用途才會跑。' -ForegroundColor Red; return }
+  if ($List) { if (-not (Test-Path $List)) { Write-Host ("找不到清單檔：{0}" -f $List) -ForegroundColor Yellow; return }; $ids = @(Get-Content -LiteralPath $List); $ls = $List }
+  else { $ids = @(Get-ManualList); $ls = 'manual-input' }
+  Invoke-HisDrive $src $Purpose.Trim() $ids $ls
+  return
+}
 if ($Follow) {
   $src = Resolve-Source $Source; if (-not $src) { return }
   if ([string]::IsNullOrWhiteSpace($Purpose)) { $Purpose = Read-Host '用途（照護說明，或研究收案的 IRB 編號）' }
