@@ -138,7 +138,10 @@ var HOXR = (function () {
       if (ca) out.push({ k: 'img', need: mo >= 3, msg: what + '：上次 ' + when + '（' + ago + '）' + (mo >= 3 ? '，入院是否順便安排追蹤影像（依疾病追蹤時程）？請確認' : '') });
       else out.push({ k: 'img', need: mo >= 6, msg: what + '：最近 ' + when + '（' + ago + '）' + (mo >= 6 ? '，超過半年，請確認是否要更新' : '') });
     } else out.push({ k: 'img', need: true, msg: what + '：資料裡沒看到 ' + (re === IMG_CA ? 'CT／MRI' + (ca ? '／骨掃描' : '') : 'CT／MRI／腎臟超音波') + ' 的日期，請確認' + (ca ? '上次追蹤影像' : '術前影像') });
-    if (plan.length) out.push({ k: 'img', need: false, msg: '門診寫過的影像安排：' + plan.slice(0, 2).map(x => x.l.length > 60 ? x.l.slice(0, 60) + '…' : x.l).join('；') });
+    // 只取影像字眼附近那一小段，同樣的句子（交班單和門診原文各一份）只寫一次
+    const snip = l => { if (l.length <= 60) return l; const m = re.exec(l), i = m ? Math.max(0, m.index - 20) : 0; return (i ? '…' : '') + l.slice(i, i + 60).trim() + (i + 60 < l.length ? '…' : ''); };
+    const ps = [...new Set(plan.map(x => snip(x.l.replace(/^[・\s]*(診療計[劃畫][:：]\s*[・\s]*)?/, ''))))];
+    if (ps.length) out.push({ k: 'img', need: false, msg: '門診寫過的影像安排：' + ps.slice(0, 2).join('；') });
     if (hu && ca && !done.some(x => IMG_HU.test(x.l))) out[0].msg += '（另有血尿）';
     return out;
   }
@@ -157,7 +160,7 @@ var HOXR = (function () {
     COURSE.forEach(c => {
       const hit = lines.filter(x => !x.old && c.re.test(x.l) && !NO_COURSE.test(x.l));
       if (!hit.length) return;
-      const past = hit.filter(x => x.d && x.d <= today && x.how !== 'note').sort((a, b) => (a.d < b.d ? 1 : -1))[0];
+      const past = hit.filter(x => x.d && x.d <= today && x.how === 'line').sort((a, b) => (a.d < b.d ? 1 : -1))[0];   // 日期要和藥名寫在同一行（上一行的抽血日期不算）
       const drug = (half((past || hit[0]).l).match(c.re) || [''])[0];
       out.push({ k: 'course', need: true, msg: c.name + (drug && drug.toLowerCase() !== c.name.toLowerCase() ? '（' + drug + '）' : '') + (past ? '：上次 ' + ymdS(past.d) : '') + '。入院期間是否順便做 course？請確認時程' });
     });
