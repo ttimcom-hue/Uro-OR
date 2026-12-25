@@ -961,11 +961,20 @@ function hoSugOp_(b){const L=LockService.getScriptLock();L.waitLock(20000);let n
   (b.items||[]).slice().sort((a,c)=>c.i-a.i).forEach(x=>{const j=+x.j,i=+x.i;if(!(j>=1&&j<=6&&j<r.getNumCells())){skip++;return}const cell=r.getCell(j);
     if(!(i>=0&&i<cell.getNumChildren())){skip++;return}const p=hoPara_(cell.getChild(i));if(!p||p.getText()!==String(x.text)||!hoIsHl_(p)){skip++;return}
     if(b.ok){p.editAsText().setBackgroundColor(0,p.getText().length-1,null);hoDayMerge_(cell,p)||hoOpMerge_(cell,p)}else if(cell.getNumChildren()>1)p.removeFromParent();else p.clear();n++});
-  doc.saveAndClose();CacheService.getScriptCache().removeAll([hoCk_('hoSite'),hoCk_('hoDc')])}finally{L.releaseLock()}
+  if(n)hoFmt_(t,r);doc.saveAndClose();CacheService.getScriptCache().removeAll([hoCk_('hoSite'),hoCk_('hoDc')])}finally{L.releaseLock()}
   const res=hoSiteLoad_(true);res.sug={n,skip};return res}
 // Google 文件不能寫入空白文字（setText('') 會報「無法插入空白文字元素」）：清空段落用 clear()，清空格子用這個
 function hoCellSet_(cell,v){v=String(v==null?'':v);if(v){cell.setText(v);return}
   for(let i=cell.getNumChildren()-1;i>0;i--)cell.removeChild(cell.getChild(i));const p=cell.getNumChildren()?hoPara_(cell.getChild(0)):null;if(p)p.clear();else cell.clear()}
+// 交班單格式一致（Tim 2026-12-25）：寫進去的那一列字型大小 12、字型跟表格其他列多數一樣；表格線黑色、寬 1 pt。
+// 只改大小與字型，粗體、紅字、黃底建議都保留。只動這次寫到的那一列，不整份改。
+const HO_PT=12;
+function hoFontOf_(t,skip){const n={};const E=DocumentApp.ElementType;try{for(let i=1;i<t.getNumRows()&&i<12;i++){const r=t.getRow(i);if(r===skip)continue;
+  for(let j=0;j<r.getNumCells();j++){const c=r.getCell(j);for(let k=0;k<c.getNumChildren();k++){const p=hoPara_(c.getChild(k));if(!p||!p.getText())continue;
+    const f=p.editAsText().getFontFamily(0);if(f)n[f]=(n[f]||0)+p.getText().length}}}}catch(e){}
+  let b=null;Object.keys(n).forEach(f=>{if(!b||n[f]>n[b])b=f});return b}
+function hoFmt_(t,r){if(!t)return;try{t.setBorderColor('#000000');t.setBorderWidth(1)}catch(e){}if(!r)return;const f=hoFontOf_(t,r);
+  for(let j=0;j<r.getNumCells();j++){try{const x=r.getCell(j).editAsText();if(!x.getText())continue;x.setFontSize(HO_PT);if(f)x.setFontFamily(f)}catch(e){}}}
 function hoAddLines_(cell,lines,hl){const E=DocumentApp.ElementType,out=[];lines.forEach((l,i)=>{let p=null;
   if(i===0){const k=cell.getNumChildren(),last=k?cell.getChild(k-1):null;if(last&&last.getType()===E.PARAGRAPH&&last.asParagraph().getText()===''){p=last.asParagraph();if(l)p.setText(l)}}
   if(!p)p=cell.appendParagraph(l);out.push(p);if(!l.length)return;
@@ -1022,24 +1031,24 @@ function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);l
   const doc=DocumentApp.openById(hoDocId()),T=hoTabsOf_(doc),cur=hoCurTab_(T),up=hoUpTab_(T,cur),src=b.tab==='up'?up:cur;
   const t=hoTbl_(src&&src.body);if(!t)throw new Error(b.tab==='up'?'交班單找不到「即將入院名單」的表格':'交班單找不到 7 欄的表格');
   const nx=j=>String((b.next||[])[j]==null?'':b.next[j]);
-  if(b.op==='add')hoAppend_(t,(b.next||[]).map(String),b.tab==='up');
+  if(b.op==='add')hoFmt_(t,hoAppend_(t,(b.next||[]).map(String),b.tab==='up'));
   else{let idx=-1;for(let i=0;i<t.getNumRows()&&idx<0;i++){const c=hoCells_(t.getRow(i));if(c.every((x,j)=>x===String((b.orig||[])[j]||'')))idx=i}
     if(idx<0)throw new Error('conflict');const r=t.getRow(idx);
     if(b.op==='edit'){for(let j=0;j<7&&j<r.getNumCells();j++){const cell=r.getCell(j),o=cell.getText(),n=nx(j);if(o===n)continue;
       // 只是在最後加新行（A+ 交班小幫手、交班網站加一行）：用 appendParagraph，原本的粗體等格式不動；其他改法才整格 setText
-      const ad=hoAppendOnly_(o,n);if(ad){const ps=hoAddLines_(cell,ad,!!b.hl);if(!b.hl)ps.slice().reverse().forEach(p=>hoDayMerge_(cell,p)||hoOpMerge_(cell,p))}else hoCellSet_(cell,n)}}
+      const ad=hoAppendOnly_(o,n);if(ad){const ps=hoAddLines_(cell,ad,!!b.hl);if(!b.hl)ps.slice().reverse().forEach(p=>hoDayMerge_(cell,p)||hoOpMerge_(cell,p))}else hoCellSet_(cell,n)}hoFmt_(t,r)}
     // A+ 交班小幫手寫入：drop＝要換掉的舊 A+ 建議（仍是黃底、文字對得上才刪；格子只剩這段就清空），add＝{欄:[新行]} 加在格子最後。
     // 同一欄的黃底建議每次換成最新一輪的，不會一輪一輪疊上去
     else if(b.op==='aplus'){(b.drop||[]).slice().sort((a,c)=>c.j-a.j||c.i-a.i).forEach(x=>{const j=+x.j,i=+x.i;if(!(j>=1&&j<=6&&j<r.getNumCells()))return;const cell=r.getCell(j);
         if(!(i>=0&&i<cell.getNumChildren()))return;const p=hoPara_(cell.getChild(i));if(!p||p.getText()!==String(x.text)||!hoIsHl_(p))return;
         if(cell.getNumChildren()>1)p.removeFromParent();else p.clear()});
       const add=b.add||{};for(let j=1;j<7&&j<r.getNumCells();j++){const ls=(Array.isArray(add[j])?add[j]:[]).map(l=>String(l).replace(/[\u0000-\u0008\u000b-\u001f\u200b-\u200d\u2060\ufeff]/g,'')).filter(l=>l.trim());if(!ls.length)continue;
-        const cell=r.getCell(j),ps=hoAddLines_(cell,ls,!!b.hl);if(!b.hl)ps.slice().reverse().forEach(p=>hoDayMerge_(cell,p)||hoOpMerge_(cell,p))}}
+        const cell=r.getCell(j),ps=hoAddLines_(cell,ls,!!b.hl);if(!b.hl)ps.slice().reverse().forEach(p=>hoDayMerge_(cell,p)||hoOpMerge_(cell,p))}hoFmt_(t,r)}
     else if(b.op==='del')t.removeRow(idx);
     else if(b.op==='admit'){const ct=hoTbl_(cur.body);if(!ct||src===cur)throw new Error('bad op');ct.appendTableRow(r.copy());
-      const nr=ct.getRow(ct.getNumRows()-1);if(b.bed){const l=nr.getCell(0).getText().split('\n');l[0]=String(b.bed);hoCellSet_(nr.getCell(0),l.join('\n'))}t.removeRow(idx)}
+      const nr=ct.getRow(ct.getNumRows()-1);if(b.bed){const l=nr.getCell(0).getText().split('\n');l[0]=String(b.bed);hoCellSet_(nr.getCell(0),l.join('\n'))}hoFmt_(ct,nr);t.removeRow(idx)}
     else if(b.op==='dc'){const m=b.meta||{},ym=String(m.dcd||'').slice(0,7),dt=T.find(x=>hoIsMonth_(x)&&x.title.trim()===ym),dtb=dt&&hoTbl_(dt.body);
-      if(dtb){dtb.appendTableRow(r.copy());if(m.note){const nr=dtb.getRow(dtb.getNumRows()-1);nr.getCell(Math.min(6,nr.getNumCells()-1)).appendParagraph('出院後：'+m.note)}note='moved:'+ym}
+      if(dtb){dtb.appendTableRow(r.copy());if(m.note){const nr=dtb.getRow(dtb.getNumRows()-1);nr.getCell(Math.min(6,nr.getNumCells()-1)).appendParagraph('出院後：'+m.note)}hoFmt_(dtb,dtb.getRow(dtb.getNumRows()-1));note='moved:'+ym}
       else if(HO_ALT)throw new Error('你的交班單沒有「'+ym+'」分頁：請先在 Google 文件新增這個月的分頁（標題 '+ym+'，表格和「目前住院中」一樣）');
       else{hoItemPut_({id:'dc'+Date.now().toString(36),kind:'dc',src:'黃冠華',c:hoCells_(r),dcd:m.dcd||'',note:m.note||'',by:m.by||who||''});note='site:'+ym}
       t.removeRow(idx)}

@@ -9,12 +9,13 @@ const mkCell=t=>{const c={t,bg:[],getText(){return this.t},setText(v){noEmpty(v)
   getNumChildren(){return c.t.split('\n').length},
   getChildIndex(p){return p._i},
   getChild(i){const para={_i:i,getType:()=>'P',asParagraph:()=>para,getText:()=>c.t.split('\n')[i],clear(){const L=c.t.split('\n');L[i]='';c.t=L.join('\n');return para},setText:v=>{noEmpty(v);const L=c.t.split('\n');L[i]=v;c.t=L.join('\n');return para},
-    editAsText:()=>({getText:()=>c.t.split('\n')[i],getBackgroundColor:()=>c.bg[i]||null,setBackgroundColor(x,y,col){c.bg[i]=col},
+    editAsText:()=>({getText:()=>c.t.split('\n')[i],getFontFamily:()=>c.ff||null,getBackgroundColor:()=>c.bg[i]||null,setBackgroundColor(x,y,col){c.bg[i]=col},
       insertText(at,v){const L=c.t.split('\n');L[i]=L[i].slice(0,at)+v+L[i].slice(at);c.t=L.join('\n')},deleteText(a,b){const L=c.t.split('\n');L[i]=L[i].slice(0,a)+L[i].slice(b+1);c.t=L.join('\n')}}),
     removeFromParent(){const L=c.t.split('\n');L.splice(i,1);c.bg.splice(i,1);c.t=L.join('\n')}};return para},
-  appendParagraph(v){c.t+='\n'+v;return c.getChild(c.t.split('\n').length-1)}};return c};
+  appendParagraph(v){c.t+='\n'+v;return c.getChild(c.t.split('\n').length-1)},
+  editAsText(){return{getText:()=>c.t,setFontSize(n){c.fs=n},setFontFamily(f){c.ff=f}}}};return c};
 const mkRow=cells=>({cells:cells.map(mkCell),getNumCells(){return this.cells.length},getCell(j){return this.cells[j]},appendTableCell(t){noEmpty(t);this.cells.push(mkCell(t==null?'':t));return this},copy(){return mkRow(this.cells.map(c=>c.t))}});
-const mkTable=rows=>({rows:rows.map(mkRow),getNumRows(){return this.rows.length},getRow(i){return this.rows[i]},appendTableRow(r){const x=r||mkRow([]);this.rows.push(x);return x},insertTableRow(i){const x=mkRow([]);this.rows.splice(i,0,x);return x},removeRow(i){if(this.rows.length<=1)throw new Error('last row');this.rows.splice(i,1)}});
+const mkTable=rows=>({rows:rows.map(mkRow),setBorderColor(x){this.bc=x},setBorderWidth(x){this.bw=x},getNumRows(){return this.rows.length},getRow(i){return this.rows[i]},appendTableRow(r){const x=r||mkRow([]);this.rows.push(x);return x},insertTableRow(i){const x=mkRow([]);this.rows.splice(i,0,x);return x},removeRow(i){if(this.rows.length<=1)throw new Error('last row');this.rows.splice(i,1)}});
 const mkBody=(tables,paras)=>({tables,paras:paras||[],getTables(){return this.tables},getNumChildren(){return this.paras.length},getChild(i){const p=this.paras[i];return{getType:()=>'P',asText:()=>({getText:()=>p})}}});
 const mkTab=(title,body,kids)=>({getTitle:()=>title,asDocumentTab:()=>({getBody:()=>body}),getChildTabs:()=>kids||[]});
 const H=['# 黃','Past history','Present illness','Drain','Treatment','Exam, lab','Plan'];
@@ -113,4 +114,13 @@ assert.strictEqual(ctx.hoParse([['1\n測\n10000001','','9/1 PSA 3','','11/24 RaR
  const id2=api({op:'arun'}).agent.cmd.id;assert.ok(id2>=id,'跑完可以再叫一次');
  assert.throws(()=>api({op:'astat',id:id2,st:'<x>'}),/bad st/);
  assert.ok(JSON.stringify(props).length<1000&&!/10000/.test(JSON.stringify(props)),'只存指令與狀態，沒有病歷號');}
+/* ---- 格式一致：寫到的那一列字 12、字型跟表格多數一樣；表格線黑色 1 pt；空格子不動 ---- */
+{cur.rows.slice(1).forEach(r=>r.cells.forEach(c=>{if(c.t)c.ff='Arial'}));
+ api({op:'row',row:{tab:'cur',op:'add',next:['6009\n測試格式 55M\n10000011','','# 格式','','','','12/9 lab']}});
+ const row=cur.rows[cur.rows.length-1];
+ assert.strictEqual(cur.bc,'#000000','表格線黑色');assert.strictEqual(cur.bw,1,'表格線寬 1');
+ assert.strictEqual(row.cells[0].fs,12,'字型大小 12');assert.strictEqual(row.cells[0].ff,'Arial','字型跟表格其他列一樣');
+ assert.strictEqual(row.cells[1].fs,undefined,'空格子不動');
+ row.cells[6].fs=20;api({op:'row',row:{tab:'cur',op:'aplus',orig:row.cells.map(c=>c.t),drop:[],add:{6:['12/10 MBD']},hl:true}});
+ assert.strictEqual(row.cells[6].fs,12,'A+ 寫入後也統一成 12');}
 console.log('交班網站伺服器測試：全部通過');
