@@ -186,6 +186,8 @@ ok(hh.ext.length === 1 && /Testville Hospital/.test(hh.ext[0]), '外院（奇美
   const ar = H.row([{ title: '基本資料', body: ['病歷號：90000101', '姓名：測試辛', '生日：1960-01-01', '性別：男'] }], { today: '2026-12-25', adm: '2026-12-28', or: [{ no: '90000101', date: '2026-12-29', time: 'TF:1', ops: ['TURP'] }] });
   ok(ar.cells[0].split('\n')[0] === '12/28' && /12\/29 TURP/.test(ar.cells[4]), '第一格寫入院日、手術日在 Treatment: ' + JSON.stringify(ar.cells[0]));
 }
+// 快速開啟病歷打開的首頁（#/index?iuser=…，沒有 ipatient）：批量換病人也要走改網址，不能回退去動查詢欄（會跳系統異常）
+ok(require('fs').readFileSync(require('path').join(__dirname, '../epr/content.js'), 'utf8').includes('if (/[?&]ipatient=/.test(location.href) || /[?&]iuser=/i.test(location.hash)) {'), '沒有 ipatient 的首頁也用改網址換病人');
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
