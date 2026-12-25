@@ -422,6 +422,22 @@ var HOX = (function () {
     return defs.map(d => ({ key: d.key, label: d.label, text: map[d.key].join('\n').trim() }));
   }
 
-  return { parseTimes, nextAt, COLS, DEFAULT_PROMPT, NOTE_PROMPTS, parseNote, mrnOf, labelOf, question, parse, merge, suggest, apply, strip, plan, snapOf, remember, noteDrop, wasGone, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, FULL };
+  // 連 Apps Script：Google 忙碌或連線中斷時會回空白、半截或錯誤網頁，不是 JSON。
+  // 只讀資料（重做不影響結果）的等一下自動再試一次；寫入類不重送（可能其實已經寫進去），回 {broken:true} 給面板判斷
+  const BROKEN = 'Google 回傳的資料不完整（伺服器忙碌或連線中斷）';
+  async function gsFetch(url, body, wait) {
+    const safe = body && body.action === 'ho' && /^(load|cfg|memput)$/.test(body.op);
+    for (let n = 0; ; n++) {
+      let t;
+      try {
+        const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: '' }, body || {})) });
+        t = await r.text();
+      } catch (e) { return { ok: false, err: '連不到 Apps Script：' + (e && e.message || e) }; }
+      try { const j = JSON.parse(t); if (j && typeof j === 'object') return j; } catch (e) { /* 不是完整的 JSON */ }
+      if (!safe || n) return { ok: false, broken: true, err: BROKEN + (safe ? '，請稍後再試' : '，可能已經寫入，請按「↻ 重讀交班單」確認') };
+      await new Promise(r => setTimeout(r, wait == null ? 1500 : wait));
+    }
+  }
+  return { gsFetch, parseTimes, nextAt, COLS, DEFAULT_PROMPT, NOTE_PROMPTS, parseNote, mrnOf, labelOf, question, parse, merge, suggest, apply, strip, plan, snapOf, remember, noteDrop, wasGone, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, FULL };
 })();
 if (typeof module !== 'undefined') module.exports = HOX;

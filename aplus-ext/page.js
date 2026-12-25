@@ -98,6 +98,24 @@
     return text;
   }
 
+  // A+（院內伺服器）回應是空的或傳一半斷掉：頁面會丟出「SyntaxError: Unexpected end of JSON input」。
+  // 問 A+ 不會改到任何資料，所以關掉視窗、等一下同一位再問一次；還是不行才回報看得懂的訊息
+  const BAD = /Unexpected end of (JSON )?input|Unexpected token|Unterminated string|is not valid JSON|JSON\.parse|parsererror/i;
+  async function runRetry(id, mrn, q) {
+    for (let n = 0; ; n++) {
+      try { return await run(id, mrn, q); } catch (x) {
+        const m = String(x && x.message || x);
+        if (!BAD.test(m)) throw x;
+        if (n) throw new Error('A+ 傳回的資料不完整（A+ 忙碌或連線中斷），已自動重試一次還是不行，請稍後再跑這位');
+        try { window.jQuery('#dialog').dialog('close'); } catch (e) { /* 沒開就算了 */ }
+        send(id, { step: 'A+ 資料傳一半斷掉，重試一次' });
+        await sleep(3000);
+        // 病人資料可能只讀到一半：清掉，下一次從頭重新載入，不拿半套資料去問
+        window.m_ipatient = ''; try { window.jQuery('#div_基本資料').empty(); } catch (e) { /* 頁面還沒好，run 會回報 */ }
+      }
+    }
+  }
+
   let running = false;
   window.addEventListener('message', async e => {
     const d = e.data;
@@ -107,7 +125,7 @@
     if (running) { send(d.id, { done: true, err: '上一位還在跑' }); return; }
     running = true;
     try {
-      const text = d.cmd === 'probe' ? (await probe(String(d.mrn || '')), 'ok') : await run(d.id, String(d.mrn || ''), String(d.q || ''));
+      const text = d.cmd === 'probe' ? (await probe(String(d.mrn || '')), 'ok') : await runRetry(d.id, String(d.mrn || ''), String(d.q || ''));
       send(d.id, { done: true, text });
     } catch (x) {
       try { window.jQuery('#dialog').dialog('close'); } catch (e2) { /* ignore */ }

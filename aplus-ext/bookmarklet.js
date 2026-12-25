@@ -30,9 +30,7 @@
       onMessage: { addListener() {} },
       sendMessage: (m, cb) => {
         if (!m || m.type !== 'gs') { if (cb) cb(); return; }
-        fetch(SYNC_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: '' }, m.body || {})) })
-          .then(r => r.json())
-          .then(j => cb && cb(j), e => cb && cb({ ok: false, err: '連不到 Apps Script：' + (e && e.message || e) }));
+        window.HOX.gsFetch(SYNC_URL, m.body).then(j => cb && cb(j));
       }
     }
   };

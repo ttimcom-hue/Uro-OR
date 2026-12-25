@@ -42,11 +42,7 @@ async function autorun(cmd) {
 }
 
 // ---------- Apps Script ----------
-function gsPost(body) {
-  return fetch(SYNC_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ token: '' }, body || {})) })
-    .then(r => r.json())
-    .catch(e => ({ ok: false, err: '連不到 Apps Script：' + (e && e.message || e) }));
-}
+const gsPost = body => HOX.gsFetch(SYNC_URL, body);
 async function report(id, st, msg) {
   const { auth } = await chrome.storage.local.get('auth');
   if (auth) await gsPost({ action: 'ho', op: 'astat', sess: auth.token, id, st, msg });
