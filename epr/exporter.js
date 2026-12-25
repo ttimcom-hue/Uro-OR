@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.25 22:52#3df47d91（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.25 23:16#db7fbd83（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1357,6 +1357,25 @@ const EPR_HANDOFF = (() => {
   // 調度板不存病歷號，每台刀只存 pt＝病歷號算出的 3 字元代碼（同 index.html 的 ptag，約 4 千種、無法回推）；
   // 書籤知道病歷號 → 算出代碼比對。不同病人可能剛好同碼，所以結果標「請核對」
   const ptag = pid => { pid = String(pid || '').trim(); if (!pid) return ''; const m = pid.match(/^99(\d{4})$/); let v; if (m) v = +m[1] % 4096; else { let h = 2166136261; for (let i = 0; i < pid.length; i++) { h ^= pid.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } v = h % 4096; } return v.toString(16).padStart(3, '0'); };
+  // 入院名單（HIS 預約住院清單複製貼上）：每行「入院日 … 病歷號」，入院日在最前面（民國 1151228、115/12/28 或 2026-12-28），
+  // 病歷號是同一行最後一個 6–10 位數字；標題列（住院日 序 病歷號）跳過。回傳 [{no, adm:'2026-12-28'}]，同一位只留最早的入院日
+  function admListOf(text) {
+    const out = [];
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const tk = raw.trim().split(/[\t,，;；]+|\s+/).filter(Boolean);
+      if (tk.length < 2) continue;
+      let adm = '', m;
+      if ((m = /^(1[0-2]\d)(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])$/.exec(tk[0]))) adm = iso(+m[1] + 1911, m[2], m[3]);
+      else if ((m = /^(1[0-2]\d)[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])$/.exec(tk[0]))) adm = iso(+m[1] + 1911, m[2], m[3]);
+      else if ((m = /^((?:19|20)\d{2})[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])$/.exec(tk[0]))) adm = iso(m[1], m[2], m[3]);
+      if (!adm) continue;
+      const no = tk.slice(1).reverse().find(t => /^\d{6,10}$/.test(t));
+      if (!no) continue;
+      const i = out.findIndex(x => x.no === no);
+      if (i < 0) out.push({ no, adm }); else if (adm < out[i].adm) out[i].adm = adm;
+    }
+    return out;
+  }
   function boardOrOf(days, no) {
     const pt = ptag(no); if (!pt) return [];
     const by = new Map();
@@ -1699,7 +1718,8 @@ const EPR_HANDOFF = (() => {
     for (const v of opds.slice(0, 6)) for (const l of v.lines) { const m = ICD_LINE.exec(String(l).trim()); if (m && !codes.some(x => x[0] === m[1])) codes.push([m[1], m[2].trim()]); }
     const icd = abbrList(codes.filter(([c]) => ABBR.some(([re]) => re.test(String(c).replace(/\./g, '')))));   // 只放轉得出縮寫的，中文名稱不放
     const sched = or[0];
-    const c0 = [sched ? mmdd(sched.date) : '', `${base.name || ''} ${base.age || ''}${base.sex || ''}`.trim(), no].filter(Boolean).join('\n');
+    // 第一行 M/D＝預計入院日（交班網站「即將入院」照這個日期排）：有貼入院名單就用入院日，沒有才用排的手術日
+    const c0 = [opts.adm ? mmdd(opts.adm) : sched ? mmdd(sched.date) : '', `${base.name || ''} ${base.age || ''}${base.sex || ''}`.trim(), no].filter(Boolean).join('\n');
     const majorP = last ? denoise(fieldText(last.lines, /^Major Problems|^Problem list|^PMH/i)) : '';
     const nk = t => t.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff+]/g, '');
     const c1a = [icd.length ? icd.slice(0, 14).join(', ') + (icd.length > 14 ? ` 等 ${icd.length} 項` : '') : '', (() => {
@@ -1750,7 +1770,7 @@ const EPR_HANDOFF = (() => {
     const fresh = plan0.split('\n').filter(l => !l.split(/[;；]/).every(x => !nk(x) || prevPlan.has(nk(x)))).join('\n');
     const planTxt = fresh || plan0;
     const c6 = planTxt ? (planV && planV !== lastUro ? `〔${mmdd(planV.d)} 泌尿門診〕` : '') + clip(planTxt, 600) : '';
-    return { no, cells: [c0, c1, c2, '', c4, c5, c6], or, base };
+    return { no, cells: [c0, c1, c2, '', c4, c5, c6], or, base, adm: opts.adm || '' };
   }
   // 入院提醒（aplus-ext/remind.js，build 時一起打包成 HOXR）：從這列 7 格＋近兩年的就診原文找抗凝血藥、影像、灌藥／化療 course…；
   // 再加術後常規（k:'postop'，科內 Notion「泌尿科病房守則」：術後第幾天可拔 Foley 等）
@@ -1780,7 +1800,7 @@ const EPR_HANDOFF = (() => {
   const rowsHtml = rows => '<table border="1" style="border-collapse:collapse">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</td>`).join('') + '</tr>').join('') + '</table>';
   const rowsTsv = rows => rows.map(r => r.cells.map(c => '"' + String(c).replace(/"/g, '""') + '"').join('\t')).join('\n');
 
-  return { remindOf, NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
+  return { remindOf, NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, admListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
 
@@ -2429,7 +2449,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.25 22:52";
+  const EPR_BUILD = "2026.12.25 23:16";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
@@ -4453,15 +4473,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     const re = ov.querySelector('.hoRe');
     if (re) re.onclick = async () => {
       const s = await getSettings(); const h = state.lastHandoff;
-      items[0] = handoffItem(h.out, h.no, s, ov.querySelector('.hoExtra').value, h.or || []);
+      items[0] = handoffItem(h.out, h.no, s, ov.querySelector('.hoExtra').value, h.or || [], h.adm || '');
       handoffPanel(items, extraHtml);
     };
   }
   // 給院內 AI 的病歷原文：build 的 text 去掉前面的 A+我要問 prompt（院內 AI 那邊用 HAI.hoEpr 自己的 prompt）
   const hoSrc = t => { const i = String(t || '').indexOf('- 以下是病患的原始文字資料：'); return i >= 0 ? t.slice(i) : String(t || ''); };
-  function handoffItem(out, no, s, extra = '', or = []) {
+  function handoffItem(out, no, s, extra = '', or = [], adm = '') {
     const r = handoffOf(out, no, s, extra, or);
-    const rm = EPR_HANDOFF.remindOf(EPR_HANDOFF.row(out.sections, { no, extra, or }), out.sections);   // 入院提醒加在 Plan 欄最後（⚑ 開頭）
+    const rm = EPR_HANDOFF.remindOf(EPR_HANDOFF.row(out.sections, { no, extra, or, adm }), out.sections);   // 入院提醒加在 Plan 欄最後（⚑ 開頭）
     const row = rm.row;
     const nv = out.sections.filter(x => /^就診\d+：/.test(x.title || '')).length;
     const warn = nv ? '' : (out.skipped.length ? out.skipped.map(x => `【${x.title}】${x.reason}`).join(' ／ ') : `（沒有略過紀錄；彙總分頁：${state.sumDiag || '沒有嘗試'}）`);
@@ -4764,7 +4784,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
           lvItems.push(lvItem); results.push({ no, downloaded: 1 });
         } else if (bs.handoff) {
           const ho = await handoffOr(no, (anchorsBy[no] || {}).or);
-          hItem = handoffItem(out, no, bs, '', ho.or);
+          hItem = handoffItem(out, no, bs, '', ho.or, (anchorsBy[no] || {}).adm || '');
           hItems.push(hItem); results.push({ no, downloaded: 1 });
         } else if (bs.research) {
           rr = researchOf(out, no, anchorsBy[no] || {}, bs);
@@ -4999,7 +5019,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
         <div class="whoMany" style="display:none">
           <div style="${hint}">貼上病歷號，一行一位。工具會自動一位一位切換、抓完打包成一個檔案下載。</div>
           <div class="rsOnly" style="${hint}">研究用可在病歷號後面加 ADT、ARPI 開始日（可從試算表直接複製三欄）：<code>12341234　2021-10-01　2023-01-15</code></div>
-          <div class="hoOnly" style="${hint}">交班單：也可以直接貼 <b>HIS 手術工作表</b>（和刀房調度板匯入的同一份），會自動找出病歷號，並把排的手術、床號帶進交班單。</div>
+          <div class="hoOnly" style="${hint}">交班單：也可以直接貼 <b>HIS 手術工作表</b>（和刀房調度板匯入的同一份），會自動找出病歷號，並把排的手術、床號帶進交班單。也可以貼 <b>入院名單</b>（每行最前面是入院日、後面有病歷號，例如 <code>1151228　0　12341234</code>），入院日會寫在第一格，交班網站自動排成預計入院日。</div>
           <textarea class="nos" rows="4" style="width:100%;box-sizing:border-box;color:#000" placeholder="12341234&#10;23456789"></textarea>
           <div class="orInfo hoOnly" style="font-size:12px;color:#86efac"></div>
         </div>
@@ -5115,10 +5135,19 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
     const isLv = () => o.querySelector('.pur:checked').value === 'lastVisit';
     // 交班單：多位框貼的是刀表時，解析出病人與排的手術；可只選某一天
     const orPicked = () => { const rows = EPR_HANDOFF.orListOf(o.querySelector('.nos').value || ''); const d = (o.querySelector('.orDay') || {}).value || ''; return d ? rows.filter(r => r.date === d) : rows; };
+    // 入院名單（入院日 … 病歷號）：入院日放第一格第一行＝交班網站的預計入院日
+    const admPicked = () => { const rows = EPR_HANDOFF.admListOf(o.querySelector('.nos').value || ''); const d = (o.querySelector('.admDay') || {}).value || ''; return d ? rows.filter(r => r.adm === d) : rows; };
     const orInfo = () => {
       const box = o.querySelector('.orInfo'); if (!box) return;
       const rows = EPR_HANDOFF.orListOf(o.querySelector('.nos').value || '');
-      if (!rows.length) { box.innerHTML = ''; return; }
+      if (!rows.length) {
+        const al = EPR_HANDOFF.admListOf(o.querySelector('.nos').value || '');
+        if (!al.length) { box.innerHTML = ''; return; }
+        const ad = [...new Set(al.map(r => r.adm))].sort(), ac = (o.querySelector('.admDay') || {}).value || '';
+        box.innerHTML = `✓ 入院名單：${al.length} 位（入院日會寫在第一格，交班網站照這天排）　只整理 <select class="admDay" style="color:#000"><option value="">全部日期</option>${ad.map(d => `<option value="${d}" ${d === ac ? 'selected' : ''}>${d}（${al.filter(r => r.adm === d).length} 位）</option>`).join('')}</select>`;
+        box.querySelector('.admDay').onchange = orInfo;
+        return;
+      }
       const days = [...new Set(rows.map(r => r.date))];
       const cur = (o.querySelector('.orDay') || {}).value || '';
       box.innerHTML = `✓ 刀表：${rows.length} 台、${new Set(rows.map(r => r.no)).size} 位病人　只整理 <select class="orDay" style="color:#000"><option value="">全部日期</option>${days.map(d => `<option value="${d}" ${d === cur ? 'selected' : ''}>${d}（${rows.filter(r => r.date === d).length} 位）</option>`).join('')}</select>`;
@@ -5200,7 +5229,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
         }
         else if (a === 'batch') {
           const orRows = isHo() ? orPicked() : [];
-          const parsed = orRows.length ? [...new Set(orRows.map(r => r.no))].map(no => ({ no, anchors: { or: orRows.filter(r => r.no === no) } })) : EPR_RESEARCH.parsePatients(o.querySelector('.nos').value || '');
+          const admRows = isHo() && !orRows.length ? admPicked() : [];
+          const parsed = orRows.length ? [...new Set(orRows.map(r => r.no))].map(no => ({ no, anchors: { or: orRows.filter(r => r.no === no) } })) : admRows.length ? admRows.map(r => ({ no: r.no, anchors: { adm: r.adm } })) : EPR_RESEARCH.parsePatients(o.querySelector('.nos').value || '');
           const patients = parsed.map(x => x.no);
           const anchorsBy = Object.fromEntries(parsed.map(x => [x.no, x.anchors]));
           const rs = o.querySelector('.rs').checked;

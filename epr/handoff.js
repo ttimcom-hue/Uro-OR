@@ -193,6 +193,25 @@ const EPR_HANDOFF = (() => {
   // 調度板不存病歷號，每台刀只存 pt＝病歷號算出的 3 字元代碼（同 index.html 的 ptag，約 4 千種、無法回推）；
   // 書籤知道病歷號 → 算出代碼比對。不同病人可能剛好同碼，所以結果標「請核對」
   const ptag = pid => { pid = String(pid || '').trim(); if (!pid) return ''; const m = pid.match(/^99(\d{4})$/); let v; if (m) v = +m[1] % 4096; else { let h = 2166136261; for (let i = 0; i < pid.length; i++) { h ^= pid.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } v = h % 4096; } return v.toString(16).padStart(3, '0'); };
+  // 入院名單（HIS 預約住院清單複製貼上）：每行「入院日 … 病歷號」，入院日在最前面（民國 1151228、115/12/28 或 2026-12-28），
+  // 病歷號是同一行最後一個 6–10 位數字；標題列（住院日 序 病歷號）跳過。回傳 [{no, adm:'2026-12-28'}]，同一位只留最早的入院日
+  function admListOf(text) {
+    const out = [];
+    for (const raw of String(text || '').split(/\r?\n/)) {
+      const tk = raw.trim().split(/[\t,，;；]+|\s+/).filter(Boolean);
+      if (tk.length < 2) continue;
+      let adm = '', m;
+      if ((m = /^(1[0-2]\d)(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])$/.exec(tk[0]))) adm = iso(+m[1] + 1911, m[2], m[3]);
+      else if ((m = /^(1[0-2]\d)[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])$/.exec(tk[0]))) adm = iso(+m[1] + 1911, m[2], m[3]);
+      else if ((m = /^((?:19|20)\d{2})[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])$/.exec(tk[0]))) adm = iso(m[1], m[2], m[3]);
+      if (!adm) continue;
+      const no = tk.slice(1).reverse().find(t => /^\d{6,10}$/.test(t));
+      if (!no) continue;
+      const i = out.findIndex(x => x.no === no);
+      if (i < 0) out.push({ no, adm }); else if (adm < out[i].adm) out[i].adm = adm;
+    }
+    return out;
+  }
   function boardOrOf(days, no) {
     const pt = ptag(no); if (!pt) return [];
     const by = new Map();
@@ -535,7 +554,8 @@ const EPR_HANDOFF = (() => {
     for (const v of opds.slice(0, 6)) for (const l of v.lines) { const m = ICD_LINE.exec(String(l).trim()); if (m && !codes.some(x => x[0] === m[1])) codes.push([m[1], m[2].trim()]); }
     const icd = abbrList(codes.filter(([c]) => ABBR.some(([re]) => re.test(String(c).replace(/\./g, '')))));   // 只放轉得出縮寫的，中文名稱不放
     const sched = or[0];
-    const c0 = [sched ? mmdd(sched.date) : '', `${base.name || ''} ${base.age || ''}${base.sex || ''}`.trim(), no].filter(Boolean).join('\n');
+    // 第一行 M/D＝預計入院日（交班網站「即將入院」照這個日期排）：有貼入院名單就用入院日，沒有才用排的手術日
+    const c0 = [opts.adm ? mmdd(opts.adm) : sched ? mmdd(sched.date) : '', `${base.name || ''} ${base.age || ''}${base.sex || ''}`.trim(), no].filter(Boolean).join('\n');
     const majorP = last ? denoise(fieldText(last.lines, /^Major Problems|^Problem list|^PMH/i)) : '';
     const nk = t => t.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff+]/g, '');
     const c1a = [icd.length ? icd.slice(0, 14).join(', ') + (icd.length > 14 ? ` 等 ${icd.length} 項` : '') : '', (() => {
@@ -586,7 +606,7 @@ const EPR_HANDOFF = (() => {
     const fresh = plan0.split('\n').filter(l => !l.split(/[;；]/).every(x => !nk(x) || prevPlan.has(nk(x)))).join('\n');
     const planTxt = fresh || plan0;
     const c6 = planTxt ? (planV && planV !== lastUro ? `〔${mmdd(planV.d)} 泌尿門診〕` : '') + clip(planTxt, 600) : '';
-    return { no, cells: [c0, c1, c2, '', c4, c5, c6], or, base };
+    return { no, cells: [c0, c1, c2, '', c4, c5, c6], or, base, adm: opts.adm || '' };
   }
   // 入院提醒（aplus-ext/remind.js，build 時一起打包成 HOXR）：從這列 7 格＋近兩年的就診原文找抗凝血藥、影像、灌藥／化療 course…；
   // 再加術後常規（k:'postop'，科內 Notion「泌尿科病房守則」：術後第幾天可拔 Foley 等）
@@ -616,6 +636,6 @@ const EPR_HANDOFF = (() => {
   const rowsHtml = rows => '<table border="1" style="border-collapse:collapse">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</td>`).join('') + '</tr>').join('') + '</table>';
   const rowsTsv = rows => rows.map(r => r.cells.map(c => '"' + String(c).replace(/"/g, '""') + '"').join('\t')).join('\n');
 
-  return { remindOf, NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
+  return { remindOf, NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, admListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOFF;
