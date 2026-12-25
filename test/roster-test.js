@@ -161,4 +161,10 @@ const q8 = RE.quality(D, r8.asg, { ppl: P8, req: {}, rules: R8 }, r8.T); assert.
  const N=(k,n,o)=>J(RE.satNeed({satF:2,satH:1,satDuty:k},n,o));assert.deepStrictEqual([N('or',2,1),N('orh',2,1),N('all',2,1),N('none',2,1)],[{f:1,h:1},{f:1,h:0},{f:0,h:1},{f:2,h:1}]);
  assert(!S[16].f.concat(S[16].h).includes('a'));assert(Object.entries(c.cnt).every(([i,n])=>i==='c'||n<=3));
  {const D2=D.slice(8,9),one={days:D2,duty:x=>x===9?['e']:[],dutyOr:()=>[],ids:['e','f'],off:id=>id==='f',rules:{},need:{9:{nf:0,nh:1}}};assert.deepStrictEqual(J(RE.satPlan(one)),{9:{f:[],h:['e']}},'沒人時值 ICU 的支援門診');one.off=()=>false;assert.deepStrictEqual(J(RE.satPlan(one)),{9:{f:[],h:['f']}});assert.strictEqual(RE.satCheck(one,{9:{f:[],h:['f']}}).cnt.e,0,'值 ICU 不算一次')}}
+// 各院自己設定：崗位限制、不用兼任、工時上限、沒有崗位也能排
+{const J=x=>JSON.parse(JSON.stringify(x)),tpl=Object.fromEntries(RE.TPL_KEYS.map(k=>[k,{icu:['病房','加護'],or:0}])),D=RE.days('2027-01',{tpl},{need:{}}),P=['a','b','c','d','e','f','g'].map(id=>({id,icu:true,or:false,w:1,un:id==='a'?['加護']:[]}));
+ const inp={days:D,ppl:P,req:{},rules:{gap:2,soft:3,er:'none'},seed:3,restarts:3,iters:1200},r=RE.solve(inp);assert.strictEqual(r.unfilled.length,0);assert(Object.values(r.asg).some(a=>a.icu['病房']==='a'));assert(!Object.values(r.asg).some(a=>a.icu['加護']==='a'),'不能值的崗位不排');
+ assert.deepStrictEqual(J(RE.erPick(D,r.asg,{},'none')),{});const A={9:{icu:{'加護':'a'},or:[]}};assert(RE.check(D.slice(8,9),A,{ppl:P}).some(x=>/不值 加護/.test(x.msg)));assert(RE.canTake(D.slice(8,9),{9:{icu:{'加護':'b'},or:[]}},{ppl:P},9,'icu','a',null,'b').bad.length,'換班也要擋');
+ assert.deepStrictEqual(J([RE.cap({}),RE.cap({hCap:200,hRun:6})]),[{cap:320,run:12},{cap:200,run:6}]);
+ const D2=RE.days('2027-01',{tpl:Object.fromEntries(RE.TPL_KEYS.map(k=>[k,{icu:[],or:1}]))},{need:{}}),r2=RE.solve({days:D2,ppl:P.map(p=>({id:p.id,or:true,icu:false,w:1})),req:{},rules:{gap:2,soft:3},seed:1,restarts:2,iters:800});assert.strictEqual(r2.unfilled.length,0)}
 console.log('roster-test: 全部通過');
