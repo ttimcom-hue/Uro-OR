@@ -2171,8 +2171,10 @@
 
   // 切換到指定病歷號。優先「直接改網址」（只改 hash 的 ipatient），不動查詢欄，避免觸發系統錯誤視窗；
   // 只有網址裡沒有 ipatient 時才回退用查詢欄。
+  // 用「🔎 快速開啟病歷」只輸人事號打開的首頁網址沒有 ipatient（#/index?iuser=…）：一樣在 hash 後面補 ipatient 換病人，
+  // 不要回退去動查詢欄（會跳「系統異常，請聯絡…」）
   async function switchPatient(no, s) {
-    if (/[?&]ipatient=/.test(location.href)) {
+    if (/[?&]ipatient=/.test(location.href) || /[?&]iuser=/i.test(location.hash)) {
       const target = buildPatientUrl(no);
       if (target === location.href) { await waitIdle(s); await handleAccessReason(s); await expandAll(s); return; } // 已經是這位病人
       const ok = await navTo(target, s, listSig(s));
