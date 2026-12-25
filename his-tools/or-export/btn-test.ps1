@@ -6,7 +6,9 @@
 <#
   btn-test.ps1 — 「轉檔」按鈕按法測試（只做這一步）
   ------------------------------------------------------------------
-  背景：or-export.ps1 用 PostMessage 送滑鼠按下／放開給 VB6 按鈕，12/26 實跑時按不動、匯出檔沒更新。
+  背景：or-export.ps1 用 PostMessage 送滑鼠按下／放開給按鈕，12/26 實跑時按不動、匯出檔沒更新。
+        ope1100 2.0.42 外觀像 .NET WinForms（也可能是 VB6／C++），所以先印出視窗和按鈕的類別名稱；
+        按鈕類別是 WindowsForms 開頭就先試 UI 自動化，Thunder 開頭（VB6）先試 BM_CLICK。
   這支只找「轉檔」鈕，依序換五種按法，哪一種讓「確定」視窗跳出來或匯出檔更新，就停下來（不再試下一種）並報告：
     1 bmclick  對按鈕送 BM_CLICK（標準按鈕點擊訊息）
     2 command  對父視窗送 WM_COMMAND/BN_CLICKED（等於按鈕通知父視窗「我被按了」）
@@ -14,7 +16,8 @@
     4 space    把焦點放到按鈕上、按空白鍵（鍵盤按按鈕）
     5 mouse    真的移滑鼠到按鈕正中間點一下（先確認那一點就是「轉檔」鈕才點，點完滑鼠移回原位）
   用法：先在 ope1100 自己按「科別查詢」，讓名單和「轉檔」鈕出現，再雙擊 btn-test.bat。
-  安全：只按標籤完全等於「轉檔」的按鈕；跳出的新視窗只有一顆「確定」才幫你按，其他（是／否、取消…）一律不碰、停下來。
+  安全：只按標籤完全等於「轉檔」的按鈕（不看位置或順序）；跳出的新視窗要是只有一顆「確定」、文字含「Have write the file」的轉檔完成訊息才幫你按，
+        其他（主畫面送出手術單的「確定」、是／否、取消…）一律不碰、停下來。
         不輸入任何帳密、不碰開單／修改／刪除／存檔。紀錄不含病歷號、姓名（數字 6 碼以上遮成 #，名單內容不讀）。
   結果：畫面最後一段（也存在 btn-test-result.txt）整段貼回給 Claude。
 #>
@@ -78,6 +81,8 @@ function Handle-Popup($before) {
     $btns = @(); foreach ($k in (Kids $t)) { if (IsBtn $k) { $tx = Norm (TextOf $k); if ($tx) { $btns += @{ h = $k; t = $tx } } } }
     $stat = @(); foreach ($k in (Kids $t)) { if ((ClassOf $k) -match '(?i)static') { $tx = Norm (TextOf $k); if ($tx) { $stat += (Mask $tx) } } }
     Log ("  新視窗：標題「{0}」類別 {1}；按鈕：{2}；文字：{3}" -f (Mask (TextOf $t)), (ClassOf $t), (($btns | ForEach-Object { $_.t }) -join '|'), ($stat -join ' / '))
+    $msgOk = (($stat -join ' ') -match 'Havewritethefile')   # 轉檔完成訊息：Have write the file to your computer…
+    if ($btns.Count -eq 1 -and $btns[0].t -eq '確定' -and -not $msgOk) { Log '  ⚠ 這個「確定」視窗不是轉檔完成訊息（沒有 Have write the file），為了安全不按，停止測試。請看畫面。'; return 'stop' }
     if ($btns.Count -eq 1 -and $btns[0].t -eq '確定') {
       [void][W]::PostMessage($btns[0].h, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
       Start-Sleep -Milliseconds 800
@@ -90,6 +95,7 @@ function Handle-Popup($before) {
 
 Log ("btn-test 開始；PowerShell {0}；匯出檔時間 {1}" -f $PSVersionTable.PSVersion, $(FileTime))
 $main = [IntPtr]::Zero; foreach ($t in (Tops)) { if (MenuHas $t '科別查詢') { $main = $t; break } }
+if ($main -eq [IntPtr]::Zero) { foreach ($t in (Tops)) { if ((TextOf $t) -match '^ope1100') { $main = $t; Log '（選單不是標準 Windows 選單，用視窗標題 ope1100 找到主表單）'; break } } }
 Log ("主表單（選單有「科別查詢」）：{0}" -f $(if ($main -ne [IntPtr]::Zero) { "找到，類別 " + (ClassOf $main) } else { '找不到（ope1100 沒開？）' }))
 
 if ($Describe) {
@@ -138,6 +144,7 @@ $methods = @(
       [W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80; [W]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero)
       Start-Sleep -Milliseconds 200; [void][W]::SetCursorPos($old.X, $old.Y) } }
 )
+if ((ClassOf $btn) -match '(?i)^WindowsForms') { $methods = @($methods | Where-Object { $_.k -eq 'uia' }) + @($methods | Where-Object { $_.k -ne 'uia' }); Log '按鈕是 WinForms，先試 UI 自動化。' }
 if ($Method -ne 'all') { $methods = @($methods | Where-Object { $_.k -eq $Method }) }
 
 $good = $null; $res = $null

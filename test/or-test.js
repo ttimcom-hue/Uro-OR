@@ -133,6 +133,9 @@ const server = http.createServer((req, res) => {
     // 同一天好幾位病人：病歷號換成代碼後要分得開（全換成同一個佔位字會被合成一台）
     const same = await p.evaluate(() => parseText('病歷號\t姓名\t床號\t手術日\t時\t手術師\t癌\t手術位置\t手術名稱\n992498\t—\t\t1151226\t08:30\t假主治\tN\t3F R5\tTURP\n992095\t—\t\t1151226\tTF:1\t假主治\tN\t3F R5\tURS', '2026-12-26').length);
     assert.strictEqual(same, 2, '同一天兩位病人要分開：' + same);
+    // or-sync 把新版 ope1100 匯出（12/28/2026、0830、TF1）換成的寫法：同一時段兩個術式、已刪都照原本規則
+    const nv = await p.evaluate(() => parseText('病歷號\t姓名\t床號\t手術日\t時\t手術師\t癌\t手術位置\t手術名稱\t特殊器械\t來源\t送單日\t送單時\t麻醉\t預估失血\tASA\t科別\t刀別\n992516\t—\t\t1151228\t08:30\t黃冠華\tN\t3F R5\tTURP(廠)\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t常規\n992516\t—\t\t1151228\t08:30\t黃冠華\tN\t3F R5\tCystoscopy(全)\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t常規\n993725\t—\t\t1151228\tTF:1\t黃冠華\tN\t3F R5\tURS\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t已刪', '2026-12-28').map(r => [r.date, r.time, r.name, !!r.del]));
+    assert.deepStrictEqual(nv, [['2026-12-28', '08:30', 'TURP(廠)', false], ['2026-12-28', '08:30', 'Cystoscopy(全)', false], ['2026-12-28', 'TF:1', 'URS', true]], JSON.stringify(nv));
     const n1 = JSON.stringify(cases());
     await p.evaluate(async () => { await orAutoCheck(true); });
     await p.waitForTimeout(500);
