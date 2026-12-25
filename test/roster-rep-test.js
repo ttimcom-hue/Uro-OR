@@ -29,4 +29,18 @@ const S = { m: { '2026-12': { sn: { a: 'in', f: 'out' } }, '2027-01': { st: { b:
 const T = RP.teams(ppl, ['甲', '乙', '丙'], 2, '2027-01'); assert(!T.some(t => t.r.includes('c'))); assert.deepStrictEqual(T.map(t => t.r.length + t.p.length), [4, 4]); assert.strictEqual(RP.teams(ppl, [], 3, '2027-01').flatMap(t => t.r).length, 5);
 // 公告清單：草稿不放；日期未定、刪除、沒人的不放
 Z.m['2027-01'].pub = 1; Z.m['2027-01'].items[0].topic = '假題目'; Z.m['2027-02'] = { items: [{ id: 'q', t: 'cc', d: '2027-02-04', who: ['a'] }] }; RP.norm(Z); assert.deepStrictEqual(Z.m['2027-01'].out.map(x => x.d), ['2027-01-02', '2027-01-07', '2027-01-21']); assert(/假題目/.test(Z.m['2027-01'].out[1].t)); assert(!Z.m['2027-02'].out);
+// 這個月所有晨會與會議：合併、例行項目日期、預報日、請假、建議
+const AG = RP.agMerge([{ d: '2027-02-23', title: '月底科內 MM', who: ['a'], src: '報告', rid: 'm1', kw: TY.mm.kw }, { d: '2027-02-23', title: 'MM 報告', who: [], src: '科會' }, { d: '2027-02-23', title: 'Morbidity & Mortality (MM)', who: ['n:某主治'], src: '行程表' },
+  { d: '2027-02-04', title: '週四影像／癌症討論會', who: ['b'], src: '報告', rid: 'c1', kw: TY.cc.kw }, { d: '2027-02-04', title: '三院區', who: ['d'], src: '報告', rid: 't1', kw: TY.tri.kw }, { d: '2027-02-09', title: '新知介紹(2027)', who: ['e'], src: '行程表' }, { d: '2027-02-09', title: '新知介紹', who: ['e'], src: '行事曆' }, { d: '', title: '沒日期' }]);
+assert.deepStrictEqual(AG.map(x => [x.d, x.title, x.who.join(), x.src.join()]), [['2027-02-04', '週四影像／癌症討論會', 'b', '報告'], ['2027-02-04', '三院區', 'd', '報告'], ['2027-02-09', '新知介紹(2027)', 'e', '行程表,行事曆'], ['2027-02-23', '月底科內 MM', 'a,n:某主治', '報告,科會,行程表']]);
+assert.deepStrictEqual(RP.ruleDays({ freq: 'last' }, '2027-02'), ['2027-02-23']); assert.deepStrictEqual(RP.ruleDays({ freq: '1' }, '2027-03'), ['2027-03-02']); assert.deepStrictEqual(RP.ruleDays({ freq: '2w', from: '2026-12-01' }, '2027-01'), ['2027-01-12', '2027-01-26']);
+assert.deepStrictEqual(RP.ruleDays({ freq: 'w' }, '2027-02', d => d === '2027-02-16'), ['2027-02-02', '2027-02-09', '2027-02-23']); assert.deepStrictEqual(RP.ruleDays({ freq: 'w', del: 1 }, '2027-02'), []);
+assert.strictEqual(RP.preDay('2027-03-20'), '2027-03-02'); assert.strictEqual(RP.preDay('2027-03-16'), '2027-03-02');
+const LV = [{ k: 'b', a: '2027-02-01', b: '2027-02-07', why: '年休' }, { k: 'n:某主治', a: '2027-02-23', b: '2027-02-23', why: '公假' }], CK = RP.agCheck(AG, LV);
+assert.deepStrictEqual(CK.map(x => x.off.map(o => o.k + o.why).join()), ['b年休', '', '', 'n:某主治公假']);
+assert.deepStrictEqual(RP.altDates('2027-02', '2027-02-04', ['b'], LV, d => d === '2027-02-11', '2027-01-01'), ['2027-02-18', '2027-02-25']); assert.deepStrictEqual(RP.altDates('2027-02', '2027-02-04', ['b'], LV, null, '2027-02-20'), ['2027-02-25']);
+const CQ = { m: { '2027-02': { items: [{ id: 'k1', t: 'cc', d: '2027-02-04', who: ['b'], lk: 1 }, { id: 'k2', t: 'cc', d: '2027-02-11', who: ['a'] }, { id: 'k3', t: 'cc', d: '2027-02-18', who: [] }] } } };
+const cd = RP.cands({ R: CQ, ym: '2027-02', cur: '2027-02', ppl, leave: { d: { '2027-02-04': 1 } }, today: '2027-02-01', skip: ['b'] }, 'k1', 3);
+assert.strictEqual(cd.length, 3); assert(!cd.includes('b') && !cd.includes('d') && cd[0] !== 'a', '不選本人、請假的；本月已排的排後面 ' + cd); assert.deepStrictEqual(CQ.m['2027-02'].items[0].who, ['b'], '建議不改原資料');
+assert.deepStrictEqual(RP.agMerge([{ d: '2027-02-08', title: 'AUA video', who: ['a'], src: '報告', rid: 'v', kw: TY.vid.kw }, { d: '2027-02-08', title: 'Journal reading (AUA video)', who: ['b', 'n:某主治'], src: '行程表' }], new Set(['a', 'b']))[0].who, ['a', 'n:某主治'], '報告換過人，以報告為準');
 console.log('排報告測試通過');

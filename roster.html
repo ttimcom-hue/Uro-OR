@@ -96,7 +96,7 @@ table.g.ed td.c,table.g.ed td.rc,table.g.ed td.dc{cursor:pointer}
 table.g.ed td.c:hover,table.g.ed td.rc:hover{outline:2px solid var(--scrub);outline-offset:-2px}
 .legend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);margin:8px 2px}
 .legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid var(--line)}
-.rpl{list-style:none;margin:0;padding:0}.rpi{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line)}.rpi:last-child{border-bottom:0}.rpi>.t{flex:0 0 92px}.rpi>b{flex:0 1 220px}.rpi.me{background:var(--soft);border-radius:8px}.rpi.past{opacity:.6}
+.rpl{list-style:none;margin:0;padding:0}.rpi.agbad{border-left:3px solid #d33;padding-left:8px}.agsug{flex:1 1 100%;margin:0}.rpi{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line)}.rpi:last-child{border-bottom:0}.rpi>.t{flex:0 0 92px}.rpi>b{flex:0 1 220px}.rpi.me{background:var(--soft);border-radius:8px}.rpi.past{opacity:.6}
 .rpi input:not([type=date]){flex:1 1 150px}.rpi.ed>b,.rpi.ed>input[data-rpc=n]{flex:0 1 200px}.rpw,.rpb{display:inline-flex;gap:4px;flex-wrap:wrap}.rpw select{max-width:210px}
 /* 小選單 */
 .pop{position:fixed;z-index:50;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:10px;width:260px;font-size:14px}
@@ -674,14 +674,14 @@ async function loadP(m){const ids=residents().map(p=>p.id),ks=ids.map(id=>pKey(i
 
 /* ---------- 載入 ---------- */
 const newer=(a,b)=>!a?b:!b?a:(+a.ts||0)>=(+b.ts||0)?a:b;
-async function load(){const ym0=ym,keys=['common/people','roster/cfg','roster/'+ym,'roster/'+RE.addMonth(ym,-1),'config/main','meeting/cal'];for(let i=2;i<=6;i++)keys.push('roster/'+RE.addMonth(ym,-i));keys.push('roster/rep','calendar/events');
+async function load(){const ym0=ym,keys=['common/people','roster/cfg','roster/'+ym,'roster/'+RE.addMonth(ym,-1),'config/main','meeting/cal'];for(let i=2;i<=6;i++)keys.push('roster/'+RE.addMonth(ym,-i));keys.push('roster/rep','calendar/events','meeting/plan');
  S.cfg=newer(null,LS.get('roster/cfg'))||S.cfg;if(SITE_)fixCfg();S.mon=LS.get('roster/'+ym)||S.mon;
  if(window.OR_SITE)S.board=(LS.get('config/main')||{}).cfg||null;
  if(!on()){S.loading=false;if(window.OR_SITE){S.prev=LS.get('roster/'+RE.addMonth(ym,-1));S.hist={};for(let i=1;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=LS.get('roster/'+RE.addMonth(ym,-i));fixCfg();await loadP(ym)}else S.err='nosync';render();return}
  try{const r=await getMany(keys);if(ym0!==ym)return;const v=i=>r[i]&&r[i].status==='fulfilled'?r[i].value:null;
   S.people=v(0)||S.people;cfgTs=v(1)?v(1).ts:null;const c=newer(v(1),LS.get('roster/cfg'));if(c)S.cfg=c;
   if(!dirty){const m=newer(v(2),LS.get('roster/'+ym));S.mon=m||{};if(m&&v(2)&&m!==v(2)&&(+m.ts||0)>(+v(2).ts||0)){dirty=1;queueSave()}}
-  S.prev=v(3);S.board=(v(4)||{}).cfg||(window.OR_SITE?S.board:null);S.mcal=v(5);S.hist={};S.hist[RE.addMonth(ym,-1)]=v(3);for(let i=2;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=v(4+i);S.cale=v(12)||S.cale;if(!window.OR_SITE&&window.repLoaded)repLoaded(v(11));
+  S.prev=v(3);S.board=(v(4)||{}).cfg||(window.OR_SITE?S.board:null);S.mcal=v(5);S.hist={};S.hist[RE.addMonth(ym,-1)]=v(3);for(let i=2;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=v(4+i);S.cale=v(12)||S.cale;S.mplan=v(13)||S.mplan;if(!window.OR_SITE&&window.repLoaded)repLoaded(v(11));
   S.next=await get('roster/'+RE.addMonth(ym0,1)).catch(()=>null);await loadP(ym0);if(ym0!==ym)return;
   S.err=''}catch(e){S.err='conn'}
  S.loading=false;fixCfg();render()}
