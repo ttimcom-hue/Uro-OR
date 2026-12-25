@@ -178,6 +178,24 @@ function hdClear_(cell) {
   const p = cell.getNumChildren() ? hdPara_(cell.getChild(0)) : null;
   if (p) p.clear(); else cell.clear();
 }
+// 格式一致（與 Code.gs 的 hoFmt_ 相同）：寫到的那一列字型大小 12、字型跟表格其他列多數一樣；表格線黑色、寬 1 pt。粗體、紅字、黃底保留
+const HD_PT = 12;
+function hdFontOf_(t) {
+  const n = {};
+  try {
+    for (let i = 1; i < t.getNumRows() && i < 12; i++) { const r = t.getRow(i);
+      for (let j = 0; j < r.getNumCells(); j++) { const c = r.getCell(j);
+        for (let k = 0; k < c.getNumChildren(); k++) { const p = hdPara_(c.getChild(k)); if (!p || !p.getText()) continue;
+          const f = p.editAsText().getFontFamily(0); if (f) n[f] = (n[f] || 0) + p.getText().length; } } }
+  } catch (e) {}
+  let b = null; Object.keys(n).forEach(f => { if (!b || n[f] > n[b]) b = f; }); return b;
+}
+function hdFmt_(t, r) {
+  if (!t) return;
+  try { t.setBorderColor('#000000'); t.setBorderWidth(1); } catch (e) {}
+  if (!r) return; const f = hdFontOf_(t);
+  for (let j = 0; j < r.getNumCells(); j++) { try { const x = r.getCell(j).editAsText(); if (!x.getText()) continue; x.setFontSize(HD_PT); if (f) x.setFontFamily(f); } catch (e) {} }
+}
 // 接在格子最後（空格子就直接填），每行一個段落
 function hdPut_(cell, v) {
   const L = String(v).split('\n');
@@ -199,6 +217,7 @@ function hdApply(ref, kind, data) {
     } else throw new Error('bad kind');
     let n = 0;
     Object.keys(add).forEach(j => { const cell = row.getCell(+j); if (cell.getText().indexOf(add[j]) >= 0) return; hdPut_(cell, add[j]); n++; });
+    if (n) hdFmt_(row.getParentTable(), row);
     return { n, c: hdCells_(row) };
   } finally { if (lock) lock.releaseLock(); }
 }
@@ -228,6 +247,7 @@ function hdMove(ref, op, opt) {
     const nr = dtb.appendTableRow(row.copy());
     if (op === 'admit' && String(opt.bed || '').trim()) { const c0 = nr.getCell(0), L = c0.getText().split('\n'); L[0] = String(opt.bed).trim(); c0.setText(L.join('\n')); }
     if (op === 'dc' && String(opt.note || '').trim()) nr.getCell(Math.min(6, nr.getNumCells() - 1)).appendParagraph('出院後：' + String(opt.note).trim());
+    hdFmt_(dtb, nr);
     // 表格只剩這一列時不能刪（會連表格一起不見），改成清空
     if (tbl.getNumRows() > 1) tbl.removeRow(tbl.getChildIndex(row));
     else for (let j = 0; j < row.getNumCells(); j++) hdClear_(row.getCell(j));
