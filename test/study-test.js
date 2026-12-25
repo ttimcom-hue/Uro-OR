@@ -1482,4 +1482,25 @@ t('外院帳號：不能改全科共用的資料，AI 每天有上限', () => {
   for (let i = 0; i < 5; i++) E.studyAiTick_('r3@example.com');   // 科內不限
 });
 
+t('前輩考點清單：科內才看得到、各自打勾、不影響計畫其他欄；同級章節照梯隊排', () => {
+  const S = makeEnv(); S.studySetup();
+  S.sheets['考點'].data.push(['小兒泌尿', 4, '難', '差', '假', '假考點丙', ''], ['外傷', 1, '易', '好', '假教科書', '假考點甲\n假考點乙\n', '假提醒']);
+  let r = S.api('me', 'focus');
+  assert.deepStrictEqual(r.list.map(x => [x.topic, x.points.length]), [['外傷', 2], ['小兒泌尿', 1]]);
+  assert.deepStrictEqual(S.api('guest', 'focus').list, []);
+  const id = r.list[0].points[0].id;
+  assert.throws(() => S.api('guest', 'focusTick', { id, on: true }), /科內/);
+  assert.throws(() => S.api('me', 'focusTick', { id: 'nope', on: true }), /找不到/);
+  S.api('me', 'planSet', { chapters: 3, questions: 50, exam: '2028-07-01' });
+  S.api('me', 'focusTick', { id, on: true });
+  S.api('me', 'planSet', { chapters: 4 });
+  assert.ok(S.api('me', 'focus').done[id]); assert.ok(!S.api('other', 'focus').done[id]);
+  const row = S.sheets['計畫'].data.find(x => x[0] === 'r3@example.com');
+  assert.deepStrictEqual([row[1], row[2], row[4]], [4, 50, '2028-07-01']);
+  S.api('me', 'focusTick', { id, on: false }); assert.deepStrictEqual(S.api('me', 'focus').done, {});
+  const mk = (ch, topic) => ({ ch, name: 'c' + ch, topic, pri: '中', read: false });
+  const p = plain(S.studyPlanBuild_({ chs: [mk(32, '小兒泌尿'), mk(69, '男性學（含生殖）'), mk(94, '外傷'), mk(129, '腎臟／輸尿管／膀胱腫瘤')], today: '2026-12-25', goalCh: 4, goalQ: 0, set: { daily: 10 }, qDone: 0 }));
+  assert.deepStrictEqual(p.ch.list.map(x => x.ch), [94, 129, 69, 32]);
+});
+
 console.log(`\n全部通過（${n} 項）`);
