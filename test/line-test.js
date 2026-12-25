@@ -403,7 +403,13 @@ assert.ok(/還沒開放/.test(reply(hook([text('讀書', { type: 'user', userId:
   const link = j => { const u = new URL(j.match(/https:[^"]*survey\.html[^"]*/)[0]); return [u.searchParams.get('k'), u.searchParams.get('s')]; };
   let L = link(JSON.stringify(pb(`poll|${P.id}|show`, 'G0')[0].body)), v = get(...L); assert.ok(v.ok && /葷 3：/.test(v.value) && /素 3：/.test(v.value) && /不用 4：測試甲0/.test(v.value) && /還沒回覆 1：趙主治/.test(v.value), JSON.stringify(v));
   assert.ok(!get(L[0], 'x').ok && !get('sat:' + mo, L[1]).ok && !get('', '').ok); L = link(JSON.stringify(pb('do|att', 'G0')[0].body)); assert.ok(/未定 10/.test(get(...L).value)); L = link(JSON.stringify(pb('do|sat', 'G0')[0].body)); assert.ok(/星期六無法出勤/.test(get(...L).value));
+  // 網站「調查結果」：三種都有，文字跟 LINE 看結果一樣；結束的標記起來
+  store['calendar/events'].events.push({ id: 'old', title: '上週演講', cat: 'sem', date: addD(-7) }, { id: 'old2', title: '沒人回的', cat: 'sem', date: addD(-7) }); store['calendar/events'].att['e:old@' + addD(-7)] = { p1: 'y' };
+  Object.keys(cache).filter(k => /^ln/.test(k)).forEach(k => delete cache[k]);
+  const all = () => vm.runInContext('LINE_MEM=null;lineSvAll_()', ctx).items; let A = all(); assert.deepStrictEqual([...A.map(x => x.kind + (x.end ? '-' : ''))], ['att', 'att-', 'sat', 'poll', 'poll'], JSON.stringify(A));
+  { const x = A.find(y => y.k === 'poll:' + P.id), flat = t => t.split('\n').map(y => y.trim()).filter(Boolean).join('\n'); assert.strictEqual(x.t + '\n' + x.text, flat(v.value)); assert.ok(/未定 10/.test(A[0].text) && /參加 1：測試甲1/.test(A[1].text)); }
   // 只有發起人能結束；結束後按了會說
   assert.ok(/只有發調查的人/.test(reply(pb(`poll|${P.id}|end`, 'G1')))); assert.ok(/已結束/.test(reply(pb(`poll|${P.id}|end`, 'G0')))); assert.ok(/已經結束/.test(reply(pb(`poll|${P.id}|0`, 'G3')))); assert.strictEqual(pb(`poll|${P.id}|0`, 'G4').length, 0);
+  assert.strictEqual(all().find(x => x.k === 'poll:' + P.id).end, 1);
 }
 console.log('✓ 通過');
