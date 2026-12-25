@@ -106,6 +106,8 @@ public class OA {
   public static int GetClassName(IntPtr h, StringBuilder s, int m) { SimWin w; if (Sim.W.TryGetValue((long)h, out w)) s.Append(w.Cls); return s.Length; }
   public static int GetWindowTextW(IntPtr h, StringBuilder s, int m) { SimWin w; if (Sim.W.TryGetValue((long)h, out w)) s.Append(w.Text); return s.Length; }
   public static bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp) { Sim.Post((long)h, msg); return true; }
+  public static bool IsWindowEnabled(IntPtr h) { return true; }
+  public static IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint f, uint t, out IntPtr res) { res = IntPtr.Zero; return new IntPtr(1); }
   public static IntPtr OpenInputDesktop(uint f, bool i, uint a) { return Sim.Locked ? IntPtr.Zero : new IntPtr(1); }
   public static bool CloseDesktop(IntPtr h) { return true; }
 }
@@ -175,6 +177,7 @@ public static class Sim {
       Win("WindowsForms10.BUTTON.app.0.2360855_r3_ad1", "離開", br);
       return;
     }
+    if (e.Act == "export" && Scenario == "uiafail") { Ev("export ignored"); return; }   // UI 自動化按了沒反應
     if (e.Act == "export") {
       // 假刀表（新版格式），病歷號是假的 8 碼
       var q = Queries[Queries.Count - 1].Split('|');
@@ -210,6 +213,7 @@ public static class Sim {
       var top = w; while (top.Parent != null) top = top.Parent;
       Ev("click " + top.Cls + ":" + top.Text + "/" + w.Text);
       if (top.Cls == "#32770" && w.Text == "確定") { Kill(top); return; }
+      if (top.Text == "瀏覽" && w.Text == "轉檔") { var sc = Scenario; Scenario = "ok"; Invoke(System.Windows.Automation.AutomationElement.ByHwnd[w.H]); Scenario = sc; return; }
       throw new InvalidOperationException("按了不該按的鈕 " + w.Text);
     }
     if (msg == 0x0010) {   // WM_CLOSE
