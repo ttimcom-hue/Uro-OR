@@ -1,0 +1,223 @@
+// or-auto 模擬測試用的假 Windows 視窗與假 UI 自動化（只在測試裡用，全部假資料）。
+// test/or-auto-sim-test.js 用 pwsh 把 or-auto.ps1 的 Add-Type 換成這個檔，從頭到尾跑一遍流程。
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+
+namespace System.Windows {
+  public struct Rect {
+    public double X, Y, Width, Height; public bool IsEmpty;
+    public double Right { get { return X + Width; } }
+    public Rect(double x, double y, double w, double h) { X = x; Y = y; Width = w; Height = h; IsEmpty = false; }
+  }
+}
+
+namespace System.Windows.Automation {
+  public enum TreeScope { Element = 1, Children = 2, Descendants = 4, Subtree = 7 }
+  public class AutomationProperty { public string N; public AutomationProperty(string n) { N = n; } }
+  public class AutomationPattern { public string N; public AutomationPattern(string n) { N = n; } }
+  public class ControlType {
+    public string ProgrammaticName; ControlType(string n) { ProgrammaticName = "ControlType." + n; }
+    public static readonly ControlType ComboBox = new ControlType("ComboBox"), Edit = new ControlType("Edit"), Text = new ControlType("Text"),
+      Button = new ControlType("Button"), ListItem = new ControlType("ListItem"), MenuItem = new ControlType("MenuItem"), Window = new ControlType("Window");
+  }
+  public abstract class Condition { public abstract bool M(AutomationElement e); }
+  public class PropertyCondition : Condition {
+    AutomationProperty p; object v;
+    public PropertyCondition(AutomationProperty p, object v) { this.p = p; this.v = v; }
+    public override bool M(AutomationElement e) { return p.N == "Name" ? e.Name == (string)v : object.ReferenceEquals(e.Type, v); }
+  }
+  public class AndCondition : Condition {
+    Condition[] cs; public AndCondition(params Condition[] cs) { this.cs = cs; }
+    public override bool M(AutomationElement e) { foreach (var c in cs) if (!c.M(e)) return false; return true; }
+  }
+  public class AutomationElementCollection : IEnumerable {
+    List<AutomationElement> l; public AutomationElementCollection(List<AutomationElement> l) { this.l = l; }
+    public int Count { get { return l.Count; } }
+    public AutomationElement this[int i] { get { return l[i]; } }
+    public IEnumerator GetEnumerator() { return l.GetEnumerator(); }
+  }
+  public struct ElInfo { public string Name; public ControlType ControlType; public System.Windows.Rect BoundingRectangle; }
+  public class AutomationElement {
+    public static readonly AutomationProperty NameProperty = new AutomationProperty("Name"), ControlTypeProperty = new AutomationProperty("ControlType");
+    public static Dictionary<long, AutomationElement> ByHwnd = new Dictionary<long, AutomationElement>();
+    public string Name = ""; public ControlType Type; public System.Windows.Rect R; public string Value = ""; public bool ReadOnly = false;
+    public List<AutomationElement> Kids = new List<AutomationElement>(); public AutomationElement Parent; public string Act = "";
+    public AutomationElement(string name, ControlType t, double x, double y, double w, double h) { Name = name; Type = t; R = new System.Windows.Rect(x, y, w, h); }
+    public AutomationElement Add(AutomationElement k) { k.Parent = this; Kids.Add(k); return k; }
+    public ElInfo Current { get { return new ElInfo { Name = Name, ControlType = Type, BoundingRectangle = R }; } }
+    public static AutomationElement FromHandle(IntPtr h) {
+      AutomationElement e; if (!ByHwnd.TryGetValue((long)h, out e)) throw new InvalidOperationException("no element for hwnd " + h); return e;
+    }
+    void Walk(Condition c, List<AutomationElement> o) { foreach (var k in Kids) { if (c.M(k)) o.Add(k); k.Walk(c, o); } }
+    public AutomationElementCollection FindAll(TreeScope s, Condition c) { var o = new List<AutomationElement>(); Walk(c, o); return new AutomationElementCollection(o); }
+    public bool TryGetCurrentPattern(AutomationPattern p, out object o) {
+      o = null;
+      bool combo = Type == ControlType.ComboBox, edit = Type == ControlType.Edit;
+      if (p.N == "Value" && (combo || edit)) o = new ValuePattern(this);
+      else if (p.N == "ExpandCollapse" && combo) o = new ExpandCollapsePattern(this);
+      else if (p.N == "SelectionItem" && Type == ControlType.ListItem) o = new SelectionItemPattern(this);
+      else if (p.N == "Invoke" && (Type == ControlType.Button || Type == ControlType.MenuItem)) o = new InvokePattern(this);
+      return o != null;
+    }
+  }
+  public struct ValueInfo { public string Value; public bool IsReadOnly; }
+  public class ValuePattern {
+    public static readonly AutomationPattern Pattern = new AutomationPattern("Value");
+    AutomationElement e; public ValuePattern(AutomationElement e) { this.e = e; }
+    public ValueInfo Current { get { return new ValueInfo { Value = e.Value, IsReadOnly = e.ReadOnly }; } }
+    public void SetValue(string v) { if (e.ReadOnly) throw new InvalidOperationException("read only"); e.Value = v; Sim.Ev("set " + e.Act + "=" + v); }
+  }
+  public class SelectionPattern { public static readonly AutomationPattern Pattern = new AutomationPattern("Selection"); }
+  public class ExpandCollapsePattern {
+    public static readonly AutomationPattern Pattern = new AutomationPattern("ExpandCollapse");
+    AutomationElement e; public ExpandCollapsePattern(AutomationElement e) { this.e = e; }
+    public void Expand() { } public void Collapse() { }
+  }
+  public class SelectionItemPattern {
+    public static readonly AutomationPattern Pattern = new AutomationPattern("SelectionItem");
+    AutomationElement e; public SelectionItemPattern(AutomationElement e) { this.e = e; }
+    public void Select() {
+      if (e.Name.StartsWith("More")) throw new InvalidOperationException("不該選 More..");
+      e.Parent.Value = e.Name; Sim.Ev("select " + e.Parent.Act + "=" + e.Name);
+    }
+  }
+  public class InvokePattern {
+    public static readonly AutomationPattern Pattern = new AutomationPattern("Invoke");
+    AutomationElement e; public InvokePattern(AutomationElement e) { this.e = e; }
+    public void Invoke() { Sim.Invoke(e); }
+  }
+}
+
+// 假的 Win32 視窗
+public class SimWin {
+  public long H; public string Cls; public string Text; public bool Visible = true; public SimWin Parent; public List<SimWin> Kids = new List<SimWin>();
+}
+
+public class OA {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  public static bool EnumWindows(EnumProc cb, IntPtr l) { foreach (var w in Sim.Tops.ToArray()) if (!cb(new IntPtr(w.H), l)) break; return true; }
+  static void Each(SimWin p, EnumProc cb, IntPtr l) { foreach (var k in p.Kids.ToArray()) { cb(new IntPtr(k.H), l); Each(k, cb, l); } }
+  public static bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l) { SimWin w; if (Sim.W.TryGetValue((long)p, out w)) Each(w, cb, l); return true; }
+  public static bool IsWindowVisible(IntPtr h) { SimWin w; return Sim.W.TryGetValue((long)h, out w) && w.Visible; }
+  public static bool IsWindow(IntPtr h) { return Sim.W.ContainsKey((long)h); }
+  public static int GetClassName(IntPtr h, StringBuilder s, int m) { SimWin w; if (Sim.W.TryGetValue((long)h, out w)) s.Append(w.Cls); return s.Length; }
+  public static int GetWindowTextW(IntPtr h, StringBuilder s, int m) { SimWin w; if (Sim.W.TryGetValue((long)h, out w)) s.Append(w.Text); return s.Length; }
+  public static bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp) { Sim.Post((long)h, msg); return true; }
+  public static IntPtr OpenInputDesktop(uint f, bool i, uint a) { return Sim.Locked ? IntPtr.Zero : new IntPtr(1); }
+  public static bool CloseDesktop(IntPtr h) { return true; }
+}
+
+public static class Sim {
+  public static Dictionary<long, SimWin> W = new Dictionary<long, SimWin>();
+  public static List<SimWin> Tops = new List<SimWin>();
+  public static List<string> Events = new List<string>();
+  public static List<string> Queries = new List<string>();
+  public static string OutFile = "", Scenario = "ok";
+  public static bool Locked = false;
+  public static System.Windows.Automation.AutomationElement Dept, Date, Doc, Mrn;
+  static long next = 1000; static int calcN = 0; static DateTime fileTime = DateTime.Now.AddHours(-1);
+  public static void Ev(string s) { Events.Add(s); }
+
+  public static SimWin Win(string cls, string text, SimWin parent) {
+    var w = new SimWin { H = next++, Cls = cls, Text = text, Parent = parent };
+    W[w.H] = w; if (parent == null) Tops.Add(w); else parent.Kids.Add(w);
+    return w;
+  }
+  static void Kill(SimWin w) { foreach (var k in w.Kids.ToArray()) Kill(k); W.Remove(w.H); Tops.Remove(w); if (w.Parent != null) w.Parent.Kids.Remove(w); }
+
+  public static void Setup(string outFile, string scenario) {
+    OutFile = outFile; Scenario = scenario;
+    var main = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "ope1100 手術開單作業 2.0.42", null);
+    Win("SALFRAME", "我自己的表.ods - OpenOffice Calc", null);   // 使用者自己開的 Calc：不能碰
+    var CT = typeof(System.Windows.Automation.ControlType);
+    var root = new System.Windows.Automation.AutomationElement("ope1100", System.Windows.Automation.ControlType.Window, 0, 0, 1200, 800);
+    System.Windows.Automation.AutomationElement.ByHwnd[main.H] = root;
+    Func<string, double, double, System.Windows.Automation.AutomationElement> lab = (n, x, y) => root.Add(new System.Windows.Automation.AutomationElement(n, System.Windows.Automation.ControlType.Text, x, y, 60, 20));
+    Func<string, System.Windows.Automation.ControlType, double, double, System.Windows.Automation.AutomationElement> box = (act, t, x, y) => { var e = root.Add(new System.Windows.Automation.AutomationElement("", t, x, y, 120, 22)); e.Act = act; return e; };
+    lab("醫師科別", 10, 40); Dept = box("dept", System.Windows.Automation.ControlType.ComboBox, 75, 39); Dept.Value = "7530  泌尿外科";
+    foreach (var s in new[] { "7500  外科", "7520  神經外科", "7530  泌尿外科", "7540  骨科" }) Dept.Add(new System.Windows.Automation.AutomationElement(s, System.Windows.Automation.ControlType.ListItem, 0, 0, 0, 0));
+    lab("預定手術日", 220, 40); Date = box("date", System.Windows.Automation.ControlType.ComboBox, 285, 39);
+    // 和真的 HIS 一樣：下拉只有今天起 8 天（民國 7 碼＋星期）和 More..
+    var wk = "日一二三四五六";
+    for (int i = 0; i < 8; i++) { var d = DateTime.Today.AddDays(i); var s = RocOf(d) + " (" + wk[(int)d.DayOfWeek] + ")"; if (i == 2) Date.Value = s; Date.Add(new System.Windows.Automation.AutomationElement(s, System.Windows.Automation.ControlType.ListItem, 0, 0, 0, 0)); }
+    Date.Add(new System.Windows.Automation.AutomationElement("More..", System.Windows.Automation.ControlType.ListItem, 0, 0, 0, 0));
+    lab("手術醫師", 430, 40); Doc = box("doc", System.Windows.Automation.ControlType.ComboBox, 495, 39);
+    foreach (var s in new[] { "830805  黃冠華", "900603  假醫師甲", "A10827  假醫師乙" }) Doc.Add(new System.Windows.Automation.AutomationElement(s, System.Windows.Automation.ControlType.ListItem, 0, 0, 0, 0));
+    lab("病歷號碼", 10, 80); Mrn = box("mrn", System.Windows.Automation.ControlType.Edit, 75, 79); if (scenario == "busy") Mrn.Value = "90000011";
+    lab("手術單號：", 220, 80); box("ono", System.Windows.Automation.ControlType.Edit, 285, 79);
+    lab("主", 10, 120); box("zhu", System.Windows.Automation.ControlType.Edit, 75, 119);
+    // 主畫面上絕對不能按的按鈕（也放進去，確認程式不會去按）
+    double bx = 10;
+    foreach (var n in new[] { "確定", "禁食存檔", "清除", "升級緊急刀", "離開", "[Esc]清畫面" }) {
+      var b = root.Add(new System.Windows.Automation.AutomationElement(n, System.Windows.Automation.ControlType.Button, bx, 700, 60, 24)); b.Act = "main:" + n; bx += 70;
+      var bw = Win("WindowsForms10.BUTTON.app.0.2360855_r3_ad1", n, main); System.Windows.Automation.AutomationElement.ByHwnd[bw.H] = b;
+    }
+    foreach (var n in new[] { "科別查詢", "醫師查詢", "手術單查詢" }) { var m = root.Add(new System.Windows.Automation.AutomationElement(n, System.Windows.Automation.ControlType.MenuItem, 0, 0, 0, 0)); m.Act = "menu:" + n; }
+  }
+
+  public static string RocOf(DateTime d) { return string.Format("{0:000}{1:00}{2:00}", d.Year - 1911, d.Month, d.Day); }
+  static string Roc(string v) { var t = v.Trim(); return t.Length >= 7 ? t.Substring(0, 7) : t; }
+
+  public static void Invoke(System.Windows.Automation.AutomationElement e) {
+    Ev("invoke " + e.Act);
+    if (e.Act.StartsWith("menu:")) {
+      var menu = e.Act.Substring(5);
+      if (menu != "科別查詢" && menu != "醫師查詢") throw new InvalidOperationException("按了不該按的選單 " + menu);
+      Queries.Add(menu + "|" + Dept.Value.Trim().Split(' ')[0] + "|" + Roc(Date.Value) + "|" + Doc.Value.Trim().Split(' ')[0]);
+      if (Scenario == "nodata") { var box = Win("#32770", "ope1100", null); Win("Static", "查無資料", box); Win("Button", "確定", box); return; }
+      var br = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "瀏覽", null);
+      var bt = Win("WindowsForms10.BUTTON.app.0.2360855_r3_ad1", "轉檔", br);
+      var be = new System.Windows.Automation.AutomationElement("轉檔", System.Windows.Automation.ControlType.Button, 0, 0, 60, 24); be.Act = "export";
+      System.Windows.Automation.AutomationElement.ByHwnd[bt.H] = be;
+      Win("WindowsForms10.BUTTON.app.0.2360855_r3_ad1", "離開", br);
+      return;
+    }
+    if (e.Act == "export") {
+      // 假刀表（新版格式），病歷號是假的 8 碼
+      var q = Queries[Queries.Count - 1].Split('|');
+      string d = q[2];
+      string mdY = d.Length == 7 ? string.Format("{0}/{1}/{2}", d.Substring(3, 2), d.Substring(5, 2), int.Parse(d.Substring(0, 3)) + 1911) : "";
+      var sb = new StringBuilder();
+      sb.Append("病歷號\t姓名\t床號\t手術日\t時\t手術師\t刀別\t手術名稱\r\n");
+      if (q[0] == "醫師查詢") {
+        sb.Append("90000021\t假病人\t10A\t" + mdY + "\t0830\t黃冠華\t常規\tOP-H\r\n");
+      } else {
+        sb.Append("90000011\t假病人\t10A\t" + mdY + "\t0830\t假醫師甲\t常規\tOP-A\r\n");
+        sb.Append("90000012\t假病人\t10B\t" + mdY + "\tTF1\t假醫師甲\t已刪\tOP-B\r\n");
+        sb.Append("90000013\t假病人\t10C\t" + mdY + "\t小夜\t假醫師乙\t一般急刀\tOP-C\r\n");
+      }
+      File.WriteAllText(OutFile, sb.ToString(), new UTF8Encoding(false));
+      fileTime = fileTime.AddMinutes(1); File.SetLastWriteTime(OutFile, fileTime);
+      calcN++;
+      Win("SALFRAME", "無標題 " + calcN + " - OpenOffice Calc", null);
+      var box = Win("#32770", "ope1100", null);
+      Win("Static", "Have write the file to your computer the path is : C:\\cm\\bin\\手術工作表.ods", box);
+      var ok = Win("Button", "確定", box);
+      var oke = new System.Windows.Automation.AutomationElement("確定", System.Windows.Automation.ControlType.Button, 0, 0, 60, 24); oke.Act = "donebox:確定";
+      System.Windows.Automation.AutomationElement.ByHwnd[ok.H] = oke;
+      return;
+    }
+    if (e.Act == "donebox:確定") { foreach (var w in Tops.ToArray()) if (w.Cls == "#32770") Kill(w); return; }
+    throw new InvalidOperationException("按了不該按的東西 " + e.Act);
+  }
+
+  public static void Post(long h, uint msg) {
+    SimWin w; if (!W.TryGetValue(h, out w)) return;
+    if (msg == 0x00F5) {   // BM_CLICK
+      var top = w; while (top.Parent != null) top = top.Parent;
+      Ev("click " + top.Cls + ":" + top.Text + "/" + w.Text);
+      if (top.Cls == "#32770" && w.Text == "確定") { Kill(top); return; }
+      throw new InvalidOperationException("按了不該按的鈕 " + w.Text);
+    }
+    if (msg == 0x0010) {   // WM_CLOSE
+      Ev("close " + w.Cls + ":" + w.Text);
+      if (w.Cls == "SALFRAME" && !w.Text.StartsWith("無標題")) throw new InvalidOperationException("關了使用者自己的 Calc");
+      if (w.Cls == "SALFRAME" && Scenario == "calcask") { Win("SALFRAME", "OpenOffice", null); return; }   // 問要不要存檔
+      Kill(w); return;
+    }
+    throw new InvalidOperationException("未預期的訊息 " + msg);
+  }
+}

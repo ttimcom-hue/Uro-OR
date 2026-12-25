@@ -93,8 +93,8 @@ function Invoke-Async([int64]$hwnd, [string]$name, [string]$kind) {
     $AE = [System.Windows.Automation.AutomationElement]
     $e = $AE::FromHandle([IntPtr]$h)
     if ($n) {
-      $ct = if ($k -eq 'menu') { [System.Windows.Automation.ControlType]::MenuItem } else { [System.Windows.Automation.ControlType]::Button }
-      $c = New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $ct)), (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $n)))
+      $ctype = if ($k -eq 'menu') { [System.Windows.Automation.ControlType]::MenuItem } else { [System.Windows.Automation.ControlType]::Button }
+      $c = New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $ctype)), (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $n)))
       $all = $e.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c)
       if ($all.Count -ne 1) { return ('found:' + $all.Count) }
       $e = $all[0]
@@ -265,8 +265,8 @@ if (Locked) { Stop-Run '螢幕鎖定中' }
 $main = Find-Main
 if ($main -eq [IntPtr]::Zero) { Stop-Run '找不到 ope1100 手術開單作業主畫面（沒開或沒登入）' }
 Log ('主畫面類別 ' + (ClassOf $main))
-$dept = Field $main '醫師科別' @('ComboBox', 'Edit'); $date = Field $main '預定手術日' @('ComboBox', 'Edit'); $doc = Field $main '手術醫師' @('ComboBox', 'Edit')
-foreach ($x in @(@('醫師科別', $dept), @('預定手術日', $date), @('手術醫師', $doc))) {
+$dept = Field $main '醫師科別' @('ComboBox', 'Edit'); $dateBox = Field $main '預定手術日' @('ComboBox', 'Edit'); $doc = Field $main '手術醫師' @('ComboBox', 'Edit')
+foreach ($x in @(@('醫師科別', $dept), @('預定手術日', $dateBox), @('手術醫師', $doc))) {
   if (-not $x[1]) { Log ("欄位「" + $x[0] + "」：找不到"); continue }
   $its = Items $x[1]
   $sample = @($its | Select-Object -First 12 | ForEach-Object { Mask $_.Current.Name })
@@ -281,7 +281,7 @@ Log ('主畫面是否空白：' + $(if ($fe) { '否，' + $fe } else { '是' }))
 if ($DryRun) { Log '試跑結束，什麼都沒填、沒按。請把這段貼回給 Claude。'; exit 0 }
 if ($fe) { Log ('主畫面不是空的（' + $fe + '），你可能正在開單，這輪跳過、不清畫面。'); exit 0 }
 if ($open.Count) { Log '已經開著「瀏覽」名單視窗，分不出哪個是這次查的，這輪跳過。請先關掉名單視窗。'; exit 0 }
-if (-not $dept -or -not $date) { Stop-Run '找不到醫師科別或預定手術日欄位' }
+if (-not $dept -or -not $dateBox) { Stop-Run '找不到醫師科別或預定手術日欄位' }
 
 $today = (Get-Date).Date
 $od = $today.AddDays(1); while ($od.DayOfWeek -eq 'Saturday' -or $od.DayOfWeek -eq 'Sunday') { $od = $od.AddDays(1) }
@@ -293,13 +293,13 @@ if ($doc -and (Norm (ValueOf $doc)) -ne '') { Set-Combo $doc '^$' '' '手術醫�
 Set-Combo $dept ('^' + $A.Dept) $A.Dept '醫師科別'
 foreach ($d in $days) {
   if (++$n -gt $A.MaxQueries) { Log '已達每輪查詢上限'; break }
-  Set-Combo $date (Date-Rx $d) ('{0:000}{1:00}{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day) ('預定手術日 ' + $d.ToString('MM/dd'))
+  Set-Combo $dateBox (Date-Rx $d) ('{0:000}{1:00}{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day) ('預定手術日 ' + $d.ToString('MM/dd'))
   Query-Export $main '科別查詢' ($d.ToString('MM/dd') + ' 科別')
   Start-Sleep -Seconds $A.GapSec
 }
 if ($Run -and $A.HuangCode -and $doc -and $n -lt $A.MaxQueries) {
   # 黃主任：預定手術日空白＝未來全部
-  if (-not (Try-Clear $date)) { Log '預定手術日沒辦法清成空白（未來全部），這輪不查黃主任' }
+  if (-not (Try-Clear $dateBox)) { Log '預定手術日沒辦法清成空白（未來全部），這輪不查黃主任' }
   else {
   Set-Combo $doc ('^' + $A.HuangCode) $A.HuangCode '手術醫師'
   Query-Export $main '醫師查詢' '黃主任'
@@ -308,3 +308,4 @@ if ($Run -and $A.HuangCode -and $doc -and $n -lt $A.MaxQueries) {
 }
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -Force | ForEach-Object { Log $_ }
 Log '完成。'
+exit 0
