@@ -5,6 +5,7 @@
 let chromium; try { ({ chromium } = require('playwright')); } catch (e) { console.log('（沒有 playwright，略過）'); process.exit(0); }
 const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert'); const R = path.join(__dirname, '..') + '/';
 const ANS = {
+  '10000008': '【Plan】\n12/6 07:00 lab',
   '10000001': '【Plan】\n12/4 06:00 lab\n【Status】\n已出院 12/3\n【Alert】\nUrine cx E. coli 對 Cefazolin R，目前用 Cefazolin\n【Pathology】\n12/2 Prostate bx: Adenocarcinoma GS 4+3',
   '10000002': '【Treatment】\nCeftriaxone D1\n【Status】\n住院中 6002 測試乙 65M\n【Alert】\n無\n【Pathology】\n無',
   '10000003': '【Exam, lab】\n12/3 W 9.1 Hb 12 Cr 1.0\n【Status】\n住院中 6003 測試丙 80F\n【Pathology】\n無',
@@ -23,7 +24,7 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   const b = await chromium.launch(), ctx = await b.newContext(), errs = [];
   await ctx.route('https://raw.githubusercontent.com/**', r => { const f = new URL(r.request().url()).pathname.replace('/ttimcom-hue/Uro-OR/main/', '');
     r.fulfill({ body: f === 'aplus-ext/page.js' ? FAKE_PAGE : fs.readFileSync(R + f), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' } }); });
-  let DEAD = '';
+  let DEAD = '', BROKE = 0, JUNK = 0;   // BROKE：寫入成功但回應傳一半斷掉；JUNK：讀取回空白
   const reqs = [], CFG = { prompt: '', doc: '', title: '' };
   await ctx.route('https://script.google.com/**', async r => { const bd = JSON.parse(r.request().postData() || '{}'); let v = {};
     if (bd.action === 'ho') reqs.push(bd);
@@ -41,7 +42,8 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
       if (w.op === 'add') doc.cur.push(w.next);
       if (w.op === 'dc') { T.splice(i, 1); v = { note: 'moved:2026-12' }; } }
     else if (bd.action === 'cc') { ops.push('cc:' + bd.op + ':' + bd.mrn + ':' + bd.name); v = { st: 'added' }; }
-    r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify({ ok: true, value: v }) }); });
+    const half = (bd.op === 'row' && BROKE && BROKE--) || (bd.op === 'load' && JUNK && JUNK--);
+    r.fulfill({ contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: half ? (bd.op === 'load' ? '' : '{"ok":tr') : JSON.stringify({ ok: true, value: v }) }); });
   await ctx.route('**://intranet.chimei.org.tw/**', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<html><body>假 A+ 頁面</body></html>' }));
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.accept());
   await p.goto('http://intranet.chimei.org.tw/hasWeb/%E5%B7%A1%E6%88%BF%E5%A4%A7%E8%81%AF%E7%9B%9F.html');
@@ -91,6 +93,17 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   doc.cur.push(['6007\n測試己 50M\n10000007', '', '', '', '', '', '']);
   await again(['10000002', '10000007'], true, 'A+ 現在讀不到病人，可能被登出');
   await again(['10000007'], false, '這輪沒有任何病人讀得到');
+  // 回應傳一半斷掉（Unexpected end of JSON input）：讀取自動再試；寫入其實已寫進去 → 重讀後比對，不寫兩次、不跳英文錯誤
+  JUNK = 1; reqs.length = 0; await sh('[data-load]').first().click();
+  await p.waitForFunction(() => { const x = document.getElementById('hox-root').shadowRoot.querySelector('[data-load]'); return x && !x.disabled; }, null, { timeout: 8000 });
+  assert.strictEqual(reqs.filter(x => x.op === 'load').length, 2, '讀到空白回應自動再試一次'); assert.ok(!/JSON|交班單失敗/.test(await T()));
+  doc.cur.push(['6008\n測試辛 70M\n10000008', 'HTN', '', '', '', '', '']); ops.length = 0; BROKE = 1;
+  await sh('[data-load]').first().click(); await sh('[data-sel="10000008"]').check(); await sh('[data-sel="10000007"]').uncheck(); await sh('[data-run]').click();
+  await p.waitForFunction(() => /整理完：|跑完了/.test(document.getElementById('hox-root').shadowRoot.textContent) && !/寫入中/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 15000 });
+  for (let i = 0; i < 60 && !/已用黃底寫進|已經有這些內容/.test(await T()); i++) await p.waitForTimeout(100);
+  t = await T(); assert.ok(/已用黃底寫進|已經有這些內容/.test(t) && !/JSON/.test(t), t);
+  assert.strictEqual(doc.cur.find(r => /10000008/.test(r[0])).join('\n').split('12/6 07:00 lab').length, 2, '內容只寫一次');
+  doc.cur = doc.cur.filter(r => !/10000008/.test(r[0]));
   // ⚙ 設定：提示詞存到帳號、改用自己的交班單（之後每個請求都帶 mine）、再改回黃部長交班單
   t = await T(); assert.ok(has('📄 交班單：黃部長交班單'), '顯示用哪一份交班單');
   await sh('[data-tp]').click();

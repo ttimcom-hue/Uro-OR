@@ -20,7 +20,7 @@
   function gs(body) {
     return new Promise((ok, no) => chrome.runtime.sendMessage({ type: 'gs', body }, j => {
       if (chrome.runtime.lastError) return no(new Error(chrome.runtime.lastError.message));
-      if (!j || !j.ok) return no(new Error((j && j.err) || '失敗'));
+      if (!j || !j.ok) return no(Object.assign(new Error((j && j.err) || '失敗'), { broken: !!(j && j.broken) }));
       ok(j.value);
     }));
   }
@@ -153,7 +153,8 @@
         if (s && s.adm && r.tab !== 'cur') { x.adm = s.adm; x.bed = s.adm.bed; }  // 🛏 即將入院／新病人已經住進來
       } catch (e) {
         x.st = 'err'; x.err = e.message;
-        const gone = x.step === '載入病人資料';   // 卡在讀病人：A+ 只能讀住院病人，多半已出院
+        // 卡在讀病人：A+ 只能讀住院病人，多半已出院。A+ 資料傳一半斷掉（page.js 的 BAD）不算，不能當成出院
+        const gone = x.step === '載入病人資料' && !/A\+ 傳回的資料不完整/.test(x.err);
         if (r.tab === 'cur' && gone) { x.dcd = H.ymdOf(''); x.gone = true; }
         if (r.tab !== 'cur' && gone) x.err += '（還沒入院？）';
       }
@@ -255,7 +256,9 @@
         }
         x.st = 'done'; x.note = hl ? '已用黃底寫進交班單，到交班網站（手機可用）或 Google 文件側邊欄「A+ 建議」接受或拒絕' : '已寫入'; await load(true); return;
       } catch (e) {
-        if (/conflict/.test(e.message) && tryN === 0) { await load(true); continue; } // 別人剛改過：重讀後再比對一次（只加新行，不會蓋掉別人的字）
+        // 別人剛改過（conflict）或回應不完整、不知道有沒有寫進去（broken）：重讀後再比對一次。
+        // 已經寫進去的會比對為重複或換掉同一批黃底，不會寫兩次
+        if ((/conflict/.test(e.message) || e.broken) && tryN === 0) { await load(true); if (!S.msg) continue; }
         x.st = 'ok'; x.note = '寫入失敗：' + e.message; render(); return;
       }
     }

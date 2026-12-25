@@ -39,7 +39,8 @@ function boot(opt) {
     fetch: async (u, o) => {
       if (String(u).startsWith('ext://')) return { json: async () => ({ version: opt.disk || '0.2.0' }) };
       const body = JSON.parse(o.body); log.posts.push(body);
-      return { json: async () => (opt.gs ? opt.gs(body) : { ok: true, value: {} }) };
+      const v = opt.gs ? opt.gs(body) : { ok: true, value: {} };
+      return { text: async () => (typeof v === 'string' ? v : JSON.stringify(v)) };
     },
     importScripts: f => vm.runInContext(fs.readFileSync(path.join(EXT, f), 'utf8'), ctx)
   };
