@@ -1,0 +1,33 @@
+// 「🎤 報告」分頁整頁測試（瀏覽器、假資料、不連網）：自動安排、手動改人、自己填題目、公告、分 team、同時存檔不互蓋、手機版面。用法：node test/roster-rep-page-test.js（SHOT=資料夾 會存截圖）
+const assert = require('assert'), hub = require('./hub-env.js');
+hub(async ({ p, B, db, errs }) => {
+  const now = new Date(), nm = new Date(now.getFullYear(), now.getMonth() + 1, 1), ym = nm.getFullYear() + '-' + String(nm.getMonth() + 1).padStart(2, '0'), day = n => ym + '-' + String(n).padStart(2, '0');
+  const N = [['甲', 'CR'], ['乙', 'R4'], ['丙', 'R3'], ['丁', 'R3'], ['戊', 'R2'], ['己', 'R1']];
+  db['common/people'] = { ts: 1, people: N.map(([n, lv], i) => ({ id: 'r' + i, n: '測' + n, full: '假測' + n, role: 'R', lv, on: i !== 5 })) };
+  db['meeting/cal'] = { items: [{ d: day(11), title: '三院區視訊會議', kind: '院際會議', who: '某主治' }, { d: day(20), title: 'Journal reading (AUA video)', who: '假測丙、某主治' }, { d: day(15), title: 'CCC報告', who: '假測乙、假測丁' }] };
+  const shot = async n => { if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT + '/' + n + '.png', fullPage: true }) }, txt = () => p.evaluate(() => document.querySelector('#app').innerText), saved = () => p.waitForTimeout(500), M = () => db['roster/rep'].m[ym], it = t => M().items.find(x => x.t === t && !x.del);
+  await p.goto(B + 'roster.html#t=rep&m=' + ym); await p.waitForSelector('#tabs [data-v=rep]'); await p.waitForFunction(() => /還沒有安排報告/.test(document.querySelector('#app').innerText));
+  assert.strictEqual(await p.locator('[data-rp=auto]').count(), 0, '沒按編輯不能排'); await p.click('[data-act=edit]'); await p.click('[data-rp=auto]'); await saved();
+  assert.strictEqual(it('tri').d, day(11)); assert.deepStrictEqual(it('vid').who, ['r2'], '行事曆已經寫的人照用'); assert(M().items.filter(x => x.t === 'cc').length >= 3); assert(M().items.every(x => x.who.length === 1 && x.who[0] !== 'r5'), '每場有人、外run中不排');
+  // 行事曆的 CCC 一鍵加入；多人
+  await p.click('[data-rp=sug]'); await saved(); assert.deepStrictEqual(it('ccc').who, ['r1', 'r3']); assert.strictEqual(await p.locator('[data-rp=sug]').count(), 0);
+  // 別人同時改了別的月份 → 不會被蓋掉
+  db['roster/rep'].m['2020-01'] = { items: [{ id: 'z', t: 'cc', d: '2020-01-02', who: ['r1'] }] }; const tri = it('tri'); await p.selectOption(`[data-rpc=who][data-id="${tri.id}"]`, 'r4'); await saved(); assert.deepStrictEqual([it('tri').who, it('tri').lk], [['r4'], 1]); assert(db['roster/rep'].m['2020-01']);
+  await p.click('[data-rp=auto]'); await saved(); assert.deepStrictEqual(it('tri').who, ['r4'], '手動選的會鎖定');
+  // 臨時報告、病歷號擋下
+  await p.selectOption('#rpNew', 'ask'); await p.click('[data-rp=add]'); await saved(); const a = it('ask').id; await p.fill(`[data-rpc=n][data-id="${a}"]`, '<b>主任指派</b>'); await p.click('h1'); await saved(); await p.fill(`[data-rpc=topic][data-id="${a}"]`, '12345678'); await p.click('h1'); await saved(); assert(!it('ask').topic);
+  await p.fill(`[data-rpc=d][data-id="${a}"]`, day(9)); await p.click('h1'); await saved(); assert.strictEqual(it('ask').d, day(9)); await p.click('[data-rp=fill]'); await saved(); assert.strictEqual(it('ask').who.length, 1);
+  // PGY 與分 team
+  await p.fill('[data-rpc=pgy]', '假一、假二'); await p.click('h1'); await saved(); await p.click('[data-rp=team]'); await saved(); assert.strictEqual(M().teams.length, 2); assert(!JSON.stringify(M().teams).includes('"r0"'), '總醫師不入 team'); assert(!JSON.stringify(M().teams).includes('"r5"')); assert.strictEqual(M().teams.flatMap(t => t.p).length, 2);
+  await p.selectOption('#rpNew', 'jr'); await p.click('[data-rp=add]'); await saved(); await p.click('[data-rp=fill]'); await saved(); assert(/^p:假/.test(it('jr').who[0])); await shot('rep-edit');
+  // 狀況、份量
+  await p.selectOption('[data-rpc=st][data-id=r5]', 'back'); await saved(); assert.strictEqual(M().st.r5, 'back'); await p.fill('[data-rpc=share][data-id=r0]', '0'); await p.click('h1'); await saved(); await p.click('[data-rp=auto]'); await saved(); assert(!M().items.some(x => x.who.includes('r0')), '份量 0 不排'); assert.deepStrictEqual(it('upd').who, ['r5'], '剛回科優先固定報告');
+  // 公告 → out；自己填題目（不用按編輯）
+  assert(!M().out); await p.click('[data-rp=pub]'); await saved(); assert(M().out.some(x => x.d === day(11) && x.who[0] === 'r4')); await p.click('[data-act=edit]'); assert.strictEqual(await p.locator('[data-rpc]').count(), 0); await p.selectOption('select[data-ch=me]', 'r4'); await p.fill(`[data-rpc=topic][data-id="${tri.id}"]`, '假題目'); await p.click('h1'); await saved(); assert.strictEqual(it('tri').topic, '假題目'); assert(M().out.some(x => /三院區：假題目/.test(x.t)));
+  assert(/<b>主任指派<\/b>/.test(await txt()), '名稱要跳脫'); await shot('rep'); assert(/測戊/.test(await p.evaluate(() => repText())));
+  for (const ed of [0, 1]) { await p.setViewportSize({ width: 390, height: 844 }); if (ed) await p.click('[data-act=edit]'); await p.waitForTimeout(100); await shot('rep-m' + ed); const w = await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.tabs,.gwrap')).slice(0, 5).map(e => e.tagName + '.' + e.className + ' ' + e.innerText.slice(0, 30))); assert.deepStrictEqual(w, [], '手機不左右捲') }
+  // 沒存成功 → 留著再試，不會用空的蓋掉
+  const n0 = JSON.stringify(db['roster/rep']); await p.route(/script\.google/, r => r.abort()); await p.fill(`[data-rpc=topic][data-id="${tri.id}"]`, '斷線時改的'); await p.click('h1'); await saved(); assert.strictEqual(JSON.stringify(db['roster/rep']), n0); assert(/儲存失敗/.test(await p.innerText('#sync')));
+  await p.unroute(/script\.google/); await p.evaluate(() => repFlush()); await saved(); assert.strictEqual(it('tri').topic, '斷線時改的'); assert(db['roster/rep'].m['2020-01']);
+  assert.deepStrictEqual(errs, []); console.log('報告分頁測試通過');
+});

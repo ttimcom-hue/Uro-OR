@@ -96,6 +96,8 @@ table.g.ed td.c,table.g.ed td.rc,table.g.ed td.dc{cursor:pointer}
 table.g.ed td.c:hover,table.g.ed td.rc:hover{outline:2px solid var(--scrub);outline-offset:-2px}
 .legend{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);margin:8px 2px}
 .legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:4px;border:1px solid var(--line)}
+.rpl{list-style:none;margin:0;padding:0}.rpi{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:8px 6px;border-bottom:1px solid var(--line)}.rpi:last-child{border-bottom:0}.rpi>.t{flex:0 0 92px}.rpi>b{flex:0 1 220px}.rpi.me{background:var(--soft);border-radius:8px}.rpi.past{opacity:.6}
+.rpi input:not([type=date]){flex:1 1 150px}.rpi.ed>b,.rpi.ed>input[data-rpc=n]{flex:0 1 200px}.rpw,.rpb{display:inline-flex;gap:4px;flex-wrap:wrap}.rpw select{max-width:210px}
 /* 小選單 */
 .pop{position:fixed;z-index:50;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);padding:10px;width:260px;font-size:14px}
 .pop b{display:block;margin-bottom:6px}
@@ -157,6 +159,7 @@ table.set input[type=checkbox]{min-height:0;width:18px;height:18px}
 <main id="app"><p class="note">載入中…</p></main>
 <script src="auth.js?v=1"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
+<script src="roster-rep.js?v=1"></script>
 <script>
 /* ==ENGINE== 排班核心（純函式，不碰畫面；node 測試：node test/roster-test.js）
    名詞：ICU 班＝值(ICU)，一天可能有好幾個 ICU 單位（4BI、3BI前、3BI後、3BI全…）；刀班＝值（可上刀的值班）；急診＝當天值班的人兼（預設 ICU 的人優先）。
@@ -387,6 +390,7 @@ if(typeof module!=='undefined')module.exports=RE;
    roster/YYYY-MM/p/人員id {ts, req:{日:'x'|'no'|'want'}（自己填的預班）, note, done:時間（已送出）, sw:[換班申請 {id,d,k,u,to 對方（空＝徵人）,td 對調哪天,note,t,x 已取消}], ans:{申請id:{v:'y'|'n',t}}（回覆別人的申請）}
                 每個人只寫自己的那一份，同時填也不會互相蓋掉；總醫師在班表上改的（roster/YYYY-MM.req）優先，'ok'＝總醫師取消那天的註記。
    roster/YYYY-MM 另有 rqEnd（預班截止日）、swd:{申請id:{v:'y'|'n',t}}（已換好／不同意）；roster/YYYY-MM/ver {items:[{t,n,asg,er}]}（存下來的版本，最多 8 份）
+   roster/rep：🎤 報告（格式寫在 roster-rep.js 開頭）
    讀：common/people（住院醫師名單；id 與調度板 cfg.res 相同）、config/main（調度板休假 cfg.leaves 自動當「不可」）、meeting/cal（人力表的休假）。
    寫：「套用到刀房調度板」把這個月的刀班／ICU 寫進 config/main 的 cfg.duty（id:sec＝二線可上刀、id:icu＝ICU）。
    只放住院醫師姓名與日期，不放病人資料。 */
@@ -523,14 +527,14 @@ async function loadP(m){const ids=residents().map(p=>p.id),ks=ids.map(id=>pKey(i
 
 /* ---------- 載入 ---------- */
 const newer=(a,b)=>!a?b:!b?a:(+a.ts||0)>=(+b.ts||0)?a:b;
-async function load(){const ym0=ym,keys=['common/people','roster/cfg','roster/'+ym,'roster/'+RE.addMonth(ym,-1),'config/main','meeting/cal'];for(let i=2;i<=6;i++)keys.push('roster/'+RE.addMonth(ym,-i));
+async function load(){const ym0=ym,keys=['common/people','roster/cfg','roster/'+ym,'roster/'+RE.addMonth(ym,-1),'config/main','meeting/cal'];for(let i=2;i<=6;i++)keys.push('roster/'+RE.addMonth(ym,-i));keys.push('roster/rep','calendar/events');
  S.cfg=newer(null,LS.get('roster/cfg'))||S.cfg;S.mon=LS.get('roster/'+ym)||S.mon;
  if(window.OR_SITE)S.board=(LS.get('config/main')||{}).cfg||null;
  if(!on()){S.loading=false;if(window.OR_SITE){S.prev=LS.get('roster/'+RE.addMonth(ym,-1));S.hist={};for(let i=1;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=LS.get('roster/'+RE.addMonth(ym,-i));fixCfg();await loadP(ym)}else S.err='nosync';render();return}
  try{const r=await getMany(keys);if(ym0!==ym)return;const v=i=>r[i]&&r[i].status==='fulfilled'?r[i].value:null;
   S.people=v(0)||S.people;const c=newer(v(1),LS.get('roster/cfg'));if(c)S.cfg=c;
   if(!dirty){const m=newer(v(2),LS.get('roster/'+ym));S.mon=m||{};if(m&&v(2)&&m!==v(2)&&(+m.ts||0)>(+v(2).ts||0)){dirty=1;queueSave()}}
-  S.prev=v(3);S.board=(v(4)||{}).cfg||(window.OR_SITE?S.board:null);S.mcal=v(5);S.hist={};S.hist[RE.addMonth(ym,-1)]=v(3);for(let i=2;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=v(4+i);
+  S.prev=v(3);S.board=(v(4)||{}).cfg||(window.OR_SITE?S.board:null);S.mcal=v(5);S.hist={};S.hist[RE.addMonth(ym,-1)]=v(3);for(let i=2;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=v(4+i);S.cale=v(12)||S.cale;if(!window.OR_SITE&&window.repLoaded)repLoaded(v(11));
   await loadP(ym0);if(ym0!==ym)return;
   S.err=''}catch(e){S.err='conn'}
  S.loading=false;fixCfg();render()}
@@ -695,16 +699,16 @@ function verCard(){const V=S.ver;return `<section class="card"><h2>💾 版本 <
 function navTabs(){return TABS.map(([k,v])=>`<a href="#t=${k}&m=${ym}" data-act="tab" data-v="${k}" ${tab===k?'aria-current="page"':''}>${v}${k==='my'&&!S.loading&&mySwN()?` <span class="nb">${mySwN()}</span>`:''}</a>`).join('')
  +'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a><a class="ext" href="calendar.html">📆 行事曆</a><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="hub.html?from=roster#fb">💬 意見回饋</a>'}
 function render0(){const e=$('#sync');if(e)e.textContent=busy||(saving?'儲存中…':dirty?'尚未儲存…':S.loading?'讀取中…':S.err==='conn'?'無法連上同步，顯示可能不是最新':S.err==='save'?'⚠️ 儲存失敗，稍後會再試':S.err==='nosync'?'未設定同步（只存在這台裝置）':'已同步')}
-const TABS=[['grid','📋 班表'],['my','🙋 預班・換班'],['stats','📊 統計'],['set','⚙️ 人員與規則'],['out','📤 匯出・公告']];
+const TABS=[['grid','📋 班表'],['my','🙋 預班・換班'],...(window.OR_SITE||!window.repPage?[]:[['rep','🎤 報告']]),['stats','📊 統計'],['set','⚙️ 人員與規則'],['out','📤 匯出・公告']];
 function render(){render0();$('#sub').textContent='值班、門診、輪訓；排好帶入刀房調度板';$('#tabs').innerHTML=navTabs();
  $('#tools').innerHTML=`${window.AUTH?AUTH.badge('hub.html#me'):''}<label class="sub" style="display:flex;gap:4px;align-items:center">我是<select data-ch="me" aria-label="我是"><option value="">（選擇）</option>${residents().map(p=>`<option value="${esc(p.id)}" ${me===p.id?'selected':''}>${esc(nameOf(p.id))}</option>`).join('')}</select></label><a href="#" class="hbtn" data-share>🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
  if(S.loading&&!S.mon){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
  const m=MON(),D=DAYS();
  const bar=`<div class="bar"><span class="mon"><button class="btn s" data-act="mon" data-n="-1" aria-label="上個月">◀</button><span class="ttl">${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月</span><button class="btn s" data-act="mon" data-n="1" aria-label="下個月">▶</button></span>
-  ${m.pub?`<span class="chip g">✓ 已公告 ${new Date(m.pub.ts).toLocaleDateString('zh-TW')}</span>`:'<span class="chip a">草稿</span>'}
+  ${tab==='rep'?'':m.pub?`<span class="chip g">✓ 已公告 ${new Date(m.pub.ts).toLocaleDateString('zh-TW')}</span>`:'<span class="chip a">草稿</span>'}
   ${tab==='grid'&&!edit?`<span class="seg"><button class="${view!=='cal'?'on':''}" data-act="view" data-v="grid">表格</button><button class="${view==='cal'?'on':''}" data-act="view" data-v="cal">月曆</button></span>`:''}
   <button class="btn s ${edit?'p':''}" data-act="edit">${edit?'✓ 編輯中':'✏️ 編輯'}</button></div>`;
- $('#app').innerHTML=bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(tab==='stats'?statsPage(D):tab==='set'?setPage(D):tab==='out'?outPage(D):tab==='my'?myPage(D):gridPage(D))+popHtml()+dlgHtml()}
+ $('#app').innerHTML=bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(tab==='stats'?statsPage(D):tab==='set'?setPage(D):tab==='out'?outPage(D):tab==='my'?myPage(D):tab==='rep'&&!window.OR_SITE&&window.repPage?repPage():gridPage(D))+popHtml()+dlgHtml()}
 
 function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=erNow(D),iss=issues(D),badSet=new Set(iss.filter(x=>x.lv==='err'&&x.pid&&x.d).map(x=>x.d+'|'+x.pid));
  const ppl=P.length?P:[];const missUnit=(dy,u)=>dy.icu.includes(u)&&!((m.asg||{})[dy.d]||{icu:{}}).icu[u];

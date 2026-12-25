@@ -1,0 +1,190 @@
+/* ===== 排報告（roster.html 的「🎤 報告」分頁；說明在 docs/排班.md「排報告」） =====
+   資料鍵 roster/rep {ts, types:{類別id:{改過的欄位}}, share:{人員id:份量}, win 看幾個月, backMax 剛回科優先幾場,
+     m:{'YYYY-MM':{items:[{id,t 類別,d 日期（空＝未定）,who:[人員id 或 'p:PGY名字'],n 自訂名稱,topic,c 人數,lk 鎖定,dm 日期手動改過,del}],
+        st:{人員id:'in'|'back'|'out'|'na'}（手動）, sn:{人員id:'in'|'out'}（當月存檔時的在科狀況）, pgy:[名字], teams:[{r:[id],p:[名字]}],
+        pub:時間, out:[{d,t,who,kw}]（公告後給科務入口、科會、LINE 讀）}}}
+   會議日期讀 meeting/cal（行程表）與 calendar/events。只放姓名、日期、題目，不放病人資料。
+   RP＝純函式（node test/roster-rep-test.js）；後半是畫面，用 roster.html 的共用函式。 */
+const RP=(()=>{
+/* f：w 每週、m 每月、h 半年輪一次（行事曆有才提醒）、x 臨時；pri：剛回科的人優先；out：外run中也可以排；auto:false 不自動挑人；pool:'pgy' 給 PGY */
+const TYPES=[
+ {id:'cc',n:'週四影像／癌症討論會',f:'w',dow:4,kw:'combined conference|多專科討論'},
+ {id:'tri',n:'三院區',f:'m',pri:true,kw:'三院區'},
+ {id:'vid',n:'AUA video',f:'m',pri:true,kw:'AUA ?video',cw:true},
+ {id:'upd',n:'AUA update series',f:'m',pri:true,kw:'AUA ?update|book (and journal )?reading'},
+ {id:'mm',n:'月底科內 MM',f:'m',dow:2,nth:'L',kw:'(^|[^a-z])MM([^a-z]|$)'},
+ {id:'sev',n:'七院討論會',f:'h',kw:'七院'},
+ {id:'ccc',n:'CCC',f:'h',out:true,kw:'CCC',cw:true},
+ {id:'gmm',n:'大外科 MM',f:'x'},
+ {id:'conf',n:'南區月會／年會／半年會預報',f:'x',auto:false},
+ {id:'trip',n:'開會心得報告',f:'x',auto:false},
+ {id:'ask',n:'臨時指派',f:'x'},
+ {id:'jr',n:'Journal reading',f:'x',pool:'pgy',w:0,kw:'journal reading'}];
+const typesOf=R=>TYPES.map(t=>Object.assign({c:1,w:1,on:true},t,(R.types||{})[t.id]||{}));
+const pad=n=>String(n).padStart(2,'0');
+const addM=(ym,n)=>{const d=new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5)-1+n,1));return d.toISOString().slice(0,7)};
+const dowOf=ds=>new Date(ds+'T00:00:00Z').getUTCDay();
+const gap=(a,b)=>Math.abs(Date.parse(a)-Date.parse(b))/864e5;
+const monDays=ym=>{const n=new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5),0)).getUTCDate();return[...Array(n)].map((_,i)=>ym+'-'+pad(i+1))};
+const items=(R,ym)=>(((R.m||{})[ym]||{}).items||[]);
+const live=(R,ym)=>items(R,ym).filter(x=>!x.del);
+/* 行事曆裡這個月、這一類的會議 [{d,who}]（同一天只留一筆） */
+function calHits(T,ym,cal){if(!T.kw)return[];const re=new RegExp(T.kw,'i'),o={};
+ (cal||[]).forEach(x=>{if(!x||!x.d||x.d.slice(0,7)!==ym||!re.test(x.title||'')||/截止|截稿|繳交|預報/.test(x.title))return;
+  if(T.id==='mm'&&/大外科/.test(x.title)||T.id==='jr'&&/AUA/i.test(x.title))return;if(!o[x.d]||(!o[x.d].who&&x.who))o[x.d]={d:x.d,who:x.who||''}});
+ return Object.values(o).sort((a,b)=>a.d<b.d?-1:1)}
+/* 這個月應該有哪幾場：行事曆有就照行事曆；沒有就每週固定星期幾（國定假日不排）／每月第幾個星期幾；都沒有就「日期未定」 */
+function expected(T,ym,cal,isHol){if(T.on===false||(T.f!=='w'&&T.f!=='m'))return[];const c=calHits(T,ym,cal);if(c.length)return T.f==='w'?c:c.slice(0,1);
+ if(T.dow==null||T.dow==='')return T.f==='m'?[{d:''}]:[];const L=monDays(ym).filter(d=>dowOf(d)===+T.dow);if(T.f==='w')return L.filter(d=>!(isHol&&isHol(d))).map(d=>({d}));
+ const d=T.nth==='L'?L[L.length-1]:L[+T.nth-1];return[{d:d||''}]}
+/* 把應有的場次併進現有清單：日期相同的不動；自動產生的跟著行事曆改日期；手動改過日期或刪掉的算已處理，不會再長出來。
+   回傳要新增／修改的項目（原資料不動） */
+function sync(R,ym,cal,isHol,newId){const out=[];typesOf(R).forEach(T=>{let E=expected(T,ym,cal,isHol),X=items(R,ym).filter(x=>x.t===T.id);
+  X=X.filter(x=>{const i=E.findIndex(e=>e.d===x.d);if(i<0)return true;E.splice(i,1);return false});
+  X.sort((a,b)=>(a.d||'9')<(b.d||'9')?-1:1).forEach(x=>{if(!E.length)return;let i=0;if(T.f==='w'){i=E.findIndex(e=>x.d&&gap(e.d,x.d)<=3);if(i<0)return}const e=E.splice(i,1)[0];if(!x.del&&!x.dm&&e.d)out.push(Object.assign({},x,{d:e.d}))});
+  E.forEach(e=>out.push({id:newId(),t:T.id,d:e.d,who:[],cw:T.cw?e.who||'':''}))});return out}
+/* 某人某月的狀況：手動設的優先；過去看當月存的紀錄；現在和未來看名冊在不在科。上個月外run、這個月在科＝剛回科 */
+function status(R,p,ym,cur,dep=0){const M=(R.m||{})[ym]||{},s=(M.st||{})[p.id];if(s)return s;const prev=dep<12?status(R,p,addM(ym,-1),cur,dep+1):'in';
+ if(prev==='na')return'na';let v;
+ if(ym<cur)v=M.sn?M.sn[p.id]||'new':'in';else v=p.on===false?'out':'in';return v==='in'&&prev==='out'?'back':v}
+const share=(R,p)=>{const s=(R.share||{})[p.id];return s!=null&&s!==''?+s:p.lv==='CR'?.3:1};
+/* 每人累計：n 份量、by 各類次數、act 在科月數、mon 這個月幾場、last 最近一次；rate＝平均到每個月、除以份量（比誰做得多） */
+function load(R,ym,ppl,cur){const win=+R.win||6,W=Object.fromEntries(typesOf(R).map(t=>[t.id,+t.w])),ms=[];for(let i=win-1;i>=0;i--)ms.push(addM(ym,-i));
+ const first=ms.find(m=>live(R,m).length)||ym,o={};ppl.forEach(p=>{const a={n:0,by:{},act:0,mon:0,last:''};
+  ms.forEach(m=>{if(m>=first&&(m===ym||!/out|na|new/.test(status(R,p,m,cur))))a.act++;live(R,m).forEach(x=>{if(!(x.who||[]).includes(p.id))return;a.n+=W[x.t]??1;a.by[x.t]=(a.by[x.t]||0)+1;if(m===ym)a.mon++;if((x.d||m)>a.last)a.last=x.d||m})});
+  a.act=a.act||1;a.sh=share(R,p);a.rate=a.sh>0?a.n/(a.sh*a.act):0;o[p.id]=a});return o}
+/* 自動挑人。I={R, ym, cur, ppl（住院醫師）, mode:'all'|'fill', today, leave:{id:{日期:1}}, night:{id:{日期:1}}（前一晚值班）}
+   all：沒鎖定、還沒過的重新挑；fill：只補空的。回傳 {項目id:[人]} */
+function assign(I){const R=JSON.parse(JSON.stringify(I.R)),{ym,cur,ppl}=I,TT=Object.fromEntries(typesOf(R).map(t=>[t.id,t])),L=live(R,ym),res={},leave=I.leave||{},night=I.night||{},pgy=((R.m||{})[ym]||{}).pgy||[];
+ const todo=L.filter(x=>{const T=TT[x.t];if(!T||T.auto===false||x.d&&x.d<I.today)return false;if(x.lk&&(x.who||[]).length)return false;if(I.mode==='all')x.who=[];return(x.who||[]).length<(+x.c||+T.c||1)});
+ const st=Object.fromEntries(ppl.map(p=>[p.id,status(R,p,ym,cur)])),bm=R.backMax==null||R.backMax===''?2:+R.backMax,rot=(+ym.slice(0,4)*12+ +ym.slice(5))%(ppl.length||1);
+ const rank=x=>TT[x.t].pri?0:+TT[x.t].w>1?1:2;todo.sort((a,b)=>rank(a)-rank(b)||((a.d||'9')<(b.d||'9')?-1:1));
+ todo.forEach(x=>{const T=TT[x.t],need=+x.c||+T.c||1;x.who=x.who||[];
+  while(x.who.length<need){let best=null,bc=Infinity;
+   if(T.pool==='pgy'){pgy.forEach(n=>{const id='p:'+n;if(x.who.includes(id))return;const c=L.filter(y=>(y.who||[]).includes(id)).length;if(c<bc){bc=c;best=id}})}
+   else{const A=load(R,ym,ppl,cur);ppl.forEach((p,i)=>{const a=A[p.id],s=st[p.id];if(x.who.includes(p.id)||!(a.sh>0)||s==='na'||s==='new'||s==='out'&&!T.out||p.lv==='CR'&&T.cr===false||x.d&&(leave[p.id]||{})[x.d])return;
+     const mine=L.filter(y=>y!==x&&(y.who||[]).includes(p.id));let c=(a.n+(+T.w||0))/(a.sh*a.act)*10+(a.by[x.t]||0)/a.sh*2+a.mon/a.sh*3;
+     if(x.d){if(mine.some(y=>y.d&&gap(y.d,x.d)<7))c+=6;if((night[p.id]||{})[x.d])c+=3}
+     if(s==='back'&&T.pri&&mine.filter(y=>TT[y.t]&&TT[y.t].pri).length<bm)c-=1000;
+     c+=((i+rot)%ppl.length)*.01;if(c<bc){bc=c;best=p.id}})}
+   if(!best)break;x.who.push(best)}
+  res[x.id]=x.who});return res}
+/* 分 team：總醫師、外run中的不進 team；住院醫師依級別蛇形分配（每個月輪一格），PGY 補到人少的 team */
+function teams(ppl,pgy,k,ym){k=Math.max(1,+k||1);const T=[...Array(k)].map(()=>({r:[],p:[]})),off=+ym.slice(5)%k,P=ppl.filter(p=>p.lv!=='CR').sort((a,b)=>String(b.lv).localeCompare(String(a.lv))||String(a.id).localeCompare(String(b.id)));
+ P.forEach((p,i)=>{const r=Math.floor(i/k),j=r%2?k-1-i%k:i%k;T[(j+off)%k].r.push(p.id)});
+ (pgy||[]).forEach(n=>{T.slice().sort((a,b)=>a.r.length+a.p.length-b.r.length-b.p.length)[0].p.push(n)});return T}
+/* 公告過的月份：算好給其他網站讀的清單 */
+function norm(R){const TT=Object.fromEntries(typesOf(R).map(t=>[t.id,t]));Object.values(R.m||{}).forEach(M=>{if(!M.pub){delete M.out;return}
+ M.out=(M.items||[]).filter(x=>!x.del&&x.d&&(x.who||[]).length).map(x=>({d:x.d,t:(x.n||(TT[x.t]||{}).n||'報告')+(x.topic?'：'+x.topic:''),k:x.t,who:x.who,kw:(TT[x.t]||{}).kw||''})).sort((a,b)=>a.d<b.d?-1:1)});return R}
+return{TYPES,typesOf,addM,expected,calHits,sync,status,share,load,assign,teams,norm,live}})();
+if(typeof module!=='undefined')module.exports=RP;
+
+/* ---------- 畫面 ---------- */
+const ST_N={in:'在科',back:'剛回科',out:'外run中',na:'不列入',new:'—'};
+const repR=()=>S.rep||(S.rep=LS.get('roster/rep')||{}),repM=()=>((repR().m||{})[ym])||{},repOf=R=>{R.m=R.m||{};const M=R.m[ym0(R)]=R.m[ym0(R)]||{};M.items=M.items||[];return M};
+let repYm='';const ym0=()=>repYm;
+const repCur=()=>TODAY.slice(0,7),repPpl=()=>allPeople().filter(p=>p.role==='R').sort((a,b)=>LVO.indexOf(a.lv)-LVO.indexOf(b.lv)||String(a.n).localeCompare(String(b.n)));
+const repSt=p=>RP.status(repR(),p,ym,repCur()),repIn=()=>repPpl().filter(p=>!/na|new/.test(repSt(p)));
+const repName=id=>String(id).startsWith('p:')?String(id).slice(2)+'（PGY）':nameOf(id);
+const repCal=()=>((S.mcal||{}).items||[]).concat((((S.cale||{}).events)||[]).filter(e=>e&&!e.del).map(e=>({d:e.date,title:e.title,who:(e.who||[]).map(nameOf).join('、')})));
+const repWho=t=>[...new Set(String(t||'').split(/[、,，\/／\s]+/).map(idByName).filter(Boolean))];
+const repIsHol=d=>!!(RE.HOL&&RE.HOL[d]),repId=()=>'q'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const repMd=d=>d?`${+d.slice(5,7)}/${+d.slice(8)}（${DOW[RE.dowOf(d)]}）`:'日期未定';
+const repSort=L=>L.slice().sort((a,b)=>(a.d||'9')<(b.d||'9')?-1:(a.d||'9')>(b.d||'9')?1:0);
+/* 存檔：先改畫面，再讀最新的、套用同一個修改後存回；沒存成功的留在 repQ 之後再試 */
+const repQ=[];let repBusy=false,repTm=null;
+function mutRep(fn){const m=ym,f=R=>{repYm=m;const M=repOf(R);fn(R,M);const c=repCur();if(S.people)(R.m[c]=R.m[c]||{}).sn=Object.fromEntries(repPpl().map(p=>[p.id,p.on===false?'out':'in']));RP.norm(R);R.ts=Date.now()};
+ f(repR());LS.set('roster/rep',repR());render();if(on()){repQ.push(f);repFlush()}}
+async function repFlush(){if(repBusy)return;repBusy=true;clearTimeout(repTm);saving++;render0();
+ try{while(repQ.length){const n=repQ.length,R=(await get('roster/rep'))||{};repQ.slice(0,n).forEach(f=>f(R));await set('roster/rep',R);repQ.splice(0,n);repQ.forEach(f=>f(R));S.rep=R;LS.set('roster/rep',R)}if(S.err==='save')S.err=''}
+ catch(e){S.err='save';repTm=setTimeout(repFlush,15000)}
+ saving--;repBusy=false;render0();if(tab==='rep'&&!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||''))render()}
+function repLoaded(v){if(v&&!repQ.length&&!repBusy){S.rep=v;LS.set('roster/rep',v)}}
+if(typeof window!=='undefined')addEventListener('beforeunload',e=>{if(repQ.length){e.preventDefault();e.returnValue=''}});
+
+function repAuto(mode){const R=JSON.parse(JSON.stringify(repR()));repYm=ym;const M=repOf(R),up=RP.sync(R,ym,repCal(),repIsHol,repId);
+ up.forEach(x=>{if(x.cw){const w=repWho(x.cw);if(w.length){x.who=w;x.lk=1}}delete x.cw;const i=M.items.findIndex(y=>y.id===x.id);if(i<0)M.items.push(x);else M.items[i]=x});
+ const redo=mode==='all'?M.items.filter(x=>!x.del&&!x.lk&&(x.who||[]).length&&!(x.d&&x.d<TODAY)&&(RP.typesOf(R).find(t=>t.id===x.t)||{}).auto!==false).length:0;
+ if(redo&&!confirm(`${redo} 場還沒鎖定的會重新挑人（鎖定的、已經報告過的不動）。繼續？`))return;
+ const leave={},night={};Object.entries(offDays()).forEach(([id,o])=>{leave[id]={};Object.keys(o).forEach(d=>leave[id][ym+'-'+pad(+d)]=1)});
+ DAYS().forEach(dy=>{const a=(MON().asg||{})[dy.d];if(a)Object.values(a.icu||{}).concat(a.or||[]).forEach(id=>{if(id)(night[id]=night[id]||{})[ym+'-'+pad(dy.d+1)]=1})});
+ const res=RP.assign({R,ym,cur:repCur(),ppl:repIn(),mode,today:TODAY,leave,night});M.items.forEach(x=>{if(res[x.id])x.who=res[x.id]});
+ const put=M.items.map(x=>({id:x.id,t:x.t,d:x.d,who:x.who||[],lk:x.lk||0,add:up.some(y=>y.id===x.id)})).filter(x=>x.add||res[x.id]);
+ const left=M.items.filter(x=>!x.del&&!(x.who||[]).length).length,nod=M.items.filter(x=>!x.del&&!x.d).length;
+ msg=`✓ 已安排 ${ym.slice(0,4)} 年 ${+ym.slice(5)} 月的報告。${left?`還有 ${left} 場沒有人選，請手動選。`:''}${nod?`${nod} 場日期未定，行事曆有了日期後再按一次「只補空的」會自動帶入。`:''}`;
+ mutRep((R,M)=>put.forEach(({add,...x})=>{const y=M.items.find(z=>z.id===x.id);if(y)Object.assign(y,x);else if(add)M.items.push(Object.assign({},x))}))}
+function repText(){const TT=Object.fromEntries(RP.typesOf(repR()).map(t=>[t.id,t])),M=repM(),L=[`🎤 ${+ym.slice(5)} 月報告安排${M.pub?'':'（草稿）'}`];
+ repSort(RP.live(repR(),ym)).forEach(x=>L.push(`${repMd(x.d)} ${x.n||(TT[x.t]||{}).n||'報告'}：${(x.who||[]).map(repName).join('、')||'待定'}${x.topic?'｜'+x.topic:''}`));
+ if((M.teams||[]).length){L.push('','👥 分組');M.teams.forEach((t,i)=>L.push(`${'ABCDEFGH'[i]} team：${t.r.map(nameOf).concat(t.p.map(n=>n+'（PGY）')).join('、')||'—'}`))}
+ return L.join('\n')}
+
+function repPage(){const R=repR(),M=repM(),TY=RP.typesOf(R),TT=Object.fromEntries(TY.map(t=>[t.id,t])),P=repIn(),A=RP.load(R,ym,P,repCur()),L=repSort(RP.live(R,ym)),win=+R.win||6;
+ const by=P.slice().sort((a,b)=>A[a.id].rate-A[b.id].rate),off=offDays(),pg=M.pgy||[];
+ const opt=(x,cur)=>{const T=TT[x.t]||{},pgO=pg.map(n=>'p:'+n);if(String(cur).startsWith('p:')&&!pgO.includes(cur))pgO.push(cur);const g=pgO.map(id=>`<option value="${esc(id)}" ${id===cur?'selected':''}>${esc(repName(id))}</option>`).join('');
+  const r=(cur&&!String(cur).startsWith('p:')&&!P.some(p=>p.id===cur)?[{id:cur,lv:''}]:[]).concat(by).map(p=>`<option value="${esc(p.id)}" ${p.id===cur?'selected':''}>${esc(nameOf(p.id))}${A[p.id]?`（${esc(p.lv)}・${A[p.id].n} 份${/back|out/.test(repSt(p))?'・'+ST_N[repSt(p)]:''}${x.d&&(off[p.id]||{})[+x.d.slice(8)]?'・休假':''}）`:''}</option>`).join('');
+  return `<option value="">（選人）</option>${T.pool==='pgy'?g+r:r+g}`};
+ const row=x=>{const T=TT[x.t]||{n:'報告',c:1},w=x.who||[],mine=me&&w.includes(me),bad=x.d?w.filter(id=>(off[id]||{})[+x.d.slice(8)]):[],same=x.d?w.filter(id=>L.some(y=>y!==x&&y.d===x.d&&(y.who||[]).includes(id))):[];
+  const warn=(bad.length?`<span class="chip r">${esc(bad.map(repName).join('、'))} 當天休假</span>`:'')+(same.length?`<span class="chip a">${esc(same.map(repName).join('、'))} 同一天兩場</span>`:'');
+  const topic=edit||mine?`<input data-rpc="topic" data-id="${esc(x.id)}" value="${esc(x.topic||'')}" maxlength="80" placeholder="題目（可空白）" aria-label="題目">`:x.topic?`<span class="note">${esc(x.topic)}</span>`:'';
+  if(!edit)return `<li class="rpi ${mine?'me':''} ${x.d&&x.d<TODAY?'past':''}"><span class="t">${repMd(x.d)}</span><b>${esc(x.n||T.n)}</b><span>${w.length?esc(w.map(repName).join('、')):'<span class="chip a">待定</span>'}</span>${topic}${warn}</li>`;
+  const n=Math.max(+x.c||+T.c||1,w.length);
+  return `<li class="rpi ed"><input type="date" data-rpc="d" data-id="${esc(x.id)}" value="${esc(x.d||'')}" min="${ym}-01" max="${ym}-${pad(RE.daysIn(ym))}" aria-label="日期">${T.f==='x'?`<input data-rpc="n" data-id="${esc(x.id)}" value="${esc(x.n||'')}" maxlength="40" placeholder="${esc(T.n)}" aria-label="名稱">`:`<b>${esc(T.n)}</b>`}
+   <span class="rpw">${[...Array(n)].map((_,i)=>`<select data-rpc="who" data-id="${esc(x.id)}" data-i="${i}" aria-label="報告人">${opt(x,w[i]||'')}</select>`).join('')}<button class="btn s" data-rp="more" data-id="${esc(x.id)}" title="這一場再加一個人" aria-label="加一個人">＋</button></span>${topic}
+   <span class="rpb"><button class="btn s" data-rp="lk" data-id="${esc(x.id)}" title="鎖定後自動安排不會換掉">${x.lk?'📌 已鎖定':'鎖定'}</button><button class="btn s d" data-rp="del" data-id="${esc(x.id)}" aria-label="刪除">✕</button></span>${warn}</li>`};
+ /* 行事曆有、但這裡還沒有的半年輪一次的會議與 Journal reading */
+ const sug=edit?TY.filter(t=>t.on!==false&&(t.f==='h'||t.pool==='pgy')).flatMap(t=>RP.calHits(t,ym,repCal()).filter(c=>!((M.items||[]).some(x=>x.t===t.id&&x.d===c.d))).map(c=>({t,c}))):[];
+ const warnN=L.filter(x=>!(x.who||[]).length).length;
+ const list=`<section class="card"><h2>🎤 ${+ym.slice(5)} 月報告 ${M.pub?'<span class="chip g">✓ 報告已公告</span>':L.length?'<span class="chip a">報告草稿</span>':''} <small>${L.length?`${L.length} 場${warnN?`，${warnN} 場待定`:''}`:''}</small></h2>
+  ${edit?`<div class="row noprint" style="margin-bottom:10px"><button class="btn p" data-rp="auto">⚡ 自動安排</button><button class="btn" data-rp="fill">➕ 只補空的</button>
+   <select id="rpNew" aria-label="要新增的報告">${TY.filter(t=>t.on!==false).sort((a,b)=>(b.f==='x')-(a.f==='x')).map(t=>`<option value="${t.id}">${esc(t.n)}</option>`).join('')}</select><button class="btn" data-rp="add">＋ 新增一場</button></div>`:''}
+  ${sug.length?`<div class="card" style="margin-bottom:10px">📆 行事曆上有：${sug.map(s=>`<button class="btn s" data-rp="sug" data-t="${s.t.id}" data-d="${esc(s.c.d)}">＋ ${repMd(s.c.d)} ${esc(s.t.n)}</button>`).join(' ')}</div>`:''}
+  ${L.length?`<ul class="rpl">${L.map(row).join('')}</ul>`:`<p class="note">這個月還沒有安排報告。${edit?'按「⚡ 自動安排」會列出每週、每月固定的報告並挑好人，再自己調整。':'總醫師按「✏️ 編輯」就可以開始排。'}</p>`}
+  <div class="row noprint" style="margin-top:10px">${edit&&L.length?`<button class="btn ${M.pub?'':'p'}" data-rp="pub">${M.pub?'取消公告':'📣 公告報告'}</button>`:''}${L.length?'<button class="btn" data-rp="copy">📋 複製 LINE 訊息</button>':''}</div>
+  ${edit?'<p class="note">公告後，每個人的「我要報告」（科務入口、LINE 機器人）和科會的 MM 報告人會跟著顯示。題目請不要寫病人資料。</p>':''}</section>`;
+ const cols=TY.filter(t=>t.on!==false&&t.pool!=='pgy'&&P.some(p=>A[p.id].by[t.id]));
+ const all=edit?repPpl():P;
+ const bal=`<section class="card"><h2>⚖️ 每人累計 <small>到 ${+ym.slice(5)} 月為止的 ${win} 個月</small></h2><div class="gwrap" style="max-height:none"><table class="sx"><thead><tr><th class="l">名字</th><th>狀況</th><th>本月</th><th>合計</th><th title="合計 ÷ 在科月數 ÷ 份量；數字越小越先排">每月平均</th><th>份量</th>${cols.map(t=>`<th>${esc(t.n)}</th>`).join('')}</tr></thead><tbody>${all.map(p=>{const a=A[p.id]||{by:{}},s=repSt(p),v=((M.st||{})[p.id])||'';
+  return `<tr><td class="l">${esc(nameOf(p.id))} <span class="note">${esc(p.lv||'')}</span></td><td>${edit?`<select data-rpc="st" data-id="${esc(p.id)}" aria-label="${esc(nameOf(p.id))} 這個月的狀況"><option value="">自動（${ST_N[RP.status(Object.assign({},R,{m:Object.assign({},R.m,{[ym]:Object.assign({},M,{st:{}})})}),p,ym,repCur())]}）</option>${['in','back','out','na'].map(k=>`<option value="${k}" ${v===k?'selected':''}>${ST_N[k]}</option>`).join('')}</select>`:s==='in'?'在科':`<span class="chip ${s==='back'?'g':''}">${ST_N[s]}</span>`}</td><td>${a.mon||''}</td><td><b>${a.n||''}</b></td><td>${a.rate?a.rate.toFixed(1):''}</td><td>${edit?`<input type="number" step="0.1" min="0" max="3" style="width:64px" data-rpc="share" data-id="${esc(p.id)}" value="${RP.share(R,p)}" aria-label="${esc(nameOf(p.id))} 份量">`:RP.share(R,p)}</td>${cols.map(t=>`<td>${a.by[t.id]||''}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>
+  <p class="note">「每月平均」低的人先排。份量 1＝一般，總醫師預設 0.3（很少排到）。「剛回科」的人優先排三院區、AUA video、AUA update series。</p></section>`;
+ const T=M.teams||[],inT=new Set(T.flatMap(t=>t.r)),inP=new Set(T.flatMap(t=>t.p)),tn=i=>'ABCDEFGH'[i]+' team',Q=P.filter(p=>p.lv!=='CR'&&repSt(p)!=='out');
+ const tsel=(k,id,cur)=>`<select data-rpc="${k}" data-id="${esc(id)}" aria-label="分到哪個 team"><option value="">未分</option>${T.map((_,i)=>`<option value="${i}" ${cur===i?'selected':''}>${tn(i)}</option>`).join('')}</select>`;
+ const team=edit||T.length?`<section class="card"><h2>👥 ${+ym.slice(5)} 月分 team <small>總醫師不入 team</small></h2>
+  ${edit?`<div class="row" style="margin-bottom:8px"><label class="row" style="flex:1 1 240px">這個月的 PGY<input data-rpc="pgy" value="${esc(pg.join('、'))}" placeholder="名字用、分隔" style="flex:1"></label><label class="row">分成<select id="rpK">${[1,2,3,4,5,6].map(n=>`<option ${n===(T.length||2)?'selected':''}>${n}</option>`).join('')}</select>組</label><button class="btn" data-rp="team">⚡ 平均分組</button></div>`:''}
+  ${T.length?`<ul class="rpl">${T.map((t,i)=>`<li class="rpi"><b>${tn(i)}</b><span>${esc(t.r.map(nameOf).concat(t.p.map(n=>n+'（PGY）')).join('、')||'—')}</span></li>`).join('')}</ul>`:'<p class="note">填好 PGY 名字、選幾組，按「平均分組」。</p>'}
+  ${edit&&T.length?`<details style="margin-top:8px" data-rpd="tm" ${repDet.tm?'open':''}><summary>調整每個人的 team</summary><div class="row" style="margin-top:8px">${Q.map(p=>`<label class="row">${esc(nameOf(p.id))}${tsel('tr',p.id,T.findIndex(t=>t.r.includes(p.id)))}</label>`).join('')}${pg.map(n=>`<label class="row">${esc(n)}（PGY）${tsel('tp',n,T.findIndex(t=>t.p.includes(n)))}</label>`).join('')}</div></details>`:''}
+  ${edit&&T.length&&(Q.some(p=>!inT.has(p.id))||pg.some(n=>!inP.has(n)))?'<p class="note">⚠️ 還有人沒分到 team，可以重新按「平均分組」或在上面調整。</p>':''}</section>`:'';
+ const set=edit?`<section class="card"><details data-rpd="set" ${repDet.set?'open':''}><summary><b>⚙️ 報告種類與規則</b></summary><div class="row" style="margin:10px 0"><label class="row">累計看幾個月<select data-rpc="win">${[3,6,12].map(n=>`<option ${n===win?'selected':''}>${n}</option>`).join('')}</select></label><label class="row">剛回科的人每月優先排<select data-rpc="backMax">${[0,1,2,3].map(n=>`<option ${n===(R.backMax==null?2:+R.backMax)?'selected':''}>${n}</option>`).join('')}</select>場固定報告</label></div>
+  <div class="gwrap" style="max-height:none"><table class="sx"><thead><tr><th>使用</th><th class="l">報告</th><th>多久一次</th><th>預設日期</th><th>一場幾人</th><th title="一場算幾份">算幾份</th><th>剛回科優先</th><th>外run中也排</th><th>總醫師也排</th></tr></thead><tbody>${TY.map(t=>{const ck=(f,v)=>`<input type="checkbox" data-rpc="ty" data-id="${t.id}" data-f="${f}" ${v?'checked':''} aria-label="${esc(t.n)} ${f}">`,q=t.pool==='pgy';
+   return `<tr><td>${ck('on',t.on!==false)}</td><td class="l">${esc(t.n)}${q?' <span class="note">PGY</span>':t.auto===false?' <span class="note">手動選人</span>':''}</td><td>${{w:'每週',m:'每月',h:'半年輪到',x:'臨時'}[t.f]}</td><td>${t.f==='m'||t.f==='w'?`${t.f==='m'?`<select data-rpc="ty" data-id="${t.id}" data-f="nth" aria-label="第幾個">${[['1','第 1 個'],['2','第 2 個'],['3','第 3 個'],['4','第 4 個'],['L','最後一個']].map(([k,n])=>`<option value="${k}" ${String(t.nth||'1')===k?'selected':''}>${n}</option>`).join('')}</select>`:''}<select data-rpc="ty" data-id="${t.id}" data-f="dow" aria-label="星期幾">${t.f==='m'?'<option value="">照行事曆</option>':''}${[1,2,3,4,5,6].map(d=>`<option value="${d}" ${String(t.dow??'')===String(d)?'selected':''}>週${DOW[d]}</option>`).join('')}</select>`:''}</td><td><input type="number" min="1" max="6" style="width:56px" data-rpc="ty" data-id="${t.id}" data-f="c" value="${t.c}" aria-label="${esc(t.n)} 人數"></td><td><input type="number" min="0" max="5" step="0.5" style="width:60px" data-rpc="ty" data-id="${t.id}" data-f="w" value="${t.w}" aria-label="${esc(t.n)} 份量"></td><td>${q?'':ck('pri',t.pri)}</td><td>${q?'':ck('out',t.out)}</td><td>${q?'':ck('cr',t.cr!==false)}</td></tr>`}).join('')}</tbody></table></div><p class="note">會議日期先看科內行事曆（上傳的行程表）；行事曆還沒有時才用這裡的預設日期，國定假日的週四不排。</p></details></section>`:'';
+ return list+team+bal+set}
+const repDet={};
+if(typeof document!=='undefined'){
+document.addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.rpd;if(k)repDet[k]=e.target.open},true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rp]');if(!b)return;const k=b.dataset.rp,id=b.dataset.id,x=RP.live(repR(),ym).find(y=>y.id===id);
+ const up=f=>mutRep((R,M)=>{const y=M.items.find(z=>z.id===id);if(y)f(y)});
+ if(k==='copy'){copyText(repText());return}
+ if(!edit)return;
+ if(k==='auto'||k==='fill')repAuto(k==='auto'?'all':'fill');
+ else if(k==='add'){const it={id:repId(),t:$('#rpNew').value,d:'',who:[],dm:1};mutRep((R,M)=>{if(!M.items.some(y=>y.id===it.id))M.items.push(Object.assign({},it))})}
+ else if(k==='sug'){const t=b.dataset.t,T=RP.typesOf(repR()).find(y=>y.id===t),c=RP.calHits(T,ym,repCal()).find(y=>y.d===b.dataset.d)||{},w=T.cw?repWho(c.who):[],it={id:repId(),t,d:b.dataset.d,who:w,lk:w.length?1:0};mutRep((R,M)=>M.items.push(Object.assign({},it,{who:w.slice()})))}
+ else if(!x&&/^(more|lk|del)$/.test(k))return;
+ else if(k==='more'){const T=RP.typesOf(repR()).find(y=>y.id===x.t)||{c:1},n=Math.max(+x.c||+T.c||1,(x.who||[]).length)+1;up(y=>{y.c=n})}
+ else if(k==='lk'){const v=x.lk?0:1;up(y=>{y.lk=v})}
+ else if(k==='del'){if(((x.who||[]).length||x.topic)&&!confirm('刪除這一場？'))return;up(y=>{y.del=1})}
+ else if(k==='team'){const n=+$('#rpK').value,t=RP.teams(repIn().filter(p=>repSt(p)!=='out'),repM().pgy||[],n,ym);if((repM().teams||[]).length&&!confirm('重新分組？目前的分組會被取代。'))return;mutRep((R,M)=>{M.teams=JSON.parse(JSON.stringify(t))})}
+ else if(k==='pub'){const v=repM().pub?0:Date.now(),n=RP.live(repR(),ym).filter(y=>!(y.who||[]).length||!y.d).length;if(v&&n&&!confirm(`還有 ${n} 場沒有人選或日期未定，仍要公告？`))return;mutRep((R,M)=>{if(v)M.pub=v;else delete M.pub});toast(v?'✓ 已公告':'已改回草稿')}});
+document.addEventListener('change',e=>{const el=e.target,k=el.dataset&&el.dataset.rpc;if(!k)return;const id=el.dataset.id,f=el.dataset.f,v=el.type==='checkbox'?el.checked:String(el.value).trim(),x=RP.live(repR(),ym).find(y=>y.id===id);
+ const up=g=>mutRep((R,M)=>{const y=M.items.find(z=>z.id===id);if(y)g(y)});
+ if((k==='topic'||k==='n')&&/\d{6,}/.test(v)){toast('題目不要放病歷號或長串數字');render();return}
+ if(k==='topic'){if(!x||!edit&&!(me&&(x.who||[]).includes(me)))return;up(y=>{y.topic=v});return}
+ if(!edit)return;
+ if(k==='n')up(y=>{y.n=v});
+ else if(k==='d'){if(v&&v.slice(0,7)!==ym){toast('日期要在這個月；別的月份請先換月份再新增');render();return}up(y=>{y.d=v;y.dm=1})}
+ else if(k==='who'){if(!x)return;const w=(x.who||[]).slice(),i=+el.dataset.i;if(v&&w.includes(v)){toast('這個人已經在這一場');render();return}if(v)w[i<w.length?i:w.length]=v;else w.splice(i,1);up(y=>{y.who=w.slice();y.lk=w.length?1:0})}
+ else if(k==='st')mutRep((R,M)=>{M.st=M.st||{};if(v)M.st[id]=v;else delete M.st[id]});
+ else if(k==='share')mutRep(R=>{R.share=R.share||{};R.share[id]=v===''?'':Math.max(0,+v||0)});
+ else if(k==='win'||k==='backMax')mutRep(R=>{R[k]=+v});
+ else if(k==='ty')mutRep(R=>{R.types=R.types||{};const o=R.types[id]=R.types[id]||{};o[f]=el.type==='checkbox'?v:f==='nth'||v===''?v:+v;if(f==='dow'&&!o.nth&&v!==''&&!RP.TYPES.find(t=>t.id===id).nth)o.nth='1'});
+ else if(k==='pgy'){const L=[...new Set(v.split(/[、,，\/\s]+/).map(s=>s.replace(/^PGY\d?/i,'').slice(0,12)).filter(Boolean))];mutRep((R,M)=>{M.pgy=L.slice();(M.teams||[]).forEach(t=>{t.p=t.p.filter(n=>L.includes(n))})})}
+ else if(k==='tr'||k==='tp')mutRep((R,M)=>{const q=k==='tr'?'r':'p';(M.teams||[]).forEach((t,i)=>{t[q]=t[q].filter(n=>n!==id);if(v!==''&&+v===i)t[q].push(id)})})});
+}
