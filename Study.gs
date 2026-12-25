@@ -911,7 +911,7 @@ function studyLineCmd_(uid, cmd, person) {
   const map = studyLineMap_();
   let email = map[uid] && map[uid].e;
   if (!email) {
-    if (!person) return '請先綁定自己：打「我是 王小明」。';
+    if (!person) return '請先按「我是誰」選自己。';
     email = studyEmailOfPerson_(person.id);
     if (!email) return `找不到「${person.full || person.n}」的讀書帳號：請先用 Google 帳號登入科務入口，在「👤 我的帳號」選「我是 ${person.full || person.n}」，並打開過專科讀書（${STUDY_URL}）。`;
   }

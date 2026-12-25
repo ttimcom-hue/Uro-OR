@@ -49,7 +49,7 @@ const reply = s => s.map(x => (x.body.messages || []).map(m => m.text || m.altTe
 assert.strictEqual(hook([text('說明')], 'wrong').length, 0);
 // 群組裡的一般聊天：不回應、不存
 assert.strictEqual(hook([text('今天午餐吃什麼')]).length, 0);
-assert.ok(/出席/.test(reply(hook([text('說明')]))));
+assert.ok(/全部用按的/.test(reply(hook([text('說明')]))));
 // 還沒綁定按出席 → 提醒先綁定＋卡片
 let r = hook([text('出席')]);
 assert.ok(/我是/.test(reply(r)));
@@ -113,7 +113,20 @@ assert.ok(!ctx.cal['l:m2']);
   assert.strictEqual(msgs(hook([mention('@小幫手 你好', 0, 4)]))[0].type, 'flex');
   // 選單上每個按鈕都有反應；回覆下面附快速按鈕
   for (const a of ['menu', 'today', 'duty', 'mine', 'myduty', 'att', 'cal', 'mtg', 'note', 'who', 'more', 'help', 'study', 'img']) ok(hook([pb('do|' + a)]));
-  assert.strictEqual(hook([pb('do|post')]).length, 0, '群組按發公告只開鍵盤');
+  // 發公告：按了 → 下一則就是內容（不用打 #公告）→ 按確認才發布；別人不能按、按兩下只發一次
+  { const nn = () => store['line/notices'].items.length, n0 = nn(), acts = x => JSON.stringify(x[0].body).match(/draft\|\w+\|\w+/g) || [];
+    for (const src of [undefined, { type: 'user', userId: 'U1' }]) {
+      const before = nn(); assert.ok(/直接打公告內容/.test(reply(hook([pb('do|post', src)]))));
+      if (!src) assert.strictEqual(hook([text('別人在聊天', { type: 'group', groupId: 'g1', userId: 'U2' })]).length, 0);
+      let k = acts(hook([text('週五聚餐', src)])); assert.strictEqual(k.length, 3); assert.strictEqual(nn(), before, '還沒確認不能發');
+      if (!src) assert.strictEqual(hook([text('接下來只是聊天')]).length, 0);
+      assert.ok(/自己按/.test(reply(hook([pb(k[0], { type: 'group', groupId: 'g1', userId: 'U2' })]))));
+      const o = hook([pb(k[0], src)]); assert.ok(/已同步/.test(reply(o)) && /也放進行事曆/.test(JSON.stringify(o))); assert.strictEqual(nn(), before + 1); assert.strictEqual(store['line/notices'].items[0].text, '週五聚餐');
+      assert.ok(/處理過/.test(reply(hook([pb(k[0], src)])))); assert.strictEqual(nn(), before + 1);
+      assert.strictEqual(hook([pb(k[1], src)]).length, 1); }
+    // 私訊直接貼一段文字 → 問要做什麼；取消就不存；太短 → 給選單
+    const D = { type: 'user', userId: 'U1' }; let k = acts(hook([text('12/20 18:30 某會議 地點在大講堂', D)])); assert.strictEqual(k.length, 3); assert.ok(/沒有發布/.test(reply(hook([pb(k[2], D)])))); assert.ok(/處理過/.test(reply(hook([pb(k[0], D)]))));
+    assert.ok(/選單/.test(reply(hook([text('嗯嗯', D)])))); assert.strictEqual(nn(), n0 + 2); store['line/notices'].items.splice(0, 2); }
   assert.strictEqual(hook([pb('do|nope')]).length + hook([pb('xx')]).length + hook([pb('')]).length, 0);
   assert.ok(last(hook([pb('do|cal')])).quickReply.items.some(x => x.action.data === 'do|menu'));
   // 值班可以換日期：前一天、後一天、選日期
@@ -157,9 +170,9 @@ assert.ok(!ctx.cal['l:m2']);
   mk.forEach(x => { const A = x.b.areas; assert.strictEqual(A.length, 10); walk(A); A.forEach((a, i) => A.slice(i + 1).forEach(b => assert.ok(a.bounds.x + a.bounds.width <= b.bounds.x || b.bounds.x + b.bounds.width <= a.bounds.x || a.bounds.y + a.bounds.height <= b.bounds.y, '格子重疊'))); assert.strictEqual(A.reduce((n, a) => n + a.bounds.width * a.bounds.height, 0), 2500 * 1686); });
   const A = mk[0].b.areas, A2 = mk[1].b.areas; assert.strictEqual(A[0].action.type, 'uri'); assert.strictEqual(A[1].action.displayText, '今天');
   assert.strictEqual(A[9].action.type + A[9].action.richMenuAliasId, 'richmenuswitchuro-more'); assert.strictEqual(A2[0].action.richMenuAliasId, 'uro-main');
-  assert.deepStrictEqual([...A2.slice(1).map(a => a.action.data).filter(Boolean)], ['do|note', 'do|myduty', 'do|study', 'do|who', 'do|help']);
+  assert.deepStrictEqual([...A2.slice(1).map(a => a.action.data).filter(Boolean)], ['do|note', 'do|myduty', 'do|study', 'do|sat', 'do|more']);
   assert.strictEqual(menu.filter(x => /richmenu\/alias$/.test(x.url)).length, 2); assert.strictEqual(hook([pb('do|sw')]).length, 0, '換頁不回話');
-  assert.strictEqual(props.LINE_MENU_ID.split(',').length, 2); assert.strictEqual(A[7].action.fillInText, '#公告 ');
+  assert.strictEqual(props.LINE_MENU_ID.split(',').length, 2); assert.strictEqual(A[7].action.inputOption, 'openKeyboard');
   assert.ok(menu.some(x => /user\/all\/richmenu\//.test(x.url)));
   // 圖片上傳失敗：刪掉建到一半的選單、不影響回覆、30 分鐘內不重試
   props.LINE_MENU_V = 'old'; delete cache.linemenutry; menuBad = /content$/; menu.length = 0;
@@ -184,6 +197,39 @@ assert.ok(!ctx.cal['l:m2']);
   store['meeting/plan'] = null; store['common/people'].people.length = 2; delete store['days/' + today]; props.LINE_USERS = JSON.stringify({ U1: 'r1' });
 }
 
+// ---------- 每個功能都要能用按的：從選單開始按遍所有按鈕 ----------
+/* 新增功能時這段沒過＝沒有按鈕按得到。lineDo_ 的每個動作、linePostback_ 的每種按鈕、每個打字指令都要按得到 */
+{
+  const src = fs.readFileSync(path.join(__dirname, '..', 'Line.gs'), 'utf8'), fn = n => { const i = src.indexOf('\nfunction ' + n + '('); return src.slice(i, src.indexOf('\n}', i)); };
+  const ops = [...new Set([...fn('lineDo_').matchAll(/op === '(\w+)'/g)].map(m => m[1]))], kinds = [...new Set([...fn('linePostback_').matchAll(/d\[0\] === '([\w!]+)'/g)].map(m => m[1]))];
+  const cmds = vm.runInContext('LINE_CMDS', ctx);
+  assert.ok(ops.length >= 17 && kinds.length >= 5 && cmds.length >= 15); assert.ok(!/\.match\(\/[^h]/.test(fn('lineCommand_')), '打字指令要寫在 LINE_CMDS，並對應一顆按鈕');
+  const keep = JSON.stringify(store), kp = JSON.stringify(props), kc = Object.assign({}, cache);
+  const crawl = (start, o, quick) => {
+    const seen = new Set(), todo = [...start], got = new Set();
+    const find = x => { if (!x || typeof x !== 'object') return; if (x.quickReply && !quick) { const y = Object.assign({}, x); delete y.quickReply; return find(y); } if (x.type === 'postback' && x.data) todo.push(x.data); Object.values(x).forEach(find); };
+    while (todo.length) {
+      const a = todo.shift(), d = a.split('|'), k = d[0] === 'do' ? d[0] + d[1] + (d[1] === 'remind' ? d[2] : '') : d[0] + (d[0] === 'draft' ? d[2] : '');
+      if (seen.has(k)) continue; seen.add(k); got.add(d[0]); if (d[0] === 'do') got.add('do|' + d[1]);
+      if (d[1] === 'sw') continue;   // 換頁由手機完成
+      if (d[1] === 'img') cache['lineimg:' + o.userId] = JSON.stringify({ id: 'mx', name: '' });
+      const out = hook([{ type: 'postback', replyToken: 'rt', source: o, postback: { data: a, params: {} } }]); assert.ok(out.length, '按了沒反應：' + a); out.forEach(x => find(x.body));
+      if (d[1] === 'post') hook([text('測試公告內容', o)]).forEach(x => find(x.body));
+    }
+    return got;
+  };
+  vm.runInContext('this.S1=JSON.stringify(lineMenuCard_());this.S2=JSON.stringify(LINE_MENU_PAGES.map(lineMenuBody_))', ctx);
+  const datas = j => (j.match(/"data":"([^"]+)"/g) || []).map(x => x.slice(8, -1));
+  for (const [name, s0, o, quick] of [['群組手機', ctx.S1, { type: 'group', groupId: 'g1', userId: 'U1' }, 1], ['群組電腦', ctx.S1, { type: 'group', groupId: 'g1', userId: 'U1' }, 0], ['私訊', ctx.S2, { type: 'user', userId: 'U1' }, 1]]) {
+    const got = crawl(datas(s0), o, quick);
+    const skip = ['who!', 'do|menu'].concat(quick && o.type === 'group' ? [] : ['do|last']);   // who!＝改綁別人時才出現；menu＝選單本身；「用剛剛那張」只有手機群組需要
+    const miss = kinds.concat(ops.map(x => 'do|' + x), cmds.map(c => 'do|' + c[1])).filter(x => !got.has(x) && !skip.includes(x));
+    assert.deepStrictEqual([...new Set(miss)], [], name + '：這些功能沒有按鈕');
+  }
+  // 回覆裡不能再叫人記指令（群組叫出選單除外）
+  const said = src.split('\n').filter(l => !/^\s*(\/\/|\/\*)/.test(l)).join('\n').match(/打「[^」]*」/g) || []; assert.deepStrictEqual([...new Set(said)], ['打「選單」']);
+  Object.keys(store).forEach(k => delete store[k]); Object.assign(store, JSON.parse(keep)); Object.keys(props).forEach(k => delete props[k]); Object.assign(props, JSON.parse(kp)); Object.keys(cache).forEach(k => delete cache[k]); Object.assign(cache, kc);
+}
 // ---------- 專科讀書：讀書、讀書提醒 開／關、每日 07:00 提醒、週日週報 ----------
 const { fakeSheet } = require('./study-env');
 const tabs = {};
@@ -285,7 +331,7 @@ assert.ok(/還沒開放/.test(reply(hook([text('讀書', { type: 'user', userId:
   testMode = 'dead'; v = post('line.test'); assert.ok(v.value.test.ok === false && v.value.test.code === 500); testMode = 'ok';
   // 私訊「說明」：用換來的金鑰回覆，設定頁看得到「最近收到訊息」；金鑰有快取，不會每則都換
   const h = props.LINE_HOOK; calls.length = 0;
-  r = hook([text('說明', dm)], h); assert.ok(/出席/.test(reply(r)) && r[0].auth === 'Bearer ' + TOK);
+  r = hook([text('說明', dm)], h); assert.ok(/全部用按的/.test(reply(r)) && r[0].auth === 'Bearer ' + TOK);
   hook([text('值班', dm)], h); assert.strictEqual(calls.filter(u => /oauth2/.test(u)).length, 0);
   v = post('line.state').value; assert.ok(v.msg && v.msg.t && v.reply.v === 200 && !JSON.stringify(v).includes('說明'));
   assert.strictEqual(ctx.T.lineHook_({ parameter: { line: h }, postData: { contents: '{}' } }).html, 1);   // HtmlService：不會 302
