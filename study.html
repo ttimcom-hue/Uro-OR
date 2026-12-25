@@ -491,7 +491,21 @@ function progView(){const g=gate();if(g&&!D)return g;
 let PD={},plSeq=0,again=false;
 document.addEventListener('change',e=>{const d=e.target.dataset||{};if(d.b==='bbex'&&BB&&BB.src){const m=bbEx();m[d.id]=+e.target.value;localStorage.setItem('study:bbexam',JSON.stringify(m));bbCalc();render()}});
 document.addEventListener('input',e=>{if(/^(gexam|gch|gq)$/.test(e.target.id))PD[e.target.id]=e.target.value});
-async function loadPlan(){if(plBusy)return;plBusy=true;plErr='';render();
+/* 前輩考點清單（試算表「考點」分頁，只有科內看得到；打勾＝講得出來，每人一份） */
+let FO=null,foOpen={};
+async function loadFocus(){try{FO=await api('study.focus');if(tab==='plan')render()}catch(e){}}
+const TIERS={1:'🚀 第一梯隊：必須全拿',2:'🛡️ 第二梯隊：流程不能錯',3:'⚔️ 第三梯隊：穩紮穩打',4:'👻 第四梯隊：抓基本題'};
+function focusCard(){if(!FO||!FO.list.length)return '';const dn=x=>x.points.filter(p=>FO.done[p.id]).length,all=FO.list.reduce((a,x)=>a+x.points.length,0),ok=FO.list.reduce((a,x)=>a+dn(x),0);let t=0;
+ return `<div class="card" id="focus"><h2>🎤 前輩考點清單　<span class="muted" style="font-size:14px">${ok}/${all}</span></h2><p class="muted" style="margin:4px 0">不看書能講出來就打勾。從投報率高的開始。</p>
+ ${FO.list.map(x=>{const h=x.tier!==t?`<h3 style="margin:14px 0 4px;font-size:15px">${esc(TIERS[x.tier]||'其他')}</h3>`:'';t=x.tier;
+ return h+`<details class="topic" data-fo="${esc(x.topic)}" ${foOpen[x.topic]?'open':''}><summary><span>${esc(x.topic)} <span class="tag">投報率 ${esc(x.roi)}</span></span><span class="muted t">${dn(x)}/${x.points.length}</span></summary>
+ <p style="margin:6px 0"><b>難度</b>　${esc(x.hard)}<br><b>讀什麼</b>　${esc(x.prep)}</p>${x.tip?`<div class="rv" style="border-left:4px solid var(--gold);padding-left:10px">${esc(x.tip)}</div>`:''}
+ ${x.points.map(p=>`<button class="chk ${FO.done[p.id]?'on':''}" data-fotick="${esc(p.id)}" aria-pressed="${!!FO.done[p.id]}"><span class="bx">${FO.done[p.id]?'✓':''}</span><span>${esc(p.t)}</span></button>`).join('')}
+ <button class="btn small" data-act="practice" data-topic="${esc(x.topic)}">練這類的題目</button></details>`}).join('')}</div>`}
+document.addEventListener('toggle',e=>{const d=e.target;if(d.dataset&&d.dataset.fo)foOpen[d.dataset.fo]=d.open},true);
+document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-fotick]');if(!b||!FO)return;const id=b.dataset.fotick,on=!FO.done[id],set=v=>{if(v)FO.done[id]=1;else delete FO.done[id];if(tab==='plan')render()};
+ set(on);try{await api('study.focusTick',{id,on})}catch(x){set(!on);alert('存不起來：'+x.message)}});
+async function loadPlan(){if(plBusy)return;plBusy=true;plErr='';render();if(!FO)loadFocus();
  const s=plSeq;try{const p=await api('study.plan');if(s===plSeq){PL=p;cSet('plan',PL);syncWk()}}catch(e){if(s===plSeq){plErr=e.message;PL=null}}plBusy=false;render()}
 async function toggleRead(ch,done){plBusy=true;render();try{PL=await api('study.read',{ch,done});P=null;syncWk()}catch(e){alert('存不起來：'+e.message)}plBusy=false;render()}
 async function saveGoal(){const c=$('#gch').value,q=$('#gq').value;try{PL=await api('study.planSet',{chapters:c,questions:q});plSeq++;delete PD.gch;delete PD.gq;syncWk()}catch(e){alert('存不起來：'+e.message)}render()}
@@ -518,6 +532,7 @@ function planView(){const g=gate();if(g&&!D)return g;
  <details${PD.gch!=null||PD.gq!=null?' open':''}><summary class="muted" style="cursor:pointer">調整每週目標</summary><div class="goal">${ph.reading?`<label>章 <input id="gch" type="number" min="0" max="500" inputmode="numeric" value="${esc(PD.gch??(c.custom?c.goal:''))}" placeholder="自動 ${c.auto}"></label>`:'<input id="gch" type="hidden" value="">'}
  <label>題 <input id="gq" type="number" min="0" max="500" inputmode="numeric" value="${esc(PD.gq??(q.custom?q.goal:''))}" placeholder="自動 ${q.auto}"></label><button class="btn small" data-act="goalsave">儲存</button></div><p class="muted" style="margin:6px 0 0">空白＝自動（章數：階段剩下的章平均分到每週；題數：每日題數 × 7）。</p></details></div>
  ${examCard()}
+ ${focusCard()}
  ${ph.reading?`<div class="card"><h2>本週要讀</h2>${c.list.length?c.list.map(x=>`<button class="chk ${x.read?'on':''}" data-read="${x.ch}" data-on="${x.read?1:0}" ${plBusy?'disabled':''}><span class="bx">${x.read?'✓':''}</span><span><b>Ch ${x.ch}</b> ${esc(x.name)}<br><span class="muted">${esc(x.topic)}・${esc(x.pri)}優先${x.link?`　<a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">筆記</a>`:''}</span></span></button>`).join(''):`<p class="muted">${c.unread?'本週目標已經讀完 🎉':'這個階段的章節都讀完了 🎉'}</p>`}
  <p class="muted" style="margin:6px 0 0">讀完就按一下，會記下日期（寫進題庫試算表的章節分頁）。</p>
  ${c.unread?`<p class="${c.late?'warn':'muted'}" style="margin:6px 0 0">還有 ${c.unread} 章沒讀（共 ${c.total} 章）。照每週 ${c.goal} 章，${c.finish?`預計 ${c.finish.replace(/-/g,'/')} 讀完${c.late?`，晚於階段結束 ${ph.to.replace(/-/g,'/')}，要加快或調高目標`:''}`:'目標設 0 就不會排進度'}。</p>`:''}</div>

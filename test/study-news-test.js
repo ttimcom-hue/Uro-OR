@@ -64,6 +64,7 @@ function setup() {
   ok('錯題對應試驗：同主題又提到同一種藥才算');
 
   let chromium; try { ({ chromium } = require('playwright')); } catch (e) { console.log('（沒有 playwright，略過瀏覽器測試）'); return; }
+  E.sheets['考點'].data.push(['外傷', 1, '易', '超好', '假教科書', '假考點甲\n假考點乙 <b>', '假提醒']);
   E.sessEmail_ = s => (s === 'sess1' ? 'r3@example.com' : '');
   const browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const errs = []; page.on('pageerror', e => errs.push(String(e)));
@@ -92,9 +93,15 @@ function setup() {
   await page.click('.nwt summary'); assert.ok(await page.isVisible('text=60%'));
   if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-trial.png' });
   await page.selectOption('#nwtopic', ''); await page.click('[data-nw=new]'); assert.strictEqual(await page.locator('.nwt').count(), 1);
+  // 計畫分頁的前輩考點清單
+  await page.evaluate(() => { location.hash = 'plan'; }); await page.waitForSelector('#focus');
+  await page.click('#focus summary'); await page.click('#focus [data-fotick] >> nth=0');
+  await page.waitForSelector('#focus [aria-pressed=true]'); assert.ok(await page.isVisible('#focus >> text=假考點乙'), '打勾後不會收起來');
+  await page.waitForTimeout(100); assert.ok(E.sheets['計畫'].data.some(r => /\{"/.test(String(r[5]))));
+  if (process.env.GSHOT) await page.locator('#focus').screenshot({ path: process.env.GSHOT + '-focus.png' });
   assert.ok(!(await page.evaluate(() => window.XSS)), '文字有跳脫'); assert.deepStrictEqual(errs, []);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '手機不會左右捲');
   await browser.close();
-  ok('網頁：指引、試驗、搜尋、主題、本週新增、加入單字卡、跳脫');
+  ok('網頁：指引、試驗、搜尋、主題、本週新增、加入單字卡、前輩考點清單打勾、跳脫');
   console.log(`\n全部通過（${n} 項）`);
 })().catch(e => { console.error(e); process.exit(1); });
