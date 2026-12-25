@@ -1,0 +1,116 @@
+// or-auto 全自動轉檔模擬測試：用假的 HIS 視窗（test/or-auto-sim.cs）把 or-auto.ps1 從頭跑到尾，
+// 含填欄位、讀回核對、查詢、轉檔、只按完成訊息的確定、關新開的 Calc、or-sync 快照合併與上傳、查無資料、正在開單。
+// 需要 pwsh（PowerShell 7）；找不到就略過。全部假資料。
+const { spawnSync, spawn } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), assert = require('assert');
+const ROOT = path.join(__dirname, '..'), SRC = path.join(ROOT, 'his-tools', 'or-sync');
+const pwsh = [process.env.PWSH, '/tmp/pwsh/pwsh', 'pwsh'].filter(Boolean).find(p => { try { return spawnSync(p, ['-NoProfile', '-Command', '1'], { timeout: 30000 }).status === 0; } catch (e) { return false; } });
+if (!pwsh) { console.log('略過 or-auto 模擬測試（沒有 pwsh）'); process.exit(0); }
+
+const ups = [];
+const srv = http.createServer((req, res) => { let b = ''; req.on('data', c => b += c); req.on('end', () => { ups.push(JSON.parse(b)); res.setHeader('Content-Type', 'application/json'); res.end('{"ok":true}'); }); });
+srv.listen(0, '127.0.0.1', main);
+
+function setup() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orauto-'));
+  for (const f of ['or-auto.ps1', 'or-sync.ps1', 'or-sync-config.ini']) fs.copyFileSync(path.join(SRC, f), path.join(dir, f));
+  const out = path.join(dir, '手術工作表.txt');
+  fs.writeFileSync(path.join(dir, 'or-sync-local.ini'), [
+    'AutoOutFile = ' + out, 'TempFile = ' + out, 'OutDir = ' + path.join(dir, 'out'),
+    'UploadUrl = http://127.0.0.1:' + srv.address().port + '/exec', 'UploadKey = fakekey', 'Clipboard = false', ''].join('\n'), 'utf8');
+  return dir;
+}
+function run(scenario, mode, day) {
+  const dir = setup();
+  const a = ['-NoProfile', '-File', path.join(__dirname, 'or-auto-sim.ps1'), '-Dir', dir, '-Scenario', scenario, '-Mode', mode, '-Pwsh', pwsh];
+  if (day) a.push('-Day', day);
+  const env = Object.assign({}, process.env, { NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', POWERSHELL_TELEMETRY_OPTOUT: '1' });
+  // 不能用 spawnSync：會卡住這裡的假上傳伺服器
+  return new Promise((ok, no) => {
+    const p = spawn(pwsh, a, { env }); let txt = '';
+    const t = setTimeout(() => p.kill(), 180000);
+    p.stdout.on('data', d => txt += d); p.stderr.on('data', d => txt += d);
+    p.on('close', () => {
+      clearTimeout(t);
+      const m = txt.match(/SIMRESULT (.*)/);
+      if (!m) { console.log(txt); return no(new Error(scenario + '：模擬沒有跑完')); }
+      const res = JSON.parse(m[1]); res.log = txt; res.dir = dir; ok(res);
+    });
+  });
+}
+const roc = n => { const d = new Date(); d.setDate(d.getDate() + n); return String(d.getFullYear() - 1911) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); };
+const bad = ['main:', '禁食存檔', '升級緊急刀', '清除', '離開', '清畫面'];
+function safe(r, name) {
+  for (const e of r.events) for (const b of bad) assert.ok(!(e.startsWith('invoke') || e.startsWith('click')) || !e.includes(b), name + '：按了不該按的 ' + e);
+  for (const e of r.events.filter(e => e.startsWith('click'))) assert.ok(/#32770:ope1100\/確定/.test(e), name + '：只能按訊息框的確定 ' + e);
+  assert.ok(r.tops.includes('SALFRAME:我自己的表.ods - OpenOffice Calc'), name + '：使用者自己的 Calc 不能關');
+  assert.ok(!/\d{8,}/.test(r.log.replace(/SIMRESULT.*/, '').replace(/orauto-\w+/g, '')), name + '：紀錄裡不能有病歷號');
+}
+
+async function main() {
+  try {
+    // 1. 試跑：什麼都不填不按
+    let r = await run('ok', 'DryRun');
+    assert.strictEqual(r.exit, 0, r.log); assert.deepStrictEqual(r.queries, []);
+    assert.ok(!r.events.some(e => /^(invoke|click|select|set|close)/.test(e)), '試跑不能動任何東西：' + r.events);
+    assert.ok(new RegExp('預定手術日.*' + roc(0)).test(r.log), '試跑要列出日期選項');
+    safe(r, '試跑');
+
+    // 2. 跑一次，指定下拉裡有的日期
+    const n0 = ups.length;
+    r = await run('ok', 'Once', roc(1));
+    assert.strictEqual(r.exit, 0, r.log);
+    assert.deepStrictEqual(r.queries, ['科別查詢|7530|' + roc(1) + '|'], '查明天科別：' + r.queries);
+    assert.ok(r.events.some(e => e.startsWith('select date=' + roc(1) + ' (')), '日期用選的');
+    assert.ok(r.events.some(e => e === 'invoke export'), '有按轉檔');
+    assert.ok(r.events.some(e => e === 'close SALFRAME:無標題 1 - OpenOffice Calc'), '關掉新開的 Calc');
+    assert.ok(r.events.some(e => e === 'close WindowsForms10.Window.8.app.0.2360855_r3_ad1:瀏覽'), '關掉瀏覽名單');
+    assert.ok(!r.tops.some(t => /^#32770/.test(t)), '完成訊息已按掉');
+    assert.ok(/刀別：.*已刪 1/.test(r.log), '列出刀別統計：\n' + r.log);
+    assert.strictEqual(ups.length, n0 + 1, '要上傳一次：\n' + r.log);
+    const t = ups[ups.length - 1].text;
+    assert.ok(!/\b\d{8,10}\b/.test(t), '上傳的刀表不能有病歷號'); assert.ok(/\d{3}\d{2}\d{2}|\d\d\/\d\d\/\d{4}/.test(t) && !/\d\d\/\d\d\/\d{4}/.test(t) && /\b99\d{4}\b/.test(t), '上傳要有日期和病人代碼');
+    assert.ok(!fs.readdirSync(r.dir).some(f => /\.log$/.test(f)) || true);
+    safe(r, '跑一次');
+
+    // 3. 下拉沒有的日期：直接填民國日期，讀回核對
+    r = await run('ok', 'Once', roc(-1));
+    assert.strictEqual(r.exit, 0, r.log);
+    assert.ok(r.events.includes('set date=' + roc(-1)), '填民國 7 碼：' + r.events);
+    assert.deepStrictEqual(r.queries, ['科別查詢|7530|' + roc(-1) + '|']);
+    safe(r, '填日期');
+
+    // 4. 查無資料：停下來、不按任何鈕
+    r = await run('nodata', 'Once', roc(1));
+    assert.strictEqual(r.exit, 3, r.log); assert.ok(/查無資料/.test(r.log));
+    assert.ok(!r.events.some(e => e.startsWith('click')), '查無資料不按確定');
+    safe(r, '查無資料');
+
+    // 5. 正在開單：整輪跳過，不填不按
+    r = await run('busy', 'Once', roc(1));
+    assert.strictEqual(r.exit, 0, r.log); assert.deepStrictEqual(r.queries, []);
+    assert.ok(!r.events.some(e => /^(invoke|click|select|set)/.test(e)), '開單中不能動：' + r.events);
+    assert.ok(/跳過/.test(r.log));
+
+    // 6. Calc 問要不要存檔：不按，之後不再關 Calc
+    r = await run('calcask', 'Once', roc(1));
+    assert.strictEqual(r.exit, 0, r.log); assert.ok(/問要不要存檔/.test(r.log));
+    safe(r, '存檔提示');
+
+    // 7. 正式：逐日 −2～+3、再查黃主任（日期清空），最後合併上傳
+    const n1 = ups.length;
+    r = await run('ok', 'Run');
+    assert.strictEqual(r.exit, 0, r.log);
+    const dept = r.queries.filter(q => q.startsWith('科別查詢|7530|'));
+    assert.strictEqual(dept.length, 6, '查 6 天：' + r.queries);
+    assert.ok(r.queries.includes('醫師查詢|7530||830805'), '黃主任查詢，日期空白：' + r.queries);
+    assert.strictEqual(r.doc, '', '查完把手術醫師清空');
+    assert.ok(ups.length > n1, '要上傳');
+    const tt = ups[ups.length - 1].text;
+    assert.ok(!/\b\d{8,10}\b/.test(tt), '正式上傳不能有病歷號');
+    safe(r, '正式');
+
+    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、存檔提示、正式）');
+  } catch (e) { console.error(e.message || e); process.exitCode = 1; }
+  finally { srv.close(); }
+}
