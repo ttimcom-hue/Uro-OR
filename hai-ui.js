@@ -30,7 +30,7 @@
   const AI_PAGE = 'https://intraportal.chimei.org.tw/aoaigenir/', AI_RE = /^https:\/\/([a-z0-9-]+\.)*chimei\.org\.tw$/i;
   let RL = null;   // {w, msg, cb}
   function relay(tpl, items, cb, from) {
-    const w = window.open(AI_PAGE, 'hai_relay');
+    const w = window.open((H.page && H.page()) || AI_PAGE, 'hai_relay');   // 有存自己的院內 AI 網址就用它（入口帶的身分參數）
     if (!w) return false;
     RL = { w, cb, sent: false, msg: { haiForm: 'batch', tpl, items, back: true, from: from || document.title.split(/[・|｜]/)[0].trim().slice(0, 12) } };
     return true;
