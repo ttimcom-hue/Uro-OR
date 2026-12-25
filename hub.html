@@ -347,12 +347,13 @@ function people(){if(S.err==='nosync')return setupCard();const all=P();
  return `<section class="card"><h2>人員名冊 <small>主治 ${cnt('VS')}・Fellow ${cnt('F')}・住院醫師 ${cnt('R')}・專科護理師 ${cnt('NP')}；所有工具共用這份名單。改姓名、級別、在職會同步到刀房調度板；手術能力在調度板設定。${S.people&&S.people.seeded?'<b>目前顯示的是從調度板帶入的名單，第一次修改後就會存成正式名冊。</b>':''}</small></h2>
  <div class="row" style="margin-bottom:10px"><div class="seg">${[['cur','在職'],['off','已離開'],['all','全部']].map(([k,v])=>`<button class="${filt===k?'on':''}" data-act="filt" data-v="${k}">${v}</button>`).join('')}</div>
   <button class="btn p" data-act="add" data-r="R">＋住院醫師</button><button class="btn" data-act="add" data-r="VS">＋主治醫師</button><button class="btn" data-act="add" data-r="F">＋Fellow</button><button class="btn" data-act="add" data-r="NP">＋專科護理師</button><span class="note" id="pmsg">${saving?'儲存中…':''}</span></div>
- <table class="stack"><thead><tr><th>簡稱（排班顯示）</th><th>全名</th><th>英文名／LINE 暱稱</th><th>身分</th><th>級別／職稱</th><th>在職</th></tr></thead><tbody>
+ <table class="stack"><thead><tr><th>簡稱（排班顯示）</th><th>全名</th><th>英文名／LINE 暱稱</th><th>身分</th><th>級別／職稱</th><th title="院內人事號，院內小工具「快速開啟病歷」用">人事號</th><th>在職</th></tr></thead><tbody>
  ${L.map(p=>`<tr class="${p.on===false?'off':''}"><td data-l="簡稱"><input data-ch="pf" data-id="${esc(p.id)}" data-f="n" value="${esc(p.n)}" style="width:100px"></td><td data-l="全名"><input data-ch="pf" data-id="${esc(p.id)}" data-f="full" value="${esc(p.full||'')}" style="width:110px"></td><td data-l="英文名／暱稱"><input data-ch="pf" data-id="${esc(p.id)}" data-f="en" value="${esc(p.en||'')}" placeholder="例：Gary、Jeremy Lin" title="LINE 公告裡 @ 的名字，多個用逗號分隔；AI 辨識公告時換成中文名" style="width:120px"></td>
   <td data-l="身分"><select data-ch="pf" data-id="${esc(p.id)}" data-f="role">${Object.entries(ROLE).map(([k,v])=>`<option value="${k}" ${p.role===k?'selected':''}>${v}</option>`).join('')}</select></td>
   <td data-l="級別／職稱">${p.role==='R'?`<select data-ch="pf" data-id="${esc(p.id)}" data-f="lv">${['R1','R2','R3','R4','R5','CR'].map(l=>`<option ${p.lv===l?'selected':''}>${l}</option>`).join('')}</select>`:p.role==='F'?'Fellow':`<input data-ch="pf" data-id="${esc(p.id)}" data-f="lv" value="${esc(p.lv||'')}" placeholder="${p.role==='NP'?'專科護理師':'部長、主任…'}" style="width:110px">`}</td>
+  <td data-l="人事號"><input data-ch="pf" data-id="${esc(p.id)}" data-f="iu" value="${esc(p.iu||'')}" placeholder="例 B12345" autocomplete="off" style="width:90px;text-transform:uppercase"></td>
   <td data-l="在職"><label class="row" style="gap:4px"><input type="checkbox" data-ch="pf" data-id="${esc(p.id)}" data-f="on" ${p.on!==false?'checked':''} style="min-height:0">${p.on!==false?'在職':'已離開'}</label></td></tr>`).join('')}</tbody></table>
- <p class="note">離開的人請取消「在職」而不要刪除，舊的排班紀錄才對得起來。名冊只放姓名與職級，請勿填病人資料。</p></section>`}
+ <p class="note">離開的人請取消「在職」而不要刪除，舊的排班紀錄才對得起來。名冊只放姓名、職級和人事號（院內小工具「🔎 快速開啟病歷」用），請勿填病人資料。</p></section>`}
 
 function links(){if(S.err==='nosync')return setupCard();const it=(S.links&&S.links.items)||[];
  return `<section class="card"><h2>常用連結 <small>全科共用，顯示在首頁</small></h2><table class="stack"><thead><tr><th>名稱</th><th>網址</th><th>說明</th><th></th></tr></thead><tbody>${it.map((l,i)=>`<tr><td data-l="名稱"><input data-ch="lf" data-i="${i}" data-f="n" value="${esc(l.n)}"></td><td data-l="網址"><input data-ch="lf" data-i="${i}" data-f="u" value="${esc(l.u)}" placeholder="https://" style="width:100%"></td><td data-l="說明"><input data-ch="lf" data-i="${i}" data-f="d" value="${esc(l.d||'')}"></td><td><button class="btn s" data-act="ldel" data-i="${i}">刪除</button></td></tr>`).join('')}</tbody></table>
@@ -913,7 +914,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  if(k==='ldel'){S.links.items.splice(+b.dataset.i,1);render();saveLinks()}
  if(k==='conn'){const u=$('#u').value.trim();if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)){alert('網址應以 https://script.google.com/ 開頭');return}gs={url:u,token:$('#tk').value.trim(),on:true};LS.set('gsync',gs);load()}});
 document.addEventListener('change',e=>{const el=e.target;const v=el.type==='checkbox'?el.checked:el.value.trim();
- if(el.dataset.ch==='pf'){const id=el.dataset.id,f=el.dataset.f;savePeople(R=>{const p=R.people.find(x=>x.id===id);if(!p)return;p[f]=v;if(f==='role')p.lv=v==='R'?'R1':v==='F'?'Fellow':v==='NP'?'專科護理師':'主治醫師';p.ts=Date.now()})}
+ if(el.dataset.ch==='pf'){const id=el.dataset.id,f=el.dataset.f;let v2=v;if(f==='iu')v2=String(v||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');savePeople(R=>{const v=v2;const p=R.people.find(x=>x.id===id);if(!p)return;p[f]=v;if(f==='role')p.lv=v==='R'?'R1':v==='F'?'Fellow':v==='NP'?'專科護理師':'主治醫師';p.ts=Date.now()})}
  if(el.dataset.ch==='fbDone'||el.dataset.ch==='fbRe'){const id=el.dataset.id,f=el.dataset.ch==='fbDone';fbSave(L=>{const x=L.find(y=>y.id===id);if(x){if(f)x.st=v?'done':'new';else x.re=v}})}
  if(el.dataset.ch==='lf'){S.links.items[+el.dataset.i][el.dataset.f]=v;saveLinks()}});
 addEventListener('hashchange',render);

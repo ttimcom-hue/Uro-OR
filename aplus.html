@@ -51,7 +51,7 @@ details>:not(summary){font-size:14px}
 <main>
 
 <nav class="toc">
- <a href="#open"><b>🔎 快速開啟病歷</b><span>輸入病歷號，直接開病歷彙總</span></a>
+ <a href="#open"><b>🔎 快速開啟病歷</b><span>輸入人事號一鍵開病歷系統，病歷號可不填</span></a>
  <a href="#epr"><b>📋 病歷匯出</b><span>EPR 病歷存成文字檔／Excel／新病人交班單</span></a>
  <a href="#note"><b>📝 A+ 病歷</b><span>A+ 幫你寫 Progress／Discharge note</span></a>
  <a href="#aplus"><b>🧩 A+ 交班小幫手</b><span>A+ 整理病人，寫進黃部長交班單</span></a>
@@ -61,15 +61,23 @@ details>:not(summary){font-size:14px}
 <p class="tip">📌 <b>書籤怎麼放</b>：Chrome 按 <code>Ctrl+Shift+B</code> 叫出書籤列，用滑鼠把藍色按鈕<b>拖到書籤列放開</b>（不要用點的）。只要拖一次，之後工具更新會自動用最新版。</p>
 
 <section id="open">
- <h2>🔎 快速開啟病歷<span class="where">任何網頁</span></h2>
+ <h2>🔎 快速開啟病歷<span class="where">院內電腦</span></h2>
+ <p class="lead">輸入人事號就能一鍵打開病歷系統，<b>不用輸病歷號</b>；有填病歷號就直接開那位病人。</p>
  <div class="row">
-  <input id="eprNo" inputmode="numeric" placeholder="病歷號" style="font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;width:160px;background:var(--card);color:var(--ink)">
-  <button class="btn" id="eprOpen">開啟病歷彙總 ↗</button>
+  <select id="eprWho" style="font:inherit;padding:8px 6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)"><option value="">選自己…</option></select>
+  <input id="eprIuser" placeholder="人事號（例如 B12345）" autocomplete="off" style="font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;width:170px;background:var(--card);color:var(--ink);text-transform:uppercase">
+  <input id="eprNo" inputmode="numeric" placeholder="病歷號（可不填）" style="font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;width:150px;background:var(--card);color:var(--ink)">
+  <button class="btn" id="eprOpen">開啟病歷 ↗</button>
   <span class="mut" id="eprTplState"></span>
  </div>
+ <div class="row" id="eprBmRow" style="display:none">
+  <a class="btn o" id="eprBm" href="#" target="_blank" rel="noopener">🔗 病歷系統</a>
+  <span class="mut">← 拖到書籤列，之後點一下就打開病歷系統（已帶你的人事號）</span>
+ </div>
+ <p class="mut">選自己的名字會帶入<a href="hub.html#people">人員名冊</a>上的人事號（名冊上沒有就自己輸入，可以順便補到名冊）。這台電腦會記住，和交班網站的「🔗 病歷」共用。只有院內電腦連得到病歷系統。</p>
  <details>
-  <summary>第一次使用／開不了：設定病歷網址</summary>
-  <p class="mut">在 EPR 查到<b>任一位病人</b>，把網址列整段網址貼到這裡按儲存（只存在這台電腦）。登入過期開不了時再貼一次。也可以改用病歷匯出面板的「🔎 開啟病歷」，會自動記住。</p>
+  <summary>開不了：改用自己的病歷網址</summary>
+  <p class="mut">病歷系統的連線碼換新時，內建網址會開不了。這時在 EPR 查到<b>任一位病人</b>，把網址列整段網址貼到這裡按儲存（只存在這台電腦），並通知改程式。</p>
   <textarea id="eprTpl" rows="2" placeholder="https://ykmrs2.chimei.org.tw/EPR/#/index?iuser=...&ipatient=..." style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
   <div class="row"><button class="btn o" id="eprTplSave">儲存網址</button><button class="btn o" id="eprTplClear">清除</button></div>
  </details>
@@ -355,28 +363,46 @@ const noteLoaderSrc='(function(){var S='+JSON.stringify(HOX_SRC)+";function next
 const noteHref='javascript:'+encodeURIComponent(noteLoaderSrc);
 (function(){const a=$('#noteLoader');if(a)a.setAttribute('href',noteHref);})();
 document.addEventListener('click',e=>{if(e.target.id!=='noteCopy')return;e.preventDefault();(navigator.clipboard?navigator.clipboard.writeText(noteHref):Promise.reject()).then(()=>$('#noteMsg').textContent='✔ 已複製：在書籤列按右鍵「新增網頁」，網址欄貼上',()=>prompt('請全選複製書籤網址：',noteHref))});
-/* ==快速開啟病歷== 輸入病歷號，用使用者自己存的網址樣板（只替換 ipatient）開啟病歷彙總 */
-const EPR_TPL_KEY='epr:urlTemplate';
-const EPR_TPL_DEFAULT='https://ykmrs2.chimei.org.tw/EPR/#/index?ihosp=10&from=3000&ipatient=0';
+/* ==快速開啟病歷== 人事號＋內建病歷系統網址（同 handoff.html 的 EPR_URL），病歷號可不填；
+   有存自己的網址樣板時優先用樣板。人事號存 localStorage 'or:eprIuser'（JSON，和交班網站共用） */
+const EPR_TPL_KEY='epr:urlTemplate',EPR_IU_KEY='or:eprIuser';
+const EPR_BASE=u=>`https://ykmrs2.chimei.org.tw/EPR/#/index?iuser=${encodeURIComponent(u)}&CC=Z0THzBXeMBg&ihosp=10&from=3000`;
 function eprGetTpl(){try{return localStorage.getItem(EPR_TPL_KEY)||''}catch(e){return''}}
-function eprBuildUrl(no){let t=eprGetTpl()||EPR_TPL_DEFAULT;no=encodeURIComponent(no);
- if(/[?&]ipatient=/.test(t))return t.replace(/([?&]ipatient=)[^&]*/,'$1'+no);
- return t+(/[?&]/.test(t.split('#').pop())?'&':'?')+'ipatient='+no;}
-function eprTplState(){const el=$('#eprTplState');if(!el)return;const t=eprGetTpl();el.textContent=t?'（已設定你的網址 ✓）':'（尚未設定網址，先在下方設定）';el.style.color=t?'var(--ok,#1f8a5b)':'var(--mut)';}
+function eprGetIuser(){try{const v=localStorage.getItem(EPR_IU_KEY);if(v)return String(JSON.parse(v)||'');return localStorage.getItem('epr:iuser')||''}catch(e){return''}}
+function eprSetIuser(u){try{u?localStorage.setItem(EPR_IU_KEY,JSON.stringify(u)):localStorage.removeItem(EPR_IU_KEY)}catch(e){}}
+function eprBuildUrl(no,iu){const t=eprGetTpl();no=String(no||'').trim();
+ if(!t){const base=EPR_BASE(iu);return no?base+'&ipatient='+encodeURIComponent(no):base}
+ if(!no)return t.replace(/[?&]ipatient=[^&]*/,'');
+ if(/[?&]ipatient=/.test(t))return t.replace(/([?&]ipatient=)[^&]*/,'$1'+encodeURIComponent(no));
+ return t+(/[?&]/.test(t.split('#').pop())?'&':'?')+'ipatient='+encodeURIComponent(no);}
+function eprTplState(){const el=$('#eprTplState');if(!el)return;const t=eprGetTpl();el.textContent=t?'（用你存的網址）':'';el.style.color='var(--mut)';
+ const iu=eprGetIuser(),r=$('#eprBmRow'),a=$('#eprBm');if(r&&a){r.style.display=iu?'':'none';if(iu)a.setAttribute('href',eprBuildUrl('',iu))}}
 (function(){
- const open=()=>{const no=($('#eprNo').value||'').trim();if(!no){$('#eprNo').focus();return}
-  if(!eprGetTpl()){$('#eprTplState').textContent='請先在下方「設定病歷網址」貼上你目前的 EPR 網址';return}
-  window.open(eprBuildUrl(no),'_blank','noopener')};
+ const iuIn=$('#eprIuser');if(iuIn){iuIn.value=eprGetIuser();iuIn.addEventListener('change',()=>{eprSetIuser((iuIn.value||'').trim().toUpperCase());eprTplState()})}
+ const open=()=>{const iu=((iuIn&&iuIn.value)||'').trim().toUpperCase();
+  if(!iu&&!eprGetTpl()){$('#eprTplState').textContent='請先輸入你的人事號';iuIn&&iuIn.focus();return}
+  if(iu){eprSetIuser(iu);iuIn.value=iu}eprTplState();
+  window.open(eprBuildUrl($('#eprNo').value,iu),'_blank','noopener')};
  const o=$('#eprOpen');if(o)o.onclick=open;
- const inp=$('#eprNo');if(inp)inp.addEventListener('keydown',e=>{if(e.key==='Enter')open()});
+ ['#eprNo','#eprIuser'].forEach(id=>{const inp=$(id);if(inp)inp.addEventListener('keydown',e=>{if(e.key==='Enter')open()})});
  const sv=$('#eprTplSave');if(sv)sv.onclick=()=>{const v=($('#eprTpl').value||'').trim();
   if(!/ipatient=/.test(v)){$('#eprTplState').textContent='網址裡要有 ipatient=（請用有查到病人的那一頁網址）';$('#eprTplState').style.color='var(--mut)';return}
   let kept=false;try{localStorage.setItem(EPR_TPL_KEY,v);kept=localStorage.getItem(EPR_TPL_KEY)===v}catch(e){}
   eprTplState();
-  if(!kept){const el=$('#eprTplState');el.textContent='⚠ 這個網頁無法儲存網址（常見於 Google 版網頁）。請改用病歷頁上書籤面板的「🔎 開啟病歷」——它會自動記住，不用再貼。';el.style.color='#c77d00'}};
+  if(!kept){const el=$('#eprTplState');el.textContent='⚠ 這個網頁無法儲存網址（常見於 Google 版網頁）。';el.style.color='#c77d00'}};
  const cl=$('#eprTplClear');if(cl)cl.onclick=()=>{try{localStorage.removeItem(EPR_TPL_KEY)}catch(e){}$('#eprTpl').value='';eprTplState()};
  const tpl=$('#eprTpl');if(tpl)tpl.value=eprGetTpl();
  eprTplState();
+ /* 名冊（common/people，公開資料）選人 → 帶入人事號 iu；預選順序：上次選的、登入偏好的「我是誰」 */
+ const who=$('#eprWho');if(!who)return;
+ const fill=(L)=>{const cur=(()=>{try{return localStorage.getItem('epr:who')||''}catch(e){return''}})()||((window.AUTH&&AUTH.prefs&&AUTH.prefs().me)||'');
+  who.innerHTML='<option value="">選自己…</option>'+L.map(p=>`<option value="${esc(p.id)}" ${p.id===cur?'selected':''}>${esc(p.full||p.n)}${p.iu?'':'（名冊沒有人事號）'}</option>`).join('');
+  who.onchange=()=>{const p=L.find(x=>x.id===who.value);try{localStorage.setItem('epr:who',who.value)}catch(e){}
+   if(p&&p.iu&&iuIn){iuIn.value=String(p.iu).toUpperCase();eprSetIuser(iuIn.value);eprTplState()}else if(p&&iuIn){iuIn.focus()}};
+  const p=L.find(x=>x.id===cur);if(p&&p.iu&&iuIn&&!iuIn.value){iuIn.value=String(p.iu).toUpperCase();eprSetIuser(iuIn.value);eprTplState()}};
+ const R=['VS','F','R','NP'];
+ fetch(SYNC_URL+'?key=common%2Fpeople'+(window.AUTH&&AUTH.q?AUTH.q():'')).then(r=>r.json()).then(j=>{const L=((j&&j.ok&&j.value&&j.value.people)||[]).filter(p=>p&&p.on!==false&&p.id)
+  .sort((a,b)=>R.indexOf(a.role)-R.indexOf(b.role)||String(a.n).localeCompare(String(b.n)));if(L.length)fill(L)}).catch(()=>{});
 })();
 /* ==/快速開啟病歷== */
 /* ==/病歷匯出書籤== */
