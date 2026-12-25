@@ -1019,6 +1019,17 @@ t('Notion：網址轉 ID、目錄頁找「Ch N」子頁、頁面轉文字（表�
   assert.deepStrictEqual(plain(N.studyKb_({}, { ch: 97 })), [], '沒設定密鑰就不抓');
 });
 
+t('Notion 知識庫：整章都讀（超過 1.5 萬字也不截掉），長章節分格快取', () => {
+  const E = kbEnv(); const F = fakeNotion(E); const f0 = E.UrlFetchApp.fetch;
+  const id = 'ab'.repeat(16);
+  const para = i => ({ id: 'p' + i, type: 'paragraph', has_children: false, paragraph: { rich_text: [{ plain_text: '第' + i + '段' + '字'.repeat(900) }] } });
+  E.UrlFetchApp.fetch = (u, o) => (u.indexOf(id) >= 0 ? { getResponseCode: () => 200, getContentText: () => JSON.stringify({ results: Array.from({ length: 45 }, (x, i) => para(i)), has_more: false }) } : f0(u, o));
+  const txt = E.studyNotionText_(id);
+  assert.ok(txt.length > 40000 && /第44段/.test(txt), String(txt.length));
+  E.UrlFetchApp.fetch = () => { throw new Error('應該用快取'); };
+  assert.strictEqual(E.studyNotionText_(id), txt);
+});
+
 t('Notion 章節目錄：子區塊讀不到也不丟錯、照樣存快取，今日題目不會每次重抓 Notion', () => {
   const E = kbEnv(); const F = fakeNotion(E); const f0 = E.UrlFetchApp.fetch;
   E.UrlFetchApp.fetch = (u, o) => (/tog-1/.test(u) ? { getResponseCode: () => 404, getContentText: () => '{}' } : f0(u, o));

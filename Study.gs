@@ -2305,7 +2305,10 @@ function studyImgAnswer_(email, b) {
 //   STUDY_NOTION_FACTS  「📌 專科必背與口訣」資料庫的網址或 ID：有設才會把必背分頁同步過去（studyNotionSyncFacts）
 // 沒設 STUDY_NOTION_TOKEN 時一切照舊（解析與口試只用必背與題目），單字卡仍可用必背卡。
 const STUDY_NOTION_VER = '2022-06-28';
-const STUDY_NOTION_MAX = 15000;    // 一頁最多抓的字數
+const STUDY_NOTION_MAX = 80000;    // 一頁最多抓的字數（整章；長章節約 3～6 萬字）
+const STUDY_NOTION_CALLS = 400;    // 一頁最多呼叫 Notion 幾次（每個有子項目的條列、表格各一次）
+const STUDY_NOTION_MS = 60000;     // 有人在等（解析、口試、AI 出題）時最多讀多久
+const STUDY_NOTION_MS_CARD = 150000; // 出單字卡可以讀久一點
 const STUDY_KB_EXPLAIN = 6000;     // 解析時送給 AI 的知識庫字數
 const STUDY_KB_ORAL = 6000;        // 口試出題時送給 AI 的知識庫字數
 function studyProp_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
@@ -2344,22 +2347,25 @@ function studyBlockText_(b) {
   if (b.type === 'child_page' || b.type === 'child_database') return '';
   return t;
 }
-// 一頁的文字（往下最多 3 層；子頁不展開；6 小時快取）
-function studyNotionText_(id, max) {
-  max = max || STUDY_NOTION_MAX;
-  const C = CacheService.getScriptCache(), key = 'study:nt:' + id;
-  const hit = C.get(key);
-  if (hit != null) return hit;
+// 一頁的文字（往下最多 3 層；子頁不展開；6 小時快取）。整章都讀；超過時間或次數上限就先用讀到的部分（只快取 1 小時）
+// ms：這次最多讀多久；上次沒讀完、這次給的時間比較長就重讀
+function studyNotionText_(id, ms) {
+  ms = ms || STUDY_NOTION_MS;
+  const C = CacheService.getScriptCache(), key = 'study:nt2:' + id;
+  const hit = studyCacheText_(C, key);
+  if (hit && (hit.full || hit.ms >= ms)) return hit.text;
   const out = [];
-  let n = 0, calls = 0;
+  let n = 0, calls = 0, full = true;
+  const t0 = Date.now();
   const walk = (bid, depth) => {
     let cur = '';
     do {
-      if (n >= max || calls >= 40) return;
+      if (n >= STUDY_NOTION_MAX) return;
+      if (calls >= STUDY_NOTION_CALLS || Date.now() - t0 >= ms) { full = false; return; }
       calls++;
       const j = studyNotion_('get', 'blocks/' + bid + '/children?page_size=100' + (cur ? '&start_cursor=' + encodeURIComponent(cur) : ''));
       (j.results || []).forEach(b => {
-        if (n >= max) return;
+        if (n >= STUDY_NOTION_MAX) return;
         const s = studyBlockText_(b).trim();
         if (s) { out.push(s); n += s.length + 1; }
         if (b.has_children && depth < 3 && b.type !== 'child_page' && b.type !== 'child_database') walk(b.id, depth + 1);
@@ -2368,9 +2374,30 @@ function studyNotionText_(id, max) {
     } while (cur);
   };
   walk(id, 0);
-  const text = out.join('\n').slice(0, max);
-  try { C.put(key, text, 21600); } catch (e) { /* 太大就不快取 */ }
+  const text = out.join('\n').slice(0, STUDY_NOTION_MAX);
+  studyCachePutText_(C, key, text, full, ms);
   return text;
+}
+// 快取一格最多 100KB（中文一字 3 bytes），長章節切成幾格存
+function studyCacheText_(C, key) {
+  const head = C.get(key);
+  if (head == null) return null;
+  const m = JSON.parse(head);
+  let text = '';
+  for (let i = 0; i < m.parts; i++) {
+    const p = C.get(key + ':' + i);
+    if (p == null) return null;
+    text += p;
+  }
+  return { text: text, full: m.full, ms: m.ms };
+}
+function studyCachePutText_(C, key, text, full, ms) {
+  const SIZE = 30000, ttl = full ? 21600 : 3600;
+  const parts = Math.ceil(text.length / SIZE);
+  try {
+    for (let i = 0; i < parts; i++) C.put(key + ':' + i, text.slice(i * SIZE, (i + 1) * SIZE), ttl);
+    C.put(key, JSON.stringify({ parts: parts, full: full, ms: ms }), ttl);
+  } catch (e) { /* 存不進去就不快取 */ }
 }
 // Campbell 目錄頁底下「Ch N : 章名」的子頁 → { N: 頁面 ID }（12 小時快取）
 // 每題都會用到（章節連結），所以這裡絕不能卡住今日題目：最多花 8 秒；讀失敗或沒讀完也存快取，1 小時後再試，不會每次載入都重跑
@@ -2439,12 +2466,13 @@ function studyKb_(chMap, o) {
       .sort((a, b) => b.s - a.s || a.r - b.r).slice(0, o.nCh || 2).map(x => x.n);
   }
   const items = [];
+  const t0 = Date.now();
   chs.forEach(n => {
     let id = '';
     try { id = studyChPage_(n, chMap); } catch (e) { id = ''; }
     if (!id) return;
     let text = '';
-    try { text = studyNotionText_(id); } catch (e) { text = ''; }
+    try { text = studyNotionText_(id, Math.max(STUDY_NOTION_MS - (Date.now() - t0), 15000)); } catch (e) { text = ''; } // 兩章共用時間
     studyChunks_(text).forEach((t, i) => items.push({ text: t, src: '知識庫 Ch ' + n + ' ' + (chMap[n].name || ''), ch: n, i: items.length, s: o.key ? studyOverlap_(o.key, studyKeys_(t)) : (o.rand || Math.random)() }));
   });
   const pick = [];
@@ -2679,7 +2707,7 @@ function studyCardGen_(email, b) {
 function studyCardGenCh_(ss, chMap, ch, who) {
   const id = studyChPage_(ch, chMap);
   if (!id) throw new Error('第 ' + ch + ' 章在知識庫找不到頁面（目錄頁的子頁要叫「Ch ' + ch + ' : 章名」，或在章節分頁填 Notion 筆記連結）');
-  const text = studyNotionText_(id);
+  const text = studyNotionText_(id, STUDY_NOTION_MS_CARD);
   if (text.replace(/\s/g, '').length < 200) throw new Error('第 ' + ch + ' 章的知識庫頁面還沒有內容');
   const old = studyTab_(ss, '卡片').rows.filter(r => +r[5] === ch).map(r => String(r[2]));
   const prompt = STUDY_CARD_PROMPT.replace('{{ch}}', ch).replace('{{name}}', chMap[ch].name || '').replace('{{n}}', STUDY_CARD_N)
@@ -2706,8 +2734,8 @@ function studyCardsAuto() {
   const pri = { '高': 0, '中': 1, '低': 2 };
   const todo = Object.keys(chMap).map(Number).filter(c => !have[c] && (pages[c] || /notion\.(so|site|com)/.test(chMap[c].link)))
     .sort((a, b) => (chMap[b].read ? 1 : 0) - (chMap[a].read ? 1 : 0) || (pri[chMap[a].pri] || 2) - (pri[chMap[b].pri] || 2) || a - b).slice(0, 3);
-  const out = [];
-  todo.forEach(c => { try { out.push('Ch ' + c + '：' + studyCardGenCh_(ss, chMap, c, '每日排程').added + ' 張'); } catch (e) { out.push('Ch ' + c + '：' + e.message); } });
+  const out = [], t0 = Date.now();
+  todo.forEach(c => { if (Date.now() - t0 > 180000) return; try { out.push('Ch ' + c + '：' + studyCardGenCh_(ss, chMap, c, '每日排程').added + ' 張'); } catch (e) { out.push('Ch ' + c + '：' + e.message); } });
   return out.join('\n') || '沒有要產生的章節';
 }
 
