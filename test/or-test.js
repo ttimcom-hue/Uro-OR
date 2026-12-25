@@ -98,6 +98,14 @@ const server = http.createServer((req, res) => {
   for (let t = 0; t < 30 && db['config/main'].cfg.mrfOff !== false; t++) await p.waitForTimeout(300);
   assert.strictEqual(db['config/main'].cfg.mrfOff, false, '取消有存回設定');
 
+  // 4c. 點日期（透明日期欄蓋滿整格，點到的就是 input）要叫出日曆（2026-12-25：電腦版 Chrome 點了沒反應）
+  await p.goto(BASE + 'index.html');
+  await p.reload();
+  await p.waitForSelector('.dnl', { timeout: 8000 });
+  await p.evaluate(() => { window.__pk = 0; HTMLInputElement.prototype.showPicker = function () { if (this.id === 'date') window.__pk++; }; });
+  await p.click('.dnl');
+  assert.strictEqual(await p.evaluate(() => window.__pk), 1, '點日期要打開日曆（showPicker）');
+
   // 5. 沒有 JS 錯誤
   assert.deepStrictEqual(errs, [], '頁面錯誤：' + errs.join(' | '));
   await b.close();
