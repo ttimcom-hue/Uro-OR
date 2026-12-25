@@ -2012,8 +2012,8 @@
       ok.filter(x => x.warn).map(x => `<div style="background:#7f1d1d;padding:4px 6px;border-radius:4px;margin-top:4px">⚠ ${esc(x.no)}：沒抓到就診紀錄。${esc(x.warn)}<br><button class="hoDiag" data-t="${esc(x.warn)}" style="background:#e2e8f0;color:#000;border:0;border-radius:4px;padding:2px 6px;margin-top:3px;cursor:pointer">📋 複製這段給開發者</button></div>`).join('');
     overlay(`${extraHtml}📝 交班單整理好了${items.length > 1 ? `（${ok.length}/${items.length} 位）` : ''}${errs}${orNote}${rmNote}${table}
       ${ok.length ? `<div style="margin-top:4px"><button class="hoSite" style="${big}">📋 複製，貼到交班網站</button><button class="hoAi" style="${big};background:#0d9488">🤖 送院內 AI 整理${ok.length > 1 ? `（${ok.length} 位）` : ''}</button><button class="hoDoc" style="${btn}">📋 複製成表格（貼 Google 文件）</button></div>
-      <div class="hoAiMsg" style="font-size:12px;color:#5eead4;margin-top:2px">🤖 送院內 AI 整理：打開院內 AI 網頁，在那個分頁點「🤖 院內 AI」書籤，就會用程式整理的 7 欄加病歷原文，請院內 AI 補診斷、Plan 和〔 〕原文；姓名、病歷號、抽血、排刀、⚑ 提醒保留程式抓的。</div>
-      <div style="font-size:12px;color:#cbd5e1;margin-top:3px">交班網站 → 即將入院 → ＋ 新增即將入院 → 打開「📋 貼上…」貼上 → 按「↧ 拆到各欄」（好幾位會一次加入，依日期排進交班單）。<br>〔 〕裡是門診原文，請自己看過再改；姓名年齡、病歷號、抽血、TPV、診斷碼、排的手術是程式直接抓的。</div>
+      <div class="hoAiMsg" style="font-size:12px;color:#5eead4;margin-top:2px">🤖 送院內 AI 整理：打開院內 AI 網頁，在那個分頁點「🤖 院內 AI」書籤，就會用程式整理的 7 欄加病歷原文，請院內 AI 補診斷、Plan、整理門診原文；姓名、病歷號、抽血、排刀、⚑ 提醒保留程式抓的。</div>
+      <div style="font-size:12px;color:#cbd5e1;margin-top:3px">交班網站 → 即將入院 → ＋ 新增即將入院 → 打開「📋 貼上…」貼上 → 按「↧ 拆到各欄」（好幾位會一次加入，依日期排進交班單）。<br>門診原文（最後一次泌尿科門診）請自己看過再改；姓名年齡、病歷號、抽血、TPV、診斷碼、排的手術是程式直接抓的。</div>
       <div style="font-size:12px;color:#fbbf24">內含姓名、病歷號：只貼到院內的交班網站或交班單。</div>` : ''}
       ${one ? `<details style="margin-top:6px"><summary style="cursor:pointer">➕ 另外貼上 HIS 資料（刀表、最新檢驗…，選填）</summary>
         <textarea class="hoExtra" rows="4" style="width:100%;box-sizing:border-box;color:#000" placeholder="例如：HIS 手術工作表（只會取這位病人的那幾列）、最新檢驗結果"></textarea>

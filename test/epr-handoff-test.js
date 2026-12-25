@@ -83,10 +83,10 @@ const rowSecs = [{ title: '基本資料', body: ['■ 基本資料', '病歷號�
   { title: '就診12：2024-05-01 住院 泌尿外科 醫師甲', body: ['■ 出院病摘（簡易版）', '過去病史：', 'HTN', '■ 手術病摘 2024-05-02', 'Operation：', "R't URS-SM"] }];
 const rw = H.row(rowSecs, { today: '2026-12-01', or: [{ no: '00000001', date: '2026-12-15', time: 'TF:1', ops: ['TURP'], surgeon: '醫師甲' }] });
 ok(rw.cells[0] === '12/15\n王小明 44M\n00000001', '第 1 欄：日期＋姓名年齡性別＋病歷號: ' + JSON.stringify(rw.cells[0]));
-ok(/^BPH, HTN$/m.test(rw.cells[1]) && /s\/p 2024-05 R't URS-SM/.test(rw.cells[1]) && /〔門診 Problem〕HTN for 3 yrs\nDM on OHA/.test(rw.cells[1]), 'Past history：診斷碼、過去手術、門診 Problem 原文: ' + rw.cells[1]);
-ok(/^# BPH with AUR, P 48cc/.test(rw.cells[2]) && !/攝護腺肥大/.test(rw.cells[2]) && /Prostate T2N0M0/.test(rw.cells[2]) && /〔11\/20 泌尿科〕weak stream, AUR once/.test(rw.cells[2]), 'Present illness：用病歷寫的診斷（不用清單中文名稱）＋TPV＋癌症期別＋主述原文: ' + rw.cells[2]);
+ok(/^BPH, HTN$/m.test(rw.cells[1]) && /s\/p 2024-05 R't URS-SM/.test(rw.cells[1]) && /HTN for 3 yrs\nDM on OHA/.test(rw.cells[1]), 'Past history：診斷碼、過去手術、門診 Problem 原文: ' + rw.cells[1]);
+ok(/^BPH with AUR, P 48cc/.test(rw.cells[2]) && !/攝護腺肥大/.test(rw.cells[2]) && /Prostate T2N0M0/.test(rw.cells[2]) && /\nweak stream, AUR once/.test(rw.cells[2]), 'Present illness：用病歷寫的診斷（不用清單中文名稱）＋TPV＋癌症期別＋主述原文: ' + rw.cells[2]);
 ok(rw.cells[3] === '' && rw.cells[4] === '12/15 TURP', 'Drain 空、Treatment＝刀表手術（M/D 術式，台序不寫）');
-ok(/^11\/20 W8.1 Hb13.0 Cr1.1/.test(rw.cells[5]) && /〔門診檢查〕TRUS TPV=48cc/.test(rw.cells[5]) && !/血壓/.test(rw.cells[5]), 'Exam, lab：抽血＋門診檢查原文（去掉血壓）: ' + rw.cells[5]);
+ok(/^11\/20 W8.1 Hb13.0 Cr1.1/.test(rw.cells[5]) && /\nTRUS TPV=48cc/.test(rw.cells[5]) && !/血壓/.test(rw.cells[5]), 'Exam, lab：抽血＋門診檢查原文（去掉血壓）: ' + rw.cells[5]);
 ok(rw.cells[6] === 'arrange TURP', 'Plan：診療計劃原文（去掉回診日期）: ' + rw.cells[6]);
 ok(/^【床號／姓名／病歷號】\n12\/15/.test(H.rowText(rw)) && /【Plan】\narrange TURP$/.test(H.rowText(rw)), '交班網站用的標記文字');
 ok((H.rowsHtml([rw, rw]).match(/<tr>/g) || []).length === 2 && (H.rowsHtml([rw]).match(/<td/g) || []).length === 7 && /王小明 44M<br>00000001/.test(H.rowsHtml([rw])), 'Google 文件用的表格：一位一列 7 格');
@@ -122,7 +122,7 @@ const ur = H.row(uv, { today: '2026-12-01' }), ub = H.build(uv, { today: '2026-1
 ok(/URO1/.test(ur.cells[2]) && !/CARDIO/.test(ur.cells[2]), '最近泌尿科門診取對: ' + ur.cells[2]);
 ok(/URO5/.test(ub.text) && !/URO6/.test(ub.text), '泌尿科門診收最近 5 次');
 const cn = H.row([{ title: '基本資料', body: ['病歷號：90000666'] }, { title: '就診1：2026-11-20 門診 泌尿外科 A 1 醫師甲 ◆攝護腺惡性腫瘤', body: ['I10：原發性高血壓', 'X999：某種罕見中文診斷', '鑑別診斷、病情及療效：', 'PC G6, for RARP'] }], { today: '2026-12-01' });
-ok(cn.cells[1] === 'HTN' && /^# PC G6, for RARP/.test(cn.cells[2]) && !/罕見|惡性腫瘤/.test(cn.cells.join()), '中文診斷名稱不放、Dx 用醫師寫的: ' + JSON.stringify(cn.cells.slice(1, 3)));
+ok(cn.cells[1] === 'HTN' && /^PC G6, for RARP/.test(cn.cells[2]) && !/罕見|惡性腫瘤/.test(cn.cells.join()), '中文診斷名稱不放、Dx 用醫師寫的: ' + JSON.stringify(cn.cells.slice(1, 3)));
 // 交班表格式：plan 只取比上一次新增的、舊診斷去重、PSA、術式縮寫、雜訊
 const pv2 = (d, dx, plan, extra = []) => ({ title: `就診：${d} 門診 泌尿外科 A 1 醫師甲 ◆攝護腺肥大`, body: ['鑑別診斷、病情及療效：', dx, '診療計劃：', ...plan, ...extra] });
 const pd = H.row([{ title: '基本資料', body: ['病歷號：90000777'] },
@@ -131,7 +131,7 @@ const pd = H.row([{ title: '基本資料', body: ['病歷號：90000777'] },
   { ...pv2('2026-08-12', 'BPH', ['keep drug']), title: '就診3：2026-08-12 門診 泌尿外科 A 1 醫師甲 ◆攝護腺肥大' }],
   { today: '2026-12-13', or: [{ date: '2026-12-15', time: 'TF:4', ops: ['TRUS-Biopsy+MR FUSION(備6房超音波機)'] }] });
 ok(pd.cells[6] === 'MR fusion biopsy 12/15', 'Plan＝比上一次新增的: ' + JSON.stringify(pd.cells[6]));
-ok(/^# high PSA\nBPH$/m.test(pd.cells[2]) && !/重覆處方/.test(pd.cells.join()), '舊診斷去重、重覆處方理由不放: ' + JSON.stringify(pd.cells[2]));
+ok(/^high PSA\nBPH$/m.test(pd.cells[2]) && !/重覆處方/.test(pd.cells.join()), '舊診斷去重、重覆處方理由不放: ' + JSON.stringify(pd.cells[2]));
 ok(/12\/8 PSA 7\.29/.test(pd.cells[5]), 'PSA: ' + pd.cells[5]);
 ok(pd.cells[4] === '12/15 MR FUSION', '術式縮寫、台序不寫: ' + pd.cells[4]);
 ok(H.shortOp('(全)(廠)SP Davinci Radical Prostatectomy(器衛不減') === 'SP RARP' && H.shortOp('(廠)Sp Davinci Partial nephroectomy') === 'Sp RAPN' && H.shortOp('Herniorrhaphy adult') === 'Herniorrhaphy', '術式縮寫');
@@ -172,7 +172,7 @@ ok(hh.ext.length === 1 && /Testville Hospital/.test(hh.ext[0]), '外院（奇美
   const cnt = (t, w) => t.split(w).length - 1;
   ok(cnt(dr[2], 'MRI PI-RADS 4') === 1 && cnt(dr[2], '2026/11 PSA 12.5') === 1, '主述和病情同一段只寫一次: ' + dr[2]);
   ok(!/PMH of HTN/.test(dr.join('\n')) && !/外院/.test(dr[1]), 'PMH 不是院名、已有 HTN, DM 不再寫: ' + dr[1]);
-  ok(!/〔門診 Problem〕[^\n]*HTN/.test(dr[1]) && /old CVA 2019/.test(dr[1]), 'Problem list 只留診斷碼沒有的: ' + dr[1]);
+  ok(!/\n[^\n]*HTN/.test(dr[1].split('\n').slice(1).join('\n')) && /old CVA 2019/.test(dr[1]), 'Problem list 只留診斷碼沒有的: ' + dr[1]);
   ok(/^11\/20 W8.3 Hb13.6 Cr0.83\n2026\/11 PSA 12.5/.test(dr[5]) && !/W\.B\.C/.test(dr[5]) && !/PSA 8\.2/.test(dr[5]), 'PSA 用年/月寫的日期、抽血不重抄: ' + dr[5]);
   ok(dr[6] === 'RARP 12/15', 'Plan 只放最後一次泌尿門診新增的: ' + dr[6]);
   const bt = H.build(ds, { today: '2026-12-01' }).text;
@@ -188,6 +188,22 @@ ok(hh.ext.length === 1 && /Testville Hospital/.test(hh.ext[0]), '外院（奇美
 }
 // 快速開啟病歷打開的首頁（#/index?iuser=…，沒有 ipatient）：批量換病人也要走改網址，不能回退去動查詢欄（會跳系統異常）
 ok(require('fs').readFileSync(require('path').join(__dirname, '../epr/content.js'), 'utf8').includes('if (/[?&]ipatient=/.test(location.href) || /[?&]iuser=/i.test(location.hash)) {'), '沒有 ipatient 的首頁也用改網址換病人');
+// 2026-12-25 第二輪（對照實際輸出的格式，全部假資料）
+{
+  const bs2 = { title: '基本資料', body: ['病歷號：90000555', '姓名：測試壬[2024-06-24改]', '生日：1960-01-01', '性別：男'] };
+  const v2 = (d, body) => ({ title: `就診${d.slice(5).replace('-', '')}：${d} 門診 泌尿科 A 1 醫師甲 ◆BPH`, body: [`■ ${d} 門診病歷`, ...body] });
+  const r2 = H.row([bs2, v2('2026-12-11', ['Major Problems and History：', 'Denied systemic dis.', 'BPH', '主述：LUTS', '檢驗檢查結果：', '・UA: WBC >100 /HPF', '・Cre:', '・UFR:Qmax: ;Qave:', '・TRUS 40cc', '診療計劃：', 'TRUS Bx done in 2024. recheck PSA. MR fusion 12/31', '| PSA | 1 | 次 | T041 |']),
+    v2('2026-11-11', ['診療計劃：', 'TRUS Bx done in 2024. recheck PSA'])], { today: '2026-12-25' }).cells;
+  ok(r2[0] === '測試壬 66M\n90000555', '姓名後面的「[…改]」不寫: ' + r2[0]);
+  ok(!/Denied systemic/.test(r2[1]) && !/〔/.test(r2.join('')), '不寫 Denied systemic dis.、不寫〔〕標籤: ' + r2[1]);
+  ok(!/W>100/.test(r2[5]) && !/PSA 1\b/.test(r2[5]) && !/Cre:|Qmax/.test(r2[5]) && /TRUS 40cc/.test(r2[5]), '尿液 WBC、醫囑表格 PSA、沒填值的欄位不寫: ' + r2[5]);
+  ok(r2[6] === 'MR fusion 12/31', 'Plan 逐句比，上次寫過的句子拿掉: ' + JSON.stringify(r2[6]));
+  const R = require('../aplus-ext/remind.js');
+  const im = R.remind({ today: '2026-12-25', notes: [{ text: 'C61 prostate cancer\n診療計劃： ・keep ADT and arrange MRI next month for survey of pelvis' }, { text: '・keep ADT and arrange MRI next month for survey of pelvis' }] }).map(x => x.msg).filter(m => /影像安排/.test(m));
+  ok(im.length === 1 && im[0].split('；').length === 1, '影像安排同一句只寫一次: ' + im);
+  const co = R.remind({ today: '2026-12-25', notes: [{ text: '10/29 W10 Hb12\nFOLFOX chemotherapy x12 in 2020' }] }).map(x => x.msg).find(m => /化療/.test(m)) || '';
+  ok(/化療/.test(co) && !/10\/29/.test(co), '化療上次日期不拿上一行的抽血日期: ' + co);
+}
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
