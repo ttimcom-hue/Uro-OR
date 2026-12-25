@@ -650,8 +650,8 @@ const EPR_HANDOFF = (() => {
   }
   // 貼到交班網站「貼上整理好的交班文字」用：每欄一個【欄名】標記，網站照標記拆欄
   const rowText = r => r.cells.map((c, i) => `【${COLS[i]}】\n${c}`).join('\n');
-  // 貼 Google 文件用：HTML 表格（一位一列，7 格）；格內換行用 <br>
-  const rowsHtml = rows => '<table border="1" style="border-collapse:collapse">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</td>`).join('') + '</tr>').join('') + '</table>';
+  // 貼 Google 文件用：HTML 表格（一位一列，7 格）；格內換行用 <br>。字 12 pt、表格線黑色 1 pt，和交班單一致（不指定字型，沿用文件的）
+  const rowsHtml = rows => '<table border="1" style="border-collapse:collapse;border:1pt solid #000">' + rows.map(r => '<tr>' + r.cells.map(c => `<td style="vertical-align:top;border:1pt solid #000;font-size:12pt"><span style="font-size:12pt">${String(c).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>')}</span></td>`).join('') + '</tr>').join('') + '</table>';
   const rowsTsv = rows => rows.map(r => r.cells.map(c => '"' + String(c).replace(/"/g, '""') + '"').join('\t')).join('\n');
 
   return { remindOf, NOT_VISIT, kindOf, abbrOf, abbrList, build, row, rowText, rowsHtml, rowsTsv, COLS, fieldText, orListOf, admListOf, boardOrOf, ptag, labsOf, lastTwo, tpvOf, opsOf, basicsOf, visitsOf, trimDoc, admBrief, psaOf, shortOp, spOf, histOf, DEFAULT_PROMPT };

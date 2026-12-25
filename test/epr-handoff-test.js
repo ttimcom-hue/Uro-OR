@@ -90,6 +90,7 @@ ok(/^11\/20 W8.1 Hb13.0 Cr1.1/.test(rw.cells[5]) && /\nTRUS TPV=48cc/.test(rw.ce
 ok(rw.cells[6] === 'arrange TURP', 'Plan：診療計劃原文（去掉回診日期）: ' + rw.cells[6]);
 ok(/^【床號／姓名／病歷號】\n12\/15/.test(H.rowText(rw)) && /【Plan】\narrange TURP$/.test(H.rowText(rw)), '交班網站用的標記文字');
 ok((H.rowsHtml([rw, rw]).match(/<tr>/g) || []).length === 2 && (H.rowsHtml([rw]).match(/<td/g) || []).length === 7 && /王小明 44M<br>00000001/.test(H.rowsHtml([rw])), 'Google 文件用的表格：一位一列 7 格');
+ok(/font-size:12pt/.test(H.rowsHtml([rw])) && /border:1pt solid #000/.test(H.rowsHtml([rw])), '貼上的表格：字 12 pt、黑色 1 pt 表格線');
 ok(H.basicsOf([{ title: '基本資料', body: ['姓名：測試丙', '生日：045-03-12[80Y9M]', '性別：男'] }], '2026-12-12').age === '80', 'EPR 生日寫法（民國年＋[80Y9M]）');
 ok(H.lastTwo([{ d: '2021-09-22', Cr: '2.0' }, { d: '2026-11-11', Cr: '1.7' }], '2026-12-12') === '2021/9/22 Cr2.0 11/11 Cr1.7', '不是今年的抽血加年份');
 // 彙總清單的「手術」紀錄（手術外科、門診手術）也算過去手術
