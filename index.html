@@ -15,7 +15,7 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
-<script src="or-site.js?v=5"></script>
+<script src="or-site.js?v=6"></script>
 <script>/* 各醫院的刀房版（?site=代碼）：or-site.js 沒載入成功就不要打開，免得外院看到、改到我們科的刀表 */
 if(/[?&]site=/.test(location.search)&&!window.OR_SITE&&window.OR_HOST!=='gas'){location.replace('open.html#board');document.write('<plaintext style="display:none">')}   /* plaintext：後面的主程式都不執行 */</script>
 <script src="demo.js?v=2"></script>
@@ -1473,9 +1473,9 @@ const erMarkDone=i=>{const x=ERS.items[i];if(!x)return;const n=new Date();x.done
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-act=erSet][data-f=st][data-v=done]');if(t&&ERS.items[+t.dataset.i]&&ERS.items[+t.dataset.i].st!=='done')erMarkDone(+t.dataset.i)},true);
 document.addEventListener('change',e=>{const t=e.target;if(t&&t.matches&&t.matches('select[data-ch=erF][data-f=st]')&&t.value==='done')erMarkDone(+t.dataset.i)},true);
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-colby]');if(!t)return;e.stopPropagation();e.preventDefault();LS.set('colBy',colMode()==='vs'?'cat':'vs');render()},true);
-/* 日期列：‹ › 前後一天、「回今天」、點日期開選擇器（獨立的 capture 監聽器，不插進 act() 的 if 鏈） */
+/* 日期列：‹ › 前後一天、「回今天」、點日期開選擇器（透明的日期欄蓋滿整格，點到的通常就是 input 本身；電腦版 Chrome 點欄位文字不會自己開日曆，所以一律 showPicker）（獨立的 capture 監聽器，不插進 act() 的 if 鏈） */
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('[data-dstep],[data-dtoday],.dnl');if(!t)return;
- if(t.classList.contains('dnl')){const inp=t.querySelector('input');if(inp&&inp.showPicker&&e.target!==inp){e.preventDefault();try{inp.showPicker()}catch(x){inp.focus()}}return}
+ if(t.classList.contains('dnl')){const inp=t.querySelector('input');if(inp&&inp.showPicker){e.preventDefault();try{inp.showPicker()}catch(x){inp.focus()}}return}
  e.preventDefault();e.stopPropagation();const v=t.dataset.dtoday?localISO():addDays(day.date,+t.dataset.dstep);if(!v||v===day.date)return;
  saveDay();loadDay(v).then(()=>{render();loadNext()})},true);
 }

@@ -101,6 +101,13 @@ const server = http.createServer((req, res) => {
   // 廠商備機摘要（存檔時寫 days/日期.vd，給 LINE 小幫手）：(廠) 的刀有機器、房間、預估時段；達文西不算；不帶主治
   const vd = await p.evaluate(() => { const d = { date: '2030-01-02', cases: [{ id: 'va', room: '5', order: 1, surgeon: '假主治', procs: ['TURP (Rezum)(廠)'] }, { id: 'vb', room: '3', order: 1, surgeon: '假主治', procs: ['Davinci RARP(廠)'] }, { id: 'vc', room: '6', order: 1, surgeon: '假主治', procs: ['TURP'] }] }; dayVd(d); return d.vd; });
   assert.ok(vd && vd.length === 1 && vd[0].c === 'va' && vd[0].r === '5' && /Rezum/.test(vd[0].it + vd[0].k) && vd[0].s >= 0 && vd[0].e > vd[0].s && !JSON.stringify(vd).includes('假主治'), JSON.stringify(vd));
+  // 4c. 點日期（透明日期欄蓋滿整格，點到的就是 input）要叫出日曆（2026-12-25：電腦版 Chrome 點了沒反應）
+  await p.goto(BASE + 'index.html');
+  await p.reload();
+  await p.waitForSelector('.dnl', { timeout: 8000 });
+  await p.evaluate(() => { window.__pk = 0; HTMLInputElement.prototype.showPicker = function () { if (this.id === 'date') window.__pk++; }; });
+  await p.click('.dnl');
+  assert.strictEqual(await p.evaluate(() => window.__pk), 1, '點日期要打開日曆（showPicker）');
 
   // 5. 沒有 JS 錯誤
   assert.deepStrictEqual(errs, [], '頁面錯誤：' + errs.join(' | '));

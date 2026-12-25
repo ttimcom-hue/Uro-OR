@@ -52,5 +52,16 @@ function run(rows,idOf,ay){const nm=s=>idOf(cell(s).replace(/[（(].*?[)）]|\bR
 /* LINE 週六調查「01/02: 甲 乙(年休)」→ [{m,d,names:[{n,why}]}]；不是「日期：」開頭的行略過，日期後面空白＝沒有人 */
 function satOff(t){const out=[];String(t||'').split(/\r?\n/).forEach(l=>{const m=l.match(/^[\s・•*-]*(\d{1,2})\s*[\/.月]\s*(\d{1,2})\s*日?\s*(?:[（(][^）)]*[）)])?\s*[:：]\s*(.*)$/);if(!m||+m[1]<1||+m[1]>12)return;
  const names=m[3].replace(/\s+(?=[（(])/g,'').replace(/[（(]([^）)]*)[）)]/g,(x,w)=>'('+w.replace(/[\s、,，;；]+/g,'')+')').split(/[\s、,，;；]+/).map(w=>{const k=w.match(/^@?([^(]+)(?:\((.*)\))?$/);return k&&!/^(無|沒有|都可以?|-+)$/.test(k[1])?{n:k[1],why:(k[2]||'').slice(0,8)}:null}).filter(Boolean);out.push({m:+m[1],d:+m[2],names})});return out}
-return{satOff,xlsx,tsv,gaps,gapText,run,dayOf,monTok,ymOf}})();
+const names=(s,nm,bad)=>s.replace(/[（(][^）)]*[）)]/g,' ').replace(/(醫師|年休|特休|休假|名單|過年班?|春節|值班|住院|學年|抽籤|結果)/g,' ').replace(/\bR\d\b/gi,' ').split(/[\s、,，;；:：.／/|~～–-]+/).filter(w=>/[A-Za-z\u4e00-\u9fff]{2,}/.test(w)).map(w=>{const i=nm(w);if(!i)bad.push(w);return i}).filter(Boolean);
+/* 過年班結果：「前段：甲、乙」「後段：丙」（可以同一行、也可以標題下一行一個名字），或「甲 前段」→ {g:{id:'a'|'b'}} */
+function halves(t,nm){const g={},bad=[];let cur='';String(t||'').split(/\r?\n/).forEach(l=>{l=l.replace(/(20\d\d|1\d\d)\s*年?/g,' ').replace(/\d{1,2}\s*[\/.月]\s*\d{1,2}日?(?:\s*[-~～–至到]\s*(?:\d{1,2}\s*[\/.月]\s*)?\d{1,2}日?)?/g,' ').replace(/^[\s:：・•*-]*(?:(?:過年班?|春節|名單|值班|抽籤|結果)[\s:：]*)*/,'');
+ const P=l.split(/(前段|後段|前半段?|後半段?)/),h=x=>/^前/.test(x)?'a':'b';if(P.length===1){if(cur)names(l,nm,bad).forEach(i=>g[i]=cur);return}
+ if(P[0].trim()){for(let i=1;i<P.length;i+=2)names(P[i-1],nm,bad).forEach(x=>g[x]=h(P[i]));return}
+ for(let i=1;i<P.length;i+=2){cur=h(P[i]);names(P[i+1]||'',nm,bad).forEach(x=>g[x]=cur)}});return{g,unknown:[...new Set(bad)]}}
+/* 年休結果：「甲 3/1-3/14」（也收 3/1～14、2027/3/1-2027/3/14、日期在前）→ [{id,a,b}]。沒寫年份：兩個月以前的日期當成明年 */
+function leaves(t,nm,today){const list=[],bad=[],iso=(y,m,d)=>{const s=y+'-'+pad(m)+'-'+pad(d);return +m>=1&&+m<=12&&+d>=1&&+d<=new Date(Date.UTC(+y,+m,0)).getUTCDate()?s:null},Y=+today.slice(0,4),old=new Date(Date.parse(today)-60*864e5).toISOString().slice(0,10);
+ String(t||'').split(/\r?\n/).forEach(l=>{const R=[],rest=l.replace(/(20\d\d)-(\d{1,2})-(\d{1,2})/g,'$1/$2/$3').replace(/(?:(20\d\d|1\d\d)\s*[\/.年]\s*)?(\d{1,2})\s*[\/.月]\s*(\d{1,2})\s*日?(?:\s*[-~～–至到]\s*(?:(?:(20\d\d|1\d\d)\s*[\/.年]\s*)?(\d{1,2})\s*[\/.月]\s*)?(\d{1,2})\s*日?)?/g,(x,y,m,d,y2,m2,d2)=>{
+  let yy=y?roc(+y):Y,a=iso(yy,m,d);if(a&&!y&&a<old)a=iso(++yy,m,d);if(!a)return ' ';let b=d2?iso(y2?roc(+y2):yy,m2||m,d2):a;if(b&&b<a&&!y2)b=iso(yy+1,m2||m,d2);if(b&&b>=a&&Date.parse(b)-Date.parse(a)<=92*864e5)R.push([a,b]);return ' '});
+  if(!R.length)return;names(rest,nm,bad).forEach(id=>R.forEach(([a,b])=>list.push({id,a,b})))});return{list,unknown:[...new Set(bad)]}}
+return{halves,leaves,satOff,xlsx,tsv,gaps,gapText,run,dayOf,monTok,ymOf}})();
 if(typeof module!=='undefined')module.exports=RF;
