@@ -109,6 +109,20 @@ const server = http.createServer((req, res) => {
   await p.click('.dnl');
   assert.strictEqual(await p.evaluate(() => window.__pk), 1, '點日期要打開日曆（showPicker）');
 
+  // 4d. 器材 C-arm、電視系統（cfg v25）：舊設定自動補上；勾「需先預約」的機器當天有刀要用就提醒預約
+  db['config/main'] = { ...db['config/main'], ts: Date.now() + 2e7, cfg: { ...db['config/main'].cfg, equip: [{ n: '假C臂', k: 'pcnl', q: 1, rsv: true }] } };
+  await p.reload();
+  await p.waitForTimeout(2500);
+  const eq = await p.evaluate(() => {
+    const old = fixCfg({ v: 24, equip: [{ n: '鈥雷射', k: '鈥', q: 2 }] });
+    const ca = old.equip.find(e => e.n === 'C-arm'), tv = old.equip.find(e => e.n === '電視系統');
+    const d = { date: '2030-01-02', cases: [{ id: 'ea', room: '6', order: 1, surgeon: '假主治', procs: ['PCNL'] }, { id: 'eb', room: '16', order: 1, surgeon: '假主治', procs: ['TURP'] }] };
+    const tl = timeline(d), L = advise(d, tl, assign(d, demands(d, tl)), planMoves(d, tl));
+    return { v: old.v, ca: ca && ca.rsv && ca.q, tv: tv && tv.rsv && tv.q, rsv: L.filter(l => /記得先預約/.test(l.t)).map(l => l.t + l.b) };
+  });
+  assert.ok(eq.v >= 25 && eq.ca === 1 && eq.tv === 4, '舊設定要補上 C-arm 與電視系統：' + JSON.stringify(eq));
+  assert.ok(eq.rsv.length === 1 && /1 台要用 假C臂/.test(eq.rsv[0]) && /R6/.test(eq.rsv[0]), '要提醒預約：' + JSON.stringify(eq.rsv));
+
   // 5. 沒有 JS 錯誤
   assert.deepStrictEqual(errs, [], '頁面錯誤：' + errs.join(' | '));
   await b.close();
