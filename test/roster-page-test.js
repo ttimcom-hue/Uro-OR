@@ -76,6 +76,15 @@ hub(async ({ p, B, db, errs }) => {
     const s2 = s1 + 7, sun = s2 + 1; await p.fill('#sxTxt', `${mo}/${s2}: 假測甲 假測乙(年休) 沒這人`); await p.click('[data-act=sxPaste]'); await saved(); let M2 = db['roster/' + ym]; assert.deepStrictEqual([M2.sx.r0[s2], M2.sx.r1[s2]], [1, '年休'], '貼上調查'); assert(/沒這人/.test(await p.locator('main').innerText().catch(() => p.innerText('body'))));
     await p.fill('#evD', String(s2)); await p.fill('#evN', '半年會'); await p.click('[data-act=evAdd]'); await saved(); assert.strictEqual(db['roster/' + ym].ev[s2], '半年會');
     assert.strictEqual(await p.inputValue(`[data-ch=satn][data-d="${s2}"][data-f=nf]`), '0', '活動日不需要全天'); await p.click('[data-act=satRun]'); await saved(); M2 = db['roster/' + ym]; assert(!M2.sat[s2].f.length && M2.sat[s2].h.length <= 1 && !M2.sat[s2].h.some(i => ['r0', 'r1'].includes(i)), '活動日最多一人'); await shot('sat4') }
+  // 年休貼上的那天也不能值班；過年班抽籤、年休抽籤 → 休假登記
+  { const L = await p.evaluate(() => { const m = MON(), id = Object.keys(m.sx).find(i => Object.values(m.sx[i]).includes('年休')); return Object.keys(m.sx[id]).filter(d => m.sx[id][d] === '年休').every(d => reqAll().req[id][d] === 'x') }); assert(L, '年休＝不能值班');
+    db['config/main'].cfg.leaves = [{ r: 'r5', type: '請假', from: '2099-01-01', to: '2099-01-02', half: 'all' }];
+    await go('lv'); for (const [f, v] of [['a', ym + '-04'], ['s', ym + '-08'], ['b', ym + '-10']]) { await p.fill(`[data-ch=cnyf][data-f=${f}]`, v); await p.click('h1') } await p.click('[data-act=cnyDraw]'); await saved();
+    const cy = Object.values(db['roster/cfg'].lv.cny)[0], G = Object.values(cy.g), na = G.filter(x => x === 'a').length; assert.strictEqual(G.length, 9); assert(na >= 4 && na <= 5); assert(!cy.g.f1, 'Fellow 不抽');
+    const one = Object.keys(cy.g).find(i => cy.g[i] === 'a'); assert.strictEqual(await p.evaluate(i => reqAll().req[i][9], one), 'x', '前段的人後段不排');
+    await p.click('[data-act=alOrd]'); await p.click('[data-act=alDraw]'); await saved(); const al = db['roster/cfg'].lv.al; assert.strictEqual(al.ord.length, 9); assert.strictEqual(new Set(Object.values(al.pick)).size, 9, '每段一人'); await shot('lv');
+    await p.click('[data-act=alPush]'); await saved(); const V = db['config/main'].cfg.leaves; assert.strictEqual(V.length, 10); assert(V.some(l => l.r === 'r5' && l.type === '請假'), '別的休假不動'); await p.click('[data-act=alPush]'); await saved(); assert.strictEqual(db['config/main'].cfg.leaves.length, 10, '重按不會重複');
+    await p.setViewportSize({ width: 390, height: 844 }); await shot('lv-m'); assert.deepStrictEqual(await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.tabs,.gwrap')).slice(0, 5).map(e => e.outerHTML.slice(0, 90))), []); await p.setViewportSize({ width: 1280, height: 900 }) }
   await go('rep'); assert(/假測壬/.test(await txt()));
   assert.deepStrictEqual(errs, []); console.log('排班整頁測試通過');
 });
