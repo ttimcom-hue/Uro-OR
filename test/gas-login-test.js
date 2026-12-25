@@ -46,6 +46,21 @@ assert.ok(r.ok && r.value.token, JSON.stringify(r));
 assert.strictEqual(T.sessEmail_(r.value.token), 'test.doctor@example.com');
 assert.strictEqual(cache['code:' + m[1]], undefined, '登入碼只能用一次');
 
+// 跟著帳號的個人網址（院內 AI，action=mine）：只有本人登入能讀寫、只收院內 AI 網址、不回給 action=me、一般讀取拿不到
+{
+  const J = o => JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.stringify(o) } }).t);
+  const U = 'https://intraportal.chimei.org.tw/aoaigenir/index.html?iuser=X00000&CC=fakeCC';
+  assert.strictEqual(J({ action: 'mine' }).err, 'auth', '沒登入不給');
+  assert.strictEqual(J({ action: 'mine', sess: 'nope' }).err, 'auth');
+  assert.ok(J({ action: 'mine', sess: r.value.token, set: { hai: 'https://evil.com/aoaigenir/' } }).ok === false, '院外網址不收');
+  assert.ok(J({ action: 'mine', sess: r.value.token, set: { other: 'x' } }).ok === false, '不認得的欄位不收');
+  assert.strictEqual(J({ action: 'mine', sess: r.value.token, set: { hai: U } }).value.hai, U);
+  assert.strictEqual(J({ action: 'mine', sess: r.value.token }).value.hai, U, '讀回自己的');
+  assert.ok(JSON.stringify(J({ action: 'prefs', sess: r.value.token, prefs: { theme: 'dark' } }).value).indexOf('fakeCC') < 0, 'action=me／prefs 不帶網址');
+  assert.ok(Object.keys(store).some(k => /^user\//.test(k) && JSON.stringify(store[k]).includes('fakeCC')), '存在 user/<email>（私密鍵）');
+  assert.strictEqual(J({ action: 'mine', sess: r.value.token, set: { hai: '' } }).value.hai, undefined, '清除');
+}
+
 // nonce 不符、token 不對 → 失敗，不給登入碼
 h = post({ id_token: 'x', state: st({ n: 'other' }) }).h;
 assert.ok(/驗證失敗/.test(h) && !/lc=/.test(h));

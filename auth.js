@@ -72,6 +72,8 @@ const AUTH=window.AUTH={
  async refresh(){if(!S)return;try{const r=await fetch(url+qs()+'action=me&token='+encodeURIComponent(tok)+this.q());const j=await r.json();if(!j.ok)return;
    if(!j.value){S=null;lsSet(LSK,null);emit();return}S.me=j.value;lsSet(LSK,S);emit()}catch(e){}},
  async savePrefs(p,name){lsSet('or:prefs',Object.assign({},this.prefs(),p));if(!S){applyTheme();return}const v=await api('prefs',{sess:S.token,prefs:Object.assign({},this.prefs(),p),name});S.me=v;lsSet(LSK,S);emit();return v},
+ /* 跟著帳號的個人網址（院內 AI 網址）：每次從伺服器讀，不存在這台電腦；set 有給就存回去（值給空字串＝刪掉） */
+ async mine(set){if(!S)throw new Error('auth');return(await api('mine',Object.assign({sess:S.token},set?{set}:{})))||{}},
  async code(){if(!S)throw new Error('auth');return api('code',{sess:S.token})},
  /* 管理員：讀／改刀表編輯者名單 */
  async editors(list){if(!S)throw new Error('auth');if(list)return api('editors',{sess:S.token,list});const r=await fetch(url+qs()+'action=editors&token='+encodeURIComponent(tok)+this.q());const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value},

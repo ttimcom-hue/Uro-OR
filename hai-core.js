@@ -6,6 +6,7 @@
   const DEFAULT_URL = 'https://intraportal.chimei.org.tw/aoaigenir/Controller.ashx';
   const CFG_KEY = 'hai:cfg';      // 設定：{url, imode, other, obj（不含 user_ques）, fmt:'json'|'form', ct}
   const DIRECT_KEY = 'hai:direct'; // 這個網站能不能直接連院內 AI：'ok'｜'blocked'｜沒有＝還沒試
+  const PAGE_KEY = 'hai:page';     // 一鍵開啟院內 AI：沒登入時只存這個分頁（sessionStorage）；登入後跟著帳號存在伺服器
 
   const RULE = '規則：只根據原文，不要推測或補上原文沒有的數值、日期、藥物或診斷；原文沒寫的寫「未載明」。用純文字，不要用 Markdown 符號。';
   // 範本：{{TEXT}} 換成使用者的內容。hai/ahk/prompts 裡同名的 .txt 是給 AHK 工具用的同一份（改這裡要一起改那邊）
@@ -162,6 +163,33 @@
   const remembered = () => { try { return !!localStorage.getItem(CFG_KEY); } catch (e) { return false; } };
   const direct = v => { try { if (v === undefined) return localStorage.getItem(DIRECT_KEY) || ''; if (v) localStorage.setItem(DIRECT_KEY, v); else localStorage.removeItem(DIRECT_KEY); } catch (e) { return ''; } };
 
+  // 一鍵開啟院內 AI：只收 https://…chimei.org.tw/aoaigenir/… 的網址（貼上時可能夾空白或其他字，取第一段網址）
+  function pageCheck(text) {
+    const m = /https:\/\/[^\s"'<>]+/i.exec(String(text || ''));
+    const u = m ? m[0] : '';
+    return allowed(u) && /^https:\/\/[^\/?#]+\/aoaigenir\//i.test(u) ? u : '';
+  }
+  // 每人貼一次自己的院內 AI 網址（含自己的代號與入口給的參數）。登入後跟著 Google 帳號（AUTH.mine，伺服器 user/<email> 的 mine.hai），
+  // 換電腦登入就有；讀回來只放這個分頁的記憶體，不存 localStorage，共用電腦登出後不留。沒登入只存這個分頁（關掉就沒了）。
+  let PAGE = '';
+  const signed = () => !!(root.AUTH && root.AUTH.signedIn && root.AUTH.signedIn() && root.AUTH.mine);
+  const tabGet = () => { try { return sessionStorage.getItem(PAGE_KEY) || ''; } catch (e) { return ''; } };
+  const tabSet = u => { try { u ? sessionStorage.setItem(PAGE_KEY, u) : sessionStorage.removeItem(PAGE_KEY); } catch (e) {} };
+  const page = () => PAGE || pageCheck(tabGet());
+  async function pageLoad() {
+    if (!signed()) { PAGE = ''; return page(); }
+    try { PAGE = pageCheck((await root.AUTH.mine()).hai); } catch (e) {}
+    return page();
+  }
+  // 存（u 空＝清除）；回傳 'cloud'＝跟著帳號、'tab'＝只存這個分頁
+  async function pageSave(u) {
+    const v = u ? pageCheck(u) : '';
+    if (u && !v) throw new Error('要貼 https://…chimei.org.tw/aoaigenir/ 開頭的院內 AI 網址');
+    if (signed()) { PAGE = pageCheck((await root.AUTH.mine({ hai: v })).hai); tabSet(''); return 'cloud'; }
+    tabSet(v); return 'tab';
+  }
+  if (typeof root.addEventListener === 'function') root.addEventListener('auth:change', () => { if (!signed()) PAGE = ''; else pageLoad(); });
+
   // 送出一題。opt.fetch 可換掉（測試用）；opt.credentials：書籤在院內 AI 自己的頁面用 'same-origin'（帶登入 cookie）；預設用 fetch（Content-Type application/json：伺服器沒開放跨網域時瀏覽器會先擋下，內容不會送出）
   async function ask(q, opt) {
     opt = opt || {};
@@ -189,7 +217,7 @@
     return extract(txt);
   }
 
-  const HAI = { DEFAULT_URL, CFG_KEY, DIRECT_KEY, TEMPLATES, tpl, fill, allowed, splitBatch, body, extract, plain, problems, toCode, fromCode, iniObj, load, save, clear, remembered, direct, ask, HO_COLS, hoEpr, hoFields, hoMerge, TEST_Q: '連線測試，請只回答「連線測試成功」' };
+  const HAI = { DEFAULT_URL, CFG_KEY, DIRECT_KEY, TEMPLATES, tpl, fill, allowed, splitBatch, body, extract, plain, problems, toCode, fromCode, iniObj, load, save, clear, remembered, direct, PAGE_KEY, pageCheck, page, pageLoad, pageSave, ask, HO_COLS, hoEpr, hoFields, hoMerge, TEST_Q: '連線測試，請只回答「連線測試成功」' };
   if (typeof module !== 'undefined' && module.exports) module.exports = HAI;
   root.HAI = Object.assign(root.HAI || {}, HAI);
 })(typeof window !== 'undefined' ? window : globalThis);

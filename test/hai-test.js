@@ -10,6 +10,20 @@ ok(H.allowed('https://intraportal.chimei.org.tw/aoaigenir/Controller.ashx'), '�
 ok(H.allowed('https://chimei.org.tw/x'), '主網域可以');
 ['http://intraportal.chimei.org.tw/x', 'https://chimei.org.tw.evil.com/x', 'https://evilchimei.org.tw/x', 'https://evil.com/?chimei.org.tw', 'https://a@evil.com/', '', 'javascript:alert(1)']
   .forEach(u => ok(!H.allowed(u), '院外或非 https 要拒絕: ' + u));
+// 一鍵開啟院內 AI：只收院內 AI 網址（假代號、假驗證碼）
+const PG = 'https://intraportal.chimei.org.tw/aoaigenir/index.html?ihospital=10&iuser=X00000&CC=fakeCC';
+ok(H.pageCheck('  ' + PG + '\n') === PG && H.pageCheck('網址：' + PG) === PG, '院內 AI 網址去掉前後的字');
+['http://intraportal.chimei.org.tw/aoaigenir/', 'https://intraportal.chimei.org.tw/EPR/', 'https://evil.com/aoaigenir/?x=chimei.org.tw', 'https://chimei.org.tw.evil.com/aoaigenir/', '', 'javascript:alert(1)']
+  .forEach(u => ok(!H.pageCheck(u), '不是院內 AI 網址要拒絕: ' + u));
+(async () => {   // 跟著帳號：pageSave／pageLoad 走 AUTH.mine（假的伺服器）
+  const cloud = {}; let inn = true;
+  global.AUTH = { signedIn: () => inn, mine: async set => { if (set) Object.assign(cloud, set); return Object.assign({}, cloud); } };
+  assert.strictEqual(await H.pageSave(PG), 'cloud'); ok(cloud.hai === PG && H.page() === PG, '登入後存到帳號');
+  await assert.rejects(H.pageSave('https://evil.com/aoaigenir/')); n++;
+  inn = false; ok(!(await H.pageLoad()), '登出後不留');
+  inn = true; ok((await H.pageLoad()) === PG, '重新登入讀回');
+  delete global.AUTH; await H.pageLoad();
+})().catch(e => { console.error(e); process.exit(1); });
 ok(H.fill('report', '  CT: 2 cm mass  ').includes('CT: 2 cm mass') && !H.fill('report', 'x').includes('{{TEXT}}'), '範本換入內容');
 ok(H.fill('free', 'hi') === 'hi', '自由提問不套範本');
 ok(H.fill('nope', 'hi') === 'hi', '不認得的範本當自由提問');
@@ -263,6 +277,31 @@ ok(/^\[obj\]\nsn = \nihospital = 10[\s\S]*txts = json:\[\]$/.test(H.iniObj(cfg))
     await p.click('#haiSet [data-save]');
     ok(/已設定/.test(await p.locator('#haiSet').innerText()) && !(await p.evaluate(() => localStorage.getItem('hai:cfg'))), '貼設定碼，預設只存這個分頁');
     ok((await p.locator('#haiTpl option').count()) === H.TEMPLATES.length, '範本選單');
+    // 一鍵開啟院內 AI（沒登入）：還沒存就打開貼網址框；存了只放這個分頁（sessionStorage），不放 localStorage
+    await p.click('#haiOpen');
+    ok(await p.evaluate(() => document.getElementById('haiPageBox').open), '還沒存網址：按了打開貼網址框');
+    await p.fill('#haiPage', 'https://evil.com/aoaigenir/'); await p.click('#haiPageSave');
+    ok(/✘/.test(await p.locator('#haiOpenMsg').innerText()) && !(await p.evaluate(() => sessionStorage.getItem('hai:page'))), '院外網址不存');
+    const PGU = 'https://intraportal.chimei.org.tw/aoaigenir/index.html?ihospital=10&iuser=X00000&CC=fakeCC';
+    await p.fill('#haiPage', PGU); await p.click('#haiPageSave'); await p.waitForTimeout(100);
+    ok((await p.evaluate(() => sessionStorage.getItem('hai:page'))) === PGU && !(await p.evaluate(() => localStorage.getItem('hai:page'))) && (await p.getAttribute('#haiOpenBm', 'href')) === PGU, '沒登入只存這個分頁、書籤連結帶自己的網址');
+    const it = await p.locator('#haiOpenMsg').innerText();
+    ok(/X0••••/.test(it) && !/X00000|fakeCC/.test(it) && /關掉這個分頁/.test(it), '只顯示代號前兩碼');
+    await p.evaluate(() => { window.__op = []; window.open = (u, t) => { window.__op.push(u); return null; }; });
+    await p.click('#haiOpen');
+    ok((await p.evaluate(() => window.__op))[0] === PGU, '按一下打開自己的院內 AI 網址');
+    await p.evaluate(() => { document.getElementById('haiPageBox').open = true; });
+    await p.click('#haiPageClear'); await p.waitForTimeout(100);
+    ok(!(await p.evaluate(() => sessionStorage.getItem('hai:page'))) && !(await p.isVisible('#haiOpenBm')), '清除');
+    // 登入後：存到帳號（AUTH.mine），本機什麼都不留；登出就清掉
+    await p.evaluate(() => { window.__cloud = {}; window.__in = true; Object.assign(window.AUTH, { signedIn: () => window.__in, mine: async set => { if (set) Object.keys(set).forEach(k => { if (set[k]) window.__cloud[k] = set[k]; else delete window.__cloud[k]; }); return Object.assign({}, window.__cloud); } }); });
+    await p.fill('#haiPage', PGU); await p.click('#haiPageSave'); await p.waitForTimeout(100);
+    ok((await p.evaluate(() => window.__cloud.hai)) === PGU && (await p.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage))).indexOf('fakeCC') < 0, '登入後存到帳號，這台電腦不留網址');
+    ok(/跟著你的帳號/.test(await p.locator('#haiOpenMsg').innerText()), '顯示跟著帳號');
+    await p.evaluate(() => { window.__in = false; window.dispatchEvent(new CustomEvent('auth:change')); }); await p.waitForTimeout(100);
+    ok(!(await p.evaluate(() => HAI.page())) && !(await p.isVisible('#haiOpenBm')), '登出後這個分頁也不留網址');
+    await p.evaluate(() => { window.__in = true; window.dispatchEvent(new CustomEvent('auth:change')); }); await p.waitForTimeout(100);
+    ok((await p.evaluate(() => HAI.page())) === PGU, '換電腦／重新登入讀回帳號裡的網址');
     ok(!errs.length, '院內小工具頁沒有錯誤: ' + errs.join('; '));
     await p.close();
   }

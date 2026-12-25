@@ -720,6 +720,14 @@ function authClaim_(code){code=String(code||'').toUpperCase().replace(/[^A-Z0-9]
 function authPrefs_(sess,b){const e=sessEmail_(sess);if(!e)throw new Error('auth');const u=userGet_(e);
   if(b.prefs&&typeof b.prefs==='object'){const s=JSON.stringify(b.prefs);if(s.length>4000)throw new Error('too big');u.prefs=b.prefs}
   if(typeof b.name==='string')u.name=b.name.slice(0,40);u.ts=Date.now();userPut_(e,u);return meFor_(e)}
+// 跟著帳號的個人網址（院內小工具「🤖 開啟院內 AI」的 hai）：存在 user/<email> 的 mine 欄，只有本人登入後讀寫；
+//   不放進 prefs（prefs 會在瀏覽器留一份，共用電腦登出後也還在），也不回給 action=me
+function authMine_(sess,b){const e=sessEmail_(sess);if(!e)throw new Error('auth');const u=userGet_(e),m=u.mine||{};
+  if(b.set&&typeof b.set==='object'){Object.keys(b.set).forEach(k=>{if(!MINE_OK_[k])throw new Error('key');const v=String(b.set[k]||'').trim();
+    if(!v){delete m[k];return}if(v.length>1000||!MINE_OK_[k].test(v))throw new Error('網址不對');m[k]=v});
+    u.mine=m;userPut_(e,u)}
+  return m}
+const MINE_OK_={hai:/^https:\/\/([a-z0-9-]+\.)*chimei\.org\.tw\/aoaigenir\/[^\s"'<>]*$/i};
 // 讀取：私密鍵一律不給，其他都開放
 function readKey_(k,sess){if(PRIVATE_KEY.test(k))return{deny:1};const v=dataGet_(k);return{v:v?JSON.parse(v):null}}
 // 【注意】只要有 HtmlService 網頁（Google 網址版的各網頁），任何人都能用 google.script.run 呼叫「名稱不以 _ 結尾」的伺服器函式。
@@ -835,6 +843,7 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='logout')return run(()=>{authLogout_(b.sess);return true});
   if(b.action==='code')return run(()=>authCode_(b.sess));
   if(b.action==='prefs')return run(()=>authPrefs_(b.sess,b));
+  if(b.action==='mine')return run(()=>authMine_(b.sess,b));
   if(b.action==='request')return run(()=>authRequest_(b.sess,b));
   if(b.action==='requests')return run(()=>authRequests_(b.sess,b.clear));
   if(b.action==='editors')return run(()=>authEditors_(b.sess,b.list));
