@@ -1,4 +1,4 @@
-/* 病歷匯出工具 build:2026.12.25 23:59#c64fe1dd（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
+/* 病歷匯出工具 build:2026.12.26 00:10#fd9753f5（自動由 epr/build.js 產生，請改 epr/content.js 與 epr/hook.js）*/
 (function(){
 function installHook(window) {
   const FID = Math.random().toString(36).slice(2);
@@ -1753,9 +1753,21 @@ const EPR_HANDOFF = (() => {
     dd.add(dx);
     const olddx = []; for (const v of uro.slice(1, 5)) { const w = wdx(v).split('\n')[0].trim(); if (w && !dd.seen(w)) { dd.add(w); olddx.push(clip(w, 60)); } }
     const stageKeep = dd.take(stage);
+    // 最近半年內住院過：前次住院的診斷、手術、出院計畫，和這次可能再入院的原因（出院病摘寫的再入院／預約住院那句）
+    const recent = (() => {
+      const v = vs.find(x => x.kind === '住院' && x.d && dayDiff(x.d, today) >= 0 && dayDiff(x.d, today) <= 180);
+      if (!v) return '';
+      const dxA = denoise(fieldText(v.lines, /^出院診斷|^Discharge diagnos|^Final diagnos/i)).split('\n').slice(0, 2).join('; ') || String(v.head.split('◆')[1] || '').trim();
+      const opA = opsOf(v).map(o => shortOp(o.name)).filter(Boolean).join(' + ');
+      const planA = denoise(fieldText(v.lines, /^出院(後)?(計[劃畫]|指導|醫囑|治療計[劃畫])|^Discharge (plan|instruction|order)|^Suggestion|^建議事項|^Follow[- ]?up/i));
+      const READM = /re-?admi|再入院|再住院|下次住院|預約住院|安排.{0,6}住院|admi(t|ssion)\s+(again\s+)?(for|on|in)\b|\bOPD\s+f\/u\s+(for|then)\b/i;
+      const why = v.lines.map(l => String(l).replace(/^[・\s]+/, '').trim()).filter(l => READM.test(l) && l.length < 200 && !(planA && planA.includes(l)));
+      return [`${mmdd(v.d)} 住院：${clip(dxA, 120)}${opA ? ', s/p ' + opA : ''}`, planA ? '出院計畫：' + clip(planA.replace(/\n/g, '; '), 160) : '', why.length ? '再入院：' + clip(why.slice(0, 2).join('; '), 160) : ''].filter(Boolean).join('\n');
+    })();
+    const recentKeep = dd.take(recent);
     // 〔最後一次門診〕主述＋病情：兩欄常是同一段複製，逐行去重，前面欄位寫過的也不再寫
     const story = dd.take([cc, course.split('\n').slice(1).join('\n')].filter(Boolean).join('\n'));
-    const c2 = [dx ? clip(dx, 80) + (pv ? ', ' + pv : '') : pv, olddx.join('；'), stageKeep,
+    const c2 = [dx ? clip(dx, 80) + (pv ? ', ' + pv : '') : pv, olddx.join('；'), stageKeep, recentKeep,
       last && story ? clip(story, 400) : ''].filter(Boolean).join('\n');
     const c4 = or.map(r => `${mmdd(r.date)} ${r.ops.map(shortOp).filter(Boolean).join(' + ')}${r.time && !/^TF/i.test(String(r.time)) ? '\n' + r.time : ''}`).join('\n');   // 台序 TF n 不寫，有指定時間（08:30）才寫
     const exam = last ? denoise(fieldText(last.lines, /^檢驗檢查結果|^檢查結果|^Lab/i)).split('\n').filter(x => !VITAL.test(x)).join('\n') : '';
@@ -2458,7 +2470,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = EPR_HANDOF
   // 外掛模式 = 有 chrome.runtime.id；書籤模式 = 沒有（由 build.js 打包成書籤）
   const HAS_EXT = typeof chrome !== 'undefined' && !!(chrome.runtime && chrome.runtime.id);
   // 版本：build.js 會把下面的字換成打包時間；外掛直接載入 content.js 時改顯示外掛版本
-  const EPR_BUILD = "2026.12.25 23:59";
+  const EPR_BUILD = "2026.12.26 00:10";
   const BUILD_LABEL = !/^__/.test(EPR_BUILD) ? EPR_BUILD : HAS_EXT ? '外掛 ' + ((chrome.runtime.getManifest && chrome.runtime.getManifest().version) || '') : '開發版';
   if (!HAS_EXT) { if (window.__eprBookmarklet) { window.__eprBookmarklet.show(); return; } }
 
