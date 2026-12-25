@@ -25,4 +25,5 @@ for (const l of d.match(/Write-(Host|Audit)[^;\n]*/g)) assert.ok(!/\$mrn|\$ids\[
 assert.ok(/if \(\(\(\[RbHis\]::GetText\(\$c\.Mrn\)\) -replace '\\s', ''\) -ne \$mrn\)/.test(ps), 'Collect-HisPatient 收的途中換人要停');
 assert.ok(/\[switch\]\$Drive/.test(ps) && /if \(\$Drive\) \{/.test(ps), '-Drive 進入點');
 assert.ok(/public static void SetText\(IntPtr h, string s\)/.test(ps));
+assert.ok(/id="rbZip" disabled/.test(html) && /防毒已封鎖，待資訊室確認，請勿執行/.test(html), '防毒封鎖期間下載鈕要停用並加註');
 console.log('✓ report-batch-drive-test 全部通過');

@@ -79,7 +79,7 @@ details>:not(summary){font-size:14px}
   <summary>HIS 病人清單小工具：舊版病歷一鍵開、檢查報告全自動匯出（試作中）</summary>
   <p class="mut">舊版病歷只認從系統主程式登入的視窗，網頁直接開會顯示「未經身分驗證」。這個小工具在你<b>已登入、開著的 HIS「inh8470 病人清單」</b>裡幫你填病歷號、按「查詢」，核對後按「病歷彙總」，由 HIS 自己打開舊版病歷。只按這兩顆，不碰住院醫囑；不存帳密；病歷號不寫進紀錄。</p>
   <div class="row"><button class="btn o" id="emrZip">⬇ 下載舊版病歷小工具（ZIP）</button><span class="mut" id="emrZipMsg"></span></div>
-  <div class="row"><button class="btn o" id="rbZip">⬇ 下載檢查報告匯出（ZIP）</button><span class="mut" id="rbZipMsg"></span></div>
+  <div class="row"><button class="btn o" id="rbZip" disabled>⬇ 下載檢查報告匯出（ZIP）</button><span class="mut" id="rbZipMsg" style="color:#c0392b">⚠ 防毒已封鎖，待資訊室確認，請勿執行</span></div>
   <p class="mut"><b>檢查報告全自動匯出</b>（院外連線也能用）：在 inh8470 選一位病人按一次「檢驗檢查」打開報告視窗，再雙擊 <code>drive-test.bat</code>，貼 1～2 個病歷號、填用途。它會逐位填病歷號、按「查詢」，等報告視窗換成這位才收報告，存在這台電腦的 <code>C:\cm_export</code>。確認正確後再用 <code>drive.bat</code> 跑整份清單（每次上限 20 位、固定間隔）。</p>
   <ol class="mut">
    <li>解壓到固定資料夾，打開 inh8470 病人清單後雙擊 <code>describe.bat</code>（只列控制項，不按任何東西），結果貼給 Claude。</li>
