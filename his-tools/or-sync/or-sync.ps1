@@ -25,6 +25,7 @@ param(
   [switch]$Describe,
   [switch]$SelfTest,
   [switch]$Watch,
+  [switch]$SnapOnly,      # or-auto 用：把現在的匯出檔存成一份快照、列出刀別欄的值，不上傳
   [string]$ConfigPath
 )
 
@@ -57,8 +58,10 @@ $Cfg = @{
 }
 
 function Load-Config {
-  $ini = if ($ConfigPath) { $ConfigPath } else { Join-Path $Root 'or-sync-config.ini' }
-  if (-not (Test-Path $ini)) { return }
+  # or-sync-config.ini＝預設（重新下載會被蓋掉）；or-sync-local.ini＝你自己的設定（上傳金鑰放這裡，重新下載不會蓋掉）
+  $inis = if ($ConfigPath) { @($ConfigPath) } else { @((Join-Path $Root 'or-sync-config.ini'), (Join-Path $Root 'or-sync-local.ini')) }
+  foreach ($ini in $inis) {
+  if (-not (Test-Path $ini)) { continue }
   foreach ($line in Get-Content -LiteralPath $ini -Encoding UTF8) {
     $t = $line.Trim()
     if ($t -eq '' -or $t.StartsWith('#') -or $t.StartsWith('[')) { continue }
@@ -71,6 +74,7 @@ function Load-Config {
       'Int32'   { [int]$n = 0; if ([int]::TryParse($v, [ref]$n)) { $Cfg[$k] = $n } }
       default   { $Cfg[$k] = $v }
     }
+  }
   }
 }
 
@@ -420,7 +424,8 @@ Sp Davinci Partial nephrectomy
       @{d='新版：時 0830 → 08:30、TF1 → TF:1、小夜不變'; ok=($o -match "`t08:30`t" -and $o -match "`tTF:1`t" -and $o -match "`t小夜`t")},
       @{d='新版：同一時段兩個術式都保留（去重鍵含手術名稱）'; ok=($o -match 'TURP\(廠\)' -and $o -match 'Cystoscopy\(全\)')},
       @{d='新版：已刪的列照樣輸出（調度板會認出來移除）'; ok=($o -match "`t已刪")},
-      @{d='新版：病歷號、姓名都去掉'; ok=($o -notmatch '9000003' -and $o -notmatch '測試甲')}
+      @{d='新版：病歷號、姓名都去掉'; ok=($o -notmatch '9000003' -and $o -notmatch '測試甲')},
+      @{d='刀別統計：常規 2、已刪 1、一般急刀 1'; ok=((Kinds-Of $tx) -match '已刪 1' -and (Kinds-Of $tx) -match '常規 2' -and (Kinds-Of $tx) -notmatch '9000')}
     )
     foreach ($ck in $nChecks) {
       if ($ck.ok) { Write-Host ("   OK  " + $ck.d) -ForegroundColor Green }
@@ -722,6 +727,23 @@ function Write-Audit([string]$msg) {
   } catch { }
 }
 
+# 刀別欄有哪些值、各幾筆（不含病人資料；用來確認取消的刀是不是寫「已刪」）
+function Kinds-Of([string]$text) {
+  $p = Parse-Rows $text
+  if (-not $p.hdr) { return '（找不到欄名，無法列刀別）' }
+  $i = [array]::IndexOf(($p.hdr -split "`t"), '刀別')
+  if ($i -lt 0) { return '（沒有刀別欄）' }
+  $g = @{}; foreach ($r in $p.rows) { $k = if ($i -lt $r.Count) { $r[$i].Trim() } else { '' }; if ($k -eq '') { $k = '（空白）' }; $g[$k] = 1 + [int]$g[$k] }
+  ('刀別：' + (($g.GetEnumerator() | Sort-Object Name | ForEach-Object { $_.Name + ' ' + $_.Value }) -join '、') + '（共 ' + $p.rows.Count + ' 列）')
+}
+function Invoke-SnapOnly {
+  if (-not (Test-Path -LiteralPath $Cfg.TempFile)) { Write-Host '找不到匯出檔'; return }
+  $txt = (Read-Text $Cfg.TempFile)[0]
+  $n = Save-Snap $txt (Get-Date)
+  Write-Audit ("or-auto 快照 {0} 列" -f $n)
+  Write-Host ("存成快照 {0} 列；{1}" -f $n, (Kinds-Of $txt))
+}
+
 # 平常執行（手動或每隔一段時間的排程）：有變才處理
 function Invoke-Sync { [void](Sync-Once $Force $false) }
 
@@ -749,4 +771,5 @@ Load-Config
 if ($SelfTest) { Invoke-SelfTest; return }
 if ($Describe) { Invoke-Describe; return }
 if ($Watch)    { Invoke-Watch; return }
+if ($SnapOnly) { Invoke-SnapOnly; return }
 Invoke-Sync

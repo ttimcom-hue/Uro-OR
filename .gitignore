@@ -12,3 +12,7 @@ his-tools/**/out/
 **/or-export.log
 **/btn-test-result.txt
 **/or-sync.log
+
+# or-sync 個人設定（上傳金鑰）
+**/or-sync-local.ini
+**/or-auto.log

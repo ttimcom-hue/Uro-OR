@@ -1,0 +1,306 @@
+﻿param(
+  [switch]$DryRun,        # 試跑：只找畫面上的選單、欄位，列出目前的值和下拉選項，不填、不按
+  [switch]$Once,          # 跑一次：只查明天的科別刀表、轉檔一次（給你在旁邊看）
+  [switch]$Run,           # 正式：逐日查今天 −DaysBefore ～ +DaysAfter，再查黃主任，最後合併上傳
+  [string]$ConfigPath
+)
+<#
+  or-auto.ps1 — HIS 刀表全自動轉檔（ope1100 手術開單作業，2.0.42 新版系統）
+  ------------------------------------------------------------------
+  做的事：在你自己已登入的 ope1100 主畫面
+    ① 檢查主畫面是空的（病歷號碼、手術單、手術單號都空白），不是空的就整輪跳過，不清畫面
+    ② 「醫師科別」填 7530、「預定手術日」選日期，讀回核對 → 選單「科別查詢」
+    ③ 等「瀏覽」名單視窗出現 → 用 UI 自動化按「轉檔」（2026-12-26 btn-test 測出這種按法有效）
+    ④ 等轉檔完成訊息（文字含 Have write the file）→ 只按那個訊息框的「確定」
+    ⑤ 匯出檔更新後交給 or-sync 存成本機快照；關掉這次新開的「瀏覽」視窗
+    逐日查完再用「手術醫師」830805（黃主任）＋選單「醫師查詢」查一次，最後 or-sync 合併、去識別化、上傳。
+  安全：
+    - 只按選單「科別查詢」「醫師查詢」和名單的「轉檔」、轉檔完成訊息的「確定」。
+      主畫面的確定（送出手術單）、禁食存檔、清除、升級緊急刀、離開、[Esc]清畫面一律不按。
+    - 欄位用標籤文字找（醫師科別、預定手術日、手術醫師），不寫死位置或代碼；填完讀回不對就停。
+    - 畫面和預期不同、跳出沒看過的視窗就停下來；不存、不輸入帳密；HIS 被登出或鎖定就停。
+    - 固定間隔、每輪最多 MaxQueries 次查詢；紀錄不含病歷號、姓名（數字 6 碼以上遮成 #，名單內容不讀）。
+    - 每次轉檔 HIS 會開一個 OpenOffice Calc 視窗：只關這次新開、標題是「無標題」的那個；它問要不要存檔就停手、什麼都不按（你自己開的 Calc 不碰）。
+  用法：or-auto-dryrun.bat（試跑）→ or-auto-once.bat（跑一次，你在旁邊看）→ 沒問題再 or-auto-run.bat、install-or-auto.bat（排程）。
+#>
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+$A = @{
+  OutFile     = 'C:\cm\bin\手術工作表.ods'
+  Dept        = '7530'       # 醫師科別（泌尿外科）
+  HuangCode   = '830805'     # 黃主任的醫師代碼（醫師查詢）；空白＝不查
+  DaysBefore  = 2
+  DaysAfter   = 3
+  MaxQueries  = 8            # 每輪最多查幾次
+  GapSec      = 8            # 每次查詢之間固定等幾秒
+  WaitList    = 60           # 等「瀏覽」名單最多幾秒
+  WaitExport  = 120          # 等轉檔完成最多幾秒（btn-test 量到約 35 秒）
+  CloseCalc   = $true        # 關掉這次新開、標題「無標題」的 OpenOffice Calc 視窗
+  Times       = '07:30,12:30,16:30'   # install-or-auto 排程的時間（一天幾次）
+}
+function Load-Ini([string]$p) {
+  if (-not (Test-Path -LiteralPath $p)) { return }
+  foreach ($line in Get-Content -LiteralPath $p -Encoding UTF8) {
+    $t = $line.Trim(); if ($t -eq '' -or $t.StartsWith('#') -or $t.StartsWith('[')) { continue }
+    $kv = $t -split '=', 2; if ($kv.Count -ne 2) { continue }
+    $k = 'Auto' ; $key = $kv[0].Trim(); $v = $kv[1].Trim()
+    if ($key -notmatch '^Auto(.+)$') { continue }; $key = $Matches[1]
+    if (-not $A.ContainsKey($key)) { continue }
+    switch ($A[$key].GetType().Name) { 'Boolean' { $A[$key] = @('1','true','yes','on') -contains $v.ToLower() } 'Int32' { $n = 0; if ([int]::TryParse($v, [ref]$n)) { $A[$key] = $n } } default { $A[$key] = $v } }
+  }
+}
+if ($ConfigPath) { Load-Ini $ConfigPath } else { Load-Ini (Join-Path $Root 'or-sync-config.ini'); Load-Ini (Join-Path $Root 'or-sync-local.ini') }
+
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type @"
+using System;using System.Text;using System.Runtime.InteropServices;
+public class OA {
+ public delegate bool EnumProc(IntPtr h,IntPtr l);
+ [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb,IntPtr l);
+ [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p,EnumProc cb,IntPtr l);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern int GetClassName(IntPtr h,StringBuilder s,int m);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h,StringBuilder s,int m);
+ [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint msg,IntPtr wp,IntPtr lp);
+ [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint f,bool i,uint a);
+ [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr h);
+}
+"@
+$AE = [System.Windows.Automation.AutomationElement]; $TS = [System.Windows.Automation.TreeScope]; $CT = [System.Windows.Automation.ControlType]
+$Log = Join-Path $Root 'out\or-auto.log'
+function Log($m) {
+  $l = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $m; Write-Host $l
+  try { if (-not (Test-Path (Split-Path $Log))) { New-Item -ItemType Directory -Path (Split-Path $Log) | Out-Null }; Add-Content -LiteralPath $Log -Value $l -Encoding UTF8 } catch { }
+}
+function Mask($s) { $t = [regex]::Replace([string]$s, '\d{6,}', { param($m) '#' * $m.Value.Length }); if ($t.Length -gt 30) { $t = $t.Substring(0, 30) + '…' }; $t }
+function ClassOf([IntPtr]$h) { $sb = New-Object Text.StringBuilder 256; [void][OA]::GetClassName($h, $sb, 256); $sb.ToString() }
+function TextOf([IntPtr]$h) { $sb = New-Object Text.StringBuilder 512; [void][OA]::GetWindowTextW($h, $sb, 512); $sb.ToString() }
+function Norm($s) { ([string]$s -replace '\s', '') }
+function Tops { $script:tt = New-Object Collections.ArrayList; $cb = [OA+EnumProc]{ param($h, $l); if ([OA]::IsWindowVisible($h)) { [void]$script:tt.Add($h) }; $true }; [void][OA]::EnumWindows($cb, [IntPtr]::Zero); , $script:tt }
+function Kids([IntPtr]$p) { $script:kk = New-Object Collections.ArrayList; $cb = [OA+EnumProc]{ param($h, $l); [void]$script:kk.Add($h); $true }; [void][OA]::EnumChildWindows($p, $cb, [IntPtr]::Zero); , $script:kk }
+function FindBtn([IntPtr]$top, [string]$label) { foreach ($k in (Kids $top)) { if ((ClassOf $k) -match '(?i)button' -and (Norm (TextOf $k)) -eq (Norm $label)) { return $k } }; [IntPtr]::Zero }
+function TopSet { $s = @{}; foreach ($t in (Tops)) { $s[[string]$t] = $true }; $s }
+function Stop-Run([string]$why) { Log ('停止：' + $why); exit 3 }
+function Locked { $d = [OA]::OpenInputDesktop(0, $false, 0x0100); if ($d -eq [IntPtr]::Zero) { return $true }; [void][OA]::CloseDesktop($d); $false }
+
+# 背景工作按 UI 自動化 Invoke（按鈕或選單可能開出對話框，會卡住呼叫的程式，所以另開一個工作來按）
+function Invoke-Async([int64]$hwnd, [string]$name, [string]$kind) {
+  Start-Job -ArgumentList $hwnd, $name, $kind -ScriptBlock { param($h, $n, $k)
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $AE = [System.Windows.Automation.AutomationElement]
+    $e = $AE::FromHandle([IntPtr]$h)
+    if ($n) {
+      $ct = if ($k -eq 'menu') { [System.Windows.Automation.ControlType]::MenuItem } else { [System.Windows.Automation.ControlType]::Button }
+      $c = New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $ct)), (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $n)))
+      $all = $e.FindAll([System.Windows.Automation.TreeScope]::Descendants, $c)
+      if ($all.Count -ne 1) { return ('found:' + $all.Count) }
+      $e = $all[0]
+    }
+    $p = $null
+    if ($e.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$p)) { $p.Invoke(); return 'invoked' }
+    if ($e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { $p.Expand(); return 'expanded' }
+    'no-pattern' }
+}
+function Wait-Job2($j, [int]$sec) { $r = Wait-Job $j -Timeout $sec; $o = if ($r) { Receive-Job $j -ErrorAction SilentlyContinue } else { 'running' }; ($o -join ',') }
+
+# ---------- 主畫面與欄位（用標籤文字找，旁邊同一列最近的輸入框）----------
+function Find-Main {
+  foreach ($t in (Tops)) { if ((TextOf $t) -match '^ope1100' -and (TextOf $t) -match '手術開單') { return $t } }
+  [IntPtr]::Zero
+}
+function Rect($e) { $e.Current.BoundingRectangle }
+function Field($main, [string]$label, [string[]]$types) {
+  $me = $AE::FromHandle($main)
+  $labs = @($me.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $label))) | Where-Object { $_.Current.ControlType -eq $CT::Text -or $_.Current.ControlType -eq $CT::Button })
+  if ($labs.Count -ne 1) { return $null }
+  $lr = Rect $labs[0]; $cy = $lr.Y + $lr.Height / 2
+  $best = $null; $bx = 1e9
+  foreach ($ty in $types) {
+    foreach ($c in $me.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::$ty)))) {
+      $r = Rect $c; if ($r.IsEmpty) { continue }
+      $y = $r.Y + $r.Height / 2
+      if ([Math]::Abs($y - $cy) -le 8 -and $r.X -ge $lr.Right - 4 -and $r.X - $lr.Right -lt $bx) { $bx = $r.X - $lr.Right; $best = $c }
+    }
+  }
+  $best
+}
+function ValueOf($e) {
+  if (-not $e) { return $null }
+  $p = $null
+  if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { return [string]$p.Current.Value }
+  if ($e.TryGetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern, [ref]$p)) { $s = $p.Current.GetSelection(); if ($s.Count) { return [string]$s[0].Current.Name } ; return '' }
+  [string]$e.Current.Name
+}
+function Items($combo) {
+  $out = @(); $p = $null
+  try { if ($combo.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { $p.Expand(); Start-Sleep -Milliseconds 400 } } catch { }
+  foreach ($i in $combo.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::ListItem)))) { $out += ,$i }
+  try { if ($p) { $p.Collapse() } } catch { }
+  , $out
+}
+# 選下拉選項：選項文字符合 $match（regex）的那一個；沒有選項就直接填字。讀回核對。
+function Set-Combo($combo, [string]$match, $typed, [string]$what) {
+  if (-not $combo) { Stop-Run ("找不到「$what」欄位") }
+  $its = Items $combo
+  $hit = @($its | Where-Object { (Norm $_.Current.Name) -match $match })
+  if ($hit.Count -ge 1) {
+    $sp = $null
+    if ($hit[0].TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$sp)) { $sp.Select() } else { Stop-Run ("「$what」的選項不能選") }
+  } elseif ($typed -ne $null) {
+    $vp = $null
+    if ($combo.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and -not $vp.Current.IsReadOnly) { $vp.SetValue($typed) }
+    else { Stop-Run ("「$what」沒有符合的選項，也不能直接填字（選項 " + $its.Count + ' 個）') }
+  } else { Stop-Run ("「$what」沒有符合的選項") }
+  Start-Sleep -Milliseconds 500
+  $v = Norm (ValueOf $combo)
+  if ($typed -eq '' -and $v -eq '') { return }
+  if ($v -notmatch $match) { Stop-Run ("「$what」讀回來是「" + (Mask $v) + '」，和要填的不符') }
+}
+# 清成空白：有空白選項就選它，不然能填字就填空字串；讀回是空的才算成功（失敗不停整輪）
+function Try-Clear($combo) {
+  if (-not $combo) { return $false }
+  try {
+    $blank = @((Items $combo) | Where-Object { (Norm $_.Current.Name) -eq '' })
+    $sp = $null; $vp = $null
+    if ($blank.Count -and $blank[0].TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$sp)) { $sp.Select() }
+    elseif ($combo.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and -not $vp.Current.IsReadOnly) { $vp.SetValue('') }
+    Start-Sleep -Milliseconds 500
+    return ((Norm (ValueOf $combo)) -eq '')
+  } catch { return $false }
+}
+function Date-Rx([datetime]$d) {
+  $roc = '{0:000}{1:00}{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day
+  '(' + (@($roc, ('{0:000}/{1:00}/{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day), $d.ToString('yyyy/MM/dd'), $d.ToString('MM/dd/yyyy'), $d.ToString('yyyy-MM-dd')) -join '|') + ')'
+}
+function Form-Empty($main) {
+  foreach ($lab in @('病歷號碼', '手術單號：')) {
+    $f = Field $main $lab @('Edit')
+    if ($f -and (Norm (ValueOf $f)) -ne '') { return "「$lab」有內容" }
+  }
+  $me = $AE::FromHandle($main)
+  $zhu = @($me.FindAll($TS::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, '主'))))
+  if ($zhu.Count -eq 1) {
+    $f = Field $main '主' @('Edit'); if ($f -and (Norm (ValueOf $f)) -ne '') { return '手術單有內容' }
+  }
+  $null
+}
+function Menu-Exists($main, [string]$name) {
+  $me = $AE::FromHandle($main)
+  $c = New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::MenuItem)), (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $name)))
+  $me.FindAll($TS::Descendants, $c).Count
+}
+
+# ---------- 一次查詢＋轉檔 ----------
+function Query-Export($main, [string]$menu, [string]$tag) {
+  if (Locked) { Stop-Run '螢幕鎖定中' }
+  if (-not [OA]::IsWindow($main)) { Stop-Run 'ope1100 主畫面不見了（被登出？）' }
+  $before = TopSet
+  $t0 = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null }
+  Log ("[$tag] 選單「$menu」")
+  $j = Invoke-Async ([int64]$main) $menu 'menu'
+  $r = Wait-Job2 $j 10; Remove-Job $j -Force -ErrorAction SilentlyContinue
+  if ($r -match 'found:') { Stop-Run ("選單「$menu」找到 " + ($r -replace 'found:', '') + ' 個，不是剛好 1 個') }
+  # 等「瀏覽」名單（含「轉檔」鈕的新視窗）
+  $win = [IntPtr]::Zero; $btn = [IntPtr]::Zero
+  for ($i = 0; $i -lt $A.WaitList * 2 -and $btn -eq [IntPtr]::Zero; $i++) {
+    Start-Sleep -Milliseconds 500
+    foreach ($t in (Tops)) {
+      if ($before.ContainsKey([string]$t)) { continue }   # 只認這次新開的名單視窗
+      $b = FindBtn $t '轉檔'; if ($b -ne [IntPtr]::Zero) { $win = $t; $btn = $b; break }
+      if (-not $before.ContainsKey([string]$t) -and (ClassOf $t) -eq '#32770') { Stop-Run ('查詢後跳出訊息視窗「' + (Mask (TextOf $t)) + '」，請看畫面（可能是查無資料）') }
+    }
+  }
+  if ($btn -eq [IntPtr]::Zero) { Stop-Run ("等 $($A.WaitList) 秒沒有出現「轉檔」名單") }
+  Log ("[$tag] 名單視窗「" + (Mask (TextOf $win)) + '」出現，按「轉檔」')
+  $before2 = TopSet
+  $j = Invoke-Async ([int64]$btn) '' 'button'
+  # 等轉檔完成訊息（Have write the file）→ 只按那個「確定」；記下新開的 Calc
+  $done = $false; $calc = @()
+  for ($i = 0; $i -lt $A.WaitExport * 2 -and -not $done; $i++) {
+    Start-Sleep -Milliseconds 500
+    foreach ($t in (Tops)) {
+      if ($before2.ContainsKey([string]$t)) { continue }
+      $c = ClassOf $t
+      if ($c -eq 'SALFRAME') { if ($calc -notcontains [string]$t) { $calc += [string]$t; Log ("[$tag] 新開 OpenOffice 視窗「" + (Mask (TextOf $t)) + '」') }; continue }
+      $ok = FindBtn $t '確定'
+      if ($ok -ne [IntPtr]::Zero) {
+        $msg = (@(Kids $t | Where-Object { (ClassOf $_) -match '(?i)static' } | ForEach-Object { Norm (TextOf $_) }) -join '')
+        if ($msg -notmatch 'Havewritethefile') { Stop-Run ('跳出的「確定」視窗不是轉檔完成訊息（' + (Mask $msg) + '），不按') }
+        [void][OA]::PostMessage($ok, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        Start-Sleep -Milliseconds 800
+        if ([OA]::IsWindow($t) -and [OA]::IsWindowVisible($t)) { $jj = Invoke-Async ([int64]$ok) '' 'button'; [void](Wait-Job2 $jj 5); Remove-Job $jj -Force -ErrorAction SilentlyContinue }
+        Log ("[$tag] 轉檔完成訊息，已按確定"); $done = $true; break
+      }
+    }
+  }
+  Remove-Job $j -Force -ErrorAction SilentlyContinue
+  $t1 = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null }
+  for ($i = 0; $i -lt 20 -and -not ($t1 -and (-not $t0 -or $t1 -gt $t0)); $i++) { Start-Sleep -Milliseconds 500; $t1 = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null } }
+  if (-not ($t1 -and (-not $t0 -or $t1 -gt $t0))) { Stop-Run ("[$tag] 匯出檔沒有更新") }
+  Log ("[$tag] 匯出檔已更新 " + $t1.ToString('HH:mm:ss'))
+  # 交給 or-sync 存快照（含病歷號只留本機），並列出刀別欄的值
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -SnapOnly | ForEach-Object { Log ("[$tag] " + $_) }
+  # 關掉這次新開的 Calc（只關標題「無標題」的）；問存檔就停手
+  if ($A.CloseCalc) {
+    foreach ($h in $calc) {
+      $hp = [IntPtr][int64]$h; $ti = TextOf $hp
+      if ($ti -notmatch '^(無標題|Untitled)\s*\d+\s*-\s*OpenOffice') { Log ("[$tag] Calc 視窗標題「" + (Mask $ti) + '」不是無標題，不關'); continue }
+      $b3 = TopSet; [void][OA]::PostMessage($hp, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Seconds 3
+      $ask = @(Tops | Where-Object { -not $b3.ContainsKey([string]$_) })
+      if ($ask.Count) { Log ("[$tag] Calc 問要不要存檔（「" + (Mask (TextOf $ask[0])) + '」），不按，之後不再自動關 Calc；請手動按「不儲存」'); $A.CloseCalc = $false; break }
+      Log ("[$tag] 已關掉這次新開的 Calc")
+    }
+  }
+  # 關「瀏覽」名單（只關這次的；名單視窗關掉不影響資料）
+  if ([OA]::IsWindow($win) -and (Norm (TextOf $win)) -eq '瀏覽') { [void][OA]::PostMessage($win, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Seconds 1 }
+}
+
+# ================= 進入點 =================
+if (-not ($DryRun -or $Once -or $Run)) { $DryRun = $true }
+Log ('or-auto 開始（' + $(if ($DryRun) { '試跑：只偵測，不填不按' } elseif ($Once) { '跑一次：明天的科別查詢' } else { '正式' }) + '）')
+if (Locked) { Stop-Run '螢幕鎖定中' }
+$main = Find-Main
+if ($main -eq [IntPtr]::Zero) { Stop-Run '找不到 ope1100 手術開單作業主畫面（沒開或沒登入）' }
+Log ('主畫面類別 ' + (ClassOf $main))
+$dept = Field $main '醫師科別' @('ComboBox', 'Edit'); $date = Field $main '預定手術日' @('ComboBox', 'Edit'); $doc = Field $main '手術醫師' @('ComboBox', 'Edit')
+foreach ($x in @(@('醫師科別', $dept), @('預定手術日', $date), @('手術醫師', $doc))) {
+  if (-not $x[1]) { Log ("欄位「" + $x[0] + "」：找不到"); continue }
+  $its = Items $x[1]
+  $sample = @($its | Select-Object -First 12 | ForEach-Object { Mask $_.Current.Name })
+  $vp = $null; $canType = $x[1].TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and -not $vp.Current.IsReadOnly
+  Log ("欄位「{0}」：{1}，目前值「{2}」，可直接填字={3}，選項 {4} 個：{5}" -f $x[0], $x[1].Current.ControlType.ProgrammaticName, (Mask (ValueOf $x[1])), $canType, $its.Count, ($sample -join ' | '))
+}
+$open = @(Tops | Where-Object { (FindBtn $_ '轉檔') -ne [IntPtr]::Zero })
+Log ('開著的「瀏覽」名單：' + $open.Count + ' 個')
+foreach ($mn in @('科別查詢', '醫師查詢')) { Log ("選單「$mn」：找到 " + (Menu-Exists $main $mn) + ' 個') }
+$fe = Form-Empty $main
+Log ('主畫面是否空白：' + $(if ($fe) { '否，' + $fe } else { '是' }))
+if ($DryRun) { Log '試跑結束，什麼都沒填、沒按。請把這段貼回給 Claude。'; exit 0 }
+if ($fe) { Log ('主畫面不是空的（' + $fe + '），你可能正在開單，這輪跳過、不清畫面。'); exit 0 }
+if ($open.Count) { Log '已經開著「瀏覽」名單視窗，分不出哪個是這次查的，這輪跳過。請先關掉名單視窗。'; exit 0 }
+if (-not $dept -or -not $date) { Stop-Run '找不到醫師科別或預定手術日欄位' }
+
+$today = (Get-Date).Date
+$days = if ($Once) { @($today.AddDays(1)) } else { @(-$A.DaysBefore..$A.DaysAfter | ForEach-Object { $today.AddDays($_) }) }
+$n = 0
+if ($doc -and (Norm (ValueOf $doc)) -ne '') { Set-Combo $doc '^$' '' '手術醫師（清空）' }
+Set-Combo $dept ('^' + $A.Dept) $A.Dept '醫師科別'
+foreach ($d in $days) {
+  if (++$n -gt $A.MaxQueries) { Log '已達每輪查詢上限'; break }
+  Set-Combo $date (Date-Rx $d) $null ('預定手術日 ' + $d.ToString('MM/dd'))
+  Query-Export $main '科別查詢' ($d.ToString('MM/dd') + ' 科別')
+  Start-Sleep -Seconds $A.GapSec
+}
+if ($Run -and $A.HuangCode -and $doc -and $n -lt $A.MaxQueries) {
+  # 黃主任：預定手術日空白＝未來全部
+  if (-not (Try-Clear $date)) { Log '預定手術日沒辦法清成空白（未來全部），這輪不查黃主任' }
+  else {
+  Set-Combo $doc ('^' + $A.HuangCode) $A.HuangCode '手術醫師'
+  Query-Export $main '醫師查詢' '黃主任'
+  Set-Combo $doc '^$' '' '手術醫師（清空）'
+  }
+}
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -Force | ForEach-Object { Log $_ }
+Log '完成。'
