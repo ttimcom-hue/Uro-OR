@@ -12,10 +12,10 @@ var SRC='https://github.com/ttimcom-hue/Uro-OR/blob/main/',TREE='https://github.
 var PROGS=[
  {g:'讀書與教學',t:'泌尿專科讀書',i:'study-icon-192.png',d:'歷屆筆試題、影像判讀、單字卡、模考、甄審加分試算',u:'study.html',src:SRC+'study.html'},
  {g:'讀書與教學',t:'外科讀書',i:'surg-icon-192.png',d:'外專、ATLS 的背題、刷題、模考、錯題本',u:'surg.html',make:'study',src:SRC+'surg.html'},
- {g:'刀房與排班',t:'刀房調度板',i:'icon-192.png',d:'時間軸、接刀順序、人力分派、急診刀',u:'index.html?demo=1',make:'board',src:SRC+'index.html'},
- {g:'刀房與排班',t:'住院醫師排班',i:'roster-icon-192.png',d:'一鍵排班、換班、公平性統計；值班方式和規則各院自己設',u:'roster.html?demo=1',make:'board',src:SRC+'roster.html'},
+ {g:'刀房、排班、行事曆',t:'刀房調度板',i:'icon-192.png',d:'時間軸、接刀順序、人力分派、急診刀',u:'index.html?demo=1',make:'board',src:SRC+'index.html'},
+ {g:'刀房、排班、行事曆',t:'住院醫師排班',i:'roster-icon-192.png',d:'一鍵排班、換班、公平性統計；值班方式和規則各院自己設',u:'roster.html?demo=1',make:'board',src:SRC+'roster.html'},
  {g:'讀書與教學',t:'錄音轉筆記',d:'錄音加投影片，轉成逐字稿和筆記。用自己的 Gemini 金鑰',u:'gemini-notes.html',src:SRC+'gemini-notes.html'},
- {g:'科務',t:'行事曆',i:'calendar-icon-192.png',d:'晨會、討論會、學會，出席回覆和加入手機日曆',u:'calendar.html?demo=1',src:SRC+'calendar.html'},
+ {g:'刀房、排班、行事曆',t:'行事曆',i:'calendar-icon-192.png',d:'晨會、討論會、學會，出席回覆和加入手機日曆；分類和例行會議各院自己設',u:'calendar.html?demo=1',make:'board',src:SRC+'calendar.html'},
  {g:'科務',t:'科會網站',i:'meeting-icon-192.png',d:'公告與規定、晨會時程、事項追蹤',u:'meeting.html?demo=1',src:SRC+'meeting.html'},
  {g:'科務',t:'科務入口',i:'hub-icon-192.png',d:'今日總覽、人員名冊、常用連結、手機通知',u:'hub.html?demo=1',src:SRC+'hub.html'},
  {g:'讀書與教學',t:'研究論文追蹤',i:'research-icon-192.png',d:'IRB 文件清單、論文進度、資料集目錄（只分享程式）',src:SRC+'research.html'},

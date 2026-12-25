@@ -15,7 +15,7 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
-<script src="or-site.js?v=4"></script>
+<script src="or-site.js?v=5"></script>
 <script>/* 各醫院的刀房版（?site=代碼）：or-site.js 沒載入成功就不要打開，免得外院看到、改到我們科的刀表 */
 if(/[?&]site=/.test(location.search)&&!window.OR_SITE&&window.OR_HOST!=='gas'){location.replace('open.html#board');document.write('<plaintext style="display:none">')}   /* plaintext：後面的主程式都不執行 */</script>
 <script src="demo.js?v=2"></script>
@@ -1395,7 +1395,7 @@ function flushNow(){for(const path of [...pendP]){clearTimeout(timers[path]);con
 addEventListener('pagehide',flushNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushNow()});
 addEventListener('beforeunload',e=>{if(pendP.size&&gsOn()){flushNow()}});
 /* 加到主畫面、分享、toast()、copyText() 在共用的 site.js */
-window.SITE=Object.assign(window.SITE||{},{page:'index.html',title:'泌尿科刀房調度板',icon:'apple-touch-icon.png?v=2'});
+window.SITE=Object.assign(window.SITE||{},{page:'index.html',title:window.OR_SITE?(OR_SITE.name+' '+OR_SITE.dept).trim()+' 刀房調度板':'泌尿科刀房調度板',icon:'apple-touch-icon.png?v=2'});
 
 function awayCard(){const A=day.away||[];const surs=[...new Set([...(day.cases||[]).filter(c=>!c.eve&&c.room!=='ESWL').map(c=>c.surgeon),...cfg.sur.map(x=>x.n)])];
  return `<details class="card awayc" ${A.length?'open':''} style="padding:8px 12px;margin-bottom:12px"><summary><b>⏸ 主治開會／上課不在</b> ${A.length?A.map(a=>`<span class="chip a">${esc(a.s)} ${esc(a.f||'')}–${esc(a.t||'')} ${esc(a.why||'')}</span>`).join(' '):'<span class="note">點開登記，該時段不會排他的刀，會自動往後延</span>'}</summary>
