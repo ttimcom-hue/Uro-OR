@@ -57,5 +57,18 @@ hub(async ({ p, B, db, errs }) => {
   const sat = [...Array(nd)].map((_, i) => i + 1).filter(d => new Date(+ym.slice(0, 4), +ym.slice(5) - 1, d).getDay() === 6); await go('my'); await iam(3); await p.click('[data-act=myb][data-v=s]').catch(() => {});
   await go('sat'); await p.click('[data-act=b2][data-v=off]'); await p.click(`td[data-sat="${sat[1]}|r3"]`); await p.click('[data-act=satRun]'); await saved(); const Z = db['roster/' + ym].sat[sat[1]]; assert(Z && Z.h.length === 1 && !Z.f.concat(Z.h).includes('r3'), '不能出勤的不排'); await shot('sat');
   await p.setViewportSize({ width: 390, height: 844 }); await shot('sat-m'); await p.setViewportSize({ width: 1280, height: 900 });
+  // 名單：fellow 也能排、外run 的 R1／R2 也在；年度 run 表（貼上、點格子、上傳 CSV）；上個月底手動填；ICU 缺上傳
+  { const o = JSON.parse(JSON.stringify(db['common/people'])); o.people.push({ id: 'f1', n: '測飛', full: '假測飛', role: 'F', lv: 'Fellow', on: true }, { id: 'j1', n: '測壬', full: '假測壬', role: 'R', lv: 'R1', on: false }); o.ts = Date.now(); db['common/people'] = o } await p.goto(B + 'roster.html#t=set&m=' + ym); await p.reload(); await p.waitForSelector('#runBox'); await p.waitForTimeout(300);
+  assert(/假測飛/.test(await txt()) && /假測壬 R1・外run/.test(await txt()), await p.locator('#runBox').innerText());
+  p.removeAllListeners('dialog'); p.on('dialog', d => d.accept().catch(() => {}));
+  const [y, mo] = ym.split('-').map(Number), tm = new Date().toISOString().slice(0, 7);
+  await p.setInputFiles('[data-ch=runFile]', { name: 'run.csv', mimeType: 'text/csv', buffer: Buffer.from(`姓名,${y}/${mo},${tm.replace('-', '/')},2030/5\n假測壬,泌尿,GU,GS`) }); await saved(); await p.waitForTimeout(300);
+  assert.strictEqual(db['roster/cfg'].run.j1[ym], 1); assert.strictEqual(db['roster/cfg'].run.j1['2030-05'], 0); assert(!/假測壬 R1・外run/.test(await txt()));
+  assert(/本月名冊不一致/.test(await txt())); await p.click('[data-act=runOn]'); await saved(); assert.strictEqual(db['common/people'].people.find(x => x.id === 'j1').on, true, '按了才更新名冊');
+  await p.click(`td[data-run="j1|${ym}"]`); await saved(); assert.strictEqual(db['roster/cfg'].run.j1[ym], 0);
+  await p.setInputFiles('[data-ch=gapFile]', { name: 'icu.csv', mimeType: 'text/csv', buffer: Buffer.from('日期,4BI,3BI前\n2,GS,泌尿\n4,GU,') }); await p.waitForTimeout(300); assert.strictEqual(await p.inputValue('#gapTxt'), '4BI：4\n3BI前：2'); await shot('set3');
+  await p.selectOption('[data-f=slv][data-id=r1]', 'R6'); await saved(); assert.strictEqual(await p.inputValue('[data-f=w][data-id=r1]'), '0.7');
+  await go('grid'); if (!/編輯中/.test(await txt())) await p.click('[data-act=edit]'); if (await p.locator('#pvBox:not([open])').count()) await p.click('#pvBox summary'); assert(/請填最後 3 天/.test(await p.locator('#pvBox').innerText())); await p.fill('[data-ch=pv][data-k="0"]', '測丙'); await p.click('h1'); await saved(); assert.deepStrictEqual(db['roster/' + ym].pv[0], ['r2']); await shot('prev');
+  await go('sat'); assert(/外run/.test(await p.locator('table.g thead').innerText())); await shot('sat2'); await go('rep'); assert(/假測壬/.test(await txt()));
   assert.deepStrictEqual(errs, []); console.log('排班整頁測試通過');
 });

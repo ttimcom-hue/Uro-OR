@@ -43,11 +43,11 @@ function sync(R,ym,cal,isHol,newId){const out=[];typesOf(R).forEach(T=>{let E=ex
   X=X.filter(x=>{const i=E.findIndex(e=>e.d===x.d);if(i<0)return true;E.splice(i,1);return false});
   X.sort((a,b)=>(a.d||'9')<(b.d||'9')?-1:1).forEach(x=>{if(!E.length)return;let i=0;if(T.f==='w'){i=E.findIndex(e=>x.d&&gap(e.d,x.d)<=3);if(i<0)return}const e=E.splice(i,1)[0];if(!x.del&&!x.dm&&e.d)out.push(Object.assign({},x,{d:e.d}))});
   E.forEach(e=>out.push({id:newId(),t:T.id,d:e.d,who:[],cw:T.cw?e.who||'':''}))});return out}
-/* 某人某月的狀況：手動設的優先；過去看當月存的紀錄；現在和未來看名冊在不在科。R1、R2 一年只有 3～4 個月在泌尿科，在科的月份都算「回科」；其他級別是上個月外run、這個月在科才算 */
+/* 某人某月的狀況：手動設的優先；過去看當月存的紀錄；現在和未來先看年度 run 表（p.run），沒填再看名冊在不在科。R1、R2 一年只有 3～4 個月在泌尿科，在科的月份都算「回科」；其他級別是上個月外run、這個月在科才算 */
 function status(R,p,ym,cur,dep=0){const M=(R.m||{})[ym]||{},s=(M.st||{})[p.id];if(s)return s;const prev=dep<12?status(R,p,addM(ym,-1),cur,dep+1):'in';
  if(prev==='na')return'na';let v;
- if(ym<cur)v=M.sn?M.sn[p.id]||'new':'in';else v=p.on===false?'out':'in';return v==='in'&&(prev==='out'||/R[12]$/.test(p.lv||''))?'back':v}
-const share=(R,p)=>{const s=(R.share||{})[p.id];return s!=null&&s!==''?+s:p.lv==='CR'?.3:1};
+ const rn=(p.run||{})[ym];if(ym<cur&&M.sn)v=M.sn[p.id]||'new';else if(rn!=null)v=rn?'in':'out';else if(ym<cur)v='in';else v=p.on===false?'out':'in';return v==='in'&&(prev==='out'||/R[12]$/.test(p.lv||''))?'back':v}
+const share=(R,p)=>{const s=(R.share||{})[p.id];return s!=null&&s!==''?+s:p.lv==='CR'?.3:p.r0?1.5:1};
 /* 每人累計：n 份量、by 各類次數、act 在科月數、mon 這個月幾場、last 最近一次；rate＝平均到每個月、除以份量（比誰做得多） */
 function load(R,ym,ppl,cur){const win=+R.win||6,W=Object.fromEntries(typesOf(R).map(t=>[t.id,+t.w])),ms=[];for(let i=win-1;i>=0;i--)ms.push(addM(ym,-i));
  const first=ms.find(m=>live(R,m).length)||ym,o={};ppl.forEach(p=>{const a={n:0,by:{},act:0,mon:0,last:''};
@@ -83,7 +83,7 @@ if(typeof module!=='undefined')module.exports=RP;
 const ST_N={in:'在科',back:'回科',out:'外run中',na:'不列入',new:'—'};
 const repR=()=>S.rep||(S.rep=LS.get('roster/rep')||{}),repM=()=>((repR().m||{})[ym])||{},repOf=R=>{R.m=R.m||{};const M=R.m[ym0(R)]=R.m[ym0(R)]||{};M.items=M.items||[];return M};
 let repYm='';const ym0=()=>repYm;
-const repCur=()=>TODAY.slice(0,7),repPpl=()=>allPeople().filter(p=>p.role==='R').sort((a,b)=>LVO.indexOf(a.lv)-LVO.indexOf(b.lv)||String(a.n).localeCompare(String(b.n)));
+const repCur=()=>TODAY.slice(0,7),repPpl=()=>allPeople().filter(p=>p.role==='R').map(p=>Object.assign({},p,{run:runOf(p.id),r0:isR0(p)||rc(p).solo===false})).sort((a,b)=>LVO.indexOf(a.lv)-LVO.indexOf(b.lv)||String(a.n).localeCompare(String(b.n)));
 const repSt=p=>RP.status(repR(),p,ym,repCur()),repIn=()=>repPpl().filter(p=>!/na|new/.test(repSt(p)));
 const repName=id=>String(id).startsWith('p:')?String(id).slice(2)+'（PGY）':nameOf(id);
 const repCal=()=>((S.mcal||{}).items||[]).concat((((S.cale||{}).events)||[]).filter(e=>e&&!e.del).map(e=>({d:e.date,title:e.title,who:(e.who||[]).map(nameOf).join('、')})));
@@ -93,7 +93,7 @@ const repMd=d=>d?`${+d.slice(5,7)}/${+d.slice(8)}（${DOW[RE.dowOf(d)]}）`:'日
 const repSort=L=>L.slice().sort((a,b)=>(a.d||'9')<(b.d||'9')?-1:(a.d||'9')>(b.d||'9')?1:0);
 /* 存檔：先改畫面，再讀最新的、套用同一個修改後存回；沒存成功的留在 repQ 之後再試 */
 const repQ=[];let repBusy=false,repTm=null;
-function mutRep(fn){const m=ym,f=R=>{repYm=m;const M=repOf(R);fn(R,M);const c=repCur();if(S.people)(R.m[c]=R.m[c]||{}).sn=Object.fromEntries(repPpl().map(p=>[p.id,p.on===false?'out':'in']));RP.norm(R);R.ts=Date.now()};
+function mutRep(fn){const m=ym,f=R=>{repYm=m;const M=repOf(R);fn(R,M);const c=repCur();if(S.people)(R.m[c]=R.m[c]||{}).sn=Object.fromEntries(repPpl().map(p=>[p.id,inDept(p,c)?'in':'out']));RP.norm(R);R.ts=Date.now()};
  f(repR());LS.set('roster/rep',repR());render();if(on()){repQ.push(f);repFlush()}}
 async function repFlush(){if(repBusy)return;repBusy=true;clearTimeout(repTm);saving++;render0();
  try{while(repQ.length){const n=repQ.length,R=(await get('roster/rep'))||{};repQ.slice(0,n).forEach(f=>f(R));await set('roster/rep',R);repQ.splice(0,n);repQ.forEach(f=>f(R));S.rep=R;LS.set('roster/rep',R)}if(S.err==='save')S.err=''}
@@ -145,7 +145,7 @@ function repPage(){const R=repR(),M=repM(),TY=RP.typesOf(R),TT=Object.fromEntrie
  const all=edit?repPpl():P;
  const bal=`<section class="card"><h2>⚖️ 每人累計 <small>到 ${+ym.slice(5)} 月為止的 ${win} 個月</small></h2><div class="gwrap" style="max-height:none"><table class="sx"><thead><tr><th class="l">名字</th><th>狀況</th><th>本月</th><th>合計</th><th title="合計 ÷ 在科月數 ÷ 份量；數字越小越先排">每月平均</th><th>份量</th>${cols.map(t=>`<th>${esc(t.n)}</th>`).join('')}</tr></thead><tbody>${all.map(p=>{const a=A[p.id]||{by:{}},s=repSt(p),v=((M.st||{})[p.id])||'';
   return `<tr><td class="l">${esc(nameOf(p.id))} <span class="note">${esc(p.lv||'')}</span></td><td>${edit?`<select data-rpc="st" data-id="${esc(p.id)}" aria-label="${esc(nameOf(p.id))} 這個月的狀況"><option value="">自動（${ST_N[RP.status(Object.assign({},R,{m:Object.assign({},R.m,{[ym]:Object.assign({},M,{st:{}})})}),p,ym,repCur())]}）</option>${['in','back','out','na'].map(k=>`<option value="${k}" ${v===k?'selected':''}>${ST_N[k]}</option>`).join('')}</select>`:s==='in'?'在科':`<span class="chip ${s==='back'?'g':''}">${ST_N[s]}</span>`}</td><td>${a.mon||''}</td><td><b>${a.n||''}</b></td><td>${a.rate?a.rate.toFixed(1):''}</td><td>${edit?`<input type="number" step="0.1" min="0" max="3" style="width:64px" data-rpc="share" data-id="${esc(p.id)}" value="${RP.share(R,p)}" aria-label="${esc(nameOf(p.id))} 份量">`:RP.share(R,p)}</td>${cols.map(t=>`<td>${a.by[t.id]||''}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>
-  <p class="note">「每月平均」低的人先排。份量 1＝一般，總醫師預設 0.3（很少排到）。「回科」＝R1、R2 在泌尿科的月份，或剛外run回來的人，優先排三院區、AUA video、AUA update series。</p></section>`;
+  <p class="note">「每月平均」低的人先排。份量 1＝一般，總醫師預設 0.3（很少排到），不能獨立值班的人預設 1.5（週六難排，多分一點報告）。「回科」＝R1、R2 在泌尿科的月份，或剛外run回來的人，優先排三院區、AUA video、AUA update series。</p></section>`;
  const T=M.teams||[],inT=new Set(T.flatMap(t=>t.r)),inP=new Set(T.flatMap(t=>t.p)),tn=i=>'ABCDEFGH'[i]+' team',Q=P.filter(p=>p.lv!=='CR'&&repSt(p)!=='out');
  const tsel=(k,id,cur)=>`<select data-rpc="${k}" data-id="${esc(id)}" aria-label="分到哪個 team"><option value="">未分</option>${T.map((_,i)=>`<option value="${i}" ${cur===i?'selected':''}>${tn(i)}</option>`).join('')}</select>`;
  const team=edit||T.length?`<section class="card"><h2>👥 ${+ym.slice(5)} 月分 team <small>總醫師不入 team</small></h2>
