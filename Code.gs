@@ -5,7 +5,7 @@ function row(s,k){const n=s.getLastRow();if(!n)return 0;const v=s.getRange(1,1,n
 // data 工作表：A＝鍵、B＝值、C＝時間。一格最多 5 萬字，所以超過 45000 字的值切段：B 放第一段，D、E…放後面（每段前面加 ~，避免被當成公式或數字），讀的時候接回去
 const CHUNK_=45000;
 function joinRow_(r){let v=String(r[0]==null?'':r[0]);for(let i=2;i<r.length;i++){const x=String(r[i]==null?'':r[i]);if(!x)break;v+=x.charAt(0)==='~'?x.slice(1):x}return v}
-function dataGet_(k){if(k==='meeting/drive')return JSON.stringify(meetingRead());if(k==='meeting/rules')return JSON.stringify(meetingRules());if(k==='meeting/cal')return JSON.stringify(meetingCalRead());const s=sh(),r=row(s,k);if(!r)return'';const w=Math.max(2,s.getLastColumn()-1);return joinRow_(s.getRange(r,2,1,w).getValues()[0])}
+function dataGet_(k){if(k==='meeting/drive')return JSON.stringify(meetingRead());if(k==='meeting/rules')return JSON.stringify(meetingRules());if(k==='meeting/cal')return JSON.stringify(meetingCalRead());if(k==='line/surveys')return JSON.stringify(lineSvAll_());const s=sh(),r=row(s,k);if(!r)return'';const w=Math.max(2,s.getLastColumn()-1);return joinRow_(s.getRange(r,2,1,w).getValues()[0])}
 function dataSet_(k,v){return dataSetMany_([[k,v]])}
 // 一次寫多個鍵（同一把鎖、只讀一次鍵欄），匯入很多天的刀表時用
 function dataSetMany_(pairs){const L=LockService.getScriptLock();L.waitLock(28000);try{const s=sh();const n=s.getLastRow(),idx={};if(n)s.getRange(1,1,n,1).getValues().forEach((x,i)=>{if(x[0])idx[x[0]]=i+1});
@@ -18,7 +18,7 @@ function dataSetMany_(pairs){const L=LockService.getScriptLock();L.waitLock(2800
   if(typeof pushHook_==='function')try{pushHook_(pairs)}catch(e){console.log('pushHook',e)}  // 新急診刀／公告 → 手機通知（Push.gs）
   return true}
 function dataGetMany_(keys){const s=sh(),n=s.getLastRow(),m={};if(n)s.getRange(1,1,n,Math.max(3,s.getLastColumn())).getValues().forEach(r=>{if(r[0])m[r[0]]=joinRow_(r.slice(1))});
-  const v={};keys.forEach(k=>{try{const x=k==='meeting/drive'?JSON.stringify(meetingRead()):k==='meeting/rules'?JSON.stringify(meetingRules()):k==='meeting/cal'?JSON.stringify(meetingCalRead()):m[k];v[k]=x?JSON.parse(String(x)):null}catch(e){v[k]=null}});return v}
+  const v={};keys.forEach(k=>{try{const x=k==='meeting/drive'?JSON.stringify(meetingRead()):k==='meeting/rules'?JSON.stringify(meetingRules()):k==='meeting/cal'?JSON.stringify(meetingCalRead()):k==='line/surveys'?JSON.stringify(lineSvAll_()):m[k];v[k]=x?JSON.parse(String(x)):null}catch(e){v[k]=null}});return v}
 function out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON)}
 // ===== 癌症討論會追蹤表連動 =====
 const CANCER_ID='1OaCFv8mcIf8lKyyX__Tj_at4Y8KsX5q50r7F2F6riiI';
