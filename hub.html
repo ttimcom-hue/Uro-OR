@@ -543,7 +543,39 @@ function linePage(){if(!window.AUTH||!AUTH.on()||!AUTH.me())return '<section cla
  <section class="card" style="margin-top:14px"><h2>4. 用手機試一次，再加進群組</h2><ol>
   <li>${s.bid?`手機打開 ${A('https://line.me/R/ti/p/'+encodeURIComponent(s.bid),'加機器人好友')}`:'加機器人好友（第 2 步做完這裡會出現連結）'}，私訊它「選單」，按「值班」。聊天畫面下面也會出現九格選單（第一次要關掉聊天室再打開）。</li>
   <li>有回覆，就在科內群組按「邀請」，選機器人。一個群組只能有一個官方帳號。</li><li>在群組打「選單」，請大家按「👤 我的」選自己的名字，選一次就記住了。</li></ol></section>
+ <section class="card" style="margin-top:14px"><h2>🔧 廠商備機名冊</h2><p class="note">開刀前幾天依刀表提醒廠商準備機器，同時段要兩台會標出來。</p><a class="btn" href="#vendor" style="display:inline-block;text-decoration:none">打開名冊</a></section>
  ${s.set?'<p style="margin-top:14px"><button class="btn s" data-act="lnoff">停用機器人（刪掉金鑰）</button></p>':''}`}
+/* 🔧 廠商備機名冊（#vendor，限管理員；Line.gs 的 lineVdAdmin_）：廠商、聯絡方式、機器關鍵字存在 Apps Script 指令碼屬性（不進 repo、不放公開資料鍵）。
+   LINE 小幫手私訊「全部功能 › 🔧 廠商備機」依刀表整理、擬好訊息，使用者自己轉傳給廠商。下面預覽接下來幾天的整理結果 */
+let VD=null,VDE=null,VDB=0,VDM='';
+async function vdGo(op,extra,msg){VDB=1;VDM='';render();
+ try{VD=await pushApi('line.'+op,extra);VDE=JSON.parse(JSON.stringify(VD.cfg));VDM=msg||''}catch(x){const e=x.message;VDM=e==='admin'?'這個帳號不是管理員。':e==='key'||/還沒裝好/.test(e)?'伺服器還沒更新到新版，請到「💬 回饋・更新」按「🔄 立即更新」。':/fetch|JSON|Network/i.test(e)?'連不上伺服器，請再試一次。':e}
+ VDB=0;render()}
+const VD_ST={todo:['r','待傳'],chg:['r','刀表改了，要再傳'],sent:['g','已傳'],board:['g','調度板已聯絡']};
+function vendorPage(){if(!window.AUTH||!AUTH.on()||!AUTH.me())return '<section class="card" style="text-align:center"><h2 style="justify-content:center">🔧 廠商備機名冊</h2><p>請先用管理員的 Google 帳號登入。</p><button class="btn p" data-alogin>🔑 用 Google 帳號登入</button></section>';
+ if(!AUTH.isAdmin())return '<section class="card"><h2>🔧 廠商備機名冊</h2><p>這一頁只有管理員能用。</p></section>';
+ if(!VD&&!VDB&&!VDM)setTimeout(()=>vdGo('vd'),0);
+ const E=VDE,inp=(i,f,ph,w,t)=>`<label style="display:flex;flex-direction:column;gap:2px;flex:${w||1};min-width:130px"><span class="note">${ph}</span><input data-vdf="${i}|${f}" value="${esc(String((E.list[i]||{})[f]??''))}" ${t||''} autocomplete="off"></label>`;
+ const head=`<section class="card"><h2>🔧 廠商備機名冊 <small>管理員</small></h2><p class="note" style="margin:0">開刀前幾天，LINE 小幫手依刀表上標「(廠)」的刀，整理每家廠商要準備的機器；同一時段要用兩台以上會特別標出來。在 LINE 私訊小幫手按「更多 › 全部功能 › 🔧 廠商備機」，按「分享給廠商」或長按訊息轉傳，<b>小幫手不會自己傳</b>。訊息只有日期、房間、預估時間、機器和台數。</p>${VDM?`<p role="status"><b>${esc(VDM)}</b></p>`:''}</section>`;
+ if(!E)return head+(VDB?'<p class="note">讀取中…</p>':'');
+ const up=(VD&&VD.up)||[],miss=(VD&&VD.miss)||[];
+ return head+`<section class="card" style="margin-top:14px"><h2>設定</h2><div class="row" style="gap:10px;align-items:flex-end">
+  <label style="display:flex;flex-direction:column;gap:2px"><span class="note">預設提前幾天提醒</span><input data-vdg="days" type="number" min="1" max="14" value="${+E.days||3}" style="width:90px"></label>
+  <label style="display:flex;flex-direction:column;gap:2px;flex:1;min-width:220px"><span class="note">誰可以在 LINE 用（名字，逗號分隔；空白＝綁定過名字的人都可以）</span><input data-vdg="who" value="${esc(E.who||'')}" autocomplete="off"></label></div></section>
+ <section class="card" style="margin-top:14px"><h2>廠商 <small>${E.list.length} 家</small></h2>
+  ${E.list.map((v,i)=>`<div class="hb"><div class="row" style="gap:8px;align-items:flex-end">${inp(i,'n','廠商名稱',2)}${inp(i,'c','聯絡人')}${inp(i,'tel','電話',1,'inputmode="tel"')}${inp(i,'line','LINE ID')}</div>
+   <div class="row" style="gap:8px;align-items:flex-end;margin-top:6px">${inp(i,'kw','機器關鍵字（逗號分隔，比對刀表術式，例：Rezum, PUSEN）',4)}${inp(i,'d','提前幾天（空白＝預設）',1,'type="number" min="1" max="14"')}<button class="btn s" data-act="vdDel" data-i="${i}" aria-label="刪除這家">✕ 刪除</button></div></div>`).join('')||'<p class="note">還沒有廠商。</p>'}
+  <div class="row" style="margin-top:8px"><button class="btn" data-act="vdAdd">＋ 新增廠商</button><button class="btn p" data-act="vdSave" ${VDB?'disabled':''}>${VDB?'處理中…':'儲存'}</button></div></section>
+ <section class="card" style="margin-top:14px"><h2>接下來幾天 <small>依目前存好的名冊</small><button class="btn s" data-act="vdRe" style="margin-left:auto" ${VDB?'disabled':''}>重新整理</button></h2>
+  ${miss.length?`<p style="color:var(--red,#b3261e)">名冊找不到廠商：${esc([...new Set(miss.map(m=>`${md(m.d)} R${m.r} ${m.it}`))].join('、'))}。請在對應廠商的「機器關鍵字」加上名稱。</p>`:''}
+  ${up.map(o=>`<div class="hb"><b>${esc(o.n)}</b> ${o.days.map(x=>`<span class="chip ${VD_ST[x.st][0]}">${md(x.d)} ${VD_ST[x.st][1]}</span>${x.two?' <span class="chip a">⚠️ 同時兩台以上</span>':''}`).join(' ')}<pre style="white-space:pre-wrap;margin:6px 0 0;font:inherit">${esc(o.days.map(x=>x.txt).join('\n\n'))}</pre></div>`).join('')||'<p class="note">接下來沒有要用名冊廠商機器的刀（刀表要先在調度板匯入）。</p>'}</section>`}
+document.addEventListener('input',e=>{const t=e.target,d=t.dataset||{};if(!VDE)return;if(d.vdf){const [i,f]=d.vdf.split('|');if(VDE.list[+i])VDE.list[+i][f]=t.value}else if(d.vdg)VDE[d.vdg]=t.value});
+document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-act^=vd]');if(!b||!/^vd(Add|Del|Save|Re)$/.test(b.dataset.act)||!VDE)return;e.stopPropagation();const k=b.dataset.act;if(VDB)return;
+ if(k==='vdAdd'){VDE.list.push({id:'',n:'',c:'',tel:'',line:'',kw:'',d:''});render();const L=document.querySelectorAll('[data-vdf$="|n"]');if(L.length)L[L.length-1].focus();return}
+ if(k==='vdDel'){const v=VDE.list[+b.dataset.i];if(v&&(!v.n||confirm(`刪掉「${v.n}」？按「儲存」才會生效。`))){VDE.list.splice(+b.dataset.i,1);render()}return}
+ if(k==='vdRe')return vdGo('vd');
+ if(VDE.list.some(v=>v.n&&!String(v.kw||'').trim())){VDM='每家廠商都要填「機器關鍵字」，不然對不到刀表。';render();return}
+ vdGo('vdsave',{vd:VDE},'存好了。')},true);
 /* 📊 調查結果（#poll）：活動出席、週六上班、LINE 自訂調查集中看，只讀。line/surveys 由 Line.gs lineSvAll_ 算好（跟 LINE「看結果」同一套），打開這頁才讀 */
 var SV=null,svT=0,svErr='';
 function svLoad(f){if(svT&&!f)return;svT=1;svErr='';get('line/surveys').then(v=>{if(!v||!v.items)throw 0;SV=v}).catch(()=>{svErr='讀不到調查結果，請按「重新整理」再試一次。'}).then(()=>{svT=Date.now();if(page()==='poll')render()})}
@@ -561,7 +593,7 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
 let BOT=LS.get('linebot'),BOTB=0;
 function botLoad(){if(BOTB)return;BOTB=1;fetch(gs.url+(gs.url.includes('?')?'&':'?')+'action=linebot&token='+encodeURIComponent(gs.token||'')).then(r=>r.json()).then(j=>{if(j.ok&&j.value){BOT=j.value;LS.set('linebot',BOT)}}).catch(()=>{}).then(()=>{BOTB=2;if(page()==='bot')render()})}
 function botPage(){setTimeout(botLoad,0);const id=BOT&&BOT.on&&/^@[\w.-]{3,30}$/.test(BOT.bid||'')?BOT.bid:'',add='https://line.me/R/ti/p/'+encodeURIComponent(id),adm=window.AUTH&&AUTH.on()&&AUTH.me()&&AUTH.isAdmin();
- const F=[['☀️','今天','刀房台數、值班、活動、公告'],['🌙','值班','今晚誰值班，可以換日期'],['👤','我的','我的值班、要報告的、待辦'],['📊','調查','活動出席、週六上班、自己出題'],['🗓️','行程','接下來兩週的活動'],['🕣','晨會','下次晨會議程'],['📢','發公告','同步到科務入口和科會網站'],['📷','傳會議圖','AI 讀日期，放進行事曆']];
+ const F=[['☀️','今天','刀房台數、值班、活動、公告'],['🌙','值班','今晚誰值班，可以換日期'],['👤','我的','我的值班、要報告的、待辦'],['📊','調查','活動出席、週六上班、自己出題'],['🗓️','行程','接下來兩週的活動'],['🕣','晨會','下次晨會議程'],['📢','發公告','同步到科務入口和科會網站'],['📷','傳會議圖','AI 讀日期，放進行事曆'],['🔧','廠商備機','負責的人私訊用：依刀表擬好給廠商的備機提醒，自己轉傳']];
  return `<section class="card bot"><img src="img/line-icon-192.png?v=2" alt="" width="132" height="132"><div><h2 style="margin:0">LINE 小幫手</h2><p style="margin:6px 0 12px">在 LINE 按按鈕，就能看值班、行程，回覆出席。</p>
   ${id?`<div class="row"><a class="btn botadd" href="${esc(add)}" target="_blank" rel="noopener">加入 LINE 好友</a><span class="note">或在 LINE 搜尋 <b>${esc(id)}</b></span></div>`:`<p class="note">${BOTB===2?'讀不到加好友連結，請稍後再打開這頁。':'讀取加好友連結…'}</p>`}</div>
   ${id?`<figure><img src="https://qr-official.line.me/gs/M_${encodeURIComponent(id.slice(1))}_GW.png" alt="加好友 QR code" width="132" height="132" onerror="this.parentNode.remove()"><figcaption class="note">手機掃描</figcaption></figure>`:''}</section>
@@ -890,7 +922,7 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  $('#inst').innerHTML=(window.AUTH?AUTH.badge('#me')+' ':'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a> '+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
  if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntF={f:'',q:'',more:false,old:''};ntDraw();ntStatus();ntNotes();ntConf().then(w=>{ntFillTypes(w.types);const bb=$('#nt-brbtn');if(bb)bb.hidden=!w.browse;const e=$('#nt-owner');if(e&&w.owner)e.innerHTML=`別人的檔案要先共用給 <b>${esc(w.owner)}</b>`}).catch(()=>{})}return}
- $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():pg==='line'?linePage():pg==='bot'?botPage():pg==='poll'?pollPage():home();
+ $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():pg==='line'?linePage():pg==='vendor'?vendorPage():pg==='bot'?botPage():pg==='poll'?pollPage():home();
  if(pg==='fb'&&fbFocus){const f=fbFocus;fbFocus='';const el=f==='vers'?$('#vers'):$('#fbText');if(el){el.scrollIntoView({block:'start'});if(f==='wish')el.focus({preventScroll:true})}}
  if($('#q')&&$('#q').value)qDraw()}
 

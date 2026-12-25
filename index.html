@@ -619,7 +619,9 @@ const pendP=new Set();let lastSaved=null;const newer=(a,b)=>!a?b:!b?a:((+b.ts||0
 /* 存刀表時順便寫出每位住院醫師上午／下午在哪（days/日期.out），給科務入口「我的今天」用；sig 見 site.js 的 daySig */
 function dayOut(d){try{delete d.out;if(!window.daySig||!d.date||!(d.cases||[]).length)return;const a=assign(d,demands(d,timeline(d))),r={};
  for(const p of cfg.res){const x=['am','pm'].map(h=>tok(a[h][p.id]));if(x.some(t=>t!=='—'))r[p.id]=x}d.out={sig:daySig(d,cfgRaw||cfg),r}}catch(e){}}
-function persist(path,obj){if(path==='config/main'&&obj&&obj.cfg)cfgRaw=JSON.parse(JSON.stringify(obj.cfg));if(/^days\//.test(path)&&obj)dayOut(obj);if(obj&&typeof obj==='object')obj.ts=Date.now();LS.set(path,obj);LS.set('touched',1);pendP.add(path);const se=$('#sync');if(se)se.textContent=syncTxt();if(!gsOn()){pendP.delete(path);lastSaved=new Date();return}clearTimeout(timers[path]);timers[path]=setTimeout(()=>gsFlush(path,JSON.parse(JSON.stringify(obj))),900)}
+/* 存刀表時順便寫出廠商備機摘要（days/日期.vd），給 LINE 小幫手「🔧 廠商備機」整理要提醒哪家廠商、同時段要幾台（Line.gs 的 lineVdDay_）。只有機器、術式、房間、預估時段、刀的 id，沒有病人和主治 */
+function dayVd(d){try{delete d.vd;if(!d.date||!(d.cases||[]).length)return;const L=vendorList(d).map(v=>({it:v.its.join('+'),k:(v.c.procs.filter(p=>/[（(]廠/.test(p)).join('+')||v.its.join('+')).replace(/[（(]廠[）)]/g,'').trim().slice(0,80),r:String(v.c.room),c:v.c.id,...(v.t.eve?{eve:1}:v.t.s!=null?{s:v.t.s,e:v.t.e}:{})}));if(L.length)d.vd=L}catch(e){}}
+function persist(path,obj){if(path==='config/main'&&obj&&obj.cfg)cfgRaw=JSON.parse(JSON.stringify(obj.cfg));if(/^days\//.test(path)&&obj){dayOut(obj);dayVd(obj)}if(obj&&typeof obj==='object')obj.ts=Date.now();LS.set(path,obj);LS.set('touched',1);pendP.add(path);const se=$('#sync');if(se)se.textContent=syncTxt();if(!gsOn()){pendP.delete(path);lastSaved=new Date();return}clearTimeout(timers[path]);timers[path]=setTimeout(()=>gsFlush(path,JSON.parse(JSON.stringify(obj))),900)}
 const gsOn=()=>!!(gs.on&&gs.url);
 /* 登入（auth.js）：請求帶 sess。調度板所有功能（看刀表、排刀模式、匯入、急診刀）都不用登入；登入只用在個人偏好與交班單術前數值 */
 const AQ=()=>window.AUTH?AUTH.q():'',AB=o=>window.AUTH?AUTH.body(o):o,APREF=()=>window.AUTH?AUTH.prefs():{};
@@ -800,7 +802,7 @@ function abbr(c){const parts=[];for(const p of c.procs){const cl=p.replace(/\(�
   for(let q of cl.split(/[+＋]/)){q=q.replace(/\(.*?\)|（.*?）|\(.*$/g,'').trim();if(!q)continue;const r=ABR.find(([re])=>re.test(q));parts.push(r?r[1]:(q.length>12?q.slice(0,12)+'…':q))}}
  let u=[...new Set(parts)];u=u.filter(p=>!u.some(o=>o!==p&&o.includes(p)));if(u.length>1)u=u.filter(p=>p!=='Cysto'&&p!=='Sounding');if(u.includes('Clot evac'))u=u.filter(p=>p!=='TUR');if(u.includes('PUSEN'))u=u.filter(p=>p!=='URS-SM'&&p!=='URS');return u.join('+')||short(c)}
 const gname=n=>{const x=String(n||'').replace(/部長|主任/g,'');return x.length>=3?x.slice(-2):x};
-function vendorList(D){let tm={};try{const tl=timeline(D);tl.rooms.forEach(r=>r.cases.forEach((x,i)=>{tm[x.c.id]={s:x.s,o:i+1}}));tl.eve.forEach(c=>tm[c.id]={eve:1})}catch(e){}
+function vendorList(D){let tm={};try{const tl=timeline(D);tl.rooms.forEach(r=>r.cases.forEach((x,i)=>{tm[x.c.id]={s:x.s,e:x.e,o:i+1}}));tl.eve.forEach(c=>tm[c.id]={eve:1})}catch(e){}
  return (D.cases||[]).filter(c=>c.room!=='ESWL').map(c=>{if(c.procs.some(p=>/davinci|達文西/i.test(p)))return null;const its=c.procs.filter(p=>/[（(]廠/.test(p)).map(p=>abbr({procs:[p]}));const sp=(c.spec||[]).join(' ');const note=/技術諮詢|器材商|廠商/.test(sp)?'需廠商技術諮詢':/廠/.test(sp)?'特殊器械：廠':'';if(!its.length&&!note)return null;return{c,its:its.length?its:[abbr(c)],note,t:tm[c.id]||{}}}).filter(Boolean).sort((a,b)=>(a.t.eve?1e4:a.t.s||0)-(b.t.eve?1e4:b.t.s||0))}
 const vendorP=D=>vendorList(D).filter(v=>!((D.chk||{})[v.c.id]||{}).vd).length;
 const bwRuleHas=D=>(cfg.prepRules||[]).some(rl=>/借/.test(rl.n)&&(D.cases||[]).some(c=>ruleHit(rl,c)));
