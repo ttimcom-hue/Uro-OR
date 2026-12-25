@@ -70,6 +70,12 @@ details>:not(summary){font-size:14px}
   <button class="btn" id="eprOpen">開啟病歷 ↗</button>
   <span class="mut" id="eprTplState"></span>
  </div>
+ <div class="row">
+  <b style="font-size:14px">舊版病歷（IE）</b>
+  <a class="btn o" id="eprOldEdge" href="#">用 Edge 開（IE 模式）↗</a>
+  <a class="btn o s" id="eprOldDirect" href="#" target="_blank" rel="noopener">直接開</a>
+  <span class="mut">用上面填的病歷號；舊版網址不用人事號</span>
+ </div>
  <div class="row" id="eprBmRow" style="display:none">
   <a class="btn o" id="eprBm" href="#" target="_blank" rel="noopener">🔗 病歷系統</a>
   <span class="mut">← 拖到書籤列，之後點一下就打開病歷系統（已帶你的人事號）</span>
@@ -378,6 +384,7 @@ document.addEventListener('click',e=>{if(e.target.id!=='noteCopy')return;e.preve
    有存自己的網址樣板時優先用樣板。人事號存 localStorage 'or:eprIuser'（JSON，和交班網站共用） */
 const EPR_TPL_KEY='epr:urlTemplate',EPR_IU_KEY='or:eprIuser';
 const EPR_BASE=u=>`https://ykmrs2.chimei.org.tw/EPR/#/index?iuser=${encodeURIComponent(u)}&CC=Z0THzBXeMBg&ihosp=10&from=3000`;
+const EPR_OLD=no=>`http://ykmrs.chimei.org.tw/EPR/0000/0100.asp?ipatient=${encodeURIComponent(no||'')}&ihosp=10&imode=0000&from=`;
 function eprGetTpl(){try{return localStorage.getItem(EPR_TPL_KEY)||''}catch(e){return''}}
 function eprGetIuser(){try{const v=localStorage.getItem(EPR_IU_KEY);if(v)return String(JSON.parse(v)||'');return localStorage.getItem('epr:iuser')||''}catch(e){return''}}
 function eprSetIuser(u){try{u?localStorage.setItem(EPR_IU_KEY,JSON.stringify(u)):localStorage.removeItem(EPR_IU_KEY)}catch(e){}}
@@ -395,6 +402,12 @@ function eprTplState(){const el=$('#eprTplState');if(!el)return;const t=eprGetTp
   if(iu){eprSetIuser(iu);iuIn.value=iu}eprTplState();
   window.open(eprBuildUrl($('#eprNo').value,iu),'_blank','noopener')};
  const o=$('#eprOpen');if(o)o.onclick=open;
+ /* 舊版病歷（IE）：ykmrs（http）的 0100.asp，只帶病歷號（可空）。Chrome 叫不出 IE，改用 microsoft-edge: 交給 Edge，
+    醫院若把這個網址列在 IE 模式清單，Edge 會自動用 IE 模式開；「直接開」給已設定好自動轉 IE 的電腦 */
+ const oldUrl=()=>EPR_OLD(($('#eprNo').value||'').trim());
+ const oe=$('#eprOldEdge'),od=$('#eprOldDirect');
+ if(oe)oe.onclick=e=>{e.preventDefault();location.href='microsoft-edge:'+oldUrl()};
+ if(od)od.onclick=()=>{od.setAttribute('href',oldUrl())};
  ['#eprNo','#eprIuser'].forEach(id=>{const inp=$(id);if(inp)inp.addEventListener('keydown',e=>{if(e.key==='Enter')open()})});
  const sv=$('#eprTplSave');if(sv)sv.onclick=()=>{const v=($('#eprTpl').value||'').trim();
   if(!/ipatient=/.test(v)){$('#eprTplState').textContent='網址裡要有 ipatient=（請用有查到病人的那一頁網址）';$('#eprTplState').style.color='var(--mut)';return}

@@ -5,7 +5,7 @@ const a = src.indexOf('/* ==快速開啟病歷=='), b = src.indexOf('/* ==/快�
 assert(a > 0 && b > a, '找不到快速開啟病歷區塊');
 const code = src.slice(a, b);
 const html = src.slice(src.indexOf('<section id="open">'), src.indexOf('</section>', src.indexOf('<section id="open">')));
-for (const id of ['eprWho', 'eprIuser', 'eprNo', 'eprOpen', 'eprBm', 'eprBmRow', 'eprTpl']) assert(html.includes('id="' + id + '"'), '少了 #' + id);
+for (const id of ['eprOldEdge', 'eprOldDirect', 'eprWho', 'eprIuser', 'eprNo', 'eprOpen', 'eprBm', 'eprBmRow', 'eprTpl']) assert(html.includes('id="' + id + '"'), '少了 #' + id);
 assert(!/placeholder="病歷號"/.test(html), '病歷號要標示可不填');
 
 function env(store, people) {
@@ -14,7 +14,7 @@ function env(store, people) {
   const ls = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v) }, removeItem: k => { delete store[k] } };
   let fetched;
   const ctx = {
-    localStorage: ls, $: s => el(s.slice(1)), esc: s => String(s ?? ''), SYNC_URL: 'https://x/exec', console,
+    localStorage: ls, location: { href: '' }, $: s => el(s.slice(1)), esc: s => String(s ?? ''), SYNC_URL: 'https://x/exec', console,
     window: { open: (u) => opened.push(u), AUTH: { q: () => '', prefs: () => ({ me: 'v2' }) } },
     fetch: u => { fetched = u; return Promise.resolve({ json: () => Promise.resolve({ ok: true, value: { people } }) }) },
   };
@@ -34,6 +34,10 @@ function env(store, people) {
   assert.strictEqual(E.el('eprBmRow').style.display, '', '有人事號就顯示可拖的書籤'); assert.strictEqual(E.el('eprBm').attrs.href, u);
   // 3. 有病歷號 → 加 ipatient
   E.el('eprNo').value = ' 1234567 '; E.el('eprOpen').onclick(); assert(E.opened[1].endsWith('&ipatient=1234567'), E.opened[1]);
+  // 3b. 舊版病歷（IE）：用 microsoft-edge: 交給 Edge（IE 模式）；病歷號可空；「直接開」改 href
+  let pd = false; E.el('eprOldEdge').onclick({ preventDefault() { pd = true } }); assert(pd);
+  assert.strictEqual(E.ctx.location.href, 'microsoft-edge:http://ykmrs.chimei.org.tw/EPR/0000/0100.asp?ipatient=1234567&ihosp=10&imode=0000&from=');
+  E.el('eprNo').value = ''; E.el('eprOldDirect').onclick(); assert.strictEqual(E.el('eprOldDirect').attrs.href, 'http://ykmrs.chimei.org.tw/EPR/0000/0100.asp?ipatient=&ihosp=10&imode=0000&from=');
   // 4. 存了自己的網址樣板：優先用；不填病歷號就拿掉 ipatient
   E = env({ 'epr:urlTemplate': 'https://h/EPR/#/index?iuser=A1&CC=new&ipatient=999&ihosp=10' }, []);
   E.el('eprIuser').value = 'A1'; E.el('eprOpen').onclick(); assert.strictEqual(E.opened[0], 'https://h/EPR/#/index?iuser=A1&CC=new&ihosp=10');
