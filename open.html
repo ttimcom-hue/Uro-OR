@@ -5,7 +5,7 @@
 <script src="demo.js?v=2"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta property="og:title" content="醫院共用工具站"><meta property="og:description" content="建你自己專科或國考的讀書網站、你們醫院的刀房調度板和排班，還有可以直接用、可以改的小工具"><meta property="og:image" content="og-hub.png?v=2">
+<meta property="og:title" content="醫院共用工具站"><meta property="og:description" content="建你自己專科或國考的讀書網站、你們醫院的刀房調度板、排班和行事曆，還有可以直接用、可以改的小工具"><meta property="og:image" content="og-hub.png?v=2">
 <link rel="icon" type="image/png" href="hub-favicon.png?v=2"><link rel="apple-touch-icon" href="hub-apple-touch-icon.png?v=2">
 <title>醫院共用工具站</title>
 <style>
@@ -61,11 +61,11 @@ textarea.code{font:13.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;o
 <main id="m"><p class="muted">載入中…</p></main>
 <script>window.AUTH_NOTE="任何 Google 帳號都可以。登入後就能放作品、改別人的作品、建讀書網站；不會公開你的 email。"</script>
 <script src="auth.js?v=1"></script>
-<script src="open-tools.js?v=6"></script>
+<script src="open-tools.js?v=7"></script>
 <script>
 {
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
-const TABS=[['tools','作品交流'],['study','讀書網站'],['board','刀房與排班']];
+const TABS=[['tools','作品交流'],['study','讀書網站'],['board','刀房、排班、行事曆']];
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const COL=['#17616e','#1d5a86','#2f6b3c','#7a4b1e','#8a3040','#5b4a8a','#3f4f5c'];
 const VIS={public:'公開給所有人',grp:'只有奇美的人',hosp:'只有我們醫院',me:'只有我自己'};
@@ -171,24 +171,24 @@ async function packF(F){F=[...F];const H1=F.filter(f=>/\.html?$/i.test(f.name)),
 /* ---------- 刀房版 ---------- */
 const names=s=>String(s||'').split(/[、,，\n]/).map(x=>x.trim()).filter(Boolean);
 function vBoard(){
- const demo='<a class="btn g" href="index.html?demo=1">試用刀房</a><a class="btn g" href="roster.html?demo=1">試用排班</a>';
+ const demo='<a class="btn g" href="index.html?demo=1">試用刀房</a><a class="btn g" href="roster.html?demo=1">試用排班</a><a class="btn g" href="calendar.html?demo=1">試用行事曆</a>';
  const list=H().map(h=>{const u=`index.html?site=${encodeURIComponent(h.code)}`;return `<section class="card" style="margin-bottom:14px"><h3>${esc(h.name)} ${esc(h.dept)}</h3>
- <div class="row"><a class="btn" href="${u}">刀房</a><a class="btn" href="${u.replace('index','roster')}">排班</a><button class="btn g" data-a="link" data-u="${u}">複製網址</button></div>
+ <div class="row"><a class="btn" href="${u}">刀房</a><a class="btn" href="${u.replace('index','roster')}">排班</a><a class="btn" href="${u.replace('index','calendar')}">行事曆</a><button class="btn g" data-a="link" data-u="${u}">複製網址</button></div>
  <details style="margin-top:8px"><summary>設定</summary><div class="row"><button class="btn g" data-a="inv" data-v="${esc(h.inv)}">邀請同事一起管理</button><button class="btn d" data-a="hdel" data-c="${esc(h.code)}">${h.own?'刪除':'退出'}</button></div>
- <h3 style="margin-top:18px">和同事同步刀表 ${h.be?'<span class="tag">已接上</span>':''}</h3><ol><li>開一份新的 Google 試算表 → 擴充功能 → Apps Script</li><li><button class="btn g" data-a="code">複製程式</button> 整份貼上取代原本的內容，儲存<span id="ck" class="okc"></span></li><li>部署 → 新增部署作業 → 網頁應用程式 → 執行身分「我」、存取「所有人」</li><li>貼上 /exec 結尾的網址。同事第一次打開要輸入通行碼。</li></ol><form data-be="${esc(h.code)}" class="row"><input name="be" type="url" aria-label="部署網址" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(h.be)}" style="flex:1 1 280px"><button class="btn g">儲存</button></form>
+ <h3 style="margin-top:18px">和同事同步刀表、班表、行事曆 ${h.be?'<span class="tag">已接上</span>':''}</h3><ol><li>開一份新的 Google 試算表 → 擴充功能 → Apps Script</li><li><button class="btn g" data-a="code">複製程式</button> 整份貼上取代原本的內容，儲存<span id="ck" class="okc"></span></li><li>部署 → 新增部署作業 → 網頁應用程式 → 執行身分「我」、存取「所有人」</li><li>貼上 /exec 結尾的網址。同事第一次打開要輸入通行碼。</li></ol><form data-be="${esc(h.code)}" class="row"><input name="be" type="url" aria-label="部署網址" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(h.be)}" style="flex:1 1 280px"><button class="btn g">儲存</button></form>
  <h3 style="margin-top:18px">刀表欄位名稱</h3><p class="muted">匯入時認不出來才要填，好幾種用逗號分開。</p><form data-cols="${esc(h.code)}"><div class="two">${[['date','日期'],['time','時間或台序'],['room','房間'],['surgeon','主刀'],['name','手術名稱'],['special','備註']].map(([k,n])=>`<label class="f">${n}<input name="${k}" maxlength="80"></label>`).join('')}</div><div class="row" style="padding-top:10px"><button class="btn g">儲存</button></div></form></details></section>`}).join('');
  const form=`<form id="hf" class="card"><div class="two"><label class="f">醫院名稱<input name="name" required maxlength="30"></label><label class="f">科別<input name="dept" maxlength="20" placeholder="例如 一般外科"></label></div>
- <label class="f">刀房（逗號分開，機器人手術房加 *；只要排班可以不填）<input name="rooms" placeholder="例如 1、2、3、5*"></label>
+ <label class="f">刀房（逗號分開，機器人手術房加 *；只要排班或行事曆可以不填）<input name="rooms" placeholder="例如 1、2、3、5*"></label>
  <div class="two"><label class="f">主治醫師（可以之後再填）<textarea name="sur" rows="2" placeholder="逗號分開"></textarea></label><label class="f">要排班的人（姓名加級職，級職可以自己取）<textarea name="res" rows="2" placeholder="例如 王小明R3、李小華 專師"></textarea></label></div>
  <p class="muted">知道網址的人都看得到名單，不想公開可以用代號。</p><div class="row"><button class="btn">建立</button><span id="hm" role="status"></span></div></form>`;
  const join=`<details style="margin-top:10px"><summary class="muted">有邀請碼？加入同事建好的</summary><form id="jf" class="row"><input name="inv" maxlength="8" placeholder="8 碼邀請碼" aria-label="邀請碼" style="flex:0 1 200px"><button class="btn g">加入</button><span id="jm" role="status"></span></form></details>`;
- return `${problem()}${okMsg()}${hero('填醫院和人員，就有你們自己的排班和刀房調度板，只用其中一個也可以。值班方式、班別名稱、規則都能改。刀表和班表不會存在這裡，只在你的裝置。',inn()&&H().length?'':(inn()?'':loginBtn('登入後建立'))+demo)}`+(inn()?list+(H().length?`<details><summary class="muted">再建一個</summary>${form}</details>`:form)+join:'')}
+ return `${problem()}${okMsg()}${hero('填醫院和人員，就有你們自己的排班、行事曆和刀房調度板，只用其中一個也可以。規則和名稱都能改。刀表和班表不會存在這裡，只在你的裝置。',inn()&&H().length?'':(inn()?'':loginBtn('登入後建立'))+demo)}`+(inn()?list+(H().length?`<details><summary class="muted">再建一個</summary>${form}</details>`:form)+join:'')}
 
 /* 分享：網址、QR code（open-share-qr.png，網址改了要重做）、介紹文字、單頁連結、奇美邀請連結都放這裡 */
-const PUB='https://ttimcom-hue.github.io/Uro-OR/',SHP=[['讀書網站','open.html#study'],['刀房與排班','open.html#board'],['錄音轉筆記','gemini-notes.html']];
+const PUB='https://ttimcom-hue.github.io/Uro-OR/',SHP=[['讀書網站','open.html#study'],['刀房、排班、行事曆','open.html#board'],['錄音轉筆記','gemini-notes.html']];
 const SHT=`分享「醫院共用工具站」，免費，打開就能看：
 📚 讀書網站：選考試、貼上考古題，就能背題、刷題、模考
-🗓️ 刀房調度板和住院醫師排班：可以建你們醫院自己的版本
+🗓️ 刀房調度板、住院醫師排班和科內行事曆：可以建你們醫院自己的版本
 🎙️ 錄音轉筆記：上課錄音變成逐字稿和筆記（用自己的 Gemini 金鑰）
 也可以把你用 AI 寫的小工具放上來一起用。
 ${PUB}open.html
@@ -240,7 +240,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const f=e.target,v=Obj
  if(f.id==='hf')go(async()=>{const c={};
   const rms=names(v.rooms);if(rms.length)c.rooms=rms.map(r=>{const rb=/[*＊]$/.test(r),id=r.replace(/[*＊]$/,'').trim();return Object.assign({id,tower:'',need:1,opn:rb?0:1},rb?{robot:true}:{})});
   c.sur=names(v.sur).map(n=>({n,p:5,sp:1}));c.res=names(v.res).map((r,i)=>{const x=r.match(/^(\S+)\s+(\S+)$/)||r.match(/^(.*?)\s*(CR|R[0-6]|PGY\d?)?$/i);return{id:'r'+(i+1)+Math.random().toString(36).slice(2,5),n:x[1]||r,lv:(x[2]||'R1').toUpperCase(),on:true}});
-  c.set={start:'08:30'};await api('hospNew',{name:v.name,dept:v.dept,cfg:c});msg='✓ 建立好了，按「刀房」或「排班」就能用。排班先到「⚙️ 人員與需求」選你們的值班方式。';await load();scrollTo(0,0)},'#hm').finally(end);
+  c.set={start:'08:30'};await api('hospNew',{name:v.name,dept:v.dept,cfg:c});msg='✓ 建立好了，按「刀房」、「排班」或「行事曆」就能用。排班先到「⚙️ 人員與需求」選你們的值班方式。';await load();scrollTo(0,0)},'#hm').finally(end);
  if(f.dataset.be)go(async()=>{await api('hospSave',{code:f.dataset.be,be:v.be.trim()});msg=v.be?'✓ 已接上你們的試算表':'✓ 已改回只存在各自的裝置';await load()}).finally(end);
  if(f.dataset.cols)go(async()=>{const cols={};for(const k in v)if(v[k].trim())cols[k]=v[k].trim();await api('hospSave',{code:f.dataset.cols,merge:true,cfg:{cols}});btn.textContent='✓ 已儲存'}).finally(end)});
 document.addEventListener('toggle',e=>{const f=e.target.open&&e.target.querySelector('form[data-cols]');if(!f||f.dataset.ok)return;f.dataset.ok=1;api('site',{code:f.dataset.cols}).then(s=>{const c=s.cfg&&s.cfg.cols||{};for(const k in c)if(f.elements[k]&&!f.elements[k].value)f.elements[k].value=c[k]}).catch(()=>{})},true);
