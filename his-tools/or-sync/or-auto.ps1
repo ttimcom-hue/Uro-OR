@@ -1,6 +1,7 @@
 ﻿param(
   [switch]$DryRun,        # 試跑：只找畫面上的選單、欄位，列出目前的值和下拉選項，不填、不按
-  [switch]$Once,          # 跑一次：只查明天的科別刀表、轉檔一次（給你在旁邊看）
+  [switch]$Once,          # 跑一次：只查下一個上班日（週一到五）的科別刀表、轉檔一次（給你在旁邊看）
+  [string]$Date = '',     # 配合 -Once 指定日期：1151228 或 2026-12-28
   [switch]$Run,           # 正式：逐日查今天 −DaysBefore ～ +DaysAfter，再查黃主任，最後合併上傳
   [string]$ConfigPath
 )
@@ -259,7 +260,7 @@ function Query-Export($main, [string]$menu, [string]$tag) {
 
 # ================= 進入點 =================
 if (-not ($DryRun -or $Once -or $Run)) { $DryRun = $true }
-Log ('or-auto 開始（' + $(if ($DryRun) { '試跑：只偵測，不填不按' } elseif ($Once) { '跑一次：明天的科別查詢' } else { '正式' }) + '）')
+Log ('or-auto 開始（' + $(if ($DryRun) { '試跑：只偵測，不填不按' } elseif ($Once) { '跑一次：一天的科別查詢' } else { '正式' }) + '）')
 if (Locked) { Stop-Run '螢幕鎖定中' }
 $main = Find-Main
 if ($main -eq [IntPtr]::Zero) { Stop-Run '找不到 ope1100 手術開單作業主畫面（沒開或沒登入）' }
@@ -283,7 +284,10 @@ if ($open.Count) { Log '已經開著「瀏覽」名單視窗，分不出哪個�
 if (-not $dept -or -not $date) { Stop-Run '找不到醫師科別或預定手術日欄位' }
 
 $today = (Get-Date).Date
-$days = if ($Once) { @($today.AddDays(1)) } else { @(-$A.DaysBefore..$A.DaysAfter | ForEach-Object { $today.AddDays($_) }) }
+$od = $today.AddDays(1); while ($od.DayOfWeek -eq 'Saturday' -or $od.DayOfWeek -eq 'Sunday') { $od = $od.AddDays(1) }
+if ($Date -match '^(\d{3})(\d{2})(\d{2})$') { $od = Get-Date -Year (1911 + [int]$Matches[1]) -Month ([int]$Matches[2]) -Day ([int]$Matches[3]) -Hour 0 -Minute 0 -Second 0 }
+elseif ($Date) { try { $od = [datetime]::ParseExact($Date, 'yyyy-MM-dd', $null) } catch { Log "日期「$Date」看不懂，請寫 1151228 或 2026-12-28"; exit 2 } }
+$days = if ($Once) { @($od.Date) } else { @(-$A.DaysBefore..$A.DaysAfter | ForEach-Object { $today.AddDays($_) }) }
 $n = 0
 if ($doc -and (Norm (ValueOf $doc)) -ne '') { Set-Combo $doc '^$' '' '手術醫師（清空）' }
 Set-Combo $dept ('^' + $A.Dept) $A.Dept '醫師科別'
