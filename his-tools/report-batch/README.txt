@@ -1,4 +1,6 @@
-﻿報告／資料批次擷取 report-batch（HIS-only）
+﻿⚠ 2026-12-26：院內電腦的防毒軟體封鎖了這支程式（ScriptContainedMaliciousContent）。待資訊室確認前請勿執行，也不要關防毒或加例外。
+
+報告／資料批次擷取 report-batch（HIS-only）
 ================================================
 
 為什麼需要它
