@@ -154,6 +154,7 @@ const LINE_CMDS = [
   [/^讀書$/, 'study'], [/^讀書提醒$/, 'remind'], [/^讀書提醒\s*(開|關|on|off)$/i, 'remind', 0, (m, x) => lineDo_('remind', /^(開|on)$/i.test(m[1]) ? 'on' : 'off', x.uid, x.src, x.dm)],
   [/^週六(調查|統計)\s*(\d{1,2})?\s*月?$/, 'sat', 0, (m, x) => { const mo = lineSatMo_(m[2]); return m[1] === '統計' ? { msgs: [lineText_(lineSatSum_(mo))], q: lineSatQ_(mo) } : lineDo_('sat', mo, x.uid, x.src, x.dm); }],
   [/^週六\s*(不能|無法|都可以|都能)(?:出勤)?[:：\s]*([\d\/、,，\s]*)$/, 'sat', 0, (m, x) => lineSatSay_(x.uid, /都/.test(m[1]), m[2], x.dm)],
+  [/^廠商備機$/, 'vd', 1],
   [/^發公告$/, 'post', 1], [/^(?:[#＃]公告|【公告】)[:：\s]*([\s\S]*)$/, 'post', 0, (m, x) => m[1].trim() ? { msgs: [lineText_(lineNotice_(m[1], x.uid))] } : lineDo_('post', '', x.uid, x.src, x.dm)],
   [/^(傳會議圖|傳圖)$/, 'img', 1], [/^[#＃]會議[:：\s]*([\s\S]*)$/, 'img', 0, (m, x) => lineMeet_(m[1].trim()) || lineLastImg_(x.uid) || lineDo_('img', '', x.uid, x.src, x.dm)],
 ];
@@ -554,6 +555,7 @@ function lineDo_(op, arg, uid, src, dm) {
   if (op === 'note') return nt(lineNotices_());
   if (op === 'who') return { msgs: lineWhoCards_('選你是誰：') };
   if (op === 'more') return { msgs: [lineMoreCard_()] };
+  if (op === 'vd') return lineVd_(uid, dm, arg);
   if (op === 'help') return { msgs: [lineText_(LINE_HELP), lineMenuCard_()] };
   if (op === 'study' || op === 'remind') {
     const me = lineWho_(uid), on = (studyLineMap_()[uid] || {}).on;
@@ -609,7 +611,7 @@ function lineMenuCard_() {
 }
 function lineMoreCard_() {
   const u = (label, f) => lineBtn_(label, { type: 'uri', label, uri: LINE_SITE + f + (f.indexOf('?') < 0 ? '?' : '&') + 'openExternalBrowser=1' });
-  return lineCard_('全部功能', '', [[lineBtn_('✅ 活動出席', 'do|att'), lineBtn_('＋ 發調查', 'do|newpoll')], [lineBtn_('📢 看公告', 'do|note'), lineBtn_('📚 讀書', 'do|study')], [lineBtn_('🌙 我的值班', 'do|myduty'), lineBtn_('🔔 讀書提醒', 'do|remind')], [lineBtn_('🙅 週六調查', 'do|sat'), lineBtn_('📋 週六統計', 'sat|' + lineSatMo_() + '|sum')], [lineBtn_('🙋 我是誰', 'do|who'), lineBtn_('❓ 說明', 'do|help')],
+  return lineCard_('全部功能', '', [[lineBtn_('✅ 活動出席', 'do|att'), lineBtn_('＋ 發調查', 'do|newpoll')], [lineBtn_('📢 看公告', 'do|note'), lineBtn_('📚 讀書', 'do|study')], [lineBtn_('🌙 我的值班', 'do|myduty'), lineBtn_('🔔 讀書提醒', 'do|remind')], [lineBtn_('🙅 週六調查', 'do|sat'), lineBtn_('📋 週六統計', 'sat|' + lineSatMo_() + '|sum')], [lineBtn_('🙋 我是誰', 'do|who'), lineBtn_('🔧 廠商備機', 'do|vd')], [lineBtn_('❓ 說明', 'do|help')],
     [u('科務入口', 'hub.html'), u('行事曆', 'calendar.html')], [u('排班', 'roster.html'), u('科會', 'meeting.html')], [u('刀房調度板', 'index.html')]]);
 }
 /* 選「我是誰」：人員名冊分組，兩欄一列。after＝選完接著登記的出席（|場次鍵|y） */
@@ -625,6 +627,170 @@ function lineWhoCards_(text, after) {
   });
   if (!B.length) return [lineText_('人員名冊是空的，請先到科務入口建立名冊。')];
   return [lineText_(text), { type: 'flex', altText: '選你是誰', contents: { type: 'carousel', contents: B.slice(0, 12) } }];
+}
+
+// ---------- 🔧 廠商備機：開刀前幾天提醒廠商準備機器 ----------
+/* 名冊存在指令碼屬性 LINE_VENDORS（**不進 repo、不放公開的資料鍵**），管理員在科務入口「🔧 廠商備機名冊」（hub.html#vendor）改：
+   { days 預設提前幾天, who 誰可以在 LINE 用（名字，逗號分隔；空白＝綁定過名字的人）,
+     list: [{ id, n 廠商, c 聯絡人, tel 電話, line LINE ID, kw 機器關鍵字（逗號分隔，比對刀表的術式）, d 這家提前幾天（空白＝預設）}] }
+   要用哪些機器：調度板存檔時寫的 days/日期.vd（index.html 的 dayVd：機器、房間、預估時段、刀的 id）；舊存檔沒有 vd 就從術式的 (廠) 推，沒有時段。
+   擬好的訊息只有日期、房間、預估時間、機器和台數，**不放病人、主治**；小幫手不會自己傳給廠商，由使用者按「分享」或長按轉傳。
+   已傳記在 LINE_VDSENT（日期|廠商 id → 那天訊息的指紋），刀表改了會變回「要再傳」；調度板「廠商備機」全部打勾的也算已聯絡。 */
+const LINE_VD_MAX = 14;
+function lineVdCfg_() {
+  let o = {};
+  try { o = JSON.parse(lineProp_('LINE_VENDORS') || '{}') || {}; } catch (e) { }
+  return { days: Math.min(LINE_VD_MAX, Math.max(1, +o.days || 3)), who: String(o.who || ''), list: Array.isArray(o.list) ? o.list.filter(v => v && v.id && v.n) : [] };
+}
+const lineVdKw_ = v => String(v.kw || '').split(/[,，、;；\n]+/).map(s => s.trim().toLowerCase()).filter(Boolean);
+const lineVdLead_ = (v, C) => Math.min(LINE_VD_MAX, Math.max(1, +v.d || C.days));
+const lineHM_ = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0');
+const lineVdUri_ = () => ({ type: 'uri', label: '打開廠商名冊', uri: LINE_SITE + 'hub.html?openExternalBrowser=1#vendor' });
+/* null＝還沒選名字；false＝不在名單 */
+function lineVdOk_(uid, C) {
+  const me = lineWho_(uid);
+  if (!me) return null;
+  const W = String(C.who || '').split(/[,，、\s]+/).map(x => x.replace(/醫師|主任|部長/g, '')).filter(Boolean);
+  return !W.length || W.some(x => lineIs_(me, x)) ? me : false;
+}
+/* 某天要用的廠商機器：[{ it 機器, k 術式文字, r 房間, s／e 預估開始／結束（分鐘）, eve 小夜, c 刀 id, ok 調度板已打勾 }] */
+function lineVdDay_(D) {
+  if (!D || !Array.isArray(D.cases)) return [];
+  const chk = D.chk || {};
+  const L = Array.isArray(D.vd) ? D.vd : D.cases.filter(c => c && c.room !== 'ESWL' && !(c.procs || []).some(p => /davinci|達文西/i.test(p))).map(c => {
+    const P = (c.procs || []).filter(p => /[（(]廠/.test(p));
+    if (!P.length) return null;
+    const k = P.join('+').replace(/[（(]廠[）)]/g, '').trim(), it = k.replace(/[（(][^）)]*[）)]/g, '').trim() || k;
+    return { it: it.slice(0, 30), k, r: c.room, eve: c.eve ? 1 : 0, c: c.id };
+  });
+  return L.filter(x => x && x.it).map(x => Object.assign({}, x, { r: String(x.r || ''), ok: !!(x.c && (chk[x.c] || {}).vd) }));
+}
+/* 同一種機器最多同時幾台：n 與時段 at–to；eve＝小夜用到的房間數；guess＝沒有時段但白天在不同房間（可能同時） */
+function lineVdPeak_(L) {
+  const T = L.filter(x => !x.eve && x.s != null && x.e != null), ev = [];
+  T.forEach(x => { ev.push([+x.s, 1]); ev.push([+x.e, -1]); });
+  ev.sort((a, b) => a[0] - b[0] || a[1] - b[1]);   // 同一刻先結束再開始，接著用不算同時
+  let n = 0, best = 0, at = null;
+  ev.forEach(([t, d]) => { n += d; if (n > best) { best = n; at = t; } });
+  const to = best > 1 ? Math.min.apply(null, T.filter(x => x.s <= at && x.e > at).map(x => +x.e)) : null;
+  const day = L.filter(x => !x.eve), rooms = new Set(day.map(x => x.r)).size;
+  return { n: best, at, to, eve: new Set(L.filter(x => x.eve).map(x => x.r)).size, guess: day.some(x => x.s == null || x.e == null) && rooms > 1 ? rooms : 0 };
+}
+const lineVdSig_ = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 + s.charCodeAt(i)) >>> 0; return h.toString(36); };
+function lineVdSent_() {
+  let o = {};
+  try { o = JSON.parse(lineProp_('LINE_VDSENT') || '{}') || {}; } catch (e) { }
+  const t = lineToday_();
+  Object.keys(o).forEach(k => { if (k.slice(0, 10) < t) delete o[k]; });
+  return o;
+}
+/* 一家廠商：每天一段文字＋狀態（todo 待傳／chg 刀表改了／sent 已傳／board 調度板已打勾） */
+function lineVdOne_(v, byDay, sent) {
+  const days = Object.keys(byDay).sort().map(d => {
+    const G = {};
+    byDay[d].forEach(x => (G[x.it] = G[x.it] || []).push(x));
+    const lines = Object.keys(G).map(it => {
+      const L = G[it].sort((a, b) => (a.eve ? 1e4 : a.s == null ? 5e3 : +a.s) - (b.eve ? 1e4 : b.s == null ? 5e3 : +b.s)), P = lineVdPeak_(L);
+      const n = Math.max(1, P.n, P.eve, P.guess);
+      let s = `・${it} ${n} 台：` + L.map(x => 'R' + x.r + (x.eve ? ' 小夜' : x.s != null ? ' 約 ' + lineHM_(+x.s) : '')).join('、');
+      if (P.n > 1) s += `\n  ⚠️ 約 ${lineHM_(P.at)}–${lineHM_(P.to)} 同時用 ${P.n} 台，請準備 ${P.n} 台`;
+      else if (P.eve > 1) s += `\n  ⚠️ 小夜 ${P.eve} 間同時用，請準備 ${P.eve} 台`;
+      else if (P.guess > 1) s += `\n  ⚠️ 可能同時用到 ${P.guess} 台（還沒有預估時間），請準備 ${P.guess} 台`;
+      return { s, two: n > 1 };
+    });
+    const txt = `${lineMd_(d)}（${lineDow_(d)}）\n` + lines.map(x => x.s).join('\n'), sig = lineVdSig_(txt), was = sent[d + '|' + v.id];
+    return { d, txt, sig, two: lines.some(x => x.two), st: byDay[d].every(x => x.ok) ? 'board' : was === sig ? 'sent' : was ? 'chg' : 'todo' };
+  });
+  return { v, days };
+}
+/* 接下來幾天每家廠商要準備什麼；miss＝刀表上有 (廠) 但名冊對不到廠商的機器 */
+function lineVdPlan_() {
+  const C = lineVdCfg_(), far = Math.max.apply(null, [C.days].concat(C.list.map(v => lineVdLead_(v, C)))), ds = [];
+  for (let i = 1; i <= far; i++) ds.push(lineToday_(i));
+  const M = dataGetMany_(ds.map(d => 'days/' + d)) || {}, sent = lineVdSent_(), V = {}, miss = [];
+  ds.forEach((d, i) => {
+    let D = M['days/' + d];
+    if (typeof D === 'string') { try { D = JSON.parse(D); } catch (e) { D = null; } }
+    lineVdDay_(D).forEach(x => {
+      const t = (x.it + ' ' + (x.k || '')).toLowerCase(), v = C.list.find(y => lineVdKw_(y).some(k => t.indexOf(k) >= 0));
+      if (!v) { if (i < C.days) miss.push(Object.assign({ d }, x)); return; }
+      if (i >= lineVdLead_(v, C)) return;
+      const o = V[v.id] = V[v.id] || {};
+      (o[d] = o[d] || []).push(x);
+    });
+  });
+  return { C, miss, vs: C.list.filter(v => V[v.id]).map(v => lineVdOne_(v, V[v.id], sent)) };
+}
+const lineVdTodo_ = o => o.days.some(x => x.st === 'todo' || x.st === 'chg');
+function lineVdMsg_(o) {
+  const D = o.days.filter(x => x.st === 'todo' || x.st === 'chg'), use = D.length ? D : o.days;
+  return { use, text: `${o.v.c ? o.v.c + ' ' : ''}您好，泌尿科接下來預計使用貴公司的機器，麻煩協助準備：\n\n` + use.map(x => x.txt).join('\n\n') + '\n\n時間是預估，以當天刀房進度為準。謝謝！' };
+}
+const LINE_VD_ST = { todo: '待傳', chg: '刀表改了，要再傳', sent: '已傳', board: '調度板已聯絡' };
+function lineVd_(uid, dm, arg) {
+  const nt = (t, q) => ({ msgs: [lineText_(t)], q });
+  const q = [lineQ_('🔧 廠商備機', 'do|vd'), lineQ_('📋 選單', 'do|menu')];
+  if (!dm) return nt('廠商備機有廠商的聯絡方式，請私訊小幫手，按「更多 › 全部功能 › 🔧 廠商備機」。');
+  const C = lineVdCfg_(), me = lineVdOk_(uid, C);
+  if (me === null) return { msgs: lineWhoCards_('先選你是誰，選完再按一次「廠商備機」。') };
+  if (!me) return nt('廠商備機只開放給負責聯絡廠商的人（管理員在科務入口「🔧 廠商備機名冊」設定）。');
+  if (!C.list.length) return { msgs: [lineCard_('🔧 廠商備機', '還沒有廠商名冊。管理員在科務入口加廠商、聯絡方式和機器關鍵字後，這裡會依刀表整理要提醒哪些廠商。', [[lineBtn_('打開廠商名冊', lineVdUri_())]])] };
+  let head = '';
+  if (/^ok:/.test(arg)) {
+    const id = arg.slice(3), L = LockService.getScriptLock();
+    L.waitLock(10000);
+    try {
+      const o = lineVdPlan_().vs.find(x => x.v.id === id);
+      if (o) {
+        const s = lineVdSent_();
+        lineVdMsg_(o).use.forEach(x => { s[x.d + '|' + id] = x.sig; });
+        PropertiesService.getScriptProperties().setProperty('LINE_VDSENT', JSON.stringify(s)); LINE_P = null;
+        head = `✓ 記下了：已傳給 ${o.v.n}。刀表改了會再提醒你。`;
+      }
+    } finally { L.releaseLock(); }
+    arg = '';
+  }
+  const P = lineVdPlan_();
+  if (arg) {
+    const o = P.vs.find(x => x.v.id === arg);
+    if (!o) return nt('這家廠商接下來沒有要用的機器。', q);
+    const m = lineVdMsg_(o), v = o.v, B = [], tel = String(v.tel || '').replace(/[^\d+#*]/g, ''), lid = String(v.line || '').trim();
+    if (tel) B.push(lineBtn_('📞 打電話', { type: 'uri', label: '📞 打電話', uri: 'tel:' + tel }));
+    if (/^@?[\w.\-]{2,40}$/.test(lid)) B.push(lineBtn_('💬 開 LINE', { type: 'uri', label: '💬 開 LINE', uri: 'https://line.me/R/ti/p/' + (lid[0] === '@' ? encodeURIComponent(lid) : '~' + encodeURIComponent(lid)) }));
+    const share = 'https://line.me/R/share?text=' + encodeURIComponent(m.text);
+    const rows = [];
+    if (share.length <= 1000) rows.push([lineBtn_('📤 分享給廠商', { type: 'uri', label: '📤 分享給廠商', uri: share }, 'primary')]);
+    if (B.length) rows.push(B);
+    rows.push([lineBtn_('✓ 已傳', 'do|vd|ok:' + v.id), lineBtn_('◀ 全部廠商', 'do|vd')]);
+    const who = [v.c, v.tel, lid ? 'LINE ' + lid : ''].filter(Boolean).join('・');
+    return { msgs: [lineCard_('🔧 ' + v.n, (who ? who + '\n' : '') + o.days.map(x => `${lineMd_(x.d)} ${LINE_VD_ST[x.st]}`).join('、') + '\n\n' + (share.length <= 1000 ? '按「分享給廠商」選聊天室，或' : '') + '長按下面那則訊息轉傳。小幫手不會自己傳。傳完按「✓ 已傳」。', rows), lineText_(m.text)], q };
+  }
+  const rows = P.vs.slice(0, 10).map(o => [{ type: 'text', flex: 3, size: 'sm', wrap: true, text: `${lineVdTodo_(o) ? '🔴' : '✅'} ${o.v.n}${o.days.some(x => x.two) ? ' ⚠️兩台' : ''}\n` + o.days.map(x => `${lineMd_(x.d)} ${LINE_VD_ST[x.st]}`).join('、') }, Object.assign(lineBtn_('看訊息', 'do|vd|' + o.v.id), { flex: 2 })]);
+  const miss = P.miss.map(x => `${lineMd_(x.d)} R${x.r} ${x.it}`).filter((x, i, a) => a.indexOf(x) === i);
+  if (miss.length) rows.push([{ type: 'text', size: 'xs', color: '#b3261e', wrap: true, text: '名冊找不到廠商：' + miss.slice(0, 8).join('、') + '（到名冊加機器關鍵字）' }], [lineBtn_('打開廠商名冊', lineVdUri_())]);
+  const n = P.vs.filter(lineVdTodo_).length;
+  const card = lineCard_(`🔧 廠商備機（接下來 ${P.C.days} 天）`, P.vs.length ? (n ? `${n} 家還沒提醒。` : '都提醒過了。') + '⚠️兩台＝同一時段要用兩台以上。' : '接下來沒有要用廠商機器的刀。', rows);
+  return { msgs: head ? [lineText_(head), card] : [card], q };
+}
+/* 「我的」裡提醒還沒傳的廠商（只給可以用的人，名冊空的不讀刀表） */
+function lineVdMine_(uid) {
+  const C = lineVdCfg_();
+  if (!C.list.length || !lineVdOk_(uid, C)) return '';
+  const L = lineVdPlan_().vs.filter(lineVdTodo_);
+  return L.length ? '🔧 廠商備機還沒提醒\n' + L.map(o => `・${o.v.n}${o.days.some(x => x.two) ? '（⚠️ 同時兩台）' : ''}`).join('\n') : '';
+}
+/* 管理員（hub.html#vendor）：讀／存名冊，順便回傳接下來幾天的整理結果給頁面預覽 */
+function lineVdAdmin_(x) {
+  if (x) {
+    const s = (v, n) => String(v == null ? '' : v).trim().slice(0, n), C = lineVdCfg_();
+    const list = (Array.isArray(x.list) ? x.list : []).slice(0, 40).map(v => ({ id: /^[\w-]{1,20}$/.test(String(v.id || '')) ? v.id : 'v' + Utilities.getUuid().replace(/-/g, '').slice(0, 8),
+      n: s(v.n, 40), c: s(v.c, 30), tel: s(v.tel, 30).replace(/[^\d+#*\-\s()]/g, ''), line: s(v.line, 40).replace(/[^\w.@\-]/g, ''), kw: s(v.kw, 150), d: Math.min(LINE_VD_MAX, Math.max(0, parseInt(v.d, 10) || 0)) || '' })).filter(v => v.n);
+    const j = JSON.stringify({ days: Math.min(LINE_VD_MAX, Math.max(1, parseInt(x.days, 10) || C.days)), who: s(x.who, 200), list });
+    if (j.length > 8500) throw new Error('名冊太長了，請刪掉一些廠商或縮短關鍵字');
+    PropertiesService.getScriptProperties().setProperty('LINE_VENDORS', j); LINE_P = null;
+  }
+  const P = lineVdPlan_();
+  return { cfg: P.C, up: P.vs.map(o => ({ id: o.v.id, n: o.v.n, days: o.days.map(d => ({ d: d.d, st: d.st, two: d.two, txt: d.txt })) })), miss: P.miss.map(m => ({ d: m.d, it: m.it, r: m.r })) };
 }
 
 // ---------- 今天、我的、公告列表 ----------
@@ -669,7 +835,10 @@ function lineMine_(uid) {
   if (W.length) out.push('✅ 還沒回覆的活動\n' + W.map(x => `・${lineMd_(x.e.date)} ${x.e.title}`).join('\n'));
   const PW = linePollOpen_().filter(x => (x.a || {})[me.id] === undefined);
   if (PW.length) out.push('📊 還沒回答的調查\n' + PW.map(x => '・' + x.q).join('\n'));
-  return { msgs: [lineText_(out.join('\n\n'))], q: (PW.length ? [lineQ_('📊 回答調查', 'do|poll')] : []).concat(W.length ? [lineQ_('✅ 回覆出席', 'do|att')] : []).concat([lineQ_('🌙 我的值班', 'do|myduty'), lineQ_('🙋 換人', 'do|who'), lineQ_('☀️ 今天', 'do|today'), lineQ_('📋 選單', 'do|menu')]) };
+  let vd = '';
+  try { vd = lineVdMine_(uid); } catch (e) { }
+  if (vd) out.push(vd);
+  return { msgs: [lineText_(out.join('\n\n'))], q: (vd ? [lineQ_('🔧 廠商備機', 'do|vd')] : []).concat(PW.length ? [lineQ_('📊 回答調查', 'do|poll')] : []).concat(W.length ? [lineQ_('✅ 回覆出席', 'do|att')] : []).concat([lineQ_('🌙 我的值班', 'do|myduty'), lineQ_('🙋 換人', 'do|who'), lineQ_('☀️ 今天', 'do|today'), lineQ_('📋 選單', 'do|menu')]) };
 }
 /* 預報日：會議前 14–20 天的那個週二（同 meeting.html 的 preMtg） */
 function linePreDay_(d) { let t = Date.parse(d + 'T00:00:00Z') - 14 * 864e5; while (new Date(t).getUTCDay() !== 2) t -= 864e5; return new Date(t).toISOString().slice(0, 10); }
@@ -925,6 +1094,7 @@ function lineAdmin_(b) {
     CacheService.getScriptCache().remove('linetok');
     return lineState_(false);
   }
+  if (op === 'vd' || op === 'vdsave') return lineVdAdmin_(op === 'vdsave' ? b.vd || {} : null);
   return lineState_(op === 'test');
 }
 /* 先確認金鑰能用，才存起來並把 Webhook 網址填進 LINE。每存一次就換一組 LINE_HOOK（舊網址失效） */

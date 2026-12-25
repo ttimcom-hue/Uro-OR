@@ -3,12 +3,13 @@
 const assert = require('assert'), hub = require('./hub-env');
 hub(async ({ p, B, errs, ctx }) => {
   const SEC = '0123456789abcdef0123456789abcdef', posts = [];
+  let vcfg = { days: 3, who: '', list: [{ id: 'va', n: '甲醫材', c: '', tel: '', line: '', kw: 'pusen', d: '' }] };
   let admin = true, st = { set: false, hook: false, push: false, users: 0, groups: 0, msg: null, reply: null }, fail = '';
   const me = () => ({ email: 'boss@example.com', name: '測試', ok: true, edit: true, admin, prefs: {} });
   await ctx.route(/script\.google/, async r => {
     const q = r.request(), u = new URL(q.url()); let v = null, err = '';
     if (q.method() === 'POST') { const b = JSON.parse(q.postData() || '{}');
-      if (/^line\./.test(b.action)) { posts.push(b); if (fail) err = fail; else { if (b.action === 'line.save') st = { set: true, hook: true, push: false, users: 2, groups: 1, name: '<img src=x onerror=window.__x=1>小幫手', bid: '@123abcde', url: true, active: false, msg: null, reply: null, test: { ok: true, code: 200, why: '' } }; if (b.action === 'line.off') st = { set: false, users: 2, groups: 1 }; v = st } } }
+      if (/^line\./.test(b.action)) { posts.push(b); if (fail) err = fail; else { if (b.action === 'line.save') st = { set: true, hook: true, push: false, users: 2, groups: 1, name: '<img src=x onerror=window.__x=1>小幫手', bid: '@123abcde', url: true, active: false, msg: null, reply: null, test: { ok: true, code: 200, why: '' } }; if (b.action === 'line.off') st = { set: false, users: 2, groups: 1 }; v = st; if (/^line\.vd/.test(b.action)) { if (b.action === 'line.vdsave') vcfg = b.vd; v = { cfg: vcfg, up: [{ id: 'va', n: '<b id=vx>甲</b>', days: [{ d: '2026-12-28', st: 'todo', two: true, txt: '12/28（一）\n・PUSEN 2 台：R3 約 08:00、R7 約 09:00\n  ⚠️ 約 09:00–09:20 同時用 2 台' }] }], miss: [{ d: '2026-12-28', r: '2', it: 'HIFU' }] }; } } } }
     else if (u.searchParams.get('action') === 'authcfg') v = { on: true, client: 'x' };
     else if (u.searchParams.get('action') === 'me') v = me();
     else if (u.searchParams.get('keys')) v = Object.fromEntries(u.searchParams.get('keys').split(',').map(k => [k, null]));
@@ -48,6 +49,15 @@ hub(async ({ p, B, errs, ctx }) => {
   await p.click('[data-act=lnmode]'); await p.waitForSelector('#lntk'); assert.strictEqual(await p.locator('#lnsec').count(), 0);
   // 手機寬度不左右捲
   await p.setViewportSize({ width: 360, height: 800 }); assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '手機版左右捲');
+  // 🔧 廠商備機名冊：讀、新增、要填關鍵字、儲存送出整份名冊；名稱要跳脫；手機不左右捲
+  await p.evaluate(() => { location.hash = '#vendor'; }); await p.waitForSelector('text=同時用 2 台'); assert.strictEqual(await p.locator('#vx').count(), 0);
+  await p.waitForSelector('text=名冊找不到廠商'); assert.strictEqual(await p.inputValue('[data-vdf="0|n"]'), '甲醫材');
+  await p.click('[data-act=vdAdd]'); await p.fill('[data-vdf="1|n"]', '乙公司'); await p.click('[data-act=vdSave]'); await p.waitForSelector('text=每家廠商都要填「機器關鍵字」');
+  assert.ok(!posts.some(b => b.action === 'line.vdsave'));
+  await p.fill('[data-vdf="1|kw"]', 'Rezum'); await p.fill('[data-vdf="1|tel"]', '0912345678'); await p.fill('[data-vdg="days"]', '4'); await p.click('[data-act=vdSave]'); await p.waitForSelector('text=存好了');
+  const vs = posts.find(b => b.action === 'line.vdsave'); assert.ok(vs.sess === 'T' && vs.vd.days === '4' && vs.vd.list[1].n === '乙公司' && vs.vd.list[1].kw === 'Rezum' && vs.vd.list[1].tel === '0912345678', JSON.stringify(vs));
+  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '名冊手機版左右捲');
+  await p.evaluate(() => { location.hash = '#line'; }); await p.waitForSelector('a[href="#vendor"]');
   // 停用；「我的帳號」有入口
   await p.click('[data-act=lnoff]'); await p.waitForSelector('text=已停用');
   await p.evaluate(() => { location.hash = '#me'; }); await p.waitForSelector('a[href="#line"]');

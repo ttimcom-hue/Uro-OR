@@ -230,6 +230,58 @@ assert.ok(!ctx.cal['l:m2']);
   const said = src.split('\n').filter(l => !/^\s*(\/\/|\/\*)/.test(l)).join('\n').match(/打「[^」]*」/g) || []; assert.deepStrictEqual([...new Set(said)], ['打「選單」']);
   Object.keys(store).forEach(k => delete store[k]); Object.assign(store, JSON.parse(keep)); Object.keys(props).forEach(k => delete props[k]); Object.assign(props, JSON.parse(kp)); Object.keys(cache).forEach(k => delete cache[k]); Object.assign(cache, kc);
 }
+// ---------- 🔧 廠商備機：名冊在指令碼屬性，依刀表整理，同時兩台要標示；只擬訊息，不自己傳給廠商 ----------
+{
+  const DM = { type: 'user', userId: 'U1' }, G1 = { type: 'group', groupId: 'g1', userId: 'U1' };
+  const pb = (data, o) => hook([{ type: 'postback', replyToken: 'rt', source: o || DM, postback: { data } }]);
+  const all = s => JSON.stringify(s.map(x => x.body)), texts = s => s[0].body.messages.filter(m => m.type === 'text').map(m => m.text).join('\n');
+  const keepP = JSON.stringify(props);
+  props.LINE_USERS = JSON.stringify({ U1: 'r1' }); delete props.LINE_VENDORS; delete props.LINE_VDSENT;
+  assert.ok(/還沒有廠商名冊/.test(all(pb('do|vd'))));
+  assert.ok(/請私訊/.test(reply(pb('do|vd', G1))), '群組不列廠商聯絡方式');
+  assert.ok(/廠商備機/.test(JSON.stringify(vm.runInContext('lineMoreCard_()', ctx))), '全部功能有按鈕');
+  props.LINE_VENDORS = JSON.stringify({ days: 3, who: '', list: [{ id: 'va', n: '甲醫材', c: '陳先生', tel: '0912-345-678', line: 'vendor_a', kw: 'rezum' }, { id: 'vb', n: '乙公司', kw: 'pusen, 1470' }] });
+  // 明天：調度板存的 vd（有預估時段）；PUSEN 9:00–9:20 兩間重疊。HIFU 名冊沒有。
+  store['days/' + addD(1)] = { date: addD(1), chk: {}, cases: [{ id: 'c1', room: '5', surgeon: '趙主治', procs: ['TURP (Rezum)(廠)'] }], vd: [
+    { it: 'Rezum', k: 'TURP (Rezum)', r: '5', s: 510, e: 600, c: 'c1' }, { it: 'PUSEN', k: 'URS PUSEN', r: '3', s: 480, e: 560, c: 'c2' },
+    { it: 'PUSEN', k: 'URS PUSEN', r: '7', s: 540, e: 620, c: 'c3' }, { it: 'HIFU', k: 'HIFU', r: '2', s: 480, e: 600, c: 'c4' }] };
+  // 後天：舊存檔沒有 vd → 從 (廠) 推，兩間都用 PUSEN 但沒有時段；達文西不算
+  store['days/' + addD(2)] = { date: addD(2), cases: [{ id: 'd1', room: '3', surgeon: '錢主治', procs: ['URS PUSEN(廠)'] }, { id: 'd2', room: '6', procs: ['URS PUSEN(廠)'] }, { id: 'd3', room: '1', procs: ['Davinci RARP(廠)'] }] };
+  store['days/' + addD(5)] = { date: addD(5), cases: [], vd: [{ it: 'Rezum', k: 'Rezum', r: '1', s: 480, e: 540, c: 'z' }] };   // 超過 3 天
+  let r = pb('do|vd'), j = all(r);
+  assert.ok(/甲醫材/.test(j) && /乙公司 ⚠️兩台/.test(j) && /名冊找不到廠商：.*HIFU/.test(j) && /2 家還沒提醒/.test(j), j);
+  r = pb('do|vd|vb'); let t = texts(r);
+  assert.ok(/PUSEN 2 台：R3 約 08:00、R7 約 09:00\n  ⚠️ 約 09:00–09:20 同時用 2 台，請準備 2 台/.test(t), t);
+  assert.ok(/可能同時用到 2 台（還沒有預估時間）/.test(t) && !/Davinci|RARP/.test(t), t);
+  assert.ok(!/主治|c2|Rezum/.test(t), '訊息不放主治、刀的 id、別家的機器');
+  assert.strictEqual(sent.length, 1); assert.ok(!sent.some(x => /push/.test(x.url)), '小幫手不會自己傳給廠商');
+  r = pb('do|vd|va'); j = all(r);
+  assert.ok(/"uri":"tel:0912345678"/.test(j) && /line\.me\/R\/ti\/p\/~vendor_a/.test(j) && /line\.me\/R\/share\?text=/.test(j) && /陳先生 您好/.test(texts(r)), j);
+  assert.ok(/Rezum 1 台：R5 約 08:30\n/.test(texts(r) + '\n') && !/PUSEN/.test(texts(r)));
+  // 已傳 → 狀態變已傳；刀表改了 → 要再傳；調度板打勾 → 已聯絡
+  assert.ok(/已傳給 乙公司/.test(reply(pb('do|vd|ok:vb'))));
+  assert.ok(/乙公司[^"]*\\n[^"]*已傳/.test(all(pb('do|vd'))));
+  store['days/' + addD(1)].vd[2].s = 600; store['days/' + addD(1)].vd[2].e = 660;
+  j = all(pb('do|vd')); assert.ok(/刀表改了/.test(j), j);
+  assert.ok(!/同時用 2 台/.test(texts(pb('do|vd|vb'))));
+  store['days/' + addD(1)].chk = { c1: { vd: true } };
+  assert.ok(/甲醫材[^"]*調度板已聯絡/.test(all(pb('do|vd'))));
+  // 「我的」列出還沒提醒的廠商
+  assert.ok(/廠商備機還沒提醒\n・乙公司/.test(reply(hook([text('我的', DM)]))));
+  // 限定的人才能用
+  props.LINE_VENDORS = JSON.stringify(Object.assign(JSON.parse(props.LINE_VENDORS), { who: '李大華' }));
+  assert.ok(/只開放給/.test(reply(pb('do|vd')))); assert.ok(!/廠商備機/.test(reply(hook([text('我的', DM)]))));
+  // 管理員存名冊：清理欄位、補 id；不是管理員不行
+  const post = (action, o, sess) => JSON.parse(ctx.T.doPost({ parameter: {}, postData: { contents: JSON.stringify(Object.assign({ action, sess: sess === undefined ? 'b' : sess }, o)) } }).t);
+  assert.strictEqual(post('line.vdsave', { vd: { list: [] } }, 'r').err, 'admin');
+  const v = post('line.vdsave', { vd: { days: 2, who: '', list: [{ n: '丙公司', tel: '06-1234<script>', line: 'ab c', kw: 'rezum', d: '99' }, { n: '' }] } }).value;
+  const L = JSON.parse(props.LINE_VENDORS).list;
+  assert.strictEqual(L.length, 1); assert.ok(/^v\w{8}$/.test(L[0].id) && L[0].tel === '06-1234' && L[0].line === 'abc' && L[0].d === 14);
+  assert.ok(v.cfg.days === 2 && v.up[0].n === '丙公司' && v.miss.some(m => m.it === 'PUSEN'), JSON.stringify(v));
+  assert.ok(post('line.vd').value.cfg.list.length === 1);
+  ['days/' + addD(1), 'days/' + addD(2), 'days/' + addD(5)].forEach(k => delete store[k]);
+  Object.keys(props).forEach(k => delete props[k]); Object.assign(props, JSON.parse(keepP));
+}
 // ---------- 專科讀書：讀書、讀書提醒 開／關、每日 07:00 提醒、週日週報 ----------
 const { fakeSheet } = require('./study-env');
 const tabs = {};

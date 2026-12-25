@@ -98,6 +98,9 @@ const server = http.createServer((req, res) => {
   for (let t = 0; t < 30 && db['config/main'].cfg.mrfOff !== false; t++) await p.waitForTimeout(300);
   assert.strictEqual(db['config/main'].cfg.mrfOff, false, '取消有存回設定');
 
+  // 廠商備機摘要（存檔時寫 days/日期.vd，給 LINE 小幫手）：(廠) 的刀有機器、房間、預估時段；達文西不算；不帶主治
+  const vd = await p.evaluate(() => { const d = { date: '2030-01-02', cases: [{ id: 'va', room: '5', order: 1, surgeon: '假主治', procs: ['TURP (Rezum)(廠)'] }, { id: 'vb', room: '3', order: 1, surgeon: '假主治', procs: ['Davinci RARP(廠)'] }, { id: 'vc', room: '6', order: 1, surgeon: '假主治', procs: ['TURP'] }] }; dayVd(d); return d.vd; });
+  assert.ok(vd && vd.length === 1 && vd[0].c === 'va' && vd[0].r === '5' && /Rezum/.test(vd[0].it + vd[0].k) && vd[0].s >= 0 && vd[0].e > vd[0].s && !JSON.stringify(vd).includes('假主治'), JSON.stringify(vd));
   // 4c. 點日期（透明日期欄蓋滿整格，點到的就是 input）要叫出日曆（2026-12-25：電腦版 Chrome 點了沒反應）
   await p.goto(BASE + 'index.html');
   await p.reload();
