@@ -86,7 +86,7 @@ var asked=false;function askTok(){if(asked)return;asked=true;setTimeout(function
 /* ---- 套用平台上的設定 ---- */
 /* 排班規則（roster/cfg）跟刀房設定一起存在平台的 cfg.roster。各院有自己的試算表時以試算表為準，只有這台還沒有規則時才拿平台的 */
 var rDirty=function(){return(+raw('or:roster/cfg',{}).ts||0)>(+raw('__rts',0)||0)};
-function applyR(s){var x=clean(cfgOf(s).roster||null),c=raw('or:roster/cfg',null);if(!x||c&&cur.be)return;x.ts=s.ts||1;if(c&&c.rlog)x.rlog=c.rlog;put('or:roster/cfg',x);put('__rts',x.ts)}
+function applyR(s){var x=clean(cfgOf(s).roster||null),c=raw('or:roster/cfg',null);if(!x||c&&cur.be)return;x.ts=s.ts||1;if(c&&c.rlog)x.rlog=c.rlog;if(c&&c.lv)x.lv=c.lv;put('or:roster/cfg',x);put('__rts',x.ts)}
 function apply(s){put('__site',s);applyR(s);var c=raw('or:config/main',null),k=c&&c.cfg||{},n=Object.assign({},clean(cfgOf(s)));delete n.roster;delete n.cal;['duty','leaves','vsLeaves'].forEach(function(f){if(k[f])n[f]=k[f]});
  if(!n.v)n.v=23;(n.res||[]).forEach(function(r){if(!r.ab)r.ab=ab(r.lv)});put('or:config/main',{cfg:n,ts:s.ts||Date.now()});put('__ts',s.ts||0)}
 put('or:gsync',{url:cur.be,token:raw('__tok',''),on:!!cur.be});
@@ -134,7 +134,7 @@ function click(e){var t=e.target.closest('a');if(!t)return;var m=document.getEle
  if(t.hasAttribute('data-sput')){e.preventDefault();if(!auth){m.textContent='要先到共用工具站登入';return}if(CAL){sputCal(m);return}var c=raw('or:config/main',null),ro=raw('or:roster/cfg',null);if(!c||!c.cfg){m.textContent='設定還沒有修改';return}
   if(!confirm('把這台裝置的刀房設定、人員和排班規則存回平台？同事下次打開就會看到，知道你們網址的人也看得到。（刀表、班表、請假不會上傳）'))return;m.textContent='儲存中…';
   var x=Object.assign({},c.cfg);delete x.duty;delete x.leaves;delete x.vsLeaves;delete x.dutyRoster;delete x.cfg;delete x.ts;delete x.cols;   // 欄位名稱在平台上改
-  if(ro){x.roster=Object.assign({},ro);delete x.roster.rlog;delete x.roster.ts}   // ts 是 13 位數字，後端會當成病歷號擋下
+  if(ro){x.roster=Object.assign({},ro);delete x.roster.rlog;delete x.roster.lv;delete x.roster.ts}   // ts 是 13 位數字，後端會當成病歷號擋下
   api({action:'op.hospSave',code:code,cfg:x,merge:true}).then(function(r){put('__ts',r.ts);put('__site',Object.assign({},site,{cfg:Object.assign({},cfgOf(site),x),ts:r.ts}));delete c.cfg.roster;put('or:config/main',Object.assign(c,{ts:r.ts}));if(ro)put('__rts',ro.ts||0);m.textContent='✓ 已存回平台'},function(er){m.textContent=/auth/.test(er.message)?'登入已過期，請到共用工具站重新登入':'沒有成功：'+er.message})}}
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a||a.closest('#siteBar'))return;
  var h=a.getAttribute('href'),g=h.match(/^(?:\.\/)?(index\.html|roster\.html|calendar\.html|)(?:\?[^#]*)?(#.*)?$/);
