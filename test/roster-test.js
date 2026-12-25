@@ -167,4 +167,19 @@ const q8 = RE.quality(D, r8.asg, { ppl: P8, req: {}, rules: R8 }, r8.T); assert.
  assert.deepStrictEqual(J(RE.erPick(D,r.asg,{},'none')),{});const A={9:{icu:{'加護':'a'},or:[]}};assert(RE.check(D.slice(8,9),A,{ppl:P}).some(x=>/不值 加護/.test(x.msg)));assert(RE.canTake(D.slice(8,9),{9:{icu:{'加護':'b'},or:[]}},{ppl:P},9,'icu','a',null,'b').bad.length,'換班也要擋');
  assert.deepStrictEqual(J([RE.cap({}),RE.cap({hCap:200,hRun:6})]),[{cap:320,run:12},{cap:200,run:6}]);
  const D2=RE.days('2027-01',{tpl:Object.fromEntries(RE.TPL_KEYS.map(k=>[k,{icu:[],or:1}]))},{need:{}}),r2=RE.solve({days:D2,ppl:P.map(p=>({id:p.id,or:true,icu:false,w:1})),req:{},rules:{gap:2,soft:3},seed:1,restarts:2,iters:800});assert.strictEqual(r2.unfilled.length,0)}
+{ // 連假、過年班、年休抽籤
+ const J=x=>JSON.parse(JSON.stringify(x));
+ const L=J(RE.longs('2027-01-01','2027-03-31'));assert.deepStrictEqual(L.map(x=>[x.nm,x.a,x.b,x.n]),[['元旦','2027-01-01','2027-01-03',3],['春節','2027-02-04','2027-02-10',7],['和平紀念日','2027-02-27','2027-03-01',3]]);
+ const P=[['a','R1'],['b','R1'],['c','R2'],['d','R2'],['e','R3'],['f','R3']].map(([id,lv])=>({id,lv}));
+ for(let k=0;k<30;k++){const g=RE.drawHalf(P);['a','c','e'].forEach((x,i)=>assert.notStrictEqual(g[x],g[['b','d','f'][i]],'同級別前後各半'));const h=RE.drawHalf(P.map(p=>p.id==='a'?Object.assign({fix:'b'},p):p));assert.strictEqual(h.a,'b');assert.strictEqual(Object.values(h).filter(x=>x==='a').length,3)}
+ const s=J(RE.drawSlots(['a','b','c'],['x','y'],1,{a:'x'}));assert.strictEqual(s.a,'x');assert.deepStrictEqual(Object.values(s).sort(),['x','y'],'時段不夠時不會超過上限');
+ // 過年：前段的人只值前段；ICU 先給抽到的人，缺再由資深的補
+ const D=RE.days('2027-02',{tpl:Object.fromEntries(RE.TPL_KEYS.map(k=>[k,{icu:['U'],or:0}]))},{}).slice(0,12),ppl=['a','b','c','d'].map(id=>({id,icu:id==='c'?'b':true,or:false,w:1})).concat({id:'s',icu:'b',or:true,w:.5}),req={},prim={},lb={};
+ for(let d=4;d<=10;d++){lb[d]='k';prim[d]=d<8?{a:1,b:1}:{c:1,d:1};(d<8?['c','d']:['a','b']).forEach(i=>(req[i]=req[i]||{})[d]='x')}
+ const r=RE.solve({days:D,ppl,req,prim,lb,rules:{gap:2,soft:3},seed:3,restarts:6,iters:2000});assert.strictEqual(r.unfilled.length,0);for(let d=4;d<=10;d++)assert(prim[d][r.asg[d].icu.U]||r.asg[d].icu.U==='s');assert([4,5,6,7,8,9,10].filter(d=>r.asg[d].icu.U==='s').length<=1,'資深的只補缺');
+ // 一般連假：一人盡量一天；上個月同一個連假值過、以前連假值多的人先休
+ const D3=RE.days('2027-03',{tpl:Object.fromEntries(RE.TPL_KEYS.map(k=>[k,{icu:['U'],or:0}]))},{}).slice(0,1),q=x=>RE.solve(Object.assign({days:D3,ppl:['a','b'].map(id=>({id,icu:true,or:false,w:1})),rules:{gap:2,soft:2},lb:{1:'k'},seed:1,restarts:3,iters:200},x)).asg[1].icu.U;
+ assert.strictEqual(q({lbp:{a:{k:1}}}),'b');assert.strictEqual(q({lh:{b:2}}),'a');
+ assert(RE.check(D3,{1:{icu:{U:'a'},or:[]}},{ppl:[{id:'a',icu:true}],lb:{1:'k'},lbp:{a:{k:1}},rules:{}}).some(x=>/同一個連假值了 2 班/.test(x.msg)));
+}
 console.log('roster-test: 全部通過');

@@ -180,6 +180,19 @@ const dsOf=(ym,d)=>ym+'-'+pad(d);
 const dowOf=ds=>new Date(ds+'T00:00:00').getDay();
 const autoType=ds=>HOL[ds]||dowOf(ds)===0?'hol':dowOf(ds)===6?'sat':'wd';
 const addMonth=(ym,n)=>{const d=new Date(+ym.slice(0,4),+ym.slice(5,7)-1+n,1);return d.getFullYear()+'-'+pad(d.getMonth()+1)};
+/* 連假：國定假日連同前後週末，連續 3 天以上。回傳 [{a 第一天, b 最後一天, n 天數, nm 名稱}]（可跨月）；from、to 是 YYYY-MM-DD */
+const addD=(ds,n)=>new Date(Date.parse(ds+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);
+function longs(from,to){const out=[],off=d=>!!HOL[d]||dowOf(d)===0||dowOf(d)===6;let a=addD(from,-12);const end=addD(to,12);
+ while(a<=end){if(!off(a)){a=addD(a,1);continue}let b=a;while(off(addD(b,1)))b=addD(b,1);const n=Math.round((Date.parse(b)-Date.parse(a))/864e5)+1;
+  if(n>=3&&b>=from&&a<=to){const L=[];for(let d=a;d<=b;d=addD(d,1))if(HOL[d])L.push(HOL[d]);out.push({a,b,n,nm:L.some(x=>x==='春節')?'春節':(L.find(x=>!/補假/.test(x))||L[0]||'').replace('臺灣','')})}a=addD(b,1)}
+ return out}
+/* 過年班抽籤：people [{id,lv,fix:'a'|'b' 只能值這段}] → {id:'a' 前段|'b' 後段}。同級別的人盡量前後各半，總人數最多差 1（有人固定時除外） */
+function drawHalf(people,rnd){rnd=rnd||Math.random;const g={},n={a:0,b:0},lv={},put=(p,h)=>{g[p.id]=h;n[h]++;(lv[p.lv]=lv[p.lv]||{a:0,b:0})[h]++};people.filter(p=>p.fix).forEach(p=>put(p,p.fix));
+ const rest=people.filter(p=>!p.fix).map(p=>[p,rnd()]).sort((x,y)=>x[1]-y[1]).map(x=>x[0]).sort((x,y)=>String(x.lv).localeCompare(String(y.lv)));
+ rest.forEach(p=>{const l=lv[p.lv]||{a:0,b:0};put(p,n.a!==n.b?(n.a<n.b?'a':'b'):l.a!==l.b?(l.a<l.b?'a':'b'):rnd()<.5?'a':'b')});return g}
+/* 年休抽時段：ids 隨機排好後依序拿時段，每個時段最多 cap 人；keep＝已經定的（不動）。時段不夠時有人拿不到 */
+function drawSlots(ids,slots,cap,keep,rnd){rnd=rnd||Math.random;const o=Object.assign({},keep),pool=[];slots.forEach(s=>{const u=Object.values(o).filter(x=>x===s).length;for(let i=u;i<cap;i++)pool.push(s)});
+ const sh=L=>L.map(x=>[x,rnd()]).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);const P=sh(pool);sh(ids.filter(i=>!o[i])).forEach(i=>{if(P.length)o[i]=P.shift()});return o}
 const TPL_KEYS=['w1','w2','w3','w4','w5','sat','hol'];
 /* 畫面和訊息裡的班別名稱：預設是我們科的；各院版由 siteNames() 換成自己取的（cfg.nm） */
 const NM={i:'ICU',iu:'ICU 單位',o:'刀',o2:'二線',ob:'刀班',of:'二線（刀）',e:'急診',ec:'GU 急診班',m:'住院醫師',c:'值',site:false};
@@ -221,7 +234,7 @@ function targets(P,nIcu,nOr,carry){carry=carry||{};P=P.map(p=>{const f=k=>p[k]==
  return out}
 /* 可以值這一格嗎：un＝這個人不能值的崗位（各院版「可值崗位」） */
 const canU=(p,k,u)=>!!(k==='icu'?p.icu:p.or)&&!(k==='icu'&&p.un&&p.un.includes(u));
-const W0={unfill:1000,x:400,no:25,want:8,n:14,k:8,h:9,s:6,gap:4,blk:8,we:7,pt:10,apart:120,opt:55,spare:18,solo:900,bk:20};
+const W0={unfill:1000,x:400,no:25,want:8,n:14,k:8,h:9,s:6,gap:4,blk:8,lh:3,we:7,pt:10,apart:120,opt:55,spare:18,solo:900,bk:20};
 const PTS={wd:1,sat:1.5,hol:2};
 /* 週末編號：週六、週日算同一個週末（回傳那個週六的日期，可能是 0），其他天回 null */
 const weOf=dy=>dy.dow===6?dy.d:dy.dow===0?dy.d-1:null;
@@ -231,6 +244,7 @@ const apartOf=(R,id)=>(R.apart||[]).filter(p=>p.includes(id)).map(p=>p[0]===id?p
 /* 自動排班。
    inp={days, ppl:[{id,icu,or,w,max,tgt}], req:{pid:{d:'x'|'no'|'want'}}, fixed:{d:{icu:{單位:pid}, or:[pid]}}（鎖定、不動的班）,
         prev:{pid:[上個月最後幾天的值班，用 0、-1、-2… 表示]}, rules:{gap 最少間隔（2＝不連值）, soft 建議間隔, block 同一個連假只值一次}, carry:{pid:前幾月多值的班數}, seed, restarts, iters, wt:{權重覆蓋，做不同方案用}}
+        lb:{d:連假編號} 3 天以上的連假、lbp:{pid:{編號:1}} 同一個連假在隔壁月已經值過、lh:{pid:次} 前幾個月連假值過幾班（多的人先休）、prim:{d:{pid:1}} 過年班：那天 ICU 由抽到的人值，其他人算備援
         rules 另有：wkMax 任何 7 天內最多幾班（0＝不限）、we 避免連續兩個週末、apart:[[a,b]] 盡量不同天的兩人、bal:'pts' 用點數平均、pts:{wd,sat,hol} 點數；ppl 另有 hmax 週末假日班上限
    回傳 {asg:{d:{icu:{單位:pid},or:[pid]}}, cost, unfilled:[{d,k,u}], T 目標} */
 function solve(inp){const D=inp.days,P=inp.ppl.filter(p=>p.icu||p.or),req=inp.req||{},fixed=inp.fixed||{},prev=inp.prev||{},R=Object.assign({gap:2,soft:3,block:true},inp.rules||{});
@@ -251,6 +265,7 @@ function solve(inp){const D=inp.days,P=inp.ppl.filter(p=>p.icu||p.or),req=inp.re
  // 連假區塊：連續的非平日算同一塊
  const blk={};let b=0,last=-9;D.forEach(dy=>{if(dy.t!=='wd'){if(last!==dy.d-1)b++;blk[dy.d]=b;last=dy.d}});
  const cands=slots.map(s=>s.fx?[]:P.filter(p=>canU(p,s.k,s.u)&&(req[p.id]||{})[s.d]!=='x').map(p=>p.id));
+ const lb=inp.lb||{},lbp=inp.lbp||{},lh=inp.lh||{},prim=inp.prim||{};
  const wants=[];Object.entries(req).forEach(([pid,o])=>{if(ids.has(pid))Object.entries(o||{}).forEach(([d,v])=>{if(v==='want')wants.push([pid,+d])})});
  const capOf=pid=>{const p=byId[pid];return p&&p.max!=null&&p.max!==''?+p.max:Infinity};
  const hcap=pid=>{const p=byId[pid];return p&&p.hmax!=null&&p.hmax!==''?+p.hmax:Infinity};
@@ -259,7 +274,7 @@ function solve(inp){const D=inp.days,P=inp.ppl.filter(p=>p.icu||p.or),req=inp.re
   if(n+1>capOf(pid)||(slots[i].t!=='wd'&&h>hcap(pid)))return false;if(ds&&weekMax(ds,d)>wk)return false;
   for(const x of prev[pid]||[])if(d-x<gap)return false;return true};
  function cost(A){let c=0;const st={};P.forEach(p=>st[p.id]={n:0,icu:0,or:0,hol:0,sat:0,ds:[]});
-  for(let i=0;i<slots.length;i++){const s=slots[i],pid=A[i];if(!pid){c+=s.op===2?0:s.op?W.opt:W.unfill;continue}if(s.op===2)c+=W.spare;const x=st[pid];if(!x)continue;if(byId[pid][s.k]==='b')c+=W.bk;
+  for(let i=0;i<slots.length;i++){const s=slots[i],pid=A[i];if(!pid){c+=s.op===2?0:s.op?W.opt:W.unfill;continue}if(s.op===2)c+=W.spare;const x=st[pid];if(!x)continue;const pm=s.k==='icu'?prim[s.d]:null;if(pm?!pm[pid]:byId[pid][s.k]==='b')c+=W.bk;if(lb[s.d]&&lh[pid])c+=W.lh*Math.min(3,lh[pid]);
    x.n++;x[s.k]++;if(s.t==='hol')x.hol++;else if(s.t==='sat')x.sat++;x.ds.push(s.d);const r=(req[pid]||{})[s.d];if(r==='no')c+=W.no;else if(r==='x')c+=W.x}
   if(dep.size)for(const d in byDay){let one=0,ind=0;for(const i of byDay[d])if(A[i]){if(dep.has(A[i]))one=1;else ind=1}if(one&&!ind)c+=W.solo}
   for(const[pid,d]of wants)if(!st[pid].ds.includes(d))c+=W.want;
@@ -267,7 +282,7 @@ function solve(inp){const D=inp.days,P=inp.ppl.filter(p=>p.icu||p.or),req=inp.re
    if(R.bal==='pts')c+=W.pt*sq((x.n-x.hol-x.sat)*PT.wd+x.sat*PT.sat+x.hol*PT.hol-t.pt);
    if(R.we){const w=new Set(x.ds.map(d=>weD[d]).filter(v=>v!=null));for(const v of w)if(w.has(v+7))c+=W.we}
    const ds=(prev[p.id]||[]).concat(x.ds).sort((a,b)=>a-b);for(let i=1;i<ds.length;i++){const g=ds[i]-ds[i-1];if(g<soft)c+=W.gap*(soft-g)}
-   if(R.block){const seen={};for(const d of x.ds){const k=blk[d];if(k){if(seen[k])c+=W.blk;seen[k]=1}}}}
+   if(R.block){const seen={};for(const d of x.ds){const k=blk[d];if(k){const f=lb[d]&&!prim[d]?2.5:1;if(seen[k]||(lb[d]&&(lbp[p.id]||{})[lb[d]]))c+=W.blk*f;seen[k]=1}}}}
   for(const[a,b]of ap)if(st[a]&&st[b])for(const d of st[a].ds)if(st[b].ds.includes(d))c+=W.apart;
   return c}
  const free=slots.map((s,i)=>i).filter(i=>!slots[i].fx);
@@ -326,6 +341,7 @@ function check(D,asg,inp){const req=inp.req||{},P=inp.ppl||[],byId=Object.fromEn
   for(let i=1;i<all.length;i++){const g=all[i]-all[i-1];if(g>0&&g<gap)out.push({lv:'err',d:all[i],pid:id,msg:all[i-1]<=0?`${nm(id)} 跟上個月底的值班間隔太近`:`${nm(id)} ${all[i-1]} 日、${all[i]} 日值班間隔太近`})}
   const RR=inp.rules||{},wk=+RR.wkMax||0;if(wk){const bad=ds.find(d=>all.filter(x=>x>d-7&&x<=d).length>wk);if(bad)out.push({lv:'err',d:bad,pid:id,msg:`${nm(id)} 到 ${bad} 日為止的 7 天內超過 ${wk} 班`})}
   const hs=ds.filter(d=>(D.find(x=>x.d===d)||{}).t!=='wd'),hp=byId[id];if(hp&&hp.hmax!=null&&hp.hmax!==''&&hs.length>+hp.hmax)out.push({lv:'warn',pid:id,msg:`${nm(id)} 週末假日排了 ${hs.length} 班，超過上限 ${hp.hmax}`});
+  if(inp.lb&&RR.block!==false){const c={};ds.forEach(d=>{const k=inp.lb[d];if(k&&!(inp.prim||{})[d])(c[k]=c[k]||[]).push(d)});Object.entries(c).forEach(([k,L])=>{const n=L.length+(((inp.lbp||{})[id]||{})[k]||0);if(n>1)out.push({lv:'warn',d:L[L.length-1],pid:id,msg:`${nm(id)} 同一個連假值了 ${n} 班`})})}
   if(RR.we){const w=[...new Set(D.filter(x=>ds.includes(x.d)).map(weOf).filter(v=>v!=null))];w.forEach(v=>{if(w.includes(v+7))out.push({lv:'warn',d:v+7,pid:id,msg:`${nm(id)} 連續兩個週末都值班`})})}
   apartOf(RR,id).forEach(o=>{if(id<o)ds.filter(d=>(per[o]||[]).includes(d)).forEach(d=>out.push({lv:'warn',d,pid:id,msg:`${nm(id)}、${nm(o)} 設定為不同天，卻排在同一天`}))});
   if(RR.hr&&hp){const h=hours(D,ds,(inp.leave||{})[id],RR,(prev[id]||[]).includes(0));const cp=hrCap(RR);if(h.max>cp.cap)out.push({lv:'warn',pid:id,msg:`${nm(id)} 估計工時 4 週最高 ${h.max} 小時，超過 ${cp.cap}`});if(h.run>cp.run)out.push({lv:'warn',d:h.at,pid:id,msg:`${nm(id)} 連續上班 ${h.run} 天，超過 ${cp.run} 天沒有休息日`})}
@@ -432,7 +448,7 @@ function parseGrid(text,match,isUnit){const rows=String(text||'').replace(/\r/g,
     if(c.k==='er')o.er=ids[0];else if(c.k==='or')ids.forEach(id=>{if(!o.or.includes(id))o.or.push(id)});else o.icu[c.u]=ids[0]}});
   if(!any)continue;Object.values(o.icu).forEach(id=>{o.loose=o.loose.filter(x=>x!==id);o.or=o.or.filter(x=>x!==id)});o.loose=o.loose.filter((x,i,a)=>a.indexOf(x)===i);days[d]=o}
  return{days,n:Object.keys(days).length,unknown:[...unknown],cols:cols.filter(Boolean).length}}
-return{N:NM,cap:hrCap,canU,HOL,daysIn,dsOf,dowOf,autoType,addMonth,TPL_KEYS,days,targets,solve,erPick,stats,check,parseGrid,hours,canTake,swapOpts,precheck,quality,dutyDays,PTS,HR,OR2,parseGaps,satDays,satNeed,satCnt,satPlan,satCheck,SAT}})();
+return{longs,drawHalf,drawSlots,addD,N:NM,cap:hrCap,canU,HOL,daysIn,dsOf,dowOf,autoType,addMonth,TPL_KEYS,days,targets,solve,erPick,stats,check,parseGrid,hours,canTake,swapOpts,precheck,quality,dutyDays,PTS,HR,OR2,parseGaps,satDays,satNeed,satCnt,satPlan,satCheck,SAT}})();
 if(typeof module!=='undefined')module.exports=RE;
 /* ==/ENGINE== */
 
@@ -550,10 +566,29 @@ const A=d=>{const m=MON();m.asg=m.asg||{};return m.asg[d]=m.asg[d]||{icu:{},or:[
 const dutyOf=(d,id)=>{const a=(MON().asg||{})[d];if(!a)return null;for(const[u,x]of Object.entries(a.icu||{}))if(x===id)return{k:'icu',u};if((a.or||[]).includes(id))return{k:'or'};return null};
 /* 休假：調度板 cfg.leaves（全天＝不可、半天＝盡量不要）＋人力表休假（meeting/cal.leaves，比對姓名） */
 function leaveMap(){const out={},n=RE.daysIn(ym),f=ym+'-01',t=ym+'-'+pad(n);const put=(id,a,b,v,why)=>{if(!id)return;for(let d=1;d<=n;d++){const ds=ym+'-'+pad(d);if(ds>=a&&ds<=b){const o=out[id]=out[id]||{};if(o[d]!=='x')o[d]={v,why}}}};
- ((S.board||{}).leaves||[]).forEach(l=>{if(!l||!l.from)return;const b=l.to||l.from;if(b<f||l.from>t)return;put(l.r,l.from,b,!l.half||l.half==='all'?'x':'no',l.type||'休假')});
- const ppl=allPeople();((S.mcal||{}).leaves||[]).forEach(l=>{if(!l||!l.from)return;const b=l.to||l.from;if(b<f||l.from>t)return;const nm=String(l.name||'').replace(/醫師$/,'').trim();
-  const p=ppl.find(x=>dutyMan(x)&&(x.full===nm||x.n===nm||(x.full&&nm.endsWith(x.n))));if(p)put(p.id,l.from,b,'x',l.reason||'休假')});
+ leaveList().forEach(l=>{if(l.b<f||l.a>t)return;put(l.id,l.a,l.b,l.half?'no':'x',l.why);const y=RE.addD(l.a,-1);if(!l.half&&l.b>=RE.addD(l.a,4))put(l.id,y,y,'no','隔天開始'+l.why)});
+ Object.entries(MON().sx||{}).forEach(([id,o])=>Object.entries(o||{}).forEach(([d,w])=>{if(typeof w==='string'&&/休|假/.test(w)){const ds=ym+'-'+pad(d);put(id,ds,ds,'x',w)}}));
+ cnyList().forEach(c=>Object.entries(c.g||{}).forEach(([id,h])=>{if(h==='a')put(id,c.s,c.b,'x','過年休後段');else if(h==='b')put(id,c.a,RE.addD(c.s,-1),'x','過年休前段')}));
  return out}
+/* 所有休假登記：調度板 cfg.leaves（年休抽籤也寫在那裡）＋人力表休假 → [{id,a,b,why,half}] */
+function leaveList(){const L=[],ppl=allPeople();((S.board||{}).leaves||[]).forEach(l=>{if(l&&l.from&&l.r)L.push({id:l.r,a:l.from,b:l.to||l.from,why:l.type||'休假',half:!!l.half&&l.half!=='all'})});
+ ((S.mcal||{}).leaves||[]).forEach(l=>{if(!l||!l.from)return;const nm=String(l.name||'').replace(/醫師$/,'').trim(),p=ppl.find(x=>dutyMan(x)&&(x.full===nm||x.n===nm||(x.full&&nm.endsWith(x.n))));if(p)L.push({id:p.id,a:l.from,b:l.to||l.from,why:l.reason||'休假',half:false})});return L}
+/* ---------- 🏖️ 年休・過年班 ----------
+   roster/cfg.lv＝{al:{from 起始日,wk 每段幾週,n 幾段,cap 每段幾人,rm:{起始日:1 不開放},who:{id:0 不抽},ord:[抽到的選填順序],pick:{id:起始日}},
+                   cny:{'2027':{a,b,s 後段第一天,g:{id:'a'前段|'b'後段|'-'不抽}}}}
+   過年班：抽到前段的人後段不可值班（反過來也是），那幾天 ICU 先由抽到的人值，剩下的缺再由其他人（資深）補。年休要按「套用」才寫進調度板休假登記 */
+const lvC=()=>CFG().lv||{},cnyHol=y=>RE.longs(y+'-01-01',y+'-03-15').find(x=>x.nm==='春節');
+const cnyList=()=>Object.values(lvC().cny||{}).filter(c=>c&&c.a&&c.b&&c.s>c.a&&c.s<=c.b&&Object.values(c.g||{}).some(h=>h==='a'||h==='b'));
+const cnyY=()=>{const y=+ym.slice(0,4),h=cnyHol(y);return String((h?h.b:y+'-02-28').slice(0,7)<ym?y+1:y)};
+const cnyDef=y=>{const h=cnyHol(y),c=(lvC().cny||{})[y]||{},a=c.a||(h?h.a:''),b=c.b||(h?h.b:'');return{a,b,s:c.s||(h?RE.addD(h.a,Math.ceil(h.n/2)):''),g:c.g||{}}};
+const cnyMan=p=>p.role==='R'&&/R[0-3]$/.test(p.lv||'');
+/* 給引擎的連假資料：這個月哪幾天是連假、隔壁月同一個連假已經值幾班、前 6 個月連假值幾班、過年班誰先值 */
+function holInp(){const f=ym+'-01',n=RE.daysIn(ym),t=ym+'-'+pad(n),lb={},lbp={},lh={},prim={},B=RE.longs(f,t);B.forEach(x=>{for(let d=1;d<=n;d++){const ds=ym+'-'+pad(d);if(ds>=x.a&&ds<=x.b)lb[d]=x.a}});
+ const scan=(mo,asg,fn)=>{if(!asg)return;Object.entries(asg).forEach(([d,a])=>Object.values((a||{}).icu||{}).concat((a||{}).or||[]).forEach(id=>id&&fn(id,mo+'-'+pad(d))))},add=(id,ds)=>{const x=B.find(x=>ds>=x.a&&ds<=x.b);if(x){const o=lbp[id]=lbp[id]||{};o[x.a]=(o[x.a]||0)+1}};
+ scan(RE.addMonth(ym,-1),(S.prev||{}).asg,add);scan(RE.addMonth(ym,1),(S.next||{}).asg,add);
+ Object.entries(S.hist||{}).forEach(([mo,m])=>{const asg=(m||{}).asg;if(!asg)return;const H=RE.longs(mo+'-01',mo+'-'+pad(RE.daysIn(mo)));scan(mo,asg,(id,ds)=>{if(H.some(x=>ds>=x.a&&ds<=x.b))lh[id]=(lh[id]||0)+1})});
+ cnyList().forEach(c=>{for(let d=1;d<=n;d++){const ds=ym+'-'+pad(d);if(ds<c.a||ds>c.b)continue;const h=ds<c.s?'a':'b',o={};Object.entries(c.g).forEach(([id,v])=>{if(v===h)o[id]=1});if(Object.keys(o).length)prim[d]=o}});
+ return{lb,lbp,lh,prim}}
 /* 註記（不可／盡量不要／想值）：自己填的（p 文件）＋總醫師在班表上填的（優先，'ok'＝取消） */
 function ownReq(){const R={};Object.entries(S.pd||{}).forEach(([id,o])=>{if(o&&o.req)R[id]=Object.assign({},o.req)});
  Object.entries(MON().req||{}).forEach(([id,o])=>Object.entries(o||{}).forEach(([d,v])=>{R[id]=R[id]||{};if(v==='ok')delete R[id][d];else R[id][d]=v}));return R}
@@ -569,7 +604,7 @@ function slotCounts(D){let i=0,o=0;D.forEach(dy=>{const a=(MON().asg||{})[dy.d]|
 const targetsNow=D=>{const c=slotCounts(D);return RE.targets(engPeople(),c.i,c.o,carry())};
 const erNow=D=>RE.erPick(D,MON().asg||{},MON().er||{},rules().er,CFG().units);
 const offDays=()=>{const o={};Object.entries(leaveMap()).forEach(([id,m])=>Object.entries(m).forEach(([d,x])=>{if(x.v==='x')(o[id]=o[id]||{})[d]=1}));return o};
-const inp=()=>({req:reqAll().req,ppl:engPeople(),prev:prevDuty(),rules:rules(),leave:offDays(),name:nameOf});
+const inp=()=>({...holInp(),req:reqAll().req,ppl:engPeople(),prev:prevDuty(),rules:rules(),leave:offDays(),name:nameOf});
 function issues(D){return RE.check(D,MON().asg||{},inp()).concat(wardDiff(D))}
 /* 班表上的人名 → 住院醫師 id（全名、簡稱、全名結尾是簡稱；三字以上錯一個字也算，但只能對到一個人） */
 function idByName(name){name=String(name||'').replace(/\s|醫師$/g,'');if(!name)return null;const R=allPeople().filter(p=>p.role==='R'||dutyMan(p));
@@ -923,7 +958,7 @@ function verCard(){const V=S.ver;return `<section class="card"><h2>💾 版本 <
 function navTabs(){return TABS.filter(([k])=>k!=='sat'||satOn()).map(([k,v])=>`<a href="#t=${k}&m=${ym}" data-act="tab" data-v="${k}" ${tab===k?'aria-current="page"':''}>${v}${k==='my'&&!S.loading&&mySwN()?` <span class="nb">${mySwN()}</span>`:''}</a>`).join('')
  +'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a><a class="ext" href="calendar.html">📆 行事曆</a><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="hub.html?from=roster#fb">💬 意見回饋</a>'}
 function render0(){const e=$('#sync');if(e)e.textContent=busy||(saving?'儲存中…':dirty?'尚未儲存…':S.loading?'讀取中…':S.err==='conn'?'無法連上同步，顯示可能不是最新':S.err==='save'?'⚠️ 儲存失敗，稍後會再試':S.err==='nosync'?'未設定同步（只存在這台裝置）':'已同步')}
-const TABS=[['grid','📋 班表'],['my','🙋 預班・換班'],['sat','🗓️ 週六人力'],...(window.OR_SITE||!window.repPage?[]:[['rep','🎤 報告']]),['stats','📊 統計'],['rule','📜 規則'],['set','⚙️ 人員與需求'],['out','📤 匯出・公告']];
+const TABS=[['grid','📋 班表'],['my','🙋 預班・換班'],['sat','🗓️ 週六人力'],...(window.OR_SITE?[]:[['lv','🏖️ 年休・過年']]),...(window.OR_SITE||!window.repPage?[]:[['rep','🎤 報告']]),['stats','📊 統計'],['rule','📜 規則'],['set','⚙️ 人員與需求'],['out','📤 匯出・公告']];
 function render(){render0();$('#sub').textContent='值班、門診、輪訓；排好帶入刀房調度板';$('#tabs').innerHTML=navTabs();
  $('#tools').innerHTML=`${window.AUTH?AUTH.badge('hub.html#me'):''}<label class="sub" style="display:flex;gap:4px;align-items:center">我是<select data-ch="me" aria-label="我是"><option value="">（選擇）</option>${residents().map(p=>`<option value="${esc(p.id)}" ${me===p.id?'selected':''}>${esc(nameOf(p.id))}</option>`).join('')}</select></label><a href="#" class="hbtn" data-share>🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
  if(S.loading&&!S.mon){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
@@ -932,7 +967,7 @@ function render(){render0();$('#sub').textContent='值班、門診、輪訓；�
   ${tab==='rep'?'':m.pub?`<span class="chip g">✓ 已公告 ${new Date(m.pub.ts).toLocaleDateString('zh-TW')}</span>`:'<span class="chip a">草稿</span>'}
   ${tab==='grid'&&!edit?`<span class="seg"><button class="${view!=='cal'?'on':''}" data-act="view" data-v="grid">表格</button><button class="${view==='cal'?'on':''}" data-act="view" data-v="cal">月曆</button></span>`:''}
   <button class="btn s ${edit?'p':''}" data-act="edit">${edit?'✓ 編輯中':'✏️ 編輯'}</button></div>`;
- $('#app').innerHTML=bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(tab==='stats'?statsPage(D):tab==='set'?setPage(D):tab==='out'?outPage(D):tab==='my'?myPage(D):tab==='rep'&&!window.OR_SITE&&window.repPage?repPage():tab==='sat'&&satOn()?satPage(D):tab==='rule'?rulePage(D):gridPage(D))+popHtml()+dlgHtml()}
+ $('#app').innerHTML=bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(tab==='stats'?statsPage(D):tab==='set'?setPage(D):tab==='out'?outPage(D):tab==='my'?myPage(D):tab==='rep'&&!window.OR_SITE&&window.repPage?repPage():tab==='sat'&&satOn()?satPage(D):tab==='lv'&&!window.OR_SITE?lvPage(D):tab==='rule'?rulePage(D):gridPage(D))+popHtml()+dlgHtml()}
 
 function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=erNow(D),iss=issues(D),badSet=new Set(iss.filter(x=>x.lv==='err'&&x.pid&&x.d).map(x=>x.d+'|'+x.pid));
  const ppl=P.length?P:[];const missUnit=(dy,u)=>dy.icu.includes(u)&&!((m.asg||{})[dy.d]||{icu:{}}).icu[u];
@@ -1012,7 +1047,44 @@ function setPage(D){const c=CFG(),R=rules(),P=residents(),m=MON();
    所有排班規則列在一頁，登入的人都能直接改（不用按編輯）。程式會遵守的在前面；「其他約定」是文字（cfg.xr），程式看不懂，只在班表下面提醒。
    強度存 rules.imp{權重名:0|1|3}（引擎把 W0 的權重乘上去）。 */
 const impSel=k=>{const R=rules(),v=(k==='blk'&&R.block===false)||(k==='we'&&!R.we)?0:(R.imp||{})[k]??1;return `<select data-ch="imp" data-f="${k}" aria-label="${IMPN[k]}">${[[0,'不管'],[1,'盡量'],[3,'很重要']].map(([n,t])=>`<option value="${n}" ${+v===n?'selected':''}>${t}</option>`).join('')}</select>`};
-const IMPN={get opt(){return '多排'+RE.N.o2},gap:'建議間隔強度',blk:'同一個連假只值一天',we:'不連續兩個週末',n:'總班數平均',h:'週日假日平均',s:'週六平均',bk:'少用備援'};
+const IMPN={get opt(){return '多排'+RE.N.o2},gap:'建議間隔強度',blk:'同一個連假只值一天',lh:'連假值多的人先休',we:'不連續兩個週末',n:'總班數平均',h:'週日假日平均',s:'週六平均',bk:'少用備援'};
+const mdS=ds=>ds?`${+ds.slice(5,7)}/${+ds.slice(8)}（${DOW[RE.dowOf(ds)]}）`:'';
+/* 年休時段：從 from 起每 wk 週一段、共 n 段，拿掉不開放的 */
+const alSlots=al=>{const L=[];if(al.from)for(let i=0;i<(+al.n||0)&&i<40;i++){const a=RE.addD(al.from,i*7*(+al.wk||2));L.push({a,b:RE.addD(a,7*(+al.wk||2)-1),rm:!!(al.rm||{})[a]})}return L};
+const alDef=()=>{const c=lvC().al||{};let f=RE.addMonth(TODAY.slice(0,7),1)+'-01';while(RE.dowOf(f)!==1)f=RE.addD(f,1);return Object.assign({from:f,wk:2,n:12,cap:1,rm:{},who:{},ord:[],pick:{}},c)};
+const alMan=al=>shown().filter(p=>p.role==='R'&&(al.who||{})[p.id]!==0);
+const alSrc='年休抽籤';
+function lvPage(D){const al=alDef(),SL=alSlots(al),LL=leaveList(),dis=edit?'':'disabled',y=cnyY(),c=cnyDef(y),EV=RE.longs(TODAY.slice(0,7)+'-01',RE.addMonth(TODAY.slice(0,7),12)+'-28');
+ const bLv=((S.board||{}).leaves||[]).filter(l=>l.src===alSrc),done=Object.entries(al.pick).length&&Object.entries(al.pick).every(([id,a])=>LL.some(l=>l.id===id&&l.a===a)),A=shown().filter(p=>p.role==='R').sort((a,b)=>{const f=x=>{const i=al.ord.indexOf(x.id);return i<0?99:i};return f(a)-f(b)});
+ const tag=s=>[EV.concat(cnyHol(s.a.slice(0,4))||[]).filter(h=>h.a<=s.b&&h.b>=s.a).map(h=>h.nm).filter((v,i,L)=>L.indexOf(v)===i).join('、')].filter(Boolean).map(x=>`<span class="chip a">${esc(x)}</span>`).join('');
+ const mon=mo=>mo===ym?MON():mo===RE.addMonth(ym,1)?S.next:(S.hist||{})[mo],on=h=>{const L=[];let some=0;for(let d=h.a;d<=h.b;d=RE.addD(d,1)){const m=mon(d.slice(0,7)),a=((m||{}).asg||{})[+d.slice(8)];if(!a)continue;const ids=Object.values(a.icu||{}).concat(a.or||[]).filter(Boolean);if(ids.length){some=1;L.push(`${+d.slice(5,7)}/${+d.slice(8)} ${ids.map(i=>esc(nameOf(i))).join('、')}`)}}return some?L.join('<br>'):'<span class="note">還沒排（或要切到那個月才看得到）</span>'};
+ const G=shown().filter(p=>p.role==='R'||p.role==='F'),hs=h=>G.filter(p=>c.g[p.id]===h).map(p=>esc(nameOf(p.id))).join('、')||'—',m2=c.s?RE.addD(c.s,-1):'';
+ return `${edit?'':'<p class="note">要抽籤或修改按右上「✏️ 編輯」。</p>'}
+ <section class="card" id="cnyBox"><h2>🧧 ${y} 過年班 <small>抽前段、後段；抽到的人先值 ICU，剩下的缺由資深住院醫師補</small></h2>
+ <div class="row"><label>前段 <input type="date" data-ch="cnyf" data-f="a" value="${c.a}" ${dis} aria-label="過年第一天"></label><label>後段從 <input type="date" data-ch="cnyf" data-f="s" value="${c.s}" ${dis} aria-label="後段第一天"></label><label>到 <input type="date" data-ch="cnyf" data-f="b" value="${c.b}" ${dis} aria-label="過年最後一天"></label></div>
+ ${c.a&&c.s?`<p><span class="chip g">前段 ${mdS(c.a)}～${mdS(m2)}</span> ${hs('a')}<br><span class="chip a">後段 ${mdS(c.s)}～${mdS(c.b)}</span> ${hs('b')}</p>`:'<p class="note">還沒有這一年的春節日期，請自己填。</p>'}
+ ${edit?`<div class="gwrap"><table class="set"><tbody>${G.map(p=>`<tr><td>${esc(nameOf(p.id))} <small>${esc(p.lv||'')}</small></td><td><select data-ch="cnyg" data-id="${esc(p.id)}" aria-label="${esc(nameOf(p.id))} 過年班">${[['',cnyMan(p)?'要抽（還沒抽）':'不抽，補空缺'],['a','前段'],['b','後段'],...(cnyMan(p)?[['-','不抽，補空缺']]:[])].map(([v,t])=>`<option value="${v}" ${(c.g[p.id]||'')===v?'selected':''}>${t}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div><div class="row" style="margin-top:8px"><button class="btn p" data-act="cnyDraw">🎲 抽籤</button></div>`:''}
+ <p class="note">預設抽 R1～R3，同級別盡量前後各半；那段時間已經登記休假的人會排到另一段。抽到前段的人後段不排班，反過來也一樣。抽完到 2 月按「⚡ 自動排班」就會照這個排。</p></section>
+ <section class="card" id="alBox"><h2>🏖️ 年休抽籤 <small>抽順序再各自選，或直接抽時段</small></h2>
+ <div class="row"><label>從 <input type="date" data-ch="alf" data-f="from" value="${al.from}" ${dis} aria-label="年休第一段開始"></label><label>每段 <input type="number" min="1" max="4" data-ch="alf" data-f="wk" value="${al.wk}" ${dis} aria-label="每段幾週" style="width:64px"> 週</label><label>共 <input type="number" min="1" max="40" data-ch="alf" data-f="n" value="${al.n}" ${dis} aria-label="共幾段" style="width:64px"> 段</label><label>每段最多 <input type="number" min="1" max="5" data-ch="alf" data-f="cap" value="${al.cap}" ${dis} aria-label="每段最多幾人" style="width:64px"> 人</label></div>
+ <div class="gwrap" style="margin-top:8px"><table class="set"><tbody>${SL.map(s=>`<tr><td><label><input type="checkbox" data-ch="alrm" data-d="${s.a}" ${s.rm?'':'checked'} ${dis} aria-label="${s.a} 開放"> ${mdS(s.a)}～${mdS(s.b)}</label> ${tag(s)}</td><td>${Object.entries(al.pick).filter(x=>x[1]===s.a).map(x=>esc(nameOf(x[0]))).join('、')||(s.rm?'<span class="note">不開放</span>':'')}</td></tr>`).join('')}</tbody></table></div>
+ <div class="gwrap" style="margin-top:8px"><table class="set"><thead><tr><th>抽籤</th><th>順序・名字</th><th>時段</th><th>已登記的休假</th></tr></thead><tbody>${A.map(p=>{const i=al.ord.indexOf(p.id),v=al.pick[p.id]||'';return `<tr><td><input type="checkbox" data-ch="alwho" data-id="${esc(p.id)}" ${al.who[p.id]!==0?'checked':''} ${dis} aria-label="${esc(nameOf(p.id))} 要抽年休"></td><td>${i>=0?`<b>${i+1}.</b> `:''}${esc(nameOf(p.id))}</td><td><select data-ch="alp" data-id="${esc(p.id)}" ${dis} aria-label="${esc(nameOf(p.id))} 年休時段"><option value="">—</option>${SL.filter(s=>!s.rm||s.a===v).map(s=>{const full=Object.entries(al.pick).filter(x=>x[1]===s.a&&x[0]!==p.id).length>=+al.cap;return `<option value="${s.a}" ${v===s.a?'selected':''} ${full&&v!==s.a?'disabled':''}>${mdS(s.a)}～${mdS(s.b)}${full&&v!==s.a?' 滿':''}</option>`}).join('')}</select></td><td class="note">${LL.filter(l=>l.id===p.id&&l.b>=TODAY).map(l=>`${mdS(l.a)}～${mdS(l.b)} ${esc(l.why)}`).filter((x,i,L)=>L.indexOf(x)===i).join('<br>')||'—'}</td></tr>`}).join('')}</tbody></table></div>
+ ${edit?`<div class="row" style="margin-top:8px"><button class="btn" data-act="alOrd">🎲 抽選填順序</button><button class="btn" data-act="alDraw">🎲 直接抽時段</button><button class="btn" data-act="alClr">清除時段</button><button class="btn p" data-act="alPush" ${Object.keys(al.pick).length||bLv.length?'':'disabled'}>✓ 套用到休假登記</button></div>`:''}
+ <p class="note">${Object.keys(al.pick).length?(done?'✓ 都已經在休假登記裡，':'⚠️ 有時段還沒套用到休假登記，'):''}套用後刀房調度板也看得到，那幾天自動變成「不可值班」，休假前一天也盡量不排。「直接抽時段」不會動已經選好的人。</p></section>
+ <section class="card"><h2>🎌 連假 <small>未來一年，連續放 3 天以上</small></h2><div class="gwrap"><table class="set"><thead><tr><th>連假</th><th>天數</th><th>值班</th></tr></thead><tbody>${EV.map(h=>`<tr><td><b>${esc(h.nm)}</b><br>${mdS(h.a)}～${mdS(h.b)}</td><td>${h.n}</td><td>${on(h)}</td></tr>`).join('')||'<tr><td colspan="3">沒有</td></tr>'}</tbody></table></div>
+ <p class="note">自動排班：同一個連假盡量一人只值一天（跨月也算），前 6 個月連假值比較多的人先休。國定假日內建到 2027 年底，以人事總處公告為準。</p></section>`}
+const cnySave=(y,fn,t)=>saveCfg(c=>{const l=c.lv=Object.assign({},c.lv),d=cnyDef(y);l.cny=Object.assign({},l.cny);const o=Object.assign({a:d.a,b:d.b,s:d.s,g:{}},l.cny[y]);o.g=Object.assign({},o.g);fn(o);l.cny[y]=o},t);
+const alSave=(fn,t)=>saveCfg(c=>{const l=c.lv=Object.assign({},c.lv),d=alDef(),o=l.al=Object.assign({from:d.from,wk:d.wk,n:d.n,cap:d.cap},l.al);['rm','who','pick'].forEach(k=>o[k]=Object.assign({},o[k]));o.ord=(o.ord||[]).slice();fn(o)},t);
+function cnyDraw(){const y=cnyY(),c=cnyDef(y);if(!(c.a&&c.s>c.a&&c.s<=c.b)){toast('請先填好過年的日期（後段要在前段之後）');return}const P=shown().filter(p=>cnyMan(p)?c.g[p.id]!=='-':(c.g[p.id]==='a'||c.g[p.id]==='b'));if(!P.length){toast('沒有要抽的人');return}
+ if(P.some(p=>/^[ab]$/.test(c.g[p.id]||''))&&!confirm('已經抽過了，要重抽嗎？（原本的結果會被取代）'))return;const LL=leaveList().filter(l=>!l.half),e=RE.addD(c.s,-1),hit=(id,a,b)=>LL.some(l=>l.id===id&&l.a<=b&&l.b>=a),skip=[];
+ const L=P.map(p=>{const a=hit(p.id,c.a,e),b=hit(p.id,c.s,c.b);if(a&&b){skip.push(nameOf(p.id));return null}return{id:p.id,lv:p.lv||'',fix:a?'b':b?'a':''}}).filter(Boolean),g=RE.drawHalf(L),nm=h=>L.filter(p=>g[p.id]===h).map(p=>nameOf(p.id)).join('、');
+ cnySave(y,o=>{P.forEach(p=>delete o.g[p.id]);Object.assign(o.g,g)},`${y} 過年班抽籤：前段 ${nm('a')}；後段 ${nm('b')}`);msg=`🧧 抽好了。前段：${nm('a')||'—'}；後段：${nm('b')||'—'}。${skip.length?`${skip.join('、')} 整個過年都休假，沒有抽。`:''}`;render()}
+function alDraw(){const al=alDef(),SL=alSlots(al).filter(s=>!s.rm).map(s=>s.a),P=alMan(al).map(p=>p.id),keep=al.pick,need=P.filter(i=>!keep[i]);if(!need.length){toast('每個人都有時段了，要重抽請先按「清除時段」');return}
+ const o=RE.drawSlots(P,SL,+al.cap||1,keep),got=need.filter(i=>o[i]),no=need.filter(i=>!o[i]);alSave(x=>{x.pick=o},'年休抽時段：'+got.map(i=>nameOf(i)+' '+mdS(o[i])).join('、'));msg=`🏖️ 抽好 ${got.length} 人。${no.length?`時段不夠，${no.map(nameOf).join('、')} 沒有抽到，請增加時段或每段人數。`:'確認後按「套用到休假登記」。'}`;render()}
+/* 寫進調度板休假登記 config/main.cfg.leaves：只取代以前抽籤寫的（src），其他人登記的休假不動 */
+async function alPush(){const al=alDef(),SL=Object.fromEntries(alSlots(al).map(s=>[s.a,s.b])),P=Object.entries(al.pick).filter(([,a])=>SL[a]);if(!on()){toast('未設定同步');return}if(!confirm(`把 ${P.length} 個人的年休寫進刀房調度板的休假登記？以前抽籤寫進去、還沒開始的年休會被取代，其他休假不動。`))return;saving++;render0();
+ try{const v=await get('config/main');if(!v||!v.cfg)throw new Error('讀不到調度板設定');const c=v.cfg;c.leaves=(c.leaves||[]).filter(l=>!(l.src===alSrc&&l.from>TODAY));let n=0;P.forEach(([id,a])=>{if(c.leaves.some(l=>l.r===id&&l.from===a))return;c.leaves.push({r:id,type:'年休',from:a,to:SL[a],half:'all',src:alSrc});n++});
+  const o={cfg:c,ts:Date.now()};await set('config/main',o);LS.set('config/main',o);S.board=c;msg=`✓ 已登記 ${n} 筆年休，那幾天自動不排班。`}catch(e){msg='套用失敗：'+e.message}saving--;render()}
 function rulePage(D){const c=CFG(),R=rules(),o2=c.or2,uro=!window.OR_SITE,P=shown(),ls=f=>P.filter(p=>f(rc(p))).map(p=>esc(nameOf(p.id))).join('、')||'—';
  const num=(f,lb,mn,mx)=>`<input type="number" min="${mn}" max="${mx}" data-ch="rule" data-f="${f}" value="${+R[f]}" aria-label="${lb}">`,chk=(f,lb,t)=>`<label><input type="checkbox" data-ch="rule" data-f="${f}" ${R[f]?'checked':''} aria-label="${lb}"> ${t}</label>`;
  const autoT=o2?`<table class="set"><thead><tr><th></th><th>有 ${RE.N.i} 班：全部幾人</th><th>沒有 ${RE.N.i} 班：${RE.N.o2}幾人</th></tr></thead><tbody>${[['wd','平日'],['sat','週六'],['hol','週日'],['hd','國定假日']].map(([k,t])=>`<tr><td>${t}</td>${['i','n'].map(f=>`<td><input type="number" min="${f==='n'?1:0}" max="5" data-ch="or2" data-k="${k}" data-f="${f}" value="${(o2[k]||RE.OR2[k])[f]}" aria-label="${t}${f==='i'?('有 '+RE.N.i+' 班全部人數'):('沒有 '+RE.N.i+' 班'+RE.N.o2+'人數')}"></td>`).join('')}</tr>`).join('')}</tbody></table>`:'';
@@ -1030,7 +1102,7 @@ function rulePage(D){const c=CFG(),R=rules(),o2=c.or2,uro=!window.OR_SITE,P=show
  ${card('📏 間隔與週末',`<tr><td>最少間隔</td><td><select data-ch="rule" data-f="gap">${[1,2,3,4].map(n=>`<option value="${n}" ${+R.gap===n?'selected':''}>${n===1?'可以連值':n===2?'不連值（至少隔 1 天）':`至少隔 ${n-1} 天`}</option>`).join('')}</select><div class="note">一定要遵守（也會檢查上個月底）</div></td></tr>
   <tr><td>建議間隔</td><td><select data-ch="rule" data-f="soft">${[2,3,4,5].map(n=>`<option value="${n}" ${+R.soft===n?'selected':''}>盡量隔 ${n-1} 天以上（Q${n}）</option>`).join('')}</select> ${impSel('gap')}</td></tr>
   <tr><td>一週上限</td><td>任何連續 7 天最多 <input type="number" min="0" max="7" data-ch="rule" data-f="wkMax" value="${+R.wkMax||''}" placeholder="不限" aria-label="一週上限"> 班</td></tr>
-  <tr><td>同一個連假只值一天</td><td>${impSel('blk')}</td></tr><tr><td>不連續兩個週末值班</td><td>${impSel('we')}</td></tr>
+  <tr><td>同一個連假只值一天</td><td>${impSel('blk')}<div class="note">連放 3 天以上時加重，跨月也算；${uro?'過年照「🏖️ 年休・過年」抽的前後段排':''}</div></td></tr><tr><td>之前連假值比較多的人先休</td><td>${impSel('lh')}<div class="note">看前 6 個月</div></td></tr><tr><td>不連續兩個週末值班</td><td>${impSel('we')}</td></tr>
   <tr><td>不同天的兩人</td><td><input data-ch="apart" value="${esc((R.apart||[]).map(x=>x.map(nameOf).join('+')).join('，'))}" placeholder="例：王小明+李小華，…" style="width:100%" aria-label="不排同一天的兩人"><div class="note">盡量不排在同一天（例如互相代理的人）</div></td></tr>
   <tr><td>工時檢查</td><td><label><input type="checkbox" data-ch="rule" data-f="hr" ${R.hr?'checked':''}> 超過 4 週 <input type="number" min="1" max="700" data-ch="rule" data-f="hCap" value="${RE.cap(R).cap}" aria-label="4 週工時上限"> 小時、連續上班超過 <input type="number" min="1" max="31" data-ch="rule" data-f="hRun" value="${RE.cap(R).run}" aria-label="連續上班天數上限"> 天時提醒</label><div class="note">粗估用：平日上班 <input type="number" min="0" max="24" data-ch="rule" data-f="hW" value="${R.hW??RE.HR.hW}" aria-label="平日工時"> 值班當天 <input type="number" min="0" max="28" data-ch="rule" data-f="hD" value="${R.hD??RE.HR.hD}" aria-label="值班工時"> 值班隔天 <input type="number" min="0" max="24" data-ch="rule" data-f="hP" value="${R.hP??RE.HR.hP}" aria-label="值班隔天工時"> 小時</div></td></tr>`)}
  ${card('⚖️ 公平',`<tr><td>總班數平均</td><td>${impSel('n')}</td></tr><tr><td>週日・假日班平均</td><td>${impSel('h')}</td></tr><tr><td>週六班平均</td><td>${impSel('s')}</td></tr>
@@ -1129,6 +1201,11 @@ document.addEventListener('click',e=>{
  if(k==='runPaste'){const t=($('#runTxt')||{}).value||'';if(t.trim())runTake([{rows:RF.tsv(t)}]);return}
  if(k==='runOn'){runOn();return}
  if(k==='satRun'){if(MON().pub&&!pubOk())return;satRun();return}
+ if(k==='cnyDraw'){cnyDraw();return}
+ if(k==='alDraw'){alDraw();return}
+ if(k==='alPush'){alPush();return}
+ if(k==='alOrd'){const al=alDef(),P=alMan(al).map(p=>p.id);if(al.ord.length&&!confirm('已經抽過順序，要重抽嗎？'))return;const L=P.map(x=>[x,Math.random()]).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);alSave(o=>{o.ord=L},'年休選填順序：'+L.map(nameOf).join('、'));return}
+ if(k==='alClr'){if(!confirm('清除所有人選的時段？（已套用的休假登記不會動，再按一次「套用」才會更新）'))return;alSave(o=>{o.pick={}},'清除年休時段');return}
  if(k==='sxPaste'){if(MON().pub&&!pubOk())return;sxPaste();return}
  if(k==='evDel'){const d=+b.dataset.d;mut(m=>{m.ev=m.ev||{};if(evAuto()[d])m.ev[d]='';else delete m.ev[d]},`${md(d)} 拿掉活動`);return}
  if(k==='evAdd'){const d=+$('#evD').value,n=$('#evN').value.trim();if(!(d>=1&&d<=D.length)||!n){toast('請填日期和活動名稱');return}mut(m=>{(m.ev=m.ev||{})[d]=n.slice(0,20)},`${md(d)} 活動：${n}`);return}
@@ -1210,6 +1287,12 @@ document.addEventListener('change',e=>{const el=e.target,k=el.dataset.ch;if(!k)r
  if(k==='apart'){const bad=[],L=String(v).split(/[,，、;；\n]+/).map(x=>x.trim()).filter(Boolean).map(x=>{const t=x.split(/[+＋&]/).map(idByName);if(t.length!==2||!t[0]||!t[1]||t[0]===t[1]){bad.push(x);return null}return t}).filter(Boolean);saveCfg(c=>{c.rules.apart=L},elLog(el));if(bad.length)toast('看不懂：'+bad.join('、')+'（格式：王小明+李小華）');return}
  if(k==='pnote'){setP(me,p=>{p.note=String(v).slice(0,300)});return}
  if(k==='gapFile'||k==='runFile'){const f=el.files&&el.files[0];el.value='';if(f)(k==='gapFile'?gapFile:runFile)(f);return}
+ if(k==='cnyf'){if(v)cnySave(cnyY(),o=>{o[el.dataset.f]=v},elLog(el));else render();return}
+ if(k==='cnyg'){cnySave(cnyY(),o=>{if(v)o.g[el.dataset.id]=v;else delete o.g[el.dataset.id]},elLog(el));return}
+ if(k==='alf'){const f=el.dataset.f;if(!v){render();return}alSave(o=>{o[f]=f==='from'?v:Math.max(1,Math.min(f==='n'?40:f==='wk'?4:5,+v||1));const L=alSlots(o).map(s=>s.a);Object.keys(o.pick).forEach(i=>{if(!L.includes(o.pick[i]))delete o.pick[i]})},elLog(el));return}
+ if(k==='alrm'){alSave(o=>{const d=el.dataset.d;if(v)delete o.rm[d];else o.rm[d]=1},`年休時段 ${mdS(el.dataset.d)} ${v?'開放':'不開放'}`);return}
+ if(k==='alwho'){alSave(o=>{if(v)delete o.who[el.dataset.id];else{o.who[el.dataset.id]=0;delete o.pick[el.dataset.id];o.ord=o.ord.filter(i=>i!==el.dataset.id)}},`${nameOf(el.dataset.id)} ${v?'要抽':'不抽'}年休`);return}
+ if(k==='alp'){alSave(o=>{if(v)o.pick[el.dataset.id]=v;else delete o.pick[el.dataset.id]},`${nameOf(el.dataset.id)} 年休 ${v?mdS(v):'取消'}`);return}
  if(k==='satn'){const d=+el.dataset.d,f=el.dataset.f;if(MON().pub&&!pubOk()){render();return}mut(m=>{m.sat=m.sat||{};const x=m.sat[d]=Object.assign({f:[],h:[],m:{}},m.sat[d]);if(v==='')delete x[f];else x[f]=Math.max(0,Math.min(9,+v||0))},`週六人力 ${md(d)} 需要人數`);return}
  if(k==='pv'){const L=String(v).split(/[、,，\s]+/).filter(Boolean),ids=L.map(idByName),bad=L.filter((x,i)=>!ids[i]);if(bad.length)toast('名冊找不到：'+bad.join('、'));mut(m=>{m.pv=Object.assign({},m.pv,{[el.dataset.k]:ids.filter(Boolean)})},'上個月底值班');return}
  if(k==='rqEnd'){mut(m=>{if(v)m.rqEnd=v;else delete m.rqEnd});return}
