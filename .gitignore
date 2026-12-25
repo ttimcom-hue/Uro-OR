@@ -9,3 +9,6 @@ his-tools/**/out/
 **/query-audit.log
 **/deid_keys/
 **/target_ids.txt
+**/or-export.log
+**/btn-test-result.txt
+**/or-sync.log

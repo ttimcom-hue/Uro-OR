@@ -117,9 +117,9 @@ const server = http.createServer((req, res) => {
     const tx = await p.textContent('#tmrChk');
     assert.ok(/明天刀房檢查/.test(tx) && /2 台/.test(tx) && /不是今天匯入/.test(tx) && /器材|撞機/.test(tx) && /住院醫師/.test(tx), '明天刀房檢查內容：' + tx);
   }
-  // 4e. 自動匯入：院內電腦 or-sync 上傳的去識別化刀表（病歷號、姓名換成「—」），登入的人打開調度板就匯入；不送癌症討論會表
+  // 4e. 自動匯入：院內電腦 or-sync 上傳的去識別化刀表（病歷號換成 99＋病人代碼、姓名換成「—」），登入的人打開調度板就匯入；不送癌症討論會表
   {
-    const deid = txt.replace(/^9\d{7}$/gm, '—').replace(/^測試.$/gm, '—').replace(/1151215/g, '1151231');
+    const deid = txt.replace(/^9\d{7}$/gm, m => '99' + m.slice(-4)).replace(/^測試.$/gm, '—').replace(/1151215/g, '1151231');
     orAuto = { ts: Date.now() + 5000, txt: deid, by: '測試' };
     const c0 = cancerN;
     await p.evaluate(async () => { AUTH.signedIn = () => true; await orAutoCheck(true); });
@@ -130,6 +130,9 @@ const server = http.createServer((req, res) => {
     assert.strictEqual(db['meta/import'].src, '自動匯入');
     assert.strictEqual(cancerN, c0, '自動匯入不送癌症討論會表');
     assert.ok(!JSON.stringify(db).includes('90000001'), '沒有病歷號');
+    // 同一天好幾位病人：病歷號換成代碼後要分得開（全換成同一個佔位字會被合成一台）
+    const same = await p.evaluate(() => parseText('病歷號\t姓名\t床號\t手術日\t時\t手術師\t癌\t手術位置\t手術名稱\n992498\t—\t\t1151226\t08:30\t假主治\tN\t3F R5\tTURP\n992095\t—\t\t1151226\tTF:1\t假主治\tN\t3F R5\tURS', '2026-12-26').length);
+    assert.strictEqual(same, 2, '同一天兩位病人要分開：' + same);
     const n1 = JSON.stringify(cases());
     await p.evaluate(async () => { await orAutoCheck(true); });
     await p.waitForTimeout(500);

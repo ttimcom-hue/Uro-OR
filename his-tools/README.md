@@ -8,6 +8,10 @@
 **就地去識別化**（拿掉病歷號與姓名）並把可「貼上就匯入」刀房調度板的文字放進剪貼簿。
 `setup.bat` 一鍵安裝（登入自動啟動 + 自我測試 + 桌面捷徑）。詳見 `or-sync/README.txt`。
 
+## or-export — HIS 自動轉檔（試作中）
+在 ope1100 送出科別查詢／醫師查詢並按「轉檔」，匯出檔交給 or-sync。目前卡在 VB6「轉檔」鈕按不動，
+`btn-test.bat` 逐一試五種按法找出有效的。只按查詢與轉檔、不碰開單修改刪除、不存帳密。詳見 `or-export/README.txt`。
+
 ## report-batch — 報告批次擷取（HIS-only）
 檢查報告的 Impression 只在桌面 HIS。給一份病歷號清單（自動讀檔或手動貼上），
 逐一（固定間隔）讓 HIS 查詢、抓出 Impression，寫成 CSV。內建：每次上限、稽核紀錄

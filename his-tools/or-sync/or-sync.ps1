@@ -40,10 +40,20 @@ $Cfg = @{
   MrnMaxDigits = 10            # 病歷號位數上限
   BlankName    = $true         # 連病歷號後面的姓名一起拿掉
   Placeholder  = '—'           # 拿掉後填入的佔位字（非數字，保留列結構）
+  MrnCode      = $true         # 病歷號換成 99＋4 位病人代碼（同調度板 ptag，無法回推）；false＝換成佔位字
   Clipboard    = $true         # 盡量放到剪貼簿（背景排程時會自動略過）
   Notify       = $true         # 有更新時跳氣泡提示
   UploadUrl    = ''            # 自動上傳：調度板的 Apps Script 網址（/exec）
   UploadKey    = ''            # 自動上傳：在調度板「匯入刀表 › 🤖 自動匯入」產生的上傳金鑰；空白＝不上傳
+  Merge        = $true         # 多份轉檔合併去重（逐日查＋黃主任查，見 Merge-Snaps）
+  WindowBefore = 2             # 合併只留今天往前幾天
+  WindowAfter  = 3             # 合併只留今天往後幾天
+  HuangName    = '黃冠華'      # 另外用「醫師查詢」查的主治（手術師欄的名字）
+  SnapHours    = 30            # 本機快照（含病歷號）保留幾小時
+  SnapMax      = 60            # 本機快照最多幾份
+  MaxRows      = 3000          # 一份刀表最多幾列，超過不處理
+  PollSec      = 5             # 背景監看多久看一次檔案（秒）；逐日連續轉檔時才不會漏掉
+  DebounceSec  = 60            # 最後一次轉檔後等幾秒沒有新的轉檔才上傳（連續查好幾天只上傳一次）
 }
 
 function Load-Config {
@@ -164,6 +174,15 @@ function Is-Mrn([string]$s) {
   return ($t -match "^\d{$($Cfg.MrnMinDigits),$($Cfg.MrnMaxDigits)}$")
 }
 
+# 病人代碼：和調度板 index.html 的 ptag 同一個算法（FNV-1a 取 12 bits，約 4 千種，無法回推病歷號）。
+# 病歷號換成 99xxxx（xxxx＝代碼），調度板才分得出不同病人（不然所有列會被當成同一位合併），
+# 也能和手動貼上的刀表對到同一台。使用者同意的 3 字元病人代碼，見 開發說明.md「隱私原則」。
+function Mrn-Code([string]$mrn) {
+  [uint64]$h = 2166136261
+  foreach ($ch in $mrn.Trim().ToCharArray()) { $h = $h -bxor [uint64][int]$ch; $h = ($h * 16777619) % 4294967296 }
+  return ('99{0:D4}' -f [int]($h % 4096))
+}
+
 # ---------- 去識別化：就地把病歷號與其後的姓名換成佔位字，其餘原封不動 ----------
 # 回傳：@{ text=...; mrn=masked病歷號數; name=masked姓名數; format='tab'|'line' }
 function Deidentify([string]$text) {
@@ -179,7 +198,7 @@ function Deidentify([string]$text) {
       $cells = $lines[$i] -split "`t"
       for ($c = 0; $c -lt $cells.Count; $c++) {
         if (Is-Mrn $cells[$c]) {
-          $cells[$c] = $ph; $mrnN++
+          $cells[$c] = $(if ($Cfg.MrnCode) { Mrn-Code $cells[$c] } else { $ph }); $mrnN++
           if ($Cfg.BlankName -and ($c + 1) -lt $cells.Count -and -not (Looks-Like-Field $cells[$c + 1])) {
             $cells[$c + 1] = $ph; $nameN++
           }
@@ -191,7 +210,7 @@ function Deidentify([string]$text) {
     $format = 'line'
     for ($i = 0; $i -lt $lines.Count; $i++) {
       if (Is-Mrn $lines[$i]) {
-        $lines[$i] = $ph; $mrnN++
+        $lines[$i] = $(if ($Cfg.MrnCode) { Mrn-Code $lines[$i] } else { $ph }); $mrnN++
         if ($Cfg.BlankName) {
           # 找下一個非空白列當姓名；不是結構欄位才拿掉
           $j = $i + 1
@@ -318,6 +337,53 @@ Sp Davinci Partial nephrectomy
     Write-Host ("  FAIL .ods 讀取測試出錯：{0}" -f $_.Exception.Message) -ForegroundColor Red; $fail++
   }
 
+  # 第四個案例：多份轉檔合併去重（全部假資料，暫存資料夾，測完刪掉）
+  $oldOut = $Cfg.OutDir
+  try {
+    $Cfg.OutDir = Join-Path ([IO.Path]::GetTempPath()) ('ortest-' + [Guid]::NewGuid().ToString('N'))
+    $H = "病歷號`t姓名`t床號`t手術日`t時`t手術師`t癌`t手術位置`t手術名稱"
+    $row = { param($m, $d, $t, $s, $op) "$m`t測試`t`t$d`t$t`t$s`tN`tR5`t$op" }
+    $today = Get-Date -Year 2026 -Month 12 -Day 26
+    $t0 = $today.Date.AddHours(7)
+    # 1. 科別查 12/26：A、B 兩台
+    [void](Save-Snap ($H + "`n" + (& $row 90000011 1151226 '08:30' '假主治' 'OP-A') + "`n" + (& $row 90000012 1151226 'TF:1' '假主治' 'OP-B')) $t0)
+    # 2. 科別查 12/27：C，加上剛好有黃主任的 H2
+    [void](Save-Snap ($H + "`n" + (& $row 90000013 1151227 '08:30' '假主治' 'OP-C') + "`n" + (& $row 90000022 1151227 'TF:1' '黃冠華' 'OP-H2')) $t0.AddMinutes(1))
+    # 3. 黃主任查（未來全部）：12/26 H1、12/27 沒有 H2（取消）、12/31 H3（超出 +3 天）
+    [void](Save-Snap ($H + "`n" + (& $row 90000021 1151226 '08:30' '黃冠華' 'OP-H1') + "`n" + (& $row 90000023 1151231 '08:30' '黃冠華' 'OP-H3')) $t0.AddMinutes(2))
+    # 4. 之後再查一次 12/26：B 取消，A 還在；同一份再轉一次（重複）
+    $again = $H + "`n" + (& $row 90000011 1151226 '08:30' '假主治' 'OP-A')
+    [void](Save-Snap $again $t0.AddMinutes(3)); [void](Save-Snap $again $t0.AddMinutes(4))
+    # 5. 太舊的快照（前天）會被刪
+    [void](Save-Snap ($H + "`n" + (& $row 90000099 1151224 '08:30' '假主治' 'OP-OLD')) $t0.AddHours(-48))
+    Prune-Snaps $t0.AddMinutes(5)
+    $m = Merge-Snaps $today
+    $mt = $m.text
+    $mChecks = @(
+      @{d='合併：12/26 A 保留'; ok=($mt -match 'OP-A')},
+      @{d='合併：12/26 B 新的一份沒有＝取消，不殘留'; ok=($mt -notmatch 'OP-B')},
+      @{d='合併：12/26 黃主任 H1 保留'; ok=($mt -match 'OP-H1')},
+      @{d='合併：12/27 C 保留'; ok=($mt -match 'OP-C')},
+      @{d='合併：12/27 黃主任 H2 在較新的黃主任查詢裡沒有＝取消'; ok=($mt -notmatch 'OP-H2')},
+      @{d='合併：12/31 超出 +3 天不輸出'; ok=($mt -notmatch 'OP-H3')},
+      @{d='合併：同一台只留一筆'; ok=(([regex]::Matches($mt, 'OP-A')).Count -eq 1)},
+      @{d='合併：前天的舊快照已刪'; ok=($mt -notmatch 'OP-OLD')},
+      @{d='合併：共 3 台、表頭保留'; ok=($m.rows -eq 3 -and $mt -match '^病歷號')}
+    )
+    $dm = Deidentify $mt
+    $mChecks += @{d='合併後去識別化：沒有病歷號'; ok=($dm.text -notmatch '9000001')}
+    $mChecks += @{d='病人代碼和調度板 ptag 一致（90000011 → 992498）'; ok=((Mrn-Code '90000011') -eq '992498')}
+    foreach ($ck in $mChecks) {
+      if ($ck.ok) { Write-Host ("   OK  " + $ck.d) -ForegroundColor Green }
+      else        { Write-Host ("  FAIL " + $ck.d) -ForegroundColor Red; $fail++ }
+    }
+  } catch {
+    Write-Host ("  FAIL 合併測試出錯：{0}" -f $_.Exception.Message) -ForegroundColor Red; $fail++
+  } finally {
+    Remove-Item -LiteralPath $Cfg.OutDir -Recurse -Force -ErrorAction SilentlyContinue
+    $Cfg.OutDir = $oldOut
+  }
+
   Write-Host ''
   if ($fail -eq 0) { Write-Host '全部通過 PASS' -ForegroundColor Green }
   else { Write-Host ("有 $fail 項失敗 FAIL") -ForegroundColor Red }
@@ -383,7 +449,7 @@ function Invoke-Describe {
 }
 
 # ================= 核心：處理一次（有變才處理），回傳是否有更新 =================
-function Sync-Once([bool]$force, [bool]$quiet) {
+function Sync-Once([bool]$force, [bool]$quiet, [bool]$doUpload = $true) {
   if (-not (Test-Path -LiteralPath $Cfg.TempFile)) {
     if (-not $quiet) {
       Write-Host ("找不到刀表檔：{0}" -f $Cfg.TempFile) -ForegroundColor Yellow
@@ -405,7 +471,18 @@ function Sync-Once([bool]$force, [bool]$quiet) {
   }
 
   $res = Read-Text $Cfg.TempFile
-  $de = Deidentify $res[0]
+  $src = $res[0]; $note = ''
+  if ($Cfg.Merge) {
+    $now = Get-Date
+    $n = Save-Snap $src $now
+    $m = Merge-Snaps $now
+    if ($m.rows -gt 0) {
+      $src = $m.text
+      $note = ("合併後 {0} 台，日期 {1}" -f $m.rows, (($m.dates | ForEach-Object { $_.ToString().Substring(3, 2) + '/' + $_.ToString().Substring(5, 2) }) -join '、'))
+    }
+    Write-Audit ("轉檔 {0} 列；{1}" -f $n, $(if ($note) { $note } else { '沒有可合併的列，用這份原檔' }))
+  }
+  $de = Deidentify $src
 
   # 安全不變量：找不到任何病歷號 → 不輸出（格式可能和預設不同）
   if ($de.mrn -eq 0) {
@@ -418,11 +495,13 @@ function Sync-Once([bool]$force, [bool]$quiet) {
 
   $pasteFile = Join-Path $Cfg.OutDir 'or-paste.txt'
   Write-Utf8 $pasteFile $de.text
-  $up = Upload-Or $de.text $quiet
+  $up = if ($doUpload) { Upload-Or $de.text $quiet } else { $null }
+  if ($up -ne $null) { Write-Audit ('上傳' + $(if ($up) { '成功' } else { '失敗' })) }
   # 上傳失敗就先不記這次的指紋，下一輪（約 1 分鐘後）再試
   if ($up -ne $false) { Set-Content -LiteralPath $sigFile -Value $sig -Encoding UTF8 }
 
   $msg = ("刀表已更新：去識別化病歷號 {0} 筆、姓名 {1} 筆，已存到 out\or-paste.txt" -f $de.mrn, $de.name)
+  if ($note) { $msg += '（' + $note + '）' }
   if (-not $quiet) {
     Write-Host $msg -ForegroundColor Green
     Write-Host ("編碼 {0}、格式 {1}。更新調度板：開調度板 → 貼上區 → Ctrl+V。" -f $res[1], $de.format)
@@ -455,6 +534,124 @@ function Upload-Or([string]$text, [bool]$quiet) {
   }
 }
 
+# ================= 多份轉檔合併去重 =================
+# HIS 每次「轉檔」都覆蓋同一個 .ods（逐日查科別、另外查黃主任），所以每次檔案一變就先存一份本機快照
+# （out\snap，含病歷號，只留本機、最多 SnapMax 份、超過 SnapHours 小時自動刪），再把所有快照合併成一份刀表：
+#  - 每一天、每一類（科別查詢／黃主任查詢）只採用「涵蓋這一天的最新那份」快照的列：
+#    新的一份上沒有的刀＝取消或改期，不會因為合併一直留著。快照涵蓋範圍＝它裡面最早到最晚的手術日。
+#  - 黃主任的刀：採用涵蓋這天、且有查到黃主任的最新快照（黃主任查詢，或剛好含黃主任的科別查詢）。
+#  - 同一台（病歷號＋手術日＋時）只留一筆；只留今天 −WindowBefore ～ +WindowAfter 天。
+#  - 沒有任何快照涵蓋的天數不輸出（調度板那幾天保持原樣）。
+#  合併完才去識別化；快照、合併結果都不上傳，只上傳去識別化後的文字。
+
+function Roc-ToDate([string]$s) {
+  if ($s -notmatch '^(\d{3})(\d{2})(\d{2})$') { return $null }
+  try { return (Get-Date -Year ([int]$Matches[1] + 1911) -Month ([int]$Matches[2]) -Day ([int]$Matches[3])).Date } catch { return $null }
+}
+function Date-ToRoc([datetime]$d) { return ('{0:000}{1:00}{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day) }
+
+# 讀 Tab 分隔的刀表 → @{ hdr=表頭列; rows=@(string[]); iM; iD; iT; iS }。找不到表頭就用 HIS 預設欄位順序。
+function Parse-Rows([string]$text) {
+  $lines = ($text -replace "`r", '') -split "`n" | Where-Object { $_ -match "`t" }
+  $hdr = $null; $iM = 0; $iD = 3; $iT = 4; $iS = 5
+  foreach ($l in $lines) {
+    $c = $l -split "`t"
+    $m = [array]::IndexOf($c, '病歷號'); $d = [array]::IndexOf($c, '手術日')
+    if ($m -ge 0 -and $d -ge 0) {
+      $hdr = $l; $iM = $m; $iD = $d
+      $t = [array]::IndexOf($c, '時'); if ($t -ge 0) { $iT = $t }
+      $s = [array]::IndexOf($c, '手術師'); if ($s -ge 0) { $iS = $s }
+      break
+    }
+  }
+  $rows = New-Object System.Collections.Generic.List[object]
+  foreach ($l in $lines) {
+    $c = $l -split "`t"
+    if ($c.Count -le [Math]::Max($iD, $iT)) { continue }
+    if (-not (Is-Mrn $c[$iM])) { continue }
+    if ($c[$iD].Trim() -notmatch '^\d{7}$') { continue }
+    $rows.Add([string[]]$c)
+  }
+  return @{ hdr = $hdr; rows = $rows; iM = $iM; iD = $iD; iT = $iT; iS = $iS }
+}
+
+function Snap-Dir { return (Join-Path $Cfg.OutDir 'snap') }
+
+# 刪掉太舊、太多的快照（含病歷號，只留本機）
+function Prune-Snaps([datetime]$now) {
+  $dir = Snap-Dir; if (-not (Test-Path $dir)) { return }
+  $fs = @(Get-ChildItem -LiteralPath $dir -Filter '*.tsv' | Sort-Object Name)
+  foreach ($f in $fs) { if ($f.LastWriteTime -lt $now.AddHours(-$Cfg.SnapHours)) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue } }
+  $fs = @(Get-ChildItem -LiteralPath $dir -Filter '*.tsv' | Sort-Object Name)
+  $extra = $fs.Count - $Cfg.SnapMax
+  for ($i = 0; $i -lt $extra; $i++) { Remove-Item -LiteralPath $fs[$i].FullName -Force -ErrorAction SilentlyContinue }
+}
+
+# 這次轉檔存成一份快照；回傳列數（0＝沒有可用的列，不存）
+function Save-Snap([string]$text, [datetime]$now) {
+  $p = Parse-Rows $text
+  if ($p.rows.Count -eq 0) { return 0 }
+  if ($p.rows.Count -gt $Cfg.MaxRows) { throw ("這份刀表有 {0} 列，超過上限 MaxRows={1}，不處理" -f $p.rows.Count, $Cfg.MaxRows) }
+  $dir = Snap-Dir; if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+  $body = @(); if ($p.hdr) { $body += $p.hdr }
+  foreach ($r in $p.rows) { $body += ($r -join "`t") }
+  $name = $now.ToString('yyyyMMdd-HHmmss-fff') + '.tsv'
+  Write-Utf8 (Join-Path $dir $name) ($body -join "`r`n")
+  (Get-Item -LiteralPath (Join-Path $dir $name)).LastWriteTime = $now
+  Prune-Snaps $now
+  return $p.rows.Count
+}
+
+# 合併所有快照 → @{ text=合併後的 Tab 文字（含病歷號，只在記憶體）; rows; dates }
+function Merge-Snaps([datetime]$today) {
+  $dir = Snap-Dir
+  $fs = if (Test-Path $dir) { @(Get-ChildItem -LiteralPath $dir -Filter '*.tsv' | Sort-Object Name) } else { @() }
+  $lo = [int](Date-ToRoc $today.Date.AddDays(-$Cfg.WindowBefore)); $hi = [int](Date-ToRoc $today.Date.AddDays($Cfg.WindowAfter))
+  $snaps = @(); $hdr = $null
+  foreach ($f in $fs) {
+    $p = Parse-Rows ([System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8))
+    if ($p.rows.Count -eq 0) { continue }
+    if ($p.hdr) { $hdr = $p.hdr }
+    $ds = @($p.rows | ForEach-Object { [int]$_[$p.iD].Trim() })
+    $hu = @($p.rows | Where-Object { $_[$p.iS].Trim() -eq $Cfg.HuangName }).Count
+    $snaps += @{ p = $p; min = ($ds | Measure-Object -Minimum).Minimum; max = ($ds | Measure-Object -Maximum).Maximum;
+                 huangOnly = ($hu -eq $p.rows.Count); hasHuang = ($hu -gt 0) }
+  }
+  $keep = [ordered]@{}; $dates = New-Object System.Collections.Generic.SortedSet[int]
+  for ($d = $lo; $d -le $hi; $d = [int](Date-ToRoc ((Roc-ToDate ([string]$d)).AddDays(1)))) {
+    $cov = @($snaps | Where-Object { $_.min -le $d -and $d -le $_.max })   # 由舊到新
+    if ($cov.Count -eq 0) { continue }
+    $dept = @($cov | Where-Object { -not $_.huangOnly }); $hus = @($cov | Where-Object { $_.hasHuang })
+    $src = @()
+    if ($dept.Count) { $s = $dept[-1]; $src += ,@($s, $false) }   # 科別：最新一份，黃主任以外的刀
+    if ($hus.Count)  { $s = $hus[-1];  $src += ,@($s, $true) }    # 黃主任：最新一份有查到他的
+    foreach ($x in $src) {
+      $s = $x[0]; $wantHu = $x[1]; $p = $s.p
+      foreach ($r in $p.rows) {
+        if ([int]$r[$p.iD].Trim() -ne $d) { continue }
+        $isHu = ($r[$p.iS].Trim() -eq $Cfg.HuangName)
+        if ($isHu -ne $wantHu) { continue }
+        $k = $r[$p.iM].Trim() + '|' + $d + '|' + ($r[$p.iT] -replace '\s', '')
+        $keep[$k] = $r; [void]$dates.Add($d)
+      }
+    }
+  }
+  $out = @(); if ($hdr) { $out += $hdr }
+  foreach ($r in $keep.Values) { $out += ($r -join "`t") }
+  return @{ text = ($out -join "`r`n"); rows = $keep.Count; dates = @($dates) }
+}
+
+# 紀錄（不含病歷號、姓名）：時間、列數、日期、結果；只留最後 500 行
+function Write-Audit([string]$msg) {
+  try {
+    if (-not (Test-Path $Cfg.OutDir)) { New-Item -ItemType Directory -Path $Cfg.OutDir | Out-Null }
+    $f = Join-Path $Cfg.OutDir 'or-sync.log'
+    Add-Content -LiteralPath $f -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '  ' + $msg) -Encoding UTF8
+    $all = @(Get-Content -LiteralPath $f -Encoding UTF8)
+    if ($all.Count -gt 600) { Set-Content -LiteralPath $f -Value $all[-500..-1] -Encoding UTF8 }
+  } catch { }
+}
+
 # 平常執行（手動或每隔一段時間的排程）：有變才處理
 function Invoke-Sync { [void](Sync-Once $Force $false) }
 
@@ -463,10 +660,17 @@ function Invoke-Sync { [void](Sync-Once $Force $false) }
 # 你只要去調度板按 Ctrl+V。每 60 秒輪詢一次（對 Horizon 虛擬桌面比檔案監看穩）。
 function Invoke-Watch {
   if (-not (Test-Path $Cfg.OutDir)) { New-Item -ItemType Directory -Path $Cfg.OutDir | Out-Null }
-  [void](Sync-Once $false $true)      # 先處理一次目前狀態
+  $pending = $null; $tryAt = [datetime]::MinValue
   while ($true) {
-    Start-Sleep -Seconds 60
-    try { [void](Sync-Once $false $true) } catch { }
+    try { if (Sync-Once $false $true $false) { $pending = Get-Date } } catch { Write-Audit ('讀檔失敗：' + $_.Exception.Message) }
+    # 連續轉檔（逐日查）時等最後一次轉檔後 DebounceSec 秒才上傳一次；失敗每分鐘重試
+    if ($pending -and (Get-Date) -ge $pending.AddSeconds($Cfg.DebounceSec) -and (Get-Date) -ge $tryAt) {
+      $f = Join-Path $Cfg.OutDir 'or-paste.txt'
+      $up = if (Test-Path $f) { Upload-Or ([System.IO.File]::ReadAllText($f, [System.Text.Encoding]::UTF8)) $true } else { $null }
+      if ($up -ne $null) { Write-Audit ('上傳' + $(if ($up) { '成功' } else { '失敗，1 分鐘後重試' })) }
+      if ($up -eq $false) { $tryAt = (Get-Date).AddSeconds(60) } else { $pending = $null }
+    }
+    Start-Sleep -Seconds ([Math]::Max(1, $Cfg.PollSec))
   }
 }
 
