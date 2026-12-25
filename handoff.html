@@ -234,6 +234,10 @@ function ccText(cc){if(!cc)return{pi:'',plan:''};const t=(cc.trk||[]).slice(-1)[
  const plan=[t.todo&&'【討論會注意】'+t.todo,d.note&&'【術前注意】'+d.note].filter(Boolean).join('\n');return{pi,plan}}
 function ccMerge(next,cc){const x=ccText(cc);if(!x.pi&&!x.plan)return next;const n=next.slice();
  if(x.pi&&!String(n[2]||'').includes('【癌症討論會'))n[2]=(n[2]?n[2]+'\n':'')+x.pi;if(x.plan&&!String(n[6]||'').includes('【討論會注意')&&!String(n[6]||'').includes('【術前注意'))n[6]=(n[6]?n[6]+'\n':'')+x.plan;return n}
+// 以前住院（交班單已出院名單／網站出院紀錄）：最近一次的診斷與 Treatment 濃縮成一行加在 Present illness（一次貼好幾位時用）
+function prevText(x){if(!x)return'';const dx=(L(x.c[2])[0]||'').replace(/^#\s*/,'').trim(),tx=L(x.c[4]).filter(l=>!/^(TF\s*\d+|\d{1,2}:\d{2})$/.test(l.trim())).slice(0,2).join('; ');
+ return dx||tx?`前次住院 ${x.m||''}：${[dx,tx].filter(Boolean).join('; ')}`.replace(/\s+：/,'：').slice(0,200):''}
+function prevMerge(next,prev){const x=prevText((prev||[])[0]);if(!x||String(next[2]||'').includes('前次住院'))return next;const n=next.slice();n[2]=(n[2]?n[2]+'\n':'')+x;return n}
 function ccBox(c,tab,k){const p=pid(c),cc=ccOf(p.mrn),nt=ccNotes(p.mrn);if(!cc&&!nt.length)return'';const t=cc?((cc.trk||[]).slice(-1)[0]||{}):{},d=(cc&&cc.dv)||{};
  const li=[[t.st&&`${t.st}${t.mtg?'・討論 '+t.mtg:''}${t.vs?'・'+t.vs:''}`,'狀態'],[t.op&&`${t.op}${t.opd?'（'+t.opd+'）':''}`,'預定手術'],[t.dx,'診斷／分期'],[t.concl,'討論結論'],[t.todo,'注意／待辦'],[t.path,'術後病理'],
   [d.psa,'PSA'],[d.bx&&d.bx+(d.bxd?'（'+d.bxd+'）':''),'切片'],[d.mri,'MRI'],[d.tpv&&d.tpv+'cc','TPV'],[d.adt,'ADT'],[d.hx,'手術史'],[d.iief,'IIEF-5'],[d.note,'術前注意']].filter(([v])=>v&&String(v).trim());
@@ -452,11 +456,14 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
   if(all&&all.length>1){const fd=(box.querySelector('[name=d]')||{}).value||'';const md=fd?`${+fd.slice(5,7)}/${+fd.slice(8)}`:'';
    const lst=all.map(r=>`${r.d||md||'?'} ${r.nm} ${r.mrn}`).join('\n');if(t==='up'&&all.some(r=>!r.d)&&!md){alert('有病人沒有日期，請先選預計入院日');return}
    if(!confirm(`一次加入 ${all.length} 位到${t==='up'?'即將入院名單（依日期排序）':'目前住院中'}：\n${lst}`))return;
-   let n=0,nc=0;for(const r of all){const first=t==='up'?(r.d||md):'';let next=[[first,r.nm,r.mrn].filter(Boolean).join('\n'),r.c1,r.c2,r.c3,r.c4,r.c5,r.c6];
+   let n=0,nc=0,np=0;for(const r of all){const first=t==='up'?(r.d||md):'';let next=[[first,r.nm,r.mrn].filter(Boolean).join('\n'),r.c1,r.c2,r.c3,r.c4,r.c5,r.c6];
     // 癌症討論會：和單筆新增一樣，查得到病歷號就把摘要帶進 Present illness／Plan
-    let cc=ccOf(r.mrn);if(!cc&&r.mrn){try{cc=(await api('lookup',{mrn:r.mrn})).cancer||null}catch(e){}}if(cc){const m=ccMerge(next,cc);if(m!==next){next=m;nc++}}
+    // 以前住院：同一次查詢的出院名單，最近一次的診斷、Treatment 帶進 Present illness（標明月份）
+    let lk=null;if(r.mrn){try{lk=await api('lookup',{mrn:r.mrn})}catch(e){}}
+    let cc=ccOf(r.mrn)||(lk&&lk.cancer)||null;if(cc){const m=ccMerge(next,cc);if(m!==next){next=m;nc++}}
+    if(lk&&lk.prev&&lk.prev.length){const m=prevMerge(next,lk.prev);if(m!==next){next=m;np++}}
     if(await rowOp({op:'add',tab:t,next}))n++;else break}
-   toast(`已加入 ${n}/${all.length} 位${nc?`（${nc} 位帶入癌症討論會資料）`:''}`);if(n===all.length){addTab=null;render()}return}
+   toast(`已加入 ${n}/${all.length} 位${nc||np?`（${[nc&&nc+' 位帶入癌症討論會',np&&np+' 位帶入前次住院'].filter(Boolean).join('、')}）`:''}`);if(n===all.length){addTab=null;render()}return}
   const v=hoSplit(pv);const g=n=>box.querySelector(`[name="${n}"]`);const put=(n,x)=>{const el=g(n);if(el&&x)el.value=hoPutLines(el.value,x)};
   ['nm','mrn','bed'].forEach(n=>{const el=g(n);if(el&&v[n]&&!el.value.trim())el.value=v[n]});if(v.d&&g('d')){const y=new Date().getFullYear(),[mm,dd]=v.d.split('/').map(Number);let dt=new Date(y,mm-1,dd);if(dt<new Date(Date.now()-60*864e5))dt=new Date(y+1,mm-1,dd);g('d').value=`${dt.getFullYear()}-${String(mm).padStart(2,'0')}-${String(dd).padStart(2,'0')}`}[1,2,3,4,5,6].forEach(j=>put('c'+j,v['c'+j]));
   const n=[1,2,3,4,5,6].filter(j=>v['c'+j]).length;const m=box.querySelector('.hoPasteMsg');const op=(v.c4.match(/^(\d{1,2}\/\d{1,2}) .+\n(TF \d+|\d{1,2}:\d{2})$/m)||[])[1];if(m)m.textContent=n?`已拆到 ${n} 欄${op&&t==='up'?`（刀表手術 ${op}，請確認上面的預計入院日）`:''}，請檢查後按「加入交班單」`:'沒有認出內容';

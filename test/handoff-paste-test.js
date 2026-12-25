@@ -17,7 +17,7 @@ const paste = ['【床號／姓名／病歷號】', '12/20', '測試甲 66M', '9
     let body = {}; try { body = JSON.parse(r.request().postData() || '{}'); } catch (e) {}
     const doc = { cur: withCur ? [{ c: ['5008C\n測試甲 66M\n90000001', 'HTN', '# x', '', '', '', ''] }] : [], up: [], months: [], upNotes: [], cancer: {}, url: '' };
     let value = { doc, me: { who: '測試' } };
-    if (body.op === 'lookup') { looks.push(body.mrn); value = { cancer: CANCER[body.mrn] || null, prev: [] }; }
+    if (body.op === 'lookup') { looks.push(body.mrn); value = { cancer: CANCER[body.mrn] || null, prev: body.mrn === '90000002' ? [{ m: '2026-10', c: ['5008C\n測試乙 70M\n90000002', 'DM', '# BPH with AUR\nold note', '', '10/3 TURP\nTF 1', '', ''] }, { m: '2025-01', c: ['', '', '# OLDPREV', '', '', '', ''] }] : [] }; }
     if (body.op === 'row') adds.push(body.row);
     r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, value }) });
   });
@@ -33,7 +33,8 @@ const paste = ['【床號／姓名／病歷號】', '12/20', '測試甲 66M', '9
   const a = adds[0].next, c = adds[1].next;
   ok(/# high PSA\n【癌症討論會 12\/10】PCa cT2/.test(a[2]) && /結論：RARP/.test(a[2]) && /PSA 8\.1/.test(a[2]), '有討論會資料的帶進 Present illness: ' + JSON.stringify(a[2]));
   ok(/keep\n【討論會注意】術前 PSA/.test(a[6]), '討論會注意帶進 Plan: ' + JSON.stringify(a[6]));
-  ok(c[2] === '# BPH' && !/癌症/.test(c.join()), '沒有討論會資料的不動');
+  ok(c[2] === '# BPH\n前次住院 2026-10：BPH with AUR; 10/3 TURP' && !/癌症|OLDPREV/.test(c.join()), '以前住院過的帶入最近一次（診斷、Treatment、月份），沒有討論會資料的不帶: ' + JSON.stringify(c[2]));
+  ok(!/前次住院/.test(a[2]), '沒住過院的不寫前次住院');
   // 🔗 病歷：第一次問人事號（存起來），網址只換人事號與病歷號
   withCur = true; await p.reload();
   await p.waitForSelector('[data-act=epr][data-v="90000001"]');
