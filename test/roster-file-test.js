@@ -18,6 +18,11 @@ function zip(files) { const L = [], C = []; let off = 0; for (const [n, t] of Ob
   const t = J(RF.run(RF.tsv('測甲R2：12-2月\n測乙 2027/3、8\n測丙：1月'), id, 2026)); assert.deepStrictEqual(Object.keys(t.run.a).filter(k => t.run.a[k]), ['2026-12', '2027-01', '2027-02']); assert.deepStrictEqual(Object.keys(t.run.b).filter(k => t.run.b[k]).sort(), ['2026-08', '2027-03']); assert.strictEqual(Object.keys(t.run.a).length, 12); assert.deepStrictEqual(t.unknown, ['測丙']);
   {const L=JSON.parse(JSON.stringify(RF.satOff('@All 下個月的星期六\n\n01/02: 甲乙丙 丁戊己(年休)\n1/9（六）：丁戊己 (年休)、甲乙丙\n01/16:\n統計到12/24，請大家配合協助，謝謝')));
  assert.deepStrictEqual(L,[{m:1,d:2,names:[{n:'甲乙丙',why:''},{n:'丁戊己',why:'年休'}]},{m:1,d:9,names:[{n:'丁戊己',why:'年休'},{n:'甲乙丙',why:''}]},{m:1,d:16,names:[]}],'LINE 週六調查')}
+{const nm=n=>({甲乙丙:'a',丁戊己:'b',庚辛:'c'})[n]||null,J=x=>JSON.parse(JSON.stringify(x));
+ assert.deepStrictEqual(J(RF.halves('2027 過年班 前段(2/4-2/7)：甲乙丙(R1)、丁戊己\n後段：庚辛、沒這人',nm)),{g:{a:'a',b:'a',c:'b'},unknown:['沒這人']});
+ assert.deepStrictEqual(J(RF.halves('甲乙丙 前段\n丁戊己醫師 後段',nm)).g,{a:'a',b:'b'});assert.deepStrictEqual(J(RF.halves('前段\n甲乙丙\n庚辛\n後段\n丁戊己',nm)).g,{a:'a',c:'a',b:'b'});assert.deepStrictEqual(J(RF.halves('前段：甲乙丙 後段：庚辛',nm)).g,{a:'a',c:'b'});
+ assert.deepStrictEqual(J(RF.leaves('甲乙丙 年休 3/1-3/14\n12/28~1/10 丁戊己醫師\n庚辛：2027/4/12～25\n沒這人 5/1-5/2\n統計完成',nm,'2026-12-25')),{list:[{id:'a',a:'2027-03-01',b:'2027-03-14'},{id:'b',a:'2026-12-28',b:'2027-01-10'},{id:'c',a:'2027-04-12',b:'2027-04-25'}],unknown:['沒這人']});
+ assert.deepStrictEqual(J(RF.leaves('甲乙丙 2027-03-01~2027-03-14\n庚辛 2/31-3/2',nm,'2026-12-25')).list,[{id:'a',a:'2027-03-01',b:'2027-03-14'}])}
 console.log('排班上傳檔案測試通過');
 })().catch(e => { console.error(e); process.exit(1) });
 // 伺服器 rosterDoc_：檔案類型、登入檢查、提示只問指定的月份

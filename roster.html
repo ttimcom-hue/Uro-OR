@@ -13,7 +13,7 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
-<script src="or-site.js?v=5"></script>
+<script src="or-site.js?v=6"></script>
 <script>/* 各醫院的排班（?site=代碼）：or-site.js 沒載入成功就不要打開，免得外院看到、改到我們科的班表 */
 if(/[?&]site=/.test(location.search)&&!window.OR_SITE&&window.OR_HOST!=='gas'){location.replace('open.html#board');document.write('<plaintext style="display:none">')}</script>
 <script src="demo.js?v=2"></script>
@@ -161,7 +161,7 @@ table.set input[type=checkbox]{min-height:0;width:18px;height:18px}
 <script src="auth.js?v=1"></script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script src="roster-rep.js?v=3"></script>
-<script src="roster-file.js?v=2"></script>
+<script src="roster-file.js?v=3"></script>
 <script>
 /* ==ENGINE== 排班核心（純函式，不碰畫面；node 測試：node test/roster-test.js）
    名詞：ICU 班＝值(ICU)，一天可能有好幾個 ICU 單位（4BI、3BI前、3BI後、3BI全…）；刀班＝值（可上刀的值班）；急診＝當天值班的人兼（預設 ICU 的人優先）。
@@ -581,7 +581,7 @@ const lvC=()=>CFG().lv||{},cnyHol=y=>RE.longs(y+'-01-01',y+'-03-15').find(x=>x.n
 const cnyList=()=>Object.values(lvC().cny||{}).filter(c=>c&&c.a&&c.b&&c.s>c.a&&c.s<=c.b&&Object.values(c.g||{}).some(h=>h==='a'||h==='b'));
 const cnyY=()=>{const y=+ym.slice(0,4),h=cnyHol(y);return String((h?h.b:y+'-02-28').slice(0,7)<ym?y+1:y)};
 const cnyDef=y=>{const h=cnyHol(y),c=(lvC().cny||{})[y]||{},a=c.a||(h?h.a:''),b=c.b||(h?h.b:'');return{a,b,s:c.s||(h?RE.addD(h.a,Math.ceil(h.n/2)):''),g:c.g||{}}};
-const cnyMan=p=>p.role==='R'&&/R[0-3]$/.test(p.lv||'');
+const cnyMan=p=>p.role==='R'&&(SITE_||/R[0-3]$/.test(p.lv||''));
 /* 給引擎的連假資料：這個月哪幾天是連假、隔壁月同一個連假已經值幾班、前 6 個月連假值幾班、過年班誰先值 */
 function holInp(){const f=ym+'-01',n=RE.daysIn(ym),t=ym+'-'+pad(n),lb={},lbp={},lh={},prim={},B=RE.longs(f,t);B.forEach(x=>{for(let d=1;d<=n;d++){const ds=ym+'-'+pad(d);if(ds>=x.a&&ds<=x.b)lb[d]=x.a}});
  const scan=(mo,asg,fn)=>{if(!asg)return;Object.entries(asg).forEach(([d,a])=>Object.values((a||{}).icu||{}).concat((a||{}).or||[]).forEach(id=>id&&fn(id,mo+'-'+pad(d))))},add=(id,ds)=>{const x=B.find(x=>ds>=x.a&&ds<=x.b);if(x){const o=lbp[id]=lbp[id]||{};o[x.a]=(o[x.a]||0)+1}};
@@ -958,7 +958,7 @@ function verCard(){const V=S.ver;return `<section class="card"><h2>💾 版本 <
 function navTabs(){return TABS.filter(([k])=>k!=='sat'||satOn()).map(([k,v])=>`<a href="#t=${k}&m=${ym}" data-act="tab" data-v="${k}" ${tab===k?'aria-current="page"':''}>${v}${k==='my'&&!S.loading&&mySwN()?` <span class="nb">${mySwN()}</span>`:''}</a>`).join('')
  +'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a><a class="ext" href="calendar.html">📆 行事曆</a><a class="ext" href="./">🗓️ 刀房調度板</a><a class="ext" href="hub.html?from=roster#fb">💬 意見回饋</a>'}
 function render0(){const e=$('#sync');if(e)e.textContent=busy||(saving?'儲存中…':dirty?'尚未儲存…':S.loading?'讀取中…':S.err==='conn'?'無法連上同步，顯示可能不是最新':S.err==='save'?'⚠️ 儲存失敗，稍後會再試':S.err==='nosync'?'未設定同步（只存在這台裝置）':'已同步')}
-const TABS=[['grid','📋 班表'],['my','🙋 預班・換班'],['sat','🗓️ 週六人力'],...(window.OR_SITE?[]:[['lv','🏖️ 年休・過年']]),...(window.OR_SITE||!window.repPage?[]:[['rep','🎤 報告']]),['stats','📊 統計'],['rule','📜 規則'],['set','⚙️ 人員與需求'],['out','📤 匯出・公告']];
+const TABS=[['grid','📋 班表'],['my','🙋 預班・換班'],['sat','🗓️ 週六人力'],['lv','🏖️ 年休・過年'],...(window.OR_SITE||!window.repPage?[]:[['rep','🎤 報告']]),['stats','📊 統計'],['rule','📜 規則'],['set','⚙️ 人員與需求'],['out','📤 匯出・公告']];
 function render(){render0();$('#sub').textContent='值班、門診、輪訓；排好帶入刀房調度板';$('#tabs').innerHTML=navTabs();
  $('#tools').innerHTML=`${window.AUTH?AUTH.badge('hub.html#me'):''}<label class="sub" style="display:flex;gap:4px;align-items:center">我是<select data-ch="me" aria-label="我是"><option value="">（選擇）</option>${residents().map(p=>`<option value="${esc(p.id)}" ${me===p.id?'selected':''}>${esc(nameOf(p.id))}</option>`).join('')}</select></label><a href="#" class="hbtn" data-share>🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
  if(S.loading&&!S.mon){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
@@ -967,7 +967,7 @@ function render(){render0();$('#sub').textContent='值班、門診、輪訓；�
   ${tab==='rep'?'':m.pub?`<span class="chip g">✓ 已公告 ${new Date(m.pub.ts).toLocaleDateString('zh-TW')}</span>`:'<span class="chip a">草稿</span>'}
   ${tab==='grid'&&!edit?`<span class="seg"><button class="${view!=='cal'?'on':''}" data-act="view" data-v="grid">表格</button><button class="${view==='cal'?'on':''}" data-act="view" data-v="cal">月曆</button></span>`:''}
   <button class="btn s ${edit?'p':''}" data-act="edit">${edit?'✓ 編輯中':'✏️ 編輯'}</button></div>`;
- $('#app').innerHTML=bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(tab==='stats'?statsPage(D):tab==='set'?setPage(D):tab==='out'?outPage(D):tab==='my'?myPage(D):tab==='rep'&&!window.OR_SITE&&window.repPage?repPage():tab==='sat'&&satOn()?satPage(D):tab==='lv'&&!window.OR_SITE?lvPage(D):tab==='rule'?rulePage(D):gridPage(D))+popHtml()+dlgHtml()}
+ $('#app').innerHTML=bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(tab==='stats'?statsPage(D):tab==='set'?setPage(D):tab==='out'?outPage(D):tab==='my'?myPage(D):tab==='rep'&&!window.OR_SITE&&window.repPage?repPage():tab==='sat'&&satOn()?satPage(D):tab==='lv'?lvPage(D):tab==='rule'?rulePage(D):gridPage(D))+popHtml()+dlgHtml()}
 
 function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=erNow(D),iss=issues(D),badSet=new Set(iss.filter(x=>x.lv==='err'&&x.pid&&x.d).map(x=>x.d+'|'+x.pid));
  const ppl=P.length?P:[];const missUnit=(dy,u)=>dy.icu.includes(u)&&!((m.asg||{})[dy.d]||{icu:{}}).icu[u];
@@ -1060,17 +1060,23 @@ function lvPage(D){const al=alDef(),SL=alSlots(al),LL=leaveList(),dis=edit?'':'d
  const mon=mo=>mo===ym?MON():mo===RE.addMonth(ym,1)?S.next:(S.hist||{})[mo],on=h=>{const L=[];let some=0;for(let d=h.a;d<=h.b;d=RE.addD(d,1)){const m=mon(d.slice(0,7)),a=((m||{}).asg||{})[+d.slice(8)];if(!a)continue;const ids=Object.values(a.icu||{}).concat(a.or||[]).filter(Boolean);if(ids.length){some=1;L.push(`${+d.slice(5,7)}/${+d.slice(8)} ${ids.map(i=>esc(nameOf(i))).join('、')}`)}}return some?L.join('<br>'):'<span class="note">還沒排（或要切到那個月才看得到）</span>'};
  const G=shown().filter(p=>p.role==='R'||p.role==='F'),hs=h=>G.filter(p=>c.g[p.id]===h).map(p=>esc(nameOf(p.id))).join('、')||'—',m2=c.s?RE.addD(c.s,-1):'';
  return `${edit?'':'<p class="note">要抽籤或修改按右上「✏️ 編輯」。</p>'}
- <section class="card" id="cnyBox"><h2>🧧 ${y} 過年班 <small>抽前段、後段；抽到的人先值 ICU，剩下的缺由資深住院醫師補</small></h2>
+ <section class="card" id="cnyBox"><h2>🧧 ${y} 過年班 <small>${SITE_?'分前段、後段；抽到的人先值，剩下的缺由其他人補':'填外科部抽好的結果；抽到的人先值 ICU，剩下的缺由資深住院醫師補'}</small></h2>
  <div class="row"><label>前段 <input type="date" data-ch="cnyf" data-f="a" value="${c.a}" ${dis} aria-label="過年第一天"></label><label>後段從 <input type="date" data-ch="cnyf" data-f="s" value="${c.s}" ${dis} aria-label="後段第一天"></label><label>到 <input type="date" data-ch="cnyf" data-f="b" value="${c.b}" ${dis} aria-label="過年最後一天"></label></div>
  ${c.a&&c.s?`<p><span class="chip g">前段 ${mdS(c.a)}～${mdS(m2)}</span> ${hs('a')}<br><span class="chip a">後段 ${mdS(c.s)}～${mdS(c.b)}</span> ${hs('b')}</p>`:'<p class="note">還沒有這一年的春節日期，請自己填。</p>'}
- ${edit?`<div class="gwrap"><table class="set"><tbody>${G.map(p=>`<tr><td>${esc(nameOf(p.id))} <small>${esc(p.lv||'')}</small></td><td><select data-ch="cnyg" data-id="${esc(p.id)}" aria-label="${esc(nameOf(p.id))} 過年班">${[['',cnyMan(p)?'要抽（還沒抽）':'不抽，補空缺'],['a','前段'],['b','後段'],...(cnyMan(p)?[['-','不抽，補空缺']]:[])].map(([v,t])=>`<option value="${v}" ${(c.g[p.id]||'')===v?'selected':''}>${t}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div><div class="row" style="margin-top:8px"><button class="btn p" data-act="cnyDraw">🎲 抽籤</button></div>`:''}
- <p class="note">預設抽 R1～R3，同級別盡量前後各半；那段時間已經登記休假的人會排到另一段。抽到前段的人後段不排班，反過來也一樣。抽完到 2 月按「⚡ 自動排班」就會照這個排。</p></section>
- <section class="card" id="alBox"><h2>🏖️ 年休抽籤 <small>抽順序再各自選，或直接抽時段</small></h2>
+ ${edit?`<div class="gwrap"><table class="set"><tbody>${G.map(p=>`<tr><td>${esc(nameOf(p.id))} <small>${esc(p.lv||'')}</small></td><td><select data-ch="cnyg" data-id="${esc(p.id)}" aria-label="${esc(nameOf(p.id))} 過年班">${[['',cnyMan(p)?'還沒填':'不抽，補空缺'],['a','前段'],['b','後段'],...(cnyMan(p)?[['-','不抽，補空缺']]:[])].map(([v,t])=>`<option value="${v}" ${(c.g[p.id]||'')===v?'selected':''}>${t}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div>
+ <p class="note" style="margin-top:8px">也可以整段貼上，例如「前段：王小明、李大華」「後段：陳小美」，或一行一個「王小明 前段」：</p><textarea id="cnyTxt" rows="3" style="width:100%" aria-label="過年班結果" placeholder="前段：王小明、李大華&#10;後段：陳小美"></textarea><div class="row" style="margin-top:8px"><button class="btn p" data-act="cnyPaste">填入結果</button><button class="btn" data-act="cnyDraw">🎲 自己抽</button></div>`:''}
+ <p class="note">抽到前段的人後段不排班，反過來也一樣。填好後到那個月按「⚡ 自動排班」就會照這個排。${SITE_?'':'只算泌尿科級別 R1～R3，其他人補空缺。'}「自己抽」會讓同級別盡量前後各半，那段已經登記休假的人排到另一段。</p></section>
+ <section class="card" id="lvIn"><h2>🏖️ 年休 <small>${SITE_?'把確定的休假貼上登記':'填外科部抽好的結果'}</small></h2>
+ ${LL.some(l=>l.b>=TODAY)?`<p>${LL.filter(l=>l.b>=TODAY).sort((a,b)=>a.a<b.a?-1:1).map(l=>`${mdS(l.a)}～${mdS(l.b)} <b>${esc(nameOf(l.id))}</b> ${esc(l.why)}`).filter((x,i,L)=>L.indexOf(x)===i).join('<br>')}</p>`:'<p class="note">目前沒有登記未來的休假。</p>'}
+ ${edit?`<textarea id="lvTxt" rows="4" style="width:100%" aria-label="年休結果" placeholder="王小明 3/1-3/14&#10;李大華 4/12～4/25"></textarea><div class="row" style="margin-top:8px"><button class="btn p" data-act="lvPaste">登記年休</button></div>`:''}
+ <p class="note">一行一個人，寫「名字 開始-結束」。登記後${SITE_?'刀房版':'刀房調度板'}也看得到，那幾天自動不能值班。要刪除請到${SITE_?'刀房版':'刀房調度板'}的休假登記。</p></section>
+ ${pickCard(D)}
+ <details class="card" id="alBox" ${alO?'open':''}><summary><b>🎲 自己抽年休</b> <small class="note">沒有人幫忙抽的時候用：抽順序再各自選，或直接抽時段</small></summary>
  <div class="row"><label>從 <input type="date" data-ch="alf" data-f="from" value="${al.from}" ${dis} aria-label="年休第一段開始"></label><label>每段 <input type="number" min="1" max="4" data-ch="alf" data-f="wk" value="${al.wk}" ${dis} aria-label="每段幾週" style="width:64px"> 週</label><label>共 <input type="number" min="1" max="40" data-ch="alf" data-f="n" value="${al.n}" ${dis} aria-label="共幾段" style="width:64px"> 段</label><label>每段最多 <input type="number" min="1" max="5" data-ch="alf" data-f="cap" value="${al.cap}" ${dis} aria-label="每段最多幾人" style="width:64px"> 人</label></div>
  <div class="gwrap" style="margin-top:8px"><table class="set"><tbody>${SL.map(s=>`<tr><td><label><input type="checkbox" data-ch="alrm" data-d="${s.a}" ${s.rm?'':'checked'} ${dis} aria-label="${s.a} 開放"> ${mdS(s.a)}～${mdS(s.b)}</label> ${tag(s)}</td><td>${Object.entries(al.pick).filter(x=>x[1]===s.a).map(x=>esc(nameOf(x[0]))).join('、')||(s.rm?'<span class="note">不開放</span>':'')}</td></tr>`).join('')}</tbody></table></div>
  <div class="gwrap" style="margin-top:8px"><table class="set"><thead><tr><th>抽籤</th><th>順序・名字</th><th>時段</th><th>已登記的休假</th></tr></thead><tbody>${A.map(p=>{const i=al.ord.indexOf(p.id),v=al.pick[p.id]||'';return `<tr><td><input type="checkbox" data-ch="alwho" data-id="${esc(p.id)}" ${al.who[p.id]!==0?'checked':''} ${dis} aria-label="${esc(nameOf(p.id))} 要抽年休"></td><td>${i>=0?`<b>${i+1}.</b> `:''}${esc(nameOf(p.id))}</td><td><select data-ch="alp" data-id="${esc(p.id)}" ${dis} aria-label="${esc(nameOf(p.id))} 年休時段"><option value="">—</option>${SL.filter(s=>!s.rm||s.a===v).map(s=>{const full=Object.entries(al.pick).filter(x=>x[1]===s.a&&x[0]!==p.id).length>=+al.cap;return `<option value="${s.a}" ${v===s.a?'selected':''} ${full&&v!==s.a?'disabled':''}>${mdS(s.a)}～${mdS(s.b)}${full&&v!==s.a?' 滿':''}</option>`}).join('')}</select></td><td class="note">${LL.filter(l=>l.id===p.id&&l.b>=TODAY).map(l=>`${mdS(l.a)}～${mdS(l.b)} ${esc(l.why)}`).filter((x,i,L)=>L.indexOf(x)===i).join('<br>')||'—'}</td></tr>`}).join('')}</tbody></table></div>
  ${edit?`<div class="row" style="margin-top:8px"><button class="btn" data-act="alOrd">🎲 抽選填順序</button><button class="btn" data-act="alDraw">🎲 直接抽時段</button><button class="btn" data-act="alClr">清除時段</button><button class="btn p" data-act="alPush" ${Object.keys(al.pick).length||bLv.length?'':'disabled'}>✓ 套用到休假登記</button></div>`:''}
- <p class="note">${Object.keys(al.pick).length?(done?'✓ 都已經在休假登記裡，':'⚠️ 有時段還沒套用到休假登記，'):''}套用後刀房調度板也看得到，那幾天自動變成「不可值班」，休假前一天也盡量不排。「直接抽時段」不會動已經選好的人。</p></section>
+ <p class="note">${Object.keys(al.pick).length?(done?'✓ 都已經在休假登記裡，':'⚠️ 有時段還沒套用到休假登記，'):''}套用後${SITE_?'刀房版':'刀房調度板'}也看得到，那幾天自動變成「不可值班」，休假前一天也盡量不排。「直接抽時段」不會動已經選好的人。</p></details>
  <section class="card"><h2>🎌 連假 <small>未來一年，連續放 3 天以上</small></h2><div class="gwrap"><table class="set"><thead><tr><th>連假</th><th>天數</th><th>值班</th></tr></thead><tbody>${EV.map(h=>`<tr><td><b>${esc(h.nm)}</b><br>${mdS(h.a)}～${mdS(h.b)}</td><td>${h.n}</td><td>${on(h)}</td></tr>`).join('')||'<tr><td colspan="3">沒有</td></tr>'}</tbody></table></div>
  <p class="note">自動排班：同一個連假盡量一人只值一天（跨月也算），前 6 個月連假值比較多的人先休。國定假日內建到 2027 年底，以人事總處公告為準。</p></section>`}
 const cnySave=(y,fn,t)=>saveCfg(c=>{const l=c.lv=Object.assign({},c.lv),d=cnyDef(y);l.cny=Object.assign({},l.cny);const o=Object.assign({a:d.a,b:d.b,s:d.s,g:{}},l.cny[y]);o.g=Object.assign({},o.g);fn(o);l.cny[y]=o},t);
@@ -1082,9 +1088,25 @@ function cnyDraw(){const y=cnyY(),c=cnyDef(y);if(!(c.a&&c.s>c.a&&c.s<=c.b)){toas
 function alDraw(){const al=alDef(),SL=alSlots(al).filter(s=>!s.rm).map(s=>s.a),P=alMan(al).map(p=>p.id),keep=al.pick,need=P.filter(i=>!keep[i]);if(!need.length){toast('每個人都有時段了，要重抽請先按「清除時段」');return}
  const o=RE.drawSlots(P,SL,+al.cap||1,keep),got=need.filter(i=>o[i]),no=need.filter(i=>!o[i]);alSave(x=>{x.pick=o},'年休抽時段：'+got.map(i=>nameOf(i)+' '+mdS(o[i])).join('、'));msg=`🏖️ 抽好 ${got.length} 人。${no.length?`時段不夠，${no.map(nameOf).join('、')} 沒有抽到，請增加時段或每段人數。`:'確認後按「套用到休假登記」。'}`;render()}
 /* 寫進調度板休假登記 config/main.cfg.leaves：只取代以前抽籤寫的（src），其他人登記的休假不動 */
-async function alPush(){const al=alDef(),SL=Object.fromEntries(alSlots(al).map(s=>[s.a,s.b])),P=Object.entries(al.pick).filter(([,a])=>SL[a]);if(!on()){toast('未設定同步');return}if(!confirm(`把 ${P.length} 個人的年休寫進刀房調度板的休假登記？以前抽籤寫進去、還沒開始的年休會被取代，其他休假不動。`))return;saving++;render0();
- try{const v=await get('config/main');if(!v||!v.cfg)throw new Error('讀不到調度板設定');const c=v.cfg;c.leaves=(c.leaves||[]).filter(l=>!(l.src===alSrc&&l.from>TODAY));let n=0;P.forEach(([id,a])=>{if(c.leaves.some(l=>l.r===id&&l.from===a))return;c.leaves.push({r:id,type:'年休',from:a,to:SL[a],half:'all',src:alSrc});n++});
-  const o={cfg:c,ts:Date.now()};await set('config/main',o);LS.set('config/main',o);S.board=c;msg=`✓ 已登記 ${n} 筆年休，那幾天自動不排班。`}catch(e){msg='套用失敗：'+e.message}saving--;render()}
+async function alPush(){const al=alDef(),SL=Object.fromEntries(alSlots(al).map(s=>[s.a,s.b])),P=Object.entries(al.pick).filter(([,a])=>SL[a]);if(!confirm(`把 ${P.length} 個人的年休寫進休假登記？以前自己抽籤寫進去、還沒開始的年休會被取代，其他休假不動。`))return;
+ await boardLv(c=>{c.leaves=(c.leaves||[]).filter(l=>!(l.src===alSrc&&l.from>TODAY));let n=0;P.forEach(([id,a])=>{if(c.leaves.some(l=>l.r===id&&l.from===a))return;c.leaves.push({r:id,type:'年休',from:a,to:SL[a],half:'all',src:alSrc});n++});return n})}
+/* 讀最新的調度板設定 → 改休假 → 存回；fn(cfg) 回傳新增幾筆 */
+async function boardLv(fn){if(!on()&&!SITE_){toast('未設定同步');return}saving++;render0();
+ try{const v=on()?await get('config/main'):LS.get('config/main');if((!v||!v.cfg)&&!SITE_)throw new Error('讀不到調度板設定');const c=(v&&v.cfg)||{},n=fn(c),o={cfg:c,ts:Date.now()};if(on())await set('config/main',o);LS.set('config/main',o);S.board=c;msg=`✓ 已登記 ${n} 筆年休，那幾天自動不排班。`}catch(e){msg='套用失敗：'+e.message}saving--;render()}
+/* 貼上外科部的抽籤結果 */
+function cnyPaste(){const y=cnyY(),r=RF.halves(($('#cnyTxt')||{}).value||'',idByName),n=Object.keys(r.g).length;if(!n){toast(r.unknown.length?'名冊找不到：'+r.unknown.join('、'):'看不懂，請寫成「前段：名字、名字」');return}
+ cnySave(y,o=>Object.assign(o.g,r.g),`${y} 過年班填入結果：前段 ${Object.keys(r.g).filter(i=>r.g[i]==='a').map(nameOf).join('、')||'—'}；後段 ${Object.keys(r.g).filter(i=>r.g[i]==='b').map(nameOf).join('、')||'—'}`);msg=`✓ 填好 ${n} 個人。${r.unknown.length?'名冊找不到：'+r.unknown.join('、')+'。':''}`;render()}
+async function lvPaste(){const r=RF.leaves(($('#lvTxt')||{}).value||'',idByName,TODAY),LL=leaveList(),N=r.list.filter(x=>!LL.some(l=>!l.half&&l.id===x.id&&l.a<=x.a&&l.b>=x.b)),bad=r.unknown.length?`\n名冊找不到、略過：${r.unknown.join('、')}`:'';
+ if(!r.list.length){toast(r.unknown.length?'名冊找不到：'+r.unknown.join('、'):'看不懂，請寫成「名字 3/1-3/14」，一行一個人');return}if(!N.length){toast('這些休假都已經登記過了');return}
+ if(!confirm(`登記 ${N.length} 筆年休？\n${N.map(x=>`${nameOf(x.id)} ${x.a.replace(/-/g,'/')}～${x.b.replace(/-/g,'/')}`).join('\n')}${bad}`))return;
+ await boardLv(c=>{c.leaves=c.leaves||[];N.forEach(x=>c.leaves.push({r:x.id,type:'年休',from:x.a,to:x.b,half:'all',src:SITE_?'排班':'外科部抽籤'}));return N.length});if(bad){msg+=bad.trim();render()}}
+/* 🎲 沒人想值的班：從能值的人裡抽一個（每人機會一樣），抽完再決定要不要排進班表。結果記在修改紀錄 */
+let alO=SITE_,pk={d:'',k:'',x:{},r:''};
+const pkOpt=()=>[...(useO()?[['or',RE.N.of]]:[]),...(useI()?CFG().units.map(u=>['icu|'+u,SITE_?u:RE.N.i+' '+u]):[])];
+function pkMan(D){const d=+pk.d,k=(pk.k||(pkOpt()[0]||[''])[0]);if(!(d>=1&&d<=D.length)||!k)return[];const[t,u]=k.split('|'),a=(MON().asg||{})[d]||{},out=t==='icu'?(a.icu||{})[u]:null,I=inp();return shown().filter(p=>!pp(p.id).skip&&p.id!==out).map(p=>{const c=RE.canTake(D,MON().asg||{},I,d,t,p.id,null,out);return{id:p.id,bad:c.bad,warn:c.warn,in:pk.x[p.id]!=null?pk.x[p.id]:!c.bad.length}})}
+function pickCard(D){if(!edit)return'';const O=pkOpt(),L=pkMan(D),k=pk.k||(O[0]||[''])[0];return `<section class="card" id="pkBox"><h2>🎲 沒人想值？抽一個 <small>${+ym.slice(5)} 月的某一班</small></h2><div class="row"><label><input type="number" min="1" max="${D.length}" data-ch="pkd" value="${pk.d}" aria-label="抽哪一天" style="width:72px"> 日</label><select data-ch="pkk" aria-label="抽哪一班">${O.map(([v,t])=>`<option value="${esc(v)}" ${v===k?'selected':''}>${esc(t)}</option>`).join('')}</select></div>
+ ${L.length?`<p>${L.map(x=>`<label style="display:inline-block;margin:4px 14px 4px 0"><input type="checkbox" data-ch="pkw" data-id="${esc(x.id)}" ${x.in?'checked':''}> ${esc(nameOf(x.id))}${x.bad.length?` <small class="note">${esc(x.bad.join('、'))}</small>`:x.warn.length?` <small class="note">（${esc(x.warn.join('、'))}）</small>`:''}</label>`).join('')}</p><div class="row"><button class="btn p" data-act="pkGo">🎲 抽</button>${pk.r?`<b style="font-size:18px">🎉 ${esc(nameOf(pk.r))}</b><button class="btn" data-act="pkSet">排進班表</button>`:''}</div>`:'<p class="note">先填幾日。能值的人會自動勾選，可以自己增減。</p>'}</section>`}
+function pkGo(D){const L=pkMan(D).filter(x=>x.in);if(!L.length){toast('沒有勾選任何人');return}pk.r=L[Math.floor(Math.random()*L.length)].id;const k=pk.k||pkOpt()[0][0];saveCfg(()=>{},`抽籤 ${md(+pk.d)} ${(pkOpt().find(o=>o[0]===k)||['',''])[1]}：${nameOf(pk.r)}（${L.map(x=>nameOf(x.id)).join('、')} 裡抽）`)}
 function rulePage(D){const c=CFG(),R=rules(),o2=c.or2,uro=!window.OR_SITE,P=shown(),ls=f=>P.filter(p=>f(rc(p))).map(p=>esc(nameOf(p.id))).join('、')||'—';
  const num=(f,lb,mn,mx)=>`<input type="number" min="${mn}" max="${mx}" data-ch="rule" data-f="${f}" value="${+R[f]}" aria-label="${lb}">`,chk=(f,lb,t)=>`<label><input type="checkbox" data-ch="rule" data-f="${f}" ${R[f]?'checked':''} aria-label="${lb}"> ${t}</label>`;
  const autoT=o2?`<table class="set"><thead><tr><th></th><th>有 ${RE.N.i} 班：全部幾人</th><th>沒有 ${RE.N.i} 班：${RE.N.o2}幾人</th></tr></thead><tbody>${[['wd','平日'],['sat','週六'],['hol','週日'],['hd','國定假日']].map(([k,t])=>`<tr><td>${t}</td>${['i','n'].map(f=>`<td><input type="number" min="${f==='n'?1:0}" max="5" data-ch="or2" data-k="${k}" data-f="${f}" value="${(o2[k]||RE.OR2[k])[f]}" aria-label="${t}${f==='i'?('有 '+RE.N.i+' 班全部人數'):('沒有 '+RE.N.i+' 班'+RE.N.o2+'人數')}"></td>`).join('')}</tr>`).join('')}</tbody></table>`:'';
@@ -1102,7 +1124,7 @@ function rulePage(D){const c=CFG(),R=rules(),o2=c.or2,uro=!window.OR_SITE,P=show
  ${card('📏 間隔與週末',`<tr><td>最少間隔</td><td><select data-ch="rule" data-f="gap">${[1,2,3,4].map(n=>`<option value="${n}" ${+R.gap===n?'selected':''}>${n===1?'可以連值':n===2?'不連值（至少隔 1 天）':`至少隔 ${n-1} 天`}</option>`).join('')}</select><div class="note">一定要遵守（也會檢查上個月底）</div></td></tr>
   <tr><td>建議間隔</td><td><select data-ch="rule" data-f="soft">${[2,3,4,5].map(n=>`<option value="${n}" ${+R.soft===n?'selected':''}>盡量隔 ${n-1} 天以上（Q${n}）</option>`).join('')}</select> ${impSel('gap')}</td></tr>
   <tr><td>一週上限</td><td>任何連續 7 天最多 <input type="number" min="0" max="7" data-ch="rule" data-f="wkMax" value="${+R.wkMax||''}" placeholder="不限" aria-label="一週上限"> 班</td></tr>
-  <tr><td>同一個連假只值一天</td><td>${impSel('blk')}<div class="note">連放 3 天以上時加重，跨月也算；${uro?'過年照「🏖️ 年休・過年」抽的前後段排':''}</div></td></tr><tr><td>之前連假值比較多的人先休</td><td>${impSel('lh')}<div class="note">看前 6 個月</div></td></tr><tr><td>不連續兩個週末值班</td><td>${impSel('we')}</td></tr>
+  <tr><td>同一個連假只值一天</td><td>${impSel('blk')}<div class="note">連放 3 天以上時加重，跨月也算；過年照「🏖️ 年休・過年」填的前後段排</div></td></tr><tr><td>之前連假值比較多的人先休</td><td>${impSel('lh')}<div class="note">看前 6 個月</div></td></tr><tr><td>不連續兩個週末值班</td><td>${impSel('we')}</td></tr>
   <tr><td>不同天的兩人</td><td><input data-ch="apart" value="${esc((R.apart||[]).map(x=>x.map(nameOf).join('+')).join('，'))}" placeholder="例：王小明+李小華，…" style="width:100%" aria-label="不排同一天的兩人"><div class="note">盡量不排在同一天（例如互相代理的人）</div></td></tr>
   <tr><td>工時檢查</td><td><label><input type="checkbox" data-ch="rule" data-f="hr" ${R.hr?'checked':''}> 超過 4 週 <input type="number" min="1" max="700" data-ch="rule" data-f="hCap" value="${RE.cap(R).cap}" aria-label="4 週工時上限"> 小時、連續上班超過 <input type="number" min="1" max="31" data-ch="rule" data-f="hRun" value="${RE.cap(R).run}" aria-label="連續上班天數上限"> 天時提醒</label><div class="note">粗估用：平日上班 <input type="number" min="0" max="24" data-ch="rule" data-f="hW" value="${R.hW??RE.HR.hW}" aria-label="平日工時"> 值班當天 <input type="number" min="0" max="28" data-ch="rule" data-f="hD" value="${R.hD??RE.HR.hD}" aria-label="值班工時"> 值班隔天 <input type="number" min="0" max="24" data-ch="rule" data-f="hP" value="${R.hP??RE.HR.hP}" aria-label="值班隔天工時"> 小時</div></td></tr>`)}
  ${card('⚖️ 公平',`<tr><td>總班數平均</td><td>${impSel('n')}</td></tr><tr><td>週日・假日班平均</td><td>${impSel('h')}</td></tr><tr><td>週六班平均</td><td>${impSel('s')}</td></tr>
@@ -1179,6 +1201,7 @@ async function pushBoard(D){const b=$('#bmsg'),loc=window.OR_SITE&&!on();if(!on(
   mut(m=>{m.board=Date.now()});msg=`✓ 已套用到刀房調度板：${n} 人次。`+(miss.size?`${[...miss].join('、')} 不在調度板名單，調度板不會顯示。`:'');render()}catch(e){const b2=$('#bmsg');if(b2)b2.textContent='套用失敗：'+e.message}}
 
 /* ---------- 事件 ---------- */
+document.addEventListener('toggle',e=>{if(e.target.id==='alBox')alO=e.target.open},true);
 document.addEventListener('click',e=>{
  if(pop&&!e.target.closest('.pop')&&!e.target.closest('td.c')){pop=null;render();return}
  const pb=e.target.closest('[data-pop]');if(pb){const k=pb.dataset.pop,{d,id}=pop;pop=null;
@@ -1201,6 +1224,10 @@ document.addEventListener('click',e=>{
  if(k==='runPaste'){const t=($('#runTxt')||{}).value||'';if(t.trim())runTake([{rows:RF.tsv(t)}]);return}
  if(k==='runOn'){runOn();return}
  if(k==='satRun'){if(MON().pub&&!pubOk())return;satRun();return}
+ if(k==='cnyPaste'){cnyPaste();return}
+ if(k==='lvPaste'){lvPaste();return}
+ if(k==='pkGo'){pkGo(D);return}
+ if(k==='pkSet'){if(MON().pub&&!pubOk())return;const[t,u]=(pk.k||pkOpt()[0][0]).split('|'),d=+pk.d,id=pk.r;pk={d:'',k:pk.k,x:{},r:''};setDuty(d,id,t,u);toast(`✓ ${md(d)} 排 ${nameOf(id)}`);return}
  if(k==='cnyDraw'){cnyDraw();return}
  if(k==='alDraw'){alDraw();return}
  if(k==='alPush'){alPush();return}
@@ -1287,6 +1314,8 @@ document.addEventListener('change',e=>{const el=e.target,k=el.dataset.ch;if(!k)r
  if(k==='apart'){const bad=[],L=String(v).split(/[,，、;；\n]+/).map(x=>x.trim()).filter(Boolean).map(x=>{const t=x.split(/[+＋&]/).map(idByName);if(t.length!==2||!t[0]||!t[1]||t[0]===t[1]){bad.push(x);return null}return t}).filter(Boolean);saveCfg(c=>{c.rules.apart=L},elLog(el));if(bad.length)toast('看不懂：'+bad.join('、')+'（格式：王小明+李小華）');return}
  if(k==='pnote'){setP(me,p=>{p.note=String(v).slice(0,300)});return}
  if(k==='gapFile'||k==='runFile'){const f=el.files&&el.files[0];el.value='';if(f)(k==='gapFile'?gapFile:runFile)(f);return}
+ if(k==='pkd'||k==='pkk'){pk={d:k==='pkd'?v:pk.d,k:k==='pkk'?v:pk.k,x:{},r:''};render();return}
+ if(k==='pkw'){pk.x[el.dataset.id]=!!v;pk.r='';render();return}
  if(k==='cnyf'){if(v)cnySave(cnyY(),o=>{o[el.dataset.f]=v},elLog(el));else render();return}
  if(k==='cnyg'){cnySave(cnyY(),o=>{if(v)o.g[el.dataset.id]=v;else delete o.g[el.dataset.id]},elLog(el));return}
  if(k==='alf'){const f=el.dataset.f;if(!v){render();return}alSave(o=>{o[f]=f==='from'?v:Math.max(1,Math.min(f==='n'?40:f==='wk'?4:5,+v||1));const L=alSlots(o).map(s=>s.a);Object.keys(o.pick).forEach(i=>{if(!L.includes(o.pick[i]))delete o.pick[i]})},elLog(el));return}
