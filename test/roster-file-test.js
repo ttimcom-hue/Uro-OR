@@ -16,7 +16,9 @@ function zip(files) { const L = [], C = []; let off = 0; for (const [n, t] of Ob
   // run 表：一人一欄、文字、跨年
   assert.deepStrictEqual(J(RF.run([['月份', '測甲', '測丙'], ['8月', 'V', 'V'], ['9月', '', 'V'], ['10月', 'V', '']], id, 2026)), { run: { a: { '2026-08': 1, '2026-09': 0, '2026-10': 1 } }, unknown: ['測丙'] });
   const t = J(RF.run(RF.tsv('測甲R2：12-2月\n測乙 2027/3、8\n測丙：1月'), id, 2026)); assert.deepStrictEqual(Object.keys(t.run.a).filter(k => t.run.a[k]), ['2026-12', '2027-01', '2027-02']); assert.deepStrictEqual(Object.keys(t.run.b).filter(k => t.run.b[k]).sort(), ['2026-08', '2027-03']); assert.strictEqual(Object.keys(t.run.a).length, 12); assert.deepStrictEqual(t.unknown, ['測丙']);
-  console.log('排班上傳檔案測試通過');
+  {const L=JSON.parse(JSON.stringify(RF.satOff('@All 下個月的星期六\n\n01/02: 甲乙丙 丁戊己(年休)\n1/9（六）：丁戊己 (年休)、甲乙丙\n01/16:\n統計到12/24，請大家配合協助，謝謝')));
+ assert.deepStrictEqual(L,[{m:1,d:2,names:[{n:'甲乙丙',why:''},{n:'丁戊己',why:'年休'}]},{m:1,d:9,names:[{n:'丁戊己',why:'年休'},{n:'甲乙丙',why:''}]},{m:1,d:16,names:[]}],'LINE 週六調查')}
+console.log('排班上傳檔案測試通過');
 })().catch(e => { console.error(e); process.exit(1) });
 // 伺服器 rosterDoc_：檔案類型、登入檢查、提示只問指定的月份
 { const g = {}; vm.createContext(g); const s = fs.readFileSync(__dirname + '/../Code.gs', 'utf8'), i = s.indexOf('function rosterDoc_('); vm.runInContext(s.slice(i, s.indexOf('\n/*', i)), g); let q; g.authOn = () => true; g.sessEmail_ = x => x; g.aiKey_ = () => 'x'; g.aiCall_ = c => { q = c; return { lines: ['4BI：3、5\n7'] } };

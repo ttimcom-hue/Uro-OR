@@ -20,6 +20,8 @@ const LINE_HELP = [
   '・我是 王小明：綁定自己（也可以按「我的」用選的）',
   '・#公告 內容：同步到科務入口與泌尿科科會',
   '・#會議 後面貼公告文字或網址；或先傳圖片再打 #會議：AI 放進行事曆',
+  '・週六調查：下個月週六誰不能出勤，用按的；週六統計：看結果',
+  '・週六不能 1/9 1/16、週六都可以：直接登記自己',
   '・讀書提醒 開／關：每天 7 點私訊提醒、週日週報',
 ].join('\n');
 
@@ -167,6 +169,10 @@ function lineCommand_(t, uid, dm, called) {
   if (/^我的值班$/.test(c)) return nt(lineMyDuty_(uid));
   if (/^(行程|行事曆|近期活動)$/.test(c)) return nt(lineAgenda_());
   if (/^晨會$/.test(c)) return nt(lineMorning_());
+  m = c.match(/^週六(調查|統計)\s*(\d{1,2})?\s*月?$/);
+  if (m) { const mo = lineSatMo_(m[2]); return m[1] === '統計' ? nt(lineSatSum_(mo), lineSatQ_(mo)) : { msgs: [lineSatCard_(mo)], q: lineSatQ_(mo) }; }
+  m = c.match(/^週六\s*(不能|無法|都可以|都能)(?:出勤)?[:：\s]*([\d\/、,，\s]*)$/);
+  if (m) return lineSatSay_(uid, /都/.test(m[1]), m[2]);
   m = c.match(/^讀書提醒\s*(開|關|on|off)$/i);
   if (m) return nt(studyLineCmd_(uid, /^(開|on)$/i.test(m[1]) ? '開' : '關', lineWho_(uid)));
   if (/^讀書$/.test(c)) return nt(studyLineCmd_(uid, '', lineWho_(uid)));
@@ -176,6 +182,8 @@ function lineCommand_(t, uid, dm, called) {
 // ---------- 綁定 ----------
 function linePeople_() { const R = lineJson_('common/people'); return ((R && R.people) || []).filter(p => p && p.on !== false); }
 const lineNear1_ = (a, b) => a.length === b.length && a.length >= 3 && [...a].filter((c, i) => c !== b[i]).length === 1;
+/* 綁定、週六調查用：名冊上「不在科」的 R1、R2（外run 中）也要能回答 */
+function linePeopleW_() { const R = lineJson_('common/people'); return ((R && R.people) || []).filter(p => p && (p.on !== false || (p.role === 'R' && /R[12]$/.test(p.lv || '')))); }
 function lineFind_(name, P) {
   name = String(name || '').replace(/\s|醫師|主任|部長|專師/g, '').replace(/悦/g, '悅');
   if (!name) return null;
@@ -186,7 +194,7 @@ function lineFind_(name, P) {
 function lineUsers_() { try { return JSON.parse(lineProp_('LINE_USERS') || '{}'); } catch (e) { return {}; } }
 function lineBind_(uid, name) {
   if (!uid) return '讀不到你的 LINE 帳號，請私訊我再試一次。';
-  const p = lineFind_(name);
+  const p = lineFind_(name, linePeopleW_());
   if (!p) return `人員名冊裡找不到「${name}」。請用名冊上的名字，或請總醫師先把你加進科務入口的人員名冊。`;
   return lineBindId_(uid, p);
 }
@@ -196,7 +204,7 @@ function lineBindId_(uid, p) {
   try { const U = lineUsers_(); U[uid] = p.id; PropertiesService.getScriptProperties().setProperty('LINE_USERS', JSON.stringify(U)); } finally { L.releaseLock(); }
   return `✓ 已綁定：${p.full || p.n}。之後按出席按鈕就會登記在你名下。`;
 }
-function lineWho_(uid) { const id = lineUsers_()[uid]; return id ? linePeople_().find(p => p.id === id) || null : null; }
+function lineWho_(uid) { const id = lineUsers_()[uid]; return id ? linePeopleW_().find(p => p.id === id) || null : null; }
 
 // ---------- 出席 ----------
 /* 近 45 天內、要調查出席的單次活動（行事曆分類 學會／研討會、Seminar；晚上或週末；對象不是「不調查」） */
@@ -243,14 +251,21 @@ function linePostback_(ev) {
   }
   if (d[0] === 'nr' && d[1]) return say(lineNoReply_(d[1]), [lineQ_('✅ 出席', 'do|att'), lineQ_('📋 選單', 'do|menu')]);
   if ((d[0] === 'who' || d[0] === 'who!') && d[1]) {   // 用選的綁定；後面可以帶要登記的出席 who|人員id|場次鍵|y
-    const p = linePeople_().find(x => x.id === d[1]), cur = lineWho_(uid);
+    const p = linePeopleW_().find(x => x.id === d[1]), cur = lineWho_(uid);
     if (!uid) return say('讀不到你的 LINE 帳號，請私訊我再試一次。');
     if (!p) return say('人員名冊裡已經沒有這個人了。');
     if (d[0] === 'who' && cur && cur.id !== p.id) {   // 群組裡別人的「我是誰」卡片被誤按：先問一次
       return lineReply_(ev, [lineCard_(`你現在是「${cur.full || cur.n}」`, `要改成「${p.full || p.n}」嗎？不是的話不用理這則。`, [[lineBtn_('改成' + (p.full || p.n), 'who!|' + d.slice(1).join('|'), 'primary')]])]);
     }
     const t = lineBindId_(uid, p);
+    if (d[2] === 'sat' && /^\d{4}-\d{2}$/.test(d[3] || '')) return say(t + '\n' + lineSat_(p, d[3], d[4]), lineSatQ_(d[3]));
     return say(d[2] && { y: 1, n: 1, m: 1 }[d[3]] ? t + '\n' + lineAtt_(p, d[2], d[3]) : t);
+  }
+  if (d[0] === 'sat' && /^\d{4}-\d{2}$/.test(d[1] || '')) {   // 週六調查：sat|月|日（再按一次取消）｜ok 都可以｜sum 統計
+    if (d[2] === 'sum') return say(lineSatSum_(d[1]), lineSatQ_(d[1]));
+    const me = lineWho_(uid);
+    if (!me) return lineReply_(ev, lineWhoCards_('先選你是誰，選完會直接幫你登記。', '|sat|' + d[1] + '|' + d[2]));
+    return say(lineSat_(me, d[1], d[2]), lineSatQ_(d[1]));
   }
   if (d[0] !== 'do') return;
   const r = lineDo_(d[1], d[2] || (pb.params || {}).date || '', uid, src, dm);
@@ -300,6 +315,55 @@ function lineIs_(p, x) {
   return !!x && (x === p.n || x === p.full || (!!p.full && x.length >= 2 && p.full.endsWith(x)) || (!!p.n && p.n.length >= 2 && x.length > p.n.length && x.endsWith(p.n)) || (!!p.full && lineNear1_(x, p.full)));
 }
 
+// ---------- 週六出勤調查（住院醫師排班 roster.html 的「🚫 週六不能」） ----------
+/* 存在每個人自己的 roster/月/p/人員id：sx {日:1}＝不能、sa＝回答的時間；總醫師在網站填的 roster/月.sx 優先 */
+function lineSatMo_(n) { const t = lineToday_(); let y = +t.slice(0, 4), m = +t.slice(5, 7); if (n && +n >= 1 && +n <= 12) { if (+n < m) y++; m = +n; } else if (++m > 12) { m = 1; y++; } return y + '-' + String(m).padStart(2, '0'); }   // 沒寫幾月＝下個月
+function lineSatDays_(mo) { const L = [], n = new Date(Date.UTC(+mo.slice(0, 4), +mo.slice(5), 0)).getUTCDate(); for (let d = 1; d <= n; d++) if (new Date(Date.UTC(+mo.slice(0, 4), +mo.slice(5) - 1, d)).getUTCDay() === 6) L.push(d); return L; }
+const lineSatD_ = (mo, d) => mo + '-' + String(d).padStart(2, '0');
+function lineSatQ_(mo) { return [lineQ_('📋 週六統計', 'sat|' + mo + '|sum'), lineQ_('🙅 週六調查', 'do|sat'), lineQ_('📋 選單', 'do|menu')]; }
+function lineSatCard_(mo) {
+  const ev = {}; ((lineCal_() || {}).items || []).forEach(x => { const m = String(x.title || '').match(/半年會|忘年會|尾牙|春酒/); if (m && !/截止|預報|預演|投稿/.test(x.title + (x.kind || ''))) ev[x.d] = m[0]; });
+  const b = lineSatDays_(mo).map(d => lineBtn_(`${+mo.slice(5)}/${d} 不能${ev[lineSatD_(mo, d)] ? '（' + ev[lineSatD_(mo, d)] + '）' : ''}`, `sat|${mo}|${d}`)), rows = [];
+  for (let i = 0; i < b.length; i += 2) rows.push(b.slice(i, i + 2));
+  rows.push([lineBtn_('👌 都可以', `sat|${mo}|ok`, 'primary'), lineBtn_('📋 看統計', `sat|${mo}|sum`)]);
+  return lineCard_(`🗓 ${+mo.slice(5)} 月星期六，哪天無法出勤？`, '按不能來的日期，再按一次取消。\n不在科內的學弟妹建議星期六來刀房增加經驗，都會給補休。', rows);
+}
+/* 登記一個人；v＝日（切換）、'ok'＝都可以、[日…]＝這幾天不能（取代原本填的） */
+function lineSat_(me, mo, v) {
+  if (me.role !== 'R') return '週六調查只需要住院醫師填。';
+  const S = lineSatDays_(mo), days = Array.isArray(v) ? v : v === 'ok' ? [] : [+v];
+  if (mo < lineToday_().slice(0, 7)) return '這個月份已經過了。';
+  if (days.some(d => S.indexOf(d) < 0)) return '這天不是星期六，請看卡片上的日期。';
+  const L = LockService.getScriptLock(); L.waitLock(15000);
+  try {
+    const key = 'roster/' + mo + '/p/' + me.id, raw = dataGet_(key), p = raw ? JSON.parse(raw) : {}, sx = {};
+    Object.keys(p.sx || {}).forEach(d => { if (p.sx[d]) sx[d] = 1; });
+    if (v === 'ok' || Array.isArray(v)) { Object.keys(sx).forEach(d => delete sx[d]); days.forEach(d => { sx[d] = 1; }); }
+    else if (sx[days[0]]) delete sx[days[0]]; else sx[days[0]] = 1;
+    p.sx = sx; p.sa = p.ts = Date.now();
+    dataSet_(key, JSON.stringify(p));
+    const m0 = ((lineFresh_('roster/' + mo) || {}).sx || {})[me.id] || {}, out = S.filter(d => sx[d]), dif = S.filter(d => m0[d] !== undefined && !!m0[d] !== !!sx[d]);
+    return `✓ ${me.full || me.n}：${+mo.slice(5)} 月${out.length ? '無法出勤 ' + out.map(d => +mo.slice(5) + '/' + d).join('、') : '星期六都可以'}`
+      + (dif.length ? `\n（${dif.map(d => +mo.slice(5) + '/' + d).join('、')} 總醫師在排班網站填的不一樣，要改請告訴總醫師）` : '');
+  } finally { L.releaseLock(); }
+}
+/* 打字登記：「週六不能 1/9 1/16」「週六都可以」（可接月份） */
+function lineSatSay_(uid, all, s) {
+  const D = (String(s || '').match(/\d{1,2}\/\d{1,2}/g) || []).map(x => x.split('/').map(Number)), mo = lineSatMo_(D.length ? D[0][0] : 0), one = t => ({ msgs: [lineText_(t)], q: lineSatQ_(mo) });
+  if (!all && !D.length) return { msgs: [lineSatCard_(mo)], q: lineSatQ_(mo) };
+  if (D.some(x => x[0] !== D[0][0])) return one('一次請只填同一個月。');
+  const me = lineWho_(uid);
+  if (!me) return { msgs: lineWhoCards_('先選你是誰，選完再填一次。') };
+  return one(lineSat_(me, mo, all ? 'ok' : D.map(x => x[1])));
+}
+function lineSatSum_(mo) {
+  const P = linePeopleW_().filter(p => p.role === 'R'), keys = P.map(p => 'roster/' + mo + '/p/' + p.id), V = dataGetMany_(keys.concat('roster/' + mo)), M = ((V['roster/' + mo] || {}).sx) || {};   // 直接讀試算表，不用快取
+  const no = (i, d) => { const m = (M[P[i].id] || {})[d]; return m !== undefined ? m : ((V[keys[i]] || {}).sx || {})[d]; }, nm = p => p.full || p.n;
+  const wait = P.filter((p, i) => { const v = V[keys[i]] || {}; return !v.sa && !Object.keys(v.sx || {}).some(d => v.sx[d]) && !Object.keys(M[p.id] || {}).some(d => M[p.id][d]); });
+  return [`🗓 ${+mo.slice(5)} 月星期六無法出勤`].concat(lineSatDays_(mo).map(d => `${mo.slice(5)}/${String(d).padStart(2, '0')}: ` + (P.map((p, i) => { const v = no(i, d); return v ? nm(p) + (typeof v === 'string' ? '(' + v + ')' : '') : ''; }).filter(Boolean).join(' ') || '—')),
+    wait.length ? `\n還沒回覆 ${wait.length}：${wait.map(nm).join('、')}\n（沒有不能的日子也請按「都可以」）` : '\n大家都回覆了 🎉').join('\n');
+}
+
 // ---------- 按鈕 ----------
 /* 每個按鈕送回 postback：do|動作|參數。選單卡片、底部選單、快速按鈕都用同一組動作 */
 function lineDo_(op, arg, uid, src, dm) {
@@ -311,6 +375,7 @@ function lineDo_(op, arg, uid, src, dm) {
   if (op === 'myduty') lineWarm_(['common/people', 'config/main', 'meeting/cal'].concat(lineMonths_()));
   if (op === 'myduty') return lineWho_(uid) ? nt(lineMyDuty_(uid)) : { msgs: lineWhoCards_('先選你是誰，之後就記住了。') };
   if (op === 'att') return { msgs: lineRsvpCards_(uid) };
+  if (op === 'sat') { const mo = lineSatMo_(); return { msgs: [lineSatCard_(mo)], q: lineSatQ_(mo) }; }
   if (op === 'cal') return nt(lineAgenda_());
   if (op === 'mtg') return nt(lineMorning_());
   if (op === 'note') return nt(lineNotices_());
@@ -360,12 +425,12 @@ function lineMenuCard_() {
 }
 function lineMoreCard_() {
   const u = (label, f) => lineBtn_(label, { type: 'uri', label, uri: LINE_SITE + f + (f.indexOf('?') < 0 ? '?' : '&') + 'openExternalBrowser=1' });
-  return lineCard_('更多', '', [[lineBtn_('📢 看公告', 'do|note'), lineBtn_('📚 讀書', 'do|study')], [lineBtn_('🙋 我是誰', 'do|who'), lineBtn_('❓ 說明', 'do|help')],
+  return lineCard_('更多', '', [[lineBtn_('📢 看公告', 'do|note'), lineBtn_('📚 讀書', 'do|study')], [lineBtn_('🙅 週六調查', 'do|sat')], [lineBtn_('🙋 我是誰', 'do|who'), lineBtn_('❓ 說明', 'do|help')],
     [u('科務入口', 'hub.html'), u('行事曆', 'calendar.html')], [u('排班', 'roster.html'), u('科會', 'meeting.html')], [u('刀房調度板', 'index.html')]]);
 }
 /* 選「我是誰」：人員名冊分組，兩欄一列。after＝選完接著登記的出席（|場次鍵|y） */
 function lineWhoCards_(text, after) {
-  const P = linePeople_(), B = [];
+  const P = linePeopleW_(), B = [];
   [['R', '住院醫師'], ['F', 'Fellow'], ['NP', '專科護理師'], ['VS', '主治醫師']].forEach(([k, t]) => {
     const L = P.filter(p => (p.role || 'R') === k);
     for (let i = 0; i < L.length; i += 12) {
