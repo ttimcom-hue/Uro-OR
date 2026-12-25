@@ -62,6 +62,16 @@ const EPR_HANDOFF = (() => {
   const dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
   // 日期：2026-10-27、2026/10/27、民國 115-10-27、20261027；只有月/日時用 today 推年份（不超過今天）
   const DATE_ANY = /(?<![\d.])(?:((?:19|20)\d{2})[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])|(1[0-2]\d|[89]\d)[-/.](1[0-2]|0?[1-9])[-/.](3[01]|[12]\d|0?[1-9])|((?:19|20)\d{2})(1[0-2]|0[1-9])(3[01]|[12]\d|0[1-9])|(1[0-2]|0?[1-9])\/(3[01]|[12]\d|0?[1-9]))(?![\d.]*\d)/g;
+  // 只有年／月（2023/3、2023-03）：門診病情常這樣寫歷次 PSA。只用來切段，不當成「看診當天」的值
+  const YM_ANY = /(?<![\d./-])((?:19|20)\d{2})[-/.](1[0-2]|0?[1-9])(?![\d]|[-/.]\d)/g;
+  function datesIn(all, today) {
+    const ds = []; let m;
+    DATE_ANY.lastIndex = 0;
+    while ((m = DATE_ANY.exec(all))) ds.push({ i: m.index, end: m.index + m[0].length, d: dateOf(m, today) });
+    YM_ANY.lastIndex = 0;
+    while ((m = YM_ANY.exec(all))) if (!ds.some(x => m.index < x.end && x.i < m.index + m[0].length)) ds.push({ i: m.index, end: m.index + m[0].length, d: iso(m[1], m[2], 1), ym: true });
+    return ds.sort((a, b) => a.i - b.i);
+  }
   function dateOf(m, today) {
     if (m[1]) return iso(m[1], m[2], m[3]);
     if (m[4]) return iso(+m[4] + 1911, m[5], m[6]);
@@ -101,12 +111,9 @@ const EPR_HANDOFF = (() => {
     const by = new Map();
     const lines = String(text || '').split('\n').filter(l => !/^\s*\|/.test(l));
     const all = lines.join('\n');
-    const ds = [];
-    let m;
-    DATE_ANY.lastIndex = 0;
-    while ((m = DATE_ANY.exec(all))) ds.push({ i: m.index, end: m.index + m[0].length, d: dateOf(m, today) });
+    const ds = datesIn(all, today);
     ds.forEach((x, j) => {
-      if (!x.d || (today && x.d > today)) return;
+      if (!x.d || x.ym || (today && x.d > today)) return;
       const seg = all.slice(x.end, j + 1 < ds.length ? ds[j + 1].i : all.length).split(/\n\s*\n|■/)[0];
       const v = labsIn(seg);
       if (!Object.keys(v).length || (!v.W && !v.Hb && !v.Cr && v.K)) return;   // 只有 K 的多半是別的東西（例如 K 線），不採用
@@ -120,15 +127,13 @@ const EPR_HANDOFF = (() => {
 
   // 最近一次 PSA（M/D PSA 值）：PSA[7.29]、PSA: 7.29、PSA 7.29 ng/ml；PSA density 不算
   function psaOf(text, today) {
-    const all = String(text || ''); const ds = []; let m;
-    DATE_ANY.lastIndex = 0;
-    while ((m = DATE_ANY.exec(all))) ds.push({ i: m.index, end: m.index + m[0].length, d: dateOf(m, today) });
+    const all = String(text || ''); const ds = datesIn(all, today);
     let best = null;
     ds.forEach((x, j) => {
       if (!x.d || (today && x.d > today)) return;
       const seg = all.slice(x.end, j + 1 < ds.length ? ds[j + 1].i : all.length).split(/\n\s*\n|■/)[0];
       const p = /\b(?:total\s*)?PSA\b(?!\s*(?:density|D\b))[^\[\d\n]{0,12}[\[:：=]?\s*(\d+(?:\.\d+)?)/i.exec(seg);
-      if (p && (!best || x.d > best.d)) best = { d: x.d, v: p[1] };
+      if (p && (!best || x.d > best.d)) best = x.ym ? { d: x.d, v: p[1], ym: true } : { d: x.d, v: p[1] };
     });
     return best;
   }
@@ -299,17 +304,20 @@ const EPR_HANDOFF = (() => {
   // 給 AI 看的精簡原文：藥品／醫囑表格、系統回顧、空白的陰性欄位拿掉
   const DROP_BLOCK = /藥品資料|檢驗 \/ 檢查資料|出院帶藥|略過的項目/;
   const DROP_LINE = /^(系統回顧|Review of system|\d+\.(HEENT|Neck|Chest|Heart|Abdomen|Extremities|Skin|Neurologic|Musculoskeletal|Endocrine|Hematologic|Respiratory|Cardiovascular|Gastrointestinal)|Head & Face|Eyes|ENT|direct light|Inspection|Auscultation|S1,S2|Breathing pattern|Conscious level|Alcohol|Betel|Smoking|Travel|旅遊|接觸|職業|群聚|手術(開始|劃刀|結束)時間|麻醉(開始|結束)時間|手術傷口分類)/i;
-  function trimDoc(lines, max) {
-    const out = [];
+  // seen（Set）：好幾次門診一起送時，較舊的門診只留較新的門診沒寫過的行（門診病歷常複製上次）
+  function trimDoc(lines, max, seen) {
+    const out = []; let body = 0, dup = 0;
     for (const b of blocks(lines)) {
       if (DROP_BLOCK.test(b.h)) continue;
       if (b.h) out.push('■ ' + b.h);
       for (const l of b.lines) {
         const t = String(l).trim();
         if (!t || /^\|\s*-/.test(t) || /^（另有 \d+ 處.*已省略）$/.test(t) || DROP_LINE.test(t) || /^[:：]?\s*(denied|nil|none|無|normal|WNL|-)\s*$/i.test(t.replace(/^[^：:]*[：:]/, ''))) continue;
-        out.push(t);
+        if (seen) { const k = String(t).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff+]/g, ''); if (k.length >= 6 && seen.has(k)) { dup++; continue; } if (k) seen.add(k); }
+        out.push(t); body++;
       }
     }
+    if (seen && dup) out.push(body ? `（另有 ${dup} 行和較新的門診相同，略）` : '（內容和較新的門診相同，略）');
     const s = out.join('\n');
     return s.length > max ? s.slice(0, max) + '\n…（以下略）' : s;
   }
@@ -362,7 +370,8 @@ const EPR_HANDOFF = (() => {
       ops.length ? `過去住院的手術（屬於病史，不是這次的手術）：${ops.map(o => `${o.d || '?'} ${o.name}`).join('；')}` : ''
     ].filter(Boolean);
     const src = [];
-    opd.forEach(v => src.push(`【門診 ${v.head}】\n` + trimDoc(v.lines, 3000)));
+    const seenOpd = new Set();   // opd 由新到舊：最後一次門診完整，較舊的只留新寫的
+    opd.forEach(v => src.push(`【門診 ${v.head}】\n` + trimDoc(v.lines, 3000, seenOpd)));
     if (er) src.push(`【急診 ${er.head}】\n` + trimDoc(er.lines, 2500));
     adm.forEach(v => src.push(`【過去住院 ${v.head}】（只摘出院診斷、手術、過去病史，不貼整段）\n` + admBrief(v)));
     if (problems) src.push('【Problem list】\n' + problems[1].trim());
@@ -454,7 +463,7 @@ const EPR_HANDOFF = (() => {
   //  sp＝做過的手術／治療：s/p、S/P、status post、post-TURBT、TURBT後、攝護腺刮除術後、開過刀、曾接受、underwent、received
   //  hx＝病史：PH of、PMH、Hx of、history of、known case of、K/C of
   //  ext＝在外院的診斷或治療：外院、他院、某某醫院／診所、XX Hospital、LMD、NCKUH 這類院名縮寫
-  const HOSP = /外院|他院|[一-鿿]{1,8}(醫院|診所|醫學中心|分院)|\b[Hh]ospital\b|\b[Cc]linic\b|\bLMD\b|\b(?:N?[A-Z][A-Za-z]{0,3}(?:VGH|UH|MH|GH)|CGMH|NTUH|NCKUH|KMUH|CMUH|TVGH|KVGH|SKH|MMH)\b/;   // 大小寫要分（不然 with 的 h 也算）
+  const HOSP = /外院|他院|[一-鿿]{1,8}(醫院|診所|醫學中心|分院)|\b[Hh]ospital\b|\b[Cc]linic\b|\bLMD\b|\b(?!PMH\b)(?:N?[A-Z][A-Za-z]{0,3}(?:VGH|UH|MH|GH)|CGMH|NTUH|NCKUH|KMUH|CMUH|TVGH|KVGH|SKH|MMH)\b/;   // 大小寫要分（不然 with 的 h 也算）
   const SP_RES = [
     /\b(?:s\/p|status post)\.?\s*([^;；。\n]+?)(?=\.\s|\.$|[;；。\n]|\s*-+>|$|\s+(?:for|with|now|and then|then|under|due to)\b)/gi,
     /\bpost[- ](?!void|voiding|op\b|operative|prandial|micturition|treatment\b)([A-Z][A-Za-z0-9+\-\/]*(?:\s*\+\s*[A-Z][A-Za-z0-9+\-\/]*)*)/g,
@@ -487,6 +496,24 @@ const EPR_HANDOFF = (() => {
   // 診療計劃欄（各種寫法）：診療計劃／診療計畫／治療計劃／Plan／處置／Treatment plan／P:
   const PLAN_RE = /^(診療計[劃畫]|治療計[劃畫]|處置計[劃畫]|Treatment plan|Management plan|Plan|處置|P)\s*(?:[:：]|$)/i;
   const planOfV = v => v ? denoise(fieldText(v.lines, PLAN_RE).replace(/◎回診日期[:：]\S*/g, '').replace(/[;；]\s*$/g, '')).trim() : '';
+  // ---- 去重複（門診病歷常「複製上次」：主述和病情同一段、Problem list 和診斷碼同一批病）----
+  // 一行算重複：去掉〔〕標籤、編號、標點後和前面某行一樣；或（8 字以上）被前面某行包含；
+  // 或是不超過 4 個字詞的短行，字詞前面都出現過（PMH of HTN, DM ← 前面已有 HTN, DM）
+  const STOPW = new Set(['of', 'pmh', 'ph', 'hx', 'history', 's', 'p', 'sp', 'and', 'with', 'at', 'the', 'under', 'known', 'case', 'kc', 'ho', 'h', 'o', 'a', 'an', 'for']);
+  const dkey = l => String(l || '').toLowerCase().replace(/^〔[^〕]*〕/, '').replace(/^\s*(?:\d{1,2}\s*[.)、]|[-•・*#])\s*/, '').replace(/[^a-z0-9\u4e00-\u9fff+]/g, '');
+  const dtoks = l => (String(l || '').toLowerCase().replace(/^〔[^〕]*〕/, '').replace(/^\s*(?:\d{1,2}\s*[.)、]|[-•・*#])\s*/, '').match(/[a-z0-9+]+|[\u4e00-\u9fff]+/g) || []).filter(t => !STOPW.has(t));
+  function dedup() {
+    const keys = [], toks = new Set();
+    const seen = l => {
+      const k = dkey(l); if (!k) return true;
+      if (keys.includes(k) || (k.length >= 8 && keys.some(x => x.includes(k)))) return true;
+      const t = dtoks(l); return t.length > 0 && t.length <= 4 && t.every(x => toks.has(x));
+    };
+    const add = l => { const k = dkey(l); if (k) keys.push(k); dtoks(l).forEach(t => toks.add(t)); };
+    // 回傳：去掉看過的行後剩下的文字；同時把剩下的記成看過
+    return { seen, add, take: t => String(t || '').split('\n').filter(l => { if (seen(l)) return false; add(l); return true; }).join('\n') };
+  }
+  const psaLine = (p, today) => p ? `${p.ym ? p.d.slice(0, 4) + '/' + +p.d.slice(5, 7) : (today && p.d.slice(0, 4) !== String(today).slice(0, 4) ? p.d.slice(0, 4) + '/' : '') + mmdd(p.d)} PSA ${p.v}` : '';
   function row(sections, opts = {}) {
     const today = opts.today || new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
     const base = basicsOf(sections, today);
@@ -510,16 +537,20 @@ const EPR_HANDOFF = (() => {
     const sched = or[0];
     const c0 = [sched ? mmdd(sched.date) : '', `${base.name || ''} ${base.age || ''}${base.sex || ''}`.trim(), no].filter(Boolean).join('\n');
     const majorP = last ? denoise(fieldText(last.lines, /^Major Problems|^Problem list|^PMH/i)) : '';
-    const c1 = [icd.length ? icd.slice(0, 14).join(', ') + (icd.length > 14 ? ` 等 ${icd.length} 項` : '') : '', (() => {
+    const nk = t => t.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff+]/g, '');
+    const c1a = [icd.length ? icd.slice(0, 14).join(', ') + (icd.length > 14 ? ` 等 ${icd.length} 項` : '') : '', (() => {
       // s/p：手術紀錄（有日期）＋門診病歷寫的 s/p（手術紀錄已有的不重複）
-      const nk = t => t.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff+]/g, '');
       const fromRec = ops.map(o => `${o.d ? o.d.slice(0, 7) : ''} ${o.name}`.trim());
       const h = histOf([...uro, ...opds.filter(v => !v.uro)].slice(0, 8));
       const fromOpd = h.sp.filter(x => !ops.some(o => nk(o.name).includes(nk(x))));   // 門診寫的比較完整（多了醫院、年份）就留
       const all = [...fromRec, ...fromOpd];
-      return [all.length ? 's/p ' + all.join('；') : '', h.hx.length ? 'Hx: ' + h.hx.join('；') : '', h.ext.length ? '外院: ' + h.ext.join('；') : ''].filter(Boolean).join('\n');
-    })(),
-      majorP ? '〔門診 Problem〕' + clip(majorP, 300) : ''].filter(Boolean).join('\n');
+      const icdK = icd.map(nk);
+      const hx = h.hx.filter(x => !icdK.includes(nk(x)) && !(dtoks(x).length && dtoks(x).every(t => icd.some(a => dtoks(a).includes(t)))));   // 診斷碼已經有的病不再寫一次
+      return [all.length ? 's/p ' + all.join('；') : '', hx.length ? 'Hx: ' + hx.join('；') : '', h.ext.length ? '外院: ' + h.ext.join('；') : ''].filter(Boolean).join('\n');
+    })()].filter(Boolean).join('\n');
+    const dd = dedup(); dd.take(c1a.replace(/[,;；]\s*/g, '\n'));   // 共病一項一項記
+    const majorKeep = dd.take(majorP);   // Problem list 只留前面沒寫過的
+    const c1 = [c1a, majorKeep ? '〔門診 Problem〕' + clip(majorKeep, 300) : ''].filter(Boolean).join('\n');
 
     const cc = last ? denoise(fieldText(last.lines, /^主[述訴]/)) : '';
     // 診斷用病歷裡醫師寫的（鑑別診斷、病情及療效／Diagnosis／Impression），不用清單上的中文診斷名稱
@@ -529,14 +560,21 @@ const EPR_HANDOFF = (() => {
     const dx = course.split('\n')[0].trim();
     const pv = tpv && !(dx || '').includes(tpv.v) ? `P ${tpv.v}${tpv.unit === 'g' ? 'g' : 'cc'}` : '';
     // 前幾次泌尿門診寫過、和這次不同的診斷（去重，不重複列日期）
-    const nk = t => t.toLowerCase().replace(/[\s.,;；，。’']/g, '');
-    const olddx = []; for (const v of uro.slice(1, 5)) { const w = wdx(v).split('\n')[0].trim(); if (w && nk(w) !== nk(dx) && !olddx.some(x => nk(x) === nk(w))) olddx.push(clip(w, 60)); }
-    const c2 = [dx ? '# ' + clip(dx, 80) + (pv ? ', ' + pv : '') : (pv ? '# ' + pv : ''), olddx.join('；'), stage,
-      last && (cc || course.includes('\n')) ? `〔${mmdd(last.d)} ${(last.head.split(/\s+/)[2] || '門診')}〕` + clip([cc, course.split('\n').slice(1).join('\n')].filter(Boolean).join('；'), 400) : ''].filter(Boolean).join('\n');
+    dd.add(dx);
+    const olddx = []; for (const v of uro.slice(1, 5)) { const w = wdx(v).split('\n')[0].trim(); if (w && !dd.seen(w)) { dd.add(w); olddx.push(clip(w, 60)); } }
+    const stageKeep = dd.take(stage);
+    // 〔最後一次門診〕主述＋病情：兩欄常是同一段複製，逐行去重，前面欄位寫過的也不再寫
+    const story = dd.take([cc, course.split('\n').slice(1).join('\n')].filter(Boolean).join('\n'));
+    const c2 = [dx ? '# ' + clip(dx, 80) + (pv ? ', ' + pv : '') : (pv ? '# ' + pv : ''), olddx.join('；'), stageKeep,
+      last && story ? `〔${mmdd(last.d)} ${(last.head.split(/\s+/)[2] || '門診')}〕` + clip(story, 400) : ''].filter(Boolean).join('\n');
     const c4 = or.map(r => `${mmdd(r.date)} ${r.ops.map(shortOp).filter(Boolean).join(' + ')}${r.time && !/^TF/i.test(String(r.time)) ? '\n' + r.time : ''}`).join('\n');   // 台序 TF n 不寫，有指定時間（08:30）才寫
     const exam = last ? denoise(fieldText(last.lines, /^檢驗檢查結果|^檢查結果|^Lab/i)).split('\n').filter(x => !VITAL.test(x)).join('\n') : '';
     const psa = psaOf([...uro, ...opds].map(v => v.lines.join('\n')).concat(sp.rest || '').join('\n\n'), today);
-    const c5 = [lastTwo(labs, today), psa ? `${mmdd(psa.d)} PSA ${psa.v}` : '', exam ? '〔門診檢查〕' + clip(exam, 200) : ''].filter(Boolean).join('\n');
+    const labTxt = lastTwo(labs, today), psaTxt = psaLine(psa, today);
+    dd.add(psaTxt);
+    // 門診檢查：抽血（W/Hb/Cr）已經整理在第一行，原文不再列；前面寫過的行也不再列
+    const examKeep = dd.take(exam.split('\n').filter(l => { const v = labsIn(l); return !(v.W || v.Hb || v.Cr); }).join('\n'));
+    const c5 = [labTxt, psaTxt, examKeep ? '〔門診檢查〕' + clip(examKeep, 200) : ''].filter(Boolean).join('\n');
     // Plan 是整張交班單最重要的一格：重點抓「最後一次泌尿科門診」的診療計劃
     //  ①最後一次泌尿科門診有寫計劃 → 取它；比上一次泌尿門診「新增」的句子優先（上次照抄的不算新）；全部都和上次一樣時，整段照放（不留空白）
     //  ②最後一次沒寫計劃 → 往前找最近一次有寫的泌尿科門診，前面標日期

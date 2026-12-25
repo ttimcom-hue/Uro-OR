@@ -157,6 +157,27 @@ ok(hh.ext.length === 1 && /Testville Hospital/.test(hh.ext[0]), '外院（奇美
   ok(H.row([bs, { title: '就診1：2026-12-09 門診 泌尿外科 A 1 醫師甲 ◆BPH', body: ['診療計畫：', 'TURP 12/20'] }], T).cells[6] === 'TURP 12/20', 'Plan：診療計畫（畫）也認得');
   ok(/最後一次泌尿科門診（2026-12-09）的診療計劃[^\n]*uro plan/.test(H.build([bs, mkv('2026-12-15', ['CARDIO plan'], '心臟血管科二診'), mkv('2026-12-09', ['uro plan'])], T).text), 'AI 版也強調最後一次泌尿科門診的計劃');
 }
+// 去重複（2026-12-25）：門診複製上次 → 主述和病情同一段、Problem list 和診斷碼同一批病、檢查欄重抄抽血
+{
+  const hist = ['2023/3 PSA 8.2, MRI PI-RADS 4', '2023/5 TRUS Bx: GS 3+4', 'PMH of HTN, DM'];
+  const dv = (i, d, more, plan) => ({ title: `就診${i}：${d} 門診 泌尿科 A 1 醫師甲 ◆攝護腺惡性腫瘤`, body: [`■ ${d} 門診病歷`, 'I10：原發性高血壓', 'E119：第二型糖尿病', 'C61：攝護腺惡性腫瘤',
+    'Major Problems and History：', '1. HTN', '2. DM', '3. old CVA 2019',
+    '主述：PCa f/u', ...hist.map(x => '・' + x), ...more.map(x => '・' + x),
+    '鑑別診斷、病情及療效：', 'Prostate cancer, cT2aN0M0, GS 3+4', ...hist, ...more,
+    '檢驗檢查結果：', '2023/3 PSA 8.2', '2024/1 PSA 0.5', '115-11-20，W.B.C.[8.3]，Hb[13.6]，Creatinine[0.83]', '血壓：130/80', '診療計劃：', ...plan] });
+  const ds = [{ title: '基本資料', body: ['病歷號：90000999', '姓名：測試庚', '生日：1960-01-01', '性別：男'] },
+    dv(1, '2026-11-20', ['2026/10 PSA 12, bone scan neg', '2026/11 PSA 12.5'], ['keep ADT', 'RARP 12/15']),
+    dv(2, '2026-10-20', ['2026/10 PSA 12, bone scan neg'], ['keep ADT'])];
+  const dr = H.row(ds, { today: '2026-12-01' }).cells;
+  const cnt = (t, w) => t.split(w).length - 1;
+  ok(cnt(dr[2], 'MRI PI-RADS 4') === 1 && cnt(dr[2], '2026/11 PSA 12.5') === 1, '主述和病情同一段只寫一次: ' + dr[2]);
+  ok(!/PMH of HTN/.test(dr.join('\n')) && !/外院/.test(dr[1]), 'PMH 不是院名、已有 HTN, DM 不再寫: ' + dr[1]);
+  ok(!/〔門診 Problem〕[^\n]*HTN/.test(dr[1]) && /old CVA 2019/.test(dr[1]), 'Problem list 只留診斷碼沒有的: ' + dr[1]);
+  ok(/^11\/20 W8.3 Hb13.6 Cr0.83\n2026\/11 PSA 12.5/.test(dr[5]) && !/W\.B\.C/.test(dr[5]) && !/PSA 8\.2/.test(dr[5]), 'PSA 用年/月寫的日期、抽血不重抄: ' + dr[5]);
+  ok(dr[6] === 'RARP 12/15', 'Plan 只放最後一次泌尿門診新增的: ' + dr[6]);
+  const bt = H.build(ds, { today: '2026-12-01' }).text;
+  ok(cnt(bt, '2026/10 PSA 12, bone scan neg') === 1 && /和較新的門診相同，略/.test(bt), '送 AI 的原文：較舊的門診只留新寫的行');
+}
 ok(!/[A-Z][12]\d{8}/.test(H.DEFAULT_PROMPT), '預設 prompt 不含身分證號');
 
 console.log('交班單測試通過 ' + n + ' 項');
