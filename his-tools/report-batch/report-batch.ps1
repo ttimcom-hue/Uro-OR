@@ -587,7 +587,7 @@ function Invoke-HisDrive($Src, [string]$purpose, [string[]]$ids, [string]$listSo
   if (-not (Test-Path $Src.QryDir)) { Write-Host ("找不到報告檔資料夾 {0}" -f $Src.QryDir) -ForegroundColor Red; return }
   $inh = Get-InhControls
   if (-not $inh) { Write-Host '找不到 inh8470 病人清單：請先從 HIS 打開病人清單（已登入）。' -ForegroundColor Yellow; return }
-  if ($inh.Mrn -eq [IntPtr]::Zero -or $inh.Query -eq [IntPtr]::Zero) { Write-Host '病人清單上找不到病歷號框（id 5）或「查詢」鈕（id 6）。請跑 emr-open 的 describe.bat 貼回給 Claude。' -ForegroundColor Red; return }
+  if ($inh.Mrn -eq [IntPtr]::Zero -or $inh.Query -eq [IntPtr]::Zero) { Write-Host '病人清單上找不到病歷號框（id 5）或「查詢」鈕（id 6）。請把這段訊息貼回給 Claude。' -ForegroundColor Red; return }
   $c = Get-HisControls
   if (-not $c) { Write-Host '找不到 qrylab：請在病人清單選一位病人，按一次「檢驗檢查」打開檢查報告視窗，再跑一次。' -ForegroundColor Yellow; return }
   $miss = Get-HisMissing $c

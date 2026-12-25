@@ -56,6 +56,7 @@ details>:not(summary){font-size:14px}
  <a href="#note"><b>📝 A+ 病歷</b><span>A+ 幫你寫 Progress／Discharge note</span></a>
  <a href="#aplus"><b>🧩 A+ 交班小幫手</b><span>A+ 整理病人，寫進黃部長交班單</span></a>
  <a href="#hai"><b>🤖 院內 AI</b><span>一鍵開啟院內 AI；整理病歷、報告，資料不出院</span></a>
+ <a href="#report"><b>📄 檢查報告批量匯出</b><span>貼病歷號清單，自動查 HIS 檢查報告整理成 CSV</span></a>
  <a href="#or-sync"><b>🔄 刀表自動匯入</b><span>院內電腦自動查 HIS 刀表、轉檔，上傳到刀房調度板</span></a>
 </nav>
 <p class="tip">📌 <b>書籤怎麼放</b>：Chrome 按 <code>Ctrl+Shift+B</code> 叫出書籤列，用滑鼠把藍色按鈕<b>拖到書籤列放開</b>（不要用點的）。只要拖一次，之後工具更新會自動用最新版。</p>
@@ -75,18 +76,6 @@ details>:not(summary){font-size:14px}
   <span class="mut">← 拖到書籤列，之後點一下就打開病歷系統（已帶你的人事號）</span>
  </div>
  <p class="mut">選自己的名字會帶入<a href="hub.html#people">人員名冊</a>上的人事號（名冊上沒有就自己輸入，可以順便補到名冊）。登入時選的人會記在你的帳號（和「👤 我的帳號」的我是誰相同），換電腦登入會自動選好；這台電腦也會記住，和交班網站的「🔗 病歷」共用。只有院內電腦連得到病歷系統。</p>
- <details id="emrOld">
-  <summary>HIS 病人清單小工具：舊版病歷一鍵開、檢查報告全自動匯出（試作中）</summary>
-  <p class="mut">舊版病歷只認從系統主程式登入的視窗，網頁直接開會顯示「未經身分驗證」。這個小工具在你<b>已登入、開著的 HIS「inh8470 病人清單」</b>裡幫你填病歷號、按「查詢」，核對後按「病歷彙總」，由 HIS 自己打開舊版病歷。只按這兩顆，不碰住院醫囑；不存帳密；病歷號不寫進紀錄。</p>
-  <div class="row"><button class="btn o" id="emrZip">⬇ 下載舊版病歷小工具（ZIP）</button><span class="mut" id="emrZipMsg"></span></div>
-  <div class="row"><button class="btn o" id="rbZip" disabled>⬇ 下載檢查報告匯出（ZIP）</button><span class="mut" id="rbZipMsg" style="color:#c0392b">⚠ 防毒已封鎖，待資訊室確認，請勿執行</span></div>
-  <p class="mut"><b>檢查報告全自動匯出</b>（院外連線也能用）：在 inh8470 選一位病人按一次「檢驗檢查」打開報告視窗，再雙擊 <code>drive-test.bat</code>，貼 1～2 個病歷號、填用途。它會逐位填病歷號、按「查詢」，等報告視窗換成這位才收報告，存在這台電腦的 <code>C:\cm_export</code>。確認正確後再用 <code>drive.bat</code> 跑整份清單（每次上限 20 位、固定間隔）。</p>
-  <ol class="mut">
-   <li>解壓到固定資料夾，打開 inh8470 病人清單後雙擊 <code>describe.bat</code>（只列控制項，不按任何東西），結果貼給 Claude。</li>
-   <li>雙擊 <code>test.bat</code>：只填病歷號、按「查詢」，問你清單有沒有換成這位，找出有效的按法。</li>
-   <li>之後複製病歷號、雙擊 <code>emr-open.bat</code> 按 Enter 就開（可以建桌面捷徑）。</li>
-  </ol>
- </details>
  <details>
   <summary>開不了：改用自己的病歷網址</summary>
   <p class="mut">病歷系統的連線碼換新時，內建網址會開不了。這時在 EPR 查到<b>任一位病人</b>，把網址列整段網址貼到這裡按儲存（只存在這台電腦），並通知改程式。</p>
@@ -267,6 +256,18 @@ details>:not(summary){font-size:14px}
  </details>
 
  <p class="mut">⚠️ 每個人用<b>自己的</b>代號；設定只存在你那台電腦。AI 回覆只是草稿，進病歷前一定自己核對。用程式呼叫院內 AI，建議先跟資訊室確認。</p>
+</section>
+
+<section id="report">
+ <h2>📄 檢查報告批量匯出<span class="where">院內電腦・院外連線</span></h2>
+ <p class="lead">貼一份病歷號清單，自動在 HIS 一位一位查檢查報告（CT、骨掃描、病理、超音波…），把判讀段落整理成一份 CSV。不用自己點病人。</p>
+ <div class="row"><button class="btn o" id="rbZip">⬇ 下載檢查報告批量匯出（ZIP）</button><span class="mut" id="rbZipMsg" style="color:#c0392b">⚠ 待資訊室在防毒放行後才能執行</span></div>
+ <ol>
+  <li>從 HIS 打開「inh8470 病人清單」（已登入），選一位病人按一次「檢驗檢查」，讓報告視窗開著。</li>
+  <li>解壓縮後雙擊 <code>run-report-batch.bat</code>，先選「全自動小測試」貼 1～2 個病歷號、填用途，打開 <code>C:\cm_export</code> 的 CSV 核對是不是這位病人的報告。</li>
+  <li>正確後再選「全自動」貼整份清單（每次上限 20 位、每位固定間隔）。</li>
+ </ol>
+ <p class="mut">它只在病人清單填病歷號、按「查詢」，等報告視窗換成這位病人才收；沒換成就跳過，不會記到別人名下。不存帳密；輸出含病歷號，只留在那台電腦，不要上傳或帶出；稽核紀錄不含病歷號。研究收案需 IRB。給資訊室的審核說明：<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/his-tools/report-batch/%E8%B3%87%E8%A8%8A%E5%AE%A4%E5%AF%A9%E6%A0%B8.md">資訊室審核.md</a>（用途、會做與不會做的事、檔案 SHA-256）。</p>
 </section>
 
 <section id="or-sync">
@@ -470,21 +471,14 @@ const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.ps1','setup.bat','copy-
  catch(e){m.textContent='下載失敗：'+(e.message||e)}
  b.disabled=false};})();
 /* ==/刀表同步== */
-/* ==舊版病歷小工具 emr-open ZIP（從 his-tools/emr-open 即時打包）== */
-const EMR_OPEN=['emr-open.ps1','emr-open.bat','describe.bat','test.bat','README.txt'];
-(function(){const b=$('#emrZip');if(!b)return;b.onclick=async()=>{const m=$('#emrZipMsg');b.disabled=true;m.textContent='準備中…';
- try{let files=null,last;for(const base of ['his-tools/emr-open/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/his-tools/emr-open/']){try{const out=[];for(const f of EMR_OPEN)out.push({name:'emr-open/'+f,data:await grab(base,f)});files=out;break}catch(e){last=e}}
-  if(!files)throw last;const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='emr-open.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
- catch(e){m.textContent='下載失敗：'+(e.message||e)}
- b.disabled=false};})();
 /* 檢查報告匯出 report-batch ZIP */
-const RB_FILES=['report-batch.ps1','report-batch-config.ini','report-batch-sources.example.json','run-report-batch.ps1','run-report-batch.bat','drive-test.bat','drive.bat','follow.bat','his-check.bat','describe.bat','his-probe.ps1','README.txt'];
+const RB_FILES=['report-batch.ps1','run-report-batch.ps1','run-report-batch.bat','report-batch-config.ini','report-batch-sources.example.json','README.txt'];
 (function(){const b=$('#rbZip');if(!b)return;b.onclick=async()=>{const m=$('#rbZipMsg');b.disabled=true;m.textContent='準備中…';
  try{let files=null,last;for(const base of ['his-tools/report-batch/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/his-tools/report-batch/']){try{const out=[];for(const f of RB_FILES)out.push({name:'report-batch/'+f,data:await grab(base,f)});files=out;break}catch(e){last=e}}
   if(!files)throw last;const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='report-batch.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
  catch(e){m.textContent='下載失敗：'+(e.message||e)}
  b.disabled=false};})();
-/* ==/舊版病歷小工具== */
+/* ==/檢查報告匯出== */
 
 // 外掛的檔案清單由 manifest.json 決定（背景、content scripts、圖示）＋安裝說明；先抓本站，抓不到改抓 jsDelivr
 const BASES=['aplus-ext/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/'];
