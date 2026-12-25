@@ -143,19 +143,22 @@ const server = http.createServer((req, res) => {
   await p.click('.dnl');
   assert.strictEqual(await p.evaluate(() => window.__pk), 1, '點日期要打開日曆（showPicker）');
 
-  // 4d. 器材 C-arm、電視系統（cfg v25）：舊設定自動補上；勾「需先預約」的機器當天有刀要用就提醒預約
-  db['config/main'] = { ...db['config/main'], ts: Date.now() + 2e7, cfg: { ...db['config/main'].cfg, equip: [{ n: '假C臂', k: 'pcnl', q: 1, rsv: true }] } };
+  // 4d. 器材 C-arm（cfg v26）：PCNL、黃冠華的 JJ 提醒先聯絡，不算撞機；電視＝房間影像主機，不另列機器；每台刀可手動勾
+  db['config/main'] = { ...db['config/main'], ts: Date.now() + 2e7, cfg: { ...db['config/main'].cfg, equip: [{ n: '假C臂', k: 'pcnl,假主任:jj', q: 1, rsv: true, noq: true }] } };
   await p.reload();
   await p.waitForTimeout(2500);
   const eq = await p.evaluate(() => {
     const old = fixCfg({ v: 24, equip: [{ n: '鈥雷射', k: '鈥', q: 2 }] });
-    const ca = old.equip.find(e => e.n === 'C-arm'), tv = old.equip.find(e => e.n === '電視系統');
-    const d = { date: '2030-01-02', cases: [{ id: 'ea', room: '6', order: 1, surgeon: '假主治', procs: ['PCNL'] }, { id: 'eb', room: '16', order: 1, surgeon: '假主治', procs: ['TURP'] }] };
+    const ca = old.equip.find(e => e.n === 'C-arm');
+    const v25 = fixCfg({ v: 25, equip: [{ n: 'C-arm', k: '', q: 1, rsv: true }, { n: '電視系統', k: '', q: 4, rsv: true }] });
+    const C = (id, room, surgeon, proc, x) => ({ id, room, order: 1, surgeon, procs: [proc], ...x });
+    const d = { date: '2030-01-02', cases: [C('ea', '6', '甲主治', 'PCNL'), C('eb', '16', '甲主治', 'PCNL'), C('ec', '24', '假主任', 'Rt JJ change'), C('ed', '26', '乙主治', 'Lt JJ change'), C('ee', '5', '乙主治', 'Rt JJ change', { eqx: ['假C臂'] })] };
     const tl = timeline(d), L = advise(d, tl, assign(d, demands(d, tl)), planMoves(d, tl));
-    return { v: old.v, ca: ca && ca.rsv && ca.q, tv: tv && tv.rsv && tv.q, rsv: L.filter(l => /記得先預約/.test(l.t)).map(l => l.t + l.b) };
+    return { v: old.v, ca: ca && ca.rsv && ca.noq && /pcnl/.test(ca.k) && /:jj/.test(ca.k), tv: v25.equip.map(e => e.n + ':' + !!e.k).join(), rsv: L.filter(l => /記得先/.test(l.t)).map(l => l.t + l.b), clash: L.filter(l => /假C臂/.test(l.t) && !/記得先/.test(l.t)).length };
   });
-  assert.ok(eq.v >= 25 && eq.ca === 1 && eq.tv === 4, '舊設定要補上 C-arm 與電視系統：' + JSON.stringify(eq));
-  assert.ok(eq.rsv.length === 1 && /1 台要用 假C臂/.test(eq.rsv[0]) && /R6/.test(eq.rsv[0]), '要提醒預約：' + JSON.stringify(eq.rsv));
+  assert.ok(eq.v >= 26 && eq.ca && !/電視系統/.test(eq.tv) && /C-arm:true/.test(eq.tv), '設定要有 C-arm（PCNL、黃冠華 JJ）、沒有電視系統：' + JSON.stringify(eq));
+  assert.ok(eq.rsv.length === 1 && /4 台要用 假C臂：記得先聯絡/.test(eq.rsv[0]) && /R24/.test(eq.rsv[0]) && /R5/.test(eq.rsv[0]) && !/R26/.test(eq.rsv[0]), '要提醒聯絡：' + JSON.stringify(eq.rsv));
+  assert.strictEqual(eq.clash, 0, 'C-arm 不算撞機');
 
   // 5. 沒有 JS 錯誤
   assert.deepStrictEqual(errs, [], '頁面錯誤：' + errs.join(' | '));
