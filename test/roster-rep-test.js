@@ -52,4 +52,13 @@ assert.deepStrictEqual(RP.assign({ R: VQ, ym: '2027-02', cur: '2027-02', ppl: []
 VQ.m['2027-02'].items[0].d = '2027-02-02'; assert.notDeepStrictEqual(RP.assign({ R: VQ, ym: '2027-02', cur: '2027-02', ppl: [], vs: VS.slice(0, 4), mode: 'fill', today: '2027-01-01', leave: { v1: { '2027-02-02': 1 } } }).b1, ['v1'], '請假的主治不排');
 VQ.m['2027-01'].pub = 1; RP.norm(VQ); assert.deepStrictEqual(VQ.m['2027-01'].out.map(x => x.t), ['VS lecture', 'VS lecture（Journal）'], '未上課不公告');
 assert.strictEqual(TY.cc.w, 0, '週四討論會不算份量'); assert(RP.TYPES.some(t => t.id === 'eth' && t.n === '大外倫理'));
+// R 跟哪位主治：每位主治一人、限級別與不含的人、視為 R0 不跟有級別限制的、不連續、住院醫師平均、鎖定不動
+const FP = [['a', 'CR'], ['b', 'R4'], ['c', 'R3'], ['d', 'R3'], ['e', 'R3'], ['f', 'R1']].map(([i, lv]) => ({ id: i, lv, r0: i === 'e' })), FV = [['V0', { k: 'r', min: 3, no: ['d'] }], ['V1', { k: 'r' }], ['V2', { k: 'p' }], ['V3', { k: 'x' }], ...[4, 5, 6, 7, 8, 9].map(i => ['V' + i, {}])].map(([i, c]) => ({ id: i, c }));
+const FH = []; for (let m = 0; m < 12; m++) { const o = RP.follow({ vs: FV, ppl: FP, pgy: ['p:假一', 'p:假二'], cur: {}, hist: FH, mode: 'all' }), n = {}; Object.values(o).forEach(w => n[w] = (n[w] || 0) + 1);
+  assert.strictEqual(Object.keys(o).length, 9, '每位主治一人、不配的沒有'); assert('abc'.includes(o.V0), '限 R3 以上、不含的人與視為 R0 ' + o.V0); assert(!/^p:/.test(o.V1)); assert(/^p:/.test(o.V2)); FP.forEach(p => assert(n[p.id] >= 1 && n[p.id] <= 2, p.id + ' ' + JSON.stringify(n)));
+  if (m) Object.keys(o).forEach(v => { if (v !== 'V2') assert.notStrictEqual(o[v], FH[0][v], '連續 ' + v) }); FH.unshift(o) }
+{ const o = RP.follow({ vs: FV, ppl: FP, pgy: ['p:PGY1'], cur: { V0: { w: 'd', lk: 1 }, V4: { w: 'f' } }, hist: [], mode: 'fill' }); assert.deepStrictEqual([o.V0, o.V4], ['d', 'f'], '鎖定、只補空的不動') }
+{ const o = RP.follow({ vs: FV, ppl: [], pgy: [], cur: {}, hist: [], mode: 'all' }); assert.deepStrictEqual(o, {}, '沒人可配不會壞') }
+{ const vi = n => ({ 假主治: 'V1', 假部長: 'V0' })[n] || '', wi = n => ({ 甲: 'a', 乙: 'b' })[n] || '', r = RP.fwParse('\t1月\t12月\t11月\n假部長\t甲\t\t乙\n假主治\tR1甲\tPGY2\t沒這人\n離職的\t甲\t甲\t甲\n規則\t假部長\t只配住院醫師 R3以上 不含：乙\n規則\t假主治\t不配', '2026-12-26', vi, wi);
+  assert.deepStrictEqual(r.m, { '2027-01': { V0: 'a', V1: 'a' }, '2026-11': { V0: 'b' }, '2026-12': { V1: 'p:PGY2' } }, '空白格不會錯位'); assert.deepStrictEqual(r.rule, { V0: { k: 'r', min: 3, no: ['b'] }, V1: { k: 'x' } }); assert.deepStrictEqual(r.bad, ['沒這人', '離職的']) }
 console.log('排報告測試通過');

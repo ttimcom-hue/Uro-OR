@@ -1,5 +1,6 @@
 // 「🎤 報告」分頁整頁測試（瀏覽器、假資料、不連網）：自動安排、手動改人、自己填題目、公告、分 team、同時存檔不互蓋、手機版面。用法：node test/roster-rep-page-test.js（SHOT=資料夾 會存截圖）
 const assert = require('assert'), hub = require('./hub-env.js');
+const RPm = (ym, n) => { const d = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5) - 1 + n, 1)); return d.toISOString().slice(0, 7) };
 hub(async ({ p, B, db, errs }) => {
   const now = new Date(), nm = new Date(now.getFullYear(), now.getMonth() + 1, 1), ym = nm.getFullYear() + '-' + String(nm.getMonth() + 1).padStart(2, '0'), day = n => ym + '-' + String(n).padStart(2, '0');
   const N = [['甲', 'CR'], ['乙', 'R4'], ['丙', 'R3'], ['丁', 'R3'], ['戊', 'R3'], ['己', 'R1']];
@@ -32,6 +33,11 @@ hub(async ({ p, B, db, errs }) => {
   await p.selectOption('#rpNew', 'jr'); await p.click('[data-rp=add]'); await saved(); await p.click('[data-rp=fill]'); await saved(); assert(/^p:假/.test(it('jr').who[0])); await shot('rep-edit');
   // 狀況、份量
   await p.selectOption('[data-rpc=st][data-id=r5]', 'back'); await saved(); assert.strictEqual(M().st.r5, 'back'); await p.fill('[data-rpc=share][data-id=r0]', '0'); await p.click('h1'); await saved(); await p.click('[data-rp=auto]'); await saved(); assert(!M().items.some(x => x.who.includes('r0')), '份量 0 不排'); assert.deepStrictEqual(it('upd').who, ['r5'], '剛回科優先固定報告');
+  // R 跟哪位主治：貼上過去的表格、自動配對、手動改會鎖定、規則
+  await p.click('#fwCard summary:has-text("貼上過去的表格")'); await p.fill('#fwTxt', ['\t12月\t11月', '某主治\t假測乙\t', '規則\t假主治乙\t只配住院醫師 R3以上 不含：假測丁'].join('\n').replace('12月\t11月', RPm(ym, -1) + '\t' + RPm(ym, -2))); await p.click('[data-rp=fwimp]'); await saved();
+  assert.deepStrictEqual(db['roster/rep'].m[RPm(ym, -1)].fw.v0, { w: 'r1', lk: 1 }); assert.deepStrictEqual(db['roster/rep'].fw.v1, { k: 'r', min: 3, no: ['r3'] });
+  await p.click('[data-rp=fwall]'); await saved(); { const f = M().fw; assert.strictEqual(Object.keys(f).length, 3); assert.notStrictEqual(f.v0.w, 'r1', '不連續'); assert(!['r3', 'r5'].includes(f.v1.w) && f.v1.w[0] === 'r') }
+  await p.selectOption('[data-rpc=fw][data-id=v2]', 'p:假一'); await saved(); await p.click('[data-rp=fwall]'); await saved(); assert.deepStrictEqual(M().fw.v2, { w: 'p:假一', lk: 1 }); await shot('fw');
   // 公告 → out；自己填題目（不用按編輯）
   assert(!M().out); await p.click('[data-rp=pub]'); await saved(); assert(M().out.some(x => x.d === day(11) && x.who[0] === 'r4')); await p.click('[data-act=edit]'); assert.strictEqual(await p.locator('[data-rpc]').count(), 0); await p.selectOption('select[data-ch=me]', 'r4'); await p.fill(`[data-rpc=topic][data-id="${tri.id}"]`, '假題目'); await p.click('h1'); await saved(); assert.strictEqual(it('tri').topic, '假題目'); assert(M().out.some(x => /三院區：假題目/.test(x.t)));
   assert(/<b>主任指派<\/b>/.test(await txt()), '名稱要跳脫'); await shot('rep'); assert(/測戊/.test(await p.evaluate(() => repText())));
