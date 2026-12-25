@@ -35,8 +35,8 @@ $A = @{
   DaysAfter   = 3
   MaxQueries  = 8            # 每輪最多查幾次
   GapSec      = 8            # 每次查詢之間固定等幾秒
-  WaitList    = 60           # 等「瀏覽」名單最多幾秒
-  WaitExport  = 120          # 等轉檔完成最多幾秒（btn-test 量到約 35 秒）
+  WaitList    = 180          # 等「瀏覽」名單最多幾秒（2026-12-26 實測約 60 秒）
+  WaitExport  = 180          # 等轉檔完成最多幾秒（btn-test 量到約 35 秒）
   CloseCalc   = $true        # 關掉這次新開、標題「無標題」的 OpenOffice Calc 視窗
   Times       = '07:30,12:30,16:30'   # install-or-auto 排程的時間（一天幾次）
 }
@@ -205,7 +205,8 @@ function Query-Export($main, [string]$menu, [string]$tag) {
   if ($r -match 'found:') { Stop-Run ("選單「$menu」找到 " + ($r -replace 'found:', '') + ' 個，不是剛好 1 個') }
   # 等「瀏覽」名單（含「轉檔」鈕的新視窗）
   $win = [IntPtr]::Zero; $btn = [IntPtr]::Zero
-  for ($i = 0; $i -lt $A.WaitList * 2 -and $btn -eq [IntPtr]::Zero; $i++) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while ($sw.Elapsed.TotalSeconds -lt $A.WaitList -and $btn -eq [IntPtr]::Zero) {
     Start-Sleep -Milliseconds 500
     foreach ($t in (Tops)) {
       if ($before.ContainsKey([string]$t)) { continue }   # 只認這次新開的名單視窗
@@ -214,12 +215,14 @@ function Query-Export($main, [string]$menu, [string]$tag) {
     }
   }
   if ($btn -eq [IntPtr]::Zero) { Stop-Run ("等 $($A.WaitList) 秒沒有出現「轉檔」名單") }
+  Log ("[$tag] 等了 " + [int]$sw.Elapsed.TotalSeconds + ' 秒')
   Log ("[$tag] 名單視窗「" + (Mask (TextOf $win)) + '」出現，按「轉檔」')
   $before2 = TopSet
   $j = Invoke-Async ([int64]$btn) '' 'button'
   # 等轉檔完成訊息（Have write the file）→ 只按那個「確定」；記下新開的 Calc
   $done = $false; $calc = @()
-  for ($i = 0; $i -lt $A.WaitExport * 2 -and -not $done; $i++) {
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while ($sw.Elapsed.TotalSeconds -lt $A.WaitExport -and -not $done) {
     Start-Sleep -Milliseconds 500
     foreach ($t in (Tops)) {
       if ($before2.ContainsKey([string]$t)) { continue }
@@ -232,7 +235,7 @@ function Query-Export($main, [string]$menu, [string]$tag) {
         [void][OA]::PostMessage($ok, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
         Start-Sleep -Milliseconds 800
         if ([OA]::IsWindow($t) -and [OA]::IsWindowVisible($t)) { $jj = Invoke-Async ([int64]$ok) '' 'button'; [void](Wait-Job2 $jj 5); Remove-Job $jj -Force -ErrorAction SilentlyContinue }
-        Log ("[$tag] 轉檔完成訊息，已按確定"); $done = $true; break
+        Log ("[$tag] 轉檔完成訊息，已按確定（轉檔 " + [int]$sw.Elapsed.TotalSeconds + " 秒）"); $done = $true; break
       }
     }
   }
