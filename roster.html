@@ -13,7 +13,7 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
-<script src="or-site.js?v=4"></script>
+<script src="or-site.js?v=5"></script>
 <script>/* 各醫院的排班（?site=代碼）：or-site.js 沒載入成功就不要打開，免得外院看到、改到我們科的班表 */
 if(/[?&]site=/.test(location.search)&&!window.OR_SITE&&window.OR_HOST!=='gas'){location.replace('open.html#board');document.write('<plaintext style="display:none">')}</script>
 <script src="demo.js?v=2"></script>

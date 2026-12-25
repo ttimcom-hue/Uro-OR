@@ -53,7 +53,7 @@ function opCfg_(c) {
 // 給別院當範本：拿掉所有人名與每週刀房分配
 function opTpl_(c) {
   c = Object.assign({}, c);
-  ['sur', 'res', 'wl', 'help', 'leaves', 'vsLeaves', 'duty', 'tpl', 'topSur', 'nurses'].forEach(k => { delete c[k]; });
+  ['sur', 'res', 'wl', 'help', 'leaves', 'vsLeaves', 'duty', 'tpl', 'topSur', 'nurses', 'cal'].forEach(k => { delete c[k]; });
   if (c.roster) { c.roster = Object.assign({}, c.roster); ['res', 'xr', 'disp', 'run'].forEach(k => { delete c.roster[k]; }); }   // 排班：只留值班方式和規則，不帶個人設定和文字約定
   if (Array.isArray(c.prepRules)) c.prepRules = c.prepRules.filter(r => r && !r.s);
   return c;
