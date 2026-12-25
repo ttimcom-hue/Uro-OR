@@ -37,6 +37,7 @@ $A = @{
   GapSec      = 8            # 每次查詢之間固定等幾秒
   WaitList    = 180          # 等「瀏覽」名單最多幾秒（2026-12-26 實測約 60 秒）
   WaitExport  = 180          # 等轉檔完成最多幾秒（btn-test 量到約 35 秒）
+  ReactSec    = 60           # 按轉檔後幾秒內完全沒反應（沒新視窗、檔案沒動）就改用 BM_CLICK 再按一次（只一次）
   CloseCalc   = $true        # 關掉這次新開、標題「無標題」的 OpenOffice Calc 視窗
   Times       = '07:30,12:30,16:30'   # install-or-auto 排程的時間（一天幾次）
 }
@@ -65,6 +66,8 @@ public class OA {
  [DllImport("user32.dll")] public static extern int GetClassName(IntPtr h,StringBuilder s,int m);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h,StringBuilder s,int m);
  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint msg,IntPtr wp,IntPtr lp);
+ [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+ [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h,uint msg,IntPtr wp,IntPtr lp,uint flags,uint timeout,out IntPtr result);
  [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint f,bool i,uint a);
  [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr h);
 }
@@ -83,6 +86,8 @@ function Tops { $script:tt = New-Object Collections.ArrayList; $cb = [OA+EnumPro
 function Kids([IntPtr]$p) { $script:kk = New-Object Collections.ArrayList; $cb = [OA+EnumProc]{ param($h, $l); [void]$script:kk.Add($h); $true }; [void][OA]::EnumChildWindows($p, $cb, [IntPtr]::Zero); $script:kk.ToArray() }
 function FindBtn([IntPtr]$top, [string]$label) { foreach ($k in (Kids $top)) { if ((ClassOf $k) -match '(?i)button' -and (Norm (TextOf $k)) -eq (Norm $label)) { return $k } }; [IntPtr]::Zero }
 function TopSet { $s = @{}; foreach ($t in (Tops)) { $s[[string]$t] = $true }; $s }
+function FileInfo { if (Test-Path -LiteralPath $A.OutFile) { $f = Get-Item -LiteralPath $A.OutFile; return ($f.LastWriteTime.ToString('MM/dd HH:mm:ss') + '，' + $f.Length + ' bytes') }; '不存在' }
+function Responsive([IntPtr]$h) { $res = [IntPtr]::Zero; [OA]::SendMessageTimeout($h, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$res) -ne [IntPtr]::Zero }
 function Stop-Run([string]$why) { Log ('停止：' + $why); exit 3 }
 function Locked { $d = [OA]::OpenInputDesktop(0, $false, 0x0100); if ($d -eq [IntPtr]::Zero) { return $true }; [void][OA]::CloseDesktop($d); $false }
 
@@ -104,7 +109,7 @@ function Invoke-Async([int64]$hwnd, [string]$name, [string]$kind) {
     if ($e.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$p)) { $p.Expand(); return 'expanded' }
     'no-pattern' }
 }
-function Wait-Job2($j, [int]$sec) { $r = Wait-Job $j -Timeout $sec; $o = if ($r) { Receive-Job $j -ErrorAction SilentlyContinue } else { 'running' }; ($o -join ',') }
+function Wait-Job2($j, [int]$sec) { $r = Wait-Job $j -Timeout $sec; $o = if ($r) { Receive-Job $j -ErrorAction SilentlyContinue } else { 'running' }; if ($j.State -eq 'Failed') { $o = @($o) + ('錯誤：' + $j.JobStateInfo.Reason.Message) }; ($o -join ',') }
 
 # ---------- 主畫面與欄位（用標籤文字找，旁邊同一列最近的輸入框）----------
 function Find-Main {
@@ -202,6 +207,7 @@ function Query-Export($main, [string]$menu, [string]$tag) {
   Log ("[$tag] 選單「$menu」")
   $j = Invoke-Async ([int64]$main) $menu 'menu'
   $r = Wait-Job2 $j 10; Remove-Job $j -Force -ErrorAction SilentlyContinue
+  Log ("[$tag] 選單回報：" + $r)
   if ($r -match 'found:') { Stop-Run ("選單「$menu」找到 " + ($r -replace 'found:', '') + ' 個，不是剛好 1 個') }
   # 等「瀏覽」名單（含「轉檔」鈕的新視窗）
   $win = [IntPtr]::Zero; $btn = [IntPtr]::Zero
@@ -216,18 +222,27 @@ function Query-Export($main, [string]$menu, [string]$tag) {
   }
   if ($btn -eq [IntPtr]::Zero) { Stop-Run ("等 $($A.WaitList) 秒沒有出現「轉檔」名單") }
   Log ("[$tag] 等了 " + [int]$sw.Elapsed.TotalSeconds + ' 秒')
-  Log ("[$tag] 名單視窗「" + (Mask (TextOf $win)) + '」出現，按「轉檔」')
+  Log ("[$tag] 名單視窗「" + (Mask (TextOf $win)) + '」出現')
+  # 等名單載入完、畫面有回應再按（btn-test 是名單完全打開後才按）
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while ($sw.Elapsed.TotalSeconds -lt $A.WaitList -and -not (Responsive $win)) { Start-Sleep -Milliseconds 500 }
+  Start-Sleep -Seconds 3
+  Log ("[$tag] 名單有回應（再等 " + [int]$sw.Elapsed.TotalSeconds + ' 秒）；轉檔鈕可按=' + [OA]::IsWindowEnabled($btn) + '；匯出檔：' + (FileInfo))
+  if (-not [OA]::IsWindowEnabled($btn)) { Stop-Run ("[$tag] 轉檔鈕是灰的，不能按") }
   $before2 = TopSet
+  Log ("[$tag] 按「轉檔」（UI 自動化）")
   $j = Invoke-Async ([int64]$btn) '' 'button'
   # 等轉檔完成訊息（Have write the file）→ 只按那個「確定」；記下新開的 Calc
-  $done = $false; $calc = @()
+  $done = $false; $calc = @(); $seen = @{}; $retried = $false; $jr = $null
   $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.Elapsed.TotalSeconds -lt $A.WaitExport -and -not $done) {
     Start-Sleep -Milliseconds 500
+    if ($null -eq $jr -and $sw.Elapsed.TotalSeconds -ge 5) { $jr = Wait-Job2 $j 1; Log ("[$tag] UI 自動化回報：" + $(if ($jr) { $jr } else { '（沒有回傳）' })) }
     foreach ($t in (Tops)) {
       if ($before2.ContainsKey([string]$t)) { continue }
       $c = ClassOf $t
-      if ($c -eq 'SALFRAME') { if ($calc -notcontains [string]$t) { $calc += [string]$t; Log ("[$tag] 新開 OpenOffice 視窗「" + (Mask (TextOf $t)) + '」') }; continue }
+      if (-not $seen.ContainsKey([string]$t)) { $seen[[string]$t] = $true; Log ("[$tag] 新視窗：類別 $c，標題「" + (Mask (TextOf $t)) + '」') }
+      if ($c -eq 'SALFRAME') { if ($calc -notcontains [string]$t) { $calc += [string]$t }; continue }
       $ok = FindBtn $t '確定'
       if ($ok -ne [IntPtr]::Zero) {
         $msg = (@(Kids $t | Where-Object { (ClassOf $_) -match '(?i)static' } | ForEach-Object { Norm (TextOf $_) }) -join '')
@@ -238,7 +253,19 @@ function Query-Export($main, [string]$menu, [string]$tag) {
         Log ("[$tag] 轉檔完成訊息，已按確定（轉檔 " + [int]$sw.Elapsed.TotalSeconds + " 秒）"); $done = $true; break
       }
     }
+    # 完全沒反應（沒有新視窗、檔案沒動）→ 改用按鈕訊息 BM_CLICK 再按一次，只一次
+    if (-not $done -and -not $retried -and $sw.Elapsed.TotalSeconds -ge $A.ReactSec -and $seen.Count -eq 0) {
+      $tn = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null }
+      if (-not ($tn -and (-not $t0 -or $tn -gt $t0))) {
+        $retried = $true
+        if (-not [OA]::IsWindow($btn)) { Stop-Run ("[$tag] 轉檔鈕不見了") }
+        Log ("[$tag] 按了 " + [int]$sw.Elapsed.TotalSeconds + ' 秒沒反應，改用按鈕訊息（BM_CLICK）再按一次「轉檔」；名單有回應=' + (Responsive $win))
+        [void][OA]::PostMessage($btn, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+      }
+    }
   }
+  if ($null -eq $jr) { Log ("[$tag] UI 自動化回報：" + (Wait-Job2 $j 1)) }
+  if (-not $done) { Log ("[$tag] 等了 " + [int]$sw.Elapsed.TotalSeconds + ' 秒沒看到轉檔完成訊息；新視窗 ' + $seen.Count + ' 個；匯出檔：' + (FileInfo)) }
   Remove-Job $j -Force -ErrorAction SilentlyContinue
   $t1 = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null }
   for ($i = 0; $i -lt 20 -and -not ($t1 -and (-not $t0 -or $t1 -gt $t0)); $i++) { Start-Sleep -Milliseconds 500; $t1 = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null } }

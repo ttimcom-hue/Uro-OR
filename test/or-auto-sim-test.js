@@ -17,7 +17,7 @@ function setup() {
   const out = path.join(dir, '手術工作表.txt');
   fs.writeFileSync(path.join(dir, 'or-sync-local.ini'), [
     'AutoOutFile = ' + out, 'TempFile = ' + out, 'OutDir = ' + path.join(dir, 'out'),
-    'UploadUrl = http://127.0.0.1:' + srv.address().port + '/exec', 'UploadKey = fakekey', 'Clipboard = false', ''].join('\n'), 'utf8');
+    'UploadUrl = http://127.0.0.1:' + srv.address().port + '/exec', 'UploadKey = fakekey', 'AutoReactSec = 2', 'Clipboard = false', ''].join('\n'), 'utf8');
   return dir;
 }
 function run(scenario, mode, day) {
@@ -42,7 +42,7 @@ const roc = n => { const d = new Date(); d.setDate(d.getDate() + n); return Stri
 const bad = ['main:', '禁食存檔', '升級緊急刀', '清除', '離開', '清畫面'];
 function safe(r, name) {
   for (const e of r.events) for (const b of bad) assert.ok(!(e.startsWith('invoke') || e.startsWith('click')) || !e.includes(b), name + '：按了不該按的 ' + e);
-  for (const e of r.events.filter(e => e.startsWith('click'))) assert.ok(/#32770:ope1100\/確定/.test(e), name + '：只能按訊息框的確定 ' + e);
+  for (const e of r.events.filter(e => e.startsWith('click'))) assert.ok(/#32770:ope1100\/確定|:瀏覽\/轉檔$/.test(e), name + '：只能按訊息框的確定或轉檔 ' + e);
   assert.ok(r.tops.includes('SALFRAME:我自己的表.ods - OpenOffice Calc'), name + '：使用者自己的 Calc 不能關');
   assert.ok(!/\d{8,}/.test(r.log.replace(/SIMRESULT.*/, '').replace(/orauto-\w+/g, '')), name + '：紀錄裡不能有病歷號');
 }
@@ -97,6 +97,14 @@ async function main() {
     assert.strictEqual(r.exit, 0, r.log); assert.ok(/問要不要存檔/.test(r.log));
     safe(r, '存檔提示');
 
+    // 6b. UI 自動化按了沒反應：改用 BM_CLICK 再按一次（只一次），之後照常完成
+    r = await run('uiafail', 'Once', roc(1));
+    assert.strictEqual(r.exit, 0, r.log);
+    assert.ok(/改用按鈕訊息（BM_CLICK）/.test(r.log), '要改用 BM_CLICK：\n' + r.log);
+    assert.strictEqual(r.events.filter(e => /瀏覽\/轉檔$/.test(e)).length, 1, '只補按一次');
+    assert.ok(/UI 自動化回報：invoked/.test(r.log) && /轉檔鈕可按=True/.test(r.log) && /匯出檔：/.test(r.log), '紀錄要有診斷：\n' + r.log);
+    safe(r, 'UI 自動化沒反應');
+
     // 7. 正式：逐日 −2～+3、再查黃主任（日期清空），最後合併上傳
     const n1 = ups.length;
     r = await run('ok', 'Run');
@@ -110,7 +118,7 @@ async function main() {
     assert.ok(!/\b\d{8,10}\b/.test(tt), '正式上傳不能有病歷號');
     safe(r, '正式');
 
-    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、存檔提示、正式）');
+    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、存檔提示、UI 自動化沒反應、正式）');
   } catch (e) { console.error(e.message || e); process.exitCode = 1; }
   finally { srv.close(); }
 }
