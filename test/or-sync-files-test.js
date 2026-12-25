@@ -23,5 +23,7 @@ assert.ok(/or-sync-local\.ini/.test(gi), 'or-sync-local.ini 要在 .gitignore');
 // or-auto 的安全規則：不按主畫面的確定等按鈕、只按轉檔完成訊息
 const auto = fs.readFileSync(path.join(DIR, 'or-auto.ps1'), 'utf8');
 assert.ok(/Havewritethefile/.test(auto), '只按轉檔完成訊息的確定');
+assert.ok(!/; , \$script:(tt|kk) }/.test(auto), 'Tops/Kids 要逐一輸出，不能整包（Tops | Where-Object 會出錯）');
+assert.ok(/'\\d\{8,\}'/.test(auto), '只遮 8 位以上病歷號，日期和人事號要看得到');
 for (const bad of ['禁食存檔', '升級緊急刀', '清畫面']) assert.ok(!new RegExp("FindBtn \\$\\w+ '" + bad).test(auto), '不能按 ' + bad);
 console.log('刀表自動匯入 ZIP 檔案測試通過（' + list.length + ' 個檔）');
