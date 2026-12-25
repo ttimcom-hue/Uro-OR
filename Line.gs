@@ -63,6 +63,7 @@ function lineSlim_(k, j, d) {
   if (!j) return j;
   const pick = (x, f) => { const o = {}; f.forEach(n => { if (x[n] !== undefined) o[n] = x[n]; }); return o; };
   if (k.indexOf('days/') === 0) return { cases: (j.cases || []).filter(Boolean).map(x => pick(x, ['room', 'eve'])) };
+  if (k === 'roster/rep') { const L = []; Object.keys(j.m || {}).forEach(m => { const x = j.m[m]; if (x && x.pub) (x.out || []).forEach(y => { if (y && y.d >= d) L.push(y); }); }); return { list: L }; }  // 🎤 報告：只留公告過、還沒到的
   if (k.indexOf('roster/') === 0) return pick(j, ['pub', 'out']);
   if (k === 'config/main') { const c = j.cfg || {}; return { cfg: { res: (c.res || []).map(r => pick(r, ['id', 'n'])), duty: c.duty || {}, leaves: c.leaves || [], vsLeaves: c.vsLeaves || [] } }; }
   if (k === 'meeting/cal') { const duty = {}; Object.keys(j.duty || {}).forEach(m => { duty[m] = pick(j.duty[m], ['er', 'ward']); }); return { duty, leaves: j.leaves || [], items: (j.items || []).filter(x => x && x.d >= d).map(x => pick(x, ['d', 't', 'title', 'place', 'kind', 'who'])) }; }
@@ -83,7 +84,7 @@ function lineStale_(keys) {
 function lineWarmAll_() {
   if (!lineProp_('LINE_HOOK')) return;
   LINE_MEM = null;
-  lineWarm_(['common/people', 'calendar/events', 'config/main', 'meeting/plan', 'line/notices', 'meeting/cal', 'meeting/drive', 'days/' + lineToday_()].concat(lineMonths_()), true);
+  lineWarm_(['common/people', 'calendar/events', 'config/main', 'meeting/plan', 'line/notices', 'meeting/cal', 'meeting/drive', 'roster/rep', 'days/' + lineToday_()].concat(lineMonths_()), true);
 }
 function lineMonths_() { return [0, 31, 61].map(n => 'roster/' + lineToday_(n).slice(0, 7)); }
 
@@ -396,7 +397,7 @@ function lineNotices_() {
 }
 /* 我的：接下來的值班、要報告的、科會待辦、還沒回覆的活動 */
 function lineMine_(uid) {
-  lineWarm_(['common/people', 'config/main', 'meeting/cal', 'calendar/events', 'meeting/plan'].concat(lineMonths_()));
+  lineWarm_(['common/people', 'config/main', 'meeting/cal', 'calendar/events', 'meeting/plan', 'roster/rep'].concat(lineMonths_()));
   const me = lineWho_(uid);
   if (!me) return { msgs: lineWhoCards_('先選你是誰，之後就記住了。') };
   const a = lineToday_(), z = lineToday_(60), M = lineJson_('meeting/plan') || {}, has = s => String(s || '').split(/[、,，\/／&]/).some(x => lineIs_(me, x.replace(/醫師|主任|部長/g, '').trim())), out = [`👤 ${me.full || me.n}`];
@@ -409,6 +410,8 @@ function lineMine_(uid) {
   let mc = {};
   try { mc = lineCal_(); } catch (e) { }
   (mc.items || []).filter(x => x && x.d && has(x.who) && !/科務會議|新知介紹|Combined|多專科/i.test(x.title)).forEach(x => add(x.d, x.title));
+  // 排班網站「🎤 報告」公告過的；行事曆同一天已經有同一場就不重複
+  ((lineJson_('roster/rep') || {}).list || []).filter(x => (x.who || []).indexOf(me.id) >= 0).forEach(x => { let re = null; try { re = x.kw ? new RegExp(x.kw, 'i') : null; } catch (e) { } if (!R.some(y => y.d === x.d && ((re && re.test(y.t)) || y.t.indexOf(x.t) >= 0))) add(x.d, x.t); });
   R.sort((x, y) => (x.d < y.d ? -1 : 1));
   if (R.length) out.push('🎤 要報告的\n' + R.slice(0, 6).map(x => `${lineMd_(x.d)}（${lineDow_(x.d)}）${x.t}`).join('\n'));
   const T = (M.todos || []).filter(x => x && !x.del && x.title && x.st !== 'done' && has(x.who)).sort((x, y) => ((x.due || '9') < (y.due || '9') ? -1 : 1));

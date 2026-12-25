@@ -171,7 +171,7 @@ const TOOLS=[
  {i:'🎗️',n:'癌症討論會',u:'cancer.html',img:'cancer-icon-192.png?v=2',phi:1,d:'下次討論會要挑的個案、討論後注意事項、達文西術前、統計（獨立網站，資料在 Google 試算表）',sub:[['next','討論會'],['todo','待手術'],['fix','要確認'],['dv','達文西術前'],['stat','統計']]},
  {i:'🕣',n:'泌尿科科會',u:'meeting.html',img:'meeting-icon-192.png?v=2',s:'科會',d:'重要公告與規定、重要會議日曆、未來晨會時程、科會事項追蹤、紀錄與統計（獨立網站）',sub:[['plan','晨會規劃'],['notice','公告／規定'],['todo','📋 事項追蹤'],['subs','投稿・論文'],['log','紀錄'],['stat','統計']]},
  {i:'📆',n:'科內行事曆',u:'calendar.html',img:'calendar-icon-192.png?v=3',s:'行事曆',d:'晨會、癌症討論會、Seminar、學會與科內活動；月曆／週／時程表切換，每個人是否參加',sub:[['month','月曆'],['list','時程表'],['att','出席表']]},
- {i:'🧮',n:'住院醫師排班',u:'roster.html',img:'roster-icon-192.png?v=2',s:'排班',d:'每月值班（刀班、ICU、急診）：自己填預班、申請換班，一鍵自動排班、比較方案、統計，匯出 Excel／LINE、套用到調度板',sub:[['t=grid','班表'],['t=my','預班・換班'],['t=stats','統計']]},
+ {i:'🧮',n:'住院醫師排班',u:'roster.html',img:'roster-icon-192.png?v=2',s:'排班',d:'每月值班（刀班、ICU、急診）：自己填預班、申請換班，一鍵自動排班、比較方案、統計，匯出 Excel／LINE、套用到調度板',sub:[['t=grid','班表'],['t=my','預班・換班'],['t=rep','🎤 報告'],['t=stats','統計']]},
  {i:'📚',n:'專科讀書',u:'study.html',img:'study-icon-192.png?v=2',d:'專科考試準備：每日選擇題（間隔複習）、真題／仿真模考、口試模擬（病例庫、正式格式、6 項評分）、影像判讀、讀書計畫、加分試算、個人題庫上傳（Google 帳號登入，各自記錄）',sub:[['today','今日'],['cards','單字卡'],['mock','模考'],['oral','口試'],['wrong','錯題'],['nb','讀書室']]},
  {i:'🩺',n:'外專讀書',u:'surg.html?exam=surg',img:'surg-icon-192.png',d:'外科讀書：外科專科考題庫刷題，每日選擇題（間隔複習）、限時模考、錯題本、重點筆記；公用題庫開放外院、可以投稿；自己上傳的題目只有自己看得到（Google 帳號登入）',sub:[['fast','速背'],['flash','背題'],['today','刷題'],['mock','模考'],['wrong','錯題'],['notes','重點']]},
  {i:'🚑',n:'ATLS 讀書',u:'surg.html?exam=atls',img:'surg-atls-icon-192.png',d:'外科讀書：ATLS（高級外傷救命術）理解練習（情境題，先想原因再看解析）、第 11 版改版重點、限時模考、錯題本（Google 帳號登入）',sub:[['today','理解練習'],['notes','重點'],['mock','模考'],['wrong','錯題'],['flash','背題']]},
@@ -189,7 +189,7 @@ const isStand=()=>{try{return matchMedia('(display-mode: standalone)').matches||
 const page=()=>(location.hash||'#'+(APREF().start||'home')).slice(1);
 
 /* 載入：先用上次存在本機的資料立刻畫出來（hubcache），背景再一次向 Apps Script 取最新資料 */
-const KEYS=()=>['common/people','common/links','config/main','days/'+today,'days/'+tmr,'er/list','common/handoff','meeting/drive','meeting/plan','feedback/list','calendar/events','meeting/cal','line/notices','meeting/rules',...new Set(['roster/'+today.slice(0,7),'roster/'+tmr.slice(0,7)])];
+const KEYS=()=>['common/people','common/links','config/main','days/'+today,'days/'+tmr,'er/list','common/handoff','meeting/drive','meeting/plan','feedback/list','calendar/events','meeting/cal','line/notices','meeting/rules',...new Set(['roster/'+today.slice(0,7),'roster/'+tmr.slice(0,7)]),'roster/rep'];
 /* 首頁「晨會公告」：meeting/rules（晨會網站釘選的規定＋最近 3 週公告）；本週單雙週 */
 const wkNo=ds=>{const d=new Date(ds+'T00:00:00Z');const dn=(d.getUTCDay()+6)%7;d.setUTCDate(d.getUTCDate()-dn+3);const f=new Date(Date.UTC(d.getUTCFullYear(),0,4));return 1+Math.round(((d-f)/864e5-3+(f.getUTCDay()+6)%7)/7)};
 function rulesHub(){const L=(S.mr&&S.mr.items)||[];if(!L.length)return'';
@@ -204,7 +204,7 @@ function upcoming(){const end=addD(today,14),L=[],seen=new Set();
  const me=(window.AUTH&&AUTH.prefs().me)||LS.get('calMe')||'',att=(S.cal&&S.cal.att)||{},ST={y:'✓ 參加',n:'✗ 不參加',m:'? 未定'};
  return `<div class="hb"><b>📆 接下來兩週</b>${L.length?`<ul style="margin:4px 0 0;padding-left:20px">${L.slice(0,8).map(e=>{const s=me&&(att[e.src+':'+e.id+'@'+e.date]||{})[me];return `<li><a href="calendar.html#list" style="color:inherit">${md(e.date)} ${esc(e.time||'')} <b>${esc(e.title)}</b></a>${e.place?` <span class="note">${esc(e.place)}</span>`:''}${s?` <span class="chip">${ST[s]}</span>`:''}</li>`}).join('')}</ul>${L.length>8?`<a class="note" href="calendar.html#list">還有 ${L.length-8} 場 →</a>`:''}`:' <span class="note">沒有登記的活動</span>'}</div>`}
 function apply(m){const v=k=>m[k]===undefined?null:m[k];
- S.people=v('common/people');S.links=v('common/links');S.cfg=v('config/main')&&v('config/main').cfg;S.dT=v('days/'+today);S.dM=v('days/'+tmr);S.er=v('er/list');S.ho=v('common/handoff');S.md=v('meeting/drive');S.mr=v('meeting/rules');S.mp=v('meeting/plan');S.fb=v('feedback/list');S.cal=v('calendar/events');S.mc=v('meeting/cal');S.ln=v('line/notices');S.ro={};Object.keys(m).filter(k=>k.startsWith('roster/')).forEach(k=>S.ro[k.slice(7)]=m[k]);
+ S.people=v('common/people');S.links=v('common/links');S.cfg=v('config/main')&&v('config/main').cfg;S.dT=v('days/'+today);S.dM=v('days/'+tmr);S.er=v('er/list');S.ho=v('common/handoff');S.md=v('meeting/drive');S.mr=v('meeting/rules');S.mp=v('meeting/plan');S.fb=v('feedback/list');S.cal=v('calendar/events');S.mc=v('meeting/cal');S.ln=v('line/notices');S.rep=v('roster/rep');S.ro={};Object.keys(m).filter(k=>k.startsWith('roster/')).forEach(k=>S.ro[k.slice(7)]=m[k]);
  if(!S.people&&S.cfg)S.people=seed(S.cfg)}
 {const c=LS.get('hubcache');if(c&&c.m){apply(c.m);if(c.cc)S.cc=c.cc;S.loading=false;S.stale=true}}
 async function load(){if(!S.stale)S.loading=true;render();if(!on()){S.loading=false;S.err='nosync';render();return}ccLoad();
@@ -290,6 +290,8 @@ function myTalks(p){const end=addD(today,60),L=[],seen=new Set(),add=(d,t,kind,u
  ((S.md&&S.md.weeks)||[]).forEach(w=>(w.outline||[]).forEach(t=>{const o=ov[w.d+'|'+t]||{};if(!o.hide&&hasMe(p,o.who!=null?o.who:t))add(w.d,t,'晨會','meeting.html#next')}));
  ((S.cal&&S.cal.events)||[]).filter(e=>!e.del&&Array.isArray(e.who)&&e.who.includes(p.id)).forEach(e=>add(e.date,e.title,'會議','calendar.html#list'));
  ((S.mc&&S.mc.items)||[]).forEach(x=>{if(!x||!x.title)return;const w=cw['a:'+x.title.replace(/@/g,'').slice(0,30)+'@'+x.d];if(Array.isArray(w)?w.includes(p.id):hasMe(p,x.who))add(x.d,x.title,'會議','calendar.html#list')});
+ /* 排班網站「🎤 報告」公告過的；行事曆同一天已經有同一場就不重複 */
+ Object.values((S.rep||{}).m||{}).forEach(M=>((M&&M.pub&&M.out)||[]).forEach(x=>{if(!x||!(x.who||[]).includes(p.id))return;let re=null;try{re=x.kw?new RegExp(x.kw,'i'):null}catch(e){}if(!L.some(y=>y.d===x.d&&((re&&re.test(y.t))||y.t.includes(x.t))))add(x.d,x.t,'排班','roster.html#t=rep&m='+x.d.slice(0,7))}));
  return L.sort((a,b)=>a.d<b.d?-1:1)}
 function myCard(){const p=ME(),L=P().filter(x=>x.on!==false).sort((a,b)=>'VSFRNP'.indexOf(a.role)-'VSFRNP'.indexOf(b.role)||String(a.n).localeCompare(String(b.n)));if(!L.length)return '';
  const sel=`<select data-ch="meSel" aria-label="我是誰">${p?'':'<option value="">我是…（選自己的名字）</option>'}${Object.entries(ROLE).map(([k,v])=>{const G=L.filter(x=>x.role===k);return G.length?`<optgroup label="${v}">${G.map(x=>`<option value="${esc(x.id)}" ${p&&p.id===x.id?'selected':''}>${esc(x.full||x.n)}</option>`).join('')}</optgroup>`:''}).join('')}${p?'<option value="-">（不指定）</option>':''}</select>`;
@@ -587,7 +589,7 @@ function setupCard(){return `<section class="card"><h2>尚未連上同步</h2><p
 const GUIDE=[
  ['index.html','icon-192.png?v=2','🗓️ 刀房調度板','每天的刀序、刀房時間軸、住院醫師人力、急診刀。',['按 ‹ › 換日期，看今天、明天的刀','「急診刀」看等待中的急刀','「術前準備」看明天要準備的東西']],
  ['calendar.html','calendar-icon-192.png?v=3','📆 行事曆','晨會、癌症討論會、Seminar、學會、科內活動。',['先在右上選「我是」','點某一天看活動，回覆要不要參加','「📅 Google 日曆」把會議放進自己的日曆']],
- ['roster.html','roster-icon-192.png?v=2','🧮 住院醫師排班','每月的值班、門診、輪訓班表。',['先選「我是」，班表會標出你那一欄','到「🙋 預班・換班」填不可值班的日子、找人換班','「🗓️ 週六人力」看週六誰全天、誰半天；「📜 規則」列出所有排班規則，大家都可以改','班表公告後會自動帶進刀房調度板']],
+ ['roster.html','roster-icon-192.png?v=2','🧮 住院醫師排班','每月的值班、門診、輪訓班表。',['先選「我是」，班表會標出你那一欄','到「🙋 預班・換班」填不可值班的日子、找人換班','「🎤 報告」看這個月輪到誰報告、可以填自己的題目','「🗓️ 週六人力」看週六誰全天、誰半天；「📜 規則」列出所有排班規則，大家都可以改','班表公告後會自動帶進刀房調度板']],
  ['meeting.html','meeting-icon-192.png?v=2','🕣 泌尿科科會','下次晨會議程、重要公告與規定、重要會議。',['首頁看下次晨會','「晨會規劃」看下次晨會和之後 12 週的安排','「公告／規定」看科內規定','「事項追蹤」看科會決定的事、誰負責、做到哪','重要會議可以一鍵加進行事曆']],
  ['hub.html#bot','img/line-icon-192.png?v=2','🤖 LINE 小幫手','在 LINE 按按鈕查值班、行程，回覆出席。',['在「LINE 小幫手」頁按「加入 LINE 好友」','聊天室最下面就是按鈕選單；科內群組打「選單」','第一次按「我的」選自己的名字']],
  ['handoff.html','handoff-icon-192.png?v=2','📝 交班','住院病人交班、即將入院、出院、特殊個案（要登入）。',['用 Google 帳號登入','沒權限就按「📨 申請存取權」','「📄 交班單」打開原本的 Google 文件']],
