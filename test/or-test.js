@@ -101,6 +101,20 @@ const server = http.createServer((req, res) => {
   // 廠商備機摘要（存檔時寫 days/日期.vd，給 LINE 小幫手）：(廠) 的刀有機器、房間、預估時段；達文西不算；不帶主治
   const vd = await p.evaluate(() => { const d = { date: '2030-01-02', cases: [{ id: 'va', room: '5', order: 1, surgeon: '假主治', procs: ['TURP (Rezum)(廠)'] }, { id: 'vb', room: '3', order: 1, surgeon: '假主治', procs: ['Davinci RARP(廠)'] }, { id: 'vc', room: '6', order: 1, surgeon: '假主治', procs: ['TURP'] }] }; dayVd(d); return d.vd; });
   assert.ok(vd && vd.length === 1 && vd[0].c === 'va' && vd[0].r === '5' && /Rezum/.test(vd[0].it + vd[0].k) && vd[0].s >= 0 && vd[0].e > vd[0].s && !JSON.stringify(vd).includes('假主治'), JSON.stringify(vd));
+  // 4d. 明天刀房檢查（術前準備頁上方）：匯入會記每天的匯入時間 impAt；卡片列出台數、沒排到人、器材、超時，並標刀表新舊
+  assert.ok(typeof db['days/2026-12-08'].impAt === 'number', '匯入要記這天的匯入時間 impAt');
+  const st = await p.evaluate(() => { const n = new Date(2026, 11, 25, 18, 0); return [impStale(null, n).lv, impStale(new Date(2026, 11, 24, 20, 0).getTime(), n).lv, impStale(new Date(2026, 11, 25, 9, 0).getTime(), n).lv, impStale(new Date(2026, 11, 25, 17, 0).getTime(), n).lv]; });
+  assert.deepStrictEqual(st, ['r', 'r', 'a', ''], '刀表新舊判斷：' + JSON.stringify(st));
+  {
+    const n0 = new Date(); let t = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate() + 1); if (t.getDay() === 0) t = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
+    const tk = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    db['days/' + tk] = { date: tk, ts: Date.now(), impAt: Date.now() - 3 * 864e5, cases: [{ id: 't1', room: '5', order: 1, surgeon: '假主治', procs: ['TURP'] }, { id: 't2', room: '6', order: 1, surgeon: '假主治', procs: ['URS'] }] };
+    await p.goto(BASE + 'index.html#prep');
+    await p.reload();
+    await p.waitForSelector('#tmrChk', { timeout: 8000 });
+    const tx = await p.textContent('#tmrChk');
+    assert.ok(/明天刀房檢查/.test(tx) && /2 台/.test(tx) && /不是今天匯入/.test(tx) && /器材|撞機/.test(tx) && /住院醫師/.test(tx), '明天刀房檢查內容：' + tx);
+  }
   // 4c. 點日期（透明日期欄蓋滿整格，點到的就是 input）要叫出日曆（2026-12-25：電腦版 Chrome 點了沒反應）
   await p.goto(BASE + 'index.html');
   await p.reload();
