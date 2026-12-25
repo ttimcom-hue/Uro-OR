@@ -456,6 +456,23 @@ function lineSv_(k, s) {
   return /^poll:/.test(k) ? linePollSum_(k.slice(5)) : lineNoReply_(k);
 }
 
+/* line/surveys（算出來的，不存）：科務入口「📊 調查結果」用。文字跟 LINE「看結果」同一套計算 → {ts, items:[{k, kind:att｜sat｜poll, t 標題, text, end, by}]}
+   活動：未來 45 天＋過去 30 天有人回過的；週六：下個月＋這個月有人填過的；自訂調查：存著的全部 */
+function lineSvAll_() {
+  lineWarm_(['calendar/events', 'common/people', 'config/main', 'meeting/cal', 'line/polls']);
+  const C = lineJson_('calendar/events') || {}, a = lineToday_(), old = lineToday_(-30), now = lineRsvpEvents_().map(x => x.e), out = [];
+  const past = (C.events || []).filter(e => e && !e.del && e.date && e.date < a && e.date >= old && Object.keys((C.att || {})['e:' + e.id + '@' + e.date] || {}).length).sort((x, y) => (x.date < y.date ? 1 : -1)).slice(0, 10);
+  const add = (k, kind, f, o) => { let L; try { L = f().split('\n').map(x => x.trim()).filter(Boolean); } catch (e) { console.log('調查結果', k, e); return; } out.push(Object.assign({ k, kind, t: L[0], text: L.slice(1).join('\n') }, o)); };
+  now.forEach(e => add('e:' + e.id + '@' + e.date, 'att', () => lineNoReply_('e:' + e.id + '@' + e.date)));
+  past.forEach(e => add('e:' + e.id + '@' + e.date, 'att', () => lineNoReply_('e:' + e.id + '@' + e.date), { end: 1 }));
+  const mo = lineSatMo_(), cur = a.slice(0, 7);
+  add('sat:' + mo, 'sat', () => lineSatSum_(mo));
+  add('sat:' + cur, 'sat', () => lineSatSum_(cur), { end: 1 });
+  if (!/\d: [^—\n]/.test(out[out.length - 1].text)) out.pop();   // 這個月沒人填過就不列
+  (((lineJson_('line/polls') || {}).items) || []).forEach(x => add('poll:' + x.id, 'poll', () => linePollSum_(x.id), { by: x.by || '', at: x.t, ...(x.end || Date.now() - x.t >= 30 * 864e5 ? { end: 1 } : {}) }));
+  return { ts: Date.now(), items: out };
+}
+
 // ---------- 自訂調查 ----------
 /* line/polls {ts, items:[{id,t,q 問題,o:[選項],by 發的人,bi 名冊 id,a:{名冊 id:第幾個選項},end}]}，最多 30 題；「調查」列出 30 天內還沒結束的 */
 function linePollParse_(t) {
