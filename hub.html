@@ -551,8 +551,9 @@ function botPage(){setTimeout(botLoad,0);const id=BOT&&BOT.on&&/^@[\w.-]{3,30}$/
  return `<section class="card bot"><img src="img/line-icon-192.png?v=2" alt="" width="132" height="132"><div><h2 style="margin:0">LINE 小幫手</h2><p style="margin:6px 0 12px">在 LINE 按按鈕，就能看值班、行程，回覆出席。</p>
   ${id?`<div class="row"><a class="btn botadd" href="${esc(add)}" target="_blank" rel="noopener">加入 LINE 好友</a><span class="note">或在 LINE 搜尋 <b>${esc(id)}</b></span></div>`:`<p class="note">${BOTB===2?'讀不到加好友連結，請稍後再打開這頁。':'讀取加好友連結…'}</p>`}</div>
   ${id?`<figure><img src="https://qr-official.line.me/gs/M_${encodeURIComponent(id.slice(1))}_GW.png" alt="加好友 QR code" width="132" height="132" onerror="this.parentNode.remove()"><figcaption class="note">手機掃描</figcaption></figure>`:''}</section>
- <section class="card" style="margin-top:14px"><h2>怎麼用</h2><div class="botuse"><ol><li>加好友，打開和小幫手的聊天室。</li><li>畫面最下面就是按鈕選單，直接按。收起來了就按「選單」再打開。</li><li>第一次按「我的」或「參加」，選自己的名字，之後就記住了。</li></ol><img src="img/line-menu.png?v=2" alt="聊天室下面的按鈕選單" width="300" height="202" loading="lazy"></div>
+ <section class="card" style="margin-top:14px"><h2>怎麼用</h2><div class="botuse"><ol><li>加好友，打開和小幫手的聊天室。</li><li>畫面最下面就是按鈕選單，直接按。收起來了就按「選單」再打開。</li><li>第一次按「我的」或「參加」，選自己的名字，之後就記住了。</li></ol><img src="img/line-menu.png?v=5" alt="聊天室下面的按鈕選單" width="300" height="202" loading="lazy"></div>
   <p class="note" style="margin-bottom:0"><b>在科內群組：</b>LINE 不讓群組顯示下面那排按鈕，請打「選單」，按鈕會出現在對話裡。在群組按「我的」，大家都看得到；想私下看就私訊小幫手。長按群組裡的「選單」那則訊息設成公告，之後點公告就能回到按鈕。</p>
+  <p class="note" style="margin-bottom:0"><b>調查人數：</b>在群組按「調查」，選活動出席、週六上班，或「發新調查」自己出題。大家按同一張卡片，按了只登記、不洗版；名單按「看結果」。</p>
   <p class="note" style="margin-bottom:0"><b>不用記指令：</b>每個功能都有按鈕，全部列在「更多 › 全部功能」。發公告按「發公告」再直接打內容，按確認才會發出去。</p></section>
  <section class="card" style="margin-top:14px"><h2>可以做什麼</h2><dl class="dl">${F.map(([e,n,d])=>`<dt>${e} ${n}</dt><dd>${d}</dd>`).join('')}</dl><p class="note" style="margin-bottom:0">群組的一般聊天不會讀也不會存。請不要傳病人資料。</p></section>
  ${adm?'<p style="margin-top:14px"><a class="btn s" href="#line">管理員：機器人設定</a></p>':''}`}

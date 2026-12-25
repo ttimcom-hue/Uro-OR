@@ -31,12 +31,13 @@ const I = {
   pic: '<path d="M4 8.500A2 2 0 0 1 6 6.500h2L9.500 4h5L16 6.500h2a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="3.600"/>',
   more: '<g fill="currentColor" stroke="none"><rect x="4" y="4" width="6.800" height="6.800" rx="2"/><rect x="13.200" y="4" width="6.800" height="6.800" rx="2"/><rect x="4" y="13.200" width="6.800" height="6.800" rx="2"/><rect x="13.200" y="13.200" width="6.800" height="6.800" rx="2"/></g>',
 };
-const B = [['sun', '今天', '#e39a1b'], ['moon', '值班', '#4a56b0'], ['me', '我的', '#0f7d86'], ['check', '出席', '#2f8f5b'], ['cal', '行程', '#7a57c2'], ['mtg', '晨會', '#d9702b'], ['horn', '發公告', '#cf4a5a'], ['pic', '傳會議圖', '#2f7fb8'], ['more', '更多', '#5d6f76']];
+const B = [['sun', '今天', '#e39a1b'], ['moon', '值班', '#4a56b0'], ['me', '我的', '#0f7d86'], ['poll', '調查', '#2f8f5b'], ['cal', '行程', '#7a57c2'], ['mtg', '晨會', '#d9702b'], ['horn', '發公告', '#cf4a5a'], ['pic', '傳會議圖', '#2f7fb8'], ['more', '更多', '#5d6f76']];
 const B2 = [['horn', '看公告', '#cf4a5a'], ['moon', '我的值班', '#4a56b0'], ['book', '讀書', '#b5476f'], ['cal', '行事曆', '#7a57c2'], ['grid', '排班', '#2f8f5b'], ['mtg', '科會', '#d9702b'], ['room', '刀房調度板', '#0f7d86'], ['no', '週六調查', '#2f7fb8'], ['more', '全部功能', '#5d6f76']];
 Object.assign(I, {
   book: '<path d="M12 6.500C10 5 7 4.500 3.500 4.800V18c3.500-.3 6.500.2 8.500 1.700 2-1.500 5-2 8.500-1.700V4.800C17 4.500 14 5 12 6.500ZM12 6.500v13.200"/>',
   grid: '<rect x="3.500" y="4" width="17" height="16" rx="2.500"/><path d="M3.500 9.500h17M3.500 14.700h17M9.300 4v16M14.900 4v16"/>',
   room: '<path d="M3 20.500h18M5 20.500V9M19 20.500V9M3 9h18M12 3v6"/><path d="M8.500 13.500h7v3h-7z" fill="currentColor"/>',
+  poll: '<path d="M5 20v-7M12 20V5M19 20v-10" stroke-width="4.200"/>',
   no: '<rect x="3.500" y="5" width="17" height="15.500" rx="2.500"/><path d="M3.500 10h17M8 2.800V7M16 2.800V7M9.500 13l5 5M14.500 13l-5 5"/>',
   ask: '<path d="M8.300 9a3.800 3.800 0 1 1 5.500 3.400c-1.200.6-1.800 1.300-1.800 2.600" stroke-width="2.600"/><circle cx="12" cy="19" r="1.700" fill="currentColor" stroke="none"/>',
 });
