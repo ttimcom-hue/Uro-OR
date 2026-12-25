@@ -1,25 +1,32 @@
-﻿# report-batch 選單
+﻿# report-batch 選單（檢查報告批量匯出；院內電腦、院外連線都能用）
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ps = Join-Path $root 'report-batch.ps1'
+function Run([string[]]$a) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ps @a }
 Write-Host '============================================'
-Write-Host '  報告／資料批次匯出（HIS-only，輸出只留本機）'
+Write-Host '  檢查報告批量匯出（HIS-only，輸出只留本機）'
 Write-Host '============================================'
-Write-Host '  1) 自動清單（讀設定裡的清單檔）'
-Write-Host '  2) 手動貼上清單（需填用途）'
-Write-Host '  3) 離線自我測試'
-Write-Host '  4) 院內校正 -Describe'
-Write-Host '  5) 列出有哪些研究主題'
+Write-Host '  先從 HIS 打開 inh8470 病人清單，選一位病人按一次「檢驗檢查」。'
 Write-Host ''
-$c = Read-Host '請選 1-5'
-if ($c -eq '5') { & powershell -NoProfile -ExecutionPolicy Bypass -File $ps -ListSources; Read-Host '按 Enter 結束'; return }
-if ($c -eq '3') { & powershell -NoProfile -ExecutionPolicy Bypass -File $ps -SelfTest; Read-Host '按 Enter 結束'; return }
+Write-Host '  1) 全自動小測試（1～2 位，先核對結果）'
+Write-Host '  2) 全自動（貼病歷號清單，每次上限 20 位）'
+Write-Host '  3) 全自動（讀清單檔）'
+Write-Host '  4) 跟隨模式（你自己一位一位點病人，它自動收）'
+Write-Host '  5) 檢查 qrylab 視窗（只讀，不點）'
+Write-Host '  6) 離線自我測試'
+Write-Host '  7) 列出有哪些研究主題'
+Write-Host ''
+$c = Read-Host '請選 1-7'
+if ($c -eq '6') { Run @('-SelfTest'); Read-Host '按 Enter 結束'; return }
+if ($c -eq '7') { Run @('-ListSources'); Read-Host '按 Enter 結束'; return }
 $src = Read-Host '研究主題（直接 Enter 用預設 exam-reports）'
 $srcArgs = @(); if ($src.Trim()) { $srcArgs = @('-Source', $src.Trim()) }
-if ($c -eq '1') { & powershell -NoProfile -ExecutionPolicy Bypass -File $ps -Auto @srcArgs }
-elseif ($c -eq '4') { & powershell -NoProfile -ExecutionPolicy Bypass -File $ps -Describe @srcArgs }
-elseif ($c -eq '2') {
-  $p = Read-Host '用途（照護說明或 IRB 編號）'
-  & powershell -NoProfile -ExecutionPolicy Bypass -File $ps -Manual @srcArgs -Purpose $p
-} else { Write-Host '沒有這個選項。' }
+switch ($c) {
+  '1' { Run (@('-Drive', '-Max', '2') + $srcArgs) }
+  '2' { Run (@('-Drive') + $srcArgs) }
+  '3' { $l = Read-Host '清單檔路徑（一行一個病歷號）'; Run (@('-Drive', '-List', $l) + $srcArgs) }
+  '4' { Run (@('-Follow') + $srcArgs) }
+  '5' { Run (@('-HisCheck') + $srcArgs) }
+  default { Write-Host '沒有這個選項。' }
+}
 Read-Host '按 Enter 結束'

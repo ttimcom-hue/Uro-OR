@@ -12,10 +12,6 @@
 在 ope1100 送出科別查詢／醫師查詢並按「轉檔」，匯出檔交給 or-sync。目前卡在 VB6「轉檔」鈕按不動，
 `btn-test.bat` 逐一試五種按法找出有效的。只按查詢與轉檔、不碰開單修改刪除、不存帳密。詳見 `or-export/README.txt`。
 
-## emr-open — 一鍵開舊版病歷（試作中）
-在已登入的 inh8470 病人清單填病歷號、按「查詢」、核對後按「病歷彙總」，由 HIS 自己打開舊版病歷（IE）。
-只按這兩顆，不碰住院醫囑；病歷號不寫進紀錄。先跑 `describe.bat`（只列控制項）、`test.bat`（只按查詢找按法）。詳見 `emr-open/README.txt`。
-
 ## report-batch — 報告批次擷取（HIS-only）
 檢查報告的 Impression 只在桌面 HIS。給一份病歷號清單（自動讀檔或手動貼上），
 逐一（固定間隔）讓 HIS 查詢、抓出 Impression，寫成 CSV。內建：每次上限、稽核紀錄
