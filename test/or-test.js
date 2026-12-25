@@ -86,6 +86,18 @@ const server = http.createServer((req, res) => {
   const C = db['config/main'].cfg;
   assert.ok(!C.res.some(x => x.id === 'a') && (C.exRes || {}).a === '測甲', '測甲從調度板住院醫師拿掉、名字留在 exRes');
 
+  // 4b. MR fusion 暫停（設定 mrfOff）：術前準備頁出現提醒；在提醒上取消勾選就恢復、存回設定
+  db['config/main'] = { ...db['config/main'], ts: Date.now() + 1e7, cfg: { ...db['config/main'].cfg, mrfOff: true } };
+  await p.goto(BASE + 'index.html#prep');
+  await p.reload();
+  await p.waitForTimeout(2500);
+  assert.ok(await p.$('#mrfOff'), 'fusion 暫停時術前準備頁要有提醒：' + (await p.textContent('main')).slice(0, 200));
+  await p.evaluate(() => { const e = document.querySelector('#mrfOff [data-ch="mrfOff"]'); e.checked = false; e.dispatchEvent(new Event('change', { bubbles: true })); });
+  await p.waitForTimeout(500);
+  assert.ok(!(await p.$('#mrfOff')), '取消勾選後提醒消失');
+  for (let t = 0; t < 30 && db['config/main'].cfg.mrfOff !== false; t++) await p.waitForTimeout(300);
+  assert.strictEqual(db['config/main'].cfg.mrfOff, false, '取消有存回設定');
+
   // 5. 沒有 JS 錯誤
   assert.deepStrictEqual(errs, [], '頁面錯誤：' + errs.join(' | '));
   await b.close();
