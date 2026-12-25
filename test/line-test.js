@@ -12,9 +12,9 @@ const ctx = {
   HtmlService: { createHtmlOutput: t => ({ t, html: 1 }) }, ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/X/exec' }) },
   CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, getAll: L => { const o = {}; L.forEach(k => { if (cache[k] != null) o[k] = cache[k]; }); return o; }, putAll: o => { Object.assign(cache, o); }, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
   LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
-  ContentService: { createTextOutput: t => ({ t }), MimeType: { JSON: 'json' } },
+  ContentService: { createTextOutput: t => ({ t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
   SpreadsheetApp: { flush() { flushed++; } },
-  Utilities: { newBlob: s => ({ getBytes: () => Buffer.from(s) }), formatDate: (d, tz, f) => new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10), base64Encode: () => 'B64', getUuid: () => 'aaaaaaaa-bbbb-4ccc-8ddd-' + String(++uu).padStart(12, '0') },
+  Utilities: { newBlob: s => ({ getBytes: () => Buffer.from(s) }), formatDate: (d, tz, f) => new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10), base64Encode: () => 'B64', base64EncodeWebSafe: b => Buffer.from(b).toString('base64url'), computeHmacSha256Signature: (v, k) => [...require('crypto').createHmac('sha256', k).update(v).digest()], getUuid: () => 'aaaaaaaa-bbbb-4ccc-8ddd-' + String(++uu).padStart(12, '0') },
   UrlFetchApp: { fetch: (url, o) => {
     if (/api-data\.line\.me.*message/.test(url)) return { getResponseCode: () => 200, getBlob: () => ({ getContentType: () => 'image/jpeg', getBytes: () => [1, 2, 3] }) };
     if (/richmenu|githubusercontent|loading\/start/.test(url)) { menu.push({ url, m: o.method || 'get', b: o.contentType === 'application/json' ? JSON.parse(o.payload) : o.payload }); return { getResponseCode: () => (menuBad && menuBad.test(url) ? 500 : 200), getContentText: () => '{"richMenuId":"rm' + menu.length + '"}', getBlob: () => ({ getBytes: () => [9] }) }; }
@@ -52,16 +52,15 @@ assert.strictEqual(hook([text('今天午餐吃什麼')]).length, 0);
 assert.ok(/全部用按的/.test(reply(hook([text('說明')]))));
 // 還沒綁定按出席 → 提醒先綁定＋卡片
 let r = hook([text('出席')]);
-assert.ok(/我是/.test(reply(r)));
-assert.strictEqual(r[0].body.messages[1].type, 'flex');
-assert.strictEqual(r[0].body.messages[1].contents.contents.length, 1);   // 只有 Seminar，晨會不列
+assert.strictEqual(r[0].body.messages.length, 1); assert.ok(/不會另外回覆/.test(JSON.stringify(r)) && !/displayText/.test(JSON.stringify(r)));
+assert.strictEqual(r[0].body.messages[0].contents.contents.length, 1);   // 只有 Seminar，晨會不列
 // 綁定（全名、簡稱都可以）
 assert.ok(/已綁定：王小明/.test(reply(hook([text('我是 王小明醫師')]))));
 assert.strictEqual(JSON.parse(props.LINE_USERS).U1, 'r1');
 assert.ok(/找不到/.test(reply(hook([text('我是 陌生人', { type: 'user', userId: 'U9' })]))));
 // 按「參加」→ 寫進行事曆出席
 const key = 'e:x1@' + addD(3);
-assert.ok(/參加/.test(reply(hook([{ type: 'postback', replyToken: 'rt', source: { type: 'group', groupId: 'g1', userId: 'U1' }, postback: { data: 'att|' + key + '|y' } }]))));
+assert.strictEqual(hook([{ type: 'postback', replyToken: 'rt', source: { type: 'group', groupId: 'g1', userId: 'U1' }, postback: { data: 'att|' + key + '|y' } }]).length, 0, '群組登記不回覆');
 assert.strictEqual(store['calendar/events'].att[key].r1, 'y');
 // 值班（調度板＋急診＋休假代理）
 r = reply(hook([text('值班')]));
@@ -118,14 +117,14 @@ assert.ok(!ctx.cal['l:m2']);
     for (const src of [undefined, { type: 'user', userId: 'U1' }]) {
       const before = nn(); assert.ok(/直接打公告內容/.test(reply(hook([pb('do|post', src)]))));
       if (!src) assert.strictEqual(hook([text('別人在聊天', { type: 'group', groupId: 'g1', userId: 'U2' })]).length, 0);
-      let k = acts(hook([text('週五聚餐', src)])); assert.strictEqual(k.length, 3); assert.strictEqual(nn(), before, '還沒確認不能發');
+      let k = acts(hook([text('週五聚餐', src)])); assert.strictEqual(k.length, 4); assert.strictEqual(nn(), before, '還沒確認不能發');
       if (!src) assert.strictEqual(hook([text('接下來只是聊天')]).length, 0);
       assert.ok(/自己按/.test(reply(hook([pb(k[0], { type: 'group', groupId: 'g1', userId: 'U2' })]))));
       const o = hook([pb(k[0], src)]); assert.ok(/已同步/.test(reply(o)) && /也放進行事曆/.test(JSON.stringify(o))); assert.strictEqual(nn(), before + 1); assert.strictEqual(store['line/notices'].items[0].text, '週五聚餐');
       assert.ok(/處理過/.test(reply(hook([pb(k[0], src)])))); assert.strictEqual(nn(), before + 1);
       assert.strictEqual(hook([pb(k[1], src)]).length, 1); }
     // 私訊直接貼一段文字 → 問要做什麼；取消就不存；太短 → 給選單
-    const D = { type: 'user', userId: 'U1' }; let k = acts(hook([text('12/20 18:30 某會議 地點在大講堂', D)])); assert.strictEqual(k.length, 3); assert.ok(/沒有發布/.test(reply(hook([pb(k[2], D)])))); assert.ok(/處理過/.test(reply(hook([pb(k[0], D)]))));
+    const D = { type: 'user', userId: 'U1' }; let k = acts(hook([text('12/20 18:30 某會議 地點在大講堂', D)])); assert.strictEqual(k.length, 4); assert.ok(/沒有發布/.test(reply(hook([pb(k[3], D)])))); assert.ok(/處理過/.test(reply(hook([pb(k[0], D)]))));
     assert.ok(/選單/.test(reply(hook([text('嗯嗯', D)])))); assert.strictEqual(nn(), n0 + 2); store['line/notices'].items.splice(0, 2); }
   assert.strictEqual(hook([pb('do|nope')]).length + hook([pb('xx')]).length + hook([pb('')]).length, 0);
   assert.ok(last(hook([pb('do|cal')])).quickReply.items.some(x => x.action.data === 'do|menu'));
@@ -182,7 +181,7 @@ assert.ok(!ctx.cal['l:m2']);
   const same = a => { const x = reply(hook([pb(a)])), n1 = reads.slice(), y = reply(hook([pb(a)], '', 1)); assert.strictEqual(x, y); assert.deepStrictEqual(reads, [], a + ' 第二次還在讀：' + reads); return n1; };
   for (const a of ['today', 'duty', 'mine', 'myduty', 'cal', 'mtg', 'note', 'att', 'who']) { const n = same('do|' + a); assert.ok(n.length <= 2, a + ' 讀太多次：' + n); }
   same('nr|' + key); same('do|duty|' + addD(-40));
-  hook([pb('do|mine')]); hook([pb('att|' + key + '|m')], '', 1); assert.ok(/我：未定/.test(JSON.stringify(hook([pb('do|att')], '', 1)[0].body))); assert.deepStrictEqual(reads, ['calendar/events'], '只重讀改過的那份'); assert.ok(flushed > 0);
+  hook([pb('do|mine')]); hook([pb('att|' + key + '|m')], '', 1); assert.ok(/我：未定/.test(JSON.stringify(hook([pb('do|att', { type: 'user', userId: 'U1' })], '', 1)[0].body))); assert.deepStrictEqual(reads, ['calendar/events'], '只重讀改過的那份'); assert.ok(flushed > 0);
   assert.ok(!Object.keys(cache).some(k => /機密術式/.test(cache[k])), '刀的內容不進快取');
   // 快取是昨天的、壞掉、超過 100 KB：都當作沒有，答案照樣對
   Object.keys(cache).filter(k => /^ln:/.test(k)).forEach(k => { cache[k] = cache[k].replace(/"d":"[\d-]+"/, '"d":"2020-01-01"'); }); assert.ok(/☀️/.test(reply(hook([pb('do|today')], '', 1)))); assert.ok(reads.length > 0);
@@ -209,11 +208,12 @@ assert.ok(!ctx.cal['l:m2']);
     const seen = new Set(), todo = [...start], got = new Set();
     const find = x => { if (!x || typeof x !== 'object') return; if (x.quickReply && !quick) { const y = Object.assign({}, x); delete y.quickReply; return find(y); } if (x.type === 'postback' && x.data) todo.push(x.data); Object.values(x).forEach(find); };
     while (todo.length) {
-      const a = todo.shift(), d = a.split('|'), k = d[0] === 'do' ? d[0] + d[1] + (d[1] === 'remind' ? d[2] : '') : d[0] + (d[0] === 'draft' ? d[2] : '');
+      const a = todo.shift(), d = a.split('|'), k = d[0] === 'do' ? d[0] + d[1] + (d[1] === 'remind' ? d[2] : '') : d[0] + (['draft', 'poll'].includes(d[0]) ? d[2] : '');
       if (seen.has(k)) continue; seen.add(k); got.add(d[0]); if (d[0] === 'do') got.add('do|' + d[1]);
       if (d[1] === 'sw') continue;   // 換頁由手機完成
       if (d[1] === 'img') cache['lineimg:' + o.userId] = JSON.stringify({ id: 'mx', name: '' });
-      const out = hook([{ type: 'postback', replyToken: 'rt', source: o, postback: { data: a, params: {} } }]); assert.ok(out.length, '按了沒反應：' + a); out.forEach(x => find(x.body));
+      const out = hook([{ type: 'postback', replyToken: 'rt', source: o, postback: { data: a, params: {} } }]); assert.ok(out.length || (o.type === 'group' && vm.runInContext('lineIsAns_', ctx)(d)), '按了沒反應：' + a); out.forEach(x => find(x.body));
+      if (d[1] === 'newpoll') hook([text('週五聚餐誰要來', o)]).forEach(x => find(x.body));
       if (d[1] === 'post') hook([text('測試公告內容', o)]).forEach(x => find(x.body));
     }
     return got;
@@ -222,7 +222,7 @@ assert.ok(!ctx.cal['l:m2']);
   const datas = j => (j.match(/"data":"([^"]+)"/g) || []).map(x => x.slice(8, -1));
   for (const [name, s0, o, quick] of [['群組手機', ctx.S1, { type: 'group', groupId: 'g1', userId: 'U1' }, 1], ['群組電腦', ctx.S1, { type: 'group', groupId: 'g1', userId: 'U1' }, 0], ['私訊', ctx.S2, { type: 'user', userId: 'U1' }, 1]]) {
     const got = crawl(datas(s0), o, quick);
-    const skip = ['who!', 'do|menu'].concat(quick && o.type === 'group' ? [] : ['do|last']);   // who!＝改綁別人時才出現；menu＝選單本身；「用剛剛那張」只有手機群組需要
+    const skip = ['who!', 'do|menu'].concat(o.type === 'group' ? ['nr'] : []).concat(quick && o.type === 'group' ? [] : ['do|last']);   // nr＝看結果，群組改開網頁；who!＝改綁別人時才出現；menu＝選單本身；「用剛剛那張」只有手機群組需要
     const miss = kinds.concat(ops.map(x => 'do|' + x), cmds.map(c => 'do|' + c[1])).filter(x => !got.has(x) && !skip.includes(x));
     assert.deepStrictEqual([...new Set(miss)], [], name + '：這些功能沒有按鈕');
   }
@@ -355,10 +355,10 @@ assert.ok(/還沒開放/.test(reply(hook([text('讀書', { type: 'user', userId:
   store['common/people'] = { people: [{ id: 'r1', n: '小明', full: '王小明', role: 'R', lv: 'R3' }, { id: 'r3', n: '外外', full: '陳外外', role: 'R', lv: 'R1', on: false }, { id: 'v1', n: '主治', full: '趙主治', role: 'VS' }] };
   const nx = new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7), 1)), mo = nx.toISOString().slice(0, 7), M = +mo.slice(5), sat = []; for (let d = 1; d <= new Date(Date.UTC(+mo.slice(0, 4), M, 0)).getUTCDate(); d++) if (new Date(Date.UTC(+mo.slice(0, 4), M - 1, d)).getUTCDay() === 6) sat.push(d);
   ctx.mc.items = [{ d: mo + '-' + String(sat[2]).padStart(2, '0'), title: 'TUA 半年會', kind: '醫學會' }, { d: mo + '-' + String(sat[1]).padStart(2, '0'), title: 'TUA 半年會 投稿截止', kind: '投稿截止' }];
-  const who = u => ({ type: 'group', groupId: 'g1', userId: u }), pb = (data, u) => ({ type: 'postback', replyToken: 'rt', source: who(u), postback: { data } });
+  const who = u => ({ type: 'user', userId: u }), pb = (data, u) => ({ type: 'postback', replyToken: 'rt', source: who(u), postback: { data } });
   let q = hook([text('週六調查', who('U1'))]), j = JSON.stringify(q[0].body.messages[0]);
   assert.ok(j.includes(`${M}/${sat[2]} 不能（半年會）`) && j.includes(`"${M}/${sat[1]} 不能"`) && /補休/.test(j));
-  assert.strictEqual(hook([text('週六要開刀嗎', who('U1'))]).length, 0, '聊天不回');
+  assert.strictEqual(hook([text('週六要開刀嗎', { type: 'group', groupId: 'g1', userId: 'U1' })]).length, 0, '聊天不回');
   q = hook([pb(`sat|${mo}|${sat[0]}`, 'U1')]); j = JSON.stringify(q[0].body); assert.ok(j.includes(`who|r3|sat|${mo}|${sat[0]}`), '外run 的人也在名單');
   assert.ok(/無法出勤/.test(reply(hook([pb(`who|r3|sat|${mo}|${sat[0]}`, 'U1')])))); assert.deepStrictEqual(store[`roster/${mo}/p/r3`].sx, { [sat[0]]: 1 });
   store[`roster/${mo}/p/r3`].req = { 5: 'x' };
@@ -369,5 +369,41 @@ assert.ok(/還沒開放/.test(reply(hook([text('讀書', { type: 'user', userId:
   hook([text('週六都可以', who('U2'))]); assert.deepStrictEqual(store[`roster/${mo}/p/r1`].sx, {});
   store['roster/' + mo] = { sx: { r1: { [sat[0]]: '年休' } } }; r = reply(hook([text('週六統計', who('U2'))])); assert.ok(/王小明\(年休\)/.test(r) && /大家都回覆/.test(r), r);
   hook([text('我是 趙主治', who('U3'))]); assert.ok(/只需要住院醫師/.test(reply(hook([pb(`sat|${mo}|ok`, 'U3')]))));
+}
+{ // ---------- 群組調查不洗版 ----------
+  const g = u => ({ type: 'group', groupId: 'g9', userId: u }), pb = (data, u, o) => hook([{ type: 'postback', replyToken: 'rt', source: o || g(u), postback: { data } }]), dmx = u => ({ type: 'user', userId: u });
+  delete props.LINE_USERS; delete props.LINE_PEND; Object.keys(cache).forEach(k => delete cache[k]); ctx.mc.items = []; store['line/polls'] = undefined;
+  const N = 10; store['common/people'] = { people: Array.from({ length: N }, (_, i) => ({ id: 'p' + i, n: '甲' + i, full: '測試甲' + i, role: 'R', lv: 'R3' })).concat([{ id: 'vs', n: '主治', full: '趙主治', role: 'VS' }]) };
+  store['calendar/events'] = { events: [{ id: 'z1', title: '某演講', cat: 'sem', date: addD(3), time: '18:30', aud: 'R' }], att: {} };
+  const key = 'e:z1@' + addD(3), nx = new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7), 1)), mo = nx.toISOString().slice(0, 7), sat = vm.runInContext('lineSatDays_', ctx)(mo); delete store['roster/' + mo];
+  // 第一輪：大家都沒選過名字，每人按出席＋兩個週六 → 只有一張名字卡；選了名字就補登，也不回
+  let n = 0; for (let i = 0; i < N; i++) for (const d of ['att|' + key + '|' + (i % 2 ? 'n' : 'y'), `sat|${mo}|${sat[0]}`, `sat|${mo}|${sat[1]}`]) n += pb(d, 'G' + i).length;
+  assert.strictEqual(n, 1, '名字卡只貼一張'); assert.deepStrictEqual(store['calendar/events'].att, {});
+  for (let i = 0; i < N; i++) assert.strictEqual(pb('who|p' + i, 'G' + i).length, 0);
+  assert.strictEqual(Object.keys(store['calendar/events'].att[key]).length, N); for (let i = 0; i < N; i++) { assert.strictEqual(store['calendar/events'].att[key]['p' + i], i % 2 ? 'n' : 'y'); assert.deepStrictEqual(store[`roster/${mo}/p/p${i}`].sx, { [sat[0]]: 1, [sat[1]]: 1 }); }
+  assert.strictEqual(props.LINE_PEND, '{}');
+  // 第二輪：0 則。群組重複按同一天不會取消；都可以＝清掉重來
+  n = 0; for (let i = 0; i < N; i++) { n += pb('att|' + key + '|m', 'G' + i).length + pb(`sat|${mo}|${sat[0]}`, 'G' + i).length; } assert.strictEqual(n, 0); assert.deepStrictEqual(store[`roster/${mo}/p/p0`].sx, { [sat[0]]: 1, [sat[1]]: 1 });
+  assert.strictEqual(pb(`sat|${mo}|ok`, 'G0').length, 0); assert.deepStrictEqual(store[`roster/${mo}/p/p0`].sx, {});
+  // 出錯才說，一樣的錯只說一次
+  hook([text('我是 趙主治', g('GV'))]); assert.ok(/只需要住院醫師/.test(reply(pb(`sat|${mo}|ok`, 'GV')))); assert.strictEqual(pb(`sat|${mo}|ok`, 'GV').length, 0);
+  // 待補登的太多：不超過屬性上限
+  for (let i = 0; i < 80; i++) for (let j = 0; j < 4; j++) pb(`sat|${mo}|${sat[j]}`, 'X'.repeat(30) + i); assert.ok(props.LINE_PEND.length <= 8100 && JSON.parse(props.LINE_PEND)['X'.repeat(30) + 79].a.length === 4); delete props.LINE_PEND;
+  // 自訂調查：打問題＋選項 → 確認 → 卡片；群組按了不回，改答案以最後一次為準
+  assert.ok(/直接打要問的事/.test(reply(pb('do|newpoll', 'G0')))); let q = JSON.stringify(hook([text('便當要哪一種？\n1. 葷\n2. 素\n・不用', g('G0'))])[0].body); assert.ok(/・葷/.test(q) && !store['line/polls']);
+  r = pb(q.match(/draft\|\w+\|poll/)[0], 'G0'); const P = store['line/polls'].items[0]; assert.deepStrictEqual([P.q, P.o, P.bi], ['便當要哪一種？', ['葷', '素', '不用'], 'p0']); assert.strictEqual(r.length, 1);
+  n = 0; for (let i = 0; i < N; i++) n += pb(`poll|${P.id}|${i % 3}`, 'G' + i).length; n += pb(`poll|${P.id}|1`, 'G0').length; assert.strictEqual(n, 0);
+  assert.strictEqual(store['line/polls'].items[0].a.p0, 1); assert.ok(/你選了：素/.test(JSON.stringify(pb(`poll|${P.id}|show`, 'G0', dmx('G0'))[0].body))); assert.ok(/✓/.test(reply(pb(`poll|${P.id}|2`, 'G0', dmx('G0')))));
+  // 沒寫選項 → 參加／不參加／未定；病歷號擋下
+  pb('do|newpoll', 'G1', dmx('G1')); q = JSON.stringify(hook([text('週五聚餐', dmx('G1'))])[0].body); assert.ok(/・不參加/.test(q)); assert.ok(/到群組|在群組/.test(reply(pb(q.match(/draft\|\w+\|poll/)[0], 'G1', dmx('G1')))));
+  assert.ok(/還沒回答的調查/.test(reply(pb('do|mine', 'G2', dmx('G2')))));
+  pb('do|newpoll', 'G1', dmx('G1')); q = JSON.stringify(hook([text('床號 12345678 誰去', dmx('G1'))])[0].body); assert.ok(/病歷號/.test(reply(pb(q.match(/draft\|\w+\|poll/)[0], 'G1', dmx('G1'))))); assert.strictEqual(store['line/polls'].items.length, 2);
+  // 看結果：網址簽章對才給；內容跟實際答案一樣
+  const get = (k, s) => JSON.parse(ctx.doGet({ parameter: { action: 'linesv', k, s } }).t);
+  const link = j => { const u = new URL(j.match(/https:[^"]*survey\.html[^"]*/)[0]); return [u.searchParams.get('k'), u.searchParams.get('s')]; };
+  let L = link(JSON.stringify(pb(`poll|${P.id}|show`, 'G0')[0].body)), v = get(...L); assert.ok(v.ok && /葷 3：/.test(v.value) && /素 3：/.test(v.value) && /不用 4：測試甲0/.test(v.value) && /還沒回覆 1：趙主治/.test(v.value), JSON.stringify(v));
+  assert.ok(!get(L[0], 'x').ok && !get('sat:' + mo, L[1]).ok && !get('', '').ok); L = link(JSON.stringify(pb('do|att', 'G0')[0].body)); assert.ok(/未定 10/.test(get(...L).value)); L = link(JSON.stringify(pb('do|sat', 'G0')[0].body)); assert.ok(/星期六無法出勤/.test(get(...L).value));
+  // 只有發起人能結束；結束後按了會說
+  assert.ok(/只有發調查的人/.test(reply(pb(`poll|${P.id}|end`, 'G1')))); assert.ok(/已結束/.test(reply(pb(`poll|${P.id}|end`, 'G0')))); assert.ok(/已經結束/.test(reply(pb(`poll|${P.id}|0`, 'G3')))); assert.strictEqual(pb(`poll|${P.id}|0`, 'G4').length, 0);
 }
 console.log('✓ 通過');
