@@ -735,14 +735,14 @@ function write(){return `<div class="card"><h2>✍️ 寫一篇論文的順序</
 
 /* ===== 投 Urological Science ===== */
 const US_STEPS=[
- ['照投稿須知排版','分成 title page（作者、機構、通訊作者、致謝）和去識別的 blinded manuscript；keywords 和字數兩份都要放。'],
- ['附報告指引 checklist','觀察性研究 STROBE、手術病例系列 PROCESS、病例報告 CARE；checklist 上填頁碼。'],
- ['先跑 Paperpal 預檢','投稿系統要求附預檢報告，免費版就夠。投 Letter 時它會提醒沒有摘要、不是 IMRaD 架構，可以不理。'],
- ['先收齊共同作者資料','系統要填每位作者的英文姓名、機構和 email，臨時問很花時間，寫稿時就先收好。'],
+ ['先跑 Paperpal 預檢','須知規定先到 <a href="https://preflight.paperpal.com/partner/lww/urological-science/v2/submit" target="_blank" rel="noopener">Paperpal 預檢</a>檢查，再到 Editorial Manager 投稿，免費版就夠。投 Letter 時它會提醒沒有摘要、不是 IMRaD 架構，可以不理。'],
+ ['照投稿須知排版','分成 title page（作者、單位、通訊作者、利益衝突、經費、running title）和去識別的 blinded manuscript；全文 double space、每頁編頁碼，不要自己加行號。原著 3,000 字、摘要 300 字內（Purpose／Materials and Methods／Results／Conclusion）、圖＋表最多 6 個。'],
+ ['附報告指引 checklist','原著和系統性回顧投稿時一定要附（沒附算不完整）：觀察性研究 STROBE、隨機試驗 CONSORT、系統性回顧 PRISMA、病例報告 CARE；checklist 上填頁碼。'],
+ ['先收齊共同作者資料','每位作者的英文姓名、單位、email，title page 和系統都要填；怎麼填看下面的<a href="#authors">作者資料怎麼填</a>。'],
  ['寫 cover letter','說明研究重點、為什麼適合這本期刊、沒有一稿多投、IRB 編號。'],
- ['聲明自己確認','利益衝突、經費、倫理審查、AI 使用聲明由作者本人逐項確認。'],
- ['Build PDF for Approval','系統把所有檔案組成一份 PDF，從頭看一次（圖表、字型、作者順序）再按送出。'],
- ['修稿時','審稿回覆在系統裡沒有專門的檔案類型，用 Cover Letter 類別上傳；修改處標顏色、回覆寫頁碼行號。']];
+ ['聲明自己確認','利益衝突（Conflicts of Interest）、經費（Source of Funding）、倫理審查（Ethical Statement）、資料可得性（Data Availability Statement）、AI 使用聲明，由作者本人逐項確認。'],
+ ['Build PDF for Approval','系統把所有檔案組成一份 PDF，從頭看一次（圖表、字型、作者順序）再按送出。送出的帳號就是之後唯一能改稿的人，先看下面的<a href="#usrev">誰能送 revision</a>。'],
+ ['修稿時','逐條回覆用 Response to Reviewers 類別上傳（須知這樣寫；系統選單找不到才用 Cover Letter）；修改稿要傳標記版（Marked）和乾淨版（Clean）兩份，修改處標顏色、回覆寫頁碼行號，圖片要重新做品質檢查。第一次修稿時<b>每位作者都要自己</b>完成著作權轉讓（CTA）和利益揭露，沒完成不會進排版。']];
 const US_CHECK=[
  'Kaplan-Meier 圖下方的 number at risk 要和分析用的族群一致（例如配對後的族群，不是配對前）。',
  '有做傾向分數配對就附配對前後的 SMD（標準化差異），可以放補充資料。',
@@ -751,6 +751,40 @@ const US_CHECK=[
  '每張表、每張圖都要在內文引用到，順序和編號一致。',
  '名詞要定義清楚：例如「不適合某治療」的判定標準、手術方式有哪幾種要分開說明。',
  '結論不要說得比資料強：回溯研究避免寫「不劣於」「證明」，改用「相近」「可能」。'];
+/* 作者資料：科內慣例最後兩位作者（照 Tim 給的原文）；email 一律填本人或本人同意的信箱，CTA／利益揭露由每位作者自己完成 */
+const US_LAST=[['Steven K. Huang','Division of Urology, Department of Surgery, Chi Mei Medical Center, Tainan, Taiwan'],['Allen W. Chiu','Department of Urology, Shin Kong Wu Ho-Su Memorial Hospital, Taipei, Taiwan']];
+const US_AU_COPY=[
+ ['title page 的作者列（最後兩位）',`…, ${US_LAST[0][0]}¹, ${US_LAST[1][0]}²\n\n¹${US_LAST[0][1]}\n²${US_LAST[1][1]}`],
+ ['請長官自己確認的短訊息',`○○長官您好，我們準備把〈【題目】〉投 Urological Science，作者排序：【作者列】，您列為【第幾／通訊】作者，稿件附上，請您過目是否同意掛名與投稿。
+投稿後期刊會寄著作權轉讓（CTA）與利益揭露的確認信到您的信箱（【信箱】），需要您本人點連結確認；要填的內容我們已整理如下，照著勾就好：
+・利益衝突：【無／有，內容】
+・經費來源：【】
+謝謝您！`]];
+function usAuthors(){return `<div class="card" id="authors"><h2>✍️ 作者資料怎麼填</h2>
+ <ol class="steps">
+  <li><b>先列好每位作者</b>：英文姓名（First name、Middle initial、Last name）、學位、投稿當時的單位（科別、醫院、城市、國家）、email，title page 和 Editorial Manager 都要填同一份，ORCID 有就填。</li>
+  <li><b>作者資格（須知 3.2）</b>：每位作者都要實際參與研究設計、資料分析或寫作／修改，看過稿件並同意投稿；須知也要寫出每位作者的貢獻（Acknowledgments 用縮寫，例如「AX designed research; …」）。</li>
+  <li><b>email 填本人的</b>：期刊會寄 CTA 和利益揭露給每位作者，要<b>本人</b>點連結確認，不能由我們代填（等於用別人的名義簽署）。長官忙的話：email 填本人或本人同意使用的信箱（例如本人授權的秘書信箱），我們先把要填的內容整理好，再傳下面的短訊息請長官自己點一下。</li>
+  <li><b>作者有變動</b>：投稿後增減作者或改順序，要全部作者書面同意，送編輯部核可。</li></ol>
+ <h3>科內慣例：最後兩位作者</h3>
+ <p class="muted">科內論文預設把這兩位排在最後。投稿前要讓兩位看過稿件並同意掛名，而且實際貢獻要符合上面的作者資格；姓名、順序和單位照下面的格式。</p>
+ ${US_AU_COPY.map(([t,v],i)=>`<h3>${t}</h3><pre class="out">${esc(v)}</pre><div class="row"><button class="btn small" data-act="ucopy" data-i="${i}">📋 複製</button></div>`).join('')}</div>`}
+function usRev(){return `<div class="card" id="usrev"><h2>🔐 誰能送 revision</h2><ul>
+  <li>投稿後只有<b>通訊作者（用自己帳號送出的人）</b>能改稿、送 revision；Editorial Manager 裡其他共同作者通常只能看 PDF。</li>
+  <li><b>最好的做法</b>：投稿前就講好由誰的帳號送出，修稿時請那位主治醫師本人登入送出；或把住院醫師列為 co-corresponding author。</li>
+  <li><b>co-corresponding 不一定能改</b>：title page 寫兩位通訊作者，系統裡通常還是只有送出的那個帳號能操作；能不能讓第二位也編輯，投稿前先寫信問編輯部確認。要換通訊作者，也是寫信請編輯部改。</li>
+  <li><b>要用主治醫師的帳號</b>：先取得本人同意，請本人登入或當面操作；不要把密碼寫在任何地方，也不要存在電腦或網站裡。</li></ul></div>`}
+const US_ODD=[
+ '利益揭露什麼時候填：3.4 寫「第一次修稿時」每位作者填，6.10 寫投稿時就要上傳一份利益衝突檔案。',
+ '同儕審查：寫「雙盲」（作者和審稿人互不知道），同一段又寫「審稿人知道作者是誰」。',
+ '原著的段落：5.1 列 Abstract、Introduction、Materials and methods、Results、Discussion、References；第 6 節多了 Conclusion、Ethical Statement、Funding Source、Data Availability Statement。',
+ '摘要各段的說明對不上：Purpose 寫「研究背景」、Materials and Methods 寫「研究目的、假說」。',
+ 'Short Communication：表格寫摘要 200 字內，5.4 又寫可以不用摘要。',
+ '作者貢獻寫在哪：3.2 說放在註腳，6.8 說寫在 Acknowledgments。',
+ '作者 email 寫在哪：8.2 說寫在「footnotes page」，6.1 的 title page 只要求通訊作者的 email。',
+ '參考文獻作者數：寫「最多列 6 位、7 位以上列前 3 位加 et al.」，範例標題卻是「More than seven authors」。',
+ '動物實驗倫理：3.5 引用 ARRIVE，6.4 又寫 CPCSEA（印度的動物實驗委員會規範）。',
+ '修稿回覆：須知寫用 Response to Reviewers 類別上傳，科內以前投稿時系統沒有這個類別、用 Cover Letter 上傳。'];
 function us(){return `<div class="card"><h2>🎯 為什麼先想 Urological Science</h2><ul>
   <li>泌尿科專科醫師加分裡，<b>Urological Science 和 JCR 前 34% 的期刊同分</b>：原著 3 分、文獻回顧或病例分析 2 分、Letter、病例報告或短評 1 分。</li>
   <li>投其他 SCI 期刊時，文中每引用一篇 Urological Science 的文章加 0.3 分，最多 1 分。</li>
@@ -758,12 +792,16 @@ function us(){return `<div class="card"><h2>🎯 為什麼先想 Urological Scie
   <li>共同作者人數會影響得分；規則以學會最新公告為準。</li></ul>
  <div class="row"><a class="btn" href="study.html#bonus">🧮 讀書網站加分試算</a></div></div>
  <div class="card"><h2>📮 投稿步驟（Urological Science 投稿系統）</h2><p class="muted">寫稿、檢查、準備投稿文件都可以用<a href="#write">寫作分頁的 AI 輔助示範</a>先做。</p><ol class="steps">${US_STEPS.map(([a,b])=>`<li><b>${a}</b>：${b}</li>`).join('')}</ol></div>
+ ${usAuthors()}
+ ${usRev()}
  <div class="card"><h2>🔎 送出前自己對一次：編輯初審常被退回的地方</h2><p class="muted">投稿後編輯會先做技術檢查，沒過就退回修改，還沒送外審就多花一個來回。下面是科內實際被要求修改過的地方。</p><ul>${US_CHECK.map(x=>`<li>${x}</li>`).join('')}</ul></div>
  <div class="card"><h2>💬 科內投稿經驗</h2><ul>
   <li><b>先投高、再改投</b>：可以先投影響係數較高的期刊，沒上再改投 Urological Science。每換一本都要重排格式、換 checklist 和作者聲明表，一篇稿子這樣換三、四本、花兩個月很常見，所以第一版就照最嚴的格式寫。</li>
   <li><b>被退稿不一定結束</b>：有一篇病例系列被退稿後，寫信問主編能不能改成 Letter，主編同意後引用原稿編號重新投。</li>
   <li><b>審稿回覆有期限</b>：收到修稿通知就把截止日記到<a href="#papers">論文進度</a>，回覆可以用<a href="#write">寫作</a>的回覆原則逐條寫。</li>
-  <li><b>作者順序、通訊作者</b>先和主治醫師講好再開始寫。</li></ul></div>
+  <li><b>作者順序、通訊作者</b>先和主治醫師講好再開始寫；誰用自己的帳號投稿也一起講好（之後只有他能送 revision）。</li></ul></div>
+ <div class="card"><h2>⚠️ 投稿須知裡前後不一致的地方</h2><p class="muted">以下是 2026 年 3 月版須知自己寫得不一致的地方，網站不替你猜；遇到時照期刊系統實際要求的做，不確定就寫信問編輯部（urological.science@tua.org.tw）。</p><ul>${US_ODD.map(x=>`<li>${x}</li>`).join('')}</ul>
+  <div class="row"><a class="btn small" href="https://journals.lww.com/urosci/pages/instructionsforauthors.aspx" target="_blank" rel="noopener">📄 官方投稿須知（英文）</a></div></div>
  <div class="card"><h2>🔗 查期刊</h2><ul>
   <li><a href="https://jcr.clarivate.com/jcr/browse-journals" target="_blank" rel="noopener">JCR（Journal Citation Reports）</a>：查期刊排名落在前 34% 還是哪一段。</li>
   <li><a href="https://mjl.clarivate.com/" target="_blank" rel="noopener">Master Journal List</a>：確認期刊有沒有被 SCI（SCIE）收錄。</li>
@@ -963,6 +1001,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
   try{R.cfg=await api('rs.cfg',{cfg:c});rsCache(R);toast('設定已儲存');render()}catch(x){toast('沒有存成功：'+x.message)}}
  else if(a==='gcopy'){const w=GEN_F.map(([k])=>phi(G[k])).find(Boolean);if(w){toast('研究資訊裡有'+w+'，請拿掉再複製');render();return}const ok=await copyText(genPrompt());toast(ok?'已複製，貼到你的 AI 就可以':'複製失敗，請手動選取')}
  else if(a==='scopy'){const ok=await copyText(SUBMIT_STAGES[+t.dataset.i][2]);toast(ok?'已複製，貼到你的 AI，把【】換成你的內容':'複製失敗，請手動選取')}
+ else if(a==='ucopy'){const ok=await copyText(US_AU_COPY[+t.dataset.i][1]);toast(ok?'已複製，把【】換成你的內容':'複製失敗，請手動選取')}
  else if(a==='tcopy'){const ok=await copyText(PAPER_TYPES[+t.dataset.i][2]);toast(ok?'已複製，貼到你的 AI，把【】換成你的內容':'複製失敗，請手動選取')}
  else if(a==='pcopy'){const ok=await copyText(AI_STEPS[+t.dataset.i][2]);toast(ok?'已複製，貼到你的 AI，把【】換成你的內容':'複製失敗，請手動選取')}
  else if(a==='gskill'){const bl=new Blob([genSkill()],{type:'text/markdown'}),u=URL.createObjectURL(bl),l=document.createElement('a');l.href=u;l.download='SKILL.md';document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
