@@ -121,7 +121,11 @@ for($i=0;$i -lt ($WaitSec*2);$i++){
  foreach($t in (Get-Tops)){
    if(-not $before.ContainsKey([string]$t)){
      $ok=Find-Button $t '確定'
-     if($ok -ne [IntPtr]::Zero){ Log ("找到確定視窗 hwnd={0}，按確定" -f $t); Click-Ctrl $ok; $confirmed=$true; break }
+     if($ok -ne [IntPtr]::Zero){
+       # 只按轉檔完成訊息（Have write the file…）的「確定」；其他視窗的確定（例如送出手術單）一律不按
+       $msg=(@(Get-Kids $t | Where-Object { (ClassOf $_) -match '(?i)static' } | ForEach-Object { Norm (TextOf $_) }) -join '')
+       if($msg -notmatch 'Havewritethefile'){ Log '跳出的「確定」視窗不是轉檔完成訊息，為了安全不按，停止。'; exit 5 }
+       Log ("找到轉檔完成訊息 hwnd={0}，按確定" -f $t); Click-Ctrl $ok; $confirmed=$true; break }
    }
  }
  if($confirmed){ break }

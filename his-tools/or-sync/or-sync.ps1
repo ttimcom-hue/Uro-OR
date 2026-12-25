@@ -384,6 +384,56 @@ Sp Davinci Partial nephrectomy
     $Cfg.OutDir = $oldOut
   }
 
+  # 第五個案例：新版 ope1100（2.0.42）的 .ods：第 1 列醫院名稱、第 2 列查詢條件、第 4 列欄名，有工作表1～3（資料在工作表1）；
+  # 日期 MM/DD/YYYY、時 0830／TF1／小夜；同一位病人同一時段好幾個術式；刀別「已刪」（全部假資料）
+  $oldOut = $Cfg.OutDir
+  try {
+    $Cfg.OutDir = Join-Path ([IO.Path]::GetTempPath()) ('ortest-' + [Guid]::NewGuid().ToString('N'))
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
+    $cell = { param($v) '<table:table-cell><text:p>' + [Security.SecurityElement]::Escape([string]$v) + '</text:p></table:table-cell>' }
+    $trow = { param($vals) '<table:table-row>' + (($vals | ForEach-Object { & $cell $_ }) -join '') + '</table:table-row>' }
+    $hd = @('病歷號','姓名','床號','手術日','時','手術師','癌','手術位置','手術名稱','特殊器械','來源','送單日','送單時','麻醉','預估失血','ASA','科別','刀別')
+    $r = { param($m, $d, $t, $op, $k) @($m, '測試甲', '', $d, $t, '假主治', 'N', '3F R5', $op, '', '住', '12/20/2026', '101010', 'GA', '', '2', '泌尿外科', $k) }
+    $rows = @( (& $trow @('*** 假醫院（測試用假資料）***')), (& $trow @('查詢類別：科別查詢 查詢區間：12/28/2026')), '<table:table-row/>', (& $trow $hd),
+      (& $trow (& $r 90000031 '12/28/2026' '0830' 'TURP(廠)' '常規')), (& $trow (& $r 90000031 '12/28/2026' '0830' 'Cystoscopy(全)' '常規')),
+      (& $trow (& $r 90000032 '12/28/2026' 'TF1' 'URS' '已刪')), (& $trow (& $r 90000033 '12/28/2026' '小夜' 'PCN' '一般急刀')) )
+    $cx = '<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:spreadsheet>' +
+      '<table:table table:name="工作表1">' + ($rows -join '') + '</table:table><table:table table:name="工作表2"><table:table-row>' + (& $cell '90000099') + '</table:table-row></table:table><table:table table:name="工作表3"/></office:spreadsheet></office:body></office:document-content>'
+    $tmpOds = Join-Path ([IO.Path]::GetTempPath()) ('ortest-' + [Guid]::NewGuid().ToString('N') + '.ods')
+    $fs = [System.IO.File]::Open($tmpOds, [System.IO.FileMode]::Create)
+    $za = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Create)
+    $sw = New-Object System.IO.StreamWriter(($za.CreateEntry('content.xml')).Open(), (New-Object System.Text.UTF8Encoding($false)))
+    $sw.Write($cx); $sw.Dispose(); $za.Dispose(); $fs.Dispose()
+    $tx = (Read-Ods $tmpOds)[0]
+    Remove-Item -LiteralPath $tmpOds -Force -ErrorAction SilentlyContinue
+    $today = Get-Date -Year 2026 -Month 12 -Day 27
+    [void](Save-Snap $tx $today.Date.AddHours(7))
+    $m = Merge-Snaps $today
+    $dm = Deidentify $m.text
+    $o = $dm.text
+    $nChecks = @(
+      @{d='新版：只讀工作表1（工作表2 的數字沒進來）'; ok=($m.text -notmatch '90000099')},
+      @{d='新版：欄名在第 4 列也找得到，4 列都在'; ok=($m.rows -eq 4)},
+      @{d='新版：日期 12/28/2026 → 1151228'; ok=($o -match "`t1151228`t" -and $o -notmatch '12/28/2026')},
+      @{d='新版：送單日 12/20/2026 → 1151220'; ok=($o -match "`t1151220`t")},
+      @{d='新版：時 0830 → 08:30、TF1 → TF:1、小夜不變'; ok=($o -match "`t08:30`t" -and $o -match "`tTF:1`t" -and $o -match "`t小夜`t")},
+      @{d='新版：同一時段兩個術式都保留（去重鍵含手術名稱）'; ok=($o -match 'TURP\(廠\)' -and $o -match 'Cystoscopy\(全\)')},
+      @{d='新版：已刪的列照樣輸出（調度板會認出來移除）'; ok=($o -match "`t已刪")},
+      @{d='新版：病歷號、姓名都去掉'; ok=($o -notmatch '9000003' -and $o -notmatch '測試甲')}
+    )
+    foreach ($ck in $nChecks) {
+      if ($ck.ok) { Write-Host ("   OK  " + $ck.d) -ForegroundColor Green }
+      else        { Write-Host ("  FAIL " + $ck.d) -ForegroundColor Red; $fail++ }
+    }
+    if ($env:ORSYNC_DUMP) { [IO.File]::WriteAllText($env:ORSYNC_DUMP, $o, (New-Object Text.UTF8Encoding($false))) }
+  } catch {
+    Write-Host ("  FAIL 新版格式測試出錯：{0}" -f $_.Exception.Message) -ForegroundColor Red; $fail++
+  } finally {
+    Remove-Item -LiteralPath $Cfg.OutDir -Recurse -Force -ErrorAction SilentlyContinue
+    $Cfg.OutDir = $oldOut
+  }
+
   Write-Host ''
   if ($fail -eq 0) { Write-Host '全部通過 PASS' -ForegroundColor Green }
   else { Write-Host ("有 $fail 項失敗 FAIL") -ForegroundColor Red }
@@ -540,7 +590,7 @@ function Upload-Or([string]$text, [bool]$quiet) {
 #  - 每一天、每一類（科別查詢／黃主任查詢）只採用「涵蓋這一天的最新那份」快照的列：
 #    新的一份上沒有的刀＝取消或改期，不會因為合併一直留著。快照涵蓋範圍＝它裡面最早到最晚的手術日。
 #  - 黃主任的刀：採用涵蓋這天、且有查到黃主任的最新快照（黃主任查詢，或剛好含黃主任的科別查詢）。
-#  - 同一台（病歷號＋手術日＋時）只留一筆；只留今天 −WindowBefore ～ +WindowAfter 天。
+#  - 同一列（病歷號＋手術日＋時＋手術名稱）只留一筆；「已刪」的列照樣輸出，由調度板認出來移除；只留今天 −WindowBefore ～ +WindowAfter 天。
 #  - 沒有任何快照涵蓋的天數不輸出（調度板那幾天保持原樣）。
 #  合併完才去識別化；快照、合併結果都不上傳，只上傳去識別化後的文字。
 
@@ -550,10 +600,25 @@ function Roc-ToDate([string]$s) {
 }
 function Date-ToRoc([datetime]$d) { return ('{0:000}{1:00}{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day) }
 
+# 新版 ope1100（2.0.42）匯出的寫法換成調度板認得的寫法：日期 12/28/2026 → 1151228（民國 7 碼），
+# 時 0830 → 08:30、TF1 → TF:1；小夜、已經是舊寫法的不變。
+function Norm-Date([string]$s) {
+  $t = $s.Trim()
+  if ($t -match '^(\d{1,2})/(\d{1,2})/(\d{4})$') { return ('{0:000}{1:00}{2:00}' -f ([int]$Matches[3] - 1911), [int]$Matches[1], [int]$Matches[2]) }
+  if ($t -match '^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$') { return ('{0:000}{1:00}{2:00}' -f ([int]$Matches[1] - 1911), [int]$Matches[2], [int]$Matches[3]) }
+  return $s
+}
+function Norm-Time([string]$s) {
+  $t = $s.Trim()
+  if ($t -match '^([01]\d|2[0-3])([0-5]\d)$') { return ($Matches[1] + ':' + $Matches[2]) }
+  if ($t -match '^TF\s*:?\s*(\d+)$') { return ('TF:' + $Matches[1]) }
+  return $s
+}
+
 # 讀 Tab 分隔的刀表 → @{ hdr=表頭列; rows=@(string[]); iM; iD; iT; iS }。找不到表頭就用 HIS 預設欄位順序。
 function Parse-Rows([string]$text) {
   $lines = ($text -replace "`r", '') -split "`n" | Where-Object { $_ -match "`t" }
-  $hdr = $null; $iM = 0; $iD = 3; $iT = 4; $iS = 5
+  $hdr = $null; $iM = 0; $iD = 3; $iT = 4; $iS = 5; $iN = 8
   foreach ($l in $lines) {
     $c = $l -split "`t"
     $m = [array]::IndexOf($c, '病歷號'); $d = [array]::IndexOf($c, '手術日')
@@ -561,18 +626,22 @@ function Parse-Rows([string]$text) {
       $hdr = $l; $iM = $m; $iD = $d
       $t = [array]::IndexOf($c, '時'); if ($t -ge 0) { $iT = $t }
       $s = [array]::IndexOf($c, '手術師'); if ($s -ge 0) { $iS = $s }
+      $n = [array]::IndexOf($c, '手術名稱'); if ($n -ge 0) { $iN = $n }
       break
     }
   }
+  $iDs = @($iD); if ($hdr) { $j = [array]::IndexOf(($hdr -split "`t"), '送單日'); if ($j -ge 0) { $iDs += $j } }
   $rows = New-Object System.Collections.Generic.List[object]
   foreach ($l in $lines) {
     $c = $l -split "`t"
     if ($c.Count -le [Math]::Max($iD, $iT)) { continue }
     if (-not (Is-Mrn $c[$iM])) { continue }
+    foreach ($j in $iDs) { if ($j -lt $c.Count) { $c[$j] = Norm-Date $c[$j] } }
+    $c[$iT] = Norm-Time $c[$iT]
     if ($c[$iD].Trim() -notmatch '^\d{7}$') { continue }
     $rows.Add([string[]]$c)
   }
-  return @{ hdr = $hdr; rows = $rows; iM = $iM; iD = $iD; iT = $iT; iS = $iS }
+  return @{ hdr = $hdr; rows = $rows; iM = $iM; iD = $iD; iT = $iT; iS = $iS; iN = $iN }
 }
 
 function Snap-Dir { return (Join-Path $Cfg.OutDir 'snap') }
@@ -631,7 +700,8 @@ function Merge-Snaps([datetime]$today) {
         if ([int]$r[$p.iD].Trim() -ne $d) { continue }
         $isHu = ($r[$p.iS].Trim() -eq $Cfg.HuangName)
         if ($isHu -ne $wantHu) { continue }
-        $k = $r[$p.iM].Trim() + '|' + $d + '|' + ($r[$p.iT] -replace '\s', '')
+        # 同一位病人同一天同一時段常有好幾列不同術式（TF1 三列），所以鍵要含手術名稱
+        $k = $r[$p.iM].Trim() + '|' + $d + '|' + ($r[$p.iT] -replace '\s', '') + '|' + $(if ($p.iN -ge 0 -and $p.iN -lt $r.Count) { $r[$p.iN].Trim() } else { '' })
         $keep[$k] = $r; [void]$dates.Add($d)
       }
     }
