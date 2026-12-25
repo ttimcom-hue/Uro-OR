@@ -2029,15 +2029,15 @@
     const re = ov.querySelector('.hoRe');
     if (re) re.onclick = async () => {
       const s = await getSettings(); const h = state.lastHandoff;
-      items[0] = handoffItem(h.out, h.no, s, ov.querySelector('.hoExtra').value, h.or || []);
+      items[0] = handoffItem(h.out, h.no, s, ov.querySelector('.hoExtra').value, h.or || [], h.adm || '');
       handoffPanel(items, extraHtml);
     };
   }
   // 給院內 AI 的病歷原文：build 的 text 去掉前面的 A+我要問 prompt（院內 AI 那邊用 HAI.hoEpr 自己的 prompt）
   const hoSrc = t => { const i = String(t || '').indexOf('- 以下是病患的原始文字資料：'); return i >= 0 ? t.slice(i) : String(t || ''); };
-  function handoffItem(out, no, s, extra = '', or = []) {
+  function handoffItem(out, no, s, extra = '', or = [], adm = '') {
     const r = handoffOf(out, no, s, extra, or);
-    const rm = EPR_HANDOFF.remindOf(EPR_HANDOFF.row(out.sections, { no, extra, or }), out.sections);   // 入院提醒加在 Plan 欄最後（⚑ 開頭）
+    const rm = EPR_HANDOFF.remindOf(EPR_HANDOFF.row(out.sections, { no, extra, or, adm }), out.sections);   // 入院提醒加在 Plan 欄最後（⚑ 開頭）
     const row = rm.row;
     const nv = out.sections.filter(x => /^就診\d+：/.test(x.title || '')).length;
     const warn = nv ? '' : (out.skipped.length ? out.skipped.map(x => `【${x.title}】${x.reason}`).join(' ／ ') : `（沒有略過紀錄；彙總分頁：${state.sumDiag || '沒有嘗試'}）`);
@@ -2340,7 +2340,7 @@
           lvItems.push(lvItem); results.push({ no, downloaded: 1 });
         } else if (bs.handoff) {
           const ho = await handoffOr(no, (anchorsBy[no] || {}).or);
-          hItem = handoffItem(out, no, bs, '', ho.or);
+          hItem = handoffItem(out, no, bs, '', ho.or, (anchorsBy[no] || {}).adm || '');
           hItems.push(hItem); results.push({ no, downloaded: 1 });
         } else if (bs.research) {
           rr = researchOf(out, no, anchorsBy[no] || {}, bs);
@@ -2575,7 +2575,7 @@
         <div class="whoMany" style="display:none">
           <div style="${hint}">貼上病歷號，一行一位。工具會自動一位一位切換、抓完打包成一個檔案下載。</div>
           <div class="rsOnly" style="${hint}">研究用可在病歷號後面加 ADT、ARPI 開始日（可從試算表直接複製三欄）：<code>12341234　2021-10-01　2023-01-15</code></div>
-          <div class="hoOnly" style="${hint}">交班單：也可以直接貼 <b>HIS 手術工作表</b>（和刀房調度板匯入的同一份），會自動找出病歷號，並把排的手術、床號帶進交班單。</div>
+          <div class="hoOnly" style="${hint}">交班單：也可以直接貼 <b>HIS 手術工作表</b>（和刀房調度板匯入的同一份），會自動找出病歷號，並把排的手術、床號帶進交班單。也可以貼 <b>入院名單</b>（每行最前面是入院日、後面有病歷號，例如 <code>1151228　0　12341234</code>），入院日會寫在第一格，交班網站自動排成預計入院日。</div>
           <textarea class="nos" rows="4" style="width:100%;box-sizing:border-box;color:#000" placeholder="12341234&#10;23456789"></textarea>
           <div class="orInfo hoOnly" style="font-size:12px;color:#86efac"></div>
         </div>
@@ -2691,10 +2691,19 @@
     const isLv = () => o.querySelector('.pur:checked').value === 'lastVisit';
     // 交班單：多位框貼的是刀表時，解析出病人與排的手術；可只選某一天
     const orPicked = () => { const rows = EPR_HANDOFF.orListOf(o.querySelector('.nos').value || ''); const d = (o.querySelector('.orDay') || {}).value || ''; return d ? rows.filter(r => r.date === d) : rows; };
+    // 入院名單（入院日 … 病歷號）：入院日放第一格第一行＝交班網站的預計入院日
+    const admPicked = () => { const rows = EPR_HANDOFF.admListOf(o.querySelector('.nos').value || ''); const d = (o.querySelector('.admDay') || {}).value || ''; return d ? rows.filter(r => r.adm === d) : rows; };
     const orInfo = () => {
       const box = o.querySelector('.orInfo'); if (!box) return;
       const rows = EPR_HANDOFF.orListOf(o.querySelector('.nos').value || '');
-      if (!rows.length) { box.innerHTML = ''; return; }
+      if (!rows.length) {
+        const al = EPR_HANDOFF.admListOf(o.querySelector('.nos').value || '');
+        if (!al.length) { box.innerHTML = ''; return; }
+        const ad = [...new Set(al.map(r => r.adm))].sort(), ac = (o.querySelector('.admDay') || {}).value || '';
+        box.innerHTML = `✓ 入院名單：${al.length} 位（入院日會寫在第一格，交班網站照這天排）　只整理 <select class="admDay" style="color:#000"><option value="">全部日期</option>${ad.map(d => `<option value="${d}" ${d === ac ? 'selected' : ''}>${d}（${al.filter(r => r.adm === d).length} 位）</option>`).join('')}</select>`;
+        box.querySelector('.admDay').onchange = orInfo;
+        return;
+      }
       const days = [...new Set(rows.map(r => r.date))];
       const cur = (o.querySelector('.orDay') || {}).value || '';
       box.innerHTML = `✓ 刀表：${rows.length} 台、${new Set(rows.map(r => r.no)).size} 位病人　只整理 <select class="orDay" style="color:#000"><option value="">全部日期</option>${days.map(d => `<option value="${d}" ${d === cur ? 'selected' : ''}>${d}（${rows.filter(r => r.date === d).length} 位）</option>`).join('')}</select>`;
@@ -2776,7 +2785,8 @@
         }
         else if (a === 'batch') {
           const orRows = isHo() ? orPicked() : [];
-          const parsed = orRows.length ? [...new Set(orRows.map(r => r.no))].map(no => ({ no, anchors: { or: orRows.filter(r => r.no === no) } })) : EPR_RESEARCH.parsePatients(o.querySelector('.nos').value || '');
+          const admRows = isHo() && !orRows.length ? admPicked() : [];
+          const parsed = orRows.length ? [...new Set(orRows.map(r => r.no))].map(no => ({ no, anchors: { or: orRows.filter(r => r.no === no) } })) : admRows.length ? admRows.map(r => ({ no: r.no, anchors: { adm: r.adm } })) : EPR_RESEARCH.parsePatients(o.querySelector('.nos').value || '');
           const patients = parsed.map(x => x.no);
           const anchorsBy = Object.fromEntries(parsed.map(x => [x.no, x.anchors]));
           const rs = o.querySelector('.rs').checked;
