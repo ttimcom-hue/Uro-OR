@@ -177,7 +177,7 @@ public static class Sim {
       Win("WindowsForms10.BUTTON.app.0.2360855_r3_ad1", "離開", br);
       return;
     }
-    if (e.Act == "export" && Scenario == "uiafail") { Ev("export ignored"); return; }   // UI 自動化按了沒反應
+    if (e.Act == "export" && (Scenario == "uiafail" || Scenario == "deadbtn")) { Ev("export ignored"); return; }   // UI 自動化按了沒反應
     if (e.Act == "export") {
       // 假刀表（新版格式），病歷號是假的 8 碼
       var q = Queries[Queries.Count - 1].Split('|');
@@ -213,6 +213,7 @@ public static class Sim {
       var top = w; while (top.Parent != null) top = top.Parent;
       Ev("click " + top.Cls + ":" + top.Text + "/" + w.Text);
       if (top.Cls == "#32770" && w.Text == "確定") { Kill(top); return; }
+      if (top.Text == "瀏覽" && w.Text == "轉檔" && Scenario == "deadbtn") { Ev("bmclick ignored"); return; }
       if (top.Text == "瀏覽" && w.Text == "轉檔") { var sc = Scenario; Scenario = "ok"; Invoke(System.Windows.Automation.AutomationElement.ByHwnd[w.H]); Scenario = sc; return; }
       throw new InvalidOperationException("按了不該按的鈕 " + w.Text);
     }

@@ -37,7 +37,7 @@ $A = @{
   GapSec      = 8            # 每次查詢之間固定等幾秒
   WaitList    = 180          # 等「瀏覽」名單最多幾秒（2026-12-26 實測約 60 秒）
   WaitExport  = 180          # 等轉檔完成最多幾秒（btn-test 量到約 35 秒）
-  ReactSec    = 60           # 按轉檔後幾秒內完全沒反應（沒新視窗、檔案沒動）就改用 BM_CLICK 再按一次（只一次）
+  ReactSec    = 15           # 按轉檔後幾秒內完全沒反應（沒新視窗、檔案沒動）就改用 BM_CLICK 再按一次（只一次）；補按後同樣秒數還是沒反應就停（手動按一兩秒就會出 Calc）
   CloseCalc   = $true        # 關掉這次新開、標題「無標題」的 OpenOffice Calc 視窗
   Times       = '07:30,12:30,16:30'   # install-or-auto 排程的時間（一天幾次）
 }
@@ -260,8 +260,12 @@ function Query-Export($main, [string]$menu, [string]$tag) {
         $retried = $true
         if (-not [OA]::IsWindow($btn)) { Stop-Run ("[$tag] 轉檔鈕不見了") }
         Log ("[$tag] 按了 " + [int]$sw.Elapsed.TotalSeconds + ' 秒沒反應，改用按鈕訊息（BM_CLICK）再按一次「轉檔」；名單有回應=' + (Responsive $win))
-        [void][OA]::PostMessage($btn, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        [void][OA]::PostMessage($btn, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); $tRetry = $sw.Elapsed.TotalSeconds
       }
+    }
+    if (-not $done -and $retried -and $seen.Count -eq 0 -and $sw.Elapsed.TotalSeconds -ge $tRetry + $A.ReactSec) {
+      if ($null -eq $jr) { Log ("[$tag] UI 自動化回報：" + (Wait-Job2 $j 1)) }
+      Stop-Run ("[$tag] 兩種按法都沒反應（沒有新視窗、匯出檔：" + (FileInfo) + '）；名單有回應=' + (Responsive $win) + '。名單視窗留著，請手動按轉檔')
     }
   }
   if ($null -eq $jr) { Log ("[$tag] UI 自動化回報：" + (Wait-Job2 $j 1)) }

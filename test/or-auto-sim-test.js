@@ -105,6 +105,12 @@ async function main() {
     assert.ok(/UI 自動化回報：invoked/.test(r.log) && /轉檔鈕可按=True/.test(r.log) && /匯出檔：/.test(r.log), '紀錄要有診斷：\n' + r.log);
     safe(r, 'UI 自動化沒反應');
 
+    // 6c. 兩種按法都沒反應：補按一次後就停，不再按
+    r = await run('deadbtn', 'Once', roc(1));
+    assert.strictEqual(r.exit, 3, r.log); assert.ok(/兩種按法都沒反應/.test(r.log), r.log);
+    assert.strictEqual(r.events.filter(e => /瀏覽\/轉檔$/.test(e)).length, 1, '只補按一次');
+    safe(r, '兩種都沒反應');
+
     // 7. 正式：逐日 −2～+3、再查黃主任（日期清空），最後合併上傳
     const n1 = ups.length;
     r = await run('ok', 'Run');
