@@ -156,7 +156,8 @@ const q8 = RE.quality(D, r8.asg, { ppl: P8, req: {}, rules: R8 }, r8.T); assert.
  assert.deepStrictEqual(J(RE.check(D,r.asg,inp)).filter(x=>x.lv==='err'),[]);let z=0;for(const d in r.asg){const a=Object.values(r.asg[d].icu).concat(r.asg[d].or);if(a.includes('z')){z++;assert(a.length>1,'R0 不能單獨')}}assert(z>0);
  const D1=D.slice(8,9);assert(RE.check(D1,{9:{icu:{'4BI':'z'},or:[]}},{ppl:P}).some(x=>/不能獨立/.test(x.msg)));assert(RE.canTake(D1,{9:{icu:{'4BI':'e'},or:[]}},{ppl:P},9,'icu','z',null,'e').bad.length,'換班也要擋');
  const r0=RE.solve(Object.assign({},inp,{rules:{gap:2,soft:3,imp:{opt:0}}}));assert(Object.values(r0.asg).flatMap(a=>a.or).length<Object.values(r.asg).flatMap(a=>a.or).length,'強度「不管」要有作用');
- const duty=d=>{const a=r.asg[d];return a?Object.values(a.icu).concat(a.or):[]},I={days:D,duty,ids:P.map(p=>p.id),off:(id,d)=>id==='a'&&d===16,rules:{},seed:1},S=RE.satPlan(I),c=RE.satCheck(I,S);
- assert.deepStrictEqual(J(c.iss).filter(x=>x.lv==='err'),[]);for(const d in S){const L=S[d].f.concat(S[d].h);assert(!L.some(i=>duty(+d+1).includes(i)));assert.strictEqual(new Set(L.concat(duty(+d))).size,3)}
- assert(!S[16].f.concat(S[16].h).includes('a'));assert(Object.values(c.cnt).every(n=>n<=2))}
+ const duty=d=>{const a=r.asg[d];return a?Object.values(a.icu).concat(a.or):[]},I={days:D,duty,dutyOr:d=>(r.asg[d]||{or:[]}).or,pri:(id,k)=>id==='z'?(k==='f'?150:45):id==='b'?18:0,ids:P.map(p=>p.id),off:(id,d)=>id==='a'&&d===16,rules:{},seed:1},S=RE.satPlan(I),c=RE.satCheck(I,S);
+ assert.deepStrictEqual(J(c.iss).filter(x=>x.lv==='err'),[]);for(const d in S){const L=S[d].f.concat(S[d].h);assert(!L.some(i=>duty(+d+1).includes(i)));assert.strictEqual(new Set(L).size,3-(r.asg[d].or||[]).length,'值 ICU 的不算人力');assert(!S[d].f.includes('z'),'不能獨立的人不排全天')}
+ const N=(k,n,o)=>J(RE.satNeed({satF:2,satH:1,satDuty:k},n,o));assert.deepStrictEqual([N('or',2,1),N('orh',2,1),N('all',2,1),N('none',2,1)],[{f:1,h:1},{f:1,h:0},{f:0,h:1},{f:2,h:1}]);
+ assert(!S[16].f.concat(S[16].h).includes('a'));assert(Object.values(c.cnt).every(n=>n<=3))}
 console.log('roster-test: 全部通過');
