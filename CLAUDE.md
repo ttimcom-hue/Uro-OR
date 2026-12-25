@@ -30,7 +30,7 @@
 - 載入速度（專科讀書、研究論文、外科讀書先畫本機上次資料、不等登入設定）：說明在 `docs/共用架構.md`「載入速度」；改了這三頁的載入或登入流程跑 `node test/load-speed-test.js`（要 jsdom：`npm i --no-save jsdom`，沒有就略過）。本機只能存讀書和論文目錄，**交班、癌症等病人資料不能存在手機**。
 - 離線快取（`sw.js`，所有網站共用）：網頁和程式網路優先（等超過 2.5 秒先給上次的版本，背景更新），圖片先用快取再背景更新。改完跑 `node test/sw-test.js`。
 - 手機通知（`Push.gs`、`sw.js` 的 push、科務入口「👤 我的帳號 › 🔔 手機通知」）：說明在 `docs/LINE與手機通知.md`。改完跑 `node test/push-test.js` 與 `node test/sw-push-test.js`；新功能通知（`pushNewFeatures_`，每天傍晚最多一則，讀 `changelog.js`）跑 `node test/push-news-test.js`；通知文字不能含病人資料。
-- LINE 機器人（`Line.gs`、設定頁 `hub.html#line`）：說明在 `docs/LINE與手機通知.md`。改完跑 `node test/line-test.js`、`node test/line-page-test.js` 與 `node test/line-bot-test.js`（`hub.html#bot`）；**LINE 的金鑰不能 commit，也不能回傳給網頁**。
+- LINE 機器人（`Line.gs`、設定頁 `hub.html#line`）：說明在 `docs/LINE與手機通知.md`。改完跑 `node test/line-test.js`、`node test/line-page-test.js` 與 `node test/line-bot-test.js`（`hub.html#bot`）；**LINE 的金鑰不能 commit，也不能回傳給網頁**。**每個功能都要能用按的**（使用者 2026-12-25 要求，大家記不住指令）：新功能先在選單或「全部功能」（`lineMoreCard_`）放按鈕，打字指令只能加在 `LINE_CMDS` 並對應一顆按鈕；`line-test.js` 會從選單按遍所有按鈕，按不到就不過。
 - 使用教學（每個網站的導覽 `site.js` 的 `TOURS`、科務入口「📖 教學」`hub.html` 的 `GUIDE`）：說明在 `docs/共用架構.md`「使用教學」。改了按鈕或新增網站要同步更新。
 - 這個 repo 是公開的（GitHub Pages）：**不要 commit 病人姓名、病歷號、病情、刀表原始檔或討論會紀錄**，測試只用假資料。
 - 回覆與文件用繁體中文。

@@ -8,7 +8,7 @@
   1. LINE 官方帳號後台（manager.line.biz）建立官方帳號 → 設定 › Messaging API › 啟用。2024-09-04 起不能直接在 LINE Developers 建立 Messaging API channel，一定要從這裡。
   2. 把 Channel ID 和 Channel secret 貼到設定頁（或改貼長期的 Channel access token）。`lineSetup_` 先向 LINE 確認金鑰，再產生 `LINE_HOOK`、用 LINE 的 API 填好 Webhook 網址。每存一次就換一組 `LINE_HOOK`，網址外流時重存一次即可。
   3. LINE 後台的開關（LINE 沒有開放 API，要自己按）：Webhook 開、自動回應訊息關、歡迎訊息關、加入群組接受。
-  4. 加好友私訊「選單」測試，再邀進群組；大家按「👤 我的」選自己的名字（或打「我是 名字」）。
+  4. 加好友私訊「選單」測試，再邀進群組；大家按「👤 我的」選自己的名字。
 - **科務入口「LINE 小幫手」頁**（`hub.html#bot`，`botPage()`，首頁工具圖示）：加好友連結、QR code（LINE 官方的 `qr-official.line.me`，讀不到就不顯示）、怎麼用；不用登入。名稱和 ID 來自 `?action=linebot`（`linePub_`，只回這兩個公開的值，記在 `LINE_BID`／`LINE_NAME`）。測試：`node test/line-bot-test.js`。
 - **速度**（2026-12-24 使用者：按鈕很慢）：Apps Script 啟動本身約 1–2 秒省不掉，其他能省的都省：
   - 資料快取 `lineWarm_`：一次備好多個鍵（快取鍵 `ln:鍵`，精簡成機器人要用的欄位，**刀的內容不進快取**）。`dataSetMany_`、`calWrite_`、`meetingWrite_` 存檔後呼叫 `lineStale_` 換版本號，只有改過的那份會重讀；`ghAutoUpdate` 每小時用 `lineWarmAll_` 先備好。**要改資料的地方一定用 `lineFresh_`，不能用 `lineJson_`**；直接在試算表手動改，最多一小時後機器人才看得到。新增會寫這些資料的程式，記得呼叫 `lineStale_`。
@@ -17,6 +17,10 @@
   - 設定頁「最近收到訊息」會顯示伺服器處理了幾秒（不含 Apps Script 啟動）。
 - **伺服器**：`doPost` 的 `line.state`／`line.test`／`line.save`／`line.off` → `lineAdmin_`（要登入而且是管理員；沒啟用登入時一律拒絕）。指令碼屬性 `LINE_CID`、`LINE_SECRET`（或 `LINE_TOKEN`）、`LINE_TK`、`LINE_HOOK`，**不寫進 repo、不回傳、不記在 log**。送訊息一律用 `lineTok_()` 拿金鑰（用 ID＋secret 換，見「速度」），不要直接讀 `LINE_TOKEN`。
 - `lineHook_` 要用 `HtmlService` 回應：`ContentService` 會先回 302 轉址，LINE 會當成失敗。設定頁「最近收到訊息」只記時間和回覆代碼（快取 6 小時），不記內容。
+- **不用記指令**（2026-12-25 使用者：現在和未來所有功能都要能用點的）：
+  - **新增功能的規則**：動作寫進 `lineDo_`，按鈕放選單或「全部功能」卡（`lineMoreCard_`）；打字指令只能加在 `LINE_CMDS` 表，每列對應一個按鈕動作。`line-test.js` 從選單開始按遍所有按鈕（群組手機、群組電腦、私訊各一次），有動作按不到就不過；回覆文字也不能叫人「打某某指令」（群組叫出選單除外）。
+  - **要打內容的**（公告、會議文字）：按「發公告」後 10 分鐘內那個人的下一則文字就是內容（`linePlain_`，等待狀態在快取 `linewait:`）；先出確認卡（`lineDraft_`，內容放快取 1 小時），按「發公告」或「放進行事曆」才發布或交給 AI，只有本人能按。私訊直接貼 6 個字以上的文字也會出同一張卡。
+  - 群組先傳了圖才按「傳會議圖」→ 可選「用剛剛那張」（`do|last`，15 分鐘內）。按了之後也可以貼網址或公告文字。
 - **按鈕**（2026-12-22 使用者：希望用按的，不要打字）：每顆按鈕送 postback `do|動作|參數`，由 `lineDo_` 處理；三個地方共用同一組動作：
   - **選單卡片** `lineMenuCard_`（打「選單」或 @機器人；群組、電腦版都能用）、「更多」`lineMoreCard_`（公告列表、讀書、我是誰、說明、各網站連結）。
   - **圖片**都是 `img/make-line-menu.js` 自己畫的（吉祥物「小腎」、粉圓字型 OFL；字型不放 repo，用法在檔頭）：`line-menu.png` 底部選單、`line-hero.png` 選單卡片橫幅、`line-bot.png` 大頭貼（LINE 後台要自己上傳，API 不能換）、`line-icon-192.png` 科務入口。**不用醫院院徽、照片或網路圖片**（沒有授權，repo 是公開的）。
@@ -27,7 +31,7 @@
   - 群組裡單獨出現「今天」「我的」「公告」不當指令（平常聊天也會說），要 @機器人 或加 `/`。
 - **指令**：選單、說明｜今天｜我的｜公告｜我是 名字（綁定，存在指令碼屬性 `LINE_USERS`：LINE 使用者 ID → 名冊 id）｜出席（近 45 天的 Seminar／學會活動卡片，按鈕寫進 `calendar/events.att`）｜值班、明天值班（調度板 duty＋`meeting/cal.duty` 的泌尿科急診＋休假代理；碎石不顯示）｜我的值班（綁定者約兩個月內的值班日）｜行程（兩週內的行事曆活動、晨會網站會議、醫學會）｜晨會（下次週二議程）｜讀書（專科讀書今日摘要＋連結）｜讀書提醒 開／關（`Study.gs`，見 `study/開發說明.md`）｜#公告 內容（存進 `line/notices`；含 7–8 位數字視為病歷號，不同步）｜傳圖片或 PDF 後 15 分鐘內打 #會議（群組）／私訊直接傳圖或貼網址 → `calDocRun_` 辨識，存成 `l:訊息id` 來源（跟網站上傳同一套：會議、班表、休假；沒讀到就不存；有會議、不是班表才存附件）。
 - **週六調查**（住院醫師排班用）：「週六調查」出卡片（預設下個月，可寫「週六調查 2月」），按日期＝不能、再按取消、「都可以」；「週六統計」列出名單與還沒回的人；也可打「週六不能 1/9 1/16」「週六都可以」。postback `sat|YYYY-MM|日／ok／sum`，存 `roster/YYYY-MM/p/人員id` 的 `sx`、`sa`（讀寫都不用快取）。名冊上不在科的 R1、R2 也能綁定和回答（`linePeopleW_`），出席統計仍用 `linePeople_`。群組的一般留言不讀。
-- **隱私**：群組裡只處理指令與 #公告、#會議，其他對話不讀不存；圖片只在標了 #會議或私訊時才交給 AI。Apps Script 讀不到 LINE 的簽章標頭，所以用 `?line=` 秘密參數擋外人；網址外流的話到設定頁重存一次，會換一組 `LINE_HOOK`。
+- **隱私**：群組裡只處理指令、#公告、#會議，和剛按過「發公告」「傳會議圖」的那個人 10 分鐘內的下一則，其他對話不處理不存；圖片和文字只在按了按鈕、標了 #會議或私訊傳圖時才交給 AI。Apps Script 讀不到 LINE 的簽章標頭，所以用 `?line=` 秘密參數擋外人；網址外流的話到設定頁重存一次，會換一組 `LINE_HOOK`。
 - **費用**：一律用「回覆」（免費）。`LINE_PUSH=1` 才允許推播（回覆逾時時補送、`lineDaily` 每天 18 點推「明天值班與活動」到群組，要先在編輯器執行 `lineDailySetup()`；專科讀書每天 07:00 私訊提醒與週日週報，要執行 `studyLineSetup()`，私訊一人一則）；推播按群組人數計算則數，免費額度很快用完，預設關閉。
 - 測試：`node test/line-test.js`（模擬 webhook 事件與管理員設定、假資料、不連網）、`node test/line-page-test.js`（設定頁瀏覽器測試）。
 
