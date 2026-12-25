@@ -10,11 +10,13 @@ const ROOT = path.join(__dirname, '..');
 
 // 假的 Apps Script：key-value
 const db = {};
+let orAuto = null, cancerN = 0;
 function api(method, q, body) {
   if (method === 'POST') {
     const b = JSON.parse(body || '{}');
     if (b.action === 'setMany') { b.items.forEach(x => { db[x.key] = x.value; }); return { ok: true }; }
-    if (b.action === 'cancerImport') return { ok: true, value: { newN: 0 } };
+    if (b.action === 'cancerImport') { cancerN++; return { ok: true, value: { newN: 0 } }; }
+    if (b.action === 'orGet') return { ok: true, value: orAuto && orAuto.ts > (+b.since || 0) ? orAuto : orAuto && { ts: orAuto.ts } };
     if (b.action) return { ok: true, value: null };
     db[b.key] = b.value; return { ok: true };
   }
@@ -114,6 +116,24 @@ const server = http.createServer((req, res) => {
     await p.waitForSelector('#tmrChk', { timeout: 8000 });
     const tx = await p.textContent('#tmrChk');
     assert.ok(/明天刀房檢查/.test(tx) && /2 台/.test(tx) && /不是今天匯入/.test(tx) && /器材|撞機/.test(tx) && /住院醫師/.test(tx), '明天刀房檢查內容：' + tx);
+  }
+  // 4e. 自動匯入：院內電腦 or-sync 上傳的去識別化刀表（病歷號、姓名換成「—」），登入的人打開調度板就匯入；不送癌症討論會表
+  {
+    const deid = txt.replace(/^9\d{7}$/gm, '—').replace(/^測試.$/gm, '—').replace(/1151215/g, '1151231');
+    orAuto = { ts: Date.now() + 5000, txt: deid, by: '測試' };
+    const c0 = cancerN;
+    await p.evaluate(async () => { AUTH.signedIn = () => true; await orAutoCheck(true); });
+    for (let t = 0; t < 20 && !db['days/2026-12-31']; t++) await p.waitForTimeout(300);
+    assert.ok(db['days/2026-12-31'] && db['days/2026-12-31'].cases.length === 1, '自動匯入新的一天：' + JSON.stringify(cases()));
+    assert.strictEqual((db['days/2026-12-08'].cases || []).length, 2, '已有的天數刀數不變');
+    for (let t = 0; t < 10 && !(db['meta/import'] && db['meta/import'].src === '自動匯入'); t++) await p.waitForTimeout(300);
+    assert.strictEqual(db['meta/import'].src, '自動匯入');
+    assert.strictEqual(cancerN, c0, '自動匯入不送癌症討論會表');
+    assert.ok(!JSON.stringify(db).includes('90000001'), '沒有病歷號');
+    const n1 = JSON.stringify(cases());
+    await p.evaluate(async () => { await orAutoCheck(true); });
+    await p.waitForTimeout(500);
+    assert.strictEqual(JSON.stringify(cases()), n1, '同一份不重複匯入');
   }
   // 4c. 點日期（透明日期欄蓋滿整格，點到的就是 input）要叫出日曆（2026-12-25：電腦版 Chrome 點了沒反應）
   await p.goto(BASE + 'index.html');

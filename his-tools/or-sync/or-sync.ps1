@@ -5,7 +5,9 @@
         C:\cm\bin\手術工作表.ods（試算表）。這支程式用工作排程器每 20 分鐘跑一次，
         檔案有變就：① 去識別化（拿掉病歷號和姓名）② 產出可「貼上就匯入」
         調度板的文字，存到 out\or-paste.txt，並盡量放到剪貼簿。
-        沒有自動登入、不碰 HIS 畫面、不上傳任何東西到網路。
+        沒有自動登入、不碰 HIS 畫面。
+        設定檔填了 UploadKey 才會上傳：只送去識別化後的文字到科內調度板後端，
+        調度板（登入的核可帳號）打開就自動匯入；沒填就完全不連網。
 
   安全不變量：找不到「病歷號」欄就「不輸出」，寧可少一次更新，
               也不會把沒去識別化的刀表吐出來。
@@ -40,6 +42,8 @@ $Cfg = @{
   Placeholder  = '—'           # 拿掉後填入的佔位字（非數字，保留列結構）
   Clipboard    = $true         # 盡量放到剪貼簿（背景排程時會自動略過）
   Notify       = $true         # 有更新時跳氣泡提示
+  UploadUrl    = ''            # 自動上傳：調度板的 Apps Script 網址（/exec）
+  UploadKey    = ''            # 自動上傳：在調度板「匯入刀表 › 🤖 自動匯入」產生的上傳金鑰；空白＝不上傳
 }
 
 function Load-Config {
@@ -414,7 +418,9 @@ function Sync-Once([bool]$force, [bool]$quiet) {
 
   $pasteFile = Join-Path $Cfg.OutDir 'or-paste.txt'
   Write-Utf8 $pasteFile $de.text
-  Set-Content -LiteralPath $sigFile -Value $sig -Encoding UTF8
+  $up = Upload-Or $de.text $quiet
+  # 上傳失敗就先不記這次的指紋，下一輪（約 1 分鐘後）再試
+  if ($up -ne $false) { Set-Content -LiteralPath $sigFile -Value $sig -Encoding UTF8 }
 
   $msg = ("刀表已更新：去識別化病歷號 {0} 筆、姓名 {1} 筆，已存到 out\or-paste.txt" -f $de.mrn, $de.name)
   if (-not $quiet) {
@@ -427,6 +433,26 @@ function Sync-Once([bool]$force, [bool]$quiet) {
   }
   Toast $msg
   return $true
+}
+
+# ---------- 自動上傳（選用）：去識別化後的刀表 → 調度板後端（Code.gs orUp_）----------
+# 回傳 $null＝沒設定不上傳、$true＝成功、$false＝失敗。再檢查一次沒有病歷號才送。
+function Upload-Or([string]$text, [bool]$quiet) {
+  if (-not $Cfg.UploadKey -or -not $Cfg.UploadUrl) { return $null }
+  foreach ($cell in ($text -split "[`t`r`n]+")) { if (Is-Mrn $cell) { if (-not $quiet) { Write-Host '⚠ 還有疑似病歷號，不上傳。' -ForegroundColor Red }; return $false } }
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $json = @{ token = ''; action = 'orUp'; key = $Cfg.UploadKey; text = $text } | ConvertTo-Json -Compress
+    $r = Invoke-RestMethod -Uri $Cfg.UploadUrl -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60
+    if ($r.ok) { if (-not $quiet) { Write-Host '（已自動上傳，調度板打開就會匯入）' -ForegroundColor Green }; return $true }
+    $why = switch ($r.err) { 'auth' { '上傳金鑰失效，請到調度板重新產生' } 'mrn' { '後端發現疑似病歷號，拒收' } default { [string]$r.err } }
+    if (-not $quiet) { Write-Host ('⚠ 上傳失敗：' + $why) -ForegroundColor Yellow }
+    Toast ('刀表上傳失敗：' + $why)
+    return $false
+  } catch {
+    if (-not $quiet) { Write-Host ('⚠ 上傳失敗（連不到網路？）：' + $_.Exception.Message) -ForegroundColor Yellow }
+    return $false
+  }
 }
 
 # 平常執行（手動或每隔一段時間的排程）：有變才處理
