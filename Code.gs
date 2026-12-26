@@ -962,7 +962,11 @@ function hoOpMerge_(cell,p){const s0=p.getText(),m=s0.match(/^(\s*\d{1,2}\/\d{1,
   for(let i=0;i<cell.getNumChildren();i++){if(i===pi)continue;const q=hoPara_(cell.getChild(i));if(!q||hoIsHl_(q)||hoOpNorm_(q.getText())!==k)continue;
     const t=q.editAsText(),n=q.getText().replace(/\s+$/,'').length;t.insertText(n,m[2].replace(/^[:：]\s*/,': '));p.removeFromParent();return true}
   return false}
-function hoSugOp_(b){const L=LockService.getScriptLock();L.waitLock(20000);let n=0,skip=0;try{
+// 交班網站寫入用自己的鎖：網頁應用程式以管理者身分執行，user lock 對所有人就是同一把，但和 script lock 是不同的鎖，
+// 不會被自動更新（Updater 更新時佔住 script lock 幾十秒）、推播、排班卡住。（document lock 在網頁應用程式裡拿不到。）
+// 拿不到鎖回 busy（還沒寫任何東西），網頁會自己再送。
+function hoLock_(ms){const L=LockService.getUserLock();if(!L.tryLock(ms||25000))throw new Error('busy');return L}
+function hoSugOp_(b){const L=hoLock_();let n=0,skip=0;try{
   const doc=DocumentApp.openById(hoDocId()),T=hoTabsOf_(doc),cur=hoCurTab_(T),up=hoUpTab_(T,cur),t=hoTbl_(((b.tab==='up'?up:cur)||{}).body);
   if(!t)throw new Error('交班單找不到 7 欄的表格');let r=null;
   for(let i=0;i<t.getNumRows()&&!r;i++){const c=hoCells_(t.getRow(i));if(c.every((x,j)=>x===String((b.orig||[])[j]||'')))r=t.getRow(i)}
@@ -1036,7 +1040,7 @@ function hoSiteLoad_(force){const C=CacheService.getScriptCache();let doc=null,e
   return{doc,docErr:err,items:HO_ALT?[]:hoItems_(),at:Date.now()}}
 // 改交班單：tab＝cur（目前住院中）／up（即將入院名單）。用整列原文找到那一列（別人先改過就回 conflict）。
 // edit／aplus（A+ 交班小幫手：換掉同一欄的舊黃底建議再加新行）／add／del／admit（即將入院→目前住院中，可改床號）／dc（出院：整列搬到「已出院名單」的當月子分頁；沒有那個月份分頁就存到網站出院名單）
-function hoRowOp_(b,who){const L=LockService.getScriptLock();L.waitLock(20000);let note='';try{
+function hoRowOp_(b,who){const L=hoLock_();let note='';try{
   const doc=DocumentApp.openById(hoDocId()),T=hoTabsOf_(doc),cur=hoCurTab_(T),up=hoUpTab_(T,cur),src=b.tab==='up'?up:cur;
   const t=hoTbl_(src&&src.body);if(!t)throw new Error(b.tab==='up'?'交班單找不到「即將入院名單」的表格':'交班單找不到 7 欄的表格');
   const nx=j=>String((b.next||[])[j]==null?'':b.next[j]);
@@ -1073,7 +1077,7 @@ const hoMemPfx_=()=>HO_ALT?HO_ALT.slice(0,12)+':':'';
 const hoMemKey_=k=>{k=String(k||'').replace(/^'/,'');const i=k.indexOf(':');return{p:i<0?'':k.slice(0,i+1),m:(i<0?k:k.slice(i+1)).replace(/\D/g,'')}};
 function hoMemGet_(){const s=hoMemSheet_(),n=s.getLastRow(),o={},pf=hoMemPfx_();if(n<2)return o;
   s.getRange(2,1,n-1,2).getValues().forEach(r=>{const k=hoMemKey_(r[0]);if(!k.m||k.p!==pf)return;try{o[k.m]=JSON.parse(r[1])}catch(e){}});return o}
-function hoMemPut_(mem){if(!mem||typeof mem!=='object')throw new Error('bad mem');const L=LockService.getScriptLock();L.waitLock(15000);let k=0;try{
+function hoMemPut_(mem){if(!mem||typeof mem!=='object')throw new Error('bad mem');const L=hoLock_(15000);let k=0;try{
   const s=hoMemSheet_(),n=s.getLastRow(),now=Date.now();let rows=n>1?s.getRange(2,1,n-1,3).getValues():[];
   rows=rows.filter(r=>r[0]&&now-new Date(r[2]).getTime()<HO_MEM_DAYS*864e5);
   Object.keys(mem).forEach(m0=>{const m=String(m0).replace(/\D/g,'');if(!/^\d{6,10}$/.test(m))return;const v=mem[m0];if(!v||typeof v!=='object')return;
@@ -1083,7 +1087,7 @@ function hoMemPut_(mem){if(!mem||typeof mem!=='object')throw new Error('bad mem'
 // 遙控 A+ 交班小幫手（院內電腦的 Chrome 外掛）：交班網站按「▶ 叫 A+ 現在整理」存 cmd → 外掛每分鐘 apoll（順便記 seen＝最後連線）
 // → 拿到新指令就整理全部住院病人、黃底寫進交班單 → astat 回報 run／done／err。只存指令、時間、人數，沒有病人資料
 function hoAgent_(){try{return JSON.parse(PropertiesService.getScriptProperties().getProperty('hoAgent')||'{}')||{}}catch(e){return{}}}
-function hoAgentSet_(o){const L=LockService.getScriptLock();L.waitLock(10000);try{const a=Object.assign(hoAgent_(),o);PropertiesService.getScriptProperties().setProperty('hoAgent',JSON.stringify(a));return a}finally{L.releaseLock()}}
+function hoAgentSet_(o){const L=hoLock_(10000);try{const a=Object.assign(hoAgent_(),o);PropertiesService.getScriptProperties().setProperty('hoAgent',JSON.stringify(a));return a}finally{L.releaseLock()}}
 // ===== A+ 交班小幫手的個人設定（跟著 Google 帳號）：prompt＝自己的提示詞、doc＝自己的交班單 id。存在 user/<email> 的 ap 欄（不經一般讀取外流）
 function hoDocIdOf_(u){const m=String(u||'').match(/document\/d\/([\w-]{20,})/)||String(u||'').match(/^([\w-]{25,})$/);return m?m[1]:''}
 // 這份交班單：科務入口帳號打得開、是 Google 文件，而且這個人是擁有者或編輯者（不能借別人的交班單看病人）。結果快取 10 分鐘
@@ -1123,7 +1127,7 @@ function hoApi_(b){HO_ALT='';if(!canPHI_(b.sess))throw new Error('auth');const e
   if(b.op==='sug')return hoSugOp_(b);
   if(b.op==='dcdoc')return hoDcDoc_(!!b.force);
   if(b.op==='lookup')return hoLookup_(b.mrn);
-  const L=LockService.getScriptLock();L.waitLock(15000);try{if(b.op==='put'){const it=b.item||{};if(who)it.by=it.by||who;hoItemPut_(it)}else if(b.op==='del')hoItemDel_(b.id);else throw new Error('bad op')}finally{L.releaseLock()}
+  const L=hoLock_(15000);try{if(b.op==='put'){const it=b.item||{};if(who)it.by=it.by||who;hoItemPut_(it)}else if(b.op==='del')hoItemDel_(b.id);else throw new Error('bad op')}finally{L.releaseLock()}
   return{items:hoItems_(),at:Date.now()}}
 
 /* ---------- 個人 Google 日曆訂閱（?action=ics&me=人員id[&r=1]） ----------

@@ -152,8 +152,11 @@ let S={doc:null,docErr:'',items:[],at:0,err:'',loading:false,vs:[]},busy=0;
 const OPEN=new Set(),EDIT=new Set();let allOpen=false,vsCrit=false,addTab=null;
 const page=()=>{const p=(location.hash||'#huang').slice(1);return ['huang','up','vs','dc','sp'].includes(p)?p:'huang'};
 
-async function api(op,extra){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:gs.token||'',action:'ho',op,...(extra||{})}))});
- let j;try{j=await r.json()}catch(e){throw new Error('old')}if(!j.ok)throw new Error(j.err||'fail');if(j.value==null)throw new Error('old');return j.value}
+// busy＝伺服器拿不到交班單的鎖（別人正在存），那次什麼都沒寫，等一下自動再送（最多 3 次）
+async function api(op,extra,_n){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:gs.token||'',action:'ho',op,...(extra||{})}))});
+ let j;try{j=await r.json()}catch(e){throw new Error('old')}
+ if(!j.ok&&/^busy$|lock timeout/i.test(j.err||'')){if((_n||0)<2){await new Promise(f=>setTimeout(f,1500+1500*(_n||0)));return api(op,extra,(_n||0)+1)}throw new Error('交班單有其他人正在存，請過幾秒再按一次')}
+ if(!j.ok)throw new Error(j.err||'fail');if(j.value==null)throw new Error('old');return j.value}
 const apply=v=>{if(v.me){S.me=v.me;if(v.me.who&&v.me.who!==me){me=v.me.who;LS.set('home',me)}}if('doc' in v&&v.doc)S.doc=v.doc;if('docErr' in v)S.docErr=v.docErr;if(v.items)S.items=v.items;if(v.agent)S.agent=v.agent;S.at=v.at||Date.now()};
 async function load(force){if(!ok()){render();return}S.loading=true;hdr();try{apply(await api('load',{force:!!force}));S.err=''}catch(e){S.err=e.message;if(e.message==='auth')AUTH.expired()}S.loading=false;render()}
 async function loadVS(){try{const q=gs.url+(gs.url.includes('?')?'&':'?')+'keys='+encodeURIComponent('common/people,config/main')+'&token='+encodeURIComponent(gs.token||'');const j=await (await fetch(q)).json();const v=(j&&j.value)||{};

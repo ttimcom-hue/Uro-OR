@@ -11,7 +11,7 @@ const ctx = {
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, getProperties: () => Object.assign({}, props), setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
   HtmlService: { createHtmlOutput: t => ({ t, html: 1 }) }, ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/X/exec' }) },
   CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, getAll: L => { const o = {}; L.forEach(k => { if (cache[k] != null) o[k] = cache[k]; }); return o; }, putAll: o => { Object.assign(cache, o); }, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
-  LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
+  LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }), getUserLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
   ContentService: { createTextOutput: t => ({ t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
   SpreadsheetApp: { flush() { flushed++; } },
   Utilities: { newBlob: s => ({ getBytes: () => Buffer.from(s) }), formatDate: (d, tz, f) => new Date(d.getTime() + 8 * 3600e3).toISOString().slice(0, 10), base64Encode: () => 'B64', base64EncodeWebSafe: b => Buffer.from(b).toString('base64url'), computeHmacSha256Signature: (v, k) => [...require('crypto').createHmac('sha256', k).update(v).digest()], getUuid: () => 'aaaaaaaa-bbbb-4ccc-8ddd-' + String(++uu).padStart(12, '0') },

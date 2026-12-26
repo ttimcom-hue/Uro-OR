@@ -21,7 +21,7 @@ function mk() {
     },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v) }, setProperties: o => Object.assign(props, o) }) },
     CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, put: (k, v) => { cache[k] = v }, putAll: o => Object.assign(cache, o) }) },
-    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }), getUserLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
     UrlFetchApp: { fetchAll: rs => rs.map(r => { fetched.push(r); const c = codes(r); return { getResponseCode: () => c, getContentText: () => '' } }) },
   };
   vm.createContext(ctx); vm.runInContext(src, ctx);
