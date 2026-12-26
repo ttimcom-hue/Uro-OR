@@ -117,6 +117,17 @@ const ok = name => { n++; console.log('✓ ' + name); };
   await page.waitForSelector('text=待審（1 題）', { state: 'detached' });
   assert.strictEqual(E.sheets['題目'].data.find(r => r[5] === '假一鍵題？')[12], '啟用');
   ok('題庫：一鍵出題 → 待審 → 採用');
+  // 有參考筆記時下拉選單多「最近試驗與指引筆記」，選了就送 ref
+  const gen0 = E.studyQGen_; let sent = null;
+  E.studyQGen_ = (email, b) => { sent = b; return { added: 0, via: '試驗與指引筆記', public: false }; };
+  assert.strictEqual(await page.locator('#qgc option[value=ref]').count(), 0, '沒有參考筆記就不出現');
+  await page.evaluate(() => { CH = { list: [], refs: ['結石'] }; render(); });
+  await page.selectOption('#qgt', '結石'); await page.selectOption('#qgc', 'ref'); await page.selectOption('#qgn', '5');
+  await page.click('[data-qg=gen]');
+  await page.waitForSelector('text=依據：試驗與指引筆記');
+  assert.deepStrictEqual([sent.ref, sent.ch, sent.topic], [true, 0, '結石']);
+  E.studyQGen_ = gen0;
+  ok('題庫：選「最近試驗與指引筆記」只從參考筆記出題');
 
   // 遊戲化：今日頁有等級條與每日任務；答題跳 +XP；進度頁有成就
   for (let i = 0; i < 25; i++) E.sheets['作答'].data.push(['2026-12-02 09:00:00', 'r3@example.com', 'old' + i, '每日', 'A', '對', 3]);

@@ -16,7 +16,7 @@
 //   study.classify 沒有主題（或主題不在 12 類）的題目請 AI 分類，寫回「主題」欄：一次最多 30 題（公用題只有管理員能補，個人題只補自己的）
 //   study.plan   讀書計畫：本週該讀的章與目標、進度、預計讀完日；study.read 標章節讀完／取消；study.planSet 調整每週目標
 //   study.oral   口試模擬：開始（AI 產生病例）、每階段作答（AI 評分、最多追問一次）、結束寫「口試」分頁
-//   study.qgen   一鍵 AI 出題（指引庫 File Search，沒有就用 Notion 知識庫＋必背）→ 題目分頁狀態「待審」；study.qdrafts 待審清單；study.qdecide 採用／刪除
+//   study.qgen   一鍵 AI 出題（指引庫 File Search，沒有就用 Notion 知識庫＋必背；ref:true 只用「參考筆記」分頁的試驗與指引筆記）→ 題目分頁狀態「待審」；study.qdrafts 待審清單；study.qdecide 採用／刪除
 //   study.cards  單字卡：今天到期與新卡、統計；study.cardCands 候選卡；study.cardDecide 保留／不要；study.cardReview 評分（SM-2）；study.cardChs／cardGen 從 Notion 知識庫某章產生卡片
 // AI 的依據（解析、口試病例、單字卡）只取 Notion 知識庫（設了 STUDY_NOTION_TOKEN 時）與必背、題目，見檔案最後「Notion 知識庫」一節；
 // 解析與口試病例另外可查 Drive 指引 PDF（Gemini File Search，設了 STUDY_FS_FOLDER 時），見最後「指引 PDF 庫」一節
@@ -102,6 +102,7 @@ const STUDY_TABS = {
   '卡片': ['id', '類型', '正面', '背面', '主題', '章號', '出處', '建立日期', '建立者'],   // AI 從 Notion 知識庫產生的單字卡（全科共用）；類型改「停用」就不再出現
   '卡片狀態': ['使用者', '卡片 id', '決定', '難度係數', '間隔天數', '下次日期', '複習次數', '忘記次數', '最後複習'],
   '卡片紀錄': ['時間', '使用者', '卡片 id', '評分'],
+  '參考筆記': ['主題', '名稱', 'Notion 連結'],   // AI 出題與口試出病例另外要讀的 Notion 頁（試驗、指引筆記）；一頁屬於兩類就寫兩列
   '新證據': ['id', '種類', '名稱', '主題', '日期', '內容', '更新時間']   // 科內同事的 UroTrial 週報快照（公開資料），程式自動更新，不要手改
 };
 const STUDY_DEFAULTS = { examDate: '2028-08-01', daily: 10, newMax: 5, mockN: 50, mockSec: 60, weights: '', oralMin: 15, oralN: 1, oralEx: 1, cardNew: 20 };
@@ -1538,6 +1539,8 @@ function studyOralAi_(ss, email, wantTopic, focus, scope, weakDim) {
   let mat = studyOralMaterial_(facts.filter(f => topicOf(f) === topic && !studyIsMnemo_(f)), qs.filter(q => topicOf(q) === topic));
   // Notion 知識庫：同主題隨機 2 章的段落放最前面（出病例的主要依據）
   mat = studyKb_(chMap, { topic: topic, nCh: 2, max: STUDY_KB_ORAL }).concat(mat);
+  // 參考筆記（試驗、指引）放在教科書前面，處置與治療才考得到最近的試驗；只給科內帳號
+  if (studyInside_(email)) mat = studyRefKb_(ss, topic).concat(mat);
   // 使用者的口試題：當成「考官曾經問過的題目」（最多 8 題）；同類已審病例（最多 4 張）
   studyShuffle_(myOral.filter(o => topicOf(o) === topic)).slice(0, 8).forEach(o => mat.push({ text: '考官曾問過：' + o.q + (o.pts ? '。要點：' + o.pts : ''), src: '個人口試題' + (o.year ? ' ' + o.year : '') + (o.src ? ' ' + o.src : ''), ch: 0 }));
   studyShuffle_(studyCases_(ss, email).filter(c => c.status === '已審' && studyCatName_(c.topic) === topic)).slice(0, 4).forEach(c => mat.push({ text: studyCaseText_(c), src: '病例庫 ' + (c.src || c.title), ch: 0 }));
@@ -2346,6 +2349,7 @@ const STUDY_NOTION_MS = 60000;     // 有人在等（解析、口試、AI 出題
 const STUDY_NOTION_MS_CARD = 150000; // 出單字卡可以讀久一點
 const STUDY_KB_EXPLAIN = 6000;     // 解析時送給 AI 的知識庫字數
 const STUDY_KB_ORAL = 6000;        // 口試出題時送給 AI 的知識庫字數
+const STUDY_KB_REF = 12000;        // 只用參考筆記出題時送給 AI 的字數
 function studyProp_(k) { return PropertiesService.getScriptProperties().getProperty(k) || ''; }
 // 網址或 ID → 32 碼頁面 ID
 function studyNotionId_(s) {
@@ -2514,6 +2518,30 @@ function studyKb_(chMap, o) {
   let len = 0;
   items.slice().sort((a, b) => b.s - a.s).forEach(x => { if (len + x.text.length <= (o.max || STUDY_KB_EXPLAIN)) { pick.push(x); len += x.text.length; } });
   return pick.sort((a, b) => a.i - b.i).map(x => ({ text: x.text, src: x.src, ch: x.ch }));
+}
+
+// 「參考筆記」分頁：某一類主題的試驗、指引筆記頁（筆記改了，快取過期後就讀到新的，不用改程式）
+function studyRefs_(ss, topic) {
+  if (!studyProp_('STUDY_NOTION_TOKEN')) return [];
+  return studyTab_(ss, '參考筆記').rows.map(r => ({ topic: studyCatName_(r[0]), name: String(r[1] || '').trim(), id: studyNotionId_(r[2]) }))
+    .filter(x => x.id && (!topic || x.topic === topic));
+}
+// 隨機挑 o.n 頁（預設 1），每頁隨機取幾段（維持原本順序），合計不超過 o.max 字。讀不到的頁換下一頁；都讀不到回傳 []
+function studyRefKb_(ss, topic, o) {
+  o = o || {};
+  const max = o.max || STUDY_KB_ORAL, want = o.n || 1, t0 = Date.now(), out = [];
+  let got = 0, len = 0;
+  studyShuffle_(studyRefs_(ss, topic)).forEach(p => {
+    if (got >= want || Date.now() - t0 >= STUDY_NOTION_MS) return;
+    let text = '';
+    try { text = studyNotionText_(p.id, Math.max(STUDY_NOTION_MS - (Date.now() - t0), 15000)); } catch (e) { console.log('參考筆記讀不到', p.name, e); }
+    if (!text.trim()) return;
+    got++;
+    const room = Math.floor(max * got / want), pick = [];
+    studyShuffle_(studyChunks_(text).map((t, i) => ({ t: t, i: i }))).forEach(x => { if (len + x.t.length <= room) { pick.push(x); len += x.t.length; } });
+    pick.sort((a, b) => a.i - b.i).forEach(x => out.push({ text: x.t, src: 'Notion ' + p.name, ch: 0 }));
+  });
+  return out;
 }
 
 // 把必背分頁同步到 Notion「📌 專科必背與口訣」資料庫：用「項目」比對，只新增 Notion 還沒有的（不刪、不改 Notion 上的）
@@ -2721,14 +2749,14 @@ function studyCardReview_(email, b) {
 function studyCardChs_(email) {
   const ss = studySS_();
   const chMap = studyChMap_(ss);
-  if (!studyProp_('STUDY_NOTION_TOKEN')) return { kb: false, list: [] };
+  if (!studyProp_('STUDY_NOTION_TOKEN')) return { kb: false, list: [], refs: [] };
   const n = {};
   studyTab_(ss, '卡片').rows.forEach(r => { const c = +r[5] || 0; if (c) n[c] = (n[c] || 0) + 1; });
   let pages = {};
   try { pages = studyNotionChapters_(); } catch (e) { pages = {}; }
   const list = Object.keys(chMap).map(Number).filter(c => pages[c] || /notion\.(so|site|com)/.test(chMap[c].link))
     .map(c => ({ ch: c, name: chMap[c].name, topic: STUDY_TOPIC_MAP[chMap[c].topic] || chMap[c].topic, read: chMap[c].read, cards: n[c] || 0 }));
-  return { kb: true, list: list };
+  return { kb: true, list: list, refs: Array.from(new Set(studyRefs_(ss, '').map(x => x.topic))) };
 }
 // AI 從知識庫某一章產生問答卡，存進「卡片」分頁（全科共用），回傳新增的卡
 function studyCardGen_(email, b) {
@@ -2987,6 +3015,12 @@ const STUDY_QGEN_SCHEMA = { type: 'object', additionalProperties: false, require
   required: ['question', 'options', 'answer', 'explanation', 'source'], properties: { question: { type: 'string' }, options: { type: 'array', items: { type: 'string' } }, answer: { type: 'string' }, explanation: { type: 'string' }, source: { type: 'string' } } } } } };
 const STUDY_FS_QGEN_NOTE = '\n另外用 file_search 工具查科內指引庫（指引、試驗論文 PDF），出題以指引庫為主要依據。';
 
+const STUDY_REF_QGEN_NOTE = `
+這次只從「參考筆記」（試驗與指引筆記）出題：
+- 考試驗的收案對象、比較的治療、主要終點有沒有達到、關鍵數字，以及對臨床處置的意義；也可以用短病例考「依這個試驗該怎麼做」。不要考作者、期刊或年份。
+- 筆記標「待查」或沒寫數字的不要出。explanation 要寫出試驗名稱和關鍵數字。source 寫試驗名稱、期刊與年份，照筆記抄，不要自己補。
+- 五個選項長度相近，正確答案不要總是最長的。`;
+// b.ref：只從「參考筆記」分頁裡這一類的試驗、指引筆記出題（科內帳號）
 // b.ch（選填）：只從這一章的 Notion 知識庫筆記與必背出題；章節內容長時每次隨機挑不同段落，加上避開已有題目，每次出的都不一樣
 function studyQGen_(email, b) {
   const ss = studySS_();
@@ -3002,15 +3036,19 @@ function studyQGen_(email, b) {
   const topicOf = x => studyTopic_(x, chMap);
   const mine = studyQs_(ss, email).filter(q => (q.owner === owner || !q.owner) && (ch ? q.ch === ch : topicOf(q) === topic));
   const have = studyShuffle_(mine.map(q => q.q)).slice(0, 40);
-  const facts = studyTab_(ss, '必背').rows.map(studyFact_).filter(f => (f.item || f.content) && (ch ? +f.ch === ch : topicOf(f) === topic) && !studyIsMnemo_(f));
-  let mat = studyKb_(chMap, ch ? { ch: ch, max: STUDY_KB_ORAL } : { topic: topic, nCh: 2, max: STUDY_KB_ORAL }).concat(studyOralMaterial_(studyShuffle_(facts).slice(0, 30), []));
+  const inside = studyInside_(email), ref = !!b.ref && !ch;
+  if (ref && !inside) throw new Error('試驗與指引筆記只開放科內帳號');
+  const facts = ref ? [] : studyTab_(ss, '必背').rows.map(studyFact_).filter(f => (f.item || f.content) && (ch ? +f.ch === ch : topicOf(f) === topic) && !studyIsMnemo_(f));
+  const refs = !ch && inside ? studyRefKb_(ss, topic, { max: ref ? STUDY_KB_REF : STUDY_KB_ORAL }) : [];
+  if (ref && !refs.length) throw new Error('「' + topic + '」還沒有讀得到的試驗或指引筆記（在試算表「參考筆記」分頁加上 Notion 連結，並確認那一頁有分享給整合）');
+  let mat = ref ? refs : refs.concat(studyKb_(chMap, ch ? { ch: ch, max: STUDY_KB_ORAL } : { topic: topic, nCh: 2, max: STUDY_KB_ORAL })).concat(studyOralMaterial_(studyShuffle_(facts).slice(0, 30), []));
   mat = studyPackTrim_(mat, STUDY_PACK_MAX);
-  const useFs = studyFsOn_() && !ch;   // 指定章節時只用那章的筆記
+  const useFs = studyFsOn_() && !ch && !ref;   // 指定章節或只用參考筆記時不查指引庫
   const label = ch ? `${topic}（Campbell Ch ${ch} ${chMap[ch].name || ''}，只根據這一章的資料出題）` : topic;
   if (!mat.length && !useFs) throw new Error('「' + (ch ? 'Ch ' + ch : topic) + '」還沒有知識庫或必背可以出題（先設定指引庫或 Notion 知識庫）');
   const prompt = STUDY_QGEN_PROMPT.replace('{{n}}', String(n)).replace('{{topic}}', label)
     .replace('{{have}}', have.length ? have.map(x => '- ' + String(x).slice(0, 80)).join('\n') : '（沒有）')
-    .replace('{{material}}', mat.length ? mat.map(x => `[${x.id}] ${x.text}（出處：${x.src || '—'}）`).join('\n') : '（只用指引庫）');
+    .replace('{{material}}', mat.length ? mat.map(x => `[${x.id}] ${x.text}（出處：${x.src || '—'}）`).join('\n') : '（只用指引庫）') + (ref ? STUDY_REF_QGEN_NOTE : '');
   let out = null, cites = [], via = '';
   if (useFs) {
     try { const x = studyFsCall_(prompt.replace('{{fs}}', STUDY_FS_QGEN_NOTE), STUDY_QGEN_SCHEMA, 8000); out = x.obj; cites = x.cites; via = '指引庫'; }
@@ -3018,7 +3056,7 @@ function studyQGen_(email, b) {
   }
   if (!out) {
     if (!mat.length) throw new Error('指引庫出題失敗，「' + topic + '」也沒有知識庫或必背可以用');
-    out = aiCall_([{ type: 'text', text: prompt.replace('{{fs}}', '') }], { schema: STUDY_QGEN_SCHEMA, max: 8000, effort: 'medium' }); via = 'Notion 知識庫';
+    out = aiCall_([{ type: 'text', text: prompt.replace('{{fs}}', '') }], { schema: STUDY_QGEN_SCHEMA, max: 8000, effort: 'medium' }); via = ref ? '試驗與指引筆記' : 'Notion 知識庫';
   }
   const seen = {};
   mine.forEach(q => { seen[studyNorm_(q.q).slice(0, 60)] = 1; });

@@ -926,9 +926,9 @@ async function loadBank(){bErr='';try{const[a,b,c]=await Promise.all([api('study
 // 一鍵 AI 出題：每次請後端出 5 題，連續呼叫到湊滿；出好的先放「待審」
 function qgenCard(){const L=(QD&&QD.list)||[];
  return `<div class="card"><h2>🤖 一鍵 AI 出題</h2>
- <p class="muted" style="margin:0 0 8px">AI 依指引 PDF 庫（沒設定就用 Notion 知識庫＋必背）出單選題，每題附出處；選了章節就只用那一章的 Notion 筆記出題，每次挑不同段落、避開已經有的題目，所以每次都不一樣。出好的題目先放在下面「待審」，<b>核對出處後按採用</b>才會出現在每日練習和模考。</p>
+ <p class="muted" style="margin:0 0 8px">AI 依指引 PDF 庫（沒設定就用 Notion 知識庫＋必背）出單選題，每題附出處；選「🧪 最近試驗與指引筆記」就只讀那一類的試驗、指引筆記，選了章節就只用那一章的 Notion 筆記，每次挑不同段落、避開已經有的題目，所以每次都不一樣。出好的題目先放在下面「待審」，<b>核對出處後按採用</b>才會出現在每日練習和模考。</p>
  <div class="row"><select id="qgt">${TOPICS.map(t=>`<option>${esc(t)}</option>`).join('')}</select>
-  ${CH&&CH.list&&CH.list.length?`<select id="qgc"><option value="">不限章節</option>${CH.list.map(c=>`<option value="${c.ch}">Ch ${c.ch} ${esc(c.name)}</option>`).join('')}</select>`:''}
+  ${CH&&((CH.list&&CH.list.length)||(CH.refs&&CH.refs.length))?`<select id="qgc"><option value="">不限章節</option>${CH.refs&&CH.refs.length?'<option value="ref">🧪 最近試驗與指引筆記</option>':''}${(CH.list||[]).map(c=>`<option value="${c.ch}">Ch ${c.ch} ${esc(c.name)}</option>`).join('')}</select>`:''}
   <select id="qgn"><option>5</option><option selected>10</option><option>20</option></select> 題
   ${BI.admin?'<label class="chk"><input type="checkbox" id="qgp"> 放進公用題庫</label>':''}
   <button class="btn" data-qg="gen" ${bBusy?'disabled':''}>${bBusy?'出題中…':'一鍵出題'}</button></div>
@@ -938,8 +938,8 @@ function qgenCard(){const L=(QD&&QD.list)||[];
   <div class="muted" style="margin:4px 0">${esc(x.exp)}</div><div class="src">${esc(x.src)}</div>
   <button class="btn small" data-qg="ok" data-id="${esc(x.id)}">✓ 採用</button> <button class="btn ghost small" data-qg="no" data-id="${esc(x.id)}">✗ 不要</button></div>`).join('')}`:''}</div>`}
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-qg]');if(!b||bBusy)return;const a=b.dataset.qg;
- if(a==='gen'){const topic=$('#qgt').value,ch=+(($('#qgc')||{}).value||0),want=+$('#qgn').value,pub=!!($('#qgp')&&$('#qgp').checked);bBusy=true;qgMsg='';render();let got=0,via='';
-  try{for(let k=0;k<8&&got<want;k++){qgMsg=`出題中…已出 ${got}／${want} 題`;render();const r=await api('study.qgen',{topic,ch,n:Math.min(5,want-got),public:pub});got+=r.added;via=r.via;if(!r.added)break}
+ if(a==='gen'){const topic=$('#qgt').value,qc=($('#qgc')||{}).value||'',ref=qc==='ref',ch=ref?0:+qc,want=+$('#qgn').value,pub=!!($('#qgp')&&$('#qgp').checked);bBusy=true;qgMsg='';render();let got=0,via='';
+  try{for(let k=0;k<8&&got<want;k++){qgMsg=`出題中…已出 ${got}／${want} 題`;render();const r=await api('study.qgen',{topic,ch,ref,n:Math.min(5,want-got),public:pub});got+=r.added;via=r.via;if(!r.added)break}
    qgMsg=`已出 ${got} 題（依據：${esc(via)}），請在下面核對後採用。`;QD=await api('study.qdrafts')}catch(x){qgMsg='';alert('出題失敗：'+x.message)}bBusy=false;render()}
  else if(a==='ok'||a==='no'){bBusy=true;render();try{await api('study.qdecide',{id:b.dataset.id,ok:a==='ok'});QD=await api('study.qdrafts');if(a==='ok'){BI=await api('study.bank');D=null}}catch(x){alert(x.message)}bBusy=false;render()}
  else if(a==='all'){if(!confirm('全部 '+QD.list.length+' 題都核對過出處了嗎？'))return;bBusy=true;render();try{for(const x of QD.list)await api('study.qdecide',{id:x.id,ok:true});QD=await api('study.qdrafts');BI=await api('study.bank');D=null}catch(x){alert(x.message)}bBusy=false;render()}});

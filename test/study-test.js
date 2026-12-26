@@ -1325,6 +1325,37 @@ t('筆記考點卡的填空卡進單字卡；一鍵出題可指定章節（只�
   assert.throws(() => E.api('me', 'qgen', { ch: 999 }), /找不到第 999 章/);
 });
 
+t('參考筆記：一鍵出題可只讀試驗與指引筆記；口試出病例也會讀；讀不到就說明；外院帳號不能用', () => {
+  const E = kbEnv(); fakeNotion(E); const f0 = E.UrlFetchApp.fetch;
+  const id = 'cd'.repeat(16), bad = 'ef'.repeat(16);
+  const page = { results: ['假試驗 ALPHA：主要終點 HR 0.70', '假試驗 BETA：沒有差異'].map((x, i) => ({ id: 'r' + i, type: 'paragraph', has_children: false, paragraph: { rich_text: [{ plain_text: x }] } })), has_more: false };
+  E.UrlFetchApp.fetch = (u, o) => (u.indexOf(id) >= 0 ? { getResponseCode: () => 200, getContentText: () => JSON.stringify(page) } : u.indexOf(bad) >= 0 ? { getResponseCode: () => 404, getContentText: () => '{}' } : f0(u, o));
+  E.sheets['必背'].data.push([0, 'MET', '必背內容（假資料）', '', 'AI 整理', '結石']);
+  E.sheets['參考筆記'].data.push(['結石', '結石試驗', 'https://app.notion.com/p/' + id], ['結石', '壞掉的頁', 'https://app.notion.com/p/' + bad], ['移植', '壞掉的頁', 'https://app.notion.com/p/' + bad], ['外傷', '沒填連結', '']);
+  assert.deepStrictEqual(plain(E.api('me', 'cardChs').refs), ['結石', '移植'], '沒連結的不算');
+  let prompt = '';
+  E.props.GEMINI_KEY = 'gem-key'; E.props.STUDY_FS_STORE = 'fileSearchStores/s1';
+  E.aiCall_ = parts => { prompt = parts[0].text; return { items: [{ question: '假試驗題？', options: ['甲', '乙', '丙', '丁', '戊'], answer: 'A', explanation: '因為甲', source: 'ALPHA' }] }; };
+  let r = E.api('me', 'qgen', { topic: '結石', n: 1, ref: true });
+  assert.deepStrictEqual([r.added, r.via], [1, '試驗與指引筆記'], '只用參考筆記時不查指引庫');
+  assert.ok(/ALPHA：主要終點 HR 0\.70/.test(prompt) && /Notion 結石試驗/.test(prompt) && /只從「參考筆記」/.test(prompt) && !/必背內容/.test(prompt) && !/知識庫 Ch 97/.test(prompt), prompt);
+  assert.throws(() => E.api('me', 'qgen', { topic: '移植', ref: true }), /還沒有讀得到的試驗或指引筆記/);
+  assert.throws(() => E.api('me', 'qgen', { topic: '外傷', ref: true }), /還沒有讀得到的試驗或指引筆記/);
+  delete E.props.STUDY_FS_STORE;
+  E.api('me', 'qgen', { topic: '結石', n: 1 });
+  assert.ok(/ALPHA/.test(prompt) && /必背內容/.test(prompt) && /知識庫 Ch 97/.test(prompt) && !/只從「參考筆記」/.test(prompt), '不限章節時也會帶到');
+  let mat = null;
+  E.aiCall_ = parts => { mat = parts[0].text; return fakeCase(); };
+  E.api('me', 'oral', { topic: '結石' });
+  assert.ok(/\[S1\] [^\n]*ALPHA/.test(mat) || /ALPHA/.test(mat), '口試依據有試驗筆記');
+  const inside = E.studyInside_;
+  E.studyInside_ = () => false;
+  assert.throws(() => E.api('me', 'qgen', { topic: '結石', ref: true }), /只開放科內帳號/);
+  E.api('me', 'oral', { topic: '結石' });
+  assert.ok(!/ALPHA/.test(mat), '外院的口試不讀參考筆記');
+  E.studyInside_ = inside;
+});
+
 t('「其實是猜的」：答對但猜的改回盒 1、明天再出；作答紀錄照算答對；離線補送也認得', () => {
   const E = makeEnv(); E.studySetup();
   E.sheets['題目'].data.push(['g1', 'mcq', 97, '', '結石', '假題', JSON.stringify(['a', 'b']), 'A', '', '', '', '', '啟用'], ['g2', 'mcq', 97, '', '結石', '假題二', JSON.stringify(['a', 'b']), 'A', '', '', '', '', '啟用']);
