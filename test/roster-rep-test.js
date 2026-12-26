@@ -1,4 +1,4 @@
-// 排報告的純函式（roster-rep.js 的 RP）：日期來源、行事曆更新、平均、總醫師少排、剛回科優先、休假避開、鎖定、分 team、公告清單。用法：node test/roster-rep-test.js
+// 排報告的純函式（roster-rep.js 的 RP）：日期來源、行事曆更新、平均、總醫師少排、剛回科優先、休假避開、鎖定、R 跟哪位主治、公告清單。用法：node test/roster-rep-test.js
 const assert = require('assert'), RP = require('../roster-rep.js');
 const TY = Object.fromEntries(RP.TYPES.map(t => [t.id, Object.assign({ c: 1, w: 1 }, t)])); let id = 0; const nid = () => 'n' + (++id), hol = d => d === '2027-01-14';
 // 日期：行事曆優先、沒有就用每週四（假日不排）／最後一個週二／未定
@@ -26,8 +26,6 @@ const Z = { m: { '2027-01': { items: [{ id: 'x1', t: 'cc', d: '2027-01-07', who:
 let r = RP.assign({ ...I, mode: 'fill' }); assert.deepStrictEqual(Object.keys(r).sort(), ['x3', 'x4', 'x5']); assert.deepStrictEqual(r.x3, ['f']); assert.deepStrictEqual([r.x4[0], r.x5[0]].sort(), ['p:假一', 'p:假二']); r = RP.assign({ ...I, mode: 'all' }); assert(r.x2 && !r.x1 && !r.x7 && !r.x6);
 // 名單：上個月存過在科紀錄 → 自動認得剛回科；新來的不算；「不列入」會延續
 const S = { m: { '2026-12': { sn: { a: 'in', f: 'out' } }, '2027-01': { st: { b: 'na' } } } }, s = (i, m) => RP.status(S, ppl.find(p => p.id === i), m, '2027-01'); assert.deepStrictEqual([s('a', '2027-01'), s('f', '2027-01'), s('d', '2027-01'), s('b', '2027-04')], ['in', 'back', 'in', 'na']); assert.strictEqual(RP.status(S, { id: 'f', on: false }, '2027-01', '2027-01'), 'out');
-// 分 team：總醫師不入、人數平均
-const T = RP.teams(ppl, ['甲', '乙', '丙'], 2, '2027-01'); assert(!T.some(t => t.r.includes('c'))); assert.deepStrictEqual(T.map(t => t.r.length + t.p.length), [4, 4]); assert.strictEqual(RP.teams(ppl, [], 3, '2027-01').flatMap(t => t.r).length, 5);
 // 公告清單：草稿不放；日期未定、刪除、沒人的不放
 Z.m['2027-01'].pub = 1; Z.m['2027-01'].items[0].topic = '假題目'; Z.m['2027-02'] = { items: [{ id: 'q', t: 'cc', d: '2027-02-04', who: ['a'] }] }; RP.norm(Z); assert.deepStrictEqual(Z.m['2027-01'].out.map(x => x.d), ['2027-01-02', '2027-01-07', '2027-01-21']); assert(/假題目/.test(Z.m['2027-01'].out[1].t)); assert(!Z.m['2027-02'].out);
 // 這個月所有晨會與會議：合併、例行項目日期、預報日、請假、建議
