@@ -6,7 +6,7 @@
      每個人用自己的 Gemini 金鑰。要改筆記格式：找下面的 KINDS 和 pText／pNotes。科內版（自動存 Notion）在 notes/。說明在 docs/共用工具站.md -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; media-src blob:; connect-src https://generativelanguage.googleapis.com; form-action 'none'; frame-src 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="上課錄音、演講錄音加投影片，用自己的 Gemini 金鑰轉成逐字稿和筆記">
+<meta name="description" content="上課、演講的錄音或影片加投影片，用自己的 Gemini 金鑰轉成逐字稿和筆記">
 <link rel="icon" type="image/png" href="hub-favicon.png?v=2">
 <title>錄音轉筆記</title>
 <style>
@@ -23,12 +23,12 @@ button{border:1px solid var(--line);background:var(--card);border-radius:10px;pa
 </style>
 </head>
 <body>
-<header><a href="open.html#tools">← 作品交流</a><h1>🎙️ 錄音轉筆記</h1><div>上課或演講錄音，可以加投影片，轉成逐字稿和整理好的筆記</div></header>
+<header><a href="open.html#tools">← 作品交流</a><h1>🎙️ 錄音轉筆記</h1><div>上課或演講的錄音、影片，可以加投影片，轉成逐字稿和整理好的筆記</div></header>
 <main>
 <section class="card" id="keybox"><h2>1. 你的 Gemini 金鑰</h2><p class="mut">到 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 用 Google 帳號建立一把，再貼過來。有免費額度，用量算在你自己的帳號。金鑰只會送給 Google，不會傳給我們。</p>
 <input id="k" type="password" autocomplete="off" spellcheck="false" placeholder="貼上金鑰" aria-label="Gemini 金鑰"><div class="row"><label><input type="checkbox" id="rem"> 記在這台裝置（公用電腦不要勾）</label></div></section>
-<section class="card"><h2>2. 錄音和投影片</h2><p class="mut"><b>不要上傳有病人姓名、病歷號或看診對話的錄音。</b>免費額度的內容 Google 可能會拿去改進產品；錄別人演講前先取得同意。</p>
-<label class="f">錄音或影片（mp3、m4a、wav、mp4…，可以很多段，照檔名順序接起來）<input type="file" id="a" accept="audio/*,video/*,.m4a,.mp3,.wav,.aac,.ogg,.flac" multiple></label>
+<section class="card"><h2>2. 錄音和投影片</h2><p class="mut"><b>不要上傳有病人姓名、病歷號或看診對話的錄音或影片（畫面也算）。</b>免費額度的內容 Google 可能會拿去改進產品；錄別人演講前先取得同意。</p>
+<label class="f">錄音或影片（mp3、m4a、wav、mp4、mov…，可以很多段，照檔名順序接起來；影片畫面上的投影片也會一起讀）<input type="file" id="a" accept="audio/*,video/*,.m4a,.mp3,.wav,.aac,.ogg,.flac" multiple></label>
 <label class="f">投影片或講義 PDF（選填，專有名詞會比較準）<input type="file" id="s" accept="application/pdf"></label></section>
 <section class="card"><h2>3. 要怎樣的筆記</h2><div class="two"><label class="f">類型<select id="kind"></select></label><label class="f">主題（選填）<input id="topic" maxlength="100" placeholder="例如 心衰竭的藥物治療"></label></div>
 <label class="f">你的要求（選填，會記住）<textarea id="want" rows="3" maxlength="2000" placeholder="例如：最後加 10 題選擇題；英文縮寫第一次出現時寫全名"></textarea></label>
@@ -46,18 +46,19 @@ var KINDS={lecture:['上課、演講','照講者的順序整理：定義、分�
  journal:['期刊討論','照研究問題、方法、結果、限制、討論者的意見、對臨床的意義整理；數據和統計值照錄音寫，不要補。'],
  exam:['考前重點','只留會考的：每個主題用條列寫定義、數字、口訣；容易混淆的做成比較表；最後出 10 題選擇題和答案。']};
 function pText(from){return '把這段錄音轉成逐字稿。中文用繁體中文，英文專有名詞、藥名保留原文。每 30 到 60 秒換一段，段首標時間 [hh:mm:ss]。數字、劑量、單位照講的寫。語助詞可以省。換人講話標【主講】【提問】。聽不清楚寫【聽不清】，不要猜。人名以外的病人身分資料一律略過。只輸出逐字稿。'+(from?'\n\n前面已經做到這裡，請從這個時間點之後接著寫，不要重複：\n'+from:'')}
-function pNotes(){var w=$('want').value.trim(),t=$('topic').value.trim();return '根據下面的逐字稿'+(UP.pdf?'和附上的投影片':'')+'寫一份繁體中文筆記，用 Markdown。'+(t?'主題：'+t+'。':'')+KINDS[$('kind').value][1]+'\n規則：只寫錄音或投影片裡有的內容，不要補充自己的知識；聽不清楚的地方標「（聽不清）」；不要寫前言和客套話；第一行是 # 標題。'+(w?'\n使用者的要求（優先照做）：'+w:'')+'\n\n【逐字稿】\n'+TR}
-var UP={files:[],pdf:null},TR='',MD='',ctl=null,LS=function(k,v){try{if(v===undefined)return localStorage.getItem('gnotes:'+k)||'';v?localStorage.setItem('gnotes:'+k,v):localStorage.removeItem('gnotes:'+k)}catch(e){return ''}};
+function pScreen(range){return '這是一段課程、演講或會議的影片'+range+'。只看畫面，不要聽寫聲音：把畫面上出現的投影片、簡報或螢幕分享內容照順序抄下來。標題、條列、數字、劑量、單位、百分比、研究名稱照抄；表格用「欄1 | 欄2」逐列寫；統計圖寫標題、座標軸和看得清楚的數值；照片、影像、手術畫面只用一句話描述。同一張投影片只寫一次。看不清楚寫〔?〕，不要猜，也不要補充。病人姓名、病歷號、身分證號、生日、電話一律不要抄。整段都沒有投影片就只輸出「無」。'}
+function pNotes(){var w=$('want').value.trim(),t=$('topic').value.trim();return '根據下面的逐字稿'+(UP.pdf?'和附上的投影片':'')+(SCR?'、影片畫面上的投影片':'')+'寫一份繁體中文筆記，用 Markdown。'+(t?'主題：'+t+'。':'')+KINDS[$('kind').value][1]+'\n規則：只寫錄音或投影片裡有的內容，不要補充自己的知識；聽不清楚的地方標「（聽不清）」；不要寫前言和客套話；第一行是 # 標題。'+(SCR?'\n影片畫面上的投影片也是內容來源：講者沒唸到的重點、數據、表格也要整理進去；講者說的數字和投影片不同時兩個都寫，並註明哪個是投影片。':'')+(w?'\n使用者的要求（優先照做）：'+w:'')+(SCR?'\n\n【影片畫面上的投影片】\n'+SCR:'')+'\n\n【逐字稿】\n'+TR}
+var UP={files:[],pdf:null},TR='',SCR='',MD='',ctl=null,LS=function(k,v){try{if(v===undefined)return localStorage.getItem('gnotes:'+k)||'';v?localStorage.setItem('gnotes:'+k,v):localStorage.removeItem('gnotes:'+k)}catch(e){return ''}};
 Object.keys(KINDS).forEach(function(k){$('kind').add(new Option(KINDS[k][0],k))});
 $('k').value=LS('key');$('rem').checked=!!LS('key');$('want').value=LS('want');if(LS('kind'))$('kind').value=LS('kind');
 $('rem').onchange=$('k').onchange=function(){LS('key',$('rem').checked?$('k').value.trim():'')};$('want').onchange=function(){LS('want',this.value)};$('kind').onchange=function(){LS('kind',this.value)};
-try{var last=JSON.parse(LS('last'));TR=last.tr;MD=last.md;show()}catch(e){}
+try{var last=JSON.parse(LS('last'));TR=last.tr;SCR=last.scr||'';MD=last.md;show()}catch(e){}
 function st(t,p,bad){$('st').textContent=t;$('st').className=bad?'bad':'';$('pg').hidden=p==null;if(p!=null)$('pg').value=p}
 function wait(ms){return new Promise(function(ok,no){var t=setTimeout(ok,ms);ctl.signal.addEventListener('abort',function(){clearTimeout(t);no(new DOMException('','AbortError'))},{once:true})})}
 function err(j,s){var m=j&&j.error&&j.error.message||'';if(/API[_ ]key not valid|API_KEY_INVALID/i.test(m+JSON.stringify(j||'')))return '金鑰不對，請重新複製一次。';if(s===403)return '這把金鑰沒有權限：'+m;if(s===429)return '額度用完了，等一下或明天再試（免費額度每天重算）。';if(s===503||s===500)return 'Gemini 現在太忙，請過幾分鐘再試。';if(/location is not supported/i.test(m))return '你所在的地區不能用 Gemini API。';return m||'連線失敗（'+s+'）'}
 function key(){return $('k').value.trim()}
 async function req(path,o){o=o||{};var r=await fetch(H+path,{method:o.m||'GET',signal:ctl.signal,headers:Object.assign({'x-goog-api-key':key()},o.b?{'Content-Type':'application/json'}:{}),body:o.b?JSON.stringify(o.b):undefined}),j=await r.json().catch(function(){return null});if(!r.ok){var e=new Error(err(j,r.status));e.s=r.status;throw e}return j}
-function mime(f){var x=(f.name.match(/\.(\w+)$/)||[])[1]||'';return({m4a:'audio/mp4',mp3:'audio/mpeg',wav:'audio/wav',aac:'audio/aac',ogg:'audio/ogg',flac:'audio/flac',mp4:/^audio/.test(f.type)?'audio/mp4':'video/mp4',mov:'video/quicktime',webm:/^audio/.test(f.type)?'audio/webm':'video/webm',pdf:'application/pdf'})[x.toLowerCase()]||f.type||'audio/mpeg'}
+function mime(f){var x=(f.name.match(/\.(\w+)$/)||[])[1]||'';return({m4a:'audio/mp4',mp3:'audio/mpeg',wav:'audio/wav',aac:'audio/aac',ogg:'audio/ogg',flac:'audio/flac',mp4:/^audio/.test(f.type)?'audio/mp4':'video/mp4',mov:'video/mov',webm:/^audio/.test(f.type)?'audio/webm':'video/webm',pdf:'application/pdf'})[x.toLowerCase()]||f.type||'audio/mpeg'}
 /* 上傳到 Gemini 的暫存區（48 小時後 Google 自動刪，做完我們也會刪）；用 XHR 才看得到進度 */
 async function upload(f,lab){var r=await fetch(H+'upload/v1beta/files?uploadType=resumable',{method:'POST',signal:ctl.signal,headers:{'x-goog-api-key':key(),'X-Goog-Upload-Protocol':'resumable','X-Goog-Upload-Command':'start','X-Goog-Upload-Header-Content-Length':String(f.size),'X-Goog-Upload-Header-Content-Type':mime(f),'Content-Type':'application/json'},body:JSON.stringify({file:{display_name:'notes'}})});
  if(!r.ok)throw new Error(err(await r.json().catch(function(){return null}),r.status));var u=r.headers.get('X-Goog-Upload-URL');if(!u||u.indexOf(H)!==0)throw new Error('Google 沒有給上傳位置，請換一個瀏覽器（Chrome、Edge）再試。');
@@ -65,24 +66,34 @@ async function upload(f,lab){var r=await fetch(H+'upload/v1beta/files?uploadType
  for(var i=0;j.state==='PROCESSING'&&i<200;i++){st('Google 正在讀'+lab+'…',26);await wait(4000);j=await req('v1beta/'+j.name)}if(j.state!=='ACTIVE')throw new Error('Google 讀不了'+lab+'，請轉成 mp3 再試。');return j}
 var part=function(f){return{file_data:{mime_type:f.mimeType,file_uri:f.uri}}};
 /* 問 Gemini：太忙等一下再試，還是不行就換模型。回傳 {t 文字, cut 是不是寫到上限被切斷} */
-async function ask(parts,note){var last=null;for(var i=0;i<MODELS.length;i++)for(var k=0;k<2;k++){try{var j=await req('v1beta/models/'+MODELS[i]+':generateContent',{m:'POST',b:{contents:[{role:'user',parts:parts}],generationConfig:{temperature:.3,maxOutputTokens:65536}}}),c=(j.candidates||[])[0]||{},t=((c.content||{}).parts||[]).filter(function(p){return !p.thought}).map(function(p){return p.text||''}).join('');if(!t.trim()){last=new Error('Gemini 沒有回答'+(c.finishReason?'（'+c.finishReason+'）':'')+'，請再試一次。');break}return{t:t.trim(),cut:c.finishReason==='MAX_TOKENS'}}
+async function ask(parts,note,cfg){var last=null;for(var i=0;i<MODELS.length;i++)for(var k=0;k<2;k++){try{var j=await req('v1beta/models/'+MODELS[i]+':generateContent',{m:'POST',b:{contents:[{role:'user',parts:parts}],generationConfig:Object.assign({temperature:.3,maxOutputTokens:65536},cfg)}}),c=(j.candidates||[])[0]||{},t=((c.content||{}).parts||[]).filter(function(p){return !p.thought}).map(function(p){return p.text||''}).join('');if(!t.trim()){last=new Error('Gemini 沒有回答'+(c.finishReason?'（'+c.finishReason+'）':'')+'，請再試一次。');break}return{t:t.trim(),cut:c.finishReason==='MAX_TOKENS'}}
   catch(e){if(e.name==='AbortError')throw e;last=e;if(e.s&&[404,429,500,503].indexOf(e.s)<0)throw e;if(e.s===404||k)break;st(note+'\nGemini 忙線，等 15 秒再試…',+$('pg').value);await wait(15000);st(note,+$('pg').value)}}throw last}
 var sec=function(s){var p=s.split(':').map(Number);return p[0]*3600+p[1]*60+p[2]},hms=function(n){return[n/3600,n/60%60,n%60].map(function(x){return('0'+Math.floor(x)).slice(-2)}).join(':')};
 var stamps=function(t){return(t.match(/\[(\d{1,2}:\d{2}:\d{2})\]/g)||[]).map(function(x){return sec(x.slice(1,-1))})};
-function dur(f){return new Promise(function(ok){var a=document.createElement('video'),u=URL.createObjectURL(f),d=function(v){clearTimeout(t);URL.revokeObjectURL(u);ok(isFinite(v)?v:0)},t=setTimeout(function(){d(0)},8000);a.preload='metadata';a.onloadedmetadata=function(){d(a.duration)};a.onerror=function(){d(0)};a.src=u})}
+/* 回傳 {len 秒數, w 畫面寬度}；w = 0 是沒有畫面，-1 是瀏覽器打不開、不知道 */
+function dur(f){return new Promise(function(ok){var a=document.createElement('video'),u=URL.createObjectURL(f),d=function(v,w){clearTimeout(t);URL.revokeObjectURL(u);ok({len:isFinite(v)?v:0,w:w})},t=setTimeout(function(){d(0,-1)},8000);a.preload='metadata';a.onloadedmetadata=function(){d(a.duration,a.videoWidth)};a.onerror=function(){d(0,-1)};a.src=u})}
+var vpart=function(g,meta){return Object.assign(part(g),{video_metadata:meta})};
+/* 帶了參數 Gemini 不收（400）：逐字稿拿掉影片參數、看畫面改用預設解析度，再問一次 */
+async function ask400(parts,note,cfg,plain){try{return await ask(parts,note,cfg)}catch(e){if(e.s!==400)throw e;return ask(plain||parts,note)}}
+/* 影片：逐字稿只聽聲音，這裡另外看畫面把投影片抄下來（每 5 秒看一格、20 分鐘問一次）。看不了就跳過，筆記照舊只用聲音 */
+async function screen(g,len,lab){var W=1200,n=Math.max(1,Math.ceil((len-30)/W)),out=[],warn='';
+ try{for(var i=0;i<n;i++){var note='看'+lab+'畫面上的投影片…'+(n>1?'（'+(i+1)+' / '+n+'）':''),meta={fps:.2};if(i)meta.start_offset=i*W+'s';if(i<n-1)meta.end_offset=(i+1)*W+'s';st(note,66+i/n*5);
+  var r=await ask400([vpart(g,meta),{text:pScreen(n>1?'（第 '+(i*20)+' 分鐘起的部分）':'')}],note,{mediaResolution:'MEDIA_RESOLUTION_HIGH'});if(!/^無[。.]?$/.test(r.t))out.push(r.t)}}
+ catch(e){if(e.name==='AbortError')throw e;warn='畫面上的投影片沒讀完（'+e.message+'）'}
+ return{t:out.join('\n'),warn:warn}}
 /* 逐字稿：太長會被切斷，就從最後的時間點接著做；接不下去就停，並說明做到哪裡 */
-async function script(f,g,len,lab,base){var t='',n=0,warn='';while(n++<12){var end=stamps(t).pop()||0,note='聽寫'+lab+'…'+(t?'做到 '+hms(end):'一小時的錄音大約要幾分鐘');st(note,30+Math.min(35,len?end/len*35:n*5));var r=await ask([part(g),{text:pText(t?t.slice(-600):'')}],note);
+async function script(g,len,lab,base,video){var t='',n=0,warn='';while(n++<12){var end=stamps(t).pop()||0,note='聽寫'+lab+'…'+(t?'做到 '+hms(end):'一小時的錄音大約要幾分鐘');st(note,30+Math.min(35,len?end/len*35:n*5));var q=pText(t?t.slice(-600):''),p=[part(g),{text:q}],r=video?await ask400([vpart(g,{fps:.1}),{text:q}],note,null,p):await ask(p,note);
   if(t){var keep=r.t.split('\n'),i=keep.findIndex(function(l){var s=stamps(l)[0];return s!=null&&s>end});if(i<0){if(r.cut||len&&end<len-120)warn='只做到 '+hms(end);break}t+='\n'+keep.slice(i).join('\n')}else t=r.t;
   var e2=stamps(t).pop()||0;if(!r.cut&&(!len||e2>=len-120||!e2))break;if(n>1&&e2<=end){warn='只做到 '+hms(e2);break}}
  return{t:t.replace(/\[(\d{1,2}:\d{2}:\d{2})\]/g,function(m,x){return'['+hms(sec(x)+base)+']'}),warn:warn}}
-async function notes(){st('整理筆記…',72);var r=await ask((UP.pdf?[part(UP.pdf)]:[]).concat([{text:pNotes()}]),'整理筆記…');MD=r.t.replace(/^```(?:markdown|md)?\n|\n```$/g,'')+(r.cut?'\n\n（太長被切斷，可以在「你的要求」寫：分成上下兩份，先寫上半）':'');LS('last',JSON.stringify({tr:TR,md:MD}));show()}
+async function notes(){st('整理筆記…',72);var r=await ask((UP.pdf?[part(UP.pdf)]:[]).concat([{text:pNotes()}]),'整理筆記…');MD=r.t.replace(/^```(?:markdown|md)?\n|\n```$/g,'')+(r.cut?'\n\n（太長被切斷，可以在「你的要求」寫：分成上下兩份，先寫上半）':'');LS('last',JSON.stringify({tr:TR,scr:SCR,md:MD}));show()}
 function lock(b){$('go').disabled=$('re').disabled=b;$('stop').hidden=!b}
 async function job(f){ctl=new AbortController();lock(true);var wl=null;try{wl=await navigator.wakeLock.request('screen')}catch(e){}try{await f();}catch(e){st(e.name==='AbortError'?'已停止。':/Failed to fetch|NetworkError|Load failed/.test(e.message)?'連不上 Google，請檢查網路（醫院內網可能擋住）。':e.message,null,e.name!=='AbortError')}if(wl)wl.release();lock(false)}
 function clean(k){UP.files.forEach(function(g){fetch(H+'v1beta/'+g.name,{method:'DELETE',headers:{'x-goog-api-key':k}}).catch(function(){})});UP.files=[]}
 $('go').onclick=function(){var A=[].slice.call($('a').files).sort(function(a,b){return a.name.localeCompare(b.name,'zh-Hant',{numeric:true})}),s=$('s').files[0];if(!key())return st('先貼上 Gemini 金鑰。',null,1);if(!A.length)return st('先選錄音檔。',null,1);if(A.some(function(f){return f.size>2e9}))return st('單一檔案最多 2 GB。',null,1);if(s&&s.size>5e7)return st('投影片 PDF 最多 50 MB。',null,1);
  job(async function(){var k=key();try{UP={files:[],pdf:null};if(s){UP.pdf=await upload(s,'投影片')}
-  var out=[],warn=[],base=0;for(var i=0;i<A.length;i++){var lab=A.length>1?'第 '+(i+1)+' / '+A.length+' 段錄音':'錄音',g=await upload(A[i],lab);UP.files.push(g);var len=await dur(A[i]),r=await script(A[i],g,len,lab,base);out.push(r.t);if(r.warn)warn.push(lab+r.warn);base+=len||(stamps(r.t).pop()||0)-base}
-  TR=out.join('\n');LS('last',JSON.stringify({tr:TR,md:MD=''}));await notes();st(warn.length?'✓ 完成，但'+warn.join('、')+'，後面沒有聽寫到。可以把錄音切短再做一次。':'✓ 完成',100,warn.length)}finally{clean(k)}})};
+  var out=[],slides=[],warn=[],lost=[],base=0;SCR='';for(var i=0;i<A.length;i++){var lab=A.length>1?'第 '+(i+1)+' / '+A.length+' 段錄音':'錄音',g=await upload(A[i],lab);UP.files.push(g);var d=await dur(A[i]),len=d.len,video=/^video\//.test(mime(A[i]))&&d.w!==0,r=await script(g,len,lab,base,video);out.push(r.t);if(r.warn)warn.push(lab+r.warn);if(video){var v=await screen(g,len||(stamps(r.t).pop()||0)-base,lab);if(v.t)slides.push((A.length>1?'（'+lab+'）\n':'')+v.t);if(v.warn)lost.push(lab+v.warn)}base+=len||(stamps(r.t).pop()||0)-base}
+  TR=out.join('\n');SCR=slides.join('\n');LS('last',JSON.stringify({tr:TR,scr:SCR,md:MD=''}));await notes();var bad=(warn.length?[warn.join('、')+'，後面沒有聽寫到（可以把錄音切短再做一次）']:[]).concat(lost);st(bad.length?'✓ 完成，但'+bad.join('；')+'。':'✓ 完成',100,bad.length)}finally{clean(k)}})};
 $('re').onclick=function(){if(!key())return st('先貼上 Gemini 金鑰。',null,1);if(TR)job(async function(){await notes();st('✓ 筆記重做好了',100)})};$('stop').onclick=function(){ctl.abort()};
 /* Markdown → 網頁：先全部跳脫，再認標題、清單、表格、粗體 */
 function html(md){var esc=function(s){return s.replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})},inl=function(s){return esc(s).replace(/&lt;br\s*\/?&gt;/g,'<br>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/`([^`]+)`/g,'<code>$1</code>')},o=[],L=md.split('\n'),lv=[];var close=function(n){while(lv.length>n)o.push('</li></'+lv.pop()+'>')};
