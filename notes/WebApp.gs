@@ -7,7 +7,7 @@
 const HUB_API_DEFAULT = 'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';   // 主程式（科務入口）的 Apps Script 網址，hub.html 的 SYNC_URL
 const UPLOADING_PREFIX = '[上傳中] ';
 const UPLOAD_CHUNK = 4 * 1024 * 1024;   // 每段 4 MB（Drive 分段上傳要 256 KB 的倍數）
-const UPLOAD_EXT_RE = /\.(m4a|mp3|wav|aac|ogg|flac|webm|mp4|pdf|pptx?|ppsx?|odp|txt|srt|vtt)$/i;
+const UPLOAD_EXT_RE = /\.(m4a|mp3|wav|aac|ogg|flac|webm|mp4|mov|pdf|pptx?|ppsx?|odp|txt|srt|vtt)$/i;
 
 function doGet(e) {
   const p = (e && e.parameter) || {};
@@ -216,7 +216,7 @@ function browseKind_(f) {
   const n = f.getName().toLowerCase();
   const m = f.getMimeType();
   if (n.endsWith('.pdf') || m === 'application/pdf') return 'pdf';
-  if (/^audio\//.test(m) || /\.(m4a|mp3|wav|aac|ogg|flac|webm|mp4)$/.test(n)) return 'audio';
+  if (/^audio\//.test(m) || /\.(m4a|mp3|wav|aac|ogg|flac|webm|mp4|mov)$/.test(n)) return 'audio';
   if (isPresentationFile_(n, m)) return 'slides';
   return '';
 }
@@ -504,7 +504,7 @@ function notesFromNotion_(admin, q) {
 
 // 進度條用的百分比：前置步驟給固定值，整理筆記依做完的段數
 function jobPct_(job) {
-  const base = { prepare: 5, transcribe: 15, sessions: 30, outline: 25, dest: 33, finish: 97 }[job.stage];
+  const base = { prepare: 5, transcribe: 15, screen: 23, sessions: 30, outline: 25, dest: 33, finish: 97 }[job.stage];
   if (base) return base;
   const ss = job.sessions || [];
   const all = ss.reduce((n, s) => n + (s.tasks || []).length, 0);
@@ -521,7 +521,7 @@ function statusObj_(admin, email) {
   if (br.paused && admin) out.lastError = String(br.lastError || '').slice(0, 300);
   if (job) {
     const s = job.sessions && job.sessions[job.cur];
-    const STAGE = { prepare: '上傳到 Gemini', transcribe: '轉逐字稿', sessions: '拆解場次', outline: '結構導覽', dest: '決定寫入位置', notes: '整理筆記', finish: '收尾' };
+    const STAGE = { prepare: '上傳到 Gemini', transcribe: '轉逐字稿', screen: '看影片畫面的投影片', sessions: '拆解場次', outline: '結構導覽', dest: '決定寫入位置', notes: '整理筆記', finish: '收尾' };
     const haiWait = !!(job.hai && !job.hai.off && job.hai.wait);
     out.current = {
       name: job.fileName,

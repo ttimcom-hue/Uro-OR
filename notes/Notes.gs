@@ -12,6 +12,9 @@ const FORM_META_PREFIX = 'FM_';
 const MAX_RUN_MS = 180000;        // 超過就不再開始新的步驟
 const HEAVY_START_MS = 90000;     // 逐字稿這種長呼叫，只在一次執行的前 90 秒開始
 const GEMINI_FILE_TTL_MS = 46 * 3600e3;
+const SCREEN_MAX_TRIES = 3;       // 看影片畫面連續失敗幾次就跳過
+const VIDEO_MAX_WAITS = 12;       // Gemini 處理影片最多等幾次排程（每次 10 分鐘）
+const SCREEN_MAX_CHARS = 12000;   // 一個 Task 最多附多少字的畫面投影片
 const GEM = 'https://generativelanguage.googleapis.com/v1beta';
 const NOTION = 'https://api.notion.com/v1';
 
@@ -242,7 +245,9 @@ function runJob_(job, ctxs, sp) {
       planBookDest_(job, ctxs);
     } else if (job.stage === 'transcribe') {
       if (elapsed_() > HEAVY_START_MS) return log_('逐字稿要長時間呼叫，留給下次排程。');
-      transcribeStep_(job);
+      if (transcribeStep_(job) === false) return saveJob_(sp, job);   // 影片還在 Gemini 處理中
+    } else if (job.stage === 'screen') {
+      if (!screenStep_(job, sp)) return saveJob_(sp, job);
     } else if (job.stage === 'sessions') {
       if (elapsed_() > MAX_RUN_MS - 60000) return log_('留給下次排程拆解場次。');
       planSessions_(job, ctxs[0]);
@@ -440,10 +445,12 @@ function detectInputInfo_(file, displayName) {
   if (isPresentationFile_(name, mime)) return Object.assign(bookInfo_('slides'), { convert: true, label: '投影片（簡報檔）' });
   if ((name.endsWith('.pdf') || mime === 'application/pdf') && isBookFileName_(shown)) return bookInfo_(bookKindFromName_(shown));
   if (name.endsWith('.pdf') || mime === 'application/pdf') return { kind: 'pdf', mimeType: 'application/pdf', label: '逐字稿（PDF）' };
-  const AUDIO = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm' };
+  // mp4、webm 的逐字稿照舊用聲音類型上傳；mov 沒有聲音類型，用影片類型
+  const AUDIO = { mp3: 'audio/mpeg', m4a: 'audio/mp4', mp4: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg', aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm', mov: 'video/mov' };
   const ext = (name.match(/\.([a-z0-9]+)$/) || [])[1];
   const audioMime = AUDIO[ext] || (mime && mime.indexOf('audio/') === 0 ? mime : null);
-  if (audioMime) return { kind: 'audio', mimeType: audioMime, label: '錄音檔' };
+  const video = videoMime_(name, mime);
+  if (audioMime) return { kind: 'audio', mimeType: audioMime, label: video ? '影片' : '錄音檔', video: video };
   return null;
 }
 
@@ -461,7 +468,7 @@ function prepareJob_(job) {
     job.stage = 'sessions';
     return;
   }
-  job.gem = uploadDriveFileToGemini_(job.fileId, job.info.mimeType, file.getSize(), job.fileName);
+  job.gem = uploadDriveFileToGemini_(job.fileId, job.info.mimeType, file.getSize(), job.fileName, /^video\//.test(job.info.mimeType));
   job.slides = [];
   (job.slidesIds || []).forEach(id => {
     try {
@@ -477,7 +484,7 @@ function prepareJob_(job) {
 }
 
 // Drive 檔案分段（8 MB）讀出，用 resumable upload 傳到 Gemini File API：不受 UrlFetch 50 MB 與記憶體限制
-function uploadDriveFileToGemini_(fileId, mime, size, displayName) {
+function uploadDriveFileToGemini_(fileId, mime, size, displayName, noWait) {
   const start = UrlFetchApp.fetch(`https://generativelanguage.googleapis.com/upload/v1beta/files`, {
     method: 'post',
     contentType: 'application/json',
@@ -519,7 +526,7 @@ function uploadDriveFileToGemini_(fileId, mime, size, displayName) {
     offset += bytes.length;
   }
   const f = JSON.parse(res.getContentText()).file;
-  waitForFileActive_(f.name);
+  if (!noWait) waitForFileActive_(f.name);   // 影片要處理比較久：不在這裡等，之後的步驟再查
   return { name: f.name, uri: f.uri, mime: mime, at: Date.now() };
 }
 
@@ -534,8 +541,23 @@ function waitForFileActive_(name) {
   throw new Error('等待 Gemini 處理檔案逾時');
 }
 
+function geminiFileState_(name) {
+  const r = UrlFetchApp.fetch(`${GEM}/${name}`, { headers: { 'x-goog-api-key': secret_('GEMINI_API_KEY') }, muteHttpExceptions: true });
+  return JSON.parse(r.getContentText() || '{}').state || '';
+}
+
+// 影片剛傳上去要處理一下：最多等一分鐘，還沒好就留給下次排程
+function geminiSettle_(name) {
+  let state = geminiFileState_(name);
+  for (let i = 0; i < 12 && state !== 'ACTIVE' && state !== 'FAILED' && elapsed_() < HEAVY_START_MS; i++) {
+    Utilities.sleep(5000);
+    state = geminiFileState_(name);
+  }
+  return state;
+}
+
 function deleteGeminiFiles_(job) {
-  [job.gem].concat(job.slides || []).forEach(g => {
+  [job.gem, job.gemVideo].concat(job.slides || []).forEach(g => {
     if (!g || !g.name) return;
     try {
       UrlFetchApp.fetch(`${GEM}/${g.name}`, { method: 'delete', headers: { 'x-goog-api-key': secret_('GEMINI_API_KEY') }, muteHttpExceptions: true });
@@ -552,7 +574,18 @@ function geminiFileValid_(g) {
 function transcribeStep_(job) {
   if (!geminiFileValid_(job.gem)) {
     const f = DriveApp.getFileById(job.fileId);
-    job.gem = uploadDriveFileToGemini_(job.fileId, job.info.mimeType, f.getSize(), job.fileName);
+    job.gem = uploadDriveFileToGemini_(job.fileId, job.info.mimeType, f.getSize(), job.fileName, /^video\//.test(job.info.mimeType));
+  }
+  const videoInput = /^video\//.test(job.gem.mime);   // mov：整個影片傳上去，畫面幾乎不取樣
+  if (videoInput) {
+    const state = geminiSettle_(job.gem.name);
+    if (state === 'FAILED') throw fileError_('Gemini 無法解析這個影片（格式損壞或不支援）');
+    if (state !== 'ACTIVE') {
+      job.videoWaits = (job.videoWaits || 0) + 1;
+      if (job.videoWaits > VIDEO_MAX_WAITS) throw fileError_('Gemini 處理影片太久，請改傳 mp4 或錄音檔');
+      log_('Gemini 還在處理影片，下次排程再轉逐字稿。');
+      return false;
+    }
   }
   const isAudio = job.info.kind === 'audio';
   const slides = (job.slides || []).filter(geminiFileValid_);
@@ -566,7 +599,9 @@ function transcribeStep_(job) {
   } else {
     prompt = PROMPTS.DOC_EXTRACT;
   }
-  const parts = [{ file_data: { mime_type: job.gem.mime, file_uri: job.gem.uri } }]
+  const main = { file_data: { mime_type: job.gem.mime, file_uri: job.gem.uri } };
+  if (videoInput) main.video_metadata = { fps: 0.1 };
+  const parts = [main]
     .concat(isAudio ? slides.map(s => ({ file_data: { mime_type: 'application/pdf', file_uri: s.uri } })) : [])
     .concat([{ text: prompt }]);
 
@@ -594,13 +629,103 @@ function transcribeStep_(job) {
   if (r.finishReason === 'MAX_TOKENS') Logger.log('⚠️ 逐字稿輸出仍被截斷，以目前內容繼續。建議把錄音分成 90 分鐘以內的檔案。');
   if (!text.trim()) throw fileError_('逐字稿是空的（可能是靜音或無法辨識的錄音）');
   writeTranscript_(job, text);
-  // 主檔不再需要；投影片留給細節萃取
+  // 主檔不再需要（mov 留給看畫面）；投影片留給細節萃取
+  const screen = !!job.info.video && CONFIG.VIDEO_SCREEN !== false;
   if (job.gem) {
-    deleteGeminiFiles_({ gem: job.gem });
+    if (screen && videoInput) job.gemVideo = job.gem;
+    else deleteGeminiFiles_({ gem: job.gem });
     job.gem = null;
   }
-  job.stage = 'sessions';
+  job.stage = screen ? 'screen' : 'sessions';
   Logger.log(`逐字稿完成（${text.length} 字）。`);
+}
+
+// ---------- screen：影片畫面上的投影片（逐字稿只聽聲音，這一步看畫面） ----------
+// 看不了就跳過，筆記照舊只用聲音整理。回傳 false＝下次排程再繼續
+
+function screenStep_(job, sp) {
+  const done = why => {
+    if (why) Logger.log(`⚠️ 影片畫面沒有看完（${why}），筆記照常整理。`);
+    deleteGeminiFiles_({ gem: job.gemVideo });
+    job.gemVideo = null;
+    job.stage = 'sessions';
+    return true;
+  };
+  if ((job.screenTries || 0) >= SCREEN_MAX_TRIES) return done(`試了 ${SCREEN_MAX_TRIES} 次都沒成功`);
+  if (elapsed_() > HEAVY_START_MS) { log_('看影片畫面要長時間呼叫，留給下次排程。'); return false; }
+  job.screenTries = (job.screenTries || 0) + 1;
+  saveJob_(sp, job);   // 先記次數：超過 6 分鐘被強制中斷也算一次，不會一直重來
+  try {
+    if (!geminiFileValid_(job.gemVideo)) {
+      const size = DriveApp.getFileById(job.fileId).getSize();
+      job.gemVideo = uploadDriveFileToGemini_(job.fileId, job.info.video, size, job.fileName, true);
+      saveJob_(sp, job);
+    }
+    const state = geminiSettle_(job.gemVideo.name);
+    if (state === 'FAILED') return done('Gemini 讀不了這個影片');
+    if (state !== 'ACTIVE') {
+      job.screenTries = 0;
+      job.videoWaits = (job.videoWaits || 0) + 1;
+      if (job.videoWaits > VIDEO_MAX_WAITS) return done('Gemini 處理影片太久');
+      log_('Gemini 還在處理影片，下次排程再看畫面。');
+      return false;
+    }
+    const last = readTranscript_(job).split('\n').reduce((max, l) => {
+      const m = l.trim().match(TS_LINE_RE);
+      return m ? Math.max(max, tsToSec_(m[1])) : max;
+    }, 0);
+    const wins = screenWindows_(last, (CONFIG.VIDEO_SCREEN_WINDOW_MIN || 20) * 60);
+    for (let i = job.screenNext || 0; i < wins.length; i++) {
+      if (elapsed_() > HEAVY_START_MS) { job.screenTries = 0; return false; }
+      const w = wins[i];
+      const meta = { fps: 1 / (CONFIG.VIDEO_SCREEN_SECONDS_PER_FRAME || 5) };
+      if (w.from) meta.start_offset = `${w.from}s`;
+      if (w.to) meta.end_offset = `${w.to}s`;
+      const hms = s => formatScreen_([{ s: s, text: '' }]).slice(1, 9);
+      const r = callGemini_([
+        { file_data: { mime_type: job.gemVideo.mime, file_uri: job.gemVideo.uri }, video_metadata: meta },
+        { text: fill_(PROMPTS.SCREEN, { RANGE: wins.length > 1 ? `（這是其中 ${hms(w.from)} 到 ${w.to ? hms(w.to) : '結束'} 的部分）` : '' }) }
+      // 高解析度才看得清楚投影片小字；失敗過就改用預設解析度
+      ], { tier: 'bulk', temperature: 0.1, tag: '影片畫面', mediaResolution: job.screenTries > 1 ? '' : 'MEDIA_RESOLUTION_HIGH' });
+      writeScreen_(job, readScreen_(job).concat(parseScreen_(r.text, w.from)));
+      job.screenNext = i + 1;
+      job.screenTries = 1;
+      saveJob_(sp, job);
+    }
+  } catch (e) {
+    if (e.kind === 'quota') throw e;
+    Logger.log('看影片畫面失敗：' + e);
+    if (job.screenTries < SCREEN_MAX_TRIES) return false;
+    return done(String(e.message || e).slice(0, 100));
+  }
+  Logger.log(`影片畫面看完：抄到 ${readScreen_(job).length} 個畫面。`);
+  return done();
+}
+
+// 畫面投影片和逐字稿一樣存在「已處理」資料夾，方便回頭查
+function writeScreen_(job, entries) {
+  const text = formatScreen_(entries) || ' ';
+  if (job.screenFileId) {
+    DriveApp.getFileById(job.screenFileId).setContent(text);
+    return;
+  }
+  if (!entries.length) return;
+  const folder = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID'));
+  job.screenFileId = folder.createFile(`畫面投影片_${job.fileName.replace(/\.[^/.]+$/, '')}.txt`, text, MimeType.PLAIN_TEXT).getId();
+}
+
+function readScreen_(job) {
+  if (!job.screenFileId) return [];
+  return parseScreen_(DriveApp.getFileById(job.screenFileId).getBlob().getDataAsString('UTF-8'), 0);
+}
+
+// 這個 Task 的時間範圍內畫面上出現的投影片
+function taskScreen_(job, segs, task) {
+  if (!job.screenFileId) return '';
+  const sec = seg => (seg && seg.ts ? tsToSec_(seg.ts) : -1);
+  const from = Math.max(0, sec(segs[task.f - 1]));
+  const to = sec(segs[task.e]);
+  return screenForRange_(readScreen_(job), from, to > from ? to : 1e9, SCREEN_MAX_CHARS);
 }
 
 function glossaryNote_() {
@@ -810,6 +935,7 @@ function writeNotes_(job, ctxs, sp) {
 
 function runDetail_(job, s, task, segs) {
   const slides = CONFIG.USE_SLIDES_IN_NOTES ? (job.slides || []).filter(geminiFileValid_) : [];
+  const screen = taskScreen_(job, segs, task);
   const prompt = fill_(PROMPTS.DETAIL, {
     SESSION_TITLE: s.title,
     SESSION_SPEAKER: s.speaker || '未提及',
@@ -818,7 +944,10 @@ function runDetail_(job, s, task, segs) {
     BEFORE: task.f > s.from ? '…' + segs[task.f - 2].text.slice(-300) : '（無）',
     BODY: formatSegments_(segs, task.f, task.e),
     AFTER: task.e < s.to ? segs[task.e].text.slice(0, 300) + '…' : '（無）',
-    SLIDES_NOTE: slides.length ? '附上的 PDF 是投影片：可以用來補足講者口述時提到的數據、表格與圖說，但只整理本 Task 講到的投影片，不要整理講者沒講到的頁面。' : '',
+    SLIDES_NOTE: [
+      slides.length ? '附上的 PDF 是投影片：可以用來補足講者口述時提到的數據、表格與圖說，但只整理本 Task 講到的投影片，不要整理講者沒講到的頁面。' : '',
+      screen ? fill_(PROMPTS.SCREEN_NOTE, { SCREEN: screen }) : ''
+    ].filter(Boolean).join('\n'),
     GLOSSARY: ''
   });
   const parts = slides.map(x => ({ file_data: { mime_type: 'application/pdf', file_uri: x.uri } })).concat([{ text: prompt }]);
@@ -832,7 +961,8 @@ function runDetail_(job, s, task, segs) {
 
   if (CONFIG.VERIFY && blocks.length) {
     try {
-      const v = callGemini_([{ text: fill_(PROMPTS.VERIFY, { TRANSCRIPT: formatSegments_(segs, task.f, task.e), NOTES: blocksToText_(blocks) }) }],
+      const source = formatSegments_(segs, task.f, task.e) + (screen ? '\n\n【影片畫面上的投影片（也是原文；筆記和投影片一致的內容不要改）】\n' + screen : '');
+      const v = callGemini_([{ text: fill_(PROMPTS.VERIFY, { TRANSCRIPT: source, NOTES: blocksToText_(blocks) }) }],
         { tier: 'bulk', schema: SCHEMAS.VERIFY, temperature: 0, tag: '查核' });
       const corr = (parseJsonLoose_(v.text).corrections || []);
       const n = applyCorrections_(blocks, corr);
@@ -1340,6 +1470,7 @@ function sendAlert_(subject, body) {
 function callGemini_(parts, opt) {
   opt = opt || {};
   const gc = { temperature: opt.temperature != null ? opt.temperature : 0.3, maxOutputTokens: CONFIG.MAX_OUTPUT_TOKENS };
+  if (opt.mediaResolution) gc.mediaResolution = opt.mediaResolution;
   if (opt.schema) {
     gc.responseMimeType = 'application/json';
     gc.responseSchema = opt.schema;
