@@ -1895,6 +1895,50 @@ function mergeContinuation_(prev, next, fromTs) {
   return add ? String(prev || '').replace(/\s+$/, '') + '\n' + add : String(prev || '');
 }
 
+// ---------- 影片：畫面上的投影片 ----------
+
+const VIDEO_MIME = { mp4: 'video/mp4', mov: 'video/mov', webm: 'video/webm' };
+
+// 檔名是影片就回傳給 Gemini 用的類型；雲端硬碟標成 audio/ 的 mp4、webm 是純錄音
+function videoMime_(name, driveMime) {
+  const ext = (String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1];
+  if (!VIDEO_MIME[ext] || /^audio\//.test(driveMime || '')) return '';
+  return VIDEO_MIME[ext];
+}
+
+// 影片分段看：[{from, to}]（秒）；to = 0 是看到影片結束。lastSec 是逐字稿最後一個時間點，每段起點都在它之前
+function screenWindows_(lastSec, windowSec) {
+  const n = Math.max(1, Math.ceil((lastSec || 0) / windowSec));
+  return Array.from({ length: n }, (_, i) => ({ from: i * windowSec, to: i === n - 1 ? 0 : (i + 1) * windowSec }));
+}
+
+// AI 抄回來的投影片 → [{s: 秒, text}]。分段看時 AI 可能用「這一段裡」的時間：全部都比起點早就加上起點
+function parseScreen_(text, offsetSec) {
+  const out = [];
+  String(text || '').replace(/\r/g, '').split('\n').forEach(l => {
+    const m = l.trim().match(TS_LINE_RE);
+    if (m) out.push({ s: tsToSec_(m[1]), text: m[2] });
+    else if (out.length && l.trim()) out[out.length - 1].text += '\n' + l.replace(/\s+$/, '');
+  });
+  const list = out.map(x => ({ s: x.s, text: x.text.trim() })).filter(x => x.text && x.text !== '無');
+  if (offsetSec && list.length && list.every(x => x.s < offsetSec - 5)) list.forEach(x => { x.s += offsetSec; });
+  return list;
+}
+
+function formatScreen_(entries) {
+  const two = n => String(n).padStart(2, '0');
+  return (entries || []).map(e => `[${two(Math.floor(e.s / 3600))}:${two(Math.floor(e.s / 60) % 60)}:${two(e.s % 60)}] ${e.text}`).join('\n');
+}
+
+// from～to 秒之間畫面上的投影片，加上開始時正停在畫面上的那一張
+function screenForRange_(entries, from, to, max) {
+  const list = (entries || []).slice().sort((a, b) => a.s - b.s);
+  let first = 0;
+  list.forEach((e, i) => { if (e.s <= from) first = i; });
+  const s = formatScreen_(list.filter((e, i) => i >= first && e.s < to));
+  return s.length > max ? s.slice(0, max) + '…' : s;
+}
+
 // ---------- Gemini 錯誤判讀 ----------
 // 回傳 kind：minute（每分鐘上限，等一下就好）／day（今天用完）／zero（免費版不能用，limit: 0）／other
 

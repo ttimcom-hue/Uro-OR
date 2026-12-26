@@ -18,6 +18,7 @@ if (opt.book) props.BOOK_FOLDER_ID = 'book';
 if (opt.bookDb) props.NOTION_BOOK_DATABASE_ID = 'db3';
 const sent = [];
 const calls = { gen: [], upload: 0, chunks: 0 };
+const video = { screen: [], transcribe: [], detail: [], verify: [], deleted: [] };   // 影片情境：記下送給 Gemini 的內容
 
 // ---------- Drive ----------
 let fid = 0;
@@ -129,6 +130,9 @@ if (opt.shelf) {
   drv.sc21 = mkShortcut('Chapter (21).pdf', 'book', drv.ch21.id, 'application/pdf');
   drv.scB = mkShortcut('Volume II', 'book', 'volB', 'application/vnd.google-apps.folder');
   mkShortcut('壞掉的捷徑.pdf', 'book', 'nope', 'application/pdf');
+} else if (opt.video) {
+  if (opt.video === 'mov') mkFile('20261203 影片課.mov', 'in', 9 * 1024 * 1024, '', 'video/quicktime');
+  else mkFile('20261203 影片課.mp4', 'in', 9 * 1024 * 1024, '', 'video/mp4');
 } else if (opt.book) {
   mkFile('[腫瘤] Campbell ch12.pdf', 'book', 2 * 1024 * 1024, '', 'application/pdf');
   mkFile('[書] Smith ch3.pdf', 'in', 1024 * 1024, '', 'application/pdf');
@@ -322,6 +326,19 @@ function gemini(model, body) {
   const text = body.contents[0].parts.map(x => x.text || '').join('');
   calls.gen.push({ model, kind: text.slice(0, 20) });
   if (text.includes('考點卡')) quizPrompts.push(text);
+  if (opt.video) {
+    const part = body.contents[0].parts[0];
+    if (text.includes('只看「畫面」')) {
+      video.screen.push({ part: part, res: body.generationConfig.mediaResolution, text: text });
+      if (opt.video === 'fail') return { code: 400, body: { error: { message: 'bad video' } } };
+      const n = video.screen.length;                                  // 第 2 段故意用「這一段裡」的時間
+      const body2 = ['[00:00:30] 投影片甲：PSA density 0.15\n欄1 | 欄2', '[02:00] 投影片乙：Gleason 4+3\n[00:15:00] 投影片丙：docetaxel 75 mg/m2'][n - 1] || '無';
+      return { code: 200, body: { candidates: [{ content: { parts: [{ text: body2 }] }, finishReason: 'STOP' }] } };
+    }
+    if (text.includes('專業聽打員')) video.transcribe.push(part);
+    if (text.includes('極度詳細的整理')) video.detail.push(text);
+    else if (text.includes('醫學筆記的校對編輯')) video.verify.push(text);
+  }
   const ok = (t, fr) => ({ code: 200, body: { candidates: [{ content: { parts: [{ text: t }] }, finishReason: fr || 'STOP' }] } });
   const hasPdf = body.contents[0].parts.some(x => x.file_data && x.file_data.mime_type === 'application/pdf');
   if (text.includes('請掃描附上 PDF 的全文') && opt.slides) {
@@ -503,7 +520,7 @@ function fetchMock(url, opt) {
     return resp(r.code, r.body);
   }
   if (url.includes('/v1beta/models?')) return resp(200, { models: [] });
-  if (url.match(/v1beta\/files\//)) return resp(200, method === 'delete' ? {} : { state: 'ACTIVE' });
+  if (url.match(/v1beta\/files\//)) { if (method === 'delete') video.deleted.push(url.split('/').pop()); return resp(200, method === 'delete' ? {} : { state: 'ACTIVE' }); }
   throw new Error('未模擬的網址：' + url);
 }
 
@@ -1048,6 +1065,36 @@ function checkShelf(out) {
   console.log(`✓ ${opt.name}：Gemini 呼叫 ${calls.gen.length} 次，圖片上傳 ${uploads.length} 張，第 12 章 ${c12.length} 個區塊`);
 }
 
+function checkVideo(out) {
+  assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
+  assert.ok(Object.values(pages).length, '有寫出筆記');
+  assert.ok(Object.values(files).find(f => /影片課\.(mp4|mov)$/.test(f.name)).folder === 'done', '原檔移到已處理');
+  const t = video.transcribe[0];
+  if (opt.video === 'mov') {
+    assert.ok(t.file_data.mime_type === 'video/mov' && t.video_metadata.fps === 0.1, 'mov：整支上傳、畫面幾乎不取樣');
+    assert.strictEqual(calls.upload, 1, 'mov 只上傳一次');
+  } else {
+    assert.ok(t.file_data.mime_type === 'audio/mp4' && !t.video_metadata, 'mp4 逐字稿做法不變');
+    assert.strictEqual(calls.upload, 2, 'mp4：聲音一次、看畫面一次');
+  }
+  assert.strictEqual(new Set(video.deleted).size, calls.upload, 'Gemini 上的暫存檔都刪掉');
+  const s = video.screen[0];
+  assert.ok(/^video\//.test(s.part.file_data.mime_type) && s.part.video_metadata.fps === 0.2 && s.res === 'MEDIA_RESOLUTION_HIGH', '看畫面：影片類型、5 秒一格、高解析度');
+  if (opt.video === 'fail') {
+    assert.ok(out.includes('影片畫面沒有看完') && !video.detail.some(x => x.includes('影片畫面上的投影片')), '看不了畫面：照舊只用聲音整理');
+    assert.strictEqual(video.screen[video.screen.length - 1].res, undefined, '失敗後改用預設解析度再試');
+    return console.log(`✓ ${opt.name}：看畫面呼叫 ${video.screen.length} 次後跳過`);
+  }
+  assert.deepStrictEqual(video.screen.map(x => [x.part.video_metadata.start_offset, x.part.video_metadata.end_offset]),
+    [[undefined, '1200s'], ['1200s', undefined]], '超過 20 分鐘分段看，最後一段看到結束');
+  const txt = Object.values(files).find(f => /^畫面投影片_/.test(f.name));
+  assert.ok(txt && txt.folder === 'done' && txt.content.includes('[00:22:00] 投影片乙') && txt.content.includes('欄1 | 欄2'), '畫面投影片存檔，段內時間換成整支影片的時間');
+  assert.ok(video.detail.some(x => x.includes('投影片甲')) && video.detail.some(x => x.includes('投影片丙')), '細節萃取附上畫面投影片');
+  assert.ok(!video.detail[0].includes('投影片丙'), '只附這個 Task 時間範圍的畫面');
+  assert.ok(video.verify.some(x => x.includes('影片畫面上的投影片')), '查核也看得到畫面內容');
+  console.log(`✓ ${opt.name}：看畫面 ${video.screen.length} 次，細節萃取 ${video.detail.length} 次`);
+}
+
 function checkQuizMode(out) {
   assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
   const txt = id => JSON.stringify(children[id]);
@@ -1074,6 +1121,7 @@ function checkQuizMode(out) {
 
 const out = logs.join('\n');
 if (process.argv.includes('-v')) console.log(out);
+if (opt.video) return checkVideo(out);
 if (opt.route) {
   assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
   const main = Object.values(pages).filter(x => x.db === 'db1');
@@ -1200,3 +1248,6 @@ runScenario({ name: '泌尿醫學知識庫：toggle 裡的章節分頁、論文�
 runScenario({ name: '已有筆記的章節只補考點卡（BOOK_EXISTING_PAGE: quiz）＋寫入題庫試算表', shelf: true, quizMode: true });
 runScenario({ name: '補做考點卡每天上限 BOOK_QUIZ_BATCH', shelf: true, quizMode: true, quizFull: true });
 runScenario({ name: '雲端硬碟的檔案直接放進 PDF 資料夾：捷徑、資料夾捷徑、子資料夾', drive: true });
+runScenario({ name: '影片（mp4）：逐字稿照舊，另外看畫面的投影片', video: 'mp4' });
+runScenario({ name: '影片（mov）：上傳一次，逐字稿和看畫面共用', video: 'mov' });
+runScenario({ name: '影片畫面看不了：跳過，照舊只用聲音', video: 'fail' });

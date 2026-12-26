@@ -180,7 +180,7 @@ const TOOLS=[
  {i:'🏥',n:'醫院共用工具站',s:'共用工具站',svg:['#2f7fb8','#174a70','M4 21V6l8-3 8 3v15M2 21h20M12 7.5v5M9.5 10h5M10 21v-4h4v4'],u:'open.html',d:'開放給所有醫院：用 AI 寫自己的網頁或改別人的，放上來交流；也能建讀書網站、各院自己的科務入口、刀房調度板、排班、行事曆和科會',sub:[['tools','作品交流'],['study','讀書網站'],['board','科務網站']]},
  {i:'📒',n:'Notion 科內筆記',s:'Notion',svg:['#5b6168','#25292d','M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6zM6 3v18M3.5 7.5H7M3.5 12H7M3.5 16.5H7M10 8h5M10 12h5'],u:NOTION_URL,d:'科內共筆、規範與教學資料',ext:1}]
  .concat([{i:'🤖',n:'LINE 小幫手',u:'#bot',img:'img/line-icon-192.png?v=2',d:'LINE 機器人：按按鈕看值班、行程、晨會，調查人數，發公告，傳會議圖片進行事曆'}])
- .concat(NOTES_API_URL?[{i:'📤',n:'錄音・投影片・PDF 轉筆記',s:'AI 轉筆記',svg:['#7a5af0','#4a2fa8','M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18'],u:'#notes',d:'直接上傳課程錄音、PPT 投影片或教科書／論文／指引 PDF，AI 整理成 Notion 筆記，完成後寄信通知；可以看處理進度。請勿上傳含病人資料的內容'}]:[])
+ .concat(NOTES_API_URL?[{i:'📤',n:'錄音・投影片・PDF 轉筆記',s:'AI 轉筆記',svg:['#7a5af0','#4a2fa8','M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18'],u:'#notes',d:'直接上傳課程錄音或影片、PPT 投影片或教科書／論文／指引 PDF，AI 整理成 Notion 筆記，完成後寄信通知；可以看處理進度。請勿上傳含病人資料的內容'}]:[])
  .concat(!NOTES_API_URL&&NOTE_FORM_URL?[{i:'🎙️',n:'錄音轉筆記',u:NOTE_FORM_URL,d:'上傳課程／演講錄音（可附投影片），AI 整理成 Notion 筆記，完成後寄信通知；請勿上傳含病人資料的內容',ext:1}]:[])
  .concat(!NOTES_API_URL&&PDF_FORM_URL?[{i:'📖',n:'PDF 轉筆記',u:PDF_FORM_URL,d:'上傳教科書章節（例如 Campbell 的 Chapter (12).pdf）、論文或指引，AI 整理成 Notion 泌尿醫學知識庫的筆記（自動放進對應章節、貼圖、螢光筆、Key Points），完成後寄信通知；已經有筆記的章節不會覆蓋',ext:1}]:[]);
 const SOON=[].concat(NOTES_API_URL||NOTE_FORM_URL?[]:['錄音轉筆記']).concat(NOTES_API_URL||PDF_FORM_URL?[]:['PDF 轉筆記']);
@@ -646,7 +646,7 @@ const GUIDE=[
  ['surg.html','surg-icon-192.png','🩺 外科讀書','外科專科考與 ATLS 題目練習（要登入；外專有公用題庫，也可以自己上傳）。',['外專和 ATLS 各有一個入口，題庫和進度分開；裡面可以按「換到 ATLS」「換到外專」','外專準備時間不夠：用「⚡ 速背」，一輪 10 題先看答案再考，單選和好背的複選先背','ATLS 要懂原因：「🧠 理解練習」答完先自己說為什麼，再看解析和同主題重點；答對但說不出原因的按「再練」','「背題」「刷題」「模考」上方可以選年度，只練那一年的考古題','「錯題」複習答錯的']],
  ['open.html','🏥','🏥 醫院共用工具站','給各醫院一起用：作品交流、讀書網站、各醫院的科務網站（看不用登入，建立和修改要登入）。',['「作品交流」寫下想要的網頁，複製給 AI，把程式貼回來試跑再分享；也可以改別人的作品、留言','院內其他科和職類的同事：管理員把「奇美」的邀請連結傳給他們，登入就加入，作品可以只給奇美的人看','「讀書網站」選考試、貼上考古題，就有自己專科或國考的讀書網站；「🎨 讀法」挑或設計適合自己的背法','「科務網站」填醫院和人員，就有自己的科務入口、刀房調度板、排班、行事曆和科會；排班先選值班方式，名稱、崗位、級職、規則都能改，按「💾 把設定存回平台」同事就一起用','右上角「分享」有 QR code、網址、LINE 和介紹文字，外院同事問起時直接傳；管理員也在這裡複製奇美的邀請連結']],
  ['research.html','research-icon-192.png?v=1','📑 研究論文','IRB 申請、論文進度、資料集目錄、寫作教學（進度和資料集要登入）。',['「📝 IRB」看送審文件清單，用草稿產生器起草計畫書','「📋 論文進度」看每位住院醫師手上的題目；先按 ✏️ 編輯，學會報告過的可以直接「登錄成論文」','收過院內資料就到「🗂 資料集」登錄目錄，不放檔案']],
- ['hub.html#notes','📝','📝 筆記','上傳課程錄音、投影片或教科書／論文／指引 PDF，AI 整理成科內 Notion 筆記（要登入）。',['把錄音、投影片或 PDF 拖進來（也可以從雲端硬碟選、貼連結），類型會自動判斷','約 10～30 分鐘完成會寄信通知，「處理進度」看做到哪裡；不要上傳含病人資料的檔案','「做好的筆記」可以找標題、講者、分類，點標題打開 Notion'],0],
+ ['hub.html#notes','📝','📝 筆記','上傳課程錄音或影片、投影片或教科書／論文／指引 PDF，AI 整理成科內 Notion 筆記（要登入）。',['把錄音、影片、投影片或 PDF 拖進來（也可以從雲端硬碟選、貼連結），類型會自動判斷；影片（mp4、mov、webm，500 MB 內）會連畫面上的投影片一起整理','約 10～30 分鐘完成會寄信通知，「處理進度」看做到哪裡；不要上傳含病人資料的檔案','「做好的筆記」可以找標題、講者、分類，點標題打開 Notion'],0],
  ['hub.html#people','👥','👥 人員名冊','全科主治、Fellow、住院醫師、專科護理師名單，所有網站共用這一份。',['直接改簡稱、全名、級別，刀房調度板會一起更新','「＋住院醫師」「＋主治醫師」等按鈕新增成員','有人離開就取消「在職」，不要刪除，舊排班才對得起來'],0],
  ['aplus.html','🧰','🧰 院內小工具','院內電腦用的書籤和外掛：快速開病歷、病歷匯出、A+ 病歷、A+ 交班小幫手、院內 AI。',['Chrome 按 Ctrl+Shift+B 叫出書籤列，把藍色按鈕「拖」上去（不要用點的）','EPR 查病人後點「📋 匯出病歷」，存成文字檔、Excel 或新病人交班單','A+巡房大聯盟點「📝 A+ 病歷」寫 Progress／Discharge note；「🧩 A+ 交班小幫手」要先裝外掛','院內 AI 網頁點「🤖 院內 AI」書籤，先問一次「22」，之後多位病人用 === 隔開一次整理'],0]];
 /* 宣導用 QR：img/hub-qr.png（離線產生，內容是科務入口正式網址 https://ttimcom-hue.github.io/Uro-OR/hub.html）。網址變了要重做這張圖。 */
@@ -686,7 +686,7 @@ async function ntUpload(f,onp){const init=await ntApi('upInit',{name:f.name,size
 let ntFiles=[],ntView='main',ntN=null,ntF={f:'',q:'',more:false,old:''},ntS=null;
 const NT_K={audio:'錄音',text:'逐字稿',slides:'投影片',pdf:'PDF','':'連結'};
 const NT_TYPE={textbook:'教科書',paper:'論文',guideline:'指引',slides:'投影片'};
-const ntKind=(n,m)=>/\.(txt|srt|vtt)$/i.test(n)?'text':/\.pdf$/i.test(n)||m==='application/pdf'?'pdf':/\.(pptx?|ppsx?|odp)$/i.test(n)||/presentation|powerpoint/.test(m||'')?'slides':/\.(m4a|mp3|wav|aac|ogg|flac|webm|mp4)$/i.test(n)||/^audio\//.test(m||'')?'audio':'';
+const ntKind=(n,m)=>/\.(txt|srt|vtt)$/i.test(n)?'text':/\.pdf$/i.test(n)||m==='application/pdf'?'pdf':/\.(pptx?|ppsx?|odp)$/i.test(n)||/presentation|powerpoint/.test(m||'')?'slides':/\.(m4a|mp3|wav|aac|ogg|flac|webm|mp4|mov)$/i.test(n)||/^audio\//.test(m||'')?'audio':'';
 const ntSize=b=>b?b>=1048576?(b/1048576).toFixed(b<1e7?1:0)+' MB':Math.ceil(b/1024)+' KB':'';
 /* 整份要做成什麼：有錄音（或逐字稿）＝課程錄音，投影片與 PDF 當參考；沒有錄音有簡報＝投影片筆記；只有 PDF＝PDF 筆記（可改成課程投影片） */
 function ntPlan(){const k=ntFiles.flatMap(f=>f.rids?f.rids.map(r=>r.kind):[f.kind]),has=x=>k.includes(x);
@@ -699,7 +699,8 @@ function ntDraw(){const el=$('#nt-files');if(!el)return;const plan=ntPlan(),n=nt
  el.innerHTML=ntFiles.map((f,i)=>`<li><span class="nt-k ${f.kind}">${NT_K[f.kind]}</span><span class="nt-n">${esc(f.name)}<small>${f.st?esc(f.st):esc([ntSize(f.size),{user:'我的雲端硬碟',room:'科內共用資料夾',link:'送出時自動判斷類型'}[f.src]].filter(Boolean).join('・'))}</small>${ntBusy?`<i class="nt-bar"><i style="width:${Math.round((f.rids?1:f.p||0)*100)}%"></i></i>`:''}</span>${ntBusy?'':`<button class="nt-x" data-nt="unpick" data-i="${i}" aria-label="移除 ${esc(f.name)}">✕</button>`}</li>`).join('');
  $('#nt-form').hidden=!n;$('#nt-drop').classList.toggle('has',!!n);
  const refs=ntFiles.filter(f=>f.kind==='slides'||f.kind==='pdf').length,recs=ntFiles.filter(f=>f.kind==='audio'||f.kind==='text').length;
- $('#nt-plan').textContent=plan==='rec'?'會做成課程筆記'+(recs>1?`（${recs} 段錄音合成同一堂課）`:'')+(refs?`，${refs} 份投影片當參考`:'。有投影片的話一起加進來，專有名詞和數據會更準')
+ const vid=ntFiles.some(f=>/\.(mp4|mov|webm)$/i.test(f.name));
+ $('#nt-plan').textContent=plan==='rec'?'會做成課程筆記'+(recs>1?`（${recs} 段錄音合成同一堂課）`:'')+(refs?`，${refs} 份投影片當參考`:'。有投影片的話一起加進來，專有名詞和數據會更準')+(vid?'。影片畫面上的投影片也會一起整理':'')
   :plan==='slides'?'會做成投影片筆記，簡報檔附在 Notion 頁面最後':plan==='pdf'?'會整理進泌尿醫學知識庫的對應章節':'';
  document.querySelectorAll('[data-ntx]').forEach(e=>{e.hidden=!e.dataset.ntx.split(' ').includes(plan||'rec')});
  const kr=$('#nt-kindrow');if(kr)kr.hidden=!(n&&ntFiles.every(f=>f.kind==='pdf'));
@@ -714,8 +715,8 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
  return wrap(`${adm?`<div class="seg nt-seg" role="group" aria-label="切換"><button class="on" data-nt="view" data-v="main">筆記</button><button data-nt="view" data-v="admin">管理</button></div>`:''}
  <div data-view="main"><div class="nt-g">
  <section class="card" id="nt-up"><h2>上傳</h2>
-  <div class="nt-drop" id="nt-drop"><p class="nt-dt"><b>放上課程錄音、投影片或 PDF</b><span class="note">可以一次放很多個，類型會自動判斷</span></p>
-   <div class="row"><label class="btn p nt-pick">選擇檔案<input type="file" id="nt-file" multiple accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm,.mp4,.ppt,.pptx,.odp,.pdf,.txt,.srt,.vtt"></label>
+  <div class="nt-drop" id="nt-drop"><p class="nt-dt"><b>放上課程錄音或影片、投影片、PDF</b><span class="note">可以一次放很多個，類型會自動判斷</span></p>
+   <div class="row"><label class="btn p nt-pick">選擇檔案<input type="file" id="nt-file" multiple accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.flac,.webm,.mp4,.mov,.ppt,.pptx,.odp,.pdf,.txt,.srt,.vtt"></label>
     <button class="btn" data-nt="gp">我的雲端硬碟</button><button class="btn" data-nt="br" id="nt-brbtn" hidden>科內共用資料夾</button><button class="btn" data-nt="lk">貼連結</button></div></div>
   <div id="nt-linkbox" hidden><label for="nt-link" class="note">Google 雲端硬碟的檔案或資料夾連結，一行一個</label><textarea id="nt-link" rows="3"></textarea><div class="row"><button class="btn s" data-nt="lkadd">加入</button><span class="note" id="nt-owner"></span></div></div>
   <div id="nt-br" hidden></div>
@@ -728,7 +729,7 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
     <label data-ntx="rec slides">上課日期<input id="nt-date" type="date" value="${today}"></label>
     <label data-ntx="rec slides">課程類型<select id="nt-lt"><option value="">自動判斷</option></select></label></div>
    <details><summary class="note">指定分類（不選就由 AI 判斷）</summary><div class="nt-cats">${NT_CATS.map(c=>`<label><input type="checkbox" class="nt-cat" value="${c}"> ${c}</label>`).join('')}</div></details>
-   <p class="note nt-warn">不要上傳有病人姓名或病歷號的內容。</p>
+   <p class="note nt-warn">不要上傳有病人姓名或病歷號的內容。影片的畫面也會送給 Google 的 AI 讀。</p>
    <button class="btn p" data-nt="up">開始整理</button></div>
   <p id="nt-msg" role="status"></p></section>
  <section class="card"><h2>處理進度</h2><div id="nt-st"><p class="note">讀取中…</p></div></section></div>
@@ -768,11 +769,11 @@ async function ntToken(){if(ntTok&&Date.now()<ntTokExp)return ntTok;
 async function ntPicker(){const msg=$('#nt-msg');try{const cf=await ntConf();if(!cf.pickerKey)throw new Error('管理員還沒設定 Google Picker（課程筆記 Apps Script 的指令碼屬性 PICKER_API_KEY）');
  const tok=await ntToken();if(!window.gapi)await ntLoad('https://apis.google.com/js/api.js');await new Promise(ok=>gapi.load('picker',ok));
  const P=google.picker;
- const mimes='audio/mpeg,audio/mp4,audio/x-m4a,audio/m4a,audio/wav,audio/x-wav,audio/aac,audio/ogg,audio/flac,audio/webm,video/mp4,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/vnd.google-apps.presentation,application/vnd.oasis.opendocument.presentation';
+ const mimes='audio/mpeg,audio/mp4,audio/x-m4a,audio/m4a,audio/wav,audio/x-wav,audio/aac,audio/ogg,audio/flac,audio/webm,video/mp4,video/quicktime,video/webm,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,application/vnd.google-apps.presentation,application/vnd.oasis.opendocument.presentation';
  const view=own=>new P.DocsView(P.ViewId.DOCS).setMimeTypes(mimes).setIncludeFolders(true).setOwnedByMe(own);
  new P.PickerBuilder().setOAuthToken(tok).setDeveloperKey(cf.pickerKey).setAppId(cf.pickerApp||AUTH.clientId().split('-')[0]).setLocale('zh-TW').setTitle('選擇要整理的檔案')
   .addView(view(true)).addView(view(false)).addView(new P.DocsView(P.ViewId.RECENTLY_PICKED)).enableFeature(P.Feature.MULTISELECT_ENABLED)
-  .setCallback(d=>{if(d.action!==P.Action.PICKED)return;ntAdd((d.docs||[]).map(x=>({id:x.id,name:x.name,src:'user',mime:x.mimeType||'',size:+x.sizeBytes||0,kind:ntKind(x.name,x.mimeType)||(x.mimeType==='video/mp4'?'audio':'')})))})
+  .setCallback(d=>{if(d.action!==P.Action.PICKED)return;ntAdd((d.docs||[]).map(x=>({id:x.id,name:x.name,src:'user',mime:x.mimeType||'',size:+x.sizeBytes||0,kind:ntKind(x.name,x.mimeType)||(/^video\/(mp4|quicktime|webm)$/.test(x.mimeType)?'audio':'')})))})
   .build().setVisible(true)}
  catch(e){if(e.message!=='已取消')msg.innerHTML=`<span class="chip r">${esc(e.message)}</span>`}}
 // 使用者自己的檔案 → 待整理資料夾裡的檔案 ID（給 upCommit）

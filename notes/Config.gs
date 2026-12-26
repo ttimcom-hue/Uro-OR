@@ -21,6 +21,9 @@ const CONFIG = {
   // 2. 準確度
   VERIFY: true,                    // 每個 Task 寫入前，再用一次 AI 比對數字、劑量、試驗名稱（多一次呼叫，用 BULK 模型）
   USE_SLIDES_IN_NOTES: true,       // 有同名投影片 PDF 時，細節萃取也附上投影片（補足講者口述的數據與表格）
+  VIDEO_SCREEN: true,              // 影片（mp4／mov／webm）：逐字稿照舊聽聲音，另外看畫面把投影片抄下來一起整理（看不了就只用聲音）
+  VIDEO_SCREEN_SECONDS_PER_FRAME: 5,   // 每幾秒看一格畫面
+  VIDEO_SCREEN_WINDOW_MIN: 20,     // 一次看幾分鐘的畫面（一次太長會超過免費版每分鐘上限）
   SEGMENT_CHARS: 700,              // 逐字稿每段字數（Task 範圍以段為單位）
   TASK_MAX_CHARS: 9000,            // 每個 Task 最多字數（約 20～25 分鐘中文講課）；超過自動拆 Part
   GLOSSARY: [
