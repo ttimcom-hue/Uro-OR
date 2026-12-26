@@ -59,4 +59,6 @@ const FH = []; for (let m = 0; m < 12; m++) { const o = RP.follow({ vs: FV, ppl:
 { const o = RP.follow({ vs: FV, ppl: [], pgy: [], cur: {}, hist: [], mode: 'all' }); assert.deepStrictEqual(o, {}, '沒人可配不會壞') }
 { const vi = n => ({ 假主治: 'V1', 假部長: 'V0' })[n] || '', wi = n => ({ 甲: 'a', 乙: 'b' })[n] || '', r = RP.fwParse('\t1月\t12月\t11月\n假部長\t甲\t\t乙\n假主治\tR1甲\tPGY2\t沒這人\n離職的\t甲\t甲\t甲\n規則\t假部長\t只配住院醫師 R3以上 不含：乙\n規則\t假主治\t不配', '2026-12-26', vi, wi);
   assert.deepStrictEqual(r.m, { '2027-01': { V0: 'a', V1: 'a' }, '2026-11': { V0: 'b' }, '2026-12': { V1: 'p:PGY2' } }, '空白格不會錯位'); assert.deepStrictEqual(r.rule, { V0: { k: 'r', min: 3, no: ['b'] }, V1: { k: 'x' } }); assert.deepStrictEqual(r.bad, ['沒這人', '離職的']) }
+assert.deepStrictEqual(RP.fwParse('\t2026-12\t2026-11\nX\tPGY 新人\t甲', '2026-12-26', () => 'V', () => 'a').m, { '2026-12': { V: 'p:新人' }, '2026-11': { V: 'a' } });
+assert.deepStrictEqual(RP.fwParse('2026-12\t2026-11\t2026-10\nX\t甲\t\t甲', '2026-12-26', () => 'V', () => 'a').m, { '2026-12': { V: 'a' }, '2026-10': { V: 'a' } }, '左上角空白格掉了也不會錯位');
 console.log('排報告測試通過');

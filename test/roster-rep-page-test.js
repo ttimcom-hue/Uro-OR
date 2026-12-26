@@ -37,6 +37,11 @@ hub(async ({ p, B, db, errs }) => {
   await p.click('#fwCard summary:has-text("貼上過去的表格")'); await p.fill('#fwTxt', ['\t12月\t11月', '某主治\t假測乙\t', '規則\t假主治乙\t只配住院醫師 R3以上 不含：假測丁'].join('\n').replace('12月\t11月', RPm(ym, -1) + '\t' + RPm(ym, -2))); await p.click('[data-rp=fwimp]'); await saved();
   assert.deepStrictEqual(db['roster/rep'].m[RPm(ym, -1)].fw.v0, { w: 'r1', lk: 1 }); assert.deepStrictEqual(db['roster/rep'].fw.v1, { k: 'r', min: 3, no: ['r3'] });
   await p.click('[data-rp=fwall]'); await saved(); { const f = M().fw; assert.strictEqual(Object.keys(f).length, 3); assert.notStrictEqual(f.v0.w, 'r1', '不連續'); assert(!['r3', 'r5'].includes(f.v1.w) && f.v1.w[0] === 'r') }
+  { const f = M().fw; assert(!Object.values(f).some(x => x.w === 'r0'), '總醫師不配主治') }
+  // 上傳的人力表：沒改過的直接帶入，名冊沒有的人當 PGY；清掉的不再長回來
+  await p.evaluate(m => { S.mcal.duty = { [m]: { staff: { fw: [{ vs: '某主治', r: '假測丙' }, { vs: '假主治丙', r: '新來的' }, { vs: '別科', r: '假測丙' }] } } } }, RPm(ym, 1)); await p.evaluate(() => { ym = RP.addM(ym, 1); render() });
+  assert.deepStrictEqual(await p.evaluate(() => fwOf(ym)), { v0: { w: 'r2', lk: 1 }, v2: { w: 'p:新來的', lk: 1 } }); await p.selectOption('[data-rpc=fw][data-id=v2]', ''); await saved(); assert.deepStrictEqual(await p.evaluate(() => [fwOf(ym).v0.w, fwOf(ym).v2.w]), ['r2', '']);
+  await p.evaluate(() => { ym = RP.addM(ym, -1); render() });
   await p.selectOption('[data-rpc=fw][data-id=v2]', 'p:假一'); await saved(); await p.click('[data-rp=fwall]'); await saved(); assert.deepStrictEqual(M().fw.v2, { w: 'p:假一', lk: 1 }); await shot('fw');
   // 公告 → out；自己填題目（不用按編輯）
   assert(!M().out); await p.click('[data-rp=pub]'); await saved(); assert(M().out.some(x => x.d === day(11) && x.who[0] === 'r4')); await p.click('[data-act=edit]'); assert.strictEqual(await p.locator('[data-rpc]').count(), 0); await p.selectOption('select[data-ch=me]', 'r4'); await p.fill(`[data-rpc=topic][data-id="${tri.id}"]`, '假題目'); await p.click('h1'); await saved(); assert.strictEqual(it('tri').topic, '假題目'); assert(M().out.some(x => /三院區：假題目/.test(x.t)));
