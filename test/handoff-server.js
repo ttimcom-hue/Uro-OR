@@ -31,11 +31,12 @@ const trk=Array(17).fill('');Object.assign(trk,{0:'已排入',2:'10000002',4:'Ra
 const dv=Array(19).fill('');Object.assign(dv,{3:'10000002',8:'9.8',12:'PI-RADS 5',17:'有疝氣補片'});
 const cancerSS={getSheetByName:n=>n==='個案追蹤'?mkSheet([['h'],trk]):n==='達文西術前'?mkSheet([['h'],dv]):null};
 const sheets={};const active={getSheetByName:n=>sheets[n]||null,insertSheet:n=>(sheets[n]=mkSheet([]))};
-const cache={},props={};
+const cache={},props={},lk={docBusy:false};
 Object.assign(ctx,{DocumentApp:{openById:()=>doc,ElementType:{PARAGRAPH:'P',LIST_ITEM:'L'}},
  SpreadsheetApp:{getActiveSpreadsheet:()=>active,openById:id=>id===vm.runInContext('CANCER_ID',ctx)?cancerSS:active},
  CacheService:{getScriptCache:()=>({get:k=>cache[k]||null,put:(k,v)=>{cache[k]=v},remove:k=>{delete cache[k]},removeAll:ks=>ks.forEach(k=>delete cache[k])})},
- LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+ // script lock 被自動更新（Updater）佔住時，交班寫入用 user lock（網頁以管理者身分執行，等於全站一把）不受影響；docBusy＝別人正在存交班單
+ LockService:{getScriptLock:()=>({waitLock(){throw new Error('Lock timeout')},tryLock:()=>false,releaseLock(){}}),getUserLock:()=>({tryLock:()=>!lk.docBusy,releaseLock(){}})},
  PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]==null?null:props[k],setProperty:(k,v)=>{props[k]=v}})}});
 vm.runInContext('canPHI_=()=>true;authOn=()=>false;dataGet_=()=>null;',ctx);
 const api=b=>ctx.hoApi_(Object.assign({sess:'x'},b));
@@ -123,4 +124,10 @@ assert.strictEqual(ctx.hoParse([['1\n測\n10000001','','9/1 PSA 3','','11/24 RaR
  assert.strictEqual(row.cells[1].fs,undefined,'空格子不動');
  row.cells[6].fs=20;api({op:'row',row:{tab:'cur',op:'aplus',orig:row.cells.map(c=>c.t),drop:[],add:{6:['12/10 MBD']},hl:true}});
  assert.strictEqual(row.cells[6].fs,12,'A+ 寫入後也統一成 12');}
+/* ---- 鎖：自動更新佔住 script lock 時照樣能存；交班單本身忙碌時回 busy、什麼都沒寫 ---- */
+{const n=cur.rows.length;lk.docBusy=true;
+ assert.throws(()=>api({op:'row',row:{tab:'cur',op:'add',next:['6010\n測試鎖\n10000012','','','','','','']}}),/^Error: busy$/);
+ assert.strictEqual(cur.rows.length,n,'busy 時沒有寫入');lk.docBusy=false;
+ api({op:'row',row:{tab:'cur',op:'add',next:['6010\n測試鎖\n10000012','','','','','','']}});assert.strictEqual(cur.rows.length,n+1,'鎖空出來就存得進去');}
+{const h=fs.readFileSync(path.join(__dirname,'..','handoff.html'),'utf8');assert.ok(/lock timeout/i.test(h)&&/busy/.test(h)&&/api\(op,extra,\(_n\|\|0\)\+1\)/.test(h),'網頁遇到 busy 會自動再送');}
 console.log('交班網站伺服器測試：全部通過');
