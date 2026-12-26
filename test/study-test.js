@@ -1343,7 +1343,7 @@ t('參考筆記：一鍵出題可只讀試驗與指引筆記；口試出病例�
   assert.throws(() => E.api('me', 'qgen', { topic: '外傷', ref: true }), /還沒有讀得到的試驗或指引筆記/);
   delete E.props.STUDY_FS_STORE;
   E.api('me', 'qgen', { topic: '結石', n: 1 });
-  assert.ok(/ALPHA/.test(prompt) && /必背內容/.test(prompt) && /知識庫 Ch 97/.test(prompt) && !/只從「參考筆記」/.test(prompt), '不限章節時也會帶到');
+  assert.ok(/ALPHA/.test(prompt) && /必背內容/.test(prompt) && !/只從「參考筆記」/.test(prompt), '不限章節時也會帶到（教科書章節是隨機挑的，不檢查）');
   let mat = null;
   E.aiCall_ = parts => { mat = parts[0].text; return fakeCase(); };
   E.api('me', 'oral', { topic: '結石' });
