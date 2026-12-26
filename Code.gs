@@ -266,14 +266,14 @@ function mtgImgAI_(blob,wd){
   return aiEvents_(content).filter(e=>e.d>=wd).slice(0,15)}
 /* 每月行程文件（PDF 或圖片）→ 會議清單＋班表＋休假代理 {items, duty:{year,month,ward,er,eswl}, leaves}
    班表（只存人名）：ward＝外科部病房值班表（GU/CS/CVS 一線 w1、二線 sec、4BI／3BI icu、總值 tot；調度板套進 config/main.duty）、
-   er＝泌尿外科急診值班（er1、er2、vs 主治、tot 總值）、eswl＝碎石人力（r 一線、vs 主治）；sat＝人力表「星期六住院醫師開刀房人力」（or 上刀房、opd 上午門診，調度板套進週六人力 cfg.sat）；staff＝本月在科人員（調度板據此設定住院醫師在科）；leaves＝人力表下方的休假、出國、訓練與代理。不存電話分機。 */
+   er＝泌尿外科急診值班（er1、er2、vs 主治、tot 總值）、eswl＝碎石人力（r 一線、vs 主治）；sat＝人力表「星期六住院醫師開刀房人力」（or 上刀房、opd 上午門診，調度板套進週六人力 cfg.sat）；staff＝本月在科人員（調度板據此設定住院醫師在科；fw＝誰跟哪位主治，排班網站用）；leaves＝人力表下方的休假、出國、訓練與代理。不存電話分機。 */
 const S_=(d)=>({type:'string',description:d||''}),SA_=(p,req)=>({type:'array',items:{type:'object',additionalProperties:false,required:req||Object.keys(p),properties:p}});
 const AI_DOC_SCHEMA={type:'object',additionalProperties:false,required:['events','year','month','ward','er','eswl','sat','staff','leaves'],properties:{
   events:AI_EV_SCHEMA.properties.events,year:{type:'integer',description:'表頭的西元年（民國年加 1911），沒有就 0'},month:{type:'integer',description:'表頭的月份，沒有就 0'},
   ward:SA_({d:{type:'integer'},w1:S_('GU/CS/CVS 欄（一線）人名'),sec:S_('GU/CS/CVS 右邊「二線」欄人名'),icu:{type:'array',items:{type:'string'},description:'4BI、3BI 前段、3BI 後段、3BI 全 等欄的人名'},tot:S_('總值')}),
   er:SA_({d:{type:'integer'},er1:S_('一線值班'),er2:S_('二線值班'),vs:S_('主治值班'),tot:S_('總值')}),
   eswl:SA_({d:{type:'integer'},r:S_('一線值班'),vs:S_('主治值班')}),
-  staff:{type:'object',additionalProperties:false,required:['vs','r','np'],description:'人力表第一頁「病房工作責任表」列出的本月在科人員',properties:{vs:{type:'array',items:{type:'string'},description:'專任主治醫師'},r:{type:'array',items:{type:'string'},description:'住院醫師、總醫師'},np:{type:'array',items:{type:'string'},description:'專科護理師'}}},
+  staff:{type:'object',additionalProperties:false,required:['vs','r','np','fw'],description:'人力表第一頁「病房工作責任表」列出的本月在科人員',properties:{vs:{type:'array',items:{type:'string'},description:'專任主治醫師'},r:{type:'array',items:{type:'string'},description:'住院醫師、總醫師'},np:{type:'array',items:{type:'string'},description:'專科護理師'},fw:SA_({vs:S_('專任主治醫師'),r:S_('同一列「住院醫師」欄的人')})}},
   sat:SA_({d:{type:'integer',description:'星期六的日期（幾號）'},or:{type:'array',items:{type:'string'},description:'上開刀房的住院醫師'},opd:{type:'array',items:{type:'string'},description:'標 (OPD) 的住院醫師，斜線分開的是兩個人'}}),
   leaves:SA_({name:S_('請假的人'),from:S_('YYYY-MM-DD'),to:S_('YYYY-MM-DD'),reason:S_('事由原文，例如 年休、USANZ 住院醫師訓練'),subs:SA_({from:S_('YYYY-MM-DD'),to:S_('YYYY-MM-DD'),name:S_('代理人')})})}};
 const aiNm_=s=>String(s||'').replace(/\s+/g,'').replace(/(醫師|主任|部長|教授|院長)$/,'').slice(0,8);
@@ -335,7 +335,7 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
   if(opt.text){if(errs.length)throw new Error(errs[0]);return{items:aiEvents_({events:r.events}).map(x=>({...x,who:aliasWho_(x.who,als)})),replaces:(Array.isArray(r.replaces)?r.replaces:[]).map(Number),duty:null,leaves:[],err:''}}
   try{const d=aiCall_([doc,{type:'text',text:head
     +'請只讀值班表：ward＝「外科部病房值班表」（欄位有 GS/PDS、GU/CS/CVS、NS/PS、總值、4BI、3BI…）每天一筆；er＝「泌尿外科急診值班表」每天一筆；eswl＝「碎石人力表」每天一筆（整列空白的日子不要列）。'
-    +'staff＝人力表第一頁「病房工作責任表」上本月在科的人：vs＝專任主治醫師、r＝住院醫師與總醫師、np＝專科護理師（各列一次，見習醫師、實習醫師不要列；沒有這張表就給空陣列）。\n'
+    +'staff＝人力表第一頁「病房工作責任表」上本月在科的人：vs＝專任主治醫師、r＝住院醫師與總醫師、np＝專科護理師（各列一次，見習醫師、實習醫師不要列；沒有這張表就給空陣列）；fw＝同一張表每位專任主治醫師一筆，r＝同一列「住院醫師」欄的人（總醫師欄、專科護理師欄、見習醫師欄不要寫進 r；同一人可以出現在好幾列）。\n'
     +'sat＝人力表裡「星期六住院醫師開刀房人力」每個星期六一筆：d＝幾號；or＝上開刀房的人（用頓號、逗號隔開的那些）；opd＝後面標「(OPD)」的人（「宛妤/又瑄(OPD)」是兩個人都 OPD）。「星期六專師值班人員」不要讀。人名照原文（只寫名字沒寫姓也照寫）。\n'+tail}],{schema:pick(['year','month','ward','er','eswl','sat','staff'])})||{};
     r.ward=d.ward;r.er=d.er;r.eswl=d.eswl;r.sat=d.sat;r.staff=d.staff;if(!r.year)r.year=d.year;if(!r.month)r.month=d.month}
   catch(e){errs.push('班表：'+String(e.message||e).slice(0,100))}
@@ -351,7 +351,7 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
     er:days(r.er,x=>({d:+x.d,er1:aiNm_(x.er1),er2:aiNm_(x.er2),vs:aiNm_(x.vs),tot:aiNm_(x.tot)})),
     eswl:days(r.eswl,x=>({d:+x.d,r:aiNm_(x.r),vs:aiNm_(x.vs)})).filter(x=>x.r||x.vs),
     sat:days(r.sat,x=>{const L=a=>(Array.isArray(a)?a:[a]).flatMap(v=>String(v||'').split(/[、,，\/／\s]+/)).map(v=>aiNm_(v.replace(/[（(]\s*OPD\s*[)）]/i,''))).filter(Boolean);return{d:+x.d,or:L(x.or),opd:L(x.opd)}}).filter(x=>x.or.length||x.opd.length),
-    staff:(()=>{const st=r.staff||{},L=a=>[...new Set((Array.isArray(a)?a:[]).map(aiNm_).filter(Boolean))];return{vs:L(st.vs),r:L(st.r),np:L(st.np)}})()};
+    staff:(()=>{const st=r.staff||{},L=a=>[...new Set((Array.isArray(a)?a:[]).map(aiNm_).filter(Boolean))];return{vs:L(st.vs),r:L(st.r),np:L(st.np),fw:(Array.isArray(st.fw)?st.fw:[]).map(x=>({vs:aiNm_(x&&x.vs),r:aiNm_(x&&x.r)})).filter(x=>x.vs&&x.r)}})()};
   const leaves=(Array.isArray(r.leaves)?r.leaves:[]).map(l=>{const from=aiD_(l.from),to=aiD_(l.to)||from,n=aiNm_(l.name);if(!from||!n)return null;
     return{name:n,from,to:to<from?from:to,reason:String(l.reason||'').replace(/\s+/g,' ').trim().slice(0,40),subs:(Array.isArray(l.subs)?l.subs:[]).map(x=>({from:aiD_(x.from)||from,to:aiD_(x.to)||to,name:aiNm_(x.name)})).filter(x=>x.name)}}).filter(Boolean);
   return{items,duty:Y&&M&&(duty.ward.length||duty.er.length||duty.eswl.length||duty.sat.length||duty.staff.r.length)?duty:null,leaves,err:errs.join('；')}}
@@ -444,7 +444,7 @@ function calWrite_(k,obj,dropPrefix){const L=LockService.getScriptLock();L.waitL
   if(obj){const r=sh.getLastRow()+1,rg=sh.getRange(r,1,1,3);rg.setNumberFormat('@');rg.setValues([[k,JSON.stringify({ts:Date.now(),...obj}),new Date().toISOString()]])}}finally{L.releaseLock()}
   if(typeof lineStale_==='function')try{lineStale_(['meeting/cal'])}catch(e){}}
 /* meeting/cal：行事曆的補充活動 {ts, ai:有沒有金鑰, items:[{sk 來源鍵, src 來源說明, kind, title, d, end, t, tend, place, who, url}],
-   duty:{'YYYY-MM':{ts,src,ward:{DD:{w1,sec,icu,tot}},er:{DD:{er1,er2,vs,tot}},eswl:{DD:{r,vs}},sat:{DD:{or:[名],opd:[名]}},staff:{vs:[名],r:[名],np:[名]}}}, leaves:[{name,from,to,reason,subs:[{from,to,name}],src}]}
+   duty:{'YYYY-MM':{ts,src,ward:{DD:{w1,sec,icu,tot}},er:{DD:{er1,er2,vs,tot}},eswl:{DD:{r,vs}},sat:{DD:{or:[名],opd:[名]}},staff:{vs:[名],r:[名],np:[名],fw:[{vs,r}]}}}, leaves:[{name,from,to,reason,subs:[{from,to,name}],src}]}
    班表：同一個月較新的檔案蓋過較舊的（逐日）；休假：同一人同一天開始的只留較新的一筆 */
 function meetingCalRead(){const R=calRead_(),items=[],duty={},lv={};let ts=0;
   const acc={};Object.keys(R).filter(k=>/^acc:/.test(k)).forEach(k=>acc[k.slice(4)]={found:R[k].found||[],url:R[k].url||'',ts:R[k].ts||0});
