@@ -623,6 +623,14 @@ function existingDuty(D,mo){const B=((S.board||{}).duty)||{},W=((((S.mcal||{}).d
  if(!Object.keys(out).length)D.forEach(dy=>{const w=W[pad(dy.d)]||W[dy.d];if(!w)return;const sec=idByName(w.sec),ic=(Array.isArray(w.icu)?w.icu:[w.icu]).map(idByName).filter(Boolean);
   if(sec||ic.length){out[dy.d]={or:sec?[sec]:[],ic};src='外科部值班表'}});
  return{out,src}}
+/* 值班 → 班表格式（鎖定）；ICU 依當天需要的單位依序放 */
+function dutyAsg(D,out){const asg={};D.forEach(dy=>{const o=out[dy.d];if(!o)return;const a={icu:{},or:o.or.slice(),m:{}},free=dy.icu.concat(CFG().units.filter(u=>!dy.icu.includes(u)));
+  o.ic.forEach(id=>{const u=free.find(x=>!a.icu[x]);if(u)a.icu[u]=id});Object.values(a.icu).concat(a.or).forEach(id=>a.m[id]=1);asg[dy.d]=a});return asg}
+/* 還沒在這裡排過的月份：直接顯示已匯入的值班表、人力表（只在畫面上；真的修改才會跟著存）。清空過的（asg／sat 存在但空白）不再帶 */
+function autoShow(){S.imp=[];if(S.loading||window.OR_SITE)return;const m=MON();
+ if(!m.asg){const D=DAYS(),{out,src}=existingDuty(D),n=Object.keys(out).length;if(n){m.asg=dutyAsg(D,out);S.imp.push(`${src==='調度板'?'刀房調度板':src} ${n} 天值班`)}}
+ if(!m.sat&&satSheet()){const o=satFrom(satSheet(),DAYS()).o,n=Object.keys(o).length;if(n){m.sat=o;S.imp.push(`人力表 ${n} 個週六`)}}
+ const pm=RE.addMonth(ym,-1);if(!((S.hist||{})[pm]||{}).asg){const D=RE.days(pm,CFG(),{}),x=existingDuty(D,pm).out;if(Object.keys(x).length)S.hist[pm]=Object.assign({},S.hist[pm],{asg:dutyAsg(D,x)})}}
 function pasteImport(){const t=($('#pasteGrid')||{}).value||'';if(!t.trim()){toast('先把班表貼進框框');return}
  const U=CFG().units,isUnit=h=>U.find(u=>u.replace(/\s/g,'')===h)||(/^\d?[A-Z]{1,3}\d*[前後全]?$/i.test(h)&&/BI|ICU/i.test(h)?h:null);
  const r=RE.parseGrid(t,idByName,isUnit);
@@ -639,13 +647,12 @@ function pasteImport(){const t=($('#pasteGrid')||{}).value||'';if(!t.trim()){toa
 function importExisting(){const D=DAYS(),{out,src}=existingDuty(D);const n=Object.keys(out).length;if(!n){toast('調度板和外科部值班表都還沒有這個月的值班');return}
  const has=D.some(dy=>{const a=(MON().asg||{})[dy.d];return a&&(Object.keys(a.icu||{}).length||(a.or||[]).length)});
  if(!confirm(`從${src}帶入 ${n} 天的值班${has?'（會取代這個月目前的班）':''}？帶入的班會鎖定。`))return;
- mut(m=>{m.asg={};D.forEach(dy=>{const o=out[dy.d];if(!o)return;const a={icu:{},or:o.or.slice(),m:{}};const free=dy.icu.concat(CFG().units.filter(u=>!dy.icu.includes(u)));
-  o.ic.forEach(id=>{const u=free.find(x=>!a.icu[x]);if(u)a.icu[u]=id});Object.values(a.icu).concat(a.or).forEach(id=>a.m[id]=1);m.asg[dy.d]=a})},`從${src}帶入值班`);
+ mut(m=>{m.asg=dutyAsg(D,out)},`從${src}帶入值班`);
  msg=`✓ 已從${src}帶入 ${n} 天。${RE.N.iu}是依當天需要的單位依序放，請確認。`;render()}
 
 /* ---------- 存檔 ---------- */
 function snapshot(){undo.push(JSON.stringify(MON()));if(undo.length>40)undo.shift()}
-function mut(fn,logText){snapshot();const m=MON();fn(m);if(m.pub&&logText){m.log=m.log||[];m.log.push({t:Date.now(),s:logText});if(m.log.length>200)m.log=m.log.slice(-200)}
+function mut(fn,logText){S.imp=[];snapshot();const m=MON();fn(m);if(m.pub&&logText){m.log=m.log||[];m.log.push({t:Date.now(),s:logText});if(m.log.length>200)m.log=m.log.slice(-200)}
  m.ts=Date.now();LS.set('roster/'+ym,m);queueSave();render()}
 function queueSave(){dirty=1;clearTimeout(saveT);saveT=setTimeout(saveNow,900);render0()}
 async function saveNow(){if(!on()){dirty=0;return}clearTimeout(saveT);const m=MON(),k='roster/'+ym;
@@ -684,9 +691,9 @@ async function load(){const ym0=ym,keys=['common/people','roster/cfg','roster/'+
   S.prev=v(3);S.board=(v(4)||{}).cfg||(window.OR_SITE?S.board:null);S.mcal=v(5);S.hist={};S.hist[RE.addMonth(ym,-1)]=v(3);for(let i=2;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=v(4+i);S.cale=v(12)||S.cale;S.mplan=v(13)||S.mplan;if(!window.OR_SITE&&window.repLoaded)repLoaded(v(11));
   S.next=await get('roster/'+RE.addMonth(ym0,1)).catch(()=>null);await loadP(ym0);if(ym0!==ym)return;
   S.err=''}catch(e){S.err='conn'}
- S.loading=false;fixCfg();render()}
+ S.loading=false;fixCfg();if(!dirty&&!S.err)autoShow();render()}
 function fixCfg(){const c=CFG(),d=defCfg();c.units=c.units&&(c.units.length||SITE_)?c.units:d.units;siteNames(c);c.tpl=Object.assign(d.tpl,c.tpl||{});c.res=c.res||{};c.rules=Object.assign(d.rules,c.rules||{});c.disp=c.disp||'full';if(c.or2===undefined)c.or2=d.or2}
-function goMonth(n){if(dirty)saveNow();ym=RE.addMonth(ym,n);LS.set('rosterYm',ym);S.mon=LS.get('roster/'+ym)||null;S.prev=null;S.next=null;S.pd={};S.ver=null;plans=null;dlg=null;undo=[];pop=null;swapSel=null;setHash();S.loading=true;render();load()}
+function goMonth(n){if(dirty)saveNow();ym=RE.addMonth(ym,n);LS.set('rosterYm',ym);S.mon=LS.get('roster/'+ym)||null;S.prev=null;S.next=null;S.imp=[];S.pd={};S.ver=null;plans=null;dlg=null;undo=[];pop=null;swapSel=null;setHash();S.loading=true;render();load()}
 const setHash=()=>{history.replaceState(null,'','#t='+tab+'&m='+ym)};
 
 /* ---------- 自動排班 ---------- */
@@ -896,9 +903,9 @@ function sxPaste(){const L=RF.satOff(($('#sxTxt')||{}).value||''),mo=+ym.slice(5
  msg=`✓ 已填好 ${set.length} 個週六、${set.reduce((n,x)=>n+x.p.length,0)} 人次不能出勤。${bad.size?'名冊找不到：'+[...bad].join('、')+'。':''}${no.length?'不是週六、略過：'+no.join('、')+'。':''}`;render()}
 /* 科務入口「上傳班表」讀到的「星期六住院醫師開刀房人力」（meeting/cal.duty[月].sat：{日:{or:[名],opd:[名]}}） */
 const satSheet=()=>{const s=((((S.mcal||{}).duty)||{})[ym]||{}).sat;return s&&Object.keys(s).length?s:null};
-function satImport(){const sh=satSheet(),D=DAYS(),I=satInp(D),bad=new Set(),o={};if(!sh)return;const ids=L=>(L||[]).map(n=>{const i=idByName(n);if(!i)bad.add(n);return i}).filter(Boolean);
- RE.satDays(D).forEach(({d})=>{const x=sh[d]||sh[pad(d)];if(!x)return;const f=ids(x.or),h=ids(x.opd).filter(i=>!f.includes(i)),two=I.dutyOr(d),k=RE.satCnt(I.rules,I.duty(d).length,two.length),F=f.filter(i=>!(k.f&&two.includes(i)));o[d]={f:F,h,m:Object.fromEntries(F.concat(h).map(i=>[i,1])),nf:F.length+k.f,nh:h.length+k.h}});
- const n=Object.keys(o).length;if(!n){toast('人力表裡沒有這個月的週六');return}if(!confirm(`帶入 ${n} 個週六？會取代目前排的。${bad.size?'名冊找不到、略過：'+[...bad].join('、'):''}`))return;mut(m=>{m.sat=Object.assign({},m.sat,o)},'帶入週六人力表');msg=`✓ 已帶入 ${n} 個週六，那天需要的人數也照人力表。`;render()}
+function satFrom(sh,D){const I=satInp(D),bad=new Set(),o={},ids=L=>(L||[]).map(n=>{const i=idByName(n);if(!i)bad.add(n);return i}).filter(Boolean);
+ RE.satDays(D).forEach(({d})=>{const x=sh[d]||sh[pad(d)];if(!x)return;const f=ids(x.or),h=ids(x.opd).filter(i=>!f.includes(i)),two=I.dutyOr(d),k=RE.satCnt(I.rules,I.duty(d).length,two.length),F=f.filter(i=>!(k.f&&two.includes(i)));o[d]={f:F,h,m:Object.fromEntries(F.concat(h).map(i=>[i,1])),nf:F.length+k.f,nh:h.length+k.h}});return{o,bad}}
+function satImport(){const sh=satSheet();if(!sh)return;const{o,bad}=satFrom(sh,DAYS()),n=Object.keys(o).length;if(!n){toast('人力表裡沒有這個月的週六');return}if(!confirm(`帶入 ${n} 個週六？會取代目前排的。${bad.size?'名冊找不到、略過：'+[...bad].join('、'):''}`))return;mut(m=>{m.sat=Object.assign({},m.sat,o)},'帶入週六人力表');msg=`✓ 已帶入 ${n} 個週六，那天需要的人數也照人力表。`;render()}
 /* 週六人力 → 調度板 cfg.sat[日期].ppl（full 全天、opd 上午門診、duty 值班）；satAuto 記成目前人力表的時間，避免調度板再用舊的人力表蓋掉 */
 function satToBoard(c,D){const P=MON().sat||{},I=satInp(D);let n=0;c.sat=c.sat||{};RE.satDays(D).forEach(dy=>{const x=P[dy.d];if(!x)return;const o={};I.dutyOr(dy.d).forEach(i=>o[i]='duty');(x.h||[]).forEach(i=>o[i]='opd');(x.f||[]).forEach(i=>o[i]='full');c.sat[dy.ds]={ppl:o,src:'排班'};n++});
  if(n){c.satAuto=c.satAuto||{};c.satAuto[ym]=Math.max(+c.satAuto[ym]||0,+(((((S.mcal||{}).duty)||{})[ym]||{}).ts)||0)}return n}
@@ -967,7 +974,7 @@ function render(){render0();$('#sub').textContent='值班、門診、輪訓；�
   ${tab==='rep'?'':m.pub?`<span class="chip g">✓ 已公告 ${new Date(m.pub.ts).toLocaleDateString('zh-TW')}</span>`:'<span class="chip a">草稿</span>'}
   ${tab==='grid'&&!edit?`<span class="seg"><button class="${view!=='cal'?'on':''}" data-act="view" data-v="grid">表格</button><button class="${view==='cal'?'on':''}" data-act="view" data-v="cal">月曆</button></span>`:''}
   <button class="btn s ${edit?'p':''}" data-act="edit">${edit?'✓ 編輯中':'✏️ 編輯'}</button></div>`;
- $('#app').innerHTML=bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(tab==='stats'?statsPage(D):tab==='set'?setPage(D):tab==='out'?outPage(D):tab==='my'?myPage(D):tab==='rep'&&!window.OR_SITE&&window.repPage?repPage():tab==='sat'&&satOn()?satPage(D):tab==='lv'?lvPage(D):tab==='rule'?rulePage(D):gridPage(D))+popHtml()+dlgHtml()}
+ $('#app').innerHTML=bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(/^(grid|sat|stats|my)$/.test(tab)&&(S.imp||[]).length?`<p class="note noprint" id="impNote">📥 這個月還沒在這裡排過，先顯示已匯入的資料：${esc(S.imp.join('、'))}。要修改按「✏️ 編輯」，改了才會存成排班的班表。</p>`:'')+(tab==='stats'?statsPage(D):tab==='set'?setPage(D):tab==='out'?outPage(D):tab==='my'?myPage(D):tab==='rep'&&!window.OR_SITE&&window.repPage?repPage():tab==='sat'&&satOn()?satPage(D):tab==='lv'?lvPage(D):tab==='rule'?rulePage(D):gridPage(D))+popHtml()+dlgHtml()}
 
 function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=erNow(D),iss=issues(D),badSet=new Set(iss.filter(x=>x.lv==='err'&&x.pid&&x.d).map(x=>x.d+'|'+x.pid));
  const ppl=P.length?P:[];const missUnit=(dy,u)=>dy.icu.includes(u)&&!((m.asg||{})[dy.d]||{icu:{}}).icu[u];
