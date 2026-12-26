@@ -375,7 +375,7 @@ function ccKpi(){const c=S.cc;if(!c||c.err)return'';const d=ccDate(c),k=ccN(c);
 const GH_GUIDE='https://github.com/ttimcom-hue/Uro-OR/blob/main/%E5%8D%94%E4%BD%9C%E8%AA%AA%E6%98%8E.md';
 /* 版本紀錄在 changelog.js（async 載入；還沒載入時是空陣列，載入後 onChangelog 重畫） */
 const CL=()=>window.CHANGELOG||[];
-/* 較舊的紀錄在 changelog-old.js：點開「📋 以前的版本紀錄」才載入（首頁少下載約 25 KB）。Google 網址版在 iframe 裡，改從 jsDelivr 載入 */
+/* 較舊的紀錄在 changelog-old.js：點開「📋 以前的版本紀錄」才載入（changelog.js 只放最近 7 天，首頁少下載）。Google 網址版在 iframe 裡，改從 jsDelivr 載入 */
 let clOldSt='';const clAll=()=>CL().concat(window.CHANGELOG_OLD||[]);
 function clOld(){if(clOldSt||window.CHANGELOG_OLD)return;clOldSt='load';const s=document.createElement('script');
  s.src=(window.OR_HOST==='gas'?'https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/':'')+'changelog-old.js';
