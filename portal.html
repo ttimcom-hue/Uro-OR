@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<script src="or-site.js?v=7"></script>
+<script>/* 各醫院自己的科務入口（一定要有 ?site=代碼）。我們科的是 hub.html */
+if(!window.OR_SITE){location.replace('open.html#board');document.write('<plaintext style="display:none">')}</script>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="科務入口"><meta name="robots" content="noindex,nofollow"><link rel="apple-touch-icon" href="hub-apple-touch-icon.png"><link rel="icon" type="image/png" href="hub-icon-192.png">
+<title>科務入口</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f9,#0c1218);--card:light-dark(#fff,#141d26);--ink:light-dark(#14232f,#e3ebf2);--mut:light-dark(#566773,#93a4b2);--line:light-dark(#d9e1e8,#273441);--acc:light-dark(#1f4f82,#8bbcf0);--head:light-dark(#1f4f82,#16324f);--soft:light-dark(#e9f0f7,#1c2a38);--red:light-dark(#b3261e,#ff9d94)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+header{background:var(--head);color:#fff;padding:18px max(4vw,14px)}
+.hrow{max-width:1100px;margin:auto;display:flex;gap:10px 20px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:clamp(22px,3.4vw,30px);line-height:1.2;margin:0}.sub{opacity:.9;font-size:14px}
+.hside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hbtn,header select{color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);border-radius:99px;padding:5px 13px;font:inherit;font-size:14px;text-decoration:none;cursor:pointer}header select option,header select optgroup{color:#111;background:#fff}.hbtn.on{background:#fff;color:#1f4f82;font-weight:700}
+main{max-width:1100px;margin:auto;padding:16px max(4vw,14px) 60px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+main>.w{grid-column:1/-1}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+h2{font-size:18px;line-height:1.35;margin:0 0 8px;display:flex;gap:4px 10px;align-items:baseline;flex-wrap:wrap}h2 a{font-size:14px;font-weight:400}h3{font-size:14px;color:var(--mut);margin:12px 0 4px}
+a{color:var(--acc)}.note{color:var(--mut);font-size:14px}.hot{color:var(--red);font-weight:700}
+ul{list-style:none;margin:0;padding:0}li{padding:6px 0;border-top:1px solid var(--line)}li:first-child{border-top:0}
+.tools{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}.tools a{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--soft);color:var(--ink);font-weight:700;text-decoration:none;min-height:52px}.tools img{width:32px;height:32px;border-radius:8px}
+.lks{display:flex;flex-wrap:wrap;gap:8px}.lks a{background:var(--soft);border-radius:10px;padding:8px 13px;text-decoration:none}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:6px 12px;font:inherit;font-size:14px;min-height:38px;cursor:pointer}.btn.p{background:var(--head);color:#fff;border-color:transparent}
+input:not([type=checkbox]),textarea{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:7px 10px;font:inherit;width:100%}
+.er{display:grid;grid-template-columns:1fr 2fr 1fr auto;gap:6px;align-items:start}.er.i{grid-template-columns:1fr 3fr auto}
+.pre{white-space:pre-wrap}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@media (max-width:760px){main{grid-template-columns:minmax(0,1fr)}.er,.er.i{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><div class="hrow"><div><h1>科務入口</h1><div class="sub" id="sub"></div></div><div class="hside" id="tools"></div></div></header>
+<main id="app"></main>
+<script src="site.js?v=1"></script>
+<script>
+{
+/* 各院版科務入口：把同一家醫院的刀房版、排班、行事曆、科會整理在一頁，加上自己的常用連結和科內資訊。
+   讀：config/main（人員、休假、值班）、roster/YYYY-MM（公布的班表）、calendar/events、meeting/plan。
+   讀寫：hub/site {links:[{id,title,url,g,ts,del}], info:[{id,title,note,ts,del}], opt:{blocks:[{k,on}],ts}}；網址的 & 存成 {amp}（平台會去掉 &）。
+   沒接試算表：存在這台裝置，「💾 存回平台」給同事。說明在 docs/共用工具站.md，測試 test/open-test.js */
+const O=window.OR_SITE,SLOC=!O.be,NAME=(O.name+' '+O.dept).trim();
+const LS={get(k){try{return JSON.parse(localStorage.getItem('or:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('or:'+k,JSON.stringify(v))}catch(e){}}};
+const gs=LS.get('gsync')||{},KEY='hub/site';
+const q=k=>gs.url+(gs.url.includes('?')?'&':'?')+k+'&token='+encodeURIComponent(gs.token||'');
+const J=async r=>{const j=await(await r).json();if(!j.ok)throw new Error(j.err||'fail');return j.value};
+const getMany=async ks=>SLOC?Object.fromEntries(ks.map(k=>[k,LS.get(k)])):(await J(fetch(q('keys='+encodeURIComponent(ks.join(',')))))||{});
+const set=(key,value)=>SLOC?LS.set(key,value):J(fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:gs.token||'',key,value})}));
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,addD=(s,n)=>{const d=new Date(s+'T00:00:00');d.setDate(d.getDate()+n);return iso(d)},dow=s=>new Date(s+'T00:00:00').getDay();
+const md=s=>`${+s.slice(5,7)}/${+s.slice(8)}（${'日一二三四五六'[dow(s)]}）`,DAY=/^\d{4}-\d\d-\d\d$/;
+const plain=t=>String(t||'').replace(/[<>"'`\\]/g,'').trim(),nid=()=>'h'+Array.from(crypto.getRandomValues(new Uint8Array(11)),x=>String.fromCharCode(97+x%26)).join('');
+let today=iso(new Date()),S={},edit=false,me=LS.get('calMe')||'',busy=0,err='',ready=false;
+const live=L=>(Array.isArray(L)?L:[]).filter(x=>x&&!x.del);
+
+/* ---------- 資料 ---------- */
+const cfg=()=>S.cfg||{},HB=()=>{const h=S.hub||(S.hub={});h.links=h.links||[];h.info=h.info||[];return h};
+const PPL=()=>live(cfg().sur).filter(x=>x.n).map(x=>({id:'v_'+x.n,n:x.n,g:'主治醫師'})).concat(live(cfg().res).filter(x=>x.id&&x.on!==false).map(x=>({id:x.id,n:x.n,g:RNM()})));
+const RNM=()=>((LS.get('roster/cfg')||{}).nm||{}).m||'住院醫師';
+const pn=id=>{const r=(cfg().res||[]).find(x=>x&&x.id===id);return r?r.n:id};
+const rday=d=>{const r=(S.ro||{})[d.slice(0,7)];return r&&r.pub&&r.out?r.out[+d.slice(8)]||r.out[d.slice(8)]||{}:null};
+/* 那天的值班：公布的班表優先，沒有就用刀房版登記的值班。回傳 [崗位, [人員 id]] */
+function duty(d){const rd=rday(d),nm=(LS.get('roster/cfg')||{}).nm||{},L=((cfg().duty||{})[d]||[]).map(x=>String(x).split(':'));
+ const R=rd?[[nm.o||'值班',rd.or||[]],...Object.entries(rd.icu||{}).map(([u,id])=>[u,[id]]),['急診',rd.er?[rd.er]:[]]]:[];
+ return R.concat((rd?[['w1','一線'],['tot','總值']]:[['sec','二線'],['icu','ICU'],['w1','一線'],['tot','總值'],['','值班']]).map(([k,n])=>[n,L.filter(x=>(x[1]||'')===k).map(x=>x[0])])).filter(x=>x[1].length)}
+const leave=d=>live(cfg().leaves).filter(l=>l.from&&l.from<=d&&(l.to||l.from)>=d).map(l=>pn(l.r)+(l.half==='am'?'（上午）':l.half==='pm'?'（下午）':'')).concat(live(cfg().vsLeaves).filter(l=>l.s&&l.from&&l.from<=d&&(l.to||l.from)>=d).map(l=>l.s+(l.sub?'（代理 '+l.sub+'）':'')));
+const wk=O.isMtg.wk,hit=(r,d)=>dow(d)===+r.dow&&!(r.from&&d<r.from)&&!(r.until&&d>r.until)&&(r.freq==='w'||(r.freq==='2w'?(wk(d)-wk(r.from||'2026-01-04'))%2===0:r.freq==='ml'?addD(d,7).slice(5,7)!==d.slice(5,7):Math.ceil(+d.slice(8)/7)===+String(r.freq).slice(1)));
+function events(d){const C=S.cal||{},skip=C.skip||{},on=e=>e.date&&e.date<=d&&(e.end&&e.end>e.date?e.end:e.date)>=d;
+ const L=live(C.events).filter(on).concat(live(C.rules).filter(r=>r.on!==false&&hit(r,d)&&!skip[r.id+'@'+d]));
+ return L.concat(live((S.mtg||{}).events).filter(e=>on(e)&&!L.some(x=>x.title===e.title))).sort((a,b)=>(a.time||'')<(b.time||'')?-1:1)}
+const mtgOn=()=>!!((S.mtg||{}).opt||live((S.mtg||{}).items).length),mopt=()=>O.mtgOpt((S.mtg||{}).opt);
+function nextMtg(){const o=mopt();let d=today;if(new Date().getHours()>=+o.tm.slice(0,2)+2)d=addD(d,1);for(let i=0;i<120;i++,d=addD(d,1))if(O.isMtg(o,d))return d;return ''}
+const evTxt=e=>`${e.time?`<b>${esc(e.time)}</b> `:''}${esc(e.title)}${e.place?` <span class="note">${esc(e.place)}</span>`:''}`;
+
+/* ---------- 區塊：順序和要不要顯示各院自己設 ---------- */
+const B={
+ tools:['功能',1,()=>`<div class="tools">${[['index','刀房','icon-192.png'],['roster','排班','roster-icon-192.png'],['calendar','行事曆','calendar-icon-192.png'],['meeting','科會','meeting-icon-192.png']].map(([p,n,i])=>`<a href="${p}.html"><img src="${i}" alt="">${n}</a>`).join('')}</div>`],
+ today:['今天',0,()=>{const D=duty(today),L=leave(today),E=events(today),mine=me?[0,1,2,3,4,5,6,7,8,9,10,11,12,13].map(i=>addD(today,i)).filter(d=>duty(d).some(x=>x[1].includes(me))):[];
+  return `<ul><li>${D.length?D.map(x=>`<span class="note">${esc(x[0])}</span> <b>${x[1].map(i=>esc(pn(i))).join('、')}</b>`).join('　'):`<span class="note">還沒有值班資料。${SLOC?'班表只存在排班的那台裝置，接上試算表後大家都看得到。':'在排班公布後就會出現。'}</span>`}</li>${L.length?`<li><span class="note">休假</span> ${L.map(esc).join('、')}</li>`:''}${E.map(e=>`<li>${evTxt(e)}</li>`).join('')}${mine.length?`<li><span class="note">我的值班</span> ${mine.map(md).join('、')}</li>`:''}</ul>`}],
+ week:['接下來 7 天',0,()=>{const L=[1,2,3,4,5,6,7].map(i=>addD(today,i)).map(d=>[d,events(d)]).filter(x=>x[1].length);return L.length?`<ul>${L.map(([d,E])=>`<li><b>${md(d)}</b><br>${E.map(evTxt).join('<br>')}</li>`).join('')}</ul>`:'<p class="note">沒有活動。</p>'},'calendar.html'],
+ mtg:['下次會議',0,()=>{if(!mtgOn())return '<p class="note">還沒設定，到科會按「開始設定」。</p>';const d=nextMtg(),L=live(S.mtg.items).filter(x=>x.d===d&&x.title);return `<p style="margin:0"><b>${md(d)} ${esc(mopt().tm)}</b> ${esc(mopt().nm)}</p>${L.length?`<ul>${L.map(x=>`<li>${esc(x.title)}${x.who&&!x.title.includes(x.who)?` <span class="note">${esc(x.who)}</span>`:''}</li>`).join('')}</ul>`:'<p class="note">還沒有議程。</p>'}`},'meeting.html#plan'],
+ notice:['公告與規定',0,()=>{const M=S.mtg||{},P=M.pins||{},T=((M.opt||{}).types||[]).filter(x=>x&&x.nt).map(x=>x.k).concat('notice'),pin=x=>{const p=P['p:'+x.id];return p&&p.on&&(!p.until||p.until>=today)},L=live(M.items).filter(x=>x.title&&(pin(x)||T.includes(x.t)&&x.d&&x.d<=addD(today,7)&&x.d>=addD(today,-28))).sort((a,b)=>pin(b)-pin(a)||(a.d<b.d?1:-1)).slice(0,6);
+  return L.length?`<ul>${L.map(x=>`<li>${pin(x)?'📌 ':''}<b>${esc(x.title)}</b>${x.note?`<div class="note pre">${esc(x.note)}</div>`:''}</li>`).join('')}</ul>`:'<p class="note">沒有公告。</p>'},'meeting.html#notice'],
+ todo:['待辦事項',0,()=>{const L=live((S.mtg||{}).todos).filter(x=>x.title&&x.st!=='done').sort((a,b)=>(a.due||'9')<(b.due||'9')?-1:1);return L.length?`<ul>${L.slice(0,6).map(x=>`<li>${esc(x.title)} <span class="note">${esc(x.who||'')}</span> ${DAY.test(x.due||'')?`<span class="${x.due<today?'hot':'note'}">${x.due<today?'逾期 ':''}${md(x.due)}</span>`:''}</li>`).join('')}</ul>${L.length>6?`<p class="note">還有 ${L.length-6} 項</p>`:''}`:'<p class="note">沒有未完成的事項。</p>'},'meeting.html#todo'],
+ info:['科內資訊',0,()=>{const L=live(HB().info);if(edit)return `<ul>${L.map(x=>`<li class="er i"><input data-l="info" data-id="${esc(x.id)}" data-f="title" value="${esc(x.title)}" placeholder="例如 分機" aria-label="標題"><textarea rows="3" data-l="info" data-id="${esc(x.id)}" data-f="note" placeholder="一行一項" aria-label="內容">${esc(x.note||'')}</textarea><button class="btn" data-a="del" data-l="info" data-id="${esc(x.id)}">刪除</button></li>`).join('')}</ul><button class="btn p" data-a="add" data-l="info">＋ 新增資訊</button>`;
+  return L.length?`<ul>${L.map(x=>`<li><b>${esc(x.title)}</b><div class="pre">${esc(x.note||'')}</div></li>`).join('')}</ul>`:'<p class="note">可以放分機、交通、新人須知。按右上「✏️ 編輯」新增。</p>'}],
+ links:['常用連結',1,()=>{const L=live(HB().links);if(edit)return `<ul>${L.map(x=>`<li class="er"><input data-l="links" data-id="${esc(x.id)}" data-f="title" value="${esc(x.title)}" placeholder="名稱" aria-label="名稱"><input data-l="links" data-id="${esc(x.id)}" data-f="url" value="${esc(url(x))}" placeholder="https://…" aria-label="網址" inputmode="url"><input data-l="links" data-id="${esc(x.id)}" data-f="g" value="${esc(x.g||'')}" placeholder="分組（可不填）" aria-label="分組"><button class="btn" data-a="del" data-l="links" data-id="${esc(x.id)}">刪除</button></li>`).join('')}</ul><button class="btn p" data-a="add" data-l="links">＋ 新增連結</button>`;
+  const V=L.filter(x=>x.title&&/^https?:\/\//.test(url(x))),G=[...new Set(V.map(x=>x.g||''))].sort((a,b)=>(a!=='')-(b!==''));return V.length?G.map(g=>`${g?`<h3>${esc(g)}</h3>`:''}<div class="lks">${V.filter(x=>(x.g||'')===g).map(x=>`<a href="${esc(url(x))}" target="_blank" rel="noopener noreferrer">${esc(x.title)}</a>`).join('')}</div>`).join(''):'<p class="note">還沒有連結，按右上「✏️ 編輯」新增。</p>'}]};
+const url=x=>String(x.url||'').replace(/\{amp\}/g,'&');
+const blocks=()=>{const L=live((HB().opt||{}).blocks).filter((x,i,a)=>B[x.k]&&a.findIndex(y=>y.k===x.k)===i);return L.concat(Object.keys(B).filter(k=>!L.some(x=>x.k===k)).map(k=>({k,on:1})))};
+function render(){today=iso(new Date());$('h1').textContent=NAME+' 科務入口';$('#sub').textContent='今天 '+md(today)+(err?'・'+err:'');const P=PPL();
+ $('#tools').innerHTML=`${P.length?`<select id="me" aria-label="我是"><option value="">我是…</option>${[...new Set(P.map(p=>p.g))].map(g=>`<optgroup label="${esc(g)}">${P.filter(p=>p.g===g).map(p=>`<option value="${esc(p.id)}" ${p.id===me?'selected':''}>${esc(p.n)}</option>`).join('')}</optgroup>`).join('')}</select>`:''}<button class="hbtn ${edit?'on':''}" data-a="edit">${edit?'✓ 完成編輯':'✏️ 編輯'}</button><a href="#" class="hbtn" data-share>🔗 分享</a><a href="#" class="hbtn" data-inst>📲 加到主畫面</a>`;
+ if(!ready){$('#app').innerHTML='<p class="note w">讀取中…</p>';return}
+ const L=blocks();$('#app').innerHTML=(edit?`<section class="w" id="bset"><h2>版面 <span class="note">選要顯示的，用箭頭調整順序</span></h2><ul>${L.map((x,i)=>`<li class="row"><label class="row" style="flex:1"><input type="checkbox" data-b="${x.k}" ${x.on?'checked':''}>${B[x.k][0]}</label><button class="btn" data-a="up" data-k="${x.k}" aria-label="${B[x.k][0]} 往上" ${i?'':'disabled'}>↑</button><button class="btn" data-a="down" data-k="${x.k}" aria-label="${B[x.k][0]} 往下" ${i<L.length-1?'':'disabled'}>↓</button></li>`).join('')}</ul></section>`:'')
+  +(edit?[{k:'links'},{k:'info'}]:L.filter(x=>x.on)).map(x=>{const b=B[x.k];return `<section class="${b[1]||edit?'w':''}" data-k="${x.k}">${x.k==='tools'?'':`<h2>${b[0]}${b[3]?` <a href="${b[3]}">看全部</a>`:''}</h2>`}${b[2]()}</section>`}).join('')+`<p class="note w" style="margin:0">請勿在這裡填病人姓名、病歷號。　<a href="open.html#board">共用工具站</a></p>`}
+async function load(){const m=today.slice(0,7),n=addD(m+'-28',7).slice(0,7),ks=['config/main','calendar/events','meeting/plan',KEY,'roster/'+m,'roster/'+n];
+ try{const v=await getMany(ks);err='';const sd=k=>SLOC?null:O.seed(k);S={cfg:(v[ks[0]]||LS.get('config/main')||{}).cfg,cal:v[ks[1]]||sd('cal'),mtg:v[ks[2]]||sd('mtg'),hub:v[KEY]||sd('hub'),ro:{[m]:v[ks[4]],[n]:v[ks[5]]}}}catch(e){err='無法連上同步'}ready=true;render()}
+async function save(mut){busy++;try{const f=(await getMany([KEY]))[KEY];if(f)S.hub=f;const h=HB();O.newer('hub',mut)(h);h.ts=Date.now();await set(KEY,h)}catch(e){alert('儲存失敗，請稍後再試')}busy--;render()}
+const opt=f=>save(h=>{const o=h.opt=h.opt||{};o.blocks=blocks().map(x=>({k:x.k,on:x.on?1:0}));f(o.blocks);o.ts=Date.now()});
+O.out=()=>O.pack('hub',HB(),(k,x)=>!x.del||(+x.ts||0)>Date.now()-90*864e5);O.redraw=()=>{if(!busy)load()};
+
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,l=b.dataset.l,k=b.dataset.k;
+ if(a==='edit'){edit=!edit;render()}
+ else if(a==='add')save(h=>h[l].push({id:nid(),title:l==='links'?'新連結':'新資訊',ts:Date.now()})).then(()=>{const L=document.querySelectorAll(`input[data-l="${l}"][data-f="title"]`),x=L[L.length-1];if(x){x.focus();x.select()}})
+ else if(a==='del'){if(confirm('刪除這一筆？'))save(h=>{const x=h[l].find(y=>y.id===b.dataset.id);if(x){x.del=true;x.ts=Date.now()}})}
+ else opt(L=>{const i=L.findIndex(x=>x.k===k),j=i+(a==='up'?-1:1);if(L[j])[L[i],L[j]]=[L[j],L[i]]})});
+document.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(t.id==='me'){me=t.value;LS.set('calMe',me);render()}
+ else if(d.b)opt(L=>{L.find(x=>x.k===d.b).on=t.checked?1:0});
+ else if(d.l){let v=plain(t.value).slice(0,d.f==='note'?1500:d.f==='url'?600:40);if(d.f==='url'){if(v&&!/^https?:\/\//i.test(v)){if(/^[\w-]+(\.[\w-]+)+/.test(v))v='https://'+v;else{alert('網址要以 https:// 開頭');render();return}}v=v.replace(/&/g,'{amp}').replace(/\s/g,'')}else v=v.replace(/&/g,'＆');
+  save(h=>{const x=h[d.l].find(y=>y.id===d.id);if(x){x[d.f]=v;x.ts=Date.now()}})}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy&&!edit)load()});
+window.SITE=Object.assign(window.SITE||{},{page:'portal.html',title:NAME+' 科務入口',icon:'hub-apple-touch-icon.png'});
+render();load();
+}
+</script>
+</body>
+</html>
