@@ -1,4 +1,4 @@
-// 「🎤 報告」分頁整頁測試（瀏覽器、假資料、不連網）：自動安排、手動改人、自己填題目、公告、分 team、同時存檔不互蓋、手機版面。用法：node test/roster-rep-page-test.js（SHOT=資料夾 會存截圖）
+// 「🎤 報告」分頁整頁測試（瀏覽器、假資料、不連網）：自動安排、手動改人、自己填題目、公告、R 跟哪位主治、同時存檔不互蓋、手機版面。用法：node test/roster-rep-page-test.js（SHOT=資料夾 會存截圖）
 const assert = require('assert'), hub = require('./hub-env.js');
 const RPm = (ym, n) => { const d = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5) - 1 + n, 1)); return d.toISOString().slice(0, 7) };
 hub(async ({ p, B, db, errs }) => {
@@ -28,8 +28,8 @@ hub(async ({ p, B, db, errs }) => {
   // 臨時報告、病歷號擋下
   await p.selectOption('#rpNew', 'ask'); await p.click('[data-rp=add]'); await saved(); const a = it('ask').id; await p.fill(`[data-rpc=n][data-id="${a}"]`, '<b>主任指派</b>'); await p.click('h1'); await saved(); await p.fill(`[data-rpc=topic][data-id="${a}"]`, '12345678'); await p.click('h1'); await saved(); assert(!it('ask').topic);
   await p.fill(`[data-rpc=d][data-id="${a}"]`, day(9)); await p.click('h1'); await saved(); assert.strictEqual(it('ask').d, day(9)); await p.click('[data-rp=fill]'); await saved(); assert.strictEqual(it('ask').who.length, 1);
-  // PGY 與分 team
-  await p.fill('[data-rpc=pgy]', '假一、假二'); await p.click('h1'); await saved(); await p.click('[data-rp=team]'); await saved(); assert.strictEqual(M().teams.length, 2); assert(!JSON.stringify(M().teams).includes('"r0"'), '總醫師不入 team'); assert(!JSON.stringify(M().teams).includes('"r5"')); assert.strictEqual(M().teams.flatMap(t => t.p).length, 2);
+  // PGY 名單
+  await p.fill('[data-rpc=pgy]', '假一、假二'); await p.click('h1'); await saved(); assert.deepStrictEqual(M().pgy, ['假一', '假二']); assert.strictEqual(await p.locator('[data-rp=team]').count(), 0);
   await p.selectOption('#rpNew', 'jr'); await p.click('[data-rp=add]'); await saved(); await p.click('[data-rp=fill]'); await saved(); assert(/^p:假/.test(it('jr').who[0])); await shot('rep-edit');
   // 狀況、份量
   await p.selectOption('[data-rpc=st][data-id=r5]', 'back'); await saved(); assert.strictEqual(M().st.r5, 'back'); await p.fill('[data-rpc=share][data-id=r0]', '0'); await p.click('h1'); await saved(); await p.click('[data-rp=auto]'); await saved(); assert(!M().items.some(x => x.who.includes('r0')), '份量 0 不排'); assert.deepStrictEqual(it('upd').who, ['r5'], '剛回科優先固定報告');
