@@ -941,8 +941,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  if(a==='gen'){const topic=$('#qgt').value,qc=($('#qgc')||{}).value||'',ref=qc==='ref',ch=ref?0:+qc,want=+$('#qgn').value,pub=!!($('#qgp')&&$('#qgp').checked);bBusy=true;qgMsg='';render();let got=0,via='';
   try{for(let k=0;k<8&&got<want;k++){qgMsg=`出題中…已出 ${got}／${want} 題`;render();const r=await api('study.qgen',{topic,ch,ref,n:Math.min(5,want-got),public:pub});got+=r.added;via=r.via;if(!r.added)break}
    qgMsg=`已出 ${got} 題（依據：${esc(via)}），請在下面核對後採用。`;QD=await api('study.qdrafts')}catch(x){qgMsg='';alert('出題失敗：'+x.message)}bBusy=false;render()}
- else if(a==='ok'||a==='no'){bBusy=true;render();try{await api('study.qdecide',{id:b.dataset.id,ok:a==='ok'});QD=await api('study.qdrafts');if(a==='ok'){BI=await api('study.bank');D=null}}catch(x){alert(x.message)}bBusy=false;render()}
- else if(a==='all'){if(!confirm('全部 '+QD.list.length+' 題都核對過出處了嗎？'))return;bBusy=true;render();try{for(const x of QD.list)await api('study.qdecide',{id:x.id,ok:true});QD=await api('study.qdrafts');BI=await api('study.bank');D=null}catch(x){alert(x.message)}bBusy=false;render()}});
+ else if(a==='ok'||a==='no'){bBusy=true;render();try{await api('study.qdecide',{id:b.dataset.id,ok:a==='ok'});QD=await api('study.qdrafts');if(a==='ok'){BI=await api('study.bank');D=null}}catch(x){alert(x.message)}bBusy=false;D?render():load()}
+ else if(a==='all'){if(!confirm('全部 '+QD.list.length+' 題都核對過出處了嗎？'))return;bBusy=true;render();try{for(const x of QD.list)await api('study.qdecide',{id:x.id,ok:true});QD=await api('study.qdrafts');BI=await api('study.bank');D=null}catch(x){alert(x.message)}bBusy=false;D?render():load()}});
 function bankView(){const g=gate();if(g&&!D)return g;
  if(bErr)return `<div class="card"><p class="warn">讀不到：${esc(bErr)}</p><button class="btn ghost" data-b2="reload">重新載入</button></div>`;
  if(!BI)return '<p class="muted">載入中…</p>';

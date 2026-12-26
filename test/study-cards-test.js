@@ -117,6 +117,7 @@ const ok = name => { n++; console.log('✓ ' + name); };
   await page.waitForSelector('text=待審（1 題）', { state: 'detached' });
   assert.strictEqual(E.sheets['題目'].data.find(r => r[5] === '假一鍵題？')[12], '啟用');
   ok('題庫：一鍵出題 → 待審 → 採用');
+  await page.waitForSelector('#qgt');   // 採用後要回到題庫頁，不能停在「載入中…」
   // 有參考筆記時下拉選單多「最近試驗與指引筆記」，選了就送 ref
   const gen0 = E.studyQGen_; let sent = null;
   E.studyQGen_ = (email, b) => { sent = b; return { added: 0, via: '試驗與指引筆記', public: false }; };
