@@ -56,6 +56,7 @@ async function main() {
     assert.strictEqual(r.exit, 0, r.log); assert.deepStrictEqual(r.queries, []);
     assert.ok(!r.events.some(e => /^(invoke|click|select|set|close)/.test(e)), '試跑不能動任何東西：' + r.events);
     assert.ok(new RegExp('預定手術日.*' + roc(0)).test(r.log), '試跑要列出日期選項');
+    assert.ok(/主畫面類別 WindowsForms10/.test(r.log) && /新版 1 個/.test(r.log), '舊版同時開著也要抓新版：\n' + r.log);
     safe(r, '試跑');
 
     // 2. 跑一次，指定下拉裡有的日期
