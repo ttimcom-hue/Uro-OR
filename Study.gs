@@ -99,8 +99,8 @@ const STUDY_TABS = {
   '科內影像': ['id', '圖片連結', '類別', '影像種類', '題目', '答案', '出處', '建立者', '狀態', '建立日期'],
   '病例': ['id', '類別', '標題', '主訴與病史', '鑑別診斷', '檢查與理由', '影像／檢驗判讀', '分期分級', '治療選擇', '併發症處理', '追蹤', '出處', '建立者', '狀態', '建立日期'],
   '設定': ['考試日期', '每日題數', '每日新題上限', '模考題數', '每題秒數', '主題權重', '口試每站分鐘', '口試站數', '口試考官人數', '每日新卡數'],
-  '卡片': ['id', '類型', '正面', '背面', '主題', '章號', '出處', '建立日期', '建立者'],   // AI 從 Notion 知識庫產生的單字卡（全科共用）；類型改「停用」就不再出現
-  '卡片狀態': ['使用者', '卡片 id', '決定', '難度係數', '間隔天數', '下次日期', '複習次數', '忘記次數', '最後複習'],
+  '卡片': ['id', '類型', '正面', '背面', '主題', '章號', '出處', '建立日期', '建立者'],   // 速記（筆記的一頁速記表）、AI、分享＝全科共用；自製＝只有建立者看得到；類型改「停用」就不再出現
+  '卡片狀態': ['使用者', '卡片 id', '決定', '難度係數', '間隔天數', '下次日期', '複習次數', '忘記次數', '最後複習', '標籤'],
   '卡片紀錄': ['時間', '使用者', '卡片 id', '評分'],
   '參考筆記': ['主題', '名稱', 'Notion 連結'],   // AI 出題與口試出病例另外要讀的 Notion 頁（試驗、指引筆記）；一頁屬於兩類就寫兩列
   '新證據': ['id', '種類', '名稱', '主題', '日期', '內容', '更新時間']   // 科內同事的 UroTrial 週報快照（公開資料），程式自動更新，不要手改
@@ -633,7 +633,7 @@ function studyApi_(b) {
   const op = String(b.action || '').replace(/^study\./, '');
   studyInMem_ = {};
   const email = studyUser_(b.sess);
-  if ((op === 'cardGen' || op === 'cardChs') && !studyInside_(email)) throw new Error('AI 出卡會加進全科共用的卡片，只開放科內帳號');
+  if ((op === 'cardGen' || op === 'cardChs' || op === 'cardNote') && !studyInside_(email)) throw new Error('AI 出卡會加進全科共用的卡片，只開放科內帳號');
   if (op === 'oral' || op === 'caseGen' || op === 'qgen' || op === 'classify') studyAiTick_(email);
   if (op === 'today') return studyTodayApi_(email, b);
   if (op === 'answer') return studyAnswer_(email, b);
@@ -676,6 +676,10 @@ function studyApi_(b) {
   if (op === 'cardReview') return studyCardReview_(email, b);
   if (op === 'cardChs') return studyCardChs_(email);
   if (op === 'cardGen') return studyCardGen_(email, b);
+  if (op === 'cardNote') return studyNoteCardApi_(email, b);
+  if (op === 'cardTag') return studyCardTag_(email, b);
+  if (op === 'cardSave') return studyCardSave_(email, b);
+  if (op === 'cardDelete') return studyCardDelete_(email, b);
   if (op === 'game') return studyGameApi_(email);
   if (op === 'news') return studyNewsApi_();
   if (op === 'focus') return studyFocusApi_(email);
@@ -2604,6 +2608,7 @@ const STUDY_CARD_PROMPT = `你是泌尿科專科醫師，幫準備台灣泌尿�
 只能根據下面【資料】（Notion 知識庫裡 Campbell 第 {{ch}} 章「{{name}}」的筆記）出卡；資料沒有寫的內容不要出，不要用自己的知識補。
 規則：
 - 最多 {{n}} 張，挑最常考、最容易混淆的：數字與分級、分類、第一線治療、禁忌、機轉、試驗名稱與結果。
+- 【已經有的卡】已經涵蓋「一頁速記」的重點，所以改從內文挑：比較與鑑別、機轉的為什麼、決策流程的下一步、容易搞混的數字。
 - 正面是一個明確的問題（繁體中文，專有名詞保留英文）；背面是簡短答案（60 字內，可分點）。
 - 一張卡只考一件事，不要出選擇題，不要出和【已經有的卡】重複的。
 只輸出 JSON。
@@ -2615,7 +2620,8 @@ const STUDY_CARD_SCHEMA = { type: 'object', additionalProperties: false, require
 const STUDY_CARD_N = 15;          // 一章一次最多產生幾張
 const STUDY_CARD_NEW = 20;        // 每天新卡上限（設定分頁「每日新卡數」可改）
 function studyCardId_(p, s) { return p + studyHash_(studyNorm_(s)); }
-function studyCards_(ss, chMap) {
+// me：自己的 email；「自製」卡只有建立者看得到
+function studyCards_(ss, chMap, me) {
   const out = [], seen = {};
   studyTab_(ss, '必背').rows.map(studyFact_).forEach(f => {
     if (!f.item || !f.content) return;
@@ -2634,15 +2640,27 @@ function studyCards_(ss, chMap) {
   });
   studyTab_(ss, '卡片').rows.forEach(r => {
     const id = String(r[0] || '');
-    if (!id || seen[id] || !String(r[2] || '').trim() || String(r[1]) === '停用') return;
+    if (!id || seen[id] || !String(r[2] || '').trim() || /^(停用|已移除)$/.test(String(r[1]))) return;
+    const mine = !!me && em_(r[8]) === me && /^(自製|分享)$/.test(String(r[1]));
+    if (String(r[1]) === '自製' && !mine) return;
     seen[id] = 1;
     const ch = +r[5] || 0;
-    out.push({ id: id, kind: String(r[1] || 'AI'), front: String(r[2]), back: String(r[3] || ''), topic: studyCatName_(r[4]) || studyTopic_({ ch: ch, topic: '' }, chMap), ch: ch, src: String(r[6] || '') });
+    out.push({ mine: mine, id: id, kind: String(r[1] || 'AI'), front: String(r[2]), back: String(r[3] || ''), topic: studyCatName_(r[4]) || studyTopic_({ ch: ch, topic: '' }, chMap), ch: ch, src: String(r[6] || '') });
   });
   return out;
 }
-function studyCardSt_(r) { return { id: String(r[1]), keep: String(r[2] || ''), ease: +r[3] || 2.5, ivl: +r[4] || 0, due: studyD_(r[5]), reps: +r[6] || 0, lapses: +r[7] || 0, last: studyD_(r[8]) }; }
-function studyCardRow_(email, s) { return [email, s.id, s.keep, s.ease, s.ivl, s.due, s.reps, s.lapses, s.last || '']; }
+function studyCardSt_(r) { return { id: String(r[1]), keep: String(r[2] || ''), ease: +r[3] || 2.5, ivl: +r[4] || 0, due: studyD_(r[5]), reps: +r[6] || 0, lapses: +r[7] || 0, last: studyD_(r[8]), tags: studyCardTags_(r[9]) }; }
+function studyCardTags_(x) { return (Array.isArray(x) ? x : String(x || '').split(/[,，、]/)).map(t => String(t).replace(/[,，、<>=#]/g, '').trim().slice(0, 12)).filter((t, i, a) => t && a.indexOf(t) === i).slice(0, 6); }
+function studyCardRow_(email, s) { return [email, s.id, s.keep, s.ease, s.ivl, s.due, s.reps, s.lapses, s.last || '', (s.tags || []).join('、')]; }
+// 畫面要的欄位（含自己的決定與標籤）
+function studyCardPub_(c, s, chMap) { return { id: c.id, kind: c.kind, front: c.front, back: c.back, topic: c.topic, ch: c.ch, src: c.src, mine: !!c.mine, keep: (s && s.keep) || '', tags: (s && s.tags) || [], link: (chMap[c.ch] && chMap[c.ch].link) || '' }; }
+// 篩選：主題、章、種類、標籤（自己貼的）、關鍵字
+function studyCardFilter_(b, st) {
+  const topic = String(b.topic || ''), ch = +b.ch || 0, kind = String(b.kind || ''), tag = String(b.tag || ''), q = String(b.q || '').trim().toLowerCase();
+  const f = c => (!topic || c.topic === topic) && (!ch || c.ch === ch) && (!kind || c.kind === kind) && (!tag || !!st[c.id] && st[c.id].tags.indexOf(tag) >= 0) && (!q || (c.front + ' ' + c.back).toLowerCase().indexOf(q) >= 0);
+  f.deck = !!(ch || kind || tag);   // 有指定一疊卡：還沒決定的也直接拿來練，不受每天新卡上限
+  return f;
+}
 // SM-2（簡化，接近 Anki）：g＝0 再一次（今天再出）、1 困難、2 普通、3 簡單
 function studyCardNext_(s, g, today) {
   s = Object.assign({ ease: 2.5, ivl: 0, reps: 0, lapses: 0 }, s || {});
@@ -2663,20 +2681,34 @@ function studyCardMine_(ss, me) {
 function studyCardsApi_(email, b) {
   const ss = studySS_(), today = studyToday_(), me = em_(email);
   const chMap = studyChMap_(ss);
-  const cards = studyCards_(ss, chMap);
+  const cards = studyCards_(ss, chMap, me);
   const st = studyCardMine_(ss, me);
-  const topic = String(b.topic || '');
+  const inT = studyCardFilter_(b, st);
   const set = studySettings_(studyTab_(ss, '設定').rows[0]);
   const log = studyTail_(ss, '卡片紀錄', 8000).filter(r => em_(r[1]) === me);
   const first = {};
   log.forEach(r => { const id = String(r[2]), d = studyD_(r[0]); if (!first[id] || d < first[id]) first[id] = d; });
   const newToday = Object.keys(first).filter(id => first[id] === today).length;
   const since = studyAddDays_(today, -29), recent = log.filter(r => studyD_(r[0]) >= since);
-  const pub = c => ({ id: c.id, kind: c.kind, front: c.front, back: c.back, topic: c.topic, ch: c.ch, src: c.src });
-  const inT = c => !topic || c.topic === topic;
+  const pub = c => studyCardPub_(c, st[c.id], chMap);
   const kept = cards.filter(c => st[c.id] && st[c.id].keep === '保留');
   const due = kept.filter(c => inT(c) && st[c.id].reps && st[c.id].due && st[c.id].due <= today).sort((x, y) => (st[x.id].due < st[y.id].due ? -1 : st[x.id].due > st[y.id].due ? 1 : 0));
-  const fresh = kept.filter(c => inT(c) && !st[c.id].reps).slice(0, Math.max(0, set.cardNew - newToday));
+  const unseen = (inT.deck ? cards.filter(c => !st[c.id] || st[c.id].keep !== '不要') : kept).filter(c => inT(c) && !(st[c.id] && st[c.id].reps));
+  if (inT.deck) unseen.sort((x, y) => (x.kind === '速記' ? 0 : 1) - (y.kind === '速記' ? 0 : 1));   // 先考一頁速記
+  const fresh = unseen.slice(0, inT.deck ? 20 : Math.max(0, set.cardNew - newToday));
+  const chs = {}, tags = {}, kinds = {};
+  cards.forEach(c => {
+    const s = st[c.id], on = s && s.keep === '保留';
+    kinds[c.kind] = (kinds[c.kind] || 0) + 1;
+    if (s && s.keep !== '不要') s.tags.forEach(t => { tags[t] = (tags[t] || 0) + 1; });
+    if (!c.ch) return;
+    const x = chs[c.ch] = chs[c.ch] || { ch: c.ch, name: (chMap[c.ch] && chMap[c.ch].name) || '', topic: c.topic, link: (chMap[c.ch] && chMap[c.ch].link) || '', all: 0, note: 0, seen: 0, mature: 0, due: 0 };
+    x.all++;
+    if (c.kind === '速記') x.note++;
+    if (on && s.reps) { x.seen++; if (s.ivl >= 21) x.mature++; if (s.due <= today) x.due++; }
+  });
+  // 有筆記頁、還沒有卡的章也列出來（點了才從筆記帶入）
+  Object.keys(chMap).forEach(k => { const c = chMap[k]; if (!chs[k] && c.link) chs[k] = { ch: +k, name: c.name, topic: studyTopic_({ ch: +k }, chMap), link: c.link, all: 0, note: 0, seen: 0, mature: 0, due: 0 }; });
   const by = {};
   cards.forEach(c => {
     const x = by[c.topic] = by[c.topic] || { topic: c.topic, all: 0, cand: 0, kept: 0, mature: 0, due: 0 };
@@ -2686,7 +2718,8 @@ function studyCardsApi_(email, b) {
     else if (s.keep === '保留') { x.kept++; if (s.ivl >= 21) x.mature++; if (s.reps && s.due <= today) x.due++; }
   });
   return {
-    due: due.slice(0, 200).map(pub), dueTotal: due.length, fresh: fresh.map(pub), newToday: newToday, newMax: set.cardNew,
+    due: due.slice(0, 200).map(pub), dueTotal: due.length, fresh: fresh.map(pub), freshTotal: unseen.length,
+    chs: Object.keys(chs).map(k => chs[k]).sort((a, b) => a.ch - b.ch), tags: Object.keys(tags).map(t => ({ tag: t, n: tags[t] })), kinds: Object.keys(kinds), newToday: newToday, newMax: set.cardNew,
     reviewedToday: log.filter(r => studyD_(r[0]) === today).length,
     retention: recent.length ? Math.round(recent.filter(r => +r[3] > 0).length / recent.length * 100) : null,
     stats: { all: cards.length, kept: kept.length, learned: kept.filter(c => st[c.id].reps).length, mature: kept.filter(c => st[c.id].ivl >= 21).length, cand: cards.filter(c => !st[c.id] || !st[c.id].keep).length },
@@ -2694,16 +2727,18 @@ function studyCardsApi_(email, b) {
     kb: !!studyProp_('STUDY_NOTION_TOKEN')
   };
 }
-// 候選卡（還沒決定的）；skipped＝true 列出按過「不要」的，可以改回保留
+// 整理卡片。which：cand 還沒決定的（預設）、kept 保留的、skipped 按過「不要」的、mine 我做的、all 全部（不要的除外）；另可用主題、章、種類、標籤、關鍵字篩選
 function studyCardCands_(email, b) {
   const ss = studySS_(), me = em_(email);
   const chMap = studyChMap_(ss);
   const st = studyCardMine_(ss, me);
-  const topic = String(b.topic || ''), skipped = !!b.skipped, max = Math.max(1, Math.min(100, +b.max || 30));
-  const L = studyCards_(ss, chMap).filter(c => (!topic || c.topic === topic) && (skipped ? st[c.id] && st[c.id].keep === '不要' : !st[c.id] || !st[c.id].keep));
-  // AI 卡（剛從知識庫產生的）排前面，再依章號
-  L.sort((x, y) => (x.kind === 'AI' ? 0 : 1) - (y.kind === 'AI' ? 0 : 1) || (x.ch || 999) - (y.ch || 999));
-  return { total: L.length, list: L.slice(0, max).map(c => ({ id: c.id, kind: c.kind, front: c.front, back: c.back, topic: c.topic, ch: c.ch, src: c.src })) };
+  const inT = studyCardFilter_(b, st), which = b.skipped ? 'skipped' : String(b.which || 'cand'), max = Math.max(1, Math.min(200, +b.max || 30));
+  const keepOf = c => (st[c.id] && st[c.id].keep) || '';
+  const L = studyCards_(ss, chMap, me).filter(c => inT(c) && (which === 'skipped' ? keepOf(c) === '不要' : which === 'kept' ? keepOf(c) === '保留' : which === 'mine' ? c.mine : which === 'all' ? keepOf(c) !== '不要' : !keepOf(c)));
+  // 筆記的卡（速記、AI）排前面，再依章號
+  const o = c => (c.kind === '速記' ? 0 : c.kind === 'AI' ? 1 : 2);
+  L.sort((x, y) => o(x) - o(y) || (x.ch || 999) - (y.ch || 999));
+  return { total: L.length, list: L.slice(0, max).map(c => studyCardPub_(c, st[c.id], chMap)) };
 }
 // 保留／不要（可一次很多張）
 function studyCardDecide_(email, b) {
@@ -2713,7 +2748,7 @@ function studyCardDecide_(email, b) {
   return studyLock_(() => {
     const ss = studySS_();
     const known = {};
-    studyCards_(ss, studyChMap_(ss)).forEach(c => { known[c.id] = 1; });
+    studyCards_(ss, studyChMap_(ss), me).forEach(c => { known[c.id] = 1; });
     const st = studyCardMine_(ss, me);
     const sh = ss.getSheetByName('卡片狀態'), add = [];
     let n = 0;
@@ -2734,7 +2769,7 @@ function studyCardReview_(email, b) {
   if (!(g >= 0 && g <= 3)) throw new Error('評分要 0～3');
   return studyLock_(() => {
     const ss = studySS_(), today = studyToday_();
-    if (!studyCards_(ss, studyChMap_(ss)).some(c => c.id === id)) throw new Error('找不到這張卡');
+    if (!studyCards_(ss, studyChMap_(ss), me).some(c => c.id === id)) throw new Error('找不到這張卡');
     const st = studyCardMine_(ss, me);
     const sh = ss.getSheetByName('卡片狀態');
     const s = studyCardNext_(st[id] || { id: id }, g, today);
@@ -2745,13 +2780,135 @@ function studyCardReview_(email, b) {
     return { id: id, ivl: s.ivl, due: s.due, again: g === 0 };
   });
 }
+// 貼／拿掉自己的標籤（分類用，例如「易錯」「考前再看」）；貼了就算保留
+function studyCardTag_(email, b) {
+  const me = em_(email), id = String(b.id || ''), tag = studyCardTags_([b.tag])[0], on = b.on !== false;
+  if (!tag) throw new Error('標籤是空的');
+  return studyLock_(() => {
+    const ss = studySS_();
+    if (!studyCards_(ss, studyChMap_(ss), me).some(c => c.id === id)) throw new Error('找不到這張卡');
+    const s = studyCardMine_(ss, me)[id], sh = ss.getSheetByName('卡片狀態');
+    const had = (s && s.tags) || [], tags = on ? had.filter(t => t !== tag).concat([tag]) : had.filter(t => t !== tag);
+    if (tags.length > 6) throw new Error('一張卡最多 6 個標籤');
+    if (s) { sh.getRange(s.row, 10, 1, 1).setValues([[tags.join('、')]]); if (on && s.keep !== '保留') sh.getRange(s.row, 3, 1, 1).setValues([['保留']]); }
+    else if (on) sh.appendRow(studyCardRow_(me, { id: id, keep: '保留', ease: 2.5, ivl: 0, due: '', reps: 0, lapses: 0, last: '', tags: tags }));
+    return { id: id, tags: tags };
+  });
+}
+// 自己做卡（id 空白）或改自己做的卡。share＝全科共用（只開放科內）；做好直接算保留
+function studyCardSave_(email, b) {
+  const me = em_(email), f = String(b.front || '').trim().slice(0, 300), bk = String(b.back || '').trim().slice(0, 1000), share = !!b.share;
+  if (!f || !bk) throw new Error('正面和背面都要填');
+  const why = studyPrivacy_(f + ' ' + bk);
+  if (why.length) throw new Error('卡片不能有病人資料：' + why.join('、'));
+  if (share && !studyInside_(email)) throw new Error('分享給全科只開放科內帳號');
+  return studyLock_(() => {
+    const ss = studySS_(), chMap = studyChMap_(ss), T = studyTab_(ss, '卡片');
+    const ch = chMap[+b.ch] ? +b.ch : 0, topic = ch ? studyTopic_({ ch: ch }, chMap) : studyCatName_(b.topic) || '';
+    if (!topic) throw new Error('請選主題或章節');
+    const mineRow = r => em_(r[8]) === me && /^(自製|分享)$/.test(String(r[1]));
+    let id = String(b.id || ''), i = -1;
+    if (id) { i = T.rows.findIndex(r => String(r[0]) === id && mineRow(r)); if (i < 0) throw new Error('只能改自己做的卡'); }
+    else {
+      if (T.rows.filter(mineRow).length >= 1000) throw new Error('自己做的卡最多 1000 張');
+      id = studyCardId_('u', me + '|' + f);
+      const j = T.rows.findIndex(r => String(r[0]) === id);
+      if (j >= 0 && String(T.rows[j][1]) !== '停用') throw new Error('你已經有一張正面一樣的卡');
+      i = j;
+    }
+    const row = [id, share ? '分享' : '自製', studyNewsCell_(f), studyNewsCell_(bk), topic, ch || '', share ? '同事自製' : '自製', studyToday_(), me];
+    if (i >= 0) T.sh.getRange(i + 2, 1, 1, row.length).setValues([row]); else T.sh.appendRow(row);
+    const s = studyCardMine_(ss, me)[id], tags = studyCardTags_(b.tags), sh = ss.getSheetByName('卡片狀態');
+    if (s) { sh.getRange(s.row, 3, 1, 1).setValues([['保留']]); sh.getRange(s.row, 10, 1, 1).setValues([[tags.join('、')]]); }
+    else sh.appendRow(studyCardRow_(me, { id: id, keep: '保留', ease: 2.5, ivl: 0, due: '', reps: 0, lapses: 0, last: '', tags: tags }));
+    return { id: id };
+  });
+}
+function studyCardDelete_(email, b) {
+  const me = em_(email);
+  return studyLock_(() => {
+    const T = studyTab_(studySS_(), '卡片'), i = T.rows.findIndex(r => String(r[0]) === String(b.id || '') && em_(r[8]) === me && /^(自製|分享)$/.test(String(r[1])));
+    if (i < 0) throw new Error('只能刪自己做的卡');
+    T.sh.getRange(i + 2, 2, 1, 1).setValues([['停用']]);
+    return { ok: true };
+  });
+}
+
+// ---------- 速記卡：Notion 每章開頭「一頁速記」表，一列一張（不用 AI；筆記改了，卡片跟著改，複習進度留著） ----------
+// 回傳 [{k: 第一欄, back}]；找不到表回傳 []
+function studyNoteTable_(id) {
+  const kids = bid => (studyNotion_('get', 'blocks/' + bid + '/children?page_size=100').results || []);
+  const top = kids(id), at = top.findIndex(b => { const t = studyBlockText_(b); return t.length < 40 && /一頁速記/.test(t); });
+  if (at < 0) return { title: '', rows: [] };
+  const near = (top[at].has_children ? kids(top[at].id) : []).concat(top.slice(at + 1, at + 6));
+  const tb = near.find(b => b.type === 'table');
+  if (!tb) return { title: '', rows: [] };
+  const R = kids(tb.id).filter(b => b.type === 'table_row').map(b => ((b.table_row || {}).cells || []).map(c => studyRich_(c).trim()));
+  const head = R.shift() || [], m = {}, out = [];
+  R.forEach(r => {
+    if (!r[0]) return;
+    const cells = r.slice(1).map((c, j) => (c && r.length > 2 && head[j + 1] ? head[j + 1] + '：' : '') + c).filter(Boolean);
+    if (!cells.length) return;
+    if (m[r[0]]) m[r[0]].back += '\n' + cells.join('\n'); else out.push(m[r[0]] = { k: r[0], back: cells.join('\n') });
+  });
+  const h = top.slice(0, at).filter(b => b.type === 'heading_1').map(studyBlockText_)[0] || '', zh = h.match(/[（(]([^（()）]*[\u4e00-\u9fff][^（()）]*)[)）]/);
+  return { title: zh ? zh[1].trim() : '', rows: out };
+}
+// 一章的速記卡寫進「卡片」分頁：新的列加上、改過的更新、筆記刪掉的標「已移除」。讀不到表就什麼都不動
+function studyNoteCardCh_(ss, chMap, ch) {
+  const page = studyChPage_(ch, chMap);
+  if (!page) return { n: 0, changed: 0 };
+  const N = studyNoteTable_(page);
+  if (!N.rows.length) return { n: 0, changed: 0 };
+  const name = N.title || (chMap[ch] && chMap[ch].name) || 'Ch ' + ch, topic = studyTopic_({ ch: ch }, chMap), src = '筆記一頁速記 Ch ' + ch + ' ' + ((chMap[ch] && chMap[ch].name) || '');
+  const want = {};
+  N.rows.forEach(x => { if (!studyPrivacy_(x.k + ' ' + x.back).length) want[studyCardId_('n', ch + '|' + x.k)] = [studyNewsCell_(name + '：' + x.k), studyNewsCell_(x.back.slice(0, 1500))]; });
+  return studyLock_(() => {
+    const T = studyTab_(ss, '卡片'), today = studyToday_(), left = Object.assign({}, want);
+    let changed = 0;
+    T.rows.forEach((r, i) => {
+      const id = String(r[0]);
+      if (id[0] !== 'n' || +r[5] !== ch) return;
+      const w = want[id]; delete left[id];
+      if (String(r[1]) === '停用') return;   // 有人手動停用的不再打開
+      if (!w) { if (String(r[1]) !== '已移除') { T.sh.getRange(i + 2, 2, 1, 1).setValues([['已移除']]); changed++; } return; }
+      if (String(r[1]) === '速記' && String(r[2]).trim() === w[0].trim() && String(r[3]).trim() === w[1].trim()) return;
+      T.sh.getRange(i + 2, 2, 1, 3).setValues([['速記', w[0], w[1]]]); changed++;
+    });
+    const add = Object.keys(left).map(id => [id, '速記', left[id][0], left[id][1], topic, ch, src, today, '筆記同步']);
+    if (add.length) T.sh.getRange(T.sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
+    return { n: Object.keys(want).length, changed: changed + add.length };
+  });
+}
+function studyNoteCardApi_(email, b) {
+  const ch = +b.ch || 0, ss = studySS_(), chMap = studyChMap_(ss);
+  if (!chMap[ch]) throw new Error('沒有這一章');
+  if (!studyProp_('STUDY_NOTION_TOKEN')) return { n: 0, changed: 0 };
+  return studyNoteCardCh_(ss, chMap, ch);
+}
+// 每天同步：還沒有速記卡的章先做（優先級高的先），再輪流檢查其他章有沒有改；最多跑 ms 毫秒，隔天接著做
+function studyNoteSync_(ss, chMap, ms) {
+  const t0 = Date.now(), P = PropertiesService.getScriptProperties(), has = {};
+  studyTab_(ss, '卡片').rows.forEach(r => { if (String(r[0])[0] === 'n') has[+r[5]] = 1; });
+  let pages = {}; try { pages = studyNotionChapters_(); } catch (e) { return ''; }
+  const all = Object.keys(chMap).map(Number).filter(c => pages[c] || /notion\.(so|site|com)/.test(chMap[c].link)), cur = +studyProp_('STUDY_NOTE_CUR') || 0;
+  const neu = all.filter(c => !has[c]).sort((a, b) => studyPriRank_(chMap[a].pri) - studyPriRank_(chMap[b].pri) || a - b);
+  const old = all.filter(c => has[c]).sort((a, b) => (a > cur ? 0 : 1) - (b > cur ? 0 : 1) || a - b);
+  let nCh = 0, nCard = 0, last = 0;
+  // 沒有「一頁速記」的章每天都會重試，所以新章最多用掉三分之二的時間，剩下的留給輪流檢查
+  const run = (L, until, keep) => { for (const c of L) { if (Date.now() - t0 > until) return; try { const r = studyNoteCardCh_(ss, chMap, c); if (r.changed) { nCh++; nCard += r.changed; } } catch (e) { console.log('速記卡', c, e); } if (keep) last = c; } };
+  run(neu, ms * 2 / 3, false); run(old, ms, true);
+  if (last) P.setProperty('STUDY_NOTE_CUR', String(last));
+  return nCard ? '速記卡：' + nCh + ' 章、更新 ' + nCard + ' 張' : '';
+}
+function studyPriRank_(p) { return p === '高' ? 0 : p === '中' ? 1 : 2; }
 // 有知識庫頁的章節，與各章已有幾張 AI 卡（產生卡片的下拉選單用）
 function studyCardChs_(email) {
   const ss = studySS_();
   const chMap = studyChMap_(ss);
   if (!studyProp_('STUDY_NOTION_TOKEN')) return { kb: false, list: [], refs: [] };
   const n = {};
-  studyTab_(ss, '卡片').rows.forEach(r => { const c = +r[5] || 0; if (c) n[c] = (n[c] || 0) + 1; });
+  studyTab_(ss, '卡片').rows.forEach(r => { const c = +r[5] || 0; if (c && String(r[1]) === 'AI') n[c] = (n[c] || 0) + 1; });
   let pages = {};
   try { pages = studyNotionChapters_(); } catch (e) { pages = {}; }
   const list = Object.keys(chMap).map(Number).filter(c => pages[c] || /notion\.(so|site|com)/.test(chMap[c].link))
@@ -2772,33 +2929,50 @@ function studyCardGenCh_(ss, chMap, ch, who) {
   if (!id) throw new Error('第 ' + ch + ' 章在知識庫找不到頁面（目錄頁的子頁要叫「Ch ' + ch + ' : 章名」，或在章節分頁填 Notion 筆記連結）');
   const text = studyNotionText_(id, STUDY_NOTION_MS_CARD);
   if (text.replace(/\s/g, '').length < 200) throw new Error('第 ' + ch + ' 章的知識庫頁面還沒有內容');
-  const old = studyTab_(ss, '卡片').rows.filter(r => +r[5] === ch).map(r => String(r[2]));
+  // 筆記改版前出的 AI 卡（stale）：出新卡成功後停用，但有人保留的留著
+  const rows0 = studyTab_(ss, '卡片').rows, kept = {};
+  studyTab_(ss, '卡片狀態').rows.forEach(r => { if (String(r[2]) === '保留') kept[String(r[1])] = 1; });
+  const stale = r => +r[5] === ch && String(r[1]) === 'AI' && studyCardStale_(r) && !kept[String(r[0])];
+  const old = rows0.filter(r => +r[5] === ch && !/^(停用|已移除|自製)$/.test(String(r[1])) && !stale(r)).map(r => String(r[2]));
   const prompt = STUDY_CARD_PROMPT.replace('{{ch}}', ch).replace('{{name}}', chMap[ch].name || '').replace('{{n}}', STUDY_CARD_N)
     .replace('{{have}}', old.length ? old.slice(-60).map(x => '- ' + x).join('\n') : '（沒有）').replace('{{material}}', text);
   const r = aiCall_([{ type: 'text', text: prompt }], { schema: STUDY_CARD_SCHEMA, max: 6000 });
   const seen = {};
-  old.forEach(f => { seen[studyCardId_('c', f)] = 1; });
+  rows0.forEach(r => { if (+r[5] === ch && !stale(r)) seen[String(r[0])] = 1; });
   const today = studyToday_(), topic = STUDY_TOPIC_MAP[chMap[ch].topic] || chMap[ch].topic || '';
   const src = '知識庫 Ch ' + ch + ' ' + (chMap[ch].name || '');
   const rows = ((r && r.cards) || []).slice(0, STUDY_CARD_N).map(c => ({ f: String(c.front || '').trim().slice(0, 300), b: String(c.back || '').trim().slice(0, 600) }))
     .filter(c => c.f && c.b && !studyPrivacy_(c.f + ' ' + c.b).length).map(c => [studyCardId_('c', c.f), 'AI', c.f, c.b, topic, ch, src, today, who || ''])
     .filter(x => !seen[x[0]] && (seen[x[0]] = 1));
-  if (rows.length) studyLock_(() => { const sh = ss.getSheetByName('卡片'); sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows); });
+  if (rows.length) studyLock_(() => {
+    const T = studyTab_(ss, '卡片'), left = {};
+    rows.forEach(x => { left[x[0]] = x; });
+    T.rows.forEach((r, i) => {
+      if (!stale(r)) return;
+      const x = left[String(r[0])];   // 新卡和舊卡正面一樣：直接更新那一列
+      if (x) { T.sh.getRange(i + 2, 1, 1, x.length).setValues([x]); delete left[x[0]]; } else T.sh.getRange(i + 2, 2, 1, 1).setValues([['停用']]);
+    });
+    const add = Object.keys(left).map(k => left[k]);
+    if (add.length) T.sh.getRange(T.sh.getLastRow() + 1, 1, add.length, add[0].length).setValues(add);
+  });
   return { added: rows.length, cards: rows.map(x => ({ id: x[0], kind: 'AI', front: x[2], back: x[3], topic: x[4], ch: ch, src: src })) };
 }
-// 每日排程：替還沒有 AI 卡的章節產生卡片（已讀的章、優先級高的先），一次最多 3 章
+// 2026-12 筆記依教科書原文重做：之前出的 AI 卡用新筆記重出一次
+const STUDY_NOTES_REDO = '2026-12-27';
+function studyCardStale_(r) { const d = studyD_(r[7]); return !!d && d < STUDY_NOTES_REDO && studyToday_() >= STUDY_NOTES_REDO; }
+// 每日排程：先同步速記卡，再替還沒有 AI 卡（或卡是舊筆記出的）的章節產生卡片（已讀的章、優先級高的先），一次最多 3 章
 function studyCardsAuto() {
   if (!studyProp_('STUDY_NOTION_TOKEN')) return '沒設定 STUDY_NOTION_TOKEN';
   const ss = studySS_();
   const chMap = studyChMap_(ss);
   const have = {};
-  studyTab_(ss, '卡片').rows.forEach(r => { have[+r[5] || 0] = 1; });
+  const t0 = Date.now(), out = [], note = studyNoteSync_(ss, chMap, 80000);
+  if (note) out.push(note);
+  studyTab_(ss, '卡片').rows.forEach(r => { if (String(r[1]) === 'AI' && !studyCardStale_(r)) have[+r[5] || 0] = 1; });
   const pages = studyNotionChapters_();
-  const pri = { '高': 0, '中': 1, '低': 2 };
   const todo = Object.keys(chMap).map(Number).filter(c => !have[c] && (pages[c] || /notion\.(so|site|com)/.test(chMap[c].link)))
-    .sort((a, b) => (chMap[b].read ? 1 : 0) - (chMap[a].read ? 1 : 0) || (pri[chMap[a].pri] || 2) - (pri[chMap[b].pri] || 2) || a - b).slice(0, 3);
-  const out = [], t0 = Date.now();
-  todo.forEach(c => { if (Date.now() - t0 > 180000) return; try { out.push('Ch ' + c + '：' + studyCardGenCh_(ss, chMap, c, '每日排程').added + ' 張'); } catch (e) { out.push('Ch ' + c + '：' + e.message); } });
+    .sort((a, b) => (chMap[b].read ? 1 : 0) - (chMap[a].read ? 1 : 0) || studyPriRank_(chMap[a].pri) - studyPriRank_(chMap[b].pri) || a - b).slice(0, 3);
+  todo.forEach(c => { if (Date.now() - t0 > 130000) return; try { out.push('Ch ' + c + '：' + studyCardGenCh_(ss, chMap, c, '每日排程').added + ' 張'); } catch (e) { out.push('Ch ' + c + '：' + e.message); } });
   return out.join('\n') || '沒有要產生的章節';
 }
 

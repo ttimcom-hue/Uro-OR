@@ -17,7 +17,8 @@ const ok = name => { n++; console.log('✓ ' + name); };
   // 假的 Notion：目錄頁有 Ch 97，章節頁有一段內容
   const rt = t => [{ plain_text: t }];
   const blocks = { abcd0000000000000000000000000001: [{ id: '97979797-9797-9797-9797-979797979797', type: 'child_page', child_page: { title: 'Ch 97 : Ureteral Calculi' } }],
-    '97979797979797979797979797979797': [{ id: 'p', type: 'paragraph', paragraph: { rich_text: rt('Tamsulosin 對遠端輸尿管結石有效（假資料）。'.repeat(20)) } }] };
+    '97979797979797979797979797979797': [{ id: 'h1', type: 'heading_1', heading_1: { rich_text: rt('URETERAL CALCULI (輸尿管結石)') } }, { id: 'q', type: 'paragraph', paragraph: { rich_text: rt('一頁速記') } }, { id: 'qt', type: 'table', has_children: true, table: {} }, { id: 'p', type: 'paragraph', paragraph: { rich_text: rt('Tamsulosin 對遠端輸尿管結石有效（假資料）。'.repeat(20)) } }],
+    qt: [['主題', '重點'], ['MET', '假速記甲 <i>'], ['URS', '假速記乙']].map((c, i) => ({ id: 'r' + i, type: 'table_row', table_row: { cells: c.map(rt) } })) };
   E.UrlFetchApp = { fetch: url => { const m = url.match(/blocks\/([^/]+)\/children/); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ results: (m && blocks[m[1]]) || [], has_more: false }) }; } };
   E.aiCall_ = () => ({ cards: [{ front: 'MET 用什麼藥？', back: 'tamsulosin' }] });
   const actions = [];
@@ -47,12 +48,12 @@ const ok = name => { n++; console.log('✓ ' + name); };
     window.confirm = () => true; window.__alerts = []; window.alert = m => window.__alerts.push(m);
   });
   await page.goto('file://' + file + '#cards');
-  await page.waitForSelector('text=待挑的卡（3）');
+  await page.waitForSelector('text=待挑（3）');
   assert.ok(await page.isVisible('nav >> text=單字卡'), '分頁列有單字卡');
   assert.ok(await page.isDisabled('[data-cd=start]'), '還沒保留卡不能開始');
   ok('單字卡分頁：必背自動成為 3 張待挑的卡');
 
-  await page.click('[data-cd=cands]');
+  await page.click('[data-w=cand]');
   await page.waitForSelector('text=COLA 口訣');
   await page.click('.rv:has-text("BCG 禁忌") [data-cc=drop]');
   await page.waitForSelector('.rv:has-text("BCG 禁忌")', { state: 'detached' });
@@ -89,12 +90,42 @@ const ok = name => { n++; console.log('✓ ' + name); };
   assert.ok(await page.isVisible('.rv:has-text("MET 用什麼藥？") >> text=AI'), 'AI 卡排在待挑最前面');
   ok('從知識庫 Ch 97 產生卡片，出現在待挑的卡');
 
-  await page.check('[data-cd=skip]');
+  await page.click('[data-w=skipped]');
   await page.waitForSelector('.rv:has-text("BCG 禁忌")');
   await page.click('.rv:has-text("BCG 禁忌") [data-cc=keep]');
   await page.waitForSelector('.rv:has-text("BCG 禁忌")', { state: 'detached' });
   assert.strictEqual(E.sheets['卡片狀態'].data.find(r => r[2] && E.studyCards_(E.studySS_(), {}).find(c => c.id === r[1] && c.front === 'BCG 禁忌'))[2], '保留');
   ok('按過不要的可以找回來改成保留');
+
+  // 計畫連結 #cards-97：自動從筆記「一頁速記」帶入卡片，不用先挑就能考自己；複習時貼標籤
+  await page.evaluate(() => { location.hash = 'cards-97'; });
+  await page.waitForSelector('text=▶ 考自己（3 張）');
+  assert.strictEqual(await page.inputValue('#cdch'), '97');
+  assert.ok(await page.isVisible('a:has-text("讀這章筆記")'));
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-deck.png', fullPage: true });
+  await page.click('[data-cd=start]'); assert.ok(/輸尿管結石：MET/.test(await page.textContent('.qtext')));
+  await page.click('[data-cd=show]'); assert.ok(await page.isVisible('text=假速記甲 <i>'), '背面有跳脫');
+  await page.click('[data-ctag=易錯]'); await page.waitForSelector('[data-ctag=易錯][aria-pressed=true]');
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-tag.png', fullPage: true });
+  await page.click('[data-cg="2"]'); await page.click('[data-cd=stop]');
+  await page.waitForSelector('text=・學過 1・');
+  const st = E.sheets['卡片狀態'].data.find(r => r[9] === '易錯'); assert.ok(st && st[2] === '保留' && st[6] === 1, '評分後標籤還在');
+  ok('章節卡：從 Notion 一頁速記帶入、直接考自己、貼標籤');
+
+  // 自己做一張卡 → 依標籤篩選 → 翻一遍不計分 → 改、刪
+  await page.click('[data-cd=new]'); await page.fill('[data-cf=front]', '我的假問題 <b>'); await page.fill('[data-cf=back]', '我的假答案');
+  await page.click('#cform [data-ctag=考前再看]'); assert.strictEqual(await page.inputValue('[data-cf=front]'), '我的假問題 <b>');
+  await page.click('[data-cd=save]'); await page.waitForSelector('#cform', { state: 'detached' });
+  await page.waitForSelector('#cdtag option[value=考前再看]', { state: 'attached' });
+  await page.selectOption('#cdtag', '考前再看'); await page.waitForSelector('text=▶ 考自己（1 張）');
+  const logs = E.sheets['卡片紀錄'].data.length;
+  await page.click('[data-cd=browse]'); await page.waitForSelector('text=我的假問題 <b>'); await page.keyboard.press(' '); await page.waitForSelector('text=我的假答案'); await page.keyboard.press(' ');
+  await page.waitForSelector('text=沒有計分'); assert.strictEqual(E.sheets['卡片紀錄'].data.length, logs);
+  await page.click('[data-cd=back]'); await page.click('[data-w=mine]'); await page.click('[data-cc=edit]'); await page.fill('[data-cf=back]', '改過的答案'); await page.click('[data-cd=save]');
+  await page.waitForSelector('#cform', { state: 'detached' }); assert.ok(E.sheets['卡片'].data.some(r => r[1] === '自製' && r[3] === '改過的答案'));
+  if (process.env.GSHOT) { await page.waitForTimeout(200); await page.screenshot({ path: process.env.GSHOT + '-mine.png', fullPage: true }); }
+  await page.click('[data-cc=del]'); await page.waitForSelector('text=這裡沒有卡');
+  ok('自己做卡：標籤篩選、翻一遍不計分、修改、刪除');
 
   // 題庫：NotebookLM 出題指令、貼回回覆、上傳到個人題庫
   await page.evaluate(() => { location.hash = 'bank'; });

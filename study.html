@@ -533,7 +533,7 @@ function planView(){const g=gate();if(g&&!D)return g;
  <label>題 <input id="gq" type="number" min="0" max="500" inputmode="numeric" value="${esc(PD.gq??(q.custom?q.goal:''))}" placeholder="自動 ${q.auto}"></label><button class="btn small" data-act="goalsave">儲存</button></div><p class="muted" style="margin:6px 0 0">空白＝自動（章數：階段剩下的章平均分到每週；題數：每日題數 × 7）。</p></details></div>
  ${examCard()}
  ${focusCard()}
- ${ph.reading?`<div class="card"><h2>本週要讀</h2>${c.list.length?c.list.map(x=>`<button class="chk ${x.read?'on':''}" data-read="${x.ch}" data-on="${x.read?1:0}" ${plBusy?'disabled':''}><span class="bx">${x.read?'✓':''}</span><span><b>Ch ${x.ch}</b> ${esc(x.name)}<br><span class="muted">${esc(x.topic)}・${esc(x.pri)}優先${x.link?`　<a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">筆記</a>`:''}</span></span></button>`).join(''):`<p class="muted">${c.unread?'本週目標已經讀完 🎉':'這個階段的章節都讀完了 🎉'}</p>`}
+ ${ph.reading?`<div class="card"><h2>本週要讀</h2>${c.list.length?c.list.map(x=>`<button class="chk ${x.read?'on':''}" data-read="${x.ch}" data-on="${x.read?1:0}" ${plBusy?'disabled':''}><span class="bx">${x.read?'✓':''}</span><span><b>Ch ${x.ch}</b> ${esc(x.name)}<br><span class="muted">${esc(x.topic)}・${esc(x.pri)}優先${x.link?`　<a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📖 筆記</a>`:''}　<a href="#cards-${x.ch}" onclick="event.stopPropagation()">🗂 考自己</a></span></span></button>`).join(''):`<p class="muted">${c.unread?'本週目標已經讀完 🎉':'這個階段的章節都讀完了 🎉'}</p>`}
  <p class="muted" style="margin:6px 0 0">讀完就按一下，會記下日期（寫進題庫試算表的章節分頁）。</p>
  ${c.unread?`<p class="${c.late?'warn':'muted'}" style="margin:6px 0 0">還有 ${c.unread} 章沒讀（共 ${c.total} 章）。照每週 ${c.goal} 章，${c.finish?`預計 ${c.finish.replace(/-/g,'/')} 讀完${c.late?`，晚於階段結束 ${ph.to.replace(/-/g,'/')}，要加快或調高目標`:''}`:'目標設 0 就不會排進度'}。</p>`:''}</div>
  ${p.upcoming.length?`<div class="card"><h2>接下來幾週</h2>${p.upcoming.map(u=>`<div class="rv"><b>${wkFmt(u.wk)} 起那週</b><br>${u.chs.map(x=>`Ch ${x.ch} ${esc(x.name)}`).join('<br>')}</div>`).join('')}</div>`:''}`:''}`}
@@ -1052,63 +1052,110 @@ document.addEventListener('click',async e=>{const r=e.target.closest&&e.target.c
   try{const res=await api('study.note',{id,note:ta.value});const x=WR.list.find(y=>y.id===id);if(x)x.note=res.note;b.textContent='已儲存 ✓'}catch(x){alert('存不起來：'+x.message);b.disabled=false}}});
 document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.w==='hide'){wHide=e.target.checked;wOpen={};render()}});
 // ---------- 單字卡（網站內建的 Anki：必背自動成卡＋AI 從 Notion 知識庫各章出卡；SM-2 排程，後端 study.card*）----------
-let CD=null,cdErr='',cdTopic='',CQ=null,cqI=0,cqShow=false,cqN=0,CC=null,ccSkip=false,CH=null,cgBusy=false;
+let CD=null,cdErr='',cdTopic='',CQ=null,cqI=0,cqShow=false,cqN=0,CC=null,ccWhich='cand',ccQ='',CH=null,cgBusy=false,cdCh=0,cdKind='',cdTag='',cqBr=false,cdNoted={},cfE=null;
+const CTAGS=['易錯','考前再看','口試會問'],cdF=()=>{const o={};if(cdTopic)o.topic=cdTopic;if(cdCh)o.ch=cdCh;if(cdKind)o.kind=cdKind;if(cdTag)o.tag=cdTag;return o},cdAny=()=>!!(cdTopic||cdCh||cdKind||cdTag),cdDeck=()=>!!(cdCh||cdKind||cdTag);
 const CG=[['再一次','#a5534c'],['困難','#a87d34'],['普通','#4d7a5e'],['簡單','#4c6b78']];
-async function loadCards(){cdErr='';try{CD=await api('study.cards',cdTopic?{topic:cdTopic}:{});if(!cdTopic)cSet('cards',CD);if(CD.kb&&!CH)api('study.cardChs',{}).then(r=>{CH=r;if(tab==='cards'&&!CQ)render()}).catch(()=>{CH={list:[]}})}catch(e){cdErr=e.message}render()}
-async function loadCands(){CC='busy';render();try{CC=await api('study.cardCands',{topic:cdTopic,skipped:ccSkip,max:20})}catch(e){CC={err:e.message}}render()}
+let cdSeq=0;
+async function loadCards(){cdErr='';const q=++cdSeq,any=cdAny();try{const r=await api('study.cards',cdF());if(q!==cdSeq)return;CD=r;if(!any)cSet('cards',CD);if(CD.kb&&!OUT()&&!CH)api('study.cardChs',{}).then(r=>{CH=r;if(tab==='cards'&&!CQ)render()}).catch(()=>{CH={list:[]}})}catch(e){if(q!==cdSeq)return;cdErr=e.message}render();cdNote()}
+/* 選了一章：第一次先把 Notion 筆記的「一頁速記」帶進來（一列一張卡，不用 AI） */
+async function cdNote(force){const ch=cdCh,x=cdChx();if(!ch||!CD||!CD.kb||OUT()||(!force&&(cdNoted[ch]||(x&&x.note))))return;cdNoted[ch]='busy';render();
+ try{const r=await api('study.cardNote',{ch});cdNoted[ch]=r.n?'ok':'none';if(force)toastMsg(r.changed?`更新了 ${r.changed} 張速記卡`:r.n?'速記卡已經是最新的':'這章筆記沒有「一頁速記」表');if(r.changed&&cdCh===ch&&!CQ){loadCards();if(CC)loadCands();return}}catch(e){cdNoted[ch]='err';if(force)alert('讀不到筆記：'+e.message)}render()}
+const cdChx=()=>((CD&&CD.chs)||[]).find(x=>x.ch===cdCh);
+async function loadCands(){CC='busy';render();const w=ccWhich;try{const r=await api('study.cardCands',Object.assign(cdF(),{which:w,q:ccQ,max:w==='cand'?20:60}));if(w===ccWhich)CC=r}catch(e){CC={err:e.message}}render()}
 function cardsView(){const g=gate();if(g&&!D)return g;
  if(cdErr)return `<div class="card"><p class="warn">讀不到：${esc(cdErr)}</p><button class="btn ghost" data-cd="reload">重新載入</button></div>`;
  if(!CD)return '<p class="muted">載入中…</p>';
  if(CQ)return cardRun();
- const s=CD.stats,n=CD.dueTotal+CD.fresh.length;
- return `<div class="card"><h2>🗂 單字卡</h2><p style="margin:0 0 8px">必背表每一條自動是一張卡，AI 也會從 Notion 知識庫各章出卡。你只要<b>挑要保留的</b>，每天把到期的卡刷完；排程和 Anki 一樣（再一次／困難／普通／簡單），不用另外安裝或設定。</p>
-  <div class="stats"><div class="stat"><b>${CD.dueTotal}</b><span>今天到期</span></div><div class="stat"><b>${CD.fresh.length}</b><span>新卡（今天已學 ${CD.newToday}/${CD.newMax}）</span></div><div class="stat"><b>${s.kept}</b><span>已保留・熟記 ${s.mature}</span></div><div class="stat"><b>${CD.retention==null?'—':CD.retention+'%'}</b><span>30 天記憶率</span></div></div>
-  <div class="row" style="flex-wrap:wrap"><button class="btn small ${cdTopic?'ghost':''}" data-cd="topic" data-t="">全部</button>${CD.topics.map(t=>`<button class="btn small ${cdTopic===t.topic?'':'ghost'}" data-cd="topic" data-t="${esc(t.topic)}">${esc(SHORT[t.topic]||t.topic)} ${t.kept}${t.due?`<span style="color:var(--bad)">・到期 ${t.due}</span>`:''}</button>`).join('')}</div>
-  <div class="row" style="margin-top:10px"><button class="btn" data-cd="start" ${n?'':'disabled'}>${n?`▶ 開始複習（${n} 張）`:(s.kept?'今天的卡刷完了 ✓':'先在下面挑要保留的卡')}</button>${CD.reviewedToday?`<span class="muted">今天複習了 ${CD.reviewedToday} 次</span>`:''}</div></div>
- ${candsCard()}${genCard()}`}
-function candsCard(){const n=CD.stats.cand;
- let body='';
+ const s=CD.stats,n=CD.dueTotal+CD.fresh.length,x=cdChx(),deck=cdDeck(),chs=(CD.chs||[]).filter(c=>!cdTopic||c.topic===cdTopic),tags=CD.tags||[];
+ return `<div class="card"><h2>🗂 單字卡</h2>
+  <div class="stats"><div class="stat"><b>${CD.dueTotal}</b><span>到期要複習</span></div><div class="stat"><b>${CD.fresh.length}</b><span>${deck?`新卡（這疊還有 ${CD.freshTotal||0}）`:`新卡（今天已學 ${CD.newToday}/${CD.newMax}）`}</span></div><div class="stat"><b>${s.kept}</b><span>我的卡・熟記 ${s.mature}</span></div><div class="stat"><b>${CD.retention==null?'—':CD.retention+'%'}</b><span>30 天記憶率</span></div></div>
+  <div class="row" style="flex-wrap:wrap"><button class="btn small ${cdTopic?'ghost':''}" data-cd="topic" data-t="">全部</button>${CD.topics.map(t=>`<button class="btn small ${cdTopic===t.topic?'':'ghost'}" data-cd="topic" data-t="${esc(t.topic)}">${esc(SHORT[t.topic]||t.topic)}${t.due?` <span style="color:var(--bad)">到期 ${t.due}</span>`:''}</button>`).join('')}</div>
+  <div class="row" style="flex-wrap:wrap;margin-top:8px"><select id="cdch" aria-label="章節" style="max-width:100%"><option value="0">全部章節</option>${chs.map(c=>`<option value="${c.ch}" ${c.ch===cdCh?'selected':''}>Ch ${c.ch} ${esc(String(c.name).slice(0,42))}${c.all?`（學過 ${c.seen}/${c.all}）`:''}</option>`).join('')}</select>
+   <select id="cdkind" aria-label="種類"><option value="">全部種類</option>${(CD.kinds||[]).map(k=>`<option ${k===cdKind?'selected':''}>${esc(k)}</option>`).join('')}</select>
+   <select id="cdtag" aria-label="標籤"><option value="">全部標籤</option>${tags.map(t=>`<option value="${esc(t.tag)}" ${t.tag===cdTag?'selected':''}>🏷 ${esc(t.tag)}（${t.n}）</option>`).join('')}</select>${deck?'<button class="btn ghost small" data-cd="clear">清除</button>':''}</div>
+  ${cdCh&&x?`<div class="rv" style="margin-top:10px"><b>Ch ${x.ch} ${esc(x.name)}</b><br><span class="muted">${cdNoted[cdCh]==='busy'?'正在從筆記帶入速記卡…':x.all?`${x.all} 張卡・學過 ${x.seen}・熟記 ${x.mature}。先考自己，不會的按「再一次」，讀完筆記回來再考一次。`:'這章還沒有卡。'}</span><div class="row" style="flex-wrap:wrap;margin-top:6px">${x.link?`<a class="btn ghost small" href="${esc(x.link)}" target="_blank" rel="noopener">📖 讀這章筆記</a>`:''}${CD.kb&&!OUT()?`<button class="btn ghost small" data-cd="note" ${cdNoted[cdCh]==='busy'?'disabled':''}>↻ 同步筆記</button>`:''}</div></div>`:''}
+  <div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn" data-cd="start" ${n?'':'disabled'}>${n?`▶ ${deck?'考自己':'開始複習'}（${n} 張）`:(s.kept||deck?'今天的卡刷完了 ✓':'選一章，或在下面挑卡')}</button>${deck?'<button class="btn ghost" data-cd="browse">👀 翻一遍（不計分）</button>':''}${CD.reviewedToday?`<span class="muted">今天複習了 ${CD.reviewedToday} 次</span>`:''}</div></div>
+ ${makeCard()}${candsCard()}${genCard()}`}
+/* 自己做卡／改自己的卡（填到一半重畫不會不見：值存在 cfE） */
+function makeCard(){const e=cfE;if(!e)return '<div class="card mini"><div class="row"><button class="btn small" data-cd="new">＋ 自己做一張卡</button><span class="muted">讀到想記的就做一張，可以貼標籤分類。</span></div></div>';
+ const chs=(CD.chs||[]);
+ return `<div class="card" id="cform"><h2>${e.id?'✏️ 改這張卡':'＋ 自己做一張卡'}</h2><label>正面（問題）<textarea data-cf="front" rows="2" maxlength="300" style="width:100%">${esc(e.front)}</textarea></label><label>背面（答案）<textarea data-cf="back" rows="3" maxlength="1000" style="width:100%">${esc(e.back)}</textarea></label>
+  <div class="row" style="flex-wrap:wrap"><select data-cf="ch" aria-label="這張卡的章節" style="max-width:100%"><option value="0">不指定章節</option>${chs.map(c=>`<option value="${c.ch}" ${c.ch===+e.ch?'selected':''}>Ch ${c.ch} ${esc(String(c.name).slice(0,42))}</option>`).join('')}</select>${+e.ch?'':`<select data-cf="topic" aria-label="這張卡的主題"><option value="">選主題</option>${Object.keys(SHORT).map(t=>`<option value="${esc(t)}" ${t===e.topic?'selected':''}>${esc(t)}</option>`).join('')}</select>`}</div>
+  <div class="row" style="flex-wrap:wrap;margin-top:8px">${tagBtns(e.tags,'form')}</div>
+  ${OUT()?'':`<label class="muted" style="display:block;margin-top:8px"><input type="checkbox" data-cf="share" ${e.share?'checked':''}> 分享給全科（不勾只有自己看得到）</label>`}
+  <p class="muted" style="margin:8px 0">不要寫病人資料，考古題題目也不要貼。</p><div class="row"><button class="btn" data-cd="save" ${e.busy?'disabled':''}>儲存</button><button class="btn ghost" data-cd="cancel">取消</button></div></div>`}
+/* 標籤鈕：常用的、自己用過的、＋新標籤 */
+function tagBtns(on,id){on=on||[];const all=CTAGS.concat(((CD&&CD.tags)||[]).map(t=>t.tag),on).filter((t,i,a)=>a.indexOf(t)===i);
+ return all.map(t=>`<button class="btn small ${on.indexOf(t)>=0?'':'ghost'}" data-ctag="${esc(t)}" data-id="${esc(id)}" aria-pressed="${on.indexOf(t)>=0}">🏷 ${esc(t)}</button>`).join('')+`<button class="btn ghost small" data-ctag="" data-id="${esc(id)}">＋標籤</button>`}
+const WH=[['cand','待挑'],['kept','我的卡'],['mine','我做的'],['skipped','不要的']];
+function candsCard(){let body='';
  if(CC==='busy')body='<p class="muted">載入中…</p>';
  else if(CC&&CC.err)body=`<p class="warn">${esc(CC.err)}</p>`;
- else if(CC){body=CC.list.length?CC.list.map(c=>`<div class="rv"><div class="qmeta"><span><span class="tag">${esc(c.kind)}</span> <span class="muted">${esc(SHORT[c.topic]||c.topic)}${c.ch?'・Ch '+c.ch:''}</span></span><span><button class="btn small" data-cc="keep" data-id="${esc(c.id)}">✓ 保留</button> <button class="btn ghost small" data-cc="drop" data-id="${esc(c.id)}">✗ 不要</button></span></div><b>${c.kind==='口訣'?'🧠 ':''}${esc(c.front)}</b><details><summary class="muted">看背面</summary><div style="white-space:pre-wrap">${esc(c.back)}</div><div class="src">${esc(c.src)}</div></details></div>`).join('')
-  +(CC.list.length&&!ccSkip?`<div class="row"><button class="btn small" data-cc="keepall">✓ 這 ${CC.list.length} 張全部保留</button><span class="muted">還有 ${Math.max(0,CC.total-CC.list.length)} 張</span></div>`:''):`<p class="muted">${ccSkip?'沒有按過「不要」的卡。':'這一類都挑完了 👍'}</p>`}
- return `<div class="card"><h2>📥 待挑的卡（${n}）</h2><p class="muted" style="margin:0 0 6px">保留的卡才會排進複習；按錯了可以在「按過不要的」找回來。${cdTopic?'目前只看「'+esc(cdTopic)+'」。':''}</p>
-  ${CC?body:''}<div class="row"><button class="btn ${CC?'ghost':''} small" data-cd="cands">${CC?'重新整理':'開始挑卡'}</button><label class="muted"><input type="checkbox" data-cd="skip" ${ccSkip?'checked':''}> 看按過不要的</label></div></div>`}
+ else if(CC){body=CC.list.length?CC.list.map(c=>`<div class="rv" data-card="${esc(c.id)}"><div class="qmeta"><span><span class="tag">${esc(c.kind)}</span> <span class="muted">${esc(SHORT[c.topic]||c.topic)}${c.ch?'・Ch '+c.ch:''}</span></span><span>${c.mine?`<button class="btn ghost small" data-cc="edit" data-id="${esc(c.id)}">改</button> <button class="btn ghost small" data-cc="del" data-id="${esc(c.id)}">刪</button> `:''}${c.keep==='保留'?'':`<button class="btn small" data-cc="keep" data-id="${esc(c.id)}">✓ 保留</button> `}${c.keep==='不要'?'':`<button class="btn ghost small" data-cc="drop" data-id="${esc(c.id)}">✗ 不要</button>`}</span></div><b>${c.kind==='口訣'?'🧠 ':''}${esc(c.front)}</b>${(c.tags||[]).map(t=>` <span class="tag">🏷 ${esc(t)}</span>`).join('')}<details><summary class="muted">看背面、分類</summary><div style="white-space:pre-wrap">${esc(c.back)}</div><div class="src">${esc(c.src)}${c.link?`　<a href="${esc(c.link)}" target="_blank" rel="noopener">📖 看筆記</a>`:''}</div><div class="row" style="flex-wrap:wrap;margin-top:6px">${tagBtns(c.tags,c.id)}</div></details></div>`).join('')
+  +(ccWhich==='cand'?`<div class="row"><button class="btn small" data-cc="keepall">✓ 這 ${CC.list.length} 張全部保留</button><span class="muted">還有 ${Math.max(0,CC.total-CC.list.length)} 張</span></div>`:CC.total>CC.list.length?`<p class="muted">只列前 ${CC.list.length} 張，共 ${CC.total} 張；用上面的章節或搜尋縮小範圍。</p>`:''):`<p class="muted">${ccQ?'找不到符合的卡。':ccWhich==='cand'?'這裡都挑完了 👍':'這裡沒有卡。'}</p>`}
+ return `<div class="card"><h2>📥 整理卡片</h2><p class="muted" style="margin:0 0 6px">保留的卡會排進每天的複習，也可以貼標籤分類。${cdAny()?'只列上面選的範圍。':''}</p>
+  <div class="row" style="flex-wrap:wrap">${WH.map(w=>`<button class="btn small ${CC&&ccWhich===w[0]?'':'ghost'}" data-cd="which" data-w="${w[0]}">${w[1]}${w[0]==='cand'?`（${CD.stats.cand}）`:''}</button>`).join('')}</div>
+  ${CC?`<input id="ccq" type="search" placeholder="搜尋卡片，按 Enter" value="${esc(ccQ)}" style="width:100%;margin-top:8px">${body}`:''}</div>`}
 function genCard(){if(OUT())return '';if(!CD.kb)return `<div class="card mini"><h2>🤖 從知識庫產生卡片</h2><p class="muted" style="margin:0">管理者在 Apps Script 設定 STUDY_NOTION_TOKEN（並把 Notion「泌尿醫學知識庫」分享給整合）後，AI 會每天從知識庫各章自動出卡，也可以在這裡指定章節產生。設定方法見 study/開發說明.md。</p></div>`;
  const L=(CH&&CH.list)||[];
- return `<div class="card mini"><h2>🤖 從知識庫產生卡片</h2><p class="muted" style="margin:0 0 6px">AI 只讀 Notion 知識庫那一章的內容出卡（全科共用），出好的卡會出現在「待挑的卡」最前面。每天清晨也會自動替還沒有卡的章節出卡。</p>
-  ${CH?(L.length?`<div class="row"><select id="cgch">${L.map(c=>`<option value="${c.ch}">Ch ${c.ch} ${esc(String(c.name).slice(0,40))}${c.cards?`（已有 ${c.cards} 張）`:''}${c.read?' ✓讀過':''}</option>`).join('')}</select><button class="btn small" data-cd="gen" ${cgBusy?'disabled':''}>${cgBusy?'產生中…（約 30 秒）':'產生這章的卡'}</button></div>`:'<p class="muted">知識庫裡還找不到章節頁（目錄頁的子頁要叫「Ch N : 章名」）。</p>'):'<p class="muted">讀取章節中…</p>'}</div>`}
+ return `<div class="card mini"><h2>🤖 請 AI 多出幾張</h2><p class="muted" style="margin:0 0 6px">AI 只讀那一章的 Notion 筆記出卡（全科共用），補「一頁速記」沒有的比較、機轉和流程，出好的卡在「待挑」。每天清晨也會自動出 3 章，優先級高的先。</p>
+  ${CH?(L.length?`<div class="row"><select id="cgch">${L.map(c=>`<option value="${c.ch}" ${c.ch===cdCh?'selected':''}>Ch ${c.ch} ${esc(String(c.name).slice(0,40))}${c.cards?`（已有 ${c.cards} 張）`:''}${c.read?' ✓讀過':''}</option>`).join('')}</select><button class="btn small" data-cd="gen" ${cgBusy?'disabled':''}>${cgBusy?'產生中…（約 30 秒）':'產生這章的卡'}</button></div>`:'<p class="muted">知識庫裡還找不到章節頁（目錄頁的子頁要叫「Ch N : 章名」）。</p>'):'<p class="muted">讀取章節中…</p>'}</div>`}
 function cardRun(){const c=CQ[cqI];
- if(!c)return `<div class="card center"><div class="big">🎉</div><h2>今天的卡刷完了</h2><p class="muted">複習了 ${cqN} 次，已幫你勾「Anki 已完成」。</p><button class="btn" data-cd="back">回單字卡</button></div>`;
+ if(!c)return `<div class="card center"><div class="big">🎉</div><h2>${cqBr?'翻完了':cdDeck()?'這疊刷完了':'今天的卡刷完了'}</h2><p class="muted">${cqBr?`看了 ${cqN} 張，沒有計分。`:`複習了 ${cqN} 次${cdDeck()?'，明天起會照排程再出現。':'，已幫你勾「Anki 已完成」。'}`}</p><button class="btn" data-cd="back">回單字卡</button></div>`;
  return `<div class="card"><div class="qmeta"><span><span class="tag">${esc(c.kind)}</span> <span class="muted">${esc(SHORT[c.topic]||c.topic)}${c.ch?'・Ch '+c.ch:''}</span></span><span class="muted">剩 ${CQ.length-cqI} 張</span></div>
   <div class="qtext" style="font-size:1.15em">${c.kind==='口訣'?'🧠 ':''}${esc(c.front)}</div>
-  ${cqShow?`<div class="exp" style="white-space:pre-wrap">${esc(c.back)}</div><div class="src">${esc(c.src||'')}</div>
-   <div class="row" style="flex-wrap:wrap;margin-top:10px">${CG.map((x,i)=>`<button class="btn" style="background:${x[1]};border-color:${x[1]}" data-cg="${i}">${i+1} ${x[0]}</button>`).join('')}</div><p class="muted" style="margin:6px 0 0">鍵盤：1～4 評分</p>`
+  ${cqShow?`<div class="exp" style="white-space:pre-wrap">${esc(c.back)}</div><div class="src">${esc(c.src||'')}${c.link?`　<a href="${esc(c.link)}" target="_blank" rel="noopener">📖 看筆記</a>`:''}</div>
+   ${cqBr?'<div class="row" style="margin-top:10px"><button class="btn" data-cd="next">下一張（空白鍵）</button></div>':`<div class="row" style="flex-wrap:wrap;margin-top:10px">${CG.map((x,i)=>`<button class="btn" style="background:${x[1]};border-color:${x[1]}" data-cg="${i}">${i+1} ${x[0]}</button>`).join('')}</div><p class="muted" style="margin:6px 0 0">鍵盤：1～4 評分</p>`}
+   <div class="row" style="flex-wrap:wrap;margin-top:8px">${tagBtns(c.tags,c.id)}</div>`
    :`<button class="btn" data-cd="show">看答案（空白鍵）</button>`}
   <div style="margin-top:12px"><button class="btn ghost small" data-cd="stop">先停在這裡</button></div></div>`}
-function cardGrade(g){const c=CQ&&CQ[cqI];if(!c||!cqShow)return;cqN++;
+function cardNext(){cqN++;cqI++;cqShow=false;render();window.scrollTo({top:0})}
+function cardGrade(g){const c=CQ&&CQ[cqI];if(!c||!cqShow||cqBr)return;cqN++;
  api('study.cardReview',{id:c.id,grade:g}).then(()=>{if(G){G.xp+=G.rule.card;G.today+=G.rule.card;const q=G.quests.find(x=>x.id==='cards');if(q)q.cur=Math.min(q.max,q.cur+1)}gRefresh(4000)}).catch(e=>{if(e.message!=='auth')toastMsg('這張沒存到：'+e.message)});
  if(g===0)CQ.push(c);cqI++;cqShow=false;
- if(cqI>=CQ.length){CD=null;api('study.anki',{done:true}).then(r=>{if(D){D.anki=r.anki;markOn()}}).catch(()=>{});loadCards()}
+ if(cqI>=CQ.length){CD=null;if(!cdDeck())api('study.anki',{done:true}).then(r=>{if(D){D.anki=r.anki;markOn()}}).catch(()=>{});loadCards()}
  render();window.scrollTo({top:0})}
 function toastMsg(m){if(window.toast)toast(m);else alert(m)}
 async function cardDecide(ids,keep){try{await api('study.cardDecide',{ids,keep});if(CC&&CC.list){CC.list=CC.list.filter(x=>ids.indexOf(x.id)<0);CC.total-=ids.length}
- if(CD&&!ccSkip)CD.stats.cand=Math.max(0,CD.stats.cand-ids.length);render();if(CC&&CC.list&&!CC.list.length){loadCands()}api('study.cards',cdTopic?{topic:cdTopic}:{}).then(r=>{CD=r;if(tab==='cards'&&!CQ)render()}).catch(()=>{})}catch(e){alert('存不起來：'+e.message)}}
+ if(CD&&ccWhich==='cand')CD.stats.cand=Math.max(0,CD.stats.cand-ids.length);render();if(CC&&CC.list&&!CC.list.length){loadCands()}cdQuiet()}catch(e){alert('存不起來：'+e.message)}}
+function cdQuiet(){const q=++cdSeq;api('study.cards',cdF()).then(r=>{if(q!==cdSeq)return;CD=r;if(tab==='cards'&&!CQ)render()}).catch(()=>{})}
+/* 貼／拿掉標籤：先改畫面，存不起來再改回來 */
+async function cardTag(id,tag){if(!tag){tag=(prompt('新標籤（12 字內），例如：易混淆、結石藥物')||'').replace(/[,，、<>=#]/g,'').trim().slice(0,12);if(!tag)return}
+ if(id==='form'){if(!cfE)return;const h=cfE.tags;cfE.tags=h.indexOf(tag)>=0?h.filter(t=>t!==tag):h.concat([tag]);render();return}
+ const L=[].concat((CQ||[]),(CC&&CC.list)||[]).filter(c=>c.id===id);if(!L.length)return;const old=L[0].tags||[],on=old.indexOf(tag)<0,set=v=>{L.forEach(c=>{c.tags=v});render()};
+ const op=[...document.querySelectorAll('[data-card] details[open]')].map(x=>x.closest('[data-card]').dataset.card),keep=()=>op.forEach(i=>{const x=document.querySelector(`[data-card="${CSS.escape(i)}"] details`);if(x)x.open=true});
+ set(on?old.concat([tag]):old.filter(t=>t!==tag));keep();
+ try{await api('study.cardTag',{id,tag,on});if(CD&&CD.tags){const x=CD.tags.find(t=>t.tag===tag);if(x)x.n+=on?1:-1;else if(on)CD.tags.push({tag,n:1});CD.tags=CD.tags.filter(t=>t.n>0)}if(on)L.forEach(c=>{c.keep='保留'})}catch(e){set(old);keep();alert('標籤存不起來：'+e.message)}}
+async function cardSave(){const e=cfE;if(!e||e.busy)return;if(!e.front.trim()||!e.back.trim())return alert('正面和背面都要填');if(!+e.ch&&!e.topic)return alert('請選章節或主題');e.busy=true;render();
+ try{await api('study.cardSave',{id:e.id||'',front:e.front,back:e.back,ch:+e.ch,topic:e.topic,tags:e.tags,share:!!e.share});cfE=null;toastMsg(e.id?'改好了':'做好了，已排進複習');if(CC)loadCands();cdQuiet()}catch(x){e.busy=false;alert('存不起來：'+x.message)}render()}
+document.addEventListener('input',e=>{const k=e.target.dataset&&e.target.dataset.cf;if(k&&cfE&&/front|back/.test(k))cfE[k]=e.target.value});
+function cdPick(){CD=null;CC=null;render();loadCards()}
 document.addEventListener('click',async e=>{const gb=e.target.closest&&e.target.closest('[data-cg]');if(gb){cardGrade(+gb.dataset.cg);return}
  const cc=e.target.closest&&e.target.closest('[data-cc]');if(cc){const a=cc.dataset.cc;cc.disabled=true;
+  if(a==='edit'){const c=CC.list.find(x=>x.id===cc.dataset.id);if(c)cfE={id:c.id,front:c.front.trim(),back:c.back.trim(),ch:c.ch||0,topic:c.topic,tags:c.tags||[],share:c.kind==='分享'};render();const f=$('#cform');if(f)f.scrollIntoView({block:'start'});return}
+  if(a==='del'){if(!confirm('刪掉這張自己做的卡？'+(CC.list.find(x=>x.id===cc.dataset.id)||{}).front)){cc.disabled=false;return}try{await api('study.cardDelete',{id:cc.dataset.id});loadCands();cdQuiet()}catch(x){alert('刪不掉：'+x.message)}return}
   if(a==='keepall')cardDecide(CC.list.map(x=>x.id),true);else cardDecide([cc.dataset.id],a==='keep');return}
- const b=e.target.closest&&e.target.closest('[data-cd]');if(!b||b.tagName==='INPUT')return;const a=b.dataset.cd;
+ const tb=e.target.closest&&e.target.closest('[data-ctag]');if(tb){cardTag(tb.dataset.id,tb.dataset.ctag);return}
+ const b=e.target.closest&&e.target.closest('[data-cd]');if(!b)return;const a=b.dataset.cd;
  if(a==='reload')loadCards();
- else if(a==='topic'){cdTopic=b.dataset.t;CD=null;CC=CC?null:CC;render();loadCards()}
- else if(a==='cands')loadCands();
- else if(a==='start'){CQ=CD.due.concat(CD.fresh);cqI=0;cqShow=false;cqN=0;render()}
+ else if(a==='topic'){cdTopic=b.dataset.t;cdCh=0;cdPick()}
+ else if(a==='clear'){cdCh=0;cdKind='';cdTag='';cdPick()}
+ else if(a==='note')cdNote(true);
+ else if(a==='which'){ccWhich=b.dataset.w;loadCands()}
+ else if(a==='new'){cfE={front:'',back:'',ch:cdCh,topic:cdTopic,tags:cdTag?[cdTag]:[],share:false};render()}
+ else if(a==='cancel'){cfE=null;render()}
+ else if(a==='save')cardSave();
+ else if(a==='next')cardNext();
+ else if(a==='browse'){b.disabled=true;try{const r=await api('study.cardCands',Object.assign(cdF(),{which:'all',max:200}));if(!r.list.length){toastMsg('這疊還沒有卡');b.disabled=false;return}CQ=r.list;cqBr=true;cqI=0;cqShow=false;cqN=0;render()}catch(x){alert('讀不到：'+x.message);b.disabled=false}}
+ else if(a==='start'){cqBr=false;CQ=CD.due.concat(CD.fresh);cqI=0;cqShow=false;cqN=0;render()}
  else if(a==='show'){cqShow=true;render()}
  else if(a==='stop'||a==='back'){CQ=null;CD=null;loadCards()}
  else if(a==='gen'&&!cgBusy){const ch=+$('#cgch').value;cgBusy=true;render();
-  try{const r=await api('study.cardGen',{ch});toastMsg(r.added?`Ch ${ch} 新增 ${r.added} 張卡，到「待挑的卡」挑選`:'沒有新的卡（可能都和已有的重複）');CH=null;ccSkip=false;loadCands();loadCards()}catch(x){alert('產生失敗：'+x.message)}cgBusy=false;render()}});
-document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.cd==='skip'){ccSkip=e.target.checked;loadCands()}});
+  try{const r=await api('study.cardGen',{ch});toastMsg(r.added?`Ch ${ch} 新增 ${r.added} 張卡，到「待挑」挑選`:'沒有新的卡（可能都和已有的重複）');CH=null;ccWhich='cand';loadCands();loadCards()}catch(x){alert('產生失敗：'+x.message)}cgBusy=false;render()}});
+document.addEventListener('change',e=>{const t=e.target,k=t.dataset&&t.dataset.cf;if(t.id==='cdch'){cdCh=+t.value;cdPick()}else if(t.id==='cdkind'){cdKind=t.value;cdPick()}else if(t.id==='cdtag'){cdTag=t.value;cdPick()}
+ else if(t.id==='ccq'){ccQ=t.value.trim();loadCands()}else if(k&&cfE&&!/front|back/.test(k)){cfE[k]=k==='share'?t.checked:t.value;if(k==='ch')render()}});
 document.addEventListener('keydown',e=>{if(tab!=='cards'||!CQ||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
- if(e.key===' '&&!cqShow){e.preventDefault();cqShow=true;render();return}const i='1234'.indexOf(e.key);if(i>=0&&cqShow)cardGrade(i)});
+ if(e.key===' '){if(!cqShow){e.preventDefault();cqShow=true;render();return}if(cqBr){e.preventDefault();cardNext();return}}const i='1234'.indexOf(e.key);if(i>=0&&cqShow)cardGrade(i)});
 // ---------- AI 讀書室（NotebookLM 筆記本連結）----------
 // 資料鍵 study/notebooks {ts, list:[{id,title,tag,desc,url,ts,del}]}：只存筆記本的名稱、說明與分享連結，筆記本內容在 NotebookLM（Google）那邊。
 // 同步資料任何人都讀得到，所以只收 NotebookLM 網址、擋病歷號樣式的數字；刪除留墓碑（del）讓兩台同時改不會把刪掉的救回來。
@@ -1197,7 +1244,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  else if(a==='more'){nwMax+=20;$('#nwlist').innerHTML=nwList()}
  else if(a==='trial'){e.preventDefault();nwTab='trial';nwTopic='';nwNew=false;nwQ=b.dataset.n;nwMax=20;if(tab==='news')render();else location.hash='news';scrollTo(0,0)}
  else if(a==='card'){const id=b.dataset.id;nwAdded[id]='busy';b.disabled=true;try{const r=await api('study.cardDecide',{ids:[id],keep:true});if(!r.n)throw new Error('卡片還沒準備好，稍後再試');nwAdded[id]='ok';if(CD)CD._c=1;b.outerHTML='<span class="muted">✓ 已加入單字卡</span>'}catch(x){delete nwAdded[id];b.disabled=false;alert('加不進去：'+x.message)}}});
-function route(){const h=location.hash.slice(1);tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb();if(tab==='news'&&stale(NW)&&AUTH.signedIn())loadNews();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
+/* #cards-73：直接打開第 73 章的卡（計畫分頁與 Notion 筆記的連結用） */
+function route(){let h=location.hash.slice(1);const cm=h.match(/^cards-(\d+)$/);if(cm){h='cards';cdTopic=cdKind=cdTag='';cdCh=+cm[1];CD=CC=CQ=null;try{history.replaceState(null,'','#cards')}catch(e){}}tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb();if(tab==='news'&&stale(NW)&&AUTH.signedIn())loadNews();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
 // 圖表的滑過提示
