@@ -1534,4 +1534,66 @@ t('前輩考點清單：科內才看得到、各自打勾、不影響計畫其�
   assert.deepStrictEqual(p.ch.list.map(x => x.ch), [94, 129, 69, 32]);
 });
 
+t('速記卡：一頁速記表一列一張、多欄標欄名、筆記改了跟著改且進度留著、讀不到表不動', () => {
+  const E = kbEnv(), rt = x => [{ plain_text: x }], tb = [['主題', '重點', '數字'], ['SWL', '首選', '1 cm'], ['SWL', '補充', ''], ['MET', '=假', ''], ['', '略', '']];
+  let label = '一頁速記';
+  const row = c => ({ type: 'table_row', table_row: { cells: c.map(rt) } });
+  E.Utilities.sleep = () => {};
+  E.UrlFetchApp = { fetch: url => { const id = url.match(/blocks\/([^/]+)/)[1];
+    const R = /^abcd/.test(id) ? [{ id: '97979797-9797-9797-9797-979797979797', type: 'child_page', child_page: { title: 'Ch 97 : X' } }]
+      : id === 'tb' ? tb.map(row) : [{ id: 'h', type: 'heading_1', heading_1: { rich_text: rt('CALCULI (輸尿管結石)') } }, { id: 'p', type: 'paragraph', paragraph: { rich_text: rt(label) } }, { id: 'tb', type: 'table', has_children: true, table: {} }];
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ results: R, has_more: false }) }; } };
+  assert.throws(() => E.api('guest', 'cardNote', { ch: 97 }), /科內/);
+  assert.deepStrictEqual(plain(E.api('me', 'cardNote', { ch: 97 })), { n: 2, changed: 2 });
+  const rows = () => E.sheets['卡片'].data.slice(1);
+  assert.deepStrictEqual(plain(rows().map(r => [r[1], r[2], r[3], r[5]])), [['速記', '輸尿管結石：SWL', '重點：首選\n數字：1 cm\n重點：補充', 97], ['速記', '輸尿管結石：MET', '重點：=假', 97]]);
+  const id = rows()[0][0];
+  assert.strictEqual(E.api('me', 'cards', { ch: 97 }).fresh.length, 2, '選了章就不用先挑');
+  assert.strictEqual(E.api('me', 'cards', {}).fresh.length, 0);
+  E.api('me', 'cardReview', { id, grade: 2 }); E.api('me', 'cardTag', { id, tag: '易錯' });
+  tb[1][1] = '改過'; tb.splice(3, 1);
+  assert.strictEqual(E.api('me', 'cardNote', { ch: 97 }).changed, 2);
+  assert.ok(/改過/.test(rows()[0][3])); assert.strictEqual(rows()[1][1], '已移除');
+  const c = E.api('me', 'cardCands', { which: 'kept', tag: '易錯' }).list;
+  assert.deepStrictEqual([c.length, c[0].id, c[0].tags[0]], [1, id, '易錯']);
+  assert.strictEqual(E.api('me', 'cardNote', { ch: 97 }).changed, 0);
+  label = '總論'; assert.deepStrictEqual(plain(E.api('me', 'cardNote', { ch: 97 })), { n: 0, changed: 0 });
+  assert.strictEqual(rows()[0][1], '速記', '讀不到表不動原本的卡');
+});
+
+t('每日出卡：優先級高的先；舊筆記出的 AI 卡重出，有人保留的留著', () => {
+  const E = kbEnv(); const ids = { 95: '95'.repeat(16), 1: '01'.repeat(16) };
+  E.Utilities.sleep = () => {};
+  E.UrlFetchApp = { fetch: url => { const id = url.match(/blocks\/([^/]+)/)[1];
+    const R = /^abcd/.test(id) ? Object.keys(ids).map(k => ({ id: ids[k], type: 'child_page', child_page: { title: 'Ch ' + k + ' : X' } })) : [{ id: 'p', type: 'paragraph', paragraph: { rich_text: [{ plain_text: '假內容'.repeat(100) }] } }];
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ results: R, has_more: false }) }; } };
+  let k = 0; E.aiCall_ = () => ({ cards: [{ front: '新卡' + (++k), back: 'x' }] });
+  E.sheets['卡片'].data.push(['cold1', 'AI', '舊卡一', 'a', '結石', 95, '', '2026-12-20', '每日排程'], ['cold2', 'AI', '舊卡二', 'b', '結石', 95, '', '2026-12-20', '每日排程']);
+  E.api('me', 'cardDecide', { ids: ['cold2'], keep: true });
+  assert.ok(/^Ch 1：1 張$/.test(E.studyCardsAuto()), '改版前不重出');
+  E.setToday('2026-12-28');
+  assert.ok(/Ch 95：1 張\nCh 1：1 張/.test(E.studyCardsAuto()), '高優先先做');
+  const kind = id => E.sheets['卡片'].data.find(r => r[0] === id)[1];
+  assert.deepStrictEqual([kind('cold1'), kind('cold2')], ['停用', 'AI']);
+  assert.strictEqual(E.studyCardsAuto(), '沒有要產生的章節', '重出過就不再重出');
+});
+
+t('自己做卡：預設只有自己看得到、分享只限科內、不能改別人的、擋病歷號、標籤限制', () => {
+  const E = makeEnv(); E.studySetup();
+  const a = E.api('guest', 'cardSave', { front: '假問', back: '=假答', topic: '結石', tags: ['易錯', 'a,b'] });
+  assert.strictEqual(E.api('me', 'cards', {}).stats.all, 0, '別人看不到');
+  const g = E.api('guest', 'cards', {}); assert.deepStrictEqual([g.stats.kept, g.fresh.length, g.tags.length], [1, 1, 2]);
+  assert.throws(() => E.api('guest', 'cardSave', { front: 'x', back: 'y', topic: '結石', share: true }), /科內/);
+  assert.throws(() => E.api('guest', 'cardSave', { front: '假問', back: 'y', topic: '結石' }), /一樣/);
+  assert.throws(() => E.api('guest', 'cardSave', { front: '1234567', back: 'y', topic: '結石' }), /病人資料/);
+  assert.throws(() => E.api('me', 'cardSave', { id: a.id, front: 'x', back: 'y', topic: '結石' }), /自己做/);
+  assert.throws(() => E.api('me', 'cardDelete', { id: a.id }), /自己做/);
+  assert.throws(() => E.api('me', 'cardTag', { id: a.id, tag: 'x' }), /找不到/);
+  E.api('me', 'cardSave', { front: '共用', back: 'y', ch: 97, share: true });
+  const s = E.api('guest', 'cardCands', {}).list; assert.deepStrictEqual([s.length, s[0].kind, s[0].mine, s[0].topic], [1, '分享', false, '結石']);
+  assert.ok(!JSON.stringify(s).includes('r3@example.com'), '不外流作者帳號');
+  E.api('guest', 'cardDelete', { id: a.id }); assert.strictEqual(E.api('guest', 'cards', {}).stats.kept, 0);
+  E.api('guest', 'cardSave', { front: '假問', back: '再做', topic: '結石' }); assert.strictEqual(E.api('guest', 'cards', {}).stats.kept, 1, '刪掉後可以再做');
+});
+
 console.log(`\n全部通過（${n} 項）`);
