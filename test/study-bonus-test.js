@@ -79,4 +79,31 @@ eq(B.calc(B.defaults()).total,0,'空表');
  eq(R.today>R.now.total,true,'今天就考的總分比較高');
  eq(B.board({past:P,papers:[],subs:[],now,people:who,exams:{c:2028}})[0].exp.length,0,'可以改考試年');
 }
+{ // 篇名很像但 DOI 不同是兩篇；真的同一篇才去重（全部假資料，篇名重疊 7/10）
+ const now=Date.UTC(2026,11,27),T1='Comparative outcomes of retroperitoneal partial nephrectomy for aa1 and bb2 renal tumors: a single-center experience',T2='Early Postoperative Outcomes of Retroperitoneal Partial Nephrectomy of Anterior and Posterior Renal Tumors: A 5-Year Experience in a Single Center';
+ const mk=(id,t,cite,doi,at)=>({id,who:'（假）丁',title:'Meeting '+id,at:at||[],pub:{t,cite,doi,au:['（假）丁']}}),who=[{full:'（假）丁'}];
+ const run=(items,papers,subs)=>B.board({past:{items},papers:papers||[],subs:subs||[],now,people:who})[0],nJ=r=>r.items.filter(x=>x.sec==='journal').length;
+ const a=mk('a',T1,'BMC Urol 2025;25:1. PMID: 41 doi:10.1234/a','10.1234/a'),b=mk('b',T2,'J Endourol 2023;37:5. PMID: 42 doi:10.1234/b','10.1234/b');
+ const R=run([a,b]);eq([nJ(R),R.now.total],[2,5],'兩篇 DOI 不同、篇名相近，都要算');eq(nJ(run([b,a])),2,'順序反過來也一樣');
+ eq(nJ(run([a,mk('a2','Totally different words here','BMC Urol 2025;25:1. doi:10.1234/A.','10.1234/A')])),1,'DOI 一樣（大小寫、句點不同）是同一篇');
+ eq(nJ(run([a,mk('a3',T1.toUpperCase(),'medRxiv 2024. doi:10.9999/pre','10.9999/pre')])),1,'篇名完全一樣（預印本）是同一篇');
+ const p=(title,cite,abs)=>({who:'（假）丁',st:'發表',title,journal:'J Endourol',cite,abs});
+ eq(nJ(run([a],[p(T2,'J Endourol 2023. doi:10.1234/b')])),2,'論文目錄：DOI 不同就是新的一篇');
+ eq(nJ(run([a],[p('Retitled paper','(doi: 10.1234/a), 2025')])),1,'論文目錄：DOI 一樣不重複，後面的標點不影響');
+ eq(nJ(run([a],[p('Retitled paper','BMC Urol 2025. PMID: 41')])),1,'論文目錄：只寫 PMID 也認得');
+ eq(nJ(run([a],[p(T1.replace('Comparative ',''),'')])),1,'論文目錄：沒寫 DOI 時照篇名相近判斷');
+ eq(nJ(run([],[p(T1,'doi:10.1234/a'),p(T2,'doi:10.1234/b')])),2,'論文目錄裡兩篇相近的也不互相吃掉');
+ // 報告已知刊登在別人掛第一的那篇（自己不計分），不因為自己另一篇篇名很像就折半
+ const c={id:'c',who:'（假）丁',title:T1,at:[['TUA 年會 2025','口頭 PD1']],pub:{t:'Published by someone else',cite:'BMC Urol 2025. doi:10.1234/c',doi:'10.1234/c',au:['（假）別人']}},half=r=>r.items.filter(x=>x.sec==='local').map(x=>!!x.half);
+ eq(half(run([c],[p(T2,'doi:10.1234/b')])),[false],'已知刊登在別篇的報告不折半');
+ eq(half(run([c],[p(T2,'doi:10.1234/b',T1)])),[true],'目錄寫明是這個報告的才折半');
+ eq(half(run([Object.assign({},c,{pub:undefined})],[p(T2,'doi:10.1234/b')])),[true],'沒查到刊登的報告，篇名相近照舊折半');
+}
+{ // 真的資料：research-past.js 裡每一篇都不會被別篇吃掉
+ global.window={};require('../research-past.js');const past=window.RSPAST;delete global.window;const now=Date.UTC(2026,11,27);
+ const J=B.board({past,papers:[],subs:[],now,people:[{full:'謝佳駤',lv:'CR'}]})[0];
+ eq(['10.1089/end.2022.0692','10.1186/s12894-025-01786-8'].map(d=>J.items.filter(x=>x.k&&x.k[1]===d).length),[1,1],'J Endourol 2023 和 BMC Urol 2025 兩篇都算到');eq(J.now.total,10,'加總到上限 10 分');
+ const all=past.items.filter(x=>x.pub).map(x=>x.pub.doi.toLowerCase()),one=B.records({past:Object.assign({},past,{items:past.items.filter(x=>x.pub).map(x=>Object.assign({},x,{pub:Object.assign({},x.pub,{au:['（假）戊']})}))}),papers:[],subs:[],now,who:{full:'（假）戊'},exam:2027}).filter(x=>x.sec==='journal').map(x=>x.k[1]);
+ eq(one.sort(),all.sort(),'整份資料假設同一個人寫的，一篇都不能少');
+}
 console.log('study-bonus-test: '+n+' 項通過');
