@@ -6,6 +6,7 @@ const ROOT = path.join(__dirname, '..'), DIR = path.join(ROOT, 'his-tools', 'or-
 const html = fs.readFileSync(path.join(ROOT, 'aplus.html'), 'utf8');
 const m = html.match(/const OR_SYNC=\[([^\]]+)\]/);
 assert.ok(m, 'aplus.html 要有 OR_SYNC 清單');
+assert.ok(html.includes("grabSet('his-tools/or-sync/'") && html.includes("['GitHub',RAW+dir],['jsDelivr',CDN+dir]"), 'ZIP 要先試本站、再 raw.githubusercontent，最後 jsDelivr（jsDelivr 不給 .bat）');
 const list = m[1].split(',').map(s => s.trim().replace(/^'|'$/g, ''));
 for (const f of list) {
   const p = path.join(DIR, f);

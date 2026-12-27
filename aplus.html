@@ -466,22 +466,25 @@ $('#haiAhk').onclick=async()=>{const b=$('#haiAhk'),m=$('#haiAhkMsg');b.disabled
 /* ==刀表同步 or-sync ZIP（從 his-tools/or-sync 即時打包）== */
 const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.ps1','setup.bat','copy-or.ps1','copy-or.bat','install-or-sync.bat','uninstall-or-sync.bat','watch-hidden.vbs','README.txt','or-auto.ps1','or-auto-dryrun.bat','or-auto-once.bat','or-auto-run.bat','install-or-auto.ps1','install-or-auto.bat','uninstall-or-auto.bat'];
 (function(){const _b=$('#orSync');if(!_b)return;_b.onclick=async()=>{const b=$('#orSync'),m=$('#orSyncMsg');b.disabled=true;m.textContent='準備中…';
- try{let files=null,last;for(const base of ['his-tools/or-sync/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/his-tools/or-sync/']){try{const out=[];for(const f of OR_SYNC)out.push({name:'or-sync/'+f,data:await grab(base,f)});files=out;break}catch(e){last=e}}
-  if(!files)throw last;const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='or-sync.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
+ try{const files=await grabSet('his-tools/or-sync/',OR_SYNC,'or-sync/');
+ const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='or-sync.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
  catch(e){m.textContent='下載失敗：'+(e.message||e)}
  b.disabled=false};})();
 /* ==/刀表同步== */
 /* 檢查報告匯出 report-batch ZIP */
 const RB_FILES=['report-batch.ps1','run-report-batch.ps1','run-report-batch.bat','report-batch-config.ini','report-batch-sources.example.json','README.txt'];
 (function(){const b=$('#rbZip');if(!b)return;b.onclick=async()=>{const m=$('#rbZipMsg');b.disabled=true;m.textContent='準備中…';
- try{let files=null,last;for(const base of ['his-tools/report-batch/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/his-tools/report-batch/']){try{const out=[];for(const f of RB_FILES)out.push({name:'report-batch/'+f,data:await grab(base,f)});files=out;break}catch(e){last=e}}
-  if(!files)throw last;const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='report-batch.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
+ try{const files=await grabSet('his-tools/report-batch/',RB_FILES,'report-batch/');
+ const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='report-batch.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
  catch(e){m.textContent='下載失敗：'+(e.message||e)}
  b.disabled=false};})();
 /* ==/檢查報告匯出== */
 
 // 外掛的檔案清單由 manifest.json 決定（背景、content scripts、圖示）＋安裝說明；先抓本站，抓不到改抓 jsDelivr
 const BASES=['aplus-ext/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/'];
+/* 依序試幾個來源，每個來源要整組抓齊；都失敗就列出每個來源的錯誤（jsDelivr 不給 .bat，所以 raw.githubusercontent 放前面） */
+async function grabSet(dir,list,prefix){const errs=[];for(const [nm,base] of [['本站',dir],['GitHub',RAW+dir],['jsDelivr',CDN+dir]]){try{const out=[];for(const f of list)out.push({name:prefix+f,data:await grab(base,f)});return out}catch(e){errs.push(nm+' '+(e.message||e))}}throw new Error(errs.join('；'))}
+const RAW='https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/',CDN='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/';
 async function grab(base,f){const r=await fetch(base+encodeURI(f),{cache:'no-store'});if(!r.ok)throw new Error(f+' '+r.status);return new Uint8Array(await r.arrayBuffer())}
 async function extFiles(){let last;
  for(const base of BASES){try{const mb=await grab(base,'manifest.json'),m=JSON.parse(new TextDecoder().decode(mb));
