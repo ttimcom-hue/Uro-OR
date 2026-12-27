@@ -1648,4 +1648,38 @@ t('一鍵把重點做成單字卡：AI 出問題、沒有 AI 用段落標題；�
   assert.throws(() => E.api('guest', 'hlCard', { items: [{ id: a.id }] }), /找不到/, '別人的重點不行');
 });
 
+t('泌尿醫學知識庫：列出子頁（照標題分組）、只能讀知識庫底下的頁、重點與做卡用頁名', () => {
+  const E = kbEnv(), rt = t => [{ plain_text: t }], calls = [];
+  const res = (o, c) => ({ getResponseCode: () => c || 200, getContentText: () => JSON.stringify(o) });
+  const K = 'cb000000000000000000000000000001', CAMP = 'abcd0000000000000000000000000001', EAU = 'ea000000000000000000000000000001', BL = 'b1000000000000000000000000000001', OUT = 'ff000000000000000000000000000001', TG = 'a7000000000000000000000000000001';
+  const kids = { [K]: [{ id: 'h1', type: 'heading_1', heading_1: { rich_text: rt('教科書') } }, { id: CAMP, type: 'child_page', child_page: { title: 'Campbell Urology' } },
+      { id: 'h2', type: 'heading_1', heading_1: { rich_text: rt('Guidelines') } }, { id: EAU, type: 'child_page', child_page: { title: 'EAU guideline' } }, { id: 'h3', type: 'heading_1', heading_1: { rich_text: rt('空的分組') } }],
+    [CAMP]: [{ id: '97979797-9797-9797-9797-979797979797', type: 'child_page', child_page: { title: 'Ch 97 : Ureteral Calculi' } }],
+    [EAU]: [{ id: TG, type: 'toggle', has_children: true, toggle: { rich_text: rt('膀胱') } }, { id: 'p0', type: 'paragraph', paragraph: { rich_text: rt('說明') } }],
+    [TG]: [{ id: BL, type: 'child_page', child_page: { title: 'EAU 膀胱癌' } }],
+    [BL]: [{ id: 'x1', type: 'paragraph', paragraph: { rich_text: rt('BCG 誘導 6 週（假資料）') } }] };
+  const pages = { [CAMP]: { parent: { type: 'page_id', page_id: K } }, [BL]: { parent: { type: 'block_id', block_id: TG }, properties: { title: { type: 'title', title: rt('EAU 膀胱癌') } } }, [OUT]: { parent: { type: 'workspace' } } };
+  E.Utilities.sleep = () => {};
+  E.UrlFetchApp = { fetch: url => { calls.push(url); const m = url.match(/blocks\/([^/?]+)\/children/); if (m) return res({ results: kids[m[1].replace(/-/g, '')] || kids[m[1]] || [], has_more: false });
+    const b = url.match(/blocks\/([^/?]+)$/); if (b) return res({ parent: { type: 'page_id', page_id: EAU } });
+    const p = url.match(/pages\/([^/?]+)$/); if (p && pages[p[1]]) return res(pages[p[1]]); return res({ message: 'nope' }, 404); } };
+  const R = plain(E.api('me', 'kbList', {}));
+  assert.ok(R.root && R.page === K, '知識庫首頁＝Campbell 目錄的上一層 ');
+  assert.deepStrictEqual(R.items.map(x => x.h || x.t), ['教科書', 'Campbell Urology', 'Guidelines', 'EAU guideline'], '照標題分組，空的分組拿掉');
+  assert.strictEqual(plain(E.api('me', 'kbList', { page: CAMP })).items[0].ch, 97, 'Campbell 的章對到章號');
+  const G = plain(E.api('me', 'kbList', { page: EAU }));
+  assert.deepStrictEqual([G.own, G.items.map(x => x.t)], [2, ['EAU 膀胱癌']], '收在 toggle 裡的子頁也找得到；這頁自己有內容');
+  assert.throws(() => E.api('guest', 'kbList', {}), /科內/);
+  assert.throws(() => E.api('me', 'noteRead', { page: OUT }), /不在泌尿醫學知識庫/, '知識庫外的頁不能讀');
+  E.CacheService.getScriptCache().remove && E.CacheService.getScriptCache().remove('study:kbok:' + BL);
+  const r = plain(E.api('me', 'noteRead', { page: BL }));
+  assert.deepStrictEqual([r.ch, r.pg, r.name, r.blocks[0].x[0][0]], [0, BL, 'EAU 膀胱癌', 'BCG 誘導 6 週（假資料）']);
+  const h = E.api('me', 'hlSave', { page: BL, pn: 'EAU 膀胱癌', text: 'BCG 誘導 6 週（假資料）', block: 'x1' });
+  const L = plain(E.api('me', 'hlList', {})).list;
+  assert.deepStrictEqual([L[0].ch, L[0].pg, L[0].pn], [0, BL, 'EAU 膀胱癌'], '重點記得是哪一頁');
+  E.aiCall_ = () => ({ cards: [{ i: 1, front: 'BCG 誘導幾週？（假）', back: '6 週', topic: '腎臟／輸尿管／膀胱腫瘤' }] });
+  assert.strictEqual(plain(E.api('me', 'hlCard', { items: [{ id: h.id }] })).made.length, 1);
+  assert.ok(E.sheets['卡片'].data.some(x => x[2] === 'BCG 誘導幾週？（假）' && x[4] === '腎臟／輸尿管／膀胱腫瘤' && !x[5]), '沒有章號的卡用 AI 判斷的類別');
+});
+
 console.log(`\n全部通過（${n} 項）`);
