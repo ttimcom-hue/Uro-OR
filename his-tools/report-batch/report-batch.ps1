@@ -26,6 +26,8 @@
     report-batch.ps1 -Describe -Source exam-reports       # 院內校正：印出該來源的去識別化格式
     report-batch.ps1 -HisCheck -Source scrotal-us         # 只檢查 qrylab 視窗與選項對不對得到（不點任何東西）
     report-batch.ps1 -Follow   -Source scrotal-us -Purpose "IRB ..."   # 跟隨模式：你在醫囑系統點病人，程式自動查＋收報告
+    report-batch.ps1 -SumCheck                            # 院內：只讀，列出病歷彙總和 qrylab 畫面上的元件
+    report-batch.ps1 -Summary -Max 2                      # 院內：病歷彙總逐位查詢（名單開始選一次用途和調閱理由）
 
   加一個新研究主題：複製 $Sources 裡的 'TEMPLATE'（或在 report-batch-sources.json 加一段），
   改名、填好四格，再在院內電腦跑 report-batch.ps1 -Describe -Source 你的主題名，把去識別化結果貼回來。
@@ -45,6 +47,9 @@ param(
   [switch]$HisCheck,
   [switch]$Follow,
   [switch]$Drive,          # 全自動：在 inh8470 病人清單逐位填病歷號、按查詢，qrylab 跟著換人就收報告（院外連線也能用）
+  [switch]$Summary,        # 院內：病歷彙總（Edge IE 模式）逐位查詢 → 檢驗 → qrylab，讀報告全文
+  [switch]$SumCheck,       # 只讀：列出病歷彙總與 qrylab 畫面上的元件（去識別化）
+  [string]$Use = '',   # 這份名單的用途：clinical 臨床／research 研究（不給就問，沒有預設）
   [int]$Max = 0,            # 這次最多幾位（小測試用 1、2；0＝用設定的 MaxCount）
   [string]$ConfigPath
 )
@@ -222,7 +227,7 @@ function New-RunId { return (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + (Get-Ra
 function Write-Audit([hashtable]$fields) {
   $dir = Split-Path $Cfg.AuditLog
   if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-  $order = 'time','runId','topic','mode','source','requested','captured','purpose','note'
+  $order = 'time','runId','topic','mode','source','requested','captured','use','reason','purpose','note'
   $parts = foreach ($k in $order) { if ($fields.ContainsKey($k)) { "$k=$($fields[$k])" } }
   Add-Content -LiteralPath $Cfg.AuditLog -Value (($parts -join ' | ')) -Encoding UTF8
 }
@@ -266,13 +271,9 @@ public static class RbHis {
   public static void SetText(IntPtr h, string s) { SendMessage(h, 0x000C, IntPtr.Zero, s); }   // WM_SETTEXT（VB6 TextBox 會觸發 Change）
   public static void BmClick(IntPtr h) { PostMessage(h, 0x00F5, IntPtr.Zero, IntPtr.Zero); }    // BM_CLICK
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
-  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, uint pid);
-  [DllImport("kernel32.dll")] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr a, UIntPtr s, uint t, uint pr);
-  [DllImport("kernel32.dll")] static extern bool VirtualFreeEx(IntPtr p, IntPtr a, UIntPtr s, uint t);
-  [DllImport("kernel32.dll")] static extern bool WriteProcessMemory(IntPtr p, IntPtr a, byte[] b, UIntPtr n, out UIntPtr w);
-  [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr p, IntPtr a, byte[] b, UIntPtr n, out UIntPtr r);
-  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
 
   public static IntPtr FindById(IntPtr root, int id) {
     IntPtr found = IntPtr.Zero;
@@ -318,30 +319,41 @@ public static class RbHis {
     SendMessage(p, 0x0111, (IntPtr)(id & 0xFFFF), h);                       // WM_COMMAND / BN_CLICKED
   }
   public static int ListCount(IntPtr lv) { return (int)SendMessage(lv, 0x1004, IntPtr.Zero, IntPtr.Zero); }
-  // 跨程序讀某一列的位置（LVM_GETITEMRECT）
-  public static bool ItemRect(IntPtr lv, int i, out RECT rc) {
-    rc = new RECT(); uint pid; GetWindowThreadProcessId(lv, out pid);
-    IntPtr hp = OpenProcess(0x0008 | 0x0010 | 0x0020, false, pid);
-    if (hp == IntPtr.Zero) return false;
-    IntPtr mem = VirtualAllocEx(hp, IntPtr.Zero, (UIntPtr)16, 0x1000, 0x04);
-    try {
-      byte[] buf = new byte[16]; UIntPtr n;
-      WriteProcessMemory(hp, mem, buf, (UIntPtr)16, out n);
-      if ((int)SendMessage(lv, 0x100E, (IntPtr)i, mem) == 0) return false;
-      ReadProcessMemory(hp, mem, buf, (UIntPtr)16, out n);
-      rc.Left = BitConverter.ToInt32(buf, 0); rc.Top = BitConverter.ToInt32(buf, 4);
-      rc.Right = BitConverter.ToInt32(buf, 8); rc.Bottom = BitConverter.ToInt32(buf, 12);
-      return true;
-    } finally { VirtualFreeEx(hp, mem, UIntPtr.Zero, 0x8000); CloseHandle(hp); }
-  }
-  // 點某一列（點在「全稱」欄，避開最左邊的勾選框）
-  public static bool ClickRow(IntPtr lv, int i, int x) {
-    SendMessage(lv, 0x1013, (IntPtr)i, IntPtr.Zero);                       // LVM_ENSUREVISIBLE
-    RECT rc; if (!ItemRect(lv, i, out rc)) return false;
-    int y = (rc.Top + rc.Bottom) / 2;
-    IntPtr lp = (IntPtr)(((y & 0xFFFF) << 16) | (x & 0xFFFF));
+  // 點某一列：列的位置由 PowerShell 用 UI Automation 取得（螢幕座標），這裡換成清單內座標再送滑鼠訊息（點在「全稱」欄，避開最左邊的勾選框）
+  public static bool ClickAt(IntPtr lv, int x, int screenY) {
+    POINT p; p.X = 0; p.Y = screenY;
+    if (!ScreenToClient(lv, ref p)) return false;
+    IntPtr lp = (IntPtr)(((p.Y & 0xFFFF) << 16) | (x & 0xFFFF));
     PostMessage(lv, 0x0201, (IntPtr)1, lp); PostMessage(lv, 0x0202, IntPtr.Zero, lp);
     return true;
+  }
+  // 所有子視窗（列舉順序）
+  public static IntPtr[] Children(IntPtr root) {
+    List<IntPtr> list = new List<IntPtr>();
+    EnumChildWindows(root, delegate(IntPtr h, IntPtr l) { list.Add(h); return true; }, IntPtr.Zero);
+    return list.ToArray();
+  }
+  // 文字剛好是這個的按鈕（去掉空白和 &）
+  public static IntPtr FindByText(IntPtr root, string text) {
+    IntPtr found = IntPtr.Zero;
+    EnumChildWindows(root, delegate(IntPtr h, IntPtr l) {
+      StringBuilder sb = new StringBuilder(64); GetClassName(h, sb, 64);
+      if (sb.ToString().IndexOf("Button", StringComparison.OrdinalIgnoreCase) >= 0 && GetText(h).Replace("&", "").Replace(" ", "") == text) { found = h; return false; }
+      return true; }, IntPtr.Zero);
+    return found;
+  }
+  public static bool IsMultiline(IntPtr h) {
+    StringBuilder sb = new StringBuilder(64); GetClassName(h, sb, 64); string c = sb.ToString();
+    if (c.IndexOf("RichText", StringComparison.OrdinalIgnoreCase) >= 0 || c.IndexOf("RichEdit", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+    return (c.IndexOf("TextBox", StringComparison.OrdinalIgnoreCase) >= 0 || c.Equals("Edit", StringComparison.OrdinalIgnoreCase)) && (GetWindowLong(h, -16) & 0x4) != 0;   // ES_MULTILINE
+  }
+  // 報告全文格：看得到的多行文字框裡最下面的那個
+  public static IntPtr FindTextArea(IntPtr root) {
+    IntPtr best = IntPtr.Zero; int bestTop = int.MinValue;
+    EnumChildWindows(root, delegate(IntPtr h, IntPtr l) {
+      if (IsWindowVisible(h) && IsMultiline(h)) { RECT r; GetWindowRect(h, out r); if (r.Bottom - r.Top > 40 && r.Top > bestTop) { bestTop = r.Top; best = h; } }
+      return true; }, IntPtr.Zero);
+    return best;
   }
   // 備案：用鍵盤選列（Home 到第一列、再往下 i 次）
   public static void KeyToRow(IntPtr lv, int i) {
@@ -350,6 +362,22 @@ public static class RbHis {
   }
 }
 '@
+}
+
+# 點清單第 i 列：用 UI Automation 取得那一列的位置（不讀寫其他程式的記憶體）
+function Click-Row([IntPtr]$lv, [int]$i, [int]$x) {
+  if (-not ('System.Windows.Automation.AutomationElement' -as [type])) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes }
+  [void][RbHis]::SendMessage($lv, 0x1013, [IntPtr]$i, [IntPtr]::Zero)   # LVM_ENSUREVISIBLE
+  Start-Sleep -Milliseconds 100
+  try {
+    $el = [System.Windows.Automation.AutomationElement]::FromHandle($lv)
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $items = $el.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+    if ($i -ge $items.Count) { return $false }
+    $r = $items[$i].Current.BoundingRectangle
+    if ($r.IsEmpty -or $r.Height -le 0) { return $false }
+    return [RbHis]::ClickAt($lv, $x, [int](($r.Top + $r.Bottom) / 2))
+  } catch { return $false }
 }
 
 function Get-HisControls {
@@ -457,7 +485,7 @@ function Collect-HisPatient($c, $Src, [string]$mrn, [string]$runId, $fieldNames,
       if ((([RbHis]::GetText($c.Mrn)) -replace '\s', '') -ne $mrn) { Write-Host '  病人已換，停止這位' -ForegroundColor DarkYellow; return $got }
       $snap = Get-QrySnapshot $Src
       $f = $null
-      if ([RbHis]::ClickRow($c.List, $i, $His.RowClickX)) { $f = Wait-NewFile $Src $snap }
+      if (Click-Row $c.List $i $His.RowClickX) { $f = Wait-NewFile $Src $snap }
       if (-not $f) { [RbHis]::KeyToRow($c.List, $i); $f = Wait-NewFile $Src $snap }     # 備案：鍵盤
       $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; PatientId = $mrn; TimeRange = $t }
       if (-not $f) {
@@ -570,7 +598,7 @@ function Switch-InhPatient($inh, [string]$mrn) {
   if (Wait-QryMrn $mrn $Inh.WaitSec) { return 'query-bm' }
   $lv = [RbHis]::FindReportList($inh.Win)
   if ($lv -ne [IntPtr]::Zero -and [RbHis]::ListCount($lv) -ge 1) {
-    if ([RbHis]::ClickRow($lv, 0, $Inh.RowClickX) -and (Wait-QryMrn $mrn $Inh.WaitSec)) { return 'row' }
+    if ((Click-Row $lv 0 $Inh.RowClickX) -and (Wait-QryMrn $mrn $Inh.WaitSec)) { return 'row' }
     [RbHis]::KeyToRow($lv, 0)
     if (Wait-QryMrn $mrn $Inh.WaitSec) { return 'row-key' }
   }
@@ -634,6 +662,336 @@ function Invoke-HisDrive($Src, [string]$purpose, [string[]]$ids, [string]$listSo
     Write-Host '請把這段「結果」貼回給 Claude（不含病歷號）。打開 CSV 核對報告是不是這位病人的。' -ForegroundColor Cyan
     Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'drive'; source = $listSource; requested = $ids.Count; captured = $reports; note = ('done ok=' + $ok + ' fail=' + $fail + ' ' + $hs) }
   }
+}
+
+# ================= -Summary：院內「病歷彙總」逐位換人（Edge IE 模式網頁 → 檢驗 → qrylab）=================
+# 病歷彙總是網頁：用 Windows 內建的 UI Automation 讀畫面、填病歷號、按鈕；qrylab 用視窗訊息讀文字。不寫入其他程式的記憶體。
+# 每位：填病歷號 → 查詢 → 病歷借閱申請單（套用名單開始時你選的理由；申請單和預期不同就整批停）→ 檢驗 → 核對病人 → 逐列讀報告全文 → 按 qrylab「結束」。
+# qrylab 寫出的報告檔點別的檢查不會換，所以這個模式不讀檔，改讀下方報告全文，而且內容真的換了才存。
+# 病歷號、身分證號、姓名只在記憶體比對，不印在畫面、不寫進稽核紀錄。
+$Sum = @{
+  TitleMatch = '^病歷彙總'; FormText = '病歷借閱申請單'; QueryName = '查詢'; LabName = '檢驗'; ConfirmName = '確認'
+  Reasons    = @('臨床業務', '教學研究', '病歷審查', '統計分析', '電子病歷查閱')
+  IdText     = 0          # qrylab 報告全文那一格的控制項 id（0＝自動找：最下面的多行文字框；跑 -SumCheck 看）
+  FormWaitSec = 20; ReasonWaitSec = 300; PageWaitSec = 30; OpenWaitSec = 20; TextWaitSec = 8; CloseWaitSec = 10
+}
+$TwIdRe = '(?<![A-Za-z0-9])[A-Z][1289A-D]\d{8}(?!\d)'
+$SumLabels = @('查詢', '檢驗', '確認', '取消', '結束', '列印', '彙', '急', '門', '住', '中', '健', '藥', '癌', '會', '危', '手術', '麻', '放腫', 'eForm', '掃',
+  '病歷號', '姓名', '身分證', '身分證號', '性別', '生日', '院區', '科別', '類別', '期間', '病歷借閱申請單', '調閱理由', '其它', '其他') + $Sum.Reasons
+
+function Init-Uia { if (-not ('System.Windows.Automation.AutomationElement' -as [type])) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes } }
+function UName($e) { try { return (($e.Current.Name) -replace '\s', '') } catch { return '' } }
+function UType($e) { try { return ($e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '') } catch { return '' } }
+function Get-UiaAll($el) {
+  if (-not $el) { return @() }
+  try { return @($el.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) } catch { return @() }
+}
+function Get-TopWindows {
+  Init-Uia
+  try { return @([System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) } catch { return @() }
+}
+function Get-SumWindow { foreach ($w in (Get-TopWindows)) { if ((UName $w) -match $Sum.TitleMatch) { return $w } }; return $null }
+# 網頁本體（IE 模式的 Internet Explorer_Server）；找不到就用整個視窗
+function Get-SumDoc($win) {
+  if (-not $win) { return $null }
+  try {
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Internet Explorer_Server')
+    $d = $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+    if ($d) { return $d }
+  } catch {}
+  return $win
+}
+function Invoke-Uia($e) {
+  try { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); return $true } catch {}
+  try { $e.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); return $true } catch {}
+  try { $e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle(); return $true } catch {}
+  return $false
+}
+function Test-UiaSelected($e) {
+  try { return [bool]$e.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } catch {}
+  try { return ($e.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState.ToString() -eq 'On') } catch {}
+  return $false
+}
+function Get-UiaPatterns($e) {
+  $p = @()
+  foreach ($n in 'Invoke', 'Value', 'SelectionItem', 'Toggle') {
+    $t = ('System.Windows.Automation.' + $n + 'Pattern') -as [type]
+    try { [void]$e.GetCurrentPattern($t::Pattern); $p += $n } catch {}
+  }
+  return ($p -join '+')
+}
+# 去識別化：認得的按鈕／標籤原樣，其他中文→○、數字→#、英文→x
+function Mask-Txt([string]$s) {
+  $s = ($s -replace '\s', '')
+  if ($SumLabels -contains $s) { return $s }
+  $m = [regex]::Replace($s, '[\u4e00-\u9fff]', '○'); $m = [regex]::Replace($m, '\d', '#'); $m = [regex]::Replace($m, '[A-Za-z]', 'x')
+  if ($m.Length -gt 24) { $m = $m.Substring(0, 24) + '…' }
+  return $m
+}
+
+# 病歷彙總上方：病歷號框（查詢鈕同一列、在它左邊最近的文字框）和查詢鈕
+function Get-SumControls {
+  $win = Get-SumWindow
+  if (-not $win) { return @{ Err = '找不到「病歷彙總」視窗：請在 Edge（IE 模式）打開病歷彙總，並讓它停在最前面的分頁。' } }
+  $doc = Get-SumDoc $win
+  $all = Get-UiaAll $doc
+  $q = @($all | Where-Object { (UType $_) -eq 'Button' -and (UName $_) -eq $Sum.QueryName })
+  if ($q.Count -ne 1) { return @{ Err = ('病歷彙總上的「查詢」鈕找到 {0} 個（要剛好 1 個）。請跑「檢查病歷彙總畫面」貼回來。' -f $q.Count) } }
+  $qr = $q[0].Current.BoundingRectangle; $qy = ($qr.Top + $qr.Bottom) / 2
+  $ed = @($all | Where-Object { (UType $_) -eq 'Edit' } | Where-Object { $r = $_.Current.BoundingRectangle; ([Math]::Abs(($r.Top + $r.Bottom) / 2 - $qy) -lt 15) -and ($r.Right -le $qr.Left + 2) } |
+    Sort-Object { $qr.Left - $_.Current.BoundingRectangle.Right })
+  if (-not $ed.Count) { return @{ Err = '找不到「查詢」左邊的病歷號框。請跑「檢查病歷彙總畫面」貼回來。' } }
+  return @{ Win = $win; Doc = $doc; Mrn = $ed[0]; Query = $q[0] }
+}
+function Set-UiaValue($e, [string]$v) {
+  try { $p = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern); $p.SetValue($v); Start-Sleep -Milliseconds 200; return ((($p.Current.Value) -replace '\s', '') -eq $v) } catch { return $false }
+}
+# 病歷借閱申請單：網頁裡或另外跳出的視窗；回傳申請單所在的範圍
+function Find-SumForm($doc) {
+  if (@(Get-UiaAll $doc | Where-Object { (UName $_) -match $Sum.FormText }).Count) { return $doc }
+  foreach ($w in (Get-TopWindows)) {
+    if ((UName $w) -match '借閱|申請') { return $w }
+    if ((UName $w) -match $Sum.TitleMatch) { $d = Get-SumDoc $w; if ($d -and @(Get-UiaAll $d | Where-Object { (UName $_) -match $Sum.FormText }).Count) { return $d } }
+  }
+  return $null
+}
+# 套用名單開始時選的理由：理由選項和「確認」都要剛好一個，選好要確定已勾到才按確認；不符就回傳原因（整批停）
+function Submit-SumReason($form, [string]$reason) {
+  $all = Get-UiaAll $form
+  $opt = @($all | Where-Object { (UName $_) -eq $reason -and @('RadioButton', 'ListItem', 'CheckBox') -contains (UType $_) })
+  if ($opt.Count -ne 1) { return ('申請單上可以選的「{0}」找到 {1} 個（要剛好 1 個）' -f $reason, $opt.Count) }
+  $ok = @($all | Where-Object { (UType $_) -eq 'Button' -and (UName $_) -eq $Sum.ConfirmName })
+  if ($ok.Count -ne 1) { return ('申請單上的「確認」找到 {0} 個（要剛好 1 個）' -f $ok.Count) }
+  if (-not (Invoke-Uia $opt[0])) { return '選不到理由' }
+  Start-Sleep -Milliseconds 300
+  if (-not (Test-UiaSelected $opt[0])) { return '理由選了但沒有勾到' }
+  if (-not (Invoke-Uia $ok[0])) { return '按不到確認' }
+  return ''
+}
+# 彙總表目前這位：身分證號要剛好一個；姓名清單給 qrylab 比對
+function Get-SumPatient($doc) {
+  $names = @(Get-UiaAll $doc | ForEach-Object { UName $_ } | Where-Object { $_ })
+  $ids = @($names | ForEach-Object { [regex]::Matches($_, $TwIdRe) | ForEach-Object { $_.Value } } | Select-Object -Unique)
+  return @{ Id = $(if ($ids.Count -eq 1) { $ids[0] } else { '' }); Texts = $names }
+}
+function Find-SumLab($doc) { return @(Get-UiaAll $doc | Where-Object { (UName $_) -eq $Sum.LabName -and @('Button', 'Hyperlink', 'Image') -contains (UType $_) }) }
+
+# qrylab 左上角的身分證號＋姓名（姓名在同一格，或前後兩格內只有一個像姓名的）
+function Get-QryIdName([IntPtr]$w) {
+  $hs = [RbHis]::Children($w)
+  $tx = @($hs | ForEach-Object { (([RbHis]::GetText($_)) -replace '\s', '') })
+  $k = -1; $id = ''
+  for ($i = 0; $i -lt $tx.Count; $i++) { $m = [regex]::Matches($tx[$i], $TwIdRe); if ($m.Count) { if ($id -and $m[0].Value -ne $id) { return @{ Id = ''; Name = '' } }; if (-not $id) { $id = $m[0].Value; $k = $i } } }
+  if (-not $id) { return @{ Id = ''; Name = '' } }
+  $isName = { param($s) ($s -match '^[\u4e00-\u9fff·．]{2,6}$') -and ($SumLabels -notcontains $s) }
+  $same = ([regex]::Replace($tx[$k], $TwIdRe, '') -replace '[^\u4e00-\u9fff·．]', '')
+  if (& $isName $same) { return @{ Id = $id; Name = $same } }
+  $c = @(); for ($j = [Math]::Max(0, $k - 2); $j -le [Math]::Min($tx.Count - 1, $k + 2); $j++) { if ($j -ne $k -and (& $isName $tx[$j])) { $c += $tx[$j] } }
+  $c = @($c | Select-Object -Unique)
+  return @{ Id = $id; Name = $(if ($c.Count -eq 1) { $c[0] } else { '' }) }
+}
+# qrylab 是不是這位：先看病歷號欄（id 103）；讀不到才比身分證號＋姓名（兩樣都要和彙總表一致）。回傳 mrn／id+name／空字串
+function Test-QryPatient($c, [string]$mrn, $page) {
+  $m = if ($c.Mrn -ne [IntPtr]::Zero) { (([RbHis]::GetText($c.Mrn)) -replace '\s', '') } else { '' }
+  if (Is-Mrn $m) { if ($m -eq $mrn) { return 'mrn' } else { return '' } }
+  $q = Get-QryIdName $c.Win
+  if ($q.Id -and $q.Name -and $page.Id -and $q.Id -eq $page.Id -and @($page.Texts | Where-Object { $_ -eq $q.Name -or $_.Contains($q.Name) }).Count) { return 'id+name' }
+  return ''
+}
+function Get-QryTextBox([IntPtr]$w) { if ($Sum.IdText -gt 0) { return [RbHis]::FindById($w, $Sum.IdText) }; return [RbHis]::FindTextArea($w) }
+function Wait-TextChange([IntPtr]$h, [string]$prev) {
+  $deadline = (Get-Date).AddSeconds($Sum.TextWaitSec)
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 300
+    $t = [RbHis]::GetText($h)
+    if ($t.Trim() -and $t -ne $prev) { Start-Sleep -Milliseconds 300; if ([RbHis]::GetText($h) -eq $t) { return $t } }
+  }
+  return $null
+}
+function Close-Qry {
+  $c = Get-HisControls
+  if (-not $c) { return $true }
+  $b = [RbHis]::FindByText($c.Win, '結束')
+  if ($b -ne [IntPtr]::Zero) { [RbHis]::ClickButton($b) } else { [void][RbHis]::PostMessage($c.Win, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }   # WM_CLOSE
+  $deadline = (Get-Date).AddSeconds($Sum.CloseWaitSec)
+  while ((Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 400; if (-not [RbHis]::IsWindow($c.Win)) { return $true } }
+  return $false
+}
+function Wait-QryOpen {
+  $deadline = (Get-Date).AddSeconds($Sum.OpenWaitSec)
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 500
+    $c = Get-HisControls
+    if ($c -and $c.Query -ne [IntPtr]::Zero -and $c.List -ne [IntPtr]::Zero -and $c.Time -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 800; return (Get-HisControls) }
+  }
+  return $null
+}
+
+# 收一位：選檢查種類 → 每個時間範圍查一次 → 逐列點，等下方報告全文真的換了才存（沒換＝NOT_GOT）
+function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [string]$use, $fieldNames, $rows) {
+  $got = 0
+  $tb = Get-QryTextBox $c.Win
+  if ($tb -eq [IntPtr]::Zero) { Write-Host '  找不到 qrylab 的報告全文格，這位略過（請跑「檢查病歷彙總畫面」）' -ForegroundColor Red; return -1 }
+  if ($Src.HisCategory) {
+    $k = Find-OptionIndex ([RbHis]::ComboItems($c.Category)) $Src.HisCategory
+    if ($k -lt 0) { Write-Host ("  找不到檢查種類『{0}』，這位略過" -f $Src.HisCategory) -ForegroundColor Red; return -1 }
+    if ([RbHis]::ComboSel($c.Category) -ne $k) { [RbHis]::SelectCombo($c.Category, $k); Start-Sleep -Milliseconds 300 }
+  }
+  $seenTxt = @{}
+  $last = [RbHis]::GetText($tb)
+  foreach ($t in (Split-List $Src.HisTimeOptions)) {
+    $k = Find-OptionIndex ([RbHis]::ComboItems($c.Time)) $t
+    if ($k -lt 0) { Write-Host ("  找不到院區時間『{0}』，略過這個範圍" -f $t) -ForegroundColor Red; continue }
+    [RbHis]::SelectCombo($c.Time, $k); Start-Sleep -Milliseconds 300
+    [RbHis]::ClickButton($c.Query)
+    $n = Wait-ListStable $c.List
+    for ($i = 0; $i -lt $n; $i++) {
+      if (-not (Test-QryPatient $c $mrn $page)) { Write-Host '  qrylab 的病人對不上了，停止這位' -ForegroundColor DarkYellow; return $got }
+      $txt = $null
+      if (Click-Row $c.List $i $His.RowClickX) { $txt = Wait-TextChange $tb $last }
+      if ($null -eq $txt) { [RbHis]::KeyToRow($c.List, $i); $txt = Wait-TextChange $tb $last }   # 備案：鍵盤
+      $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; TimeRange = $t; Row = ($i + 1) }
+      if ($null -eq $txt) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = 'NOT_GOT'; $rows.Add([PSCustomObject]$base); continue }
+      $last = $txt
+      if ($seenTxt.ContainsKey($txt)) { continue }
+      $seenTxt[$txt] = $true
+      if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { continue }
+      $fields = Extract-Fields $txt $Src
+      foreach ($fn in $fieldNames) { $base[$fn] = if ($fields.Contains($fn)) { $fields[$fn] } else { '' } }
+      $base['Status'] = if ($fields.Count) { 'OK' } else { 'NO_FIELD' }
+      $rows.Add([PSCustomObject]$base); $got++
+    }
+  }
+  return $got
+}
+
+function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason, [string[]]$ids, [string]$listSource) {
+  $limit = if ($Max -gt 0) { [Math]::Min($Max, $Cfg.MaxCount) } else { $Cfg.MaxCount }
+  $ids = @($ids | ForEach-Object { ($_ -replace '\s', '') } | Where-Object { $_ })
+  $bad = @($ids | Where-Object { -not (Is-Mrn $_) }).Count
+  $ids = @($ids | Where-Object { Is-Mrn $_ } | Select-Object -Unique)
+  if ($bad) { Write-Host ("有 {0} 行不是病歷號格式，略過" -f $bad) -ForegroundColor DarkYellow }
+  if (-not $ids.Count) { Write-Host '清單裡沒有病歷號，沒有動作。' -ForegroundColor Yellow; return }
+  if ($ids.Count -gt $limit) { Write-Host ("這次上限 {0} 位，只跑前 {0} 位" -f $limit) -ForegroundColor DarkYellow; $ids = @($ids[0..($limit - 1)]) }
+  Init-HisApi
+  $sc = Get-SumControls
+  if ($sc.Err) { Write-Host $sc.Err -ForegroundColor Red; return }
+  $useName = if ($use -eq 'research') { '研究' } else { '臨床' }
+  $reasonShow = if ($reason) { $reason } else { '每位自己在網頁上選' }
+  Write-Host ''
+  Write-Host '=== 開始前請確認 ===' -ForegroundColor Cyan
+  Write-Host ("  用途：{0}（{1}）" -f $useName, $purpose)
+  Write-Host ("  調閱理由：{0}（套用到這份名單每一位）" -f $reasonShow)
+  Write-Host ("  人數：{0} 位，每位間隔 {1} 秒" -f $ids.Count, $Cfg.FixedWaitSec)
+  if ((Read-Host '確認無誤請輸入 Y 開始') -notmatch '^[Yy]$') { Write-Host '沒有開始。' -ForegroundColor Yellow; return }
+  $runId = New-RunId
+  $tag = if ($use -eq 'research') { 'research_' + (($purpose -replace '[^A-Za-z0-9-]', '_') -replace '_+', '_').Trim('_') } else { 'clinical' }
+  $outCsv = Join-Path $Cfg.OutDir ("{0}_summary_{1}_with_id.csv" -f ($Src.Name -replace '[^A-Za-z0-9_-]', '_'), $tag)
+  Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'summary'; source = $listSource; requested = $ids.Count; use = $useName; reason = $reasonShow; purpose = ('"' + $purpose + '"') }
+  $fieldNames = Get-FieldNames $Src
+  $rows = New-Object System.Collections.Generic.List[object]
+  $ok = 0; $skip = 0; $reports = 0; $stop = ''; $prevPageId = ''; $how = @{}
+  Write-Host ("病歷彙總（主題 {0}，{1} 位）：不要動病歷彙總和 qrylab；按 Q 停止。" -f $Src.Name, $ids.Count) -ForegroundColor Cyan
+  try {
+    if (-not (Close-Qry)) { $stop = 'qrylab 關不掉（請先手動按「結束」）'; return }
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+      if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true); if ($key.Key -eq 'Q') { $stop = '你按了 Q'; break } }
+      $mrn = $ids[$i]
+      $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $useName; PatientId = $mrn; TimeRange = ''; Row = '' }
+      $mark = { param($st) foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $st; $rows.Add([PSCustomObject]$base) }
+      Write-Host ("  第 {0}/{1} 位：查詢…（病歷號不顯示）" -f ($i + 1), $ids.Count)
+      $sc = Get-SumControls
+      if ($sc.Err) { $stop = $sc.Err; break }
+      if (-not (Set-UiaValue $sc.Mrn $mrn)) { & $mark 'FILL_FAIL'; $skip++; Write-Host '  病歷號填不進去，跳過' -ForegroundColor DarkYellow; continue }
+      if (-not (Invoke-Uia $sc.Query)) { $stop = '按不到病歷彙總的「查詢」'; break }
+      # 申請單一定會出現；沒出現或和預期不同就整批停
+      $form = $null; $deadline = (Get-Date).AddSeconds($Sum.FormWaitSec)
+      while (-not $form -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500; $form = Find-SumForm $sc.Doc }
+      if (-not $form) { $stop = '查詢後沒有出現「病歷借閱申請單」（和預期不同）'; break }
+      if ($reason) {
+        $err = Submit-SumReason $form $reason
+        if ($err) { $stop = '申請單和預期不同：' + $err; break }
+      } else {
+        Write-Host '  請在網頁上選調閱理由、按「確認」（工具在等你，不會幫你選）' -ForegroundColor Yellow
+      }
+      # 等申請單關掉、彙總表換成新的這位（身分證號要和上一位不同）、看得到「檢驗」
+      $wait = if ($reason) { $Sum.PageWaitSec } else { $Sum.ReasonWaitSec }
+      $page = $null; $lab = @(); $deadline = (Get-Date).AddSeconds($wait)
+      while ((Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 600
+        if (Find-SumForm $sc.Doc) { continue }
+        $win = Get-SumWindow; $doc = Get-SumDoc $win
+        $p = Get-SumPatient $doc; $lab = Find-SumLab $doc
+        if ($p.Id -and $p.Id -ne $prevPageId -and $lab.Count -eq 1) { $page = $p; break }
+      }
+      if (-not $page) { & $mark 'PAGE_FAIL'; $skip++; Write-Host '  彙總表沒有換成這位（或「檢驗」不只一個），跳過' -ForegroundColor DarkYellow; continue }
+      $prevPageId = $page.Id
+      if (-not (Invoke-Uia $lab[0])) { & $mark 'LAB_FAIL'; $skip++; Write-Host '  按不到「檢驗」，跳過' -ForegroundColor DarkYellow; continue }
+      $c = Wait-QryOpen
+      if (-not $c) { & $mark 'QRY_FAIL'; $skip++; Write-Host '  qrylab 沒有打開，跳過' -ForegroundColor DarkYellow; continue }
+      $h = Test-QryPatient $c $mrn $page
+      if (-not $h) { & $mark 'MISMATCH'; $skip++; Write-Host '  qrylab 的病人和這位對不上，跳過' -ForegroundColor DarkYellow }
+      else {
+        $how[$h] = 1 + [int]$how[$h]
+        $g = Collect-SumPatient $c $Src $mrn $page $runId $useName $fieldNames $rows
+        if ($g -lt 0) { & $mark 'NO_TEXTBOX'; $skip++ }
+        else { $reports += $g; $ok++; if (-not $g) { & $mark 'NO_REPORT' }; Write-Host ("  第 {0} 位完成（核對方式 {1}）：收 {2} 份報告" -f ($i + 1), $h, $g) -ForegroundColor Green }
+      }
+      if (-not (Close-Qry)) { $stop = 'qrylab 關不掉，無法確保下一位是新的畫面'; break }
+      if ($i -lt $ids.Count - 1) { Start-Sleep -Seconds $Cfg.FixedWaitSec }
+    }
+  } finally {
+    $hs = (($how.Keys | Sort-Object | ForEach-Object { $_ + '=' + $how[$_] }) -join ' ')
+    if ($rows.Count -gt 0) { $written = Save-Rows $rows $outCsv $runId; Write-Host ("寫入（本機）{0}" -f $written) -ForegroundColor Green; if ($Deid) { Emit-Deid $rows $runId $Src.Name } }
+    Write-Host ''
+    if ($stop) { Write-Host ('整批停止：' + $stop) -ForegroundColor Red }
+    Write-Host ("結果：完成 {0} 位、跳過 {1} 位、共 {2} 份報告；核對方式 {3}" -f $ok, $skip, $reports, $hs) -ForegroundColor Cyan
+    Write-Host '請把這段「結果」貼回給 Claude（不含病歷號）。打開 CSV 核對報告是不是這位病人的。' -ForegroundColor Cyan
+    Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'summary'; source = $listSource; requested = $ids.Count; captured = $reports; use = $useName; reason = $reasonShow; note = ('done ok=' + $ok + ' skip=' + $skip + ' ' + $hs + $(if ($stop) { ' stopped' } else { '' })) }
+  }
+}
+
+# -SumCheck：只讀，列出病歷彙總和 qrylab 畫面上的元件（去識別化），不點、不填任何東西
+function Invoke-SumCheck {
+  Init-HisApi
+  Write-Host '=== 病歷彙總畫面檢查（只讀，不點、不填；可安全貼回給 Claude）===' -ForegroundColor Cyan
+  $win = Get-SumWindow
+  if (-not $win) { Write-Host '找不到「病歷彙總」視窗：請在 Edge（IE 模式）打開，並停在最前面的分頁。' -ForegroundColor Yellow }
+  else {
+    $doc = Get-SumDoc $win
+    Write-Host ('  網頁本體：' + $(if ($doc -ne $win) { '找到（IE 模式）' } else { '沒找到，用整個視窗' }))
+    $all = Get-UiaAll $doc
+    $keep = @('Button', 'Edit', 'Hyperlink', 'RadioButton', 'ComboBox', 'ListItem', 'CheckBox', 'Image')
+    $n = 0
+    foreach ($e in $all) {
+      $t = UType $e; if ($keep -notcontains $t) { continue }
+      $n++; if ($n -gt 120) { Write-Host '  …（只列前 120 個）'; break }
+      Write-Host ('  {0,-12} {1,-14} {2}' -f $t, (Mask-Txt (UName $e)), (Get-UiaPatterns $e))
+    }
+    $p = Get-SumPatient $doc
+    Write-Host ('  畫面上像身分證號的：' + @($p.Texts | ForEach-Object { [regex]::Matches($_, $TwIdRe) | ForEach-Object { $_.Value } } | Select-Object -Unique).Count + ' 個（不顯示）')
+    Write-Host ('  病歷借閱申請單：' + $(if (Find-SumForm $doc) { '現在有出現' } else { '現在沒有' }))
+    $sc = Get-SumControls
+    Write-Host ('  病歷號框＋查詢鈕：' + $(if ($sc.Err) { $sc.Err } else { 'OK' }))
+    Write-Host ('  「檢驗」：' + (Find-SumLab $doc).Count + ' 個')
+  }
+  $c = Get-HisControls
+  if (-not $c) { Write-Host '  qrylab 沒開（要看 qrylab 的部分，先從彙總表按「檢驗」再跑一次）'; return }
+  Write-Host '  — qrylab 子視窗（id、種類、位置、文字形狀）—' -ForegroundColor Yellow
+  foreach ($h in [RbHis]::Children($c.Win)) {
+    $cls = New-Object Text.StringBuilder 64; [void][RbHis]::GetClassName($h, $cls, 64)
+    $r = New-Object RbHis+RECT; [void][RbHis]::GetWindowRect($h, [ref]$r)
+    $tx = [RbHis]::GetText($h)
+    Write-Host ('  id {0,-5} {1,-22} {2},{3} {4}x{5} 多行={6} 字數={7} {8}' -f [RbHis]::GetDlgCtrlID($h), $cls, $r.Left, $r.Top, ($r.Right - $r.Left), ($r.Bottom - $r.Top), [RbHis]::IsMultiline($h), $tx.Length, (Mask-Txt $tx))
+  }
+  $m = if ($c.Mrn -ne [IntPtr]::Zero) { (([RbHis]::GetText($c.Mrn)) -replace '\s', '') } else { '' }
+  Write-Host ('  id 103 病歷號：' + $(if (Is-Mrn $m) { '讀得到（不顯示）' } else { '讀不到' }))
+  $q = Get-QryIdName $c.Win
+  Write-Host ('  身分證號：' + $(if ($q.Id) { '找到' } else { '沒找到' }) + '；姓名：' + $(if ($q.Name) { '找到' } else { '沒找到' }) + '（都不顯示）')
+  $tb = Get-QryTextBox $c.Win
+  Write-Host ('  報告全文格：' + $(if ($tb -ne [IntPtr]::Zero) { 'id ' + [RbHis]::GetDlgCtrlID($tb) } else { '沒找到' }))
+  Write-Host ''
+  Write-Host '這一步沒有點、沒有改任何東西。請把整段貼回給 Claude。' -ForegroundColor DarkCyan
 }
 
 # ---- HIS 查詢觸發（-Auto／-Manual 用）：qrylab 換病人要靠醫囑系統點選，所以清單模式還接不上；請改用 -Follow ----
@@ -918,6 +1276,29 @@ if ($ListSources) { Show-Sources; return }
 if ($SelfTest)    { Invoke-SelfTest; return }
 if ($Describe)    { $src = Resolve-Source $Source; if ($src) { Invoke-Describe $src }; return }
 if ($HisCheck)    { $src = Resolve-Source $Source; if ($src) { Invoke-HisCheck $src }; return }
+if ($SumCheck)    { Invoke-SumCheck; return }
+if ($Summary) {
+  $src = Resolve-Source $Source; if (-not $src) { return }
+  if ($Use -and @('clinical', 'research') -notcontains $Use) { Write-Host '-Use 只能是 clinical 或 research。' -ForegroundColor Red; return }
+  if (-not $Use) {
+    $a = Read-Host '這份名單的用途（一份名單只能一種）：1 臨床  2 研究'
+    $Use = switch ($a.Trim()) { '1' { 'clinical' } '2' { 'research' } default { '' } }
+    if (-not $Use) { Write-Host '要選 1 或 2 才會跑。' -ForegroundColor Red; return }
+  }
+  if ($Use -eq 'research') { if ([string]::IsNullOrWhiteSpace($Purpose)) { $Purpose = Read-Host 'IRB 編號' } }
+  elseif ([string]::IsNullOrWhiteSpace($Purpose)) { $Purpose = Read-Host '臨床用途說明（例如 門診追蹤 12/28）' }
+  if ([string]::IsNullOrWhiteSpace($Purpose) -or $Purpose.Trim().Length -lt 3) { Write-Host $(if ($Use -eq 'research') { '研究一定要填 IRB 編號。' } else { '一定要填用途才會跑。' }) -ForegroundColor Red; return }
+  Write-Host '調閱理由（套用到這份名單每一位；沒有預設，請自己選）：'
+  for ($k = 0; $k -lt $Sum.Reasons.Count; $k++) { Write-Host ('  {0} {1}' -f ($k + 1), $Sum.Reasons[$k]) }
+  Write-Host ('  {0} 每位自己在網頁上選' -f ($Sum.Reasons.Count + 1))
+  $a = (Read-Host '請選').Trim(); $n = 0
+  if (-not [int]::TryParse($a, [ref]$n) -or $n -lt 1 -or $n -gt $Sum.Reasons.Count + 1) { Write-Host '沒有選理由，不會跑。' -ForegroundColor Red; return }
+  $reason = if ($n -le $Sum.Reasons.Count) { $Sum.Reasons[$n - 1] } else { '' }
+  if ($List) { if (-not (Test-Path $List)) { Write-Host ("找不到清單檔：{0}" -f $List) -ForegroundColor Yellow; return }; $ids = @(Get-Content -LiteralPath $List); $ls = $List }
+  else { $ids = @(Get-ManualList); $ls = 'manual-input' }
+  Invoke-HisSummary $src $Use $Purpose.Trim() $reason $ids $ls
+  return
+}
 if ($Drive) {
   $src = Resolve-Source $Source; if (-not $src) { return }
   if ([string]::IsNullOrWhiteSpace($Purpose)) { $Purpose = Read-Host '用途（照護說明，或研究收案的 IRB 編號）' }

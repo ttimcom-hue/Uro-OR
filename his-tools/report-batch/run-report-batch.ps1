@@ -16,8 +16,14 @@ Write-Host '  5) 檢查 qrylab 視窗（只讀，不點）'
 Write-Host '  6) 離線自我測試'
 Write-Host '  7) 列出有哪些研究主題'
 Write-Host ''
-$c = Read-Host '請選 1-7'
+Write-Host '  院內「病歷彙總」（Edge IE 模式打開病歷彙總）：'
+Write-Host '  8) 病歷彙總小測試（1～2 位；開始時選一次用途和調閱理由）'
+Write-Host '  9) 病歷彙總（貼病歷號清單，每次上限 20 位）'
+Write-Host '  0) 檢查病歷彙總畫面（只讀，不點）'
+Write-Host ''
+$c = Read-Host '請選 0-9'
 if ($c -eq '6') { Run @('-SelfTest'); Read-Host '按 Enter 結束'; return }
+if ($c -eq '0') { Run @('-SumCheck'); Read-Host '按 Enter 結束'; return }
 if ($c -eq '7') { Run @('-ListSources'); Read-Host '按 Enter 結束'; return }
 $src = Read-Host '研究主題（直接 Enter 用預設 exam-reports）'
 $srcArgs = @(); if ($src.Trim()) { $srcArgs = @('-Source', $src.Trim()) }
@@ -27,6 +33,8 @@ switch ($c) {
   '3' { $l = Read-Host '清單檔路徑（一行一個病歷號）'; Run (@('-Drive', '-List', $l) + $srcArgs) }
   '4' { Run (@('-Follow') + $srcArgs) }
   '5' { Run (@('-HisCheck') + $srcArgs) }
+  '8' { Run (@('-Summary', '-Max', '2') + $srcArgs) }
+  '9' { Run (@('-Summary') + $srcArgs) }
   default { Write-Host '沒有這個選項。' }
 }
 Read-Host '按 Enter 結束'
