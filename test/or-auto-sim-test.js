@@ -17,7 +17,7 @@ function setup() {
   const out = path.join(dir, '手術工作表.txt');
   fs.writeFileSync(path.join(dir, 'or-sync-local.ini'), [
     'AutoOutFile = ' + out, 'TempFile = ' + out, 'OutDir = ' + path.join(dir, 'out'),
-    'UploadUrl = http://127.0.0.1:' + srv.address().port + '/exec', 'UploadKey = fakekey', 'AutoReactSec = 2', 'Clipboard = false', ''].join('\n'), 'utf8');
+    'UploadUrl = http://127.0.0.1:' + srv.address().port + '/exec', 'UploadKey = fakekey', 'AutoReactSec = 2', 'AutoSheetSec = 2', 'Clipboard = false', ''].join('\n'), 'utf8');
   return dir;
 }
 function run(scenario, mode, day) {
@@ -115,6 +115,14 @@ async function main() {
     assert.strictEqual(r.exit, 3, r.log); assert.ok(/兩種按法都沒反應/.test(r.log), r.log);
     assert.strictEqual(r.events.filter(e => /瀏覽\/轉檔$/.test(e)).length, 1, '只補按一次');
     safe(r, '兩種都沒反應');
+
+    // 6d. 轉檔開了 Excel、沒有匯出檔：Excel 算有反應（不補按、不關），列出匯出資料夾最近的檔再停
+    r = await run('excel', 'Once', roc(1));
+    assert.strictEqual(r.exit, 3, r.log);
+    assert.ok(/新視窗：類別 XLMAIN，標題「活頁簿1 - Excel」/.test(r.log) && /最近 15 分鐘改過的檔/.test(r.log), r.log);
+    assert.ok(!/BM_CLICK/.test(r.log) && !r.events.some(e => /瀏覽\/轉檔$/.test(e)) && !r.events.some(e => /^close XLMAIN/.test(e)), 'Excel 開了就不補按、不關 Excel');
+    assert.ok(r.tops.includes('XLMAIN:活頁簿1 - Excel'));
+    safe(r, 'Excel');
 
     // 7. 正式：逐日 −2～+3、再查黃主任（日期清空），最後合併上傳
     const n1 = ups.length;

@@ -188,6 +188,7 @@ public static class Sim {
       Win("WindowsForms10.BUTTON.app.0.2360855_r3_ad1", "離開", br);
       return;
     }
+    if (e.Act == "export" && Scenario == "excel") { Ev("export to excel"); Win("XLMAIN", "活頁簿1 - Excel", null).Pid = 50; return; }   // 這台電腦轉檔開 Excel、沒有匯出檔
     if (e.Act == "export" && (Scenario == "uiafail" || Scenario == "deadbtn")) { Ev("export ignored"); Win("Chrome_WidgetWin_1", "", null).Pid = 30; Win("Xaml_WindowedPopupClass", "快顯主機", null).Pid = 32; return; }   // 別的程式剛好跳出視窗：不能當成反應   // UI 自動化按了沒反應
     if (e.Act == "export") {
       // 假刀表（新版格式），病歷號是假的 8 碼
