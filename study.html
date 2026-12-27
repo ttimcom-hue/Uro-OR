@@ -255,7 +255,7 @@ const OK_='study:oral';
 const TOPICS=['結石','前列腺疾病含癌症','腎臟／輸尿管／膀胱腫瘤','腎上腺＆外生殖器腫瘤','生理解剖','排尿功能障礙＆女性泌尿','男性學（含生殖）','小兒泌尿','移植','感染','手術及併發症','外傷'];
 const MK='study:mock';
 const QK='study:queue';
-let tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={},P=null,pErr='',pBusy=false,topic='',PL=null,plErr='',plBusy=false,X=null,XR=null,xErr='',xBusy=false,xTimer=0,xOnlyWrong=false,MM='quiz',MY='',MI=null,OR=null,OS=null,oErr='',oBusy=false,oWarn='',rec=null,OI=null,FP=null,FS=[],otick=0,orec=null,orecChunks=[],CL=null,RL=null,IM=null,IMR=null,imErr='',imBusy=false,imKind='',imTopic='';
+let qCh=0,qRe=false,qcBusy=false,tab='today',D=null,err='',busy=false,cur=0,t0=0,ans={},flagged={},P=null,pErr='',pBusy=false,topic='',PL=null,plErr='',plBusy=false,X=null,XR=null,xErr='',xBusy=false,xTimer=0,xOnlyWrong=false,MM='quiz',MY='',MI=null,OR=null,OS=null,oErr='',oBusy=false,oWarn='',rec=null,OI=null,FP=null,FS=[],otick=0,orec=null,orecChunks=[],CL=null,RL=null,IM=null,IMR=null,imErr='',imBusy=false,imKind='',imTopic='';
 
 async function api(action,body){
  const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action},body||{})))});
@@ -274,7 +274,7 @@ const cSet=(k,v)=>{try{const me=AUTH.me();if(!me||!v)return;const s=JSON.stringi
 const cClr=()=>{try{Object.keys(localStorage).filter(k=>k.startsWith(CK)).forEach(k=>localStorage.removeItem(k))}catch(e){}};
 const stale=x=>!x||!!x._c;
 // 今日題目：答過的從本機那份拿掉，下次打開從還沒做的開始（和伺服器排的一樣）
-const saveToday=()=>{if(D&&!topic&&D.items)cSet('today',Object.assign({},D,{items:D.items.filter(x=>!ans[x.id])}))};
+const saveToday=()=>{if(D&&!topic&&!qCh&&D.items)cSet('today',Object.assign({},D,{items:D.items.filter(x=>!ans[x.id])}))};
 
 /* 外院帳號（伺服器回 inside:false）：不顯示科內網站的連結，帳號鈕改成登出；公用題庫與自己上傳的題庫照常用 */
 const OUT=()=>!!(D&&D.inside===false);
@@ -283,15 +283,21 @@ function head(){$('#tabs').innerHTML=tabsHtml();$('#tools').innerHTML=(window.AU
  $('#hsub').textContent=D&&D.exam?`距離專科考試 ${D.exam.days} 天（${D.exam.date.replace(/-/g,'/')}）`:'泌尿專科考試準備'}
 
 async function load(){if(busy)return;busy=true;err='';
- if(!D&&!topic){const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items)){D=c;cur=0;ans={};flagged={}}}
+ const c0=qCh;if(!D&&!topic&&!qCh){const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items)){D=c;cur=0;ans={};flagged={}}}
  render();
- try{await flush();const n=await api('study.today',topic?{topic}:{});n.on=!!(n.done||n.anki);if(!topic)cSet('today',n);
+ try{await flush();const n=await api('study.today',qCh?{ch:qCh}:topic?{topic}:{});n.on=!!(n.done||n.anki);if(!topic&&!c0&&!qRe)cSet('today',n);
   if(D&&D._c&&Object.keys(ans).length){D=Object.assign(n,{items:D.items,on:D.on||n.on});saveToday()}   // 已經在做本機那份：題目不換，只更新統計
   else{D=n;cur=0;ans={};flagged={};RW=null}}
  catch(e){err=e.message;D=null}
- busy=false;if(again){again=false;if(D)D._c=1;return load()}   // 讀取途中改了考試日期：再讀一次
+ busy=false;if(qRe){qRe=again=false;D=null;return load()}   // 讀取途中換成練某一章
+ if(again){again=false;if(D)D._c=1;return load()}   // 讀取途中改了考試日期：再讀一次
  render();if(D&&!err)loadGame()}
 
+/* 只練一章：#quiz-73（計畫、單字卡、Notion 筆記的連結用）。0＝回到每日題目 */
+function goQuiz(ch){qCh=ch;topic='';D=null;RW=null;cur=0;ans={};flagged={};err='';if(busy)qRe=true;else if(AUTH.known()&&AUTH.on()&&AUTH.signedIn())load();else render()}
+async function quizGen(){if(qcBusy||!qCh)return;const ch=qCh;qcBusy=true;render();try{const r=await api('study.qgen',{ch,n:5});if(!r.added)throw new Error('這次沒有出到新的題目，請再試一次');toastMsg(`出了 ${r.added} 題`);qcBusy=false;QD=null;if(BI)BI._c=1;if(qCh===ch)goQuiz(ch)}catch(e){alert('出題失敗：'+e.message)}qcBusy=false;render()}
+async function draftDecide(id,ok){const it=D&&D.items.find(x=>x.id===id);if(!it||it._b)return;it._b=1;render();try{await api('study.qdecide',{id,ok});it.draft=0;it.kept=ok?1:2;QD=null;if(BI)BI._c=1}catch(e){alert(e.message)}it._b=0;render()}
+const genBtn=()=>`<button class="btn small" data-act="quizgen" ${qcBusy?'disabled':''}>${qcBusy?'AI 出題中…':'✨ 請 AI 再出 5 題'}</button>`;
 function gate(){
  if(!AUTH.known())return '<p class="muted">載入中…</p>';
  if(!AUTH.on())return '<div class="card">登入功能尚未啟用（Code.gs 的 GOOGLE_CLIENT_ID）。</div>';
@@ -325,7 +331,7 @@ function question(){const N=D.items.length,it=D.items[cur],a=ans[it.id];
  <div class="bar"><i style="width:${Math.round(Object.keys(ans).length/N*100)}%"></i></div>
  <div class="qtext">${esc(it.q)}</div>${it.opts.map((o,k)=>optHtml(it,k,o)).join('')}
  ${a?`<div class="verdict ${a.ok?'ok':'no'}">${a.ok?'✓ 答對了':'✗ 答錯了，正確答案 '+esc(String(it.ans).split('/').join(' 或 '))+(/\//.test(it.ans)?'（更正後皆給分）':'')}</div>${expHtml(it)}${srcHtml(it)}${relHtml(it)}${a.ok?'':'<p class="muted" style="margin:4px 0">答錯的題目會自動收進「錯題」分頁，可以寫下自己的盲點、匯出到 Anki／NotebookLM。</p>'}
- <div class="row"><button class="btn" data-act="next">${cur+1<N?'下一題 →':'看今天的結果'}</button>${a.ok?(a.guess?'<span class="tag">🤔 猜的，明天再出一次</span>':'<button class="btn ghost small" data-act="guess" title="鍵盤 G">🤔 其實是猜的</button>'):''}${flagged[it.id]?`<span class="muted">${flagged[it.id]===2?'已回報，管理者會核對':'已標記待查，會人工核對'}</span>`:'<button class="btn ghost small" data-act="flag">⚠️ 這題有問題</button>'}</div>`:'<p class="muted" style="margin:8px 0 0">按選項作答（鍵盤 1–5 或 A–E；答對但其實是猜的，按 G）</p>'}</div>`}
+ <div class="row"><button class="btn" data-act="next">${cur+1<N?'下一題 →':'看今天的結果'}</button>${it.draft?`<span class="muted">AI 依筆記出的，還沒核對：</span><button class="btn ghost small" data-act="dok" data-id="${esc(it.id)}" ${it._b?'disabled':''}>✓ 沒問題，留著</button><button class="btn ghost small" data-act="dno" data-id="${esc(it.id)}" ${it._b?'disabled':''}>✗ 有錯，刪掉</button>`:it.kept?`<span class="muted">${it.kept===1?'✓ 已放進我的題庫':'已刪掉'}</span>`:''}${a.ok?(a.guess?'<span class="tag">🤔 猜的，明天再出一次</span>':'<button class="btn ghost small" data-act="guess" title="鍵盤 G">🤔 其實是猜的</button>'):''}${flagged[it.id]?`<span class="muted">${flagged[it.id]===2?'已回報，管理者會核對':'已標記待查，會人工核對'}</span>`:(it.draft||it.kept?'':'<button class="btn ghost small" data-act="flag">⚠️ 這題有問題</button>')}</div>`:'<p class="muted" style="margin:8px 0 0">按選項作答（鍵盤 1–5 或 A–E；答對但其實是猜的，按 G）</p>'}</div>`}
 
 // ---------- 遊戲化（study.game：伺服器從紀錄算經驗值；答題當下先在本機加分）----------
 let G=null,gCombo=0,gTimer=null;const GK='study:ach',GCK='study:chest';
@@ -401,6 +407,7 @@ function rwView(){const it=RW.q[0],done=RW.n-RW.q.length;
 
 function summary(){const L=Object.values(ans),ok=L.filter(x=>x.ok).length;
  const none=!D.items.length;
+ if(none&&qCh)return `<div class="card center"><div class="big">✏️</div><h2>${D.chap&&D.chap.all?'這章今天沒有要做的題目了':'這章還沒有題目'}</h2><p class="muted">AI 會只看這一章的 Notion 筆記出單選題，附解析和出處。</p><div class="row" style="justify-content:center;flex-wrap:wrap">${genBtn()}${D.chap?`<button class="btn ghost small" data-act="practice" data-topic="${esc(D.chap.topic)}">改練「${esc(D.chap.topic)}」全部題目</button>`:''}</div></div>`;
  return `<div class="card center"><div class="big">${none?(D.bank?'🎉':'📭'):'✅'}</div>
  ${none?(D.bank?'<h2>今天的題目都做完了</h2><p class="muted">到期的複習題與今天的新題都做完了，明天再來。</p>':'<h2>題庫還沒有題目</h2><p class="muted">筆記流程 ⑦ 考點卡會自動把選擇題寫進題庫（notes 設定 STUDY_SHEET_ID），也可以在試算表「題目」分頁手動加考古題。</p>')
  :`<h2>這一輪完成 ${L.length} 題</h2><p>答對 <b class="t">${ok}</b> 題，正確率 <b class="t">${L.length?Math.round(ok/L.length*100):0}%</b></p><p class="muted">答錯的題目明天會再出現；答對的依盒號隔幾天再複習。</p>`}
@@ -414,7 +421,7 @@ function logCard(){return `<div class="card"><h2>📝 今天的讀書紀錄</h2>
 
 function todayView(){const g=gate();if(g)return g;
  const allDone=cur>=D.items.length;
- const tb=topic?`<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>🎯 主題練習：<b>${esc(topic)}</b>（${D.items.length} 題）</span><button class="btn ghost small" data-act="notopic">回到每日題目</button></div>`:'';
+ const x=D.chap,tb=qCh?`<div class="card"><div>✏️ <b>Ch ${qCh}${x?' '+esc(x.name):''}</b>（${D.items.length} 題）</div><div class="row" style="flex-wrap:wrap;margin-top:8px">${x&&x.link?`<a class="btn ghost small" href="${esc(x.link)}" target="_blank" rel="noopener">📖 筆記</a>`:''}<a class="btn ghost small" href="#cards-${qCh}">🗂 單字卡</a>${D.items.length?genBtn():''}<button class="btn ghost small" data-act="notopic">回到每日題目</button></div></div>`:topic?`<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>🎯 主題練習：<b>${esc(topic)}</b>（${D.items.length} 題）</span><button class="btn ghost small" data-act="notopic">回到每日題目</button></div>`:'';
  const w=D.week,wb=w?`<a class="wk ${w.behind?'late':''}" href="#plan">📅 本週　${w.reading&&w.chGoal?`讀 <b class="t">${w.chDone}/${w.chGoal}</b> 章｜`:''}做題 <b class="t">${w.qDone}/${w.qGoal}</b>${w.behind?'　<span class="warn">落後了</span>':''}　→ 看計畫</a>`:'';
  return gBar()+stats()+sprintCard()+wb+tb+(allDone?(RW?rwView():summary()):question())+gBoss()+gQuests()+logCard()}
 
@@ -509,7 +516,7 @@ async function loadPlan(){if(plBusy)return;plBusy=true;plErr='';render();if(!FO)
  const s=plSeq;try{const p=await api('study.plan');if(s===plSeq){PL=p;cSet('plan',PL);syncWk()}}catch(e){if(s===plSeq){plErr=e.message;PL=null}}plBusy=false;render()}
 async function toggleRead(ch,done){plBusy=true;render();try{PL=await api('study.read',{ch,done});P=null;syncWk()}catch(e){alert('存不起來：'+e.message)}plBusy=false;render()}
 async function saveGoal(){const c=$('#gch').value,q=$('#gq').value;try{PL=await api('study.planSet',{chapters:c,questions:q});plSeq++;delete PD.gch;delete PD.gq;syncWk()}catch(e){alert('存不起來：'+e.message)}render()}
-async function saveExam(v){try{PL=await api('study.planSet',{exam:v});plSeq++;delete PD.gexam;P=null;topic='';if(D)D._c=1;cSet('plan',PL);render();if(busy)again=true;else load()}catch(e){alert('存不起來：'+e.message)}}
+async function saveExam(v){try{PL=await api('study.planSet',{exam:v});plSeq++;delete PD.gexam;P=null;topic='';if(qCh){qCh=0;D=null}if(D)D._c=1;cSet('plan',PL);render();if(busy)again=true;else load()}catch(e){alert('存不起來：'+e.message)}}
 const ymd=d=>String(d||'').replace(/-/g,'/');
 function examCard(){const x=PL.exam;if(!x)return '';
  return `<div class="card"><h2>🏁 我的考試日期</h2><div class="row"><input id="gexam" type="date" value="${esc(PD.gexam??x.date)}" aria-label="我的考試日期"><button class="btn small" data-act="examsave">儲存</button>${x.mine?'<button class="btn ghost small" data-act="examclr">改回科內預設</button>':'<span class="muted">目前用科內預設的日期</span>'}</div>
@@ -533,7 +540,7 @@ function planView(){const g=gate();if(g&&!D)return g;
  <label>題 <input id="gq" type="number" min="0" max="500" inputmode="numeric" value="${esc(PD.gq??(q.custom?q.goal:''))}" placeholder="自動 ${q.auto}"></label><button class="btn small" data-act="goalsave">儲存</button></div><p class="muted" style="margin:6px 0 0">空白＝自動（章數：階段剩下的章平均分到每週；題數：每日題數 × 7）。</p></details></div>
  ${examCard()}
  ${focusCard()}
- ${ph.reading?`<div class="card"><h2>本週要讀</h2>${c.list.length?c.list.map(x=>`<button class="chk ${x.read?'on':''}" data-read="${x.ch}" data-on="${x.read?1:0}" ${plBusy?'disabled':''}><span class="bx">${x.read?'✓':''}</span><span><b>Ch ${x.ch}</b> ${esc(x.name)}<br><span class="muted">${esc(x.topic)}・${esc(x.pri)}優先${x.link?`　<a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📖 筆記</a>`:''}　<a href="#cards-${x.ch}" onclick="event.stopPropagation()">🗂 考自己</a></span></span></button>`).join(''):`<p class="muted">${c.unread?'本週目標已經讀完 🎉':'這個階段的章節都讀完了 🎉'}</p>`}
+ ${ph.reading?`<div class="card"><h2>本週要讀</h2>${c.list.length?c.list.map(x=>`<button class="chk ${x.read?'on':''}" data-read="${x.ch}" data-on="${x.read?1:0}" ${plBusy?'disabled':''}><span class="bx">${x.read?'✓':''}</span><span><b>Ch ${x.ch}</b> ${esc(x.name)}<br><span class="muted">${esc(x.topic)}・${esc(x.pri)}優先${x.link?`　<a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📖 筆記</a>`:''}　<a href="#cards-${x.ch}" onclick="event.stopPropagation()">🗂 考自己</a>　<a href="#quiz-${x.ch}" onclick="event.stopPropagation()">✏️ 模擬題</a></span></span></button>`).join(''):`<p class="muted">${c.unread?'本週目標已經讀完 🎉':'這個階段的章節都讀完了 🎉'}</p>`}
  <p class="muted" style="margin:6px 0 0">讀完就按一下，會記下日期（寫進題庫試算表的章節分頁）。</p>
  ${c.unread?`<p class="${c.late?'warn':'muted'}" style="margin:6px 0 0">還有 ${c.unread} 章沒讀（共 ${c.total} 章）。照每週 ${c.goal} 章，${c.finish?`預計 ${c.finish.replace(/-/g,'/')} 讀完${c.late?`，晚於階段結束 ${ph.to.replace(/-/g,'/')}，要加快或調高目標`:''}`:'目標設 0 就不會排進度'}。</p>`:''}</div>
  ${p.upcoming.length?`<div class="card"><h2>接下來幾週</h2>${p.upcoming.map(u=>`<div class="rv"><b>${wkFmt(u.wk)} 起那週</b><br>${u.chs.map(x=>`Ch ${x.ch} ${esc(x.name)}`).join('<br>')}</div>`).join('')}</div>`:''}`:''}`}
@@ -717,8 +724,10 @@ document.addEventListener('click',e=>{const o=e.target.closest('[data-opt]');if(
  if(k==='next'){cur++;t0=Date.now();render();window.scrollTo({top:0,behavior:'smooth'})}
  else if(k==='guess')guess();
  else if(k==='rwgo'){const q=rwList();RW={q,n:q.length,miss:0,c:''};render();window.scrollTo(0,0)}else if(k==='rwnext')rwNext();else if(k==='rwend'){RW=null;render()}
- else if(k==='practice'){topic=a.dataset.topic;D=null;location.hash='today';load()}
- else if(k==='notopic'){topic='';D=null;load()}
+ else if(k==='quizgen')quizGen();
+ else if(k==='dok'||k==='dno')draftDecide(a.dataset.id,k==='dok');
+ else if(k==='practice'){qCh=0;topic=a.dataset.topic;D=null;location.hash='today';load()}
+ else if(k==='notopic'){if(/^#quiz-/.test(location.hash))history.replaceState(null,'','#today');goQuiz(0)}
  else if(k==='prog')loadProg();
  else if(k==='plan')loadPlan();else if(k==='goalsave')saveGoal();else if(k==='examsave'){const v=$('#gexam').value;if(v)saveExam(v);else alert('請選日期')}else if(k==='examclr')saveExam('');
  else if(k==='mstart')startMock();else if(k==='msubmit')submitMock(false);
@@ -1073,7 +1082,7 @@ function cardsView(){const g=gate();if(g&&!D)return g;
   <div class="row" style="flex-wrap:wrap;margin-top:8px"><select id="cdch" aria-label="章節" style="max-width:100%"><option value="0">全部章節</option>${chs.map(c=>`<option value="${c.ch}" ${c.ch===cdCh?'selected':''}>Ch ${c.ch} ${esc(String(c.name).slice(0,42))}${c.all?`（學過 ${c.seen}/${c.all}）`:''}</option>`).join('')}</select>
    <select id="cdkind" aria-label="種類"><option value="">全部種類</option>${(CD.kinds||[]).map(k=>`<option ${k===cdKind?'selected':''}>${esc(k)}</option>`).join('')}</select>
    <select id="cdtag" aria-label="標籤"><option value="">全部標籤</option>${tags.map(t=>`<option value="${esc(t.tag)}" ${t.tag===cdTag?'selected':''}>🏷 ${esc(t.tag)}（${t.n}）</option>`).join('')}</select>${deck?'<button class="btn ghost small" data-cd="clear">清除</button>':''}</div>
-  ${cdCh&&x?`<div class="rv" style="margin-top:10px"><b>Ch ${x.ch} ${esc(x.name)}</b><br><span class="muted">${cdNoted[cdCh]==='busy'?'正在從筆記帶入速記卡…':x.all?`${x.all} 張卡・學過 ${x.seen}・熟記 ${x.mature}。先考自己，不會的按「再一次」，讀完筆記回來再考一次。`:'這章還沒有卡。'}</span><div class="row" style="flex-wrap:wrap;margin-top:6px">${x.link?`<a class="btn ghost small" href="${esc(x.link)}" target="_blank" rel="noopener">📖 讀這章筆記</a>`:''}${CD.kb&&!OUT()?`<button class="btn ghost small" data-cd="note" ${cdNoted[cdCh]==='busy'?'disabled':''}>↻ 同步筆記</button>`:''}</div></div>`:''}
+  ${cdCh&&x?`<div class="rv" style="margin-top:10px"><b>Ch ${x.ch} ${esc(x.name)}</b><br><span class="muted">${cdNoted[cdCh]==='busy'?'正在從筆記帶入速記卡…':x.all?`${x.all} 張卡・學過 ${x.seen}・熟記 ${x.mature}。先考自己，不會的按「再一次」，讀完筆記回來再考一次。`:'這章還沒有卡。'}</span><div class="row" style="flex-wrap:wrap;margin-top:6px">${x.link?`<a class="btn ghost small" href="${esc(x.link)}" target="_blank" rel="noopener">📖 讀這章筆記</a>`:''}<a class="btn ghost small" href="#quiz-${x.ch}">✏️ 練這章的模擬題</a>${CD.kb&&!OUT()?`<button class="btn ghost small" data-cd="note" ${cdNoted[cdCh]==='busy'?'disabled':''}>↻ 同步筆記</button>`:''}</div></div>`:''}
   <div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn" data-cd="start" ${n?'':'disabled'}>${n?`▶ ${deck?'考自己':'開始複習'}（${n} 張）`:(s.kept||deck?'今天的卡刷完了 ✓':'選一章，或在下面挑卡')}</button>${deck?'<button class="btn ghost" data-cd="browse">👀 翻一遍（不計分）</button>':''}${CD.reviewedToday?`<span class="muted">今天複習了 ${CD.reviewedToday} 次</span>`:''}</div></div>
  ${makeCard()}${candsCard()}${genCard()}`}
 /* 自己做卡／改自己的卡（填到一半重畫不會不見：值存在 cfE） */
@@ -1244,8 +1253,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  else if(a==='more'){nwMax+=20;$('#nwlist').innerHTML=nwList()}
  else if(a==='trial'){e.preventDefault();nwTab='trial';nwTopic='';nwNew=false;nwQ=b.dataset.n;nwMax=20;if(tab==='news')render();else location.hash='news';scrollTo(0,0)}
  else if(a==='card'){const id=b.dataset.id;nwAdded[id]='busy';b.disabled=true;try{const r=await api('study.cardDecide',{ids:[id],keep:true});if(!r.n)throw new Error('卡片還沒準備好，稍後再試');nwAdded[id]='ok';if(CD)CD._c=1;b.outerHTML='<span class="muted">✓ 已加入單字卡</span>'}catch(x){delete nwAdded[id];b.disabled=false;alert('加不進去：'+x.message)}}});
-/* #cards-73：直接打開第 73 章的卡（計畫分頁與 Notion 筆記的連結用） */
-function route(){let h=location.hash.slice(1);const cm=h.match(/^cards-(\d+)$/);if(cm){h='cards';cdTopic=cdKind=cdTag='';cdCh=+cm[1];CD=CC=CQ=null;try{history.replaceState(null,'','#cards')}catch(e){}}tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb();if(tab==='news'&&stale(NW)&&AUTH.signedIn())loadNews();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
+/* #quiz-73：練第 73 章的題目；#cards-73：直接打開第 73 章的卡。還沒登入時留著網址，登入回來才知道是哪一章（計畫分頁與 Notion 筆記的連結用） */
+function route(){let h=location.hash.slice(1);const qm=h.match(/^quiz-(\d+)$/);if(qm){tab=h='today';goQuiz(+qm[1])}const cm=h.match(/^cards-(\d+)$/);if(cm){h='cards';cdTopic=cdKind=cdTag='';cdCh=+cm[1];CD=CC=CQ=null;if(AUTH.signedIn())try{history.replaceState(null,'','#cards')}catch(e){}}tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb();if(tab==='news'&&stale(NW)&&AUTH.signedIn())loadNews();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
 // 圖表的滑過提示

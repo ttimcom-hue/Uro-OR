@@ -1596,4 +1596,16 @@ t('自己做卡：預設只有自己看得到、分享只限科內、不能改�
   E.api('guest', 'cardSave', { front: '假問', back: '再做', topic: '結石' }); assert.strictEqual(E.api('guest', 'cards', {}).stats.kept, 1, '刪掉後可以再做');
 });
 
+t('只練一章：自己待審的 AI 題練得到、別人的不行，不進每日練習', () => {
+  const E = makeEnv(); E.studySetup();
+  const q = (id, ch, st, own, tp) => [id, 'mcq', ch, '', tp || '結石', '假 ' + id, JSON.stringify(['a', 'b', 'c']), 'A', '', '', '', '', st, '', '', '', '', '', '', own];
+  E.sheets['題目'].data.push(q('p', 97, '啟用', ''), q('x', 97, '啟用', '', '感染'), q('d', 97, '待審', 'r3@example.com'), q('g', 97, '待審', 'x@gmail.com'), q('o', 96, '啟用', ''), q('s', 97, '待查', ''));
+  const r = E.api('me', 'today', { ch: 97 });
+  assert.deepStrictEqual(plain(r.items.map(i => i.id).sort()), ['d', 'p', 'x']);
+  assert.deepStrictEqual([r.items.find(i => i.id === 'd').draft, r.chap.ch, r.chap.all], [1, 97, 3]);
+  assert.ok(E.api('me', 'answer', { id: 'd', choice: 'A' }).correct);
+  assert.strictEqual(E.api('me', 'today', { ch: 97 }).items.length, 2, '今天做過的不再出');
+  assert.ok(!E.api('me', 'today', {}).items.some(i => i.id === 'd'));
+});
+
 console.log(`\n全部通過（${n} 項）`);
