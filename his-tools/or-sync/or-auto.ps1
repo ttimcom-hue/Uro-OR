@@ -37,6 +37,7 @@ $A = @{
   GapSec      = 8            # 每次查詢之間固定等幾秒
   WaitList    = 180          # 等「瀏覽」名單最多幾秒（2026-12-26 實測約 60 秒）
   WaitExport  = 180          # 等轉檔完成最多幾秒（btn-test 量到約 35 秒）
+  SheetSec    = 60           # 轉檔開了 Excel 後最多等幾秒的完成訊息或匯出檔
   ReactSec    = 15           # 按轉檔後幾秒內完全沒反應（沒新視窗、檔案沒動）就改用 BM_CLICK 再按一次（只一次）；補按後同樣秒數還是沒反應就停（手動按一兩秒就會出 Calc）
   CloseCalc   = $true        # 關掉這次新開、標題「無標題」的 OpenOffice Calc 視窗
   Times       = '07:30,12:30,16:30'   # install-or-auto 排程的時間（一天幾次）
@@ -271,7 +272,7 @@ function Query-Export($main, [string]$menu, [string]$tag) {
   Log ("[$tag] 按「轉檔」（UI 自動化）")
   $j = Invoke-Async ([int64]$btn) '' 'button'
   # 等轉檔完成訊息（Have write the file）→ 只按那個「確定」；記下新開的 Calc
-  $done = $false; $calc = @(); $seen = @{}; $other = @{}; $retried = $false; $jr = $null
+  $done = $false; $calc = @(); $seen = @{}; $other = @{}; $tSheet = $null; $retried = $false; $jr = $null
   $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.Elapsed.TotalSeconds -lt $A.WaitExport -and -not $done) {
     Start-Sleep -Milliseconds 500
@@ -279,8 +280,10 @@ function Query-Export($main, [string]$menu, [string]$tag) {
     foreach ($t in (Tops)) {
       if ($before2.ContainsKey([string]$t)) { continue }
       $c = ClassOf $t
-      if ([OA]::Pid($t) -ne $hisPid -and $c -ne 'SALFRAME') { if (-not $other.ContainsKey([string]$t)) { $other[[string]$t] = $true; Log ("[$tag] （別的程式的新視窗，不算：$c）") }; continue }
+      $sheet = ($c -eq 'SALFRAME' -or $c -eq 'XLMAIN')   # 轉檔會開試算表：OpenOffice Calc 或 Excel（12/27 有台電腦開的是 Excel）
+      if ([OA]::Pid($t) -ne $hisPid -and -not $sheet) { if (-not $other.ContainsKey([string]$t)) { $other[[string]$t] = $true; Log ("[$tag] （別的程式的新視窗，不算：$c）") }; continue }
       if (-not $seen.ContainsKey([string]$t)) { $seen[[string]$t] = $true; Log ("[$tag] 新視窗：類別 $c，標題「" + (Mask (TextOf $t)) + '」') }
+      if ($c -eq 'XLMAIN') { if ($null -eq $tSheet) { $tSheet = $sw.Elapsed.TotalSeconds }; continue }   # Excel 不自動關（關了會問存檔）
       if ($c -eq 'SALFRAME') { if ($calc -notcontains [string]$t) { $calc += [string]$t }; continue }
       $ok = FindBtn $t '確定'
       if ($ok -ne [IntPtr]::Zero) {
@@ -291,6 +294,10 @@ function Query-Export($main, [string]$menu, [string]$tag) {
         if ([OA]::IsWindow($t) -and [OA]::IsWindowVisible($t)) { $jj = Invoke-Async ([int64]$ok) '' 'button'; [void](Wait-Job2 $jj 5); Remove-Job $jj -Force -ErrorAction SilentlyContinue }
         Log ("[$tag] 轉檔完成訊息，已按確定（轉檔 " + [int]$sw.Elapsed.TotalSeconds + " 秒）"); $done = $true; break
       }
+    }
+    if (-not $done -and $null -ne $tSheet -and $sw.Elapsed.TotalSeconds -ge $tSheet + $A.SheetSec) {
+      $tn = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null }
+      if (-not ($tn -and (-not $t0 -or $tn -gt $t0))) { Log ("[$tag] Excel 開了 " + $A.SheetSec + " 秒，沒有轉檔完成訊息、匯出檔也沒更新"); break }
     }
     # 完全沒反應（沒有新視窗、檔案沒動）→ 改用按鈕訊息 BM_CLICK 再按一次，只一次
     if (-not $done -and -not $retried -and $sw.Elapsed.TotalSeconds -ge $A.ReactSec -and $seen.Count -eq 0) {
@@ -312,7 +319,15 @@ function Query-Export($main, [string]$menu, [string]$tag) {
   Remove-Job $j -Force -ErrorAction SilentlyContinue
   $t1 = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null }
   for ($i = 0; $i -lt 20 -and -not ($t1 -and (-not $t0 -or $t1 -gt $t0)); $i++) { Start-Sleep -Milliseconds 500; $t1 = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null } }
-  if (-not ($t1 -and (-not $t0 -or $t1 -gt $t0))) { Stop-Run ("[$tag] 匯出檔沒有更新") }
+  if (-not ($t1 -and (-not $t0 -or $t1 -gt $t0))) {
+    # 診斷：匯出檔那個資料夾最近 15 分鐘改過的檔（只列檔名、大小、時間，不讀內容）
+    $dir = Split-Path -Parent $A.OutFile
+    if (Test-Path -LiteralPath $dir) {
+      $rec = @(Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddMinutes(-15) } | Sort-Object LastWriteTime -Descending | Select-Object -First 8)
+      Log ("[$tag] $dir 最近 15 分鐘改過的檔：" + $(if ($rec.Count) { ($rec | ForEach-Object { (Mask $_.Name) + '（' + $_.Length + ' bytes，' + $_.LastWriteTime.ToString('HH:mm:ss') + '）' }) -join '、' } else { '沒有' }))
+    } else { Log ("[$tag] 資料夾 $dir 不存在") }
+    Stop-Run ("[$tag] 匯出檔沒有更新（設定的匯出檔：" + $A.OutFile + '）')
+  }
   Log ("[$tag] 匯出檔已更新 " + $t1.ToString('HH:mm:ss'))
   # 交給 or-sync 存快照（含病歷號只留本機），並列出刀別欄的值
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -SnapOnly | ForEach-Object { Log ("[$tag] " + $_) }
