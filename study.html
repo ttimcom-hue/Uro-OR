@@ -118,7 +118,10 @@ h2{font-size:18px;margin:0 0 8px}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:6px 14px;cursor:pointer;min-height:40px}
 .chip input{accent-color:var(--acc)}
 .chip.sel{border-color:var(--acc);background:var(--soft);color:var(--acc);font-weight:700}
-#main textarea[data-hn]{min-height:44px;field-sizing:content}#main textarea#hlnew{min-height:64px;field-sizing:content}#rdbody{line-height:1.75}#rdbody .hl{cursor:pointer;border-radius:4px}#rdbody .hl.on{background:rgba(214,158,46,.24);box-shadow:-3px 0 0 #b7791f}#rdbody .hl.part{box-shadow:-3px 0 0 #b7791f}#rdbody mark{background:rgba(250,220,110,.35);color:inherit}#rdbody img{max-width:100%;height:auto}#rdbody ul,#rdbody ol{padding-left:1.3em;margin:4px 0}#rdbody figure{margin:12px 0}#rdbody figcaption{font-size:13px;color:var(--mut)}.rdt{overflow-x:auto;margin:8px 0}.rdt table{border-collapse:collapse;font-size:14px}.rdt td,.rdt th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;min-width:70px}
+#main textarea[data-hn]{min-height:44px;field-sizing:content}#main textarea#hlnew{min-height:64px;field-sizing:content}#rdbody{line-height:1.75}#rdbody .hl{cursor:pointer;border-radius:4px}#rdbody .hl.on{background:light-dark(#d8ecff,#173452);box-shadow:-3px 0 0 light-dark(#2f7de1,#6aa8f0);text-decoration:underline 2px light-dark(#2f7de1,#6aa8f0);text-underline-offset:3px}#rdbody .hl.on mark{background:none;box-shadow:inset 0 -.4em 0 rgba(250,220,110,.55)}#rdbody .hl.part{box-shadow:-3px 0 0 light-dark(#2f7de1,#6aa8f0)}#rdbody mark{background:rgba(250,220,110,.35);color:inherit}#rdbody img{max-width:100%;height:auto}#rdbody ul,#rdbody ol{padding-left:1.3em;margin:4px 0}#rdbody figure{margin:12px 0}#hlbar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:50;display:flex;gap:10px;align-items:center;background:var(--hd);color:#fff;border-radius:99px;padding:6px 6px 6px 16px;box-shadow:0 6px 20px rgba(0,0,0,.25);white-space:nowrap}
+.rdtps{display:flex;flex-wrap:wrap;gap:6px}.rdtp{font:inherit;font-size:14px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:99px;padding:5px 12px;cursor:pointer}.rdtp.on{background:var(--acc);border-color:var(--acc);color:var(--card)}.rdtp.on .muted{color:inherit;opacity:.8}
+.rdgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px}.rdpick{text-align:left;font:inherit;font-size:14px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;cursor:pointer;line-height:1.35}.rdpick:hover{border-color:var(--acc)}.rdpick b{color:var(--acc);margin-right:4px}
+#rdbody figcaption{font-size:13px;color:var(--mut)}.rdt{overflow-x:auto;margin:8px 0}.rdt table{border-collapse:collapse;font-size:14px}.rdt td,.rdt th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;min-width:70px}
 #selbar{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:center;z-index:900;pointer-events:none}#selbar .btn{pointer-events:auto;box-shadow:0 6px 20px rgba(0,0,0,.3)}
 .rv{border-top:1px solid var(--line);padding:10px 0}
 .rv .qtext{font-size:15.5px;margin:4px 0 6px}
@@ -1269,10 +1272,39 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  else if(a==='card'){const id=b.dataset.id;nwAdded[id]='busy';b.disabled=true;try{const r=await api('study.cardDecide',{ids:[id],keep:true});if(!r.n)throw new Error('卡片還沒準備好，稍後再試');nwAdded[id]='ok';if(CD)CD._c=1;b.outerHTML='<span class="muted">✓ 已加入單字卡</span>'}catch(x){delete nwAdded[id];b.disabled=false;alert('加不進去：'+x.message)}}});
 /* ===== 筆記：讀一章的 Notion 筆記，點一段就記成自己的重點（#read-73） ===== */
 let rdCh=0,rdView='read',rdAll=false,RD=null,rdErr='',HL=null,hlQ=Promise.resolve(),hlNew='',rdSeq=0;
-let hlB=false;
+let hlB=false,rdPick=false,rdQ='',rdTp='',hlLast=null;
+/* 選筆記：搜尋章號或章名、最近讀過、照 12 類點開（原本是一個 163 章的下拉選單） */
+const RRK='study:rdRecent',HCK='study:hlCard';
+const rdRecent=()=>{try{return JSON.parse(localStorage.getItem(RRK))||[]}catch(e){return[]}};
+function rdTouch(ch){if(!ch)return;try{localStorage.setItem(RRK,JSON.stringify([ch].concat(rdRecent().filter(x=>x!==ch)).slice(0,6)))}catch(e){}}
+const rdChs=()=>HL?HL.chs.filter(c=>c.link||c.ch===rdCh):[];
+const rdBtn=c=>`<button class="rdpick" data-rd="pick" data-ch="${c.ch}"><b>Ch ${c.ch}</b> ${esc(c.name)}</button>`;
+function rdList(){const L=rdChs(),q=rdQ.trim().toLowerCase();
+ const M=q?L.filter(c=>String(c.ch)===q.replace(/^ch\s*/,'')||(`ch ${c.ch} ${c.name} ${c.topic||''}`).toLowerCase().includes(q)):rdTp?L.filter(c=>c.topic===rdTp):[];
+ if(!q&&!rdTp)return '';
+ return M.length?M.slice(0,60).map(rdBtn).join(''):'<p class="muted">找不到，換個字試試（章號、英文章名或中文主題）。</p>'}
+function rdPicker(){const L=rdChs(),R=rdRecent().map(ch=>L.find(c=>c.ch===ch)).filter(Boolean),T=TOPICS.map(t=>[t,L.filter(c=>c.topic===t).length]).filter(x=>x[1]);
+ return `<div class="card"><h2>📖 選一份筆記${rdCh?`<button class="btn ghost small" data-rd="unpick" style="float:right">取消</button>`:''}</h2>
+ <input id="rdq" type="search" placeholder="搜尋章號或章名，例如 97、stone、腎上腺" value="${esc(rdQ)}" style="width:100%" aria-label="搜尋筆記">
+ ${R.length?`<h3 style="margin:12px 0 4px">最近讀的</h3><div class="rdgrid">${R.map(rdBtn).join('')}</div>`:''}
+ <h3 style="margin:12px 0 4px">照主題</h3><div class="rdtps">${T.map(([t,n])=>`<button class="rdtp ${rdTp===t?'on':''}" data-rd="tp" data-t="${esc(t)}">${esc(t)} <span class="muted">${n}</span></button>`).join('')}</div>
+ <div class="rdgrid" id="rdlist" style="margin-top:8px">${rdList()}</div>
+ ${L.length?'':'<p class="muted">還沒有任何章節連到 Notion 筆記。</p>'}</div>`}
+function rdHead(x){const L=rdChs(),k=L.findIndex(c=>c.ch===rdCh),pv=L[k-1],nx=L[k+1];
+ return `<div class="card rdhead"><div class="muted" style="font-size:13px">${esc((x&&x.topic)||'')}</div><h2 style="margin:2px 0 8px">Ch ${rdCh} ${esc(x?x.name:'')}</h2>
+ <div class="row" style="flex-wrap:wrap">${pv?`<button class="btn ghost small" data-rd="pick" data-ch="${pv.ch}" title="Ch ${pv.ch} ${esc(pv.name)}">← Ch ${pv.ch}</button>`:''}<button class="btn small" data-rd="change">📚 換一章</button>${nx?`<button class="btn ghost small" data-rd="pick" data-ch="${nx.ch}" title="Ch ${nx.ch} ${esc(nx.name)}">Ch ${nx.ch} →</button>`:''}</div></div>`}
+/* 一鍵做卡：做過的記在本機（重點 id → 卡片 id），清單上標「已做成卡」 */
+const hlCards=()=>{try{return JSON.parse(localStorage.getItem(HCK))||{}}catch(e){return{}}};
+function headOf(id){let last='',hit='';(function walk(L){for(const n of L||[]){if(hit)return;if(/^heading_/.test(n.t))last=segT(n.x);if(n.i===id){hit=last||' ';return}walk(n.c)}})(RD&&RD.blocks);return hit.trim()}
+async function hlCardMake(L){L=L.filter(Boolean);if(!L.length)return;await hlQ;L=L.filter(h=>h.id);if(!L.length)return alert('重點還沒存好，等一下再按');
+ toastMsg(`🗂 正在做 ${L.length} 張卡…`);
+ try{const r=await api('study.hlCard',{items:L.map(h=>({id:h.id,ctx:RD&&RD.ch===h.ch&&h.block?headOf(h.block):''}))}),m=hlCards();r.made.forEach(x=>{m[x.id]=x.card});try{localStorage.setItem(HCK,JSON.stringify(m))}catch(e){}
+  if(CD)CD._c=1;toastMsg(r.made.length?`✓ 做好 ${r.made.length} 張卡，在「單字卡」複習`:'沒有做成卡');if(r.fail.length)alert('有 '+r.fail.length+' 條做不成卡：'+r.fail[0].err);if(rdView==='mine')render()}
+ catch(e){alert('做不成卡：'+e.message)}}
+function hlBar(h){let d=document.getElementById('hlbar');if(d)d.remove();hlLast=h;if(!h)return;d=document.createElement('div');d.id='hlbar';d.innerHTML='<span>📌 記下來了</span><button class="btn small" data-rd="mkcard">🗂 做成單字卡</button>';document.body.appendChild(d);clearTimeout(window._hb);window._hb=setTimeout(()=>{if(d.isConnected)d.remove()},6000)}
 async function loadHl(){if(hlB)return;hlB=true;try{HL=await api('study.hlList')}catch(e){rdErr=e.message}hlB=false;if(tab==='read')render()}
 async function loadRead(fresh){const ch=rdCh,q=++rdSeq;RD=null;rdErr='';render();if(!ch)return;try{const r=await api('study.noteRead',{ch,fresh:!!fresh});if(q===rdSeq)RD=r}catch(e){if(q===rdSeq)rdErr=e.message}if(q===rdSeq&&tab==='read')render()}
-function goRead(ch){if(ch){rdCh=ch;rdView='read'}if(!(AUTH.known()&&AUTH.on()&&AUTH.signedIn()))return;if(!HL)loadHl();if(rdCh&&!OUT()&&(!RD||RD.ch!==rdCh))loadRead()}
+function goRead(ch){if(ch){rdCh=ch;rdView='read'}rdTouch(rdCh);if(!(AUTH.known()&&AUTH.on()&&AUTH.signedIn()))return;if(!HL)loadHl();if(rdCh&&!OUT()&&(!RD||RD.ch!==rdCh))loadRead()}
 const segT=x=>(x||[]).map(s=>s[0]).join(''),segH=x=>(x||[]).map(s=>{let h=esc(s[0]);const f=s[1]||'';if(f.includes('b'))h='<b>'+h+'</b>';if(f.includes('i'))h='<i>'+h+'</i>';if(f.includes('s'))h='<s>'+h+'</s>';if(f.includes('h'))h='<mark>'+h+'</mark>';return h}).join('');
 const nodeText=n=>n.r?n.r.map(segT).filter(Boolean).join('｜'):segT(n.x);
 const hlOf=id=>HL?HL.list.filter(h=>h.block===id):[];
@@ -1295,7 +1327,7 @@ function hlMd(L){let o='',c=-1;L.forEach(h=>{if(h.ch!==c){c=h.ch;const x=HL.chs.
 const hlMine=()=>HL.list.filter(h=>rdAll||!rdCh||h.ch===rdCh).sort((a,b)=>a.ch-b.ch);
 function readView(){const g=gate();if(g&&!D)return g;if(!HL)return rdErr?`<div class="card"><p class="warn">讀不到：${esc(rdErr)}</p><button class="btn ghost" data-rd="reload">重新載入</button></div>`:'<p class="muted">載入中…</p>';
  const n=HL.list.filter(h=>h.ch===rdCh).length,x=HL.chs.find(c=>c.ch===rdCh);
- const top=`<div class="card"><h2>📖 筆記</h2><select id="rdch" aria-label="章節" style="width:100%"><option value="0">選一章…</option>${HL.chs.filter(c=>c.link||c.ch===rdCh).map(c=>`<option value="${c.ch}" ${c.ch===rdCh?'selected':''}>Ch ${c.ch} ${esc(c.name)}</option>`).join('')}</select>
+ const top=(rdCh&&!rdPick?rdHead(x):rdPicker())+`<div class="card" style="padding:10px 16px">
   <div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="btn small ${rdView==='read'?'':'ghost'}" data-rd="read">📖 邊讀邊記</button><button class="btn small ${rdView==='mine'?'':'ghost'}" data-rd="mine">📌 我的筆記（${rdCh?`<span id="hlcnt">${n}</span>／`:''}全部 <span id="hlall">${HL.list.length}</span>）</button>${rdCh?`<a class="btn ghost small" href="#cards-${rdCh}">🗂 單字卡</a><a class="btn ghost small" href="#quiz-${rdCh}">✏️ 模擬題</a>`:''}</div></div>`;
  if(rdView==='mine')return top+mineView();
  if(OUT())return top+'<div class="card"><p class="muted">章節筆記只開放科內帳號。你可以在「📌 我的筆記」自己寫重點。</p></div>';
@@ -1309,16 +1341,23 @@ function mineView(){const L=hlMine();let c=-1;
  return `<div class="card"><h2>📌 我的筆記</h2><p class="muted" style="margin:0 0 8px">只有你自己看得到。可以加自己的話，或做成單字卡。</p>
   ${rdCh?`<label class="muted"><input type="checkbox" id="rdall" ${rdAll?'checked':''}> 列出全部章節</label>`:''}
   <textarea id="hlnew" rows="2" maxlength="3000" placeholder="自己寫一條${rdCh?`（記在 Ch ${rdCh}）`:''}" style="width:100%;margin-top:6px">${esc(hlNew)}</textarea>
-  <div class="row" style="flex-wrap:wrap"><button class="btn small" data-rd="add">＋ 加進筆記</button>${L.length?`<button class="btn ghost small" data-rd="copy">📋 複製全部（${L.length} 條）</button>`:''}</div>
+  <div class="row" style="flex-wrap:wrap"><button class="btn small" data-rd="add">＋ 加進筆記</button>${L.length?`<button class="btn ghost small" data-rd="copy">📋 複製全部（${L.length} 條）</button>`:''}${(()=>{const m=hlCards(),k=L.filter(h=>!m[h.id]).length;return k?`<button class="btn small" data-rd="mkall">🗂 還沒做卡的 ${k} 條做成卡${k>20?'（一次 20 條）':''}</button>`:''})()}</div>
   ${L.map(h=>{const i=HL.list.indexOf(h),x=HL.chs.find(y=>y.ch===h.ch),t=h.ch!==c?`<h3 style="margin:14px 0 0">${h.ch?`Ch ${h.ch} ${esc(x?x.name:'')}`:'其他'}</h3>`:'';c=h.ch;
-   return t+`<div class="rv"><div style="white-space:pre-wrap">${esc(h.text)}</div><textarea data-hn="${i}" rows="1" maxlength="2000" placeholder="📝 加自己的話" style="width:100%;margin-top:6px">${esc(h.d!=null?h.d:h.note)}</textarea><div class="row"><button class="btn ghost small" data-rd="card" data-i="${i}">🗂 做成單字卡</button><button class="btn ghost small" data-rd="del" data-i="${i}">刪掉</button></div></div>`}).join('')||'<p class="muted">還沒有重點。到「📖 邊讀邊記」點一段就會出現在這裡。</p>'}</div>`}
+   return t+`<div class="rv"><div style="white-space:pre-wrap">${esc(h.text)}</div><textarea data-hn="${i}" rows="1" maxlength="2000" placeholder="📝 加自己的話" style="width:100%;margin-top:6px">${esc(h.d!=null?h.d:h.note)}</textarea><div class="row">${hlCards()[h.id]?'<span class="muted" style="font-size:13px">✓ 已做成卡</span>':`<button class="btn ghost small" data-rd="mk1" data-i="${i}">🗂 一鍵做卡</button>`}<button class="btn ghost small" data-rd="card" data-i="${i}">✏️ 自己編卡</button><button class="btn ghost small" data-rd="del" data-i="${i}">刪掉</button></div></div>`}).join('')||'<p class="muted">還沒有重點。到「📖 邊讀邊記」點一段就會出現在這裡。</p>'}</div>`}
 document.addEventListener('click',async e=>{const t=e.target;if(!t.closest||tab!=='read')return;
  const b=t.closest('[data-rd]');
  if(b){const a=b.dataset.rd,h=HL&&HL.list[+b.dataset.i];
   if(a==='read'||a==='mine'){rdView=a;render();if(a==='read')goRead();scrollTo(0,0)}
   else if(a==='reload'){rdErr='';if(!HL)loadHl();if(rdCh&&!OUT())loadRead()}
   else if(a==='fresh')loadRead(true);
-  else if(a==='sel'){const s=getSelection(),tx=String(s).trim(),el=s.anchorNode&&(s.anchorNode.nodeType===1?s.anchorNode:s.anchorNode.parentElement),k=el&&el.closest('[data-hl]');if(tx&&HL){const id=k?k.dataset.hl:'';if(!HL.list.some(x=>x.ch===rdCh&&x.text===tx)){hlAdd({ch:rdCh,text:tx.slice(0,3000),block:id||'sel'});if(id)hlPaint(id)}toastMsg('📌 記下來了')}s.removeAllRanges();selBar()}
+  else if(a==='pick'){const ch=+b.dataset.ch;rdPick=false;rdQ='';if(ch!==rdCh){rdCh=ch;RD=null;rdErr=''}rdView='read';render();goRead();scrollTo(0,0)}
+  else if(a==='change'){rdPick=true;rdQ='';const x=HL.chs.find(c=>c.ch===rdCh);rdTp=x&&x.topic||'';render();scrollTo(0,0)}
+  else if(a==='unpick'){rdPick=false;render()}
+  else if(a==='tp'){rdTp=rdTp===b.dataset.t?'':b.dataset.t;rdQ='';render()}
+  else if(a==='mkcard'){const d=document.getElementById('hlbar');if(d)d.remove();hlCardMake([hlLast])}
+  else if(a==='mk1'&&h)hlCardMake([h]);
+  else if(a==='mkall'){const m=hlCards();hlCardMake(hlMine().filter(x=>!m[x.id]).slice(0,20))}
+  else if(a==='sel'){const s=getSelection(),tx=String(s).trim(),el=s.anchorNode&&(s.anchorNode.nodeType===1?s.anchorNode:s.anchorNode.parentElement),k=el&&el.closest('[data-hl]');if(tx&&HL){const id=k?k.dataset.hl:'';if(!HL.list.some(x=>x.ch===rdCh&&x.text===tx)){hlBar(hlAdd({ch:rdCh,text:tx.slice(0,3000),block:id||'sel'}));if(id)hlPaint(id)}else toastMsg('📌 記過了')}s.removeAllRanges();selBar()}
   else if(a==='add'){const v=$('#hlnew').value.trim();if(!v)return;hlAdd({ch:rdCh,text:v,block:''});hlNew='';render()}
   else if(a==='copy'){try{await navigator.clipboard.writeText(hlMd(hlMine()));toastMsg('已複製，可以貼到 Notion 或 Word')}catch(x){alert('複製不了，請改用電腦或 Chrome')}}
   else if(a==='del'&&h){if(h.note&&!confirm('這條有你寫的註記，確定刪掉？'))return;hlDel(h);render()}
@@ -1327,8 +1366,9 @@ document.addEventListener('click',async e=>{const t=e.target;if(!t.closest||tab!
  const p=t.closest('[data-hl]');if(!p||t.closest('a,button,summary')||!HL||!RD||String(getSelection()).trim())return;
  const id=p.dataset.hl,n=findNode(RD.blocks,id),tx=nodeText(n).trim().slice(0,3000);if(!tx)return;
  const old=HL.list.find(h=>h.block===id&&h.text===tx);
- if(old){if(old.note&&!confirm('這條有你寫的註記，確定取消？'))return;hlDel(old)}else hlAdd({ch:rdCh,text:tx,block:id});hlPaint(id)});
-document.addEventListener('change',e=>{const t=e.target;if(t.id==='rdch'){rdCh=+t.value;RD=null;rdErr='';render();goRead()}else if(t.id==='rdall'){rdAll=t.checked;render()}
+ if(old){if(old.note&&!confirm('這條有你寫的註記，確定取消？'))return;hlDel(old);hlBar(null)}else hlBar(hlAdd({ch:rdCh,text:tx,block:id}));hlPaint(id)});
+document.addEventListener('input',e=>{if(e.target.id==='rdq'){rdQ=e.target.value;const l=$('#rdlist');if(l)l.innerHTML=rdList()}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='rdall'){rdAll=t.checked;render()}
  else if(t.dataset&&t.dataset.hn!=null){const h=HL.list[+t.dataset.hn];if(!h)return;const old=h.note;h.note=t.value.trim();delete h.d;hlQ=hlQ.then(async()=>{if(!h.id)return;try{await api('study.hlSave',{id:h.id,note:h.note})}catch(x){h.note=old;render();alert('註記存不起來：'+x.message)}})}});
 document.addEventListener('input',e=>{if(e.target.id==='hlnew')hlNew=e.target.value;else if(HL&&e.target.dataset&&e.target.dataset.hn!=null){const h=HL.list[+e.target.dataset.hn];if(h)h.d=e.target.value}});
 /* 圈選文字時，畫面下方出現「記下選取的文字」 */
@@ -1338,7 +1378,7 @@ document.addEventListener('selectionchange',()=>{clearTimeout(window._sb);window
 
 /* #quiz-73：練第 73 章的題目；#cards-73：直接打開第 73 章的卡。還沒登入時留著網址，登入回來才知道是哪一章（計畫分頁與 Notion 筆記的連結用） */
 function route(){let h=location.hash.slice(1);moreOpen=false;const qm=h.match(/^quiz-(\d+)$/);if(qm){tab=h='today';goQuiz(+qm[1])}
- const rm=h.match(/^read-(\d+)$/);if(rm){h='read';if(+rm[1]!==rdCh)RD=null;rdCh=+rm[1];rdView='read';rdErr=''}const cm=h.match(/^cards-(\d+)$/);if(cm){h='cards';cdTopic=cdKind=cdTag='';cdCh=+cm[1];CD=CC=CQ=null;if(AUTH.signedIn())try{history.replaceState(null,'','#cards')}catch(e){}}tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='read')goRead();else selBar();if(tab==='nb'&&!NB)loadNb();if(tab==='news'&&stale(NW)&&AUTH.signedIn())loadNews();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
+ const rm=h.match(/^read-(\d+)$/);if(rm){h='read';rdPick=false;if(+rm[1]!==rdCh)RD=null;rdCh=+rm[1];rdView='read';rdErr=''}const cm=h.match(/^cards-(\d+)$/);if(cm){h='cards';cdTopic=cdKind=cdTag='';cdCh=+cm[1];CD=CC=CQ=null;if(AUTH.signedIn())try{history.replaceState(null,'','#cards')}catch(e){}}tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='read')goRead();else selBar();if(tab==='nb'&&!NB)loadNb();if(tab==='news'&&stale(NW)&&AUTH.signedIn())loadNews();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
 // 圖表的滑過提示

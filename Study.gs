@@ -657,7 +657,7 @@ function studyApiRun_(b, op) {
   studyInMem_ = {};
   const email = studyUser_(b.sess);
   if ((op === 'cardGen' || op === 'cardChs' || op === 'cardNote') && !studyInside_(email)) throw new Error('AI 出卡會加進全科共用的卡片，只開放科內帳號');
-  if (op === 'oral' || op === 'caseGen' || op === 'qgen' || op === 'classify') studyAiTick_(email);
+  if (op === 'oral' || op === 'caseGen' || op === 'qgen' || op === 'classify' || op === 'hlCard') studyAiTick_(email);
   if (op === 'today') return studyTodayApi_(email, b);
   if (op === 'answer') return studyAnswer_(email, b);
   if (op === 'guess') return studyGuess_(email, b);
@@ -704,6 +704,7 @@ function studyApiRun_(b, op) {
   if (op === 'hlList') return studyHlList_(email);
   if (op === 'hlSave') return studyHlSave_(email, b);
   if (op === 'hlDelete') return studyHlDelete_(email, b);
+  if (op === 'hlCard') return studyHlCard_(email, b);
   if (op === 'cardTag') return studyCardTag_(email, b);
   if (op === 'cardSave') return studyCardSave_(email, b);
   if (op === 'cardDelete') return studyCardDelete_(email, b);
@@ -2922,7 +2923,7 @@ function studyHlRow_(r) { return { id: String(r[0]), ch: +r[2] || 0, text: Strin
 function studyHlList_(email) {
   const ss = studySS_(), me = em_(email), chMap = studyChMap_(ss);
   return { inside: studyInside_(email), list: studyTab_(ss, '重點').rows.filter(r => em_(r[1]) === me).map(studyHlRow_),
-    chs: Object.keys(chMap).map(k => ({ ch: +k, name: chMap[k].name, link: chMap[k].link })).sort((a, b) => a.ch - b.ch) };
+    chs: Object.keys(chMap).map(k => ({ ch: +k, name: chMap[k].name, link: chMap[k].link, topic: studyTopic_({ ch: +k }, chMap) })).sort((a, b) => a.ch - b.ch) };
 }
 // 沒有 id＝新的重點（同一段記過就回傳原本那筆）；有 id＝改註記
 function studyHlSave_(email, b) {
@@ -2952,6 +2953,41 @@ function studyHlDelete_(email, b) {
     T.sh.deleteRow(i + 2);
     return { ok: true };
   });
+}
+
+// 一鍵把重點做成單字卡（「筆記」分頁）：AI 只根據那一條重點出一個問題，背面就是重點本身的答案；沒有 AI 金鑰就用段落標題當正面。
+// items: [{id: 重點 id, ctx: 那段上面的標題（前端從 Notion 樹找）}]；存成自製卡（標籤「重點」），回傳 {made:[{id, card}], fail:[{id, err}]}
+const STUDY_HL_CARD_PROMPT = `你是泌尿科專科醫師，幫準備台灣泌尿專科筆試的住院醫師把讀書時畫的重點做成單字卡（問答卡）。
+【重點】每一條做一張卡，只能根據那一條的內容（和它的段落標題），不要用自己的知識補，也不要合併。
+- 正面是一個明確、只有一個答案的問題（繁體中文，專有名詞保留英文），要看得出在問哪個主題，不要把答案寫在正面。
+- 背面是簡短答案（80 字內，可分點），內容要在那條重點裡找得到。
+- i 填那條重點的編號。只輸出 JSON。
+【重點】
+{{items}}`;
+const STUDY_HL_CARD_SCHEMA = { type: 'object', additionalProperties: false, required: ['cards'], properties: { cards: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['i', 'front', 'back'], properties: { i: { type: 'number' }, front: { type: 'string' }, back: { type: 'string' } } } } } };
+function studyHlCard_(email, b) {
+  const me = em_(email), want = (Array.isArray(b.items) ? b.items : []).slice(0, 20);
+  if (!want.length) throw new Error('沒有選重點');
+  const ss = studySS_(), rows = studyTab_(ss, '重點').rows.filter(r => em_(r[1]) === me).map(studyHlRow_), chMap = studyChMap_(ss);
+  const L = want.map(w => { const h = rows.find(x => x.id === String(w.id || '')); return h && { h: h, ctx: String(w.ctx || '').replace(/\s+/g, ' ').trim().slice(0, 80) }; }).filter(Boolean);
+  if (!L.length) throw new Error('找不到這些重點');
+  let ai = null;
+  try {
+    const items = L.map((x, i) => '[' + (i + 1) + '] ' + (x.ctx ? '（' + x.ctx + '）' : '') + (x.h.ch ? 'Ch ' + x.h.ch + ' ' + ((chMap[x.h.ch] || {}).name || '') + '：' : '') + x.h.text.slice(0, 1500) + (x.h.note ? '\n  我的註記：' + x.h.note.slice(0, 300) : '')).join('\n');
+    ai = aiCall_([{ type: 'text', text: STUDY_HL_CARD_PROMPT.replace('{{items}}', items) }], { schema: STUDY_HL_CARD_SCHEMA, max: 4000 });
+  } catch (e) { console.log('重點做卡沒有用 AI：' + e.message); }
+  const made = [], fail = [];
+  L.forEach((x, i) => {
+    const c = ai && Array.isArray(ai.cards) && ai.cards.find(k => +k.i === i + 1);
+    let front = c && String(c.front || '').trim(), back = c && String(c.back || '').trim();
+    if (!front || !back) {   // 沒有 AI：正面用段落標題（或章名），背面是重點全文
+      front = (x.ctx || (x.h.ch ? 'Ch ' + x.h.ch + ' ' + ((chMap[x.h.ch] || {}).name || '') : '我的重點')) + '：' + x.h.text.replace(/\s+/g, ' ').slice(0, 14) + '…？';
+      back = x.h.text + (x.h.note ? '\n📝 ' + x.h.note : '');
+    }
+    try { made.push({ id: x.h.id, card: studyCardSave_(email, { front: front, back: back.slice(0, 1000), ch: x.h.ch, tags: ['重點'] }).id }); }
+    catch (e) { fail.push({ id: x.h.id, err: e.message }); }
+  });
+  return { made: made, fail: fail, ai: !!ai };
 }
 
 // ---------- 速記卡：Notion 每章開頭「一頁速記」表，一列一張（不用 AI；筆記改了，卡片跟著改，複習進度留著） ----------
