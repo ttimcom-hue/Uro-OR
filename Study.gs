@@ -94,6 +94,7 @@ const STUDY_TABS = {
   '考點': ['主題', '梯隊', '難度', '投報率', '準備', '考點', '提醒'],   // 前輩的準備經驗（考點一行一個）；只給科內帳號看，內容不進 repo
   '口試': ['時間', '使用者', '主題', '病例摘要', '問答紀錄', '5 項分數', '總評', '病例id', '模式', '6 項分數'],
   '錯題筆記': ['使用者', '題目 id', '盲點', '更新日期'],
+  '重點': ['id', '使用者', '章號', '內容', '註記', '段落', '建立時間'],   // 「筆記」分頁邊讀邊記的重點，各人只看得到自己的
   '影像': ['id', '圖片連結', '類別', '影像種類', '題目', '答案', '出處', '建立者', '狀態', '建立日期'],
   // 有版權的圖（教科書、考古題），只給科內帳號；圖片連結填 drive:檔案ID 或 drive:壓縮檔ID/檔名.jpg（檔案不分享連結，由後端讀出來）
   '科內影像': ['id', '圖片連結', '類別', '影像種類', '題目', '答案', '出處', '建立者', '狀態', '建立日期'],
@@ -677,6 +678,10 @@ function studyApi_(b) {
   if (op === 'cardChs') return studyCardChs_(email);
   if (op === 'cardGen') return studyCardGen_(email, b);
   if (op === 'cardNote') return studyNoteCardApi_(email, b);
+  if (op === 'noteRead') return studyNoteRead_(email, b);
+  if (op === 'hlList') return studyHlList_(email);
+  if (op === 'hlSave') return studyHlSave_(email, b);
+  if (op === 'hlDelete') return studyHlDelete_(email, b);
   if (op === 'cardTag') return studyCardTag_(email, b);
   if (op === 'cardSave') return studyCardSave_(email, b);
   if (op === 'cardDelete') return studyCardDelete_(email, b);
@@ -2833,6 +2838,96 @@ function studyCardDelete_(email, b) {
     const T = studyTab_(studySS_(), '卡片'), i = T.rows.findIndex(r => String(r[0]) === String(b.id || '') && em_(r[8]) === me && /^(自製|分享)$/.test(String(r[1])));
     if (i < 0) throw new Error('只能刪自己做的卡');
     T.sh.getRange(i + 2, 2, 1, 1).setValues([['停用']]);
+    return { ok: true };
+  });
+}
+
+// ---------- 邊讀邊記：在網站裡讀一章的 Notion 筆記，點一段就記進自己的「重點」 ----------
+// 文字變成 [文字, 樣式]：b 粗體、i 斜體、h 螢光標記、s 刪除線（畫面端再跳脫）
+function studyRichSeg_(a) {
+  return (a || []).map(x => { const n = x.annotations || {}; return [String(x.plain_text || ''), (n.bold ? 'b' : '') + (n.italic ? 'i' : '') + (/_background$/.test(n.color || '') ? 'h' : '') + (n.strikethrough ? 's' : '')]; }).filter(x => x[0]);
+}
+function studyNode_(b) {
+  const v = b[b.type] || {}, o = { i: b.id, t: b.type };
+  if (b.type === 'table_row') o.r = (v.cells || []).map(studyRichSeg_);
+  else if (b.type === 'equation') o.x = [[String(v.expression || ''), '']];
+  else if (b.type === 'image') { o.u = String((v.file || v.external || {}).url || ''); o.x = studyRichSeg_(v.caption); }
+  else o.x = studyRichSeg_(v.rich_text);
+  if (b.type === 'table' && v.has_column_header) o.h = 1;
+  return o;
+}
+// 一層一層往下讀，同一層一次送幾個請求（表格、縮排很多的章一個一個讀會太慢）。full:false＝時間到，有些內層沒讀到
+function studyNoteTree_(id, ms) {
+  const t0 = Date.now(), tok = studyProp_('STUDY_NOTION_TOKEN').replace(/^\s*(?:Bearer\s+)?["']?|["']?\s*$/g, ''), root = { c: [] };
+  let todo = [{ n: root, id: id, cur: '', d: 0 }], full = true;
+  while (todo.length) {
+    if (Date.now() - t0 > ms) { full = false; break; }
+    const batch = todo.splice(0, 6), path = x => 'blocks/' + x.id + '/children?page_size=100' + (x.cur ? '&start_cursor=' + encodeURIComponent(x.cur) : '');
+    let R = [];
+    if (batch.length > 1 && UrlFetchApp.fetchAll) R = UrlFetchApp.fetchAll(batch.map(x => ({ url: 'https://api.notion.com/v1/' + path(x), method: 'get', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + tok, 'Notion-Version': STUDY_NOTION_VER } })));
+    batch.forEach((x, k) => {
+      let j = null;
+      if (R[k] && R[k].getResponseCode() === 200) try { j = JSON.parse(R[k].getContentText()); } catch (e) { j = null; }
+      if (!j) j = studyNotion_('get', path(x));   // 忙線（429）時這裡會等一下再試
+      (j.results || []).forEach(b => {
+        if (b.type === 'child_page' || b.type === 'child_database') return;
+        const o = studyNode_(b); x.n.c.push(o);
+        if (b.has_children && x.d < 4) { o.c = []; todo.push({ n: o, id: b.id, cur: '', d: x.d + 1 }); }
+      });
+      if (j.has_more) todo.unshift({ n: x.n, id: x.id, cur: j.next_cursor, d: x.d });
+    });
+  }
+  return { blocks: root.c, full: full };
+}
+// 圖片網址 1 小時就失效，所以只快取 40 分鐘；b.fresh＝重新讀
+function studyNoteRead_(email, b) {
+  if (!studyInside_(email)) throw new Error('章節筆記只開放科內帳號');
+  const ch = +b.ch || 0, ss = studySS_(), chMap = studyChMap_(ss), page = chMap[ch] && studyChPage_(ch, chMap);
+  if (!page) throw new Error('找不到這一章的筆記');
+  const C = CacheService.getScriptCache(), key = 'study:rd1:' + page, info = { ch: ch, name: chMap[ch].name, link: chMap[ch].link };
+  const n = b.fresh ? 0 : +C.get(key) || 0, parts = [];
+  for (let k = 0; k < n; k++) parts.push(C.get(key + ':' + k));
+  if (n && parts.every(Boolean)) try { return Object.assign(JSON.parse(parts.join('')), info); } catch (e) { console.log('筆記快取壞掉，重讀', e); }
+  const T = studyNoteTree_(page, 60000), s = JSON.stringify(T);
+  if (T.full) try {
+    const m = Math.ceil(s.length / 30000);
+    for (let k = 0; k < m; k++) C.put(key + ':' + k, s.slice(k * 30000, (k + 1) * 30000), 2400);
+    C.put(key, String(m), 2400);
+  } catch (e) { console.log('筆記太長，不快取', e); }
+  return Object.assign(T, info);
+}
+function studyHlRow_(r) { return { id: String(r[0]), ch: +r[2] || 0, text: String(r[3]).trim(), note: String(r[4]).trim(), block: String(r[5]), at: String(r[6]) }; }
+function studyHlList_(email) {
+  const ss = studySS_(), me = em_(email), chMap = studyChMap_(ss);
+  return { inside: studyInside_(email), list: studyTab_(ss, '重點').rows.filter(r => em_(r[1]) === me).map(studyHlRow_),
+    chs: Object.keys(chMap).map(k => ({ ch: +k, name: chMap[k].name, link: chMap[k].link })).sort((a, b) => a.ch - b.ch) };
+}
+// 沒有 id＝新的重點（同一段記過就回傳原本那筆）；有 id＝改註記
+function studyHlSave_(email, b) {
+  const me = em_(email), text = String(b.text || '').trim().slice(0, 3000), note = String(b.note || '').trim().slice(0, 2000), block = String(b.block || '').slice(0, 40), ch = +b.ch || 0;
+  if (!b.id && !text) throw new Error('內容是空的');
+  const why = studyPrivacy_((b.id || block ? '' : text) + ' ' + note);
+  if (why.length) throw new Error('筆記不能有病人資料：' + why.join('、'));
+  return studyLock_(() => {
+    const T = studyTab_(studySS_(), '重點'), id = String(b.id || '') || 'h' + studyHash_([me, ch, block, text].join('|'));
+    const i = T.rows.findIndex(r => String(r[0]) === id && em_(r[1]) === me);
+    if (b.id) {
+      if (i < 0) throw new Error('找不到這條重點');
+      T.sh.getRange(i + 2, 5, 1, 1).setValues([[studyNewsCell_(note)]]);
+      return { id: id };
+    }
+    if (i >= 0) return { id: id };
+    if (T.rows.filter(r => em_(r[1]) === me).length >= 3000) throw new Error('重點最多 3000 條');
+    T.sh.appendRow([id, me, ch || '', studyNewsCell_(text), studyNewsCell_(note), block, studyNow_()]);
+    return { id: id };
+  });
+}
+function studyHlDelete_(email, b) {
+  const me = em_(email);
+  return studyLock_(() => {
+    const T = studyTab_(studySS_(), '重點'), i = T.rows.findIndex(r => String(r[0]) === String(b.id || '') && em_(r[1]) === me);
+    if (i < 0) throw new Error('找不到這條重點');
+    T.sh.deleteRow(i + 2);
     return { ok: true };
   });
 }

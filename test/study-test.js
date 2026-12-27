@@ -1608,4 +1608,24 @@ t('只練一章：自己待審的 AI 題練得到、別人的不行，不進每�
   assert.ok(!E.api('me', 'today', {}).items.some(i => i.id === 'd'));
 });
 
+t('邊讀邊記：一章讀成樹（表格、巢狀）、有快取；重點各人分開、擋病歷號', () => {
+  const E = kbEnv(), F = fakeNotion(E);
+  assert.throws(() => E.api('guest', 'noteRead', { ch: 97 }), /科內/);
+  const r = plain(E.api('me', 'noteRead', { ch: 97 }));
+  assert.deepStrictEqual(r.blocks.map(b => b.t), ['heading_2', 'paragraph', 'table', 'toggle']);
+  assert.deepStrictEqual(r.blocks[2].c[0].r, [[['SWL', '']], [['< 1 cm', '']]]);
+  assert.strictEqual(r.blocks[3].c[0].x[0][0], '安全導線先放（假資料）'); assert.ok(r.full && r.ch === 97);
+  const n0 = F.calls.filter(u => /97979797/.test(u)).length; E.api('me', 'noteRead', { ch: 97 });
+  assert.strictEqual(F.calls.filter(u => /97979797/.test(u)).length, n0, '第二次用快取');
+  const a = E.api('me', 'hlSave', { ch: 97, text: '=重點', block: 'p1' });
+  assert.strictEqual(E.api('me', 'hlSave', { ch: 97, text: '=重點', block: 'p1' }).id, a.id, '同一段不重複記');
+  E.api('me', 'hlSave', { id: a.id, note: '註記' });
+  assert.throws(() => E.api('me', 'hlSave', { id: a.id, note: '病人 1234567' }), /病人資料/);
+  assert.throws(() => E.api('guest', 'hlSave', { id: a.id, note: 'x' }), /找不到/);
+  assert.throws(() => E.api('guest', 'hlDelete', { id: a.id }), /找不到/);
+  const L = E.api('me', 'hlList', {}).list; assert.deepStrictEqual([L.length, L[0].text, L[0].note], [1, '=重點', '註記']);
+  assert.strictEqual(E.api('guest', 'hlList', {}).list.length, 0);
+  E.api('me', 'hlDelete', { id: a.id }); assert.strictEqual(E.api('me', 'hlList', {}).list.length, 0);
+});
+
 console.log(`\n全部通過（${n} 項）`);
