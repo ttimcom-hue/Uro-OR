@@ -78,6 +78,10 @@ var SW=/^(the|and|for|with|from|after|case|report|series|review|literature|study
 function kw(t){var o={};(String(t||'').toLowerCase().match(/[a-z0-9]{3,}|[\u4e00-\u9fff]{2}/g)||[]).forEach(function(w){if(!SW.test(w))o[w]=1});return Object.keys(o)}
 function same(a,b){if(!a||!b)return false;var A=kw(a),B=kw(b),m=Math.min(A.length,B.length),c=A.filter(function(w){return B.indexOf(w)>=0}).length;
  return String(a).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g,'')===String(b).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g,'')||m>=3&&c>=3&&c/m>=.7}
+// 是不是同一篇論文（k＝[PMID, DOI]）：DOI 或 PMID 一樣就是；兩邊都有 DOI（或都有 PMID）卻不一樣，篇名再像也是兩篇，除非篇名完全相同（預印本、DOI 打錯）；缺編號才用篇名相近判斷
+function samePaper(k1,t1,k2,t2){var f=function(t){return String(t||'').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g,'')};
+ if(k1[1]&&k1[1]===k2[1]||k1[0]&&k1[0]===k2[0]||f(t1)&&f(t1)===f(t2))return true;
+ if(k1[1]&&k2[1]||k1[0]&&k2[0])return false;return same(t1,t2)}
 // 學會場次 [會議, 形式] → 加分項目；待確認的回 null，只寫「海報」「已報告」看不出有沒有上台的不計分並註明
 function meetItem(conf,how,title){how=String(how||'');if(/待確認|已投稿/.test(how))return null;
  var m=meetSec(conf,how),y=(String(conf).match(/20\d\d/)||[])[0]||'',amb=!/口頭|影片|討論|壁報|oral|poster|podium|video/i.test(how);
@@ -91,22 +95,23 @@ function meetItem(conf,how,title){how=String(how||'');if(/待確認|已投稿/.t
 function examYear(lv,now){var n={CR:0,R5:0,R4:1,R3:2,R2:3,R1:4}[lv];if(n===undefined)return 0;var d=new Date(now||Date.now());return d.getFullYear()+(d.getMonth()>=7?1:0)+n}
 function records(o){var P=o.past||{},now=o.now||Date.now(),Y=new Date(now).getFullYear(),nn=[o.who.full,o.who.n].map(function(x){return String(x||'').replace(/悦/g,'悅').replace(/醫師|\s/g,'')}).filter(function(x){return x.length>1});
  var me=function(s){s=String(s||'').replace(/悦/g,'悅').replace(/醫師|\s/g,'');return!!s&&nn.some(function(n){return s.indexOf(n)>=0})},pts=o.pts||defaults().pts,old=function(y){return y&&+y<Y-5};
- var J=[],M=[],keyOf=function(c){return[(String(c).match(/PMID:?\s*(\d+)/i)||[])[1]||'',((String(c).match(/10\.\d{4,}\/[^\s，。；]+/)||[])[0]||'').toLowerCase().replace(/\.$/,'')]};
+ var J=[],M=[],hasPub=[],keyOf=function(c){return[(String(c).match(/PMID:?\s*(\d+)/i)||[])[1]||'',((String(c).match(/10\.\d{4,}\/[^\s，。；]+/)||[])[0]||'').toLowerCase().replace(/[.,;]+$/,'').replace(/^([^(]*)\)[.,;]*$/,'$1')]};
  var paper=function(t,cite,jn,first,own,extra){var k=keyOf(cite),corr=(P.corr||{})[k[0]]||(P.corr||{})[k[1]]||[],c=corr.some(me),cf=(P.cf||{})[k[0]]||(P.cf||{})[k[1]],eq=!!cf&&cf.length>1&&cf.some(me),us=(P.us||{})[k[0]];if(us===undefined)us=(P.us||{})[k[1]];first=first||eq;if(!first&&!c)return false;
-  var y=(String(cite).match(/\b20\d\d\b/)||[])[0]||'';if(!o.exam&&old(y))return false;var d0=J.filter(function(x){return x.k[1]&&x.k[1]===k[1]||same(x.title,t)})[0];if(d0)return!d0.exp;
+  var y=(String(cite).match(/\b20\d\d\b/)||[])[0]||'';if(!o.exam&&old(y))return false;var d0=J.filter(function(x){return samePaper(x.k,x.title,k,t)})[0];if(d0)return!d0.exp;
   var ym=String((P.ym||{})[k[0]]||(P.ym||{})[k[1]]||y||'').split('/'),cut=o.exam?(o.exam-5)+'-09':'',last=ym[ym.length-1],exp=!!cut&&!!last&&(last.length>4?last<cut:last<cut.slice(0,4)),edge=!!cut&&!!last&&!exp&&(ym[0]<=cut);
   var g=jcrOf(jn),n=first?(eq?cf.length:1):((P.co||{})[k[0]]||(P.co||{})[k[1]]||1),uj=/^urol(ogical)?\.? sci/i.test(jn);
   J.push(Object.assign({sec:'journal',kind:g.kind,cat:catByTitle(own||t),authors:n,cofirst:eq,cites:uj?0:us||0,title:t,jname:jn,year:y,k:k,cite:cite,role:eq?'共同第一作者':first?'第一作者':'通訊作者',exp:exp,note:[exp?'考試時已超過 5 年，不計分':edge?'剛好在 5 年期限邊緣，看學會認哪個日期':'',g.ju?'JCR 分級待確認':'',!uj&&us===undefined?'引用 Urol Sci 的篇數沒查到，先算 0':'',first&&!cf?'有沒有共同第一作者還沒查到，有的話要除以人數':''].filter(Boolean).join('；')},extra||{}));return!exp};
- var add=function(list,half){var b=null;list.forEach(function(x){if(!x||old(x.year))return;var p=itemPts(x,pts);if(!b||p>b.p)b={p:p,x:x}});if(b){if(half)b.x.half=true;if(list.filter(Boolean).length>1)b.x.note=[b.x.note,'同一題報告多場，只算最高的一場'].filter(Boolean).join('；');M.push(b.x)}};
+ var add=function(list,half,pub){var b=null;list.forEach(function(x){if(!x||old(x.year))return;var p=itemPts(x,pts);if(!b||p>b.p)b={p:p,x:x}});if(b){if(half)b.x.half=true;if(list.filter(Boolean).length>1)b.x.note=[b.x.note,'同一題報告多場，只算最高的一場'].filter(Boolean).join('；');M.push(b.x);if(pub)hasPub.push(b.x)}};
  var past=(P.items||[]).slice(),subs=(o.subs||[]).filter(function(s){return s&&!s.del&&/^接受/.test(s.st||'')&&me(s.who)}),used={};
  past.forEach(function(x){var u=x.pub,got=false;if(u)got=paper(u.t,u.cite,String(u.cite).replace(/\s+20\d\d.*$/,'').trim(),me((u.au||[])[0]),u.t);
   if(!me(x.who))return;var L=(x.at||[]).map(function(a){return meetItem(a[0],a[1],x.title)});
-  subs.forEach(function(s,i){if(!used[i]&&same(s.title,x.title)){used[i]=1;L.push(subItem(s))}});add(L,got)});
+  subs.forEach(function(s,i){if(!used[i]&&same(s.title,x.title)){used[i]=1;L.push(subItem(s))}});add(L,got,!!u)});
  function subItem(s){var m=meetItem(s.conf,s.st,s.title),y=(String(s.conf).match(/20\d\d/)||[])[0];if(m&&(y?+y>=Y:now-(+s.ts||0)<270*864e5))m.soon=true;return m}
  (o.papers||[]).forEach(function(p){if(!p||p.del||!/^(接受|發表)$/.test(p.st||'')||!me(p.who))return;
-  var k=keyOf(p.cite),u=past.filter(function(x){return x.pub&&(k[1]&&x.pub.doi.toLowerCase()===k[1]||same(x.pub.t,p.title))})[0];if(u)return;
+  var k=keyOf(p.cite),u=past.filter(function(x){if(!x.pub)return false;var q=keyOf(x.pub.cite);return samePaper([q[0],q[1]||String(x.pub.doi||'').toLowerCase()],x.pub.t,k,p.title)})[0];if(u)return;
   paper(p.title,p.cite||'',p.journal||String(p.cite||'').replace(/\s*20\d\d.*$/,''),true,p.title+' '+(p.type||''),p.st==='接受'?{acc:1}:null);
-  M.forEach(function(m){if(same(m.title,p.title)||same(m.title,p.abs))m.half=true})});
+  // 已知刊登在別篇的報告（hasPub），不因為篇名像這篇就折半；目錄有寫「醫學會報告的題目」（abs）的照寫的
+  M.forEach(function(m){if(hasPub.indexOf(m)<0&&same(m.title,p.title)||same(m.title,p.abs))m.half=true})});
  subs.forEach(function(s,i){if(used[i])return;var t=s.title,h=J.some(function(j){return same(j.title,t)})||(o.papers||[]).some(function(p){return p&&/^(接受|發表)$/.test(p.st||'')&&me(p.who)&&(same(p.title,t)||same(p.abs,t))});add([subItem(s)],h)});
  return J.concat(M)}
 // 每個人的總分：now＝已報告、已刊登的；all＝再加上已錄取還沒報告的
