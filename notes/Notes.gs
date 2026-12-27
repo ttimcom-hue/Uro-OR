@@ -289,8 +289,9 @@ function startNextJob_(sp) {
     fileUrl: picked.file.getUrl(),
     info: picked.info,
     classDate: picked.classDate,
+    dateSrc: picked.dateSrc || '',
     slidesIds: picked.slidesIds,
-    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '', redo: !!meta.redo, ltype: normType_(meta.ltype) },
+    meta: { title: meta.title || '', speaker: meta.speaker || '', tags: meta.tags || [], email: meta.email || '', redo: !!meta.redo, ltype: normType_(meta.ltype), meeting: meta.meeting || '', batch: meta.batch || '' },
     fails: 0
   };
   saveJob_(sp, job);
@@ -360,7 +361,9 @@ function getSortedCandidateFiles_() {
     if (x.meta && x.meta.bookKind && (x.info.kind === 'pdf' || (x.info.kind === 'book' && !x.info.bookKind))) x.info = bookInfo_(x.meta.bookKind);
     const slides = (x.meta && x.meta.slides) || [];
     x.slidesIds = x.info.kind === 'audio' ? Array.from(new Set(slides.concat(slidesByKey[x.key] || []))) : [];
-    x.classDate = (x.meta && x.meta.date) || extractDateFromName_(x.name, x.file.getDateCreated())
+    const nameDate = extractDateFromName_(x.name, x.file.getDateCreated());
+    x.dateSrc = (x.meta && x.meta.date) ? 'meta' : nameDate ? 'name' : 'created';   // created＝只能用上傳日，投影片之後再用會議、同批、封面日期補
+    x.classDate = (x.meta && x.meta.date) || nameDate
       || Utilities.formatDate(x.file.getDateCreated(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
     x.createdMs = x.file.getDateCreated().getTime();
   });
@@ -1328,6 +1331,61 @@ function finishJob_(job, sp, ctxs) {
 // 處理紀錄（科務入口「📝 筆記」的清單用）：最近做好的筆記與失敗的檔案，存指令碼屬性，最多約 8 KB
 const HISTORY_KEY = 'NOTE_HISTORY_V1';
 
+// ---------- 會議清單與同批上傳（投影片筆記的會議名稱、日期；Lib.gs 的 findMeeting_） ----------
+const MEETINGS_KEY = 'NOTE_MEETINGS_V1';
+const BATCH_KEY = 'NOTE_BATCH_V1';
+
+function loadMeetings_() {
+  const v = loadJson_(PropertiesService.getScriptProperties(), MEETINGS_KEY, []);
+  return Array.isArray(v) ? v : [];
+}
+
+function saveMeetings_(list) {
+  saveJson_(PropertiesService.getScriptProperties(), MEETINGS_KEY, (list || []).slice(0, 100));
+}
+
+// 記住一場會議：已有（名稱或別名對得上）就補日期、把新寫法加成別名；沒有就新增。回傳清單裡的名稱
+function rememberMeeting_(name, date, alias) {
+  name = String(name || '').trim().slice(0, 40);
+  if (!name || name === '待確認') return '';
+  const list = loadMeetings_();
+  let m = findMeeting_(name, list) || list.find(x => meetNorm_(x.n) === meetNorm_(name));
+  if (!m) { m = { n: name, d: '', a: [] }; list.unshift(m); }
+  if (!m.d && date) m.d = date;
+  const al = String(alias || '').trim().slice(0, 40);
+  if (al && meetNorm_(al).length >= 3 && meetNorm_(al) !== meetNorm_(m.n) && !(m.a || []).some(x => meetNorm_(x) === meetNorm_(al))) m.a = (m.a || []).concat(al).slice(0, 8);
+  saveMeetings_(list);
+  return m.n;
+}
+
+// 同一批上傳記下判斷出來的會議與日期（30 天後清掉）；upd 不給就只讀
+function batchMemo_(batch, upd) {
+  if (!batch) return {};
+  const sp = PropertiesService.getScriptProperties();
+  const all = loadJson_(sp, BATCH_KEY, {});
+  if (!upd) return all[batch] || {};
+  const now = Date.now();
+  Object.keys(all).forEach(k => { if (!all[k].at || now - all[k].at > 30 * 864e5) delete all[k]; });
+  const cur = all[batch] || {};
+  all[batch] = { m: cur.m || upd.m || '', d: cur.d || upd.d || '', at: now };
+  saveJson_(sp, BATCH_KEY, all);
+  return all[batch];
+}
+
+// 上傳時（科務入口、表單）：選了會議就記住；沒填日期用會議的日期或同批檔名的日期；沒選會議用同批檔名找會議清單
+function applyMeetingMeta_(meta, names) {
+  meta.batch = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const list = loadMeetings_();
+  const g = batchGuess_(names, list, Date.now());
+  if (meta.meeting) {
+    const m = findMeeting_(meta.meeting, list) || list.find(x => meetNorm_(x.n) === meetNorm_(meta.meeting));
+    if (m) { meta.meeting = m.n; if (!meta.date && m.d) meta.date = m.d; }
+  } else if (g.meeting) meta.meeting = g.meeting;
+  if (!meta.date && g.date) meta.date = g.date;
+  if (meta.meeting) rememberMeeting_(meta.meeting, meta.date);
+  return meta;
+}
+
 function recordHistory_(job, fail) {
   try {
     const sp = PropertiesService.getScriptProperties();
@@ -1359,7 +1417,11 @@ function notifyDone_(job) {
       + Object.keys(s.pages || {}).filter(k => !s.off[k] && s.pages[k].url).map(k => `  ${label[k] || k}：${s.pages[k].url}`).join('\n')).join('\n');
     const slides = job.mode === 'book' && job.sessions[0] && job.sessions[0].kind === 'slides';
     const book = job.mode === 'book' && !slides;
+    const uns = (job.sessions[0] && job.sessions[0].unsure) || [];
+    const unsLine = uns.length ? `⚠️ ${uns.join('、')}判斷不出來，先標成「待確認」（日期暫用上傳日）。請在 Notion 改「分類」和日期，或下次上傳時在「會議」欄選會議。` : '';
+    if (unsLine) sendAlert_(`【課程筆記】${job.fileName} 的${uns.join('、')}待確認`, `${unsLine}\n上傳者：${to}`);
     MailApp.sendEmail(to, `【${book ? '教科書' : '課程'}筆記完成】${job.sessions[0] ? job.sessions[0].title : job.fileName}`, [
+      ...(unsLine ? [unsLine, ''] : []),
       `你上傳的「${job.fileName}」已整理成 Notion 筆記：`, '', links, '',
       slides ? '筆記依投影片內容整理，原始簡報檔附在頁面最後。'
         : book ? '🖼️ 圖像描述的位置可以貼上 PDF 截圖；螢光筆是原文粗體與 Key Points。'

@@ -726,7 +726,8 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
     <label id="nt-kindrow" hidden>這份 PDF 是<select id="nt-kind"><option value="">自動判斷</option><option value="textbook">教科書章節</option><option value="paper">論文</option><option value="guideline">指引</option><option value="slides">課程投影片</option></select></label>
     <label>名稱<input id="nt-title" placeholder="空白就由 AI 取名"></label>
     <label data-ntx="rec slides">講者<input id="nt-sp" placeholder="空白就由 AI 判斷"></label>
-    <label data-ntx="rec slides">上課日期<input id="nt-date" type="date" value="${today}"></label>
+    <label data-ntx="rec slides">會議<input id="nt-meet" list="nt-meets" placeholder="醫學會、研討會才填，例：UroNext" autocomplete="off"><datalist id="nt-meets"></datalist></label>
+    <label data-ntx="rec slides">上課日期<input id="nt-date" type="date" aria-describedby="nt-datehint"><small class="note" id="nt-datehint">空白就看會議、檔名、投影片封面</small></label>
     <label data-ntx="rec slides">課程類型<select id="nt-lt"><option value="">自動判斷</option></select></label></div>
    <details><summary class="note">指定分類（不選就由 AI 判斷）</summary><div class="nt-cats">${NT_CATS.map(c=>`<label><input type="checkbox" class="nt-cat" value="${c}"> ${c}</label>`).join('')}</div></details>
    <p class="note nt-warn">不要上傳有病人姓名或病歷號的內容。影片的畫面也會送給 Google 的 AI 讀。</p>
@@ -748,6 +749,8 @@ function notesPage(){const wrap=h=>`<div id="nt-root" data-k="${window.AUTH?(AUT
    <div class="row"><button class="btn s" data-nt="act" data-a="hai_off">用 Gemini</button><button class="btn s" data-nt="act" data-a="hai_on">用院內 AI</button></div><pre class="nt-out" hidden></pre></div>
   ${ntOp('院內 AI 連線碼','按下去就複製。外流時換一組，舊的會失效。',[['hai_code','複製連線碼'],['hai_code_reset','換一組']])}</section>
  <section class="card"><h2>檢查與排除問題</h2>
+  <div class="nt-op"><div><b>🏛️ 會議清單</b><p class="note">一行一場：名稱｜日期｜別名、別名（日期、別名可空白）。檔名、投影片封面出現名稱或別名就歸到那場，日期也用這裡的。新的會議會自動加進來。</p></div>
+   <textarea id="nt-meetsed" rows="5" placeholder="UroNext｜2026-12-19｜泌尿新知" aria-label="會議清單"></textarea><div class="row"><button class="btn s" data-nt="meetsave">儲存</button></div><pre class="nt-out" hidden></pre></div>
   ${ntOp('檢查設定','檢查資料夾、Notion 位置、AI 模型和授權是不是都正常。',[['check_setup','檢查']])}
   ${ntOp('更新程式','平常每小時自動更新，剛改完程式想馬上用時按。',[['update_now','立即更新']])}
   ${ntOp('解除自動暫停','連續出錯會自動暫停。排除問題之後按。',[['reset_pause','解除暫停']])}
@@ -840,8 +843,8 @@ async function ntSubmit(){if(ntBusy||!ntFiles.length)return;const msg=$('#nt-msg
   for(const f of ntFiles.filter(f=>!f.rids)){const id=f.src==='user'?await ntFromUser(f,line(f)):await ntUpload(f.file,p=>{f.p=p;f.st=Math.floor(p*100)+'%';ntDraw()});f.rids=[{id,kind:f.kind}];f.st='已上傳';ntDraw()}
   const ids={audio:[],slides:[],pdf:[]};ntFiles.forEach(f=>f.rids.forEach(r=>ids[ntRole(r.kind,plan)].push(r.id)));
   const pk=$('#nt-kind').value,cls=plan!=='pdf';
-  await ntApi('upCommit',{files:ids,pdfKind:pk==='slides'?'':pk,meta:{title:$('#nt-title').value,speaker:cls?$('#nt-sp').value:'',date:cls?$('#nt-date').value:'',ltype:cls?$('#nt-lt').value:'',tags:[...document.querySelectorAll('.nt-cat:checked')].map(c=>c.value)}});
-  ntBusy=false;ntFiles=[];['#nt-title','#nt-sp','#nt-kind','#nt-lt'].forEach(s=>{$(s).value=''});document.querySelectorAll('.nt-cat').forEach(c=>c.checked=false);$('#nt-br').hidden=true;$('#nt-linkbox').hidden=true;
+  await ntApi('upCommit',{files:ids,pdfKind:pk==='slides'?'':pk,meta:{title:$('#nt-title').value,speaker:cls?$('#nt-sp').value:'',date:cls?$('#nt-date').value:'',meeting:cls?$('#nt-meet').value.trim():'',ltype:cls?$('#nt-lt').value:'',tags:[...document.querySelectorAll('.nt-cat:checked')].map(c=>c.value)}});
+  ntBusy=false;ntFiles=[];['#nt-title','#nt-sp','#nt-kind','#nt-lt','#nt-meet','#nt-date'].forEach(s=>{$(s).value=''});ntCfg=null;ntConf().then(w=>ntFillMeets(w.meetings)).catch(()=>{});document.querySelectorAll('.nt-cat').forEach(c=>c.checked=false);$('#nt-br').hidden=true;$('#nt-linkbox').hidden=true;
   msg.innerHTML=`<span class="chip g">已經排進處理</span> 做好會寄信到 ${esc((AUTH.me()||{}).email||'你的信箱')}，可以關掉這一頁了。`;ntStatus()}
  catch(e){ntFiles.forEach(f=>{if(!f.rids){f.st='';f.p=0}});msg.innerHTML=`<span class="chip r">沒有傳完：${esc(e.message)}</span>${ntFiles.some(f=>f.rids)?' 傳好的檔案會保留，再按一次只傳剩下的。':''}`}
  finally{ntBusy=false;onbeforeunload=null;ntDraw()}}
@@ -863,6 +866,11 @@ document.addEventListener('change',e=>{const t=e.target,d=t.dataset||{};
  if(ev==='drop')ntAdd([...e.dataTransfer.files].map(f=>({src:'pc',file:f,name:f.name,size:f.size,kind:ntKind(f.name,f.type)})))}));
 /* 📂 筆記分類：課程類型 → Notion 子頁面（課程筆記 Apps Script 的 NOTE_ROUTES_V1） */
 let ntRt=null;
+/* 🏛️ 會議：上傳時選已有的會議（日期跟著帶入）或打新名稱；同一場不同天上傳的投影片歸在一起（Tim 2026-12-27） */
+let ntMeets=[];
+function ntFillMeets(list){if(!Array.isArray(list))return;ntMeets=list;const dl=$('#nt-meets');if(dl)dl.innerHTML=list.map(m=>`<option value="${esc(m.n)}">${esc(m.d||'')}${(m.a||[]).length?' '+esc(m.a.join('、')):''}</option>`).join('');
+ const ta=$('#nt-meetsed');if(ta&&!ta.dataset.dirty)ta.value=list.map(m=>[m.n,m.d||'',(m.a||[]).join('、')].join('｜').replace(/｜+$/,'')).join('\n')}
+document.addEventListener('input',e=>{if(e.target.id==='nt-meetsed'){e.target.dataset.dirty=1;return}if(e.target.id!=='nt-meet')return;const v=e.target.value.trim().toLowerCase(),m=ntMeets.find(x=>x.n.toLowerCase()===v);const d=$('#nt-date');if(m&&m.d&&d&&!d.value)d.value=m.d});
 function ntFillTypes(types){const sel=$('#nt-lt');if(!sel||!Array.isArray(types))return;const v=sel.value;
  sel.innerHTML='<option value="">自動判斷</option>'+types.map(x=>`<option value="${esc(x.key)}">${esc(x.name)}</option>`).join('')+'<option value="other">其他課程／演講</option>';
  if([...sel.options].some(o=>o.value===v))sel.value=v}
@@ -904,6 +912,8 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  if(k==='lkadd'){const t=$('#nt-link'),l=t.value.split(/[\s,]+/).filter(x=>/^https?:\/\//.test(x));if(!l.length){$('#nt-msg').innerHTML='<span class="chip a">請貼上 https:// 開頭的雲端硬碟連結</span>';return}
   ntAdd(l.map(u=>({src:'link',url:u,name:(/folders/.test(u)?'雲端硬碟資料夾 ':'雲端硬碟檔案 ')+(u.match(/[\w-]{20,}/)||[u])[0].slice(0,8)+'…',kind:''})));t.value='';$('#nt-linkbox').hidden=true;return}
  if(k==='up')return ntSubmit();
+ if(k==='meetsave'){const ta=$('#nt-meetsed'),m=b.closest('.nt-op').querySelector('.nt-out');b.disabled=true;m.hidden=false;m.textContent='儲存中…';
+  try{const r=await ntApi('meetings_save',{text:ta.value});delete ta.dataset.dirty;ntFillMeets(r.meetings);m.textContent=`✅ 已儲存 ${r.meetings.length} 場會議`}catch(x){m.textContent='沒有成功：'+x.message}finally{b.disabled=false}return}
  if(k==='nf'){ntF.f=b.dataset.f;ntF.more=false;return ntList()}
  if(k==='more'){ntF.more=true;return ntList()}
  if(k==='old')return ntNotes(ntF.q.trim());
@@ -922,7 +932,7 @@ function render(){const pg=page();if(pg==='ho'){location.replace('handoff.html')
  $('#tabs').innerHTML=hubTabs(pg);
  $('#inst').innerHTML=(window.AUTH?AUTH.badge('#me')+' ':'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a> '+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  if(S.loading&&!S.people&&S.err!=='nosync'){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
- if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntF={f:'',q:'',more:false,old:''};ntDraw();ntStatus();ntNotes();ntConf().then(w=>{ntFillTypes(w.types);const bb=$('#nt-brbtn');if(bb)bb.hidden=!w.browse;const e=$('#nt-owner');if(e&&w.owner)e.innerHTML=`別人的檔案要先共用給 <b>${esc(w.owner)}</b>`}).catch(()=>{})}return}
+ if(pg==='notes'){const r=$('#nt-root'),k=window.AUTH?(AUTH.signedIn()?1:0)+''+(AUTH.isAdmin()?1:0):'';if(r&&(ntBusy||r.dataset.k===k))return;$('#app').innerHTML=notesPage();if(NOTES_API_URL&&window.AUTH&&AUTH.signedIn()){ntF={f:'',q:'',more:false,old:''};ntDraw();ntStatus();ntNotes();ntConf().then(w=>{ntFillTypes(w.types);ntFillMeets(w.meetings);const bb=$('#nt-brbtn');if(bb)bb.hidden=!w.browse;const e=$('#nt-owner');if(e&&w.owner)e.innerHTML=`別人的檔案要先共用給 <b>${esc(w.owner)}</b>`}).catch(()=>{})}return}
  $('#app').innerHTML=pg==='people'?people():pg==='links'?links():pg==='fb'?fbPage():pg==='guide'?guidePage():pg==='me'?mePage():pg==='line'?linePage():pg==='vendor'?vendorPage():pg==='bot'?botPage():pg==='poll'?pollPage():home();
  if(pg==='fb'&&fbFocus){const f=fbFocus;fbFocus='';const el=f==='vers'?$('#vers'):$('#fbText');if(el){el.scrollIntoView({block:'start'});if(f==='wish')el.focus({preventScroll:true})}}
  if($('#q')&&$('#q').value)qDraw()}

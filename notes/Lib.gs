@@ -2045,6 +2045,65 @@ function flattenLoneKeyPoint_(list) {
   return arr;
 }
 
+// ---------- 會議清單（名稱、日期、別名）：同一場會議不同天上傳的投影片歸在一起 ----------
+// 清單：[{ n: 'UroNext', d: '2026-12-19', a: ['泌尿新知'] }]，存在指令碼屬性 NOTE_MEETINGS_V1（Notes.gs）
+function meetNorm_(s) {
+  return String(s || '').toLowerCase().replace(/(?:19|20)\d{2}年?/g, '').replace(/[\s_\-–—.,，、:：;；()（）\[\]【】「」『』'"&＆/\\|｜]+/g, '');
+}
+
+// 檔名、標題、封面會議名裡出現會議名稱或別名（去掉空白、年份、標點後比對，至少 3 個字）；多個符合取最長的
+function findMeeting_(text, list) {
+  const t = meetNorm_(text);
+  let best = null;
+  let bl = 0;
+  if (!t) return null;
+  (list || []).forEach(m => {
+    [m.n].concat(m.a || []).forEach(w => {
+      const k = meetNorm_(w);
+      if (k.length >= 3 && t.indexOf(k) >= 0 && k.length > bl) { best = m; bl = k.length; }
+    });
+  });
+  return best;
+}
+
+// 控制台編輯用：一行一場「名稱｜日期｜別名、別名」（日期、別名可空白）
+function parseMeetings_(text) {
+  const out = [];
+  String(text || '').split(/\n/).forEach(line => {
+    const p = line.split(/[｜|]/).map(x => x.trim());
+    const n = (p[0] || '').slice(0, 40);
+    if (!n || out.some(m => meetNorm_(m.n) === meetNorm_(n))) return;
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(p[1] || '') ? p[1] : '';
+    const a = (p[2] || '').split(/[,，、;；]/).map(x => x.trim().slice(0, 40)).filter(x => x && meetNorm_(x).length >= 3).slice(0, 8);
+    out.push({ n: n, d: d, a: a });
+  });
+  return out.slice(0, 100);
+}
+
+function meetingsText_(list) {
+  return (list || []).map(m => [m.n, m.d || '', (m.a || []).join('、')].join('｜').replace(/｜+$/, '')).join('\n');
+}
+
+// 同一批上傳：任何一個檔名有日期或會議名稱，整批都用（ref＝上傳時間，給只有月日的檔名補年份）
+function batchGuess_(names, list, ref) {
+  let date = '';
+  let meeting = null;
+  (names || []).forEach(n => {
+    if (!date) date = extractDateFromName_(n, ref);
+    if (!meeting) meeting = findMeeting_(n, list);
+  });
+  return { date: date, meeting: meeting ? meeting.n : '' };
+}
+
+// AI 讀到的封面日期：格式對、在上傳前 400 天到上傳後 1 天內才用
+function coverDate_(s, ref) {
+  const v = String(s || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !isValidIsoDate_(v)) return '';
+  const t = new Date(v + 'T12:00:00').getTime();
+  const r = ref ? new Date(ref).getTime() : Date.now();
+  return t <= r + 864e5 && t >= r - 400 * 864e5 ? v : '';
+}
+
 // 會議名稱 → 分類：「UroNext 2026」→「UroNext」，「2026 TUA 年會」→「TUA 年會」；拿掉年份、括號、逗號
 function meetingTag_(name) {
   return String(name || '').replace(/[（(][^）)]*[）)]/g, ' ').replace(/(?:^|\s)(?:19|20)\d{2}(?:年)?(?=\s|$)/g, ' ')
