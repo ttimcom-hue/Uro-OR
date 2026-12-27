@@ -33,6 +33,10 @@ h1{font:800 clamp(22px,5vw,30px)/1.15 Figtree,"Noto Sans TC","PingFang TC","Micr
 .tabs a{color:#fff;text-decoration:none;border-radius:10px 10px 0 0;padding:10px 14px;opacity:.82;flex:none;min-height:44px}
 .tabs a[aria-current=page]{background:var(--bg);color:var(--ink);opacity:1;font-weight:700}
 .tabs .sep{flex:none;width:1px;background:rgba(255,255,255,.3);margin:10px 4px}
+.tabs a.on{opacity:1;font-weight:700}
+.tabs2{display:flex;flex-wrap:wrap;gap:6px;max-width:820px;margin:0 auto;padding:8px 0 10px}.tabs2[hidden]{display:none}
+.tabs2 a{color:#fff;text-decoration:none;border-radius:99px;padding:5px 14px;font-size:14px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25)}
+.tabs2 a[aria-current=page]{background:var(--bg);color:var(--ink);font-weight:700;border-color:transparent}
 .hbtn{color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:99px;padding:3px 12px;font:inherit;font-size:13px;text-decoration:none;white-space:nowrap;cursor:pointer}
 .hside{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 main{max-width:820px;margin:auto;padding:14px max(3vw,10px) 70px}
@@ -239,7 +243,7 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--acc);box-sh
 </head>
 <body>
 <header><div class="hrow"><div><h1><span class="logo" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5v13"/><path d="M15.5 9.5h2M15.5 12.5h2" stroke="#e6c77d"/></svg></span>專科讀書</h1><div class="sub" id="hsub">泌尿專科考試準備</div></div><div class="hside" id="tools"></div></div>
-<nav class="tabs" id="tabs"></nav></header>
+<nav class="tabs" id="tabs"></nav><nav class="tabs2" id="tabs2" aria-label="更多分頁" hidden></nav></header>
 <main id="main"><p class="muted">載入中…</p></main><div class="tip" id="tip" role="tooltip"></div>
 <script src="auth.js?v=1"></script>
 <script src="study-bonus.js?v=5"></script>
@@ -280,8 +284,13 @@ const saveToday=()=>{if(D&&!topic&&!qCh&&D.items)cSet('today',Object.assign({},D
 
 /* 外院帳號（伺服器回 inside:false）：不顯示科內網站的連結，帳號鈕改成登出；公用題庫與自己上傳的題庫照常用 */
 const OUT=()=>!!(D&&D.inside===false);
-function tabsHtml(){return TABS.map(([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`).join('')+(OUT()?'':'<span class="sep"></span><a href="hub.html">科務入口</a>')}
-function head(){$('#tabs').innerHTML=tabsHtml();$('#tools').innerHTML=(window.AUTH?(OUT()?AUTH.badge('#').replace('<a href="#"','<a href="#" data-outlogout title="登出"'):AUTH.badge('hub.html#me')):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
+// 少用的分頁收進「更多」（按了在分頁列下面多一排；正在看其中一個時自動展開）
+const MORE=['nb','news','bonus','bank'];let moreOpen=false;
+const tabA=([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`;
+function tabsHtml(){const inMore=MORE.includes(tab),open=moreOpen||inMore;
+ return TABS.filter(x=>!MORE.includes(x[0])).map(tabA).join('')+`<a href="#" data-more aria-expanded="${open}" class="${inMore?'on':''}">更多 ${open?'▴':'▾'}</a>`+(OUT()?'':'<span class="sep"></span><a href="hub.html">科務入口</a>')}
+function moreHtml(){return moreOpen||MORE.includes(tab)?TABS.filter(x=>MORE.includes(x[0])).map(tabA).join(''):''}
+function head(){$('#tabs').innerHTML=tabsHtml();const m=$('#tabs2');if(m){m.innerHTML=moreHtml();m.hidden=!m.innerHTML};$('#tools').innerHTML=(window.AUTH?(OUT()?AUTH.badge('#').replace('<a href="#"','<a href="#" data-outlogout title="登出"'):AUTH.badge('hub.html#me')):'')+'<a href="#" class="hbtn" data-share title="分享或複製這一頁的連結">🔗 分享</a>'+(isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>');
  $('#hsub').textContent=D&&D.exam?`距離專科考試 ${D.exam.days} 天（${D.exam.date.replace(/-/g,'/')}）`:'泌尿專科考試準備'}
 
 async function load(){if(busy)return;busy=true;err='';
@@ -335,8 +344,11 @@ function question(){const N=D.items.length,it=D.items[cur],a=ans[it.id];
  <div class="row"><button class="btn" data-act="next">${cur+1<N?'下一題 →':'看今天的結果'}</button>${it.draft?`<span class="muted">AI 依筆記出的，還沒核對：</span><button class="btn ghost small" data-act="dok" data-id="${esc(it.id)}" ${it._b?'disabled':''}>✓ 沒問題，留著</button><button class="btn ghost small" data-act="dno" data-id="${esc(it.id)}" ${it._b?'disabled':''}>✗ 有錯，刪掉</button>`:it.kept?`<span class="muted">${it.kept===1?'✓ 已放進我的題庫':'已刪掉'}</span>`:''}${a.ok?(a.guess?'<span class="tag">🤔 猜的，明天再出一次</span>':'<button class="btn ghost small" data-act="guess" title="鍵盤 G">🤔 其實是猜的</button>'):''}${flagged[it.id]?`<span class="muted">${flagged[it.id]===2?'已回報，管理者會核對':'已標記待查，會人工核對'}</span>`:(it.draft||it.kept?'':'<button class="btn ghost small" data-act="flag">⚠️ 這題有問題</button>')}</div>`:'<p class="muted" style="margin:8px 0 0">按選項作答（鍵盤 1–5 或 A–E；答對但其實是猜的，按 G）</p>'}</div>`}
 
 // ---------- 遊戲化（study.game：伺服器從紀錄算經驗值；答題當下先在本機加分）----------
-let G=null,gCombo=0,gTimer=null;const GK='study:ach',GCK='study:chest';
-async function loadGame(){try{const old=G&&!G._c?G:null,g=await api('study.game');G=g;cSet('game',g);
+let G=null,gCombo=0,gTimer=null;const GK='study:ach',GCK='study:chest',GOFF='study:gameOff';
+// 遊戲化（等級、經驗值、任務、寶箱、魔王、成就、熱力圖）每個人可以關：存在這支手機，關了就不讀 study.game，G 保持 null，畫面上的遊戲化都不出現
+const gOn=()=>{try{return localStorage.getItem(GOFF)!=='1'}catch(e){return true}};
+function gSet(on){try{on?localStorage.removeItem(GOFF):localStorage.setItem(GOFF,'1')}catch(e){}if(on)loadGame();else{G=null;render()}}
+async function loadGame(){if(!gOn())return;try{const old=G&&!G._c?G:null,g=await api('study.game');G=g;cSet('game',g);
   let seen=null;try{seen=JSON.parse(localStorage.getItem(GK))}catch(e){}
   const got=g.ach.filter(a=>a.got).map(a=>a.id);
   if(seen){const nw=g.ach.filter(a=>a.got&&!seen.includes(a.id));nw.forEach((a,i)=>setTimeout(()=>gAch(a),i*2600))}
@@ -416,7 +428,7 @@ function summary(){const L=Object.values(ans),ok=L.filter(x=>x.ok).length;
  :`<h2>這一輪完成 ${L.length} 題</h2><p>答對 <b class="t">${ok}</b> 題，正確率 <b class="t">${L.length?Math.round(ok/L.length*100):0}%</b></p><p class="muted">答錯的題目明天會再出現；答對的依盒號隔幾天再複習。</p>`}
  ${G&&!none?`<p style="font-size:18px">今天已經賺了 <b class="t">⭐ ${G.today} XP</b>${G.streak?`，連續 <b class="t">🔥 ${G.streak}</b> 天`:''}</p>`:''}
  ${rwList().length?`<div class="row" style="justify-content:center"><button class="btn" data-act="rwgo">🔁 答錯和猜的 ${rwList().length} 題再練一次</button></div>`:''}
- <div class="row" style="justify-content:center;flex-wrap:wrap"><a class="btn" href="#cards" style="text-decoration:none">🃏 刷單字卡（每張 +1 XP）</a><a class="btn" href="#mock" style="text-decoration:none">📝 來一場模考（+40 XP）</a><button class="btn ghost" data-act="reload">重新整理（看還有沒有到期題）</button></div></div>`}
+ <div class="row" style="justify-content:center;flex-wrap:wrap"><a class="btn" href="#cards" style="text-decoration:none">🃏 刷單字卡${G?'（每張 +1 XP）':''}</a><a class="btn" href="#mock" style="text-decoration:none">📝 來一場模考${G?'（+40 XP）':''}</a><button class="btn ghost" data-act="reload">重新整理（看還有沒有到期題）</button></div></div>`}
 
 function logCard(){return `<div class="card"><h2>📝 今天的讀書紀錄</h2><div class="row" style="margin-top:4px"><label>讀書 <input id="mins" type="number" min="0" max="1440" inputmode="numeric" style="width:90px" value="${D.minutes||''}"> 分鐘</label>
  <input id="note" maxlength="300" placeholder="備註（例：讀完 Ch 130）" style="flex:1;min-width:180px" value="${esc(D.note||'')}"><button class="btn small" data-act="savelog">儲存</button></div></div>`}
@@ -493,7 +505,7 @@ function progView(){const g=gate();if(g&&!D)return g;
  ${P.mocks.length?`<table class="chl"><tr><th>模考日期</th><th>題數</th><th>分數</th></tr>${P.mocks.map(m=>`<tr><td>${m.date.replace(/-/g,'/')}</td><td class="n">${m.n}</td><td class="n">${m.score}</td></tr>`).join('')}</table>`:''}</details></div>
  <div class="card"><h2>📖 章節進度</h2><p class="muted" style="margin:0 0 4px">「已讀」「已匯入 Anki」在題庫試算表的章節分頁勾選；正確率低於 60% 標紅。</p>
  ${P.chapters.map(gp=>`<details class="topic"><summary><span>${esc(gp.topic)} <span class="tag">${esc(gp.pri)}</span></span><span class="muted t">已讀 ${gp.read}/${gp.chs.length}</span></summary>
- <table class="chl"><tr><th>章</th><th>已讀</th><th>Anki</th><th>考點卡</th><th>30 天</th></tr>${gp.chs.map(c=>`<tr><td>${c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch}</a>`:`Ch ${c.ch}`} ${esc(c.name)}</td><td>${c.read?'✓':''}</td><td>${c.anki?'✓':''}</td><td class="n">${c.cards||''}</td><td class="n ${c.acc30!=null&&c.acc30<60?'low':''}">${c.acc30==null?'':c.acc30+'%'}</td></tr>`).join('')}</table></details>`).join('')}</div>`+gProg()}
+ <table class="chl"><tr><th>章</th><th>已讀</th><th>Anki</th><th>考點卡</th><th>30 天</th></tr>${gp.chs.map(c=>`<tr><td>${c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch}</a>`:`Ch ${c.ch}`} ${esc(c.name)}</td><td>${c.read?'✓':''}</td><td>${c.anki?'✓':''}</td><td class="n">${c.cards||''}</td><td class="n ${c.acc30!=null&&c.acc30<60?'low':''}">${c.acc30==null?'':c.acc30+'%'}</td></tr>`).join('')}</table></details>`).join('')}</div>`+gProg()+`<div class="card"><h2>🎮 遊戲化</h2><p class="muted" style="margin:0 0 8px">${gOn()?'等級、經驗值、每日任務、寶箱、每週魔王、成就、讀書熱力圖。不想看可以關掉，作答紀錄和複習排程都不受影響。':'已關閉：看不到等級、任務、寶箱、魔王、成就與熱力圖。打開後馬上恢復，之前的經驗值都還在。'}</p><button class="btn ${gOn()?'ghost':''} small" data-act="${gOn()?'gameoff':'gameon'}">${gOn()?'關閉遊戲化':'打開遊戲化'}</button><span class="muted" style="margin-left:8px;font-size:13px">只改這支手機／電腦</span></div>`}
 
 // ---------- 計畫 ----------
 // PD：計畫頁還沒儲存的輸入（背景更新重畫頁面時要留著）；plSeq：儲存過就 +1，比較早送出的讀取回來不能蓋掉新的
@@ -722,7 +734,7 @@ document.addEventListener('click',e=>{const o=e.target.closest('[data-opt]');if(
  const mc=e.target.closest('[data-mconf]');if(mc){const q=X.items[X.cur];X.conf=X.conf||{};X.conf[q.id]=mc.dataset.mconf;mSave();render();return}
  const mm=e.target.closest('[data-mm]');if(mm){MM=mm.dataset.mm;render();return}
  const mg=e.target.closest('[data-mgo]');if(mg){mGo(+mg.dataset.mgo);return}
- const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;
+ const a=e.target.closest('[data-act]');if(!a)return;const k=a.dataset.act;if(k==='gameoff'||k==='gameon'){gSet(k==='gameon');return}
  if(k==='next'){cur++;t0=Date.now();render();window.scrollTo({top:0,behavior:'smooth'})}
  else if(k==='guess')guess();
  else if(k==='rwgo'){const q=rwList();RW={q,n:q.length,miss:0,c:''};render();window.scrollTo(0,0)}else if(k==='rwnext')rwNext();else if(k==='rwend'){RW=null;render()}
@@ -1325,7 +1337,7 @@ function selBar(){const s=getSelection(),b=$('#rdbody'),on=tab==='read'&&b&&HL&&
 document.addEventListener('selectionchange',()=>{clearTimeout(window._sb);window._sb=setTimeout(selBar,200)});
 
 /* #quiz-73：練第 73 章的題目；#cards-73：直接打開第 73 章的卡。還沒登入時留著網址，登入回來才知道是哪一章（計畫分頁與 Notion 筆記的連結用） */
-function route(){let h=location.hash.slice(1);const qm=h.match(/^quiz-(\d+)$/);if(qm){tab=h='today';goQuiz(+qm[1])}
+function route(){let h=location.hash.slice(1);moreOpen=false;const qm=h.match(/^quiz-(\d+)$/);if(qm){tab=h='today';goQuiz(+qm[1])}
  const rm=h.match(/^read-(\d+)$/);if(rm){h='read';if(+rm[1]!==rdCh)RD=null;rdCh=+rm[1];rdView='read';rdErr=''}const cm=h.match(/^cards-(\d+)$/);if(cm){h='cards';cdTopic=cdKind=cdTag='';cdCh=+cm[1];CD=CC=CQ=null;if(AUTH.signedIn())try{history.replaceState(null,'','#cards')}catch(e){}}tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='read')goRead();else selBar();if(tab==='nb'&&!NB)loadNb();if(tab==='news'&&stale(NW)&&AUTH.signedIn())loadNews();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
@@ -1333,10 +1345,11 @@ document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.ta
 document.addEventListener('pointerover',e=>{const g=e.target.closest&&e.target.closest('[data-tip]'),t=$('#tip');if(!t)return;if(!g){t.style.display='none';return}t.textContent=g.dataset.tip;t.style.display='block';const r=g.getBoundingClientRect();t.style.left=Math.min(innerWidth-t.offsetWidth-6,Math.max(6,r.left+r.width/2-t.offsetWidth/2))+'px';t.style.top=Math.max(6,r.top-t.offsetHeight-6)+'px'});
 window.addEventListener('hashchange',route);
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-outlogout]')){e.preventDefault();AUTH.logout()}});
+document.addEventListener('click',e=>{const m=e.target.closest&&e.target.closest('[data-more]');if(!m)return;e.preventDefault();if(MORE.includes(tab))return;moreOpen=!moreOpen;head()});
 window.addEventListener('auth:change',()=>{if(!AUTH.signedIn()){cClr();HL=RD=null}if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='read')goRead();if(tab==='prog')loadProg();if(tab==='cards')loadCards();if(tab==='news')loadNews();if(tab==='plan')loadPlan();if(tab==='bank')loadBank()}else render()});
 // 本機上次的資料先放進來（只有同一個帳號的），route() 會在背景更新
 if(AUTH.signedIn()){P=cGet('prog');PL=cGet('plan');WR=cGet('wrong');CD=cGet('cards');NW=cGet('news');const b=cGet('bank');if(b&&b.BI){BI=b.BI;BI._c=1;CL=b.CL||null;QD=b.QD||null}
- G=cGet('game');const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items))D=c}
+ G=gOn()?cGet('game'):null;const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items))D=c}
 try{NB=NB||JSON.parse(localStorage.getItem('study:nbc')||'null')}catch(e){}
 route();
 if(OR&&OR.deadline)startTimer();
