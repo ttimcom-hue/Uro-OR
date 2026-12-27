@@ -177,6 +177,10 @@ t('檔名：日期、分類、預設檔名', () => {
   assert.deepStrictEqual(kp.map(b => +b.lv || 0), [0, 0, 0]);
   const grp = L.flattenLoneKeyPoint_([{ t: 'ul', x: '**腎囊腫 (Renal Cysts)**' }, { t: 'ul', lv: 1, x: 'a' }, { t: 'ul', lv: 1, x: 'b' }]);
   assert.deepStrictEqual(grp.map(b => +b.lv || 0), [0, 1, 1]);
+  // 會議名稱當分類
+  assert.strictEqual(L.meetingTag_('UroNext 2026'), 'UroNext');
+  assert.strictEqual(L.meetingTag_('2026 TUA 年會'), 'TUA 年會');
+  assert.strictEqual(L.meetingTag_(''), '');
   // 投影片標題：像檔名的不當課名
   assert.strictEqual(L.fileLikeTitle_('DO_BOO_DU_treatment'), true);
   assert.strictEqual(L.fileLikeTitle_('Myelomeningocele _ NLUTD'), true);

@@ -472,11 +472,20 @@ function resolveBookDest_(s, c) {
     if (r) return r.type === 'db' ? { type: 'db', dbId: r.dbId, date: 1 } : { type: 'child', parent: r.pageId, parentType: 'page', under: r.label };
   }
   // 投影片是課程筆記：預設寫進課程筆記資料庫、填上課日期與講者；不走知識庫的 PDF_PAGE_ID／BOOK_DATABASE_ID
-  const parent = secretOrEmpty_(`${pre}_${K}_PAGE_ID`) || (slides ? '' : secretOrEmpty_(`${pre}_PDF_PAGE_ID`));
+  let parent = secretOrEmpty_(`${pre}_${K}_PAGE_ID`) || (slides ? ((CONFIG.SLIDES_PAGE_DEFAULT || {})[c.t.key] || '') : secretOrEmpty_(`${pre}_PDF_PAGE_ID`));
+  if (/^off$/i.test(parent)) parent = '';
   if (parent) {
     const top = listChildPages_(parent);
     // 「書／學會／研究類型」那一頁：Campbell Urology、EAU guideline、Phase III RCTs…；上層頁面本身就是那一頁時直接用
-    const box = s.book ? matchContainerPage_(top.pages, s.book) : null;
+    let box = s.book ? matchContainerPage_(top.pages, s.book) : null;
+    // 投影片：會議分頁（例如「UroNext」）還沒有就建一頁，筆記放在裡面
+    const meet = slides ? meetingTag_(s.book) : '';
+    if (!box && meet) box = matchContainerPage_(top.pages, meet);
+    if (!box && meet) {
+      const pg = notion_('post', '/pages', { parent: { page_id: parent }, icon: { type: 'emoji', emoji: '🏛️' }, properties: { title: { title: [{ text: { content: meet } }] } } });
+      Logger.log(`「${c.t.label}」新建會議分頁：${meet}`);
+      box = { id: pg.id, title: meet };
+    }
     const home = box ? { id: box.id, title: box.title, list: listChildPages_(box.id) } : { id: parent, title: '指定的上層頁面', list: top };
     if (s.kind === 'textbook') {
       // 1. 書名對應的那本書裡：章號＋章名都對得上
@@ -594,9 +603,11 @@ function ensureBookPage_(job, s, c) {
   const db = notion_('get', `/databases/${dbId}`);
   const schema = resolveDatabaseSchema_(db.properties || {});
   const date = d.type === 'db' && !d.date ? '' : job.classDate;
-  // 課程筆記資料庫（投影片）：新講者、新分類直接新增選項；其他資料庫（VS lecture 等）只填既有選項
+  // 課程筆記資料庫（投影片）：分類用會議名稱（例如 UroNext，Tim 12/27 決定；主題分類只填既有選項、不新增），新講者直接新增選項
+  // 其他資料庫（VS lecture 等）講者和分類都只填既有選項
   const mainDb = !!c.dbId && normalizeNotionId_(c.dbId) === normalizeNotionId_(dbId);
-  const page = notion_('post', '/pages', { parent: { database_id: dbId }, icon: icon, properties: buildProps_(schema, s.title, date, s.tags, s.speaker || '', job.fileUrl, mainDb ? null : db.properties) });
+  const extra = mainDb && s.kind === 'slides' ? { newTags: meetingTag_(s.book) ? [meetingTag_(s.book)] : [], newSpeaker: true } : null;
+  const page = notion_('post', '/pages', { parent: { database_id: dbId }, icon: icon, properties: buildProps_(schema, s.title, date, s.tags, s.speaker || '', job.fileUrl, db.properties, extra) });
   Logger.log(`已在「${c.t.label}」資料庫建立頁面：${s.title}｜分類：${(s.tags || []).join(', ')}`);
   return { id: page.id, url: page.url || '' };
 }
