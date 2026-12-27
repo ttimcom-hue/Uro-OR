@@ -124,8 +124,12 @@ function Invoke-Async([int64]$hwnd, [string]$name, [string]$kind) {
 function Wait-Job2($j, [int]$sec) { $r = Wait-Job $j -Timeout $sec; $o = if ($r) { Receive-Job $j -ErrorAction SilentlyContinue } else { 'running' }; if ($j.State -eq 'Failed') { $o = @($o) + ('錯誤：' + $j.JobStateInfo.Reason.Message) }; ($o -join ',') }
 
 # ---------- 主畫面與欄位（用標籤文字找，旁邊同一列最近的輸入框）----------
+# 新版（2.0.42，WinForms）的主畫面；舊版 VB6（ThunderRT6…）同時開著時不要抓錯（12/27 實測抓到舊版）
 function Find-Main {
-  foreach ($t in (Tops)) { if ((TextOf $t) -match '^ope1100' -and (TextOf $t) -match '手術開單') { return $t } }
+  $all = @(Tops | Where-Object { (TextOf $_) -match '^ope1100' -and (TextOf $_) -match '手術開單' })
+  $new = @($all | Where-Object { (ClassOf $_) -match '^WindowsForms10\.' })
+  $script:mainNote = '標題符合 ' + $all.Count + ' 個（' + ((@($all | ForEach-Object { ClassOf $_ }) | Select-Object -Unique) -join '、') + '），新版 ' + $new.Count + ' 個'
+  if ($new.Count -eq 1) { return $new[0] }
   [IntPtr]::Zero
 }
 function Rect($e) { $e.Current.BoundingRectangle }
@@ -332,7 +336,8 @@ if (-not ($DryRun -or $Once -or $Run)) { $DryRun = $true }
 Log ('or-auto 開始（' + $(if ($DryRun) { '試跑：只偵測，不填不按' } elseif ($Once) { '跑一次：一天的科別查詢' } else { '正式' }) + '）')
 if (Locked) { Stop-Run '螢幕鎖定中' }
 $main = Find-Main
-if ($main -eq [IntPtr]::Zero) { Stop-Run '找不到 ope1100 手術開單作業主畫面（沒開或沒登入）' }
+if ($main -eq [IntPtr]::Zero) { Stop-Run ('找不到剛好一個新版 ope1100 手術開單作業主畫面（' + $script:mainNote + '；沒開、沒登入，或開了兩個新版）') }
+Log $script:mainNote
 Log ('主畫面類別 ' + (ClassOf $main))
 $dept = Field $main '醫師科別' @('ComboBox', 'Edit'); $dateBox = Field $main '預定手術日' @('ComboBox', 'Edit'); $doc = Field $main '手術醫師' @('ComboBox', 'Edit')
 foreach ($x in @(@('醫師科別', $dept), @('預定手術日', $dateBox), @('手術醫師', $doc))) {

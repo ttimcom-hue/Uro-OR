@@ -136,6 +136,7 @@ public static class Sim {
 
   public static void Setup(string outFile, string scenario) {
     OutFile = outFile; Scenario = scenario;
+    Win("ThunderRT6FormDC", "ope1100 手術開單作業（舊版）", null).Pid = 40;   // 舊版 VB6 同時開著：不能抓錯
     var main = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "ope1100 手術開單作業 2.0.42", null); MainH = main.H;
     MenuH = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "menuStrip1", main).H;
     Win("SALFRAME", "我自己的表.ods - OpenOffice Calc", null).Pid = 20;   // 使用者自己開的 Calc：不能碰
