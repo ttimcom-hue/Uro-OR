@@ -2478,9 +2478,9 @@ function studyCachePutText_(C, key, text, full, ms) {
 // 每題都會用到（章節連結），所以這裡絕不能卡住今日題目：最多花 8 秒；讀失敗或沒讀完也存快取，1 小時後再試，不會每次載入都重跑
 function studyNotionChapters_(ms) {
   const C = CacheService.getScriptCache();
-  const hit = C.get('study:nch');
+  const root = studyNotionId_(studyProp_('STUDY_NOTION_ROOT')), ck = 'study:nch:' + root;   // 換了目錄頁（例如改用科部共用的知識庫）就不用舊的快取
+  const hit = C.get(ck);
   if (hit) return JSON.parse(hit);
-  const root = studyNotionId_(studyProp_('STUDY_NOTION_ROOT'));
   const map = {}, t0 = Date.now(), limit = ms || 8000;
   let full = true;
   if (root && studyProp_('STUDY_NOTION_TOKEN')) {
@@ -2503,7 +2503,7 @@ function studyNotionChapters_(ms) {
     };
     walk(root, 0);
   }
-  C.put('study:nch', JSON.stringify(map), full ? 43200 : 3600);
+  C.put(ck, JSON.stringify(map), full ? 43200 : 3600);
   return map;
 }
 // 一章的知識庫頁 ID：章節分頁「筆記連結」是 Notion 網址就用它，否則用目錄頁找到的
@@ -2972,12 +2972,11 @@ function studyHlDelete_(email, b) {
 function studyKbRoot_() {
   const own = studyNotionId_(studyProp_('STUDY_NOTION_KB'));
   if (own) return own;
-  const C = CacheService.getScriptCache(), hit = C.get('study:kbroot');
+  const root = studyNotionId_(studyProp_('STUDY_NOTION_ROOT')), C = CacheService.getScriptCache(), hit = C.get('study:kbroot:' + root);
   if (hit) return hit;
-  const root = studyNotionId_(studyProp_('STUDY_NOTION_ROOT'));
   if (!root) throw new Error('還沒設定 Notion 知識庫（指令碼屬性 STUDY_NOTION_ROOT）');
   const p = studyNotion_('get', 'pages/' + root).parent || {}, up = studyNotionId_(p.page_id || '') || root;
-  C.put('study:kbroot', up, 43200);
+  C.put('study:kbroot:' + root, up, 43200);
   return up;
 }
 function studyKbTitle_(id) {
