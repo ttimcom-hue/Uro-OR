@@ -2506,12 +2506,14 @@ function studyNotionChapters_(ms) {
   C.put(ck, JSON.stringify(map), full ? 43200 : 3600);
   return map;
 }
-// 一章的知識庫頁 ID：章節分頁「筆記連結」是 Notion 網址就用它，否則用目錄頁找到的
+// 一章的知識庫頁 ID：先用目錄頁（STUDY_NOTION_ROOT）找到的「Ch N」子頁；找不到才用章節分頁「筆記連結」的 Notion 網址
+// （換成科部共用的知識庫後，舊的筆記連結指到個人工作區，新金鑰讀不到，所以目錄頁優先）
 function studyChPage_(ch, chMap) {
+  let dir = '';
+  try { dir = studyNotionChapters_()[ch] || ''; } catch (e) { dir = ''; }
+  if (dir) return dir;
   const c = chMap[ch];
-  const own = c && /notion\.(so|site|com)/.test(c.link) ? studyNotionId_(c.link) : '';
-  if (own) return own;
-  try { return studyNotionChapters_()[ch] || ''; } catch (e) { return ''; }
+  return c && /notion\.(so|site|com)/.test(c.link) ? studyNotionId_(c.link) : '';
 }
 function studyChMap_(ss) {
   const m = {};
