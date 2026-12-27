@@ -424,7 +424,7 @@ function studyPlan_(o) {
   const newDone = doneIds.filter(id => st[id] && (+st[id].n || 0) <= cnt[id]).length;   // 第一次作答就在今天＝今天的新題
   const oldDone = doneIds.length - newDone;
   const pool = (o.qs || []).filter(studyUsable_).filter(q => !cnt[q.id] && (!o.topic || studyTopic_(q, o.ch) === o.topic));
-  const sp = o.topic ? null : studySprint_(o.today, set.examDate);
+  const sp = o.topic || o.one ? null : studySprint_(o.today, set.examDate);
   const last = id => studyAddDays_(st[id].next, -(STUDY_BOX_DAYS[+st[id].box || 0] || 1));   // 上次做的日期＝下次日期－間隔
   const next = {};
   pool.forEach(q => { const s = st[q.id]; if (!s) return; next[q.id] = studyD_(s.next);
@@ -691,16 +691,18 @@ function studyTodayApi_(email, b) {
   const ss = studySS_();
   const today = studyToday_();
   const D = studyLoad_(ss, email, today);
-  const topic = b.topic ? String(b.topic) : '';
-  let set = D.set;
-  if (topic) {   // 「去練這個主題」：不受每日題數限制，再多出 20 題舊題＋10 題新題
+  const ch = D.ch[+b.ch] ? +b.ch : 0, topic = !ch && b.topic ? String(b.topic) : '';
+  let set = D.set, qs = D.qs;
+  // 只練一章（Notion 筆記的「✏️ 練這章的模擬題」）：這章的題目＋自己請 AI 出、還沒核對的（待審；只在這裡練得到，不進每日練習和模考）
+  if (ch) qs = D.qs.filter(q => q.ch === ch).map(q => (q.status === '待審' && q.owner === em_(email) ? Object.assign({}, q, { status: '啟用', draft: 1 }) : q));
+  if (topic || ch) {   // 「去練這個主題」：不受每日題數限制，再多出 20 題舊題＋10 題新題
     const p0 = studyPlan_({ qs: [], st: D.st, set: D.set, today: today, log: D.log });
     set = Object.assign({}, D.set, { daily: p0.oldDone + 20, newMax: p0.newDone + 10 });
   }
-  const plan = studyPlan_({ qs: D.qs, st: D.st, ch: D.ch, set: set, today: today, log: D.log, topic: topic, recent: D.recent });
+  const plan = studyPlan_({ qs: qs, st: D.st, ch: D.ch, set: set, today: today, log: D.log, topic: topic, one: ch, recent: D.recent });
   const day = D.days[today] || {};
-  const items = plan.due.map(q => Object.assign(studyItem_(q, D.ch), { box: D.st[q.id].box }))
-    .concat(plan.fresh.map(q => Object.assign(studyItem_(q, D.ch), { box: 0, isNew: 1 })));
+  const items = plan.due.map(q => Object.assign(studyItem_(q, D.ch), { box: D.st[q.id].box, draft: q.draft }))
+    .concat(plan.fresh.map(q => Object.assign(studyItem_(q, D.ch), { box: 0, isNew: 1, draft: q.draft })));
   return {
     today: today, email: email, inside: studyInside_(email),
     exam: { date: D.set.examDate, days: studyDiff_(today, D.set.examDate) }, sprint: plan.sprint,
@@ -709,6 +711,7 @@ function studyTodayApi_(email, b) {
     done: day.n || 0, acc: day.acc || 0,
     dueTotal: plan.dueTotal, freshTotal: plan.freshTotal, items: items,
     bank: D.qs.filter(studyUsable_).length, topic: topic,
+    chap: ch ? { ch: ch, name: D.ch[ch].name, link: D.ch[ch].link, topic: studyTopic_({ ch: ch }, D.ch), all: qs.filter(studyUsable_).length } : null,
     week: studyWeekBrief_(studyPlanLoad_(ss, email, today, D))
   };
 }

@@ -112,6 +112,22 @@ const ok = name => { n++; console.log('✓ ' + name); };
   const st = E.sheets['卡片狀態'].data.find(r => r[9] === '易錯'); assert.ok(st && st[2] === '保留' && st[6] === 1, '評分後標籤還在');
   ok('章節卡：從 Notion 一頁速記帶入、直接考自己、貼標籤');
 
+  // #quiz-97：只練這一章 → 沒題目請 AI 出 → 作答後核對；待審的題不進每日
+  E.aiCall_ = () => ({ items: [1, 2].map(i => ({ question: '章節假題 ' + i, options: ['甲', '乙', '丙', '丁', '戊'], answer: 'A', explanation: '假解析', source: 'Ch 97' })) });
+  await page.click('a[href="#quiz-97"]'); await page.waitForSelector('text=這章還沒有題目');
+  await page.click('[data-act=quizgen]'); await page.waitForSelector('text=第 1 / 2 題');
+  await page.keyboard.press('a'); await page.waitForSelector('text=還沒核對');
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-quiz.png', fullPage: true });
+  await page.click('[data-act=dok]'); await page.waitForSelector('text=已放進我的題庫');
+  await page.click('[data-act=next]'); await page.keyboard.press('a'); await page.click('[data-act=dno]'); await page.waitForSelector('text=已刪掉');
+  assert.deepStrictEqual(E.sheets['題目'].data.filter(r => /章節假題/.test(r[5])).map(r => r[12]), ['啟用']);
+  await page.click('[data-act=notopic]'); await page.waitForSelector('text=Ch 97 Surgical', { state: 'detached' });
+  await page.reload(); await page.waitForSelector('text=每日任務'); assert.ok(!await page.isVisible('[data-act=quizgen]'), '回到每日');
+  await page.goto('file://' + file + '#quiz-97'); await page.reload(); await page.waitForSelector('text=這章今天沒有要做的題目了');
+  { const L = E.sheets['題目'].data; for (let i = L.length; i-- > 1;) if (/章節假題/.test(L[i][5])) L.splice(i, 1); } E.sheets['作答'].data.length = 1; E.sheets['狀態'].data.length = 1; E.sheets['每日'].data.length = 1;
+  await page.evaluate(() => { location.hash = 'cards-97'; }); await page.waitForSelector('text=讀這章筆記');
+  ok('章節模擬題：只練一章、AI 出題、作答後核對、回到每日題目');
+
   // 自己做一張卡 → 依標籤篩選 → 翻一遍不計分 → 改、刪
   await page.click('[data-cd=new]'); await page.fill('[data-cf=front]', '我的假問題 <b>'); await page.fill('[data-cf=back]', '我的假答案');
   await page.click('#cform [data-ctag=考前再看]'); assert.strictEqual(await page.inputValue('[data-cf=front]'), '我的假問題 <b>');
