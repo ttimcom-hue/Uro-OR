@@ -19,7 +19,7 @@ const crypto = require('crypto'), rv = fs.readFileSync(path.join(DIR, '資訊室
 for (const f of list) { let b = fs.readFileSync(path.join(DIR, f)); if (/\.bat$/.test(f)) b = Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1'); const h = crypto.createHash('sha256').update(b).digest('hex'); const row = rv.split('\n').find(l => l.startsWith('| `' + f + '`')); assert.ok(row, '資訊室審核.md 少了 ' + f); assert.ok(row.includes(h) && row.includes('| ' + b.length + ' |'), f + ' 的 SHA-256／大小和資訊室審核.md 不同：改了檔案要更新表，並請資訊室重新放行（現在 ' + h + '）'); }
 assert.strictEqual(rv.split('\n').filter(l => /^\| `/.test(l)).length, list.length, '資訊室審核.md 的檔案數要和 ZIP 一樣');
 const ps = fs.readFileSync(path.join(DIR, 'report-batch.ps1'), 'utf8');
-const a = ps.indexOf('# ================= -Drive'), b = ps.indexOf('# ---- HIS 查詢觸發');
+const a = ps.indexOf('# ================= -Drive'), b = ps.indexOf('# ================= -Summary');
 assert.ok(a > 0 && b > a, '找不到 -Drive 區塊'); const d = ps.slice(a, b);
 assert.ok(/\$Inh = @\{ IdMrn = 5; IdQuery = 6;/.test(d), 'inh8470 只用病歷號框 id 5、查詢鈕 id 6');
 assert.ok(/-ne '查詢'\)\) \{ \$c\.Query = \[IntPtr\]::Zero \}/.test(d), '查詢鈕文字要完全等於查詢');
@@ -31,4 +31,23 @@ assert.ok(/\[switch\]\$Drive/.test(ps) && /if \(\$Drive\) \{/.test(ps), '-Drive 
 assert.ok(/public static void SetText\(IntPtr h, string s\)/.test(ps));
 assert.ok(/<section id="report">/.test(html) && /待資訊室在防毒放行後才能執行/.test(html), '院內小工具頁要有獨立一區並加註待資訊室放行');
 assert.ok(!/(Invoke-WebRequest|Net\.WebClient|Invoke-RestMethod|https?:\/\/)/.test(ps.replace(/#.*$/gm, '')), 'report-batch.ps1 不能有網路呼叫');
+// 院內「病歷彙總」模式（-Summary）：理由沒有預設、申請單不符就停、臨床研究分開、讀報告全文不讀檔、核對不能只比姓名
+assert.ok(!/VirtualAllocEx|WriteProcessMemory|OpenProcess|ReadProcessMemory/.test(ps), '不能再寫入或讀取其他程式的記憶體（列的位置改用 UI Automation）');
+assert.ok(!/localhost/i.test(ps), '不能呼叫本機其他程式');
+const sa = ps.indexOf('# ================= -Summary'), sb = ps.indexOf('# ---- HIS 查詢觸發');
+assert.ok(sa > 0 && sb > sa, '找不到 -Summary 區塊'); const sm = ps.slice(sa, sb);
+for (const l of sm.match(/Write-(Host|Audit)[^;\n]*/g)) assert.ok(!/\$mrn|\$ids\[|\$page\.|\$q\.(Id|Name)\b(?!\))/.test(l.replace(/\$\(if \(\$q\.(Id|Name)\)/g, '')), '畫面／稽核不能有病歷號、身分證號、姓名：' + l.trim());
+assert.ok(/use = \$useName; reason = \$reasonShow/.test(sm), '稽核要記用途和理由');
+assert.ok(/_summary_\{1\}_with_id\.csv/.test(sm) && /'research_'/.test(sm) && /'clinical'/.test(sm), '臨床和研究分開輸出');
+assert.ok(/確認無誤請輸入 Y 開始/.test(sm), '開始前要顯示用途、理由、人數讓使用者確認');
+assert.ok(/\$opt\.Count -ne 1/.test(sm) && /\$ok\.Count -ne 1/.test(sm) && /Test-UiaSelected \$opt\[0\]/.test(sm), '申請單的理由和確認都要剛好一個、選了要確定勾到');
+assert.ok(/\$stop = '申請單和預期不同：'/.test(sm) && /沒有出現「病歷借閱申請單」/.test(sm), '申請單不符就整批停');
+assert.ok(!/Read-ReportText|Wait-NewFile/.test(sm), '病歷彙總模式讀報告全文，不讀 qrylab 寫出的檔（點別的檢查不會換）');
+assert.ok(/'NOT_GOT'/.test(sm) && /\$t -ne \$prev/.test(sm), '報告全文沒換就記 NOT_GOT');
+assert.ok(/\$q\.Id -eq \$page\.Id/.test(sm) && /\$q\.Name/.test(sm), '讀不到病歷號時要比身分證號＋姓名，不能只比姓名');
+assert.ok(/\$p\.Id -ne \$prevPageId/.test(sm), '彙總表要換成新的一位才繼續');
+const entry = ps.slice(ps.indexOf('if ($Summary) {'));
+assert.ok(/沒有選理由，不會跑/.test(entry) && /要選 1 或 2 才會跑/.test(entry) && /研究一定要填 IRB 編號/.test(entry), '用途和理由沒有預設，研究要 IRB');
+const menu = fs.readFileSync(path.join(DIR, 'run-report-batch.ps1'), 'utf8');
+assert.ok(/'-Summary', '-Max', '2'/.test(menu) && /'-SumCheck'/.test(menu), '選單要有病歷彙總小測試和只讀檢查');
 console.log('✓ report-batch-drive-test 全部通過');
