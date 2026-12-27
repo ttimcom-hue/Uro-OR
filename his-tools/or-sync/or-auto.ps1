@@ -70,6 +70,18 @@ public class OA {
  [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h,uint msg,IntPtr wp,IntPtr lp,uint flags,uint timeout,out IntPtr result);
  [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint f,bool i,uint a);
  [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr h);
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h,uint f);
+ [DllImport("user32.dll")] static extern IntPtr ChildWindowFromPointEx(IntPtr p,POINT pt,uint f);
+ [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h,ref POINT p);
+ public struct POINT { public int X, Y; }
+ public static uint Pid(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
+ // 從主視窗往下找螢幕座標 (sx,sy) 底下最深的子視窗（被別的視窗蓋住也找得到），回傳它和它自己的座標
+ public static IntPtr Deepest(IntPtr top, int sx, int sy, out int cx, out int cy) {
+  IntPtr cur = top;
+  for (int i = 0; i < 20; i++) { POINT p; p.X = sx; p.Y = sy; ScreenToClient(cur, ref p); IntPtr ch = ChildWindowFromPointEx(cur, p, 1 | 4); if (ch == IntPtr.Zero || ch == cur) { cx = p.X; cy = p.Y; return cur; } cur = ch; }
+  cx = -1; cy = -1; return IntPtr.Zero;
+ }
 }
 "@
 $AE = [System.Windows.Automation.AutomationElement]; $TS = [System.Windows.Automation.TreeScope]; $CT = [System.Windows.Automation.ControlType]
@@ -192,6 +204,29 @@ function Form-Empty($main) {
   }
   $null
 }
+# 選單的位置與底下的視窗（只讀，不按）
+function Menu-Target($main, [string]$name) {
+  $me = $AE::FromHandle($main)
+  $c = New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::MenuItem)), (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $name)))
+  $all = $me.FindAll($TS::Descendants, $c)
+  if ($all.Count -ne 1) { return @{ err = ("選單「$name」找到 " + $all.Count + ' 個，不是剛好 1 個') } }
+  $rc = $all[0].Current.BoundingRectangle
+  if ($rc.IsEmpty -or $rc.Width -lt 2 -or $rc.Height -lt 2) { return @{ err = "選單「$name」看不到位置（HIS 縮到最小，或選單收在下拉裡）" } }
+  $sx = [int]($rc.X + $rc.Width / 2); $sy = [int]($rc.Y + $rc.Height / 2); $cx = 0; $cy = 0
+  $h = [OA]::Deepest($main, $sx, $sy, [ref]$cx, [ref]$cy)
+  if ($h -eq [IntPtr]::Zero -or $h -eq $main -or [OA]::GetAncestor($h, 2) -ne $main) { return @{ err = "選單「$name」底下找不到選單列（找到 " + (ClassOf $h) + '）' } }
+  @{ h = $h; x = $cx; y = $cy; info = ('位置 ' + [int]$rc.X + ',' + [int]$rc.Y + '，選單列 ' + (ClassOf $h) + '，點 ' + $cx + ',' + $cy) }
+}
+# 按選單：像滑鼠點一下那樣把訊息送給選單列（不用 UI 自動化 Invoke：那樣會一直卡住，HIS 在卡住的狀態下轉檔不會出檔，12/27 實測）
+function Click-Menu($main, [string]$name) {
+  $t = Menu-Target $main $name
+  if ($t.err) { Stop-Run $t.err }
+  $lp = [IntPtr](($t.y -shl 16) -bor ($t.x -band 0xFFFF))
+  [void][OA]::PostMessage($t.h, 0x0200, [IntPtr]::Zero, $lp); Start-Sleep -Milliseconds 150
+  [void][OA]::PostMessage($t.h, 0x0201, [IntPtr]1, $lp); Start-Sleep -Milliseconds 80
+  [void][OA]::PostMessage($t.h, 0x0202, [IntPtr]::Zero, $lp)
+  $t.info
+}
 function Menu-Exists($main, [string]$name) {
   $me = $AE::FromHandle($main)
   $c = New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::MenuItem)), (New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $name)))
@@ -205,10 +240,8 @@ function Query-Export($main, [string]$menu, [string]$tag) {
   $before = TopSet
   $t0 = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null }
   Log ("[$tag] 選單「$menu」")
-  $j = Invoke-Async ([int64]$main) $menu 'menu'
-  $r = Wait-Job2 $j 10; Remove-Job $j -Force -ErrorAction SilentlyContinue
-  Log ("[$tag] 選單回報：" + $r)
-  if ($r -match 'found:') { Stop-Run ("選單「$menu」找到 " + ($r -replace 'found:', '') + ' 個，不是剛好 1 個') }
+  Log ("[$tag] 已點選單（" + (Click-Menu $main $menu) + '）')
+  $hisPid = [OA]::Pid($main)
   # 等「瀏覽」名單（含「轉檔」鈕的新視窗）
   $win = [IntPtr]::Zero; $btn = [IntPtr]::Zero
   $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -216,6 +249,7 @@ function Query-Export($main, [string]$menu, [string]$tag) {
     Start-Sleep -Milliseconds 500
     foreach ($t in (Tops)) {
       if ($before.ContainsKey([string]$t)) { continue }   # 只認這次新開的名單視窗
+      if ([OA]::Pid($t) -ne $hisPid) { continue }          # 別的程式（瀏覽器、系統快顯）的視窗不管
       $b = FindBtn $t '轉檔'; if ($b -ne [IntPtr]::Zero) { $win = $t; $btn = $b; break }
       if (-not $before.ContainsKey([string]$t) -and (ClassOf $t) -eq '#32770') { Stop-Run ('查詢後跳出訊息視窗「' + (Mask (TextOf $t)) + '」，請看畫面（可能是查無資料）') }
     }
@@ -233,7 +267,7 @@ function Query-Export($main, [string]$menu, [string]$tag) {
   Log ("[$tag] 按「轉檔」（UI 自動化）")
   $j = Invoke-Async ([int64]$btn) '' 'button'
   # 等轉檔完成訊息（Have write the file）→ 只按那個「確定」；記下新開的 Calc
-  $done = $false; $calc = @(); $seen = @{}; $retried = $false; $jr = $null
+  $done = $false; $calc = @(); $seen = @{}; $other = @{}; $retried = $false; $jr = $null
   $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.Elapsed.TotalSeconds -lt $A.WaitExport -and -not $done) {
     Start-Sleep -Milliseconds 500
@@ -241,6 +275,7 @@ function Query-Export($main, [string]$menu, [string]$tag) {
     foreach ($t in (Tops)) {
       if ($before2.ContainsKey([string]$t)) { continue }
       $c = ClassOf $t
+      if ([OA]::Pid($t) -ne $hisPid -and $c -ne 'SALFRAME') { if (-not $other.ContainsKey([string]$t)) { $other[[string]$t] = $true; Log ("[$tag] （別的程式的新視窗，不算：$c）") }; continue }
       if (-not $seen.ContainsKey([string]$t)) { $seen[[string]$t] = $true; Log ("[$tag] 新視窗：類別 $c，標題「" + (Mask (TextOf $t)) + '」') }
       if ($c -eq 'SALFRAME') { if ($calc -notcontains [string]$t) { $calc += [string]$t }; continue }
       $ok = FindBtn $t '確定'
@@ -309,7 +344,7 @@ foreach ($x in @(@('醫師科別', $dept), @('預定手術日', $dateBox), @('�
 }
 $open = @(Tops | Where-Object { (FindBtn $_ '轉檔') -ne [IntPtr]::Zero })
 Log ('開著的「瀏覽」名單：' + $open.Count + ' 個')
-foreach ($mn in @('科別查詢', '醫師查詢')) { Log ("選單「$mn」：找到 " + (Menu-Exists $main $mn) + ' 個') }
+foreach ($mn in @('科別查詢', '醫師查詢')) { $mt = Menu-Target $main $mn; Log ("選單「$mn」：找到 " + (Menu-Exists $main $mn) + ' 個；' + $(if ($mt.err) { $mt.err } else { $mt.info })) }
 $fe = Form-Empty $main
 Log ('主畫面是否空白：' + $(if ($fe) { '否，' + $fe } else { '是' }))
 if ($DryRun) { Log '試跑結束，什麼都沒填、沒按。請把這段貼回給 Claude。'; exit 0 }

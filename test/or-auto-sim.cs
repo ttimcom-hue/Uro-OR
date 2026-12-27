@@ -93,7 +93,7 @@ namespace System.Windows.Automation {
 
 // 假的 Win32 視窗
 public class SimWin {
-  public long H; public string Cls; public string Text; public bool Visible = true; public SimWin Parent; public List<SimWin> Kids = new List<SimWin>();
+  public long H; public int Pid = 10; public string Cls; public string Text; public bool Visible = true; public SimWin Parent; public List<SimWin> Kids = new List<SimWin>();
 }
 
 public class OA {
@@ -105,9 +105,13 @@ public class OA {
   public static bool IsWindow(IntPtr h) { return Sim.W.ContainsKey((long)h); }
   public static int GetClassName(IntPtr h, StringBuilder s, int m) { SimWin w; if (Sim.W.TryGetValue((long)h, out w)) s.Append(w.Cls); return s.Length; }
   public static int GetWindowTextW(IntPtr h, StringBuilder s, int m) { SimWin w; if (Sim.W.TryGetValue((long)h, out w)) s.Append(w.Text); return s.Length; }
-  public static bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp) { Sim.Post((long)h, msg); return true; }
+  public static bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp) { long v = (long)lp; Sim.LastX = (int)(v & 0xFFFF); Sim.LastY = (int)((v >> 16) & 0xFFFF); Sim.Post((long)h, msg); return true; }
   public static bool IsWindowEnabled(IntPtr h) { return true; }
   public static IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint f, uint t, out IntPtr res) { res = IntPtr.Zero; return new IntPtr(1); }
+  public static uint Pid(IntPtr h) { SimWin w; return Sim.W.TryGetValue((long)h, out w) ? (uint)w.Pid : 0; }
+  public static IntPtr GetAncestor(IntPtr h, uint f) { SimWin w; if (!Sim.W.TryGetValue((long)h, out w)) return IntPtr.Zero; while (w.Parent != null) w = w.Parent; return new IntPtr(w.H); }
+  // 假選單列在主視窗左上角，座標＝螢幕座標
+  public static IntPtr Deepest(IntPtr top, int sx, int sy, out int cx, out int cy) { cx = sx; cy = sy; return (long)top == Sim.MainH && sy < 24 ? new IntPtr(Sim.MenuH) : top; }
   public static IntPtr OpenInputDesktop(uint f, bool i, uint a) { return Sim.Locked ? IntPtr.Zero : new IntPtr(1); }
   public static bool CloseDesktop(IntPtr h) { return true; }
 }
@@ -118,7 +122,7 @@ public static class Sim {
   public static List<string> Events = new List<string>();
   public static List<string> Queries = new List<string>();
   public static string OutFile = "", Scenario = "ok";
-  public static bool Locked = false;
+  public static bool Locked = false; public static long MainH, MenuH; public static int LastX, LastY;
   public static System.Windows.Automation.AutomationElement Dept, Date, Doc, Mrn;
   static long next = 1000; static int calcN = 0; static DateTime fileTime = DateTime.Now.AddHours(-1);
   public static void Ev(string s) { Events.Add(s); }
@@ -132,8 +136,9 @@ public static class Sim {
 
   public static void Setup(string outFile, string scenario) {
     OutFile = outFile; Scenario = scenario;
-    var main = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "ope1100 手術開單作業 2.0.42", null);
-    Win("SALFRAME", "我自己的表.ods - OpenOffice Calc", null);   // 使用者自己開的 Calc：不能碰
+    var main = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "ope1100 手術開單作業 2.0.42", null); MainH = main.H;
+    MenuH = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "menuStrip1", main).H;
+    Win("SALFRAME", "我自己的表.ods - OpenOffice Calc", null).Pid = 20;   // 使用者自己開的 Calc：不能碰
     var CT = typeof(System.Windows.Automation.ControlType);
     var root = new System.Windows.Automation.AutomationElement("ope1100", System.Windows.Automation.ControlType.Window, 0, 0, 1200, 800);
     System.Windows.Automation.AutomationElement.ByHwnd[main.H] = root;
@@ -157,19 +162,24 @@ public static class Sim {
       var b = root.Add(new System.Windows.Automation.AutomationElement(n, System.Windows.Automation.ControlType.Button, bx, 700, 60, 24)); b.Act = "main:" + n; bx += 70;
       var bw = Win("WindowsForms10.BUTTON.app.0.2360855_r3_ad1", n, main); System.Windows.Automation.AutomationElement.ByHwnd[bw.H] = b;
     }
-    foreach (var n in new[] { "科別查詢", "醫師查詢", "手術單查詢" }) { var m = root.Add(new System.Windows.Automation.AutomationElement(n, System.Windows.Automation.ControlType.MenuItem, 0, 0, 0, 0)); m.Act = "menu:" + n; }
+    double mxp = 0;
+    foreach (var n in new[] { "科別查詢", "醫師查詢", "手術單查詢" }) { var m = root.Add(new System.Windows.Automation.AutomationElement(n, System.Windows.Automation.ControlType.MenuItem, mxp, 0, 80, 22)); m.Act = "menu:" + n; mxp += 90; }
   }
 
   public static string RocOf(DateTime d) { return string.Format("{0:000}{1:00}{2:00}", d.Year - 1911, d.Month, d.Day); }
   static string Roc(string v) { var t = v.Trim(); return t.Length >= 7 ? t.Substring(0, 7) : t; }
 
+  static bool fromClick = false;
   public static void Invoke(System.Windows.Automation.AutomationElement e) {
     Ev("invoke " + e.Act);
     if (e.Act.StartsWith("menu:")) {
+      if (!fromClick) throw new InvalidOperationException("選單不能用 UI 自動化 Invoke（會卡住 HIS）");
+      fromClick = false;
       var menu = e.Act.Substring(5);
       if (menu != "科別查詢" && menu != "醫師查詢") throw new InvalidOperationException("按了不該按的選單 " + menu);
       Queries.Add(menu + "|" + Dept.Value.Trim().Split(' ')[0] + "|" + Roc(Date.Value) + "|" + Doc.Value.Trim().Split(' ')[0]);
       if (Scenario == "nodata") { var box = Win("#32770", "ope1100", null); Win("Static", "查無資料", box); Win("Button", "確定", box); return; }
+      if (Scenario == "uiafail") Win("#32770", "別的程式", null).Pid = 31;   // 別的程式剛好跳出訊息框：不能當成查無資料
       var br = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "瀏覽", null);
       var bt = Win("WindowsForms10.BUTTON.app.0.2360855_r3_ad1", "轉檔", br);
       var be = new System.Windows.Automation.AutomationElement("轉檔", System.Windows.Automation.ControlType.Button, 0, 0, 60, 24); be.Act = "export";
@@ -177,7 +187,7 @@ public static class Sim {
       Win("WindowsForms10.BUTTON.app.0.2360855_r3_ad1", "離開", br);
       return;
     }
-    if (e.Act == "export" && (Scenario == "uiafail" || Scenario == "deadbtn")) { Ev("export ignored"); return; }   // UI 自動化按了沒反應
+    if (e.Act == "export" && (Scenario == "uiafail" || Scenario == "deadbtn")) { Ev("export ignored"); Win("Chrome_WidgetWin_1", "", null).Pid = 30; Win("Xaml_WindowedPopupClass", "快顯主機", null).Pid = 32; return; }   // 別的程式剛好跳出視窗：不能當成反應   // UI 自動化按了沒反應
     if (e.Act == "export") {
       // 假刀表（新版格式），病歷號是假的 8 碼
       var q = Queries[Queries.Count - 1].Split('|');
@@ -195,7 +205,7 @@ public static class Sim {
       File.WriteAllText(OutFile, sb.ToString(), new UTF8Encoding(false));
       fileTime = fileTime.AddMinutes(1); File.SetLastWriteTime(OutFile, fileTime);
       calcN++;
-      Win("SALFRAME", "無標題 " + calcN + " - OpenOffice Calc", null);
+      Win("SALFRAME", "無標題 " + calcN + " - OpenOffice Calc", null).Pid = 20;
       var box = Win("#32770", "ope1100", null);
       Win("Static", "Have write the file to your computer the path is : C:\\cm\\bin\\手術工作表.ods", box);
       var ok = Win("Button", "確定", box);
@@ -209,6 +219,14 @@ public static class Sim {
 
   public static void Post(long h, uint msg) {
     SimWin w; if (!W.TryGetValue(h, out w)) return;
+    if (h == MenuH) {   // 滑鼠訊息送到選單列：移到、按下、放開在同一個選單上才算點
+      if (msg == 0x0200 || msg == 0x0201) { Ev("menu msg " + msg); return; }
+      if (msg == 0x0202) {
+        foreach (var k in System.Windows.Automation.AutomationElement.ByHwnd[MainH].Kids)
+          if (k.Type == System.Windows.Automation.ControlType.MenuItem && Sim.LastX >= k.R.X && Sim.LastX < k.R.Right && Sim.LastY >= k.R.Y && Sim.LastY < k.R.Y + k.R.Height) { Ev("click menu " + k.Name); fromClick = true; Invoke(k); return; }
+        throw new InvalidOperationException("點到選單列空白處");
+      }
+    }
     if (msg == 0x00F5) {   // BM_CLICK
       var top = w; while (top.Parent != null) top = top.Parent;
       Ev("click " + top.Cls + ":" + top.Text + "/" + w.Text);
@@ -220,7 +238,7 @@ public static class Sim {
     if (msg == 0x0010) {   // WM_CLOSE
       Ev("close " + w.Cls + ":" + w.Text);
       if (w.Cls == "SALFRAME" && !w.Text.StartsWith("無標題")) throw new InvalidOperationException("關了使用者自己的 Calc");
-      if (w.Cls == "SALFRAME" && Scenario == "calcask") { Win("SALFRAME", "OpenOffice", null); return; }   // 問要不要存檔
+      if (w.Cls == "SALFRAME" && Scenario == "calcask") { Win("SALFRAME", "OpenOffice", null).Pid = 20; return; }   // 問要不要存檔
       Kill(w); return;
     }
     throw new InvalidOperationException("未預期的訊息 " + msg);
