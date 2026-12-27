@@ -1628,4 +1628,24 @@ t('邊讀邊記：一章讀成樹（表格、巢狀）、有快取；重點各�
   E.api('me', 'hlDelete', { id: a.id }); assert.strictEqual(E.api('me', 'hlList', {}).list.length, 0);
 });
 
+t('一鍵把重點做成單字卡：AI 出問題、沒有 AI 用段落標題；只能用自己的重點；章節帶主題', () => {
+  const E = kbEnv();
+  const a = E.api('me', 'hlSave', { ch: 97, text: 'MET 用 tamsulosin（假資料）', block: 'p1' }), b = E.api('me', 'hlSave', { ch: 97, text: '>1 cm 先考慮 URS（假資料）', block: 'p2' });
+  assert.ok(plain(E.api('me', 'hlList', {})).chs.find(c => c.ch === 97).topic, '章節清單帶主題（選筆記照主題分）');
+  let sent = '';
+  E.aiCall_ = c => { sent = c[0].text; return { cards: [{ i: 1, front: '輸尿管結石 MET 用什麼藥？', back: 'tamsulosin' }] }; };
+  const r = plain(E.api('me', 'hlCard', { items: [{ id: a.id, ctx: 'Medical expulsive therapy' }, { id: b.id }] }));
+  assert.ok(/Medical expulsive therapy/.test(sent) && /tamsulosin/.test(sent), '送給 AI 的有段落標題和重點');
+  assert.deepStrictEqual([r.made.length, r.fail.length, r.ai], [2, 0, true]);
+  const C = E.sheets['卡片'].data.slice(1);
+  assert.ok(C.some(x => x[2] === '輸尿管結石 MET 用什麼藥？' && x[3] === 'tamsulosin' && x[1] === '自製' && +x[5] === 97));
+  assert.ok(C.some(x => /^Ch 97/.test(x[2]) && /URS/.test(x[3])), 'AI 沒給的那條用章名當正面、重點當背面');
+  assert.ok(E.sheets['卡片狀態'].data.slice(1).some(x => x[1] === r.made[0].card && x[2] === '保留' && /重點/.test(x[9])), '直接保留、貼「重點」標籤');
+  E.aiCall_ = () => { throw new Error('沒有設定 CLAUDE_API_KEY 或 GEMINI_KEY'); };
+  const c = E.api('me', 'hlSave', { ch: 97, text: '另一條（假資料）', block: 'p3' });
+  assert.strictEqual(plain(E.api('me', 'hlCard', { items: [{ id: c.id, ctx: '標題甲' }] })).made.length, 1, '沒有 AI 金鑰也做得出來');
+  assert.ok(E.sheets['卡片'].data.some(x => /^標題甲：/.test(x[2])));
+  assert.throws(() => E.api('guest', 'hlCard', { items: [{ id: a.id }] }), /找不到/, '別人的重點不行');
+});
+
 console.log(`\n全部通過（${n} 項）`);
