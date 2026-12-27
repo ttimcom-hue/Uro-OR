@@ -135,7 +135,7 @@ const ok = name => { n++; console.log('✓ ' + name); };
   await page.click('#rdbody tr.hl:has-text("假速記乙")'); await page.click('#rdbody tr.hl:has-text("假速記乙")');   // 記了又取消
   await page.evaluate(() => { const p = [...document.querySelectorAll('#rdbody p.hl')].pop().firstChild, r = document.createRange(); r.setStart(p, 0); r.setEnd(p, 10); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
   await page.click('#selbar button'); await page.waitForSelector('#rdbody p.hl.part');
-  await page.evaluate(() => hlQ);
+  await page.evaluate(() => hlQ); assert.strictEqual(await page.textContent('#hlall'), '2');
   assert.deepStrictEqual(E.sheets['重點'].data.slice(1).map(r => [r[1], r[2], r[3]]), [['r3@example.com', 97, 'MET｜假速記甲 <i>'], ['r3@example.com', 97, 'Tamsulosin']]);
   if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-read.png', fullPage: true });
   await page.click('.card >> [data-rd=mine] >> nth=0'); await page.fill('[data-hn="0"]', '我的話'); await page.fill('#hlnew', '自己寫的一條'); await page.click('[data-rd=add]');
