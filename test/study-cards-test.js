@@ -128,6 +128,27 @@ const ok = name => { n++; console.log('✓ ' + name); };
   await page.evaluate(() => { location.hash = 'cards-97'; }); await page.waitForSelector('text=讀這章筆記');
   ok('章節模擬題：只練一章、AI 出題、作答後核對、回到每日題目');
 
+  // 筆記：#read-97 讀 Notion 內容，點一段記重點、圈選、註記、做成卡片
+  await page.evaluate(() => { location.hash = 'read-97'; });
+  await page.waitForSelector('#rdbody tr.hl:has-text("假速記甲 <i>")');
+  await page.click('#rdbody tr.hl:has-text("假速記甲")'); await page.waitForSelector('#rdbody tr.hl.on:has-text("假速記甲")');
+  await page.click('#rdbody tr.hl:has-text("假速記乙")'); await page.click('#rdbody tr.hl:has-text("假速記乙")');   // 記了又取消
+  await page.evaluate(() => { const p = [...document.querySelectorAll('#rdbody p.hl')].pop().firstChild, r = document.createRange(); r.setStart(p, 0); r.setEnd(p, 10); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
+  await page.click('#selbar button'); await page.waitForSelector('#rdbody p.hl.part');
+  await page.evaluate(() => hlQ); assert.strictEqual(await page.textContent('#hlall'), '2');
+  assert.deepStrictEqual(E.sheets['重點'].data.slice(1).map(r => [r[1], r[2], r[3]]), [['r3@example.com', 97, 'MET｜假速記甲 <i>'], ['r3@example.com', 97, 'Tamsulosin']]);
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-read.png', fullPage: true });
+  await page.click('.card >> [data-rd=mine] >> nth=0'); await page.fill('[data-hn="0"]', '我的話'); await page.fill('#hlnew', '自己寫的一條'); await page.click('[data-rd=add]');
+  await page.waitForSelector('text=複製全部（3 條）'); await page.evaluate(() => hlQ);
+  assert.deepStrictEqual(E.sheets['重點'].data.slice(1).map(r => r[4]), ['我的話', '', '']);
+  assert.ok(/## Ch 97 [^\n]*\n- MET｜假速記甲 <i>\n  - 📝 我的話\n- Tamsulosin\n- 自己寫的一條/.test(await page.evaluate(() => hlMd(hlMine()))));
+  if (process.env.GSHOT) await page.screenshot({ path: process.env.GSHOT + '-notes.png', fullPage: true });
+  await page.click('[data-rd=del][data-i="2"]'); await page.evaluate(() => hlQ); assert.strictEqual(E.sheets['重點'].data.length, 3);
+  await page.click('[data-rd=card][data-i="0"]'); await page.waitForSelector('#cform');
+  assert.strictEqual(await page.inputValue('[data-cf=back]'), 'MET｜假速記甲 <i>\n我的話'); await page.click('[data-cd=cancel]');
+  await page.waitForSelector('text=讀這章筆記');
+  ok('筆記：點一段記重點、再點取消、圈選、註記、自己寫、做成卡片');
+
   // 自己做一張卡 → 依標籤篩選 → 翻一遍不計分 → 改、刪
   await page.click('[data-cd=new]'); await page.fill('[data-cf=front]', '我的假問題 <b>'); await page.fill('[data-cf=back]', '我的假答案');
   await page.click('#cform [data-ctag=考前再看]'); assert.strictEqual(await page.inputValue('[data-cf=front]'), '我的假問題 <b>');

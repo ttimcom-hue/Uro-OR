@@ -114,6 +114,8 @@ h2{font-size:18px;margin:0 0 8px}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:6px 14px;cursor:pointer;min-height:40px}
 .chip input{accent-color:var(--acc)}
 .chip.sel{border-color:var(--acc);background:var(--soft);color:var(--acc);font-weight:700}
+#main textarea[data-hn]{min-height:44px;field-sizing:content}#main textarea#hlnew{min-height:64px;field-sizing:content}#rdbody{line-height:1.75}#rdbody .hl{cursor:pointer;border-radius:4px}#rdbody .hl.on{background:rgba(214,158,46,.24);box-shadow:-3px 0 0 #b7791f}#rdbody .hl.part{box-shadow:-3px 0 0 #b7791f}#rdbody mark{background:rgba(250,220,110,.35);color:inherit}#rdbody img{max-width:100%;height:auto}#rdbody ul,#rdbody ol{padding-left:1.3em;margin:4px 0}#rdbody figure{margin:12px 0}#rdbody figcaption{font-size:13px;color:var(--mut)}.rdt{overflow-x:auto;margin:8px 0}.rdt table{border-collapse:collapse;font-size:14px}.rdt td,.rdt th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;min-width:70px}
+#selbar{position:fixed;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:center;z-index:900;pointer-events:none}#selbar .btn{pointer-events:auto;box-shadow:0 6px 20px rgba(0,0,0,.3)}
 .rv{border-top:1px solid var(--line);padding:10px 0}
 .rv .qtext{font-size:15.5px;margin:4px 0 6px}
 .chat{display:flex;flex-direction:column;gap:8px;margin:8px 0}
@@ -250,7 +252,7 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--acc);box-sh
 const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const TABS=[['today','今日'],['cards','單字卡'],['plan','計畫'],['mock','模考'],['oral','口試'],['img','影像'],['wrong','錯題'],['news','新證據'],['nb','讀書室'],['prog','進度'],['bonus','加分'],['bank','題庫']];
+const TABS=[['today','今日'],['cards','單字卡'],['read','筆記'],['plan','計畫'],['mock','模考'],['oral','口試'],['img','影像'],['wrong','錯題'],['news','新證據'],['nb','讀書室'],['prog','進度'],['bonus','加分'],['bank','題庫']];
 const OK_='study:oral';
 const TOPICS=['結石','前列腺疾病含癌症','腎臟／輸尿管／膀胱腫瘤','腎上腺＆外生殖器腫瘤','生理解剖','排尿功能障礙＆女性泌尿','男性學（含生殖）','小兒泌尿','移植','感染','手術及併發症','外傷'];
 const MK='study:mock';
@@ -421,7 +423,7 @@ function logCard(){return `<div class="card"><h2>📝 今天的讀書紀錄</h2>
 
 function todayView(){const g=gate();if(g)return g;
  const allDone=cur>=D.items.length;
- const x=D.chap,tb=qCh?`<div class="card"><div>✏️ <b>Ch ${qCh}${x?' '+esc(x.name):''}</b>（${D.items.length} 題）</div><div class="row" style="flex-wrap:wrap;margin-top:8px">${x&&x.link?`<a class="btn ghost small" href="${esc(x.link)}" target="_blank" rel="noopener">📖 筆記</a>`:''}<a class="btn ghost small" href="#cards-${qCh}">🗂 單字卡</a>${D.items.length?genBtn():''}<button class="btn ghost small" data-act="notopic">回到每日題目</button></div></div>`:topic?`<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>🎯 主題練習：<b>${esc(topic)}</b>（${D.items.length} 題）</span><button class="btn ghost small" data-act="notopic">回到每日題目</button></div>`:'';
+ const x=D.chap,tb=qCh?`<div class="card"><div>✏️ <b>Ch ${qCh}${x?' '+esc(x.name):''}</b>（${D.items.length} 題）</div><div class="row" style="flex-wrap:wrap;margin-top:8px">${x&&x.link?`<a class="btn ghost small" href="${esc(x.link)}" target="_blank" rel="noopener">📖 筆記</a>`:''}<a class="btn ghost small" href="#read-${qCh}">📌 邊讀邊記</a><a class="btn ghost small" href="#cards-${qCh}">🗂 單字卡</a>${D.items.length?genBtn():''}<button class="btn ghost small" data-act="notopic">回到每日題目</button></div></div>`:topic?`<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span>🎯 主題練習：<b>${esc(topic)}</b>（${D.items.length} 題）</span><button class="btn ghost small" data-act="notopic">回到每日題目</button></div>`:'';
  const w=D.week,wb=w?`<a class="wk ${w.behind?'late':''}" href="#plan">📅 本週　${w.reading&&w.chGoal?`讀 <b class="t">${w.chDone}/${w.chGoal}</b> 章｜`:''}做題 <b class="t">${w.qDone}/${w.qGoal}</b>${w.behind?'　<span class="warn">落後了</span>':''}　→ 看計畫</a>`:'';
  return gBar()+stats()+sprintCard()+wb+tb+(allDone?(RW?rwView():summary()):question())+gBoss()+gQuests()+logCard()}
 
@@ -540,7 +542,7 @@ function planView(){const g=gate();if(g&&!D)return g;
  <label>題 <input id="gq" type="number" min="0" max="500" inputmode="numeric" value="${esc(PD.gq??(q.custom?q.goal:''))}" placeholder="自動 ${q.auto}"></label><button class="btn small" data-act="goalsave">儲存</button></div><p class="muted" style="margin:6px 0 0">空白＝自動（章數：階段剩下的章平均分到每週；題數：每日題數 × 7）。</p></details></div>
  ${examCard()}
  ${focusCard()}
- ${ph.reading?`<div class="card"><h2>本週要讀</h2>${c.list.length?c.list.map(x=>`<button class="chk ${x.read?'on':''}" data-read="${x.ch}" data-on="${x.read?1:0}" ${plBusy?'disabled':''}><span class="bx">${x.read?'✓':''}</span><span><b>Ch ${x.ch}</b> ${esc(x.name)}<br><span class="muted">${esc(x.topic)}・${esc(x.pri)}優先${x.link?`　<a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📖 筆記</a>`:''}　<a href="#cards-${x.ch}" onclick="event.stopPropagation()">🗂 考自己</a>　<a href="#quiz-${x.ch}" onclick="event.stopPropagation()">✏️ 模擬題</a></span></span></button>`).join(''):`<p class="muted">${c.unread?'本週目標已經讀完 🎉':'這個階段的章節都讀完了 🎉'}</p>`}
+ ${ph.reading?`<div class="card"><h2>本週要讀</h2>${c.list.length?c.list.map(x=>`<button class="chk ${x.read?'on':''}" data-read="${x.ch}" data-on="${x.read?1:0}" ${plBusy?'disabled':''}><span class="bx">${x.read?'✓':''}</span><span><b>Ch ${x.ch}</b> ${esc(x.name)}<br><span class="muted">${esc(x.topic)}・${esc(x.pri)}優先${x.link?`　<a href="${esc(x.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">📖 筆記</a>`:''}　<a href="#cards-${x.ch}" onclick="event.stopPropagation()">🗂 考自己</a>　<a href="#read-${x.ch}" onclick="event.stopPropagation()">📌 邊讀邊記</a>　<a href="#quiz-${x.ch}" onclick="event.stopPropagation()">✏️ 模擬題</a></span></span></button>`).join(''):`<p class="muted">${c.unread?'本週目標已經讀完 🎉':'這個階段的章節都讀完了 🎉'}</p>`}
  <p class="muted" style="margin:6px 0 0">讀完就按一下，會記下日期（寫進題庫試算表的章節分頁）。</p>
  ${c.unread?`<p class="${c.late?'warn':'muted'}" style="margin:6px 0 0">還有 ${c.unread} 章沒讀（共 ${c.total} 章）。照每週 ${c.goal} 章，${c.finish?`預計 ${c.finish.replace(/-/g,'/')} 讀完${c.late?`，晚於階段結束 ${ph.to.replace(/-/g,'/')}，要加快或調高目標`:''}`:'目標設 0 就不會排進度'}。</p>`:''}</div>
  ${p.upcoming.length?`<div class="card"><h2>接下來幾週</h2>${p.upcoming.map(u=>`<div class="rv"><b>${wkFmt(u.wk)} 起那週</b><br>${u.chs.map(x=>`Ch ${x.ch} ${esc(x.name)}`).join('<br>')}</div>`).join('')}</div>`:''}`:''}`}
@@ -692,7 +694,7 @@ function oralResult(){const S=OS,st=['鑑別診斷','檢查','判讀與分期','
 function oralView(){const g=gate();if(g&&!D)return g;if(OS)return oralResult();if(OR)return oralRun();return oralSetup()}
 
 
-function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():tab==='wrong'?wrongView():tab==='nb'?nbView():tab==='cards'?cardsView():tab==='news'?newsView():oralView()}
+function render(){head();$('#main').innerHTML=tab==='today'?todayView():tab==='prog'?progView():tab==='mock'?mockView():tab==='plan'?planView():tab==='bonus'?bonusView():tab==='bank'?bankView():tab==='img'?imgView():tab==='wrong'?wrongView():tab==='nb'?nbView():tab==='cards'?cardsView():tab==='read'?readView():tab==='news'?newsView():oralView()}
 
 function pick(L){const it=D.items[cur];if(!it||ans[it.id])return;const ok=isAns(L,it.ans),sec=Math.round((Date.now()-t0)/1000);
  ans[it.id]={choice:L,ok};D.done=(D.done||0)+1;markOn();saveToday();gAnswer(ok,it.topic);render();
@@ -1061,11 +1063,11 @@ document.addEventListener('click',async e=>{const r=e.target.closest&&e.target.c
   try{const res=await api('study.note',{id,note:ta.value});const x=WR.list.find(y=>y.id===id);if(x)x.note=res.note;b.textContent='已儲存 ✓'}catch(x){alert('存不起來：'+x.message);b.disabled=false}}});
 document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.w==='hide'){wHide=e.target.checked;wOpen={};render()}});
 // ---------- 單字卡（網站內建的 Anki：必背自動成卡＋AI 從 Notion 知識庫各章出卡；SM-2 排程，後端 study.card*）----------
-let CD=null,cdErr='',cdTopic='',CQ=null,cqI=0,cqShow=false,cqN=0,CC=null,ccWhich='cand',ccQ='',CH=null,cgBusy=false,cdCh=0,cdKind='',cdTag='',cqBr=false,cdNoted={},cfE=null;
+let CD=null,cdErr='',cdTopic='',CQ=null,cqI=0,cqShow=false,cqN=0,CC=null,ccWhich='cand',ccQ='',CH=null,cgBusy=false,cdCh=0,cdKind='',cdTag='',cqBr=false,cdNoted={},cfE=null,cfGo=false;
 const CTAGS=['易錯','考前再看','口試會問'],cdF=()=>{const o={};if(cdTopic)o.topic=cdTopic;if(cdCh)o.ch=cdCh;if(cdKind)o.kind=cdKind;if(cdTag)o.tag=cdTag;return o},cdAny=()=>!!(cdTopic||cdCh||cdKind||cdTag),cdDeck=()=>!!(cdCh||cdKind||cdTag);
 const CG=[['再一次','#a5534c'],['困難','#a87d34'],['普通','#4d7a5e'],['簡單','#4c6b78']];
 let cdSeq=0;
-async function loadCards(){cdErr='';const q=++cdSeq,any=cdAny();try{const r=await api('study.cards',cdF());if(q!==cdSeq)return;CD=r;if(!any)cSet('cards',CD);if(CD.kb&&!OUT()&&!CH)api('study.cardChs',{}).then(r=>{CH=r;if(tab==='cards'&&!CQ)render()}).catch(()=>{CH={list:[]}})}catch(e){if(q!==cdSeq)return;cdErr=e.message}render();cdNote()}
+async function loadCards(){cdErr='';const q=++cdSeq,any=cdAny();try{const r=await api('study.cards',cdF());if(q!==cdSeq)return;CD=r;if(!any)cSet('cards',CD);if(CD.kb&&!OUT()&&!CH)api('study.cardChs',{}).then(r=>{CH=r;if(tab==='cards'&&!CQ)render()}).catch(()=>{CH={list:[]}})}catch(e){if(q!==cdSeq)return;cdErr=e.message}render();cdNote();if(cfGo&&$('#cform')){cfGo=false;$('#cform').scrollIntoView({block:'center'});const f=$('[data-cf=front]');if(f)f.focus()}}
 /* 選了一章：第一次先把 Notion 筆記的「一頁速記」帶進來（一列一張卡，不用 AI） */
 async function cdNote(force){const ch=cdCh,x=cdChx();if(!ch||!CD||!CD.kb||OUT()||(!force&&(cdNoted[ch]||(x&&x.note))))return;cdNoted[ch]='busy';render();
  try{const r=await api('study.cardNote',{ch});cdNoted[ch]=r.n?'ok':'none';if(force)toastMsg(r.changed?`更新了 ${r.changed} 張速記卡`:r.n?'速記卡已經是最新的':'這章筆記沒有「一頁速記」表');if(r.changed&&cdCh===ch&&!CQ){loadCards();if(CC)loadCands();return}}catch(e){cdNoted[ch]='err';if(force)alert('讀不到筆記：'+e.message)}render()}
@@ -1082,7 +1084,7 @@ function cardsView(){const g=gate();if(g&&!D)return g;
   <div class="row" style="flex-wrap:wrap;margin-top:8px"><select id="cdch" aria-label="章節" style="max-width:100%"><option value="0">全部章節</option>${chs.map(c=>`<option value="${c.ch}" ${c.ch===cdCh?'selected':''}>Ch ${c.ch} ${esc(String(c.name).slice(0,42))}${c.all?`（學過 ${c.seen}/${c.all}）`:''}</option>`).join('')}</select>
    <select id="cdkind" aria-label="種類"><option value="">全部種類</option>${(CD.kinds||[]).map(k=>`<option ${k===cdKind?'selected':''}>${esc(k)}</option>`).join('')}</select>
    <select id="cdtag" aria-label="標籤"><option value="">全部標籤</option>${tags.map(t=>`<option value="${esc(t.tag)}" ${t.tag===cdTag?'selected':''}>🏷 ${esc(t.tag)}（${t.n}）</option>`).join('')}</select>${deck?'<button class="btn ghost small" data-cd="clear">清除</button>':''}</div>
-  ${cdCh&&x?`<div class="rv" style="margin-top:10px"><b>Ch ${x.ch} ${esc(x.name)}</b><br><span class="muted">${cdNoted[cdCh]==='busy'?'正在從筆記帶入速記卡…':x.all?`${x.all} 張卡・學過 ${x.seen}・熟記 ${x.mature}。先考自己，不會的按「再一次」，讀完筆記回來再考一次。`:'這章還沒有卡。'}</span><div class="row" style="flex-wrap:wrap;margin-top:6px">${x.link?`<a class="btn ghost small" href="${esc(x.link)}" target="_blank" rel="noopener">📖 讀這章筆記</a>`:''}<a class="btn ghost small" href="#quiz-${x.ch}">✏️ 練這章的模擬題</a>${CD.kb&&!OUT()?`<button class="btn ghost small" data-cd="note" ${cdNoted[cdCh]==='busy'?'disabled':''}>↻ 同步筆記</button>`:''}</div></div>`:''}
+  ${cdCh&&x?`<div class="rv" style="margin-top:10px"><b>Ch ${x.ch} ${esc(x.name)}</b><br><span class="muted">${cdNoted[cdCh]==='busy'?'正在從筆記帶入速記卡…':x.all?`${x.all} 張卡・學過 ${x.seen}・熟記 ${x.mature}。先考自己，不會的按「再一次」，讀完筆記回來再考一次。`:'這章還沒有卡。'}</span><div class="row" style="flex-wrap:wrap;margin-top:6px">${x.link?`<a class="btn ghost small" href="${esc(x.link)}" target="_blank" rel="noopener">📖 讀這章筆記</a>`:''}<a class="btn ghost small" href="#read-${x.ch}">📌 邊讀邊記</a><a class="btn ghost small" href="#quiz-${x.ch}">✏️ 練這章的模擬題</a>${CD.kb&&!OUT()?`<button class="btn ghost small" data-cd="note" ${cdNoted[cdCh]==='busy'?'disabled':''}>↻ 同步筆記</button>`:''}</div></div>`:''}
   <div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn" data-cd="start" ${n?'':'disabled'}>${n?`▶ ${deck?'考自己':'開始複習'}（${n} 張）`:(s.kept||deck?'今天的卡刷完了 ✓':'選一章，或在下面挑卡')}</button>${deck?'<button class="btn ghost" data-cd="browse">👀 翻一遍（不計分）</button>':''}${CD.reviewedToday?`<span class="muted">今天複習了 ${CD.reviewedToday} 次</span>`:''}</div></div>
  ${makeCard()}${candsCard()}${genCard()}`}
 /* 自己做卡／改自己的卡（填到一半重畫不會不見：值存在 cfE） */
@@ -1253,15 +1255,85 @@ document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.c
  else if(a==='more'){nwMax+=20;$('#nwlist').innerHTML=nwList()}
  else if(a==='trial'){e.preventDefault();nwTab='trial';nwTopic='';nwNew=false;nwQ=b.dataset.n;nwMax=20;if(tab==='news')render();else location.hash='news';scrollTo(0,0)}
  else if(a==='card'){const id=b.dataset.id;nwAdded[id]='busy';b.disabled=true;try{const r=await api('study.cardDecide',{ids:[id],keep:true});if(!r.n)throw new Error('卡片還沒準備好，稍後再試');nwAdded[id]='ok';if(CD)CD._c=1;b.outerHTML='<span class="muted">✓ 已加入單字卡</span>'}catch(x){delete nwAdded[id];b.disabled=false;alert('加不進去：'+x.message)}}});
+/* ===== 筆記：讀一章的 Notion 筆記，點一段就記成自己的重點（#read-73） ===== */
+let rdCh=0,rdView='read',rdAll=false,RD=null,rdErr='',HL=null,hlQ=Promise.resolve(),hlNew='',rdSeq=0;
+let hlB=false;
+async function loadHl(){if(hlB)return;hlB=true;try{HL=await api('study.hlList')}catch(e){rdErr=e.message}hlB=false;if(tab==='read')render()}
+async function loadRead(fresh){const ch=rdCh,q=++rdSeq;RD=null;rdErr='';render();if(!ch)return;try{const r=await api('study.noteRead',{ch,fresh:!!fresh});if(q===rdSeq)RD=r}catch(e){if(q===rdSeq)rdErr=e.message}if(q===rdSeq&&tab==='read')render()}
+function goRead(ch){if(ch){rdCh=ch;rdView='read'}if(!(AUTH.known()&&AUTH.on()&&AUTH.signedIn()))return;if(!HL)loadHl();if(rdCh&&!OUT()&&(!RD||RD.ch!==rdCh))loadRead()}
+const segT=x=>(x||[]).map(s=>s[0]).join(''),segH=x=>(x||[]).map(s=>{let h=esc(s[0]);const f=s[1]||'';if(f.includes('b'))h='<b>'+h+'</b>';if(f.includes('i'))h='<i>'+h+'</i>';if(f.includes('s'))h='<s>'+h+'</s>';if(f.includes('h'))h='<mark>'+h+'</mark>';return h}).join('');
+const nodeText=n=>n.r?n.r.map(segT).filter(Boolean).join('｜'):segT(n.x);
+const hlOf=id=>HL?HL.list.filter(h=>h.block===id):[];
+function hlCls(n){const L=hlOf(n.i);return !L.length?'':L.some(h=>h.text===nodeText(n).trim().slice(0,3000))?' on':' part'}
+function nodeHtml(n){const t=n.t,kids=n.c&&n.c.length?nodesHtml(n.c):'',a=`data-hl="${esc(n.i)}" class="hl${hlCls(n)}"`;
+ if(/^heading_/.test(t)){const k=+t.slice(-1)+2;return `<h${k}>${segH(n.x)}</h${k}>${kids}`}
+ if(t==='divider')return '<hr>';
+ if(t==='image')return /^https:/.test(n.u)?`<figure><img loading="lazy" src="${esc(n.u)}" alt="">${n.x.length?`<figcaption ${a}>${segH(n.x)}</figcaption>`:''}</figure>`:'';
+ if(t==='table')return `<div class="rdt"><table>${(n.c||[]).map((r,i)=>i===0&&n.h?`<tr>${(r.r||[]).map(c=>`<th>${segH(c)}</th>`).join('')}</tr>`:`<tr data-hl="${esc(r.i)}" class="hl${hlCls(r)}">${(r.r||[]).map(c=>`<td>${segH(c)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+ if(/list_item$|^to_do$/.test(t))return `<li><span ${a}>${segH(n.x)}</span>${kids}</li>`;
+ if(t==='toggle')return `<details open><summary>${segH(n.x)}</summary>${kids}</details>`;
+ return (n.x&&n.x.length?`<p ${a}>${segH(n.x)}</p>`:'')+kids}
+function nodesHtml(L){let h='',o='';L.forEach(n=>{const w=n.t==='numbered_list_item'?'ol':/list_item$|^to_do$/.test(n.t)?'ul':'';if(w!==o){if(o)h+=`</${o}>`;if(w)h+=`<${w}>`;o=w}h+=nodeHtml(n)});return h+(o?`</${o}>`:'')}
+function findNode(L,id){for(const n of L||[]){if(n.i===id)return n;const x=findNode(n.c,id);if(x)return x}return null}
+function hlPaint(id){const n=RD&&findNode(RD.blocks,id),e=document.querySelector(`[data-hl="${CSS.escape(id)}"]`);if(n&&e)e.className='hl'+hlCls(n);const c=$('#hlcnt');if(c)c.textContent=HL.list.filter(h=>h.ch===rdCh).length;const d=$('#hlall');if(d)d.textContent=HL.list.length}
+/* 先改畫面再存；一個一個照順序送，連點也不會亂 */
+function hlAdd(o){const h=Object.assign({id:'',note:'',at:''},o);HL.list.push(h);hlQ=hlQ.then(async()=>{try{h.id=(await api('study.hlSave',{ch:h.ch,text:h.text,note:h.note,block:h.block})).id}catch(e){HL.list=HL.list.filter(x=>x!==h);if(h.block)hlPaint(h.block);if(rdView==='mine')render();alert('記不起來：'+e.message)}});return h}
+function hlDel(h){const i=HL.list.indexOf(h);if(i<0)return;HL.list.splice(i,1);hlQ=hlQ.then(async()=>{if(!h.id)return;try{await api('study.hlDelete',{id:h.id})}catch(e){HL.list.push(h);if(h.block)hlPaint(h.block);if(rdView==='mine')render();alert('刪不掉：'+e.message)}})}
+function hlMd(L){let o='',c=-1;L.forEach(h=>{if(h.ch!==c){c=h.ch;const x=HL.chs.find(y=>y.ch===c);o+=`${o?'\n':''}## ${c?`Ch ${c} ${x?x.name:''}`:'其他'}\n`}o+=`- ${h.text.replace(/\n/g,'\n  ')}\n${h.note?`  - 📝 ${h.note.replace(/\n/g,'\n    ')}\n`:''}`});return o}
+const hlMine=()=>HL.list.filter(h=>rdAll||!rdCh||h.ch===rdCh).sort((a,b)=>a.ch-b.ch);
+function readView(){const g=gate();if(g&&!D)return g;if(!HL)return rdErr?`<div class="card"><p class="warn">讀不到：${esc(rdErr)}</p><button class="btn ghost" data-rd="reload">重新載入</button></div>`:'<p class="muted">載入中…</p>';
+ const n=HL.list.filter(h=>h.ch===rdCh).length,x=HL.chs.find(c=>c.ch===rdCh);
+ const top=`<div class="card"><h2>📖 筆記</h2><select id="rdch" aria-label="章節" style="width:100%"><option value="0">選一章…</option>${HL.chs.filter(c=>c.link||c.ch===rdCh).map(c=>`<option value="${c.ch}" ${c.ch===rdCh?'selected':''}>Ch ${c.ch} ${esc(c.name)}</option>`).join('')}</select>
+  <div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="btn small ${rdView==='read'?'':'ghost'}" data-rd="read">📖 邊讀邊記</button><button class="btn small ${rdView==='mine'?'':'ghost'}" data-rd="mine">📌 我的筆記（${rdCh?`<span id="hlcnt">${n}</span>／`:''}全部 <span id="hlall">${HL.list.length}</span>）</button>${rdCh?`<a class="btn ghost small" href="#cards-${rdCh}">🗂 單字卡</a><a class="btn ghost small" href="#quiz-${rdCh}">✏️ 模擬題</a>`:''}</div></div>`;
+ if(rdView==='mine')return top+mineView();
+ if(OUT())return top+'<div class="card"><p class="muted">章節筆記只開放科內帳號。你可以在「📌 我的筆記」自己寫重點。</p></div>';
+ if(!rdCh)return top+'<div class="card"><p>選一章開始讀。<b>點一下</b>覺得重要的那一段就記下來，再點一次取消；也可以圈選幾個字只記那幾個字。</p></div>';
+ if(rdErr)return top+`<div class="card"><p class="warn">讀不到筆記：${esc(rdErr)}</p><button class="btn ghost" data-rd="reload">再試一次</button></div>`;
+ if(!RD||RD.ch!==rdCh)return top+'<div class="card"><p class="muted">正在從 Notion 讀這一章，內容多的章要等一下…</p></div>';
+ return top+`<div class="card"><p class="muted" style="margin:0 0 8px">👆 點一段＝記成重點，再點一次取消。圈選文字可以只記一部分。${RD.full?'':'<br><span class="warn">這章太長，有些內容沒讀完，請按「重新讀」或到 Notion 看。</span>'}</p>
+  <div id="rdbody">${nodesHtml(RD.blocks)}</div>
+  <div class="row" style="flex-wrap:wrap;margin-top:12px"><button class="btn" data-rd="mine">📌 看我記的重點</button>${x&&x.link?`<a class="btn ghost small" href="${esc(x.link)}" target="_blank" rel="noopener">在 Notion 打開</a>`:''}<button class="btn ghost small" data-rd="fresh">↻ 重新讀</button></div></div>`}
+function mineView(){const L=hlMine();let c=-1;
+ return `<div class="card"><h2>📌 我的筆記</h2><p class="muted" style="margin:0 0 8px">只有你自己看得到。可以加自己的話，或做成單字卡。</p>
+  ${rdCh?`<label class="muted"><input type="checkbox" id="rdall" ${rdAll?'checked':''}> 列出全部章節</label>`:''}
+  <textarea id="hlnew" rows="2" maxlength="3000" placeholder="自己寫一條${rdCh?`（記在 Ch ${rdCh}）`:''}" style="width:100%;margin-top:6px">${esc(hlNew)}</textarea>
+  <div class="row" style="flex-wrap:wrap"><button class="btn small" data-rd="add">＋ 加進筆記</button>${L.length?`<button class="btn ghost small" data-rd="copy">📋 複製全部（${L.length} 條）</button>`:''}</div>
+  ${L.map(h=>{const i=HL.list.indexOf(h),x=HL.chs.find(y=>y.ch===h.ch),t=h.ch!==c?`<h3 style="margin:14px 0 0">${h.ch?`Ch ${h.ch} ${esc(x?x.name:'')}`:'其他'}</h3>`:'';c=h.ch;
+   return t+`<div class="rv"><div style="white-space:pre-wrap">${esc(h.text)}</div><textarea data-hn="${i}" rows="1" maxlength="2000" placeholder="📝 加自己的話" style="width:100%;margin-top:6px">${esc(h.d!=null?h.d:h.note)}</textarea><div class="row"><button class="btn ghost small" data-rd="card" data-i="${i}">🗂 做成單字卡</button><button class="btn ghost small" data-rd="del" data-i="${i}">刪掉</button></div></div>`}).join('')||'<p class="muted">還沒有重點。到「📖 邊讀邊記」點一段就會出現在這裡。</p>'}</div>`}
+document.addEventListener('click',async e=>{const t=e.target;if(!t.closest||tab!=='read')return;
+ const b=t.closest('[data-rd]');
+ if(b){const a=b.dataset.rd,h=HL&&HL.list[+b.dataset.i];
+  if(a==='read'||a==='mine'){rdView=a;render();if(a==='read')goRead();scrollTo(0,0)}
+  else if(a==='reload'){rdErr='';if(!HL)loadHl();if(rdCh&&!OUT())loadRead()}
+  else if(a==='fresh')loadRead(true);
+  else if(a==='sel'){const s=getSelection(),tx=String(s).trim(),el=s.anchorNode&&(s.anchorNode.nodeType===1?s.anchorNode:s.anchorNode.parentElement),k=el&&el.closest('[data-hl]');if(tx&&HL){const id=k?k.dataset.hl:'';if(!HL.list.some(x=>x.ch===rdCh&&x.text===tx)){hlAdd({ch:rdCh,text:tx.slice(0,3000),block:id||'sel'});if(id)hlPaint(id)}toastMsg('📌 記下來了')}s.removeAllRanges();selBar()}
+  else if(a==='add'){const v=$('#hlnew').value.trim();if(!v)return;hlAdd({ch:rdCh,text:v,block:''});hlNew='';render()}
+  else if(a==='copy'){try{await navigator.clipboard.writeText(hlMd(hlMine()));toastMsg('已複製，可以貼到 Notion 或 Word')}catch(x){alert('複製不了，請改用電腦或 Chrome')}}
+  else if(a==='del'&&h){if(h.note&&!confirm('這條有你寫的註記，確定刪掉？'))return;hlDel(h);render()}
+  else if(a==='card'&&h){cfE={front:'',back:(h.text+(h.note?'\n'+h.note:'')).slice(0,1000),ch:h.ch,topic:'',tags:[],share:false};cfGo=true;location.hash=h.ch?'cards-'+h.ch:'cards'}
+  return}
+ const p=t.closest('[data-hl]');if(!p||t.closest('a,button,summary')||!HL||!RD||String(getSelection()).trim())return;
+ const id=p.dataset.hl,n=findNode(RD.blocks,id),tx=nodeText(n).trim().slice(0,3000);if(!tx)return;
+ const old=HL.list.find(h=>h.block===id&&h.text===tx);
+ if(old){if(old.note&&!confirm('這條有你寫的註記，確定取消？'))return;hlDel(old)}else hlAdd({ch:rdCh,text:tx,block:id});hlPaint(id)});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='rdch'){rdCh=+t.value;RD=null;rdErr='';render();goRead()}else if(t.id==='rdall'){rdAll=t.checked;render()}
+ else if(t.dataset&&t.dataset.hn!=null){const h=HL.list[+t.dataset.hn];if(!h)return;const old=h.note;h.note=t.value.trim();delete h.d;hlQ=hlQ.then(async()=>{if(!h.id)return;try{await api('study.hlSave',{id:h.id,note:h.note})}catch(x){h.note=old;render();alert('註記存不起來：'+x.message)}})}});
+document.addEventListener('input',e=>{if(e.target.id==='hlnew')hlNew=e.target.value;else if(HL&&e.target.dataset&&e.target.dataset.hn!=null){const h=HL.list[+e.target.dataset.hn];if(h)h.d=e.target.value}});
+/* 圈選文字時，畫面下方出現「記下選取的文字」 */
+function selBar(){const s=getSelection(),b=$('#rdbody'),on=tab==='read'&&b&&HL&&String(s).trim()&&b.contains(s.anchorNode);let d=document.getElementById('selbar');
+ if(!on){if(d)d.remove();return}if(d)return;d=document.createElement('div');d.id='selbar';d.innerHTML='<button class="btn" data-rd="sel">📌 記下選取的文字</button>';d.addEventListener('pointerdown',e=>e.preventDefault());document.body.appendChild(d)}
+document.addEventListener('selectionchange',()=>{clearTimeout(window._sb);window._sb=setTimeout(selBar,200)});
+
 /* #quiz-73：練第 73 章的題目；#cards-73：直接打開第 73 章的卡。還沒登入時留著網址，登入回來才知道是哪一章（計畫分頁與 Notion 筆記的連結用） */
-function route(){let h=location.hash.slice(1);const qm=h.match(/^quiz-(\d+)$/);if(qm){tab=h='today';goQuiz(+qm[1])}const cm=h.match(/^cards-(\d+)$/);if(cm){h='cards';cdTopic=cdKind=cdTag='';cdCh=+cm[1];CD=CC=CQ=null;if(AUTH.signedIn())try{history.replaceState(null,'','#cards')}catch(e){}}tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='nb'&&!NB)loadNb();if(tab==='news'&&stale(NW)&&AUTH.signedIn())loadNews();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
+function route(){let h=location.hash.slice(1);const qm=h.match(/^quiz-(\d+)$/);if(qm){tab=h='today';goQuiz(+qm[1])}
+ const rm=h.match(/^read-(\d+)$/);if(rm){h='read';if(+rm[1]!==rdCh)RD=null;rdCh=+rm[1];rdView='read';rdErr=''}const cm=h.match(/^cards-(\d+)$/);if(cm){h='cards';cdTopic=cdKind=cdTag='';cdCh=+cm[1];CD=CC=CQ=null;if(AUTH.signedIn())try{history.replaceState(null,'','#cards')}catch(e){}}tab=TABS.some(x=>x[0]===h)?h:'today';render();if(tab==='prog'&&stale(P)&&AUTH.signedIn())loadProg();if(tab==='plan'&&stale(PL)&&AUTH.signedIn())loadPlan();if(tab==='bank'&&stale(BI)&&AUTH.signedIn())loadBank();if(tab==='wrong'&&stale(WR)&&AUTH.signedIn())loadWrong();if(tab==='read')goRead();else selBar();if(tab==='nb'&&!NB)loadNb();if(tab==='news'&&stale(NW)&&AUTH.signedIn())loadNews();if(tab==='cards'&&stale(CD)&&AUTH.signedIn())loadCards()}
 document.addEventListener('change',e=>{if(e.target.id==='myear'){MY=e.target.value}});
 document.addEventListener('input',e=>{if(e.target.id==='oans'&&OR){OR.draft=e.target.value;if(oWarn){oWarn=''}clearTimeout(window._od);window._od=setTimeout(oSave,500)}});
 // 圖表的滑過提示
 document.addEventListener('pointerover',e=>{const g=e.target.closest&&e.target.closest('[data-tip]'),t=$('#tip');if(!t)return;if(!g){t.style.display='none';return}t.textContent=g.dataset.tip;t.style.display='block';const r=g.getBoundingClientRect();t.style.left=Math.min(innerWidth-t.offsetWidth-6,Math.max(6,r.left+r.width/2-t.offsetWidth/2))+'px';t.style.top=Math.max(6,r.top-t.offsetHeight-6)+'px'});
 window.addEventListener('hashchange',route);
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-outlogout]')){e.preventDefault();AUTH.logout()}});
-window.addEventListener('auth:change',()=>{if(!AUTH.signedIn())cClr();if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='prog')loadProg();if(tab==='cards')loadCards();if(tab==='news')loadNews();if(tab==='plan')loadPlan();if(tab==='bank')loadBank()}else render()});
+window.addEventListener('auth:change',()=>{if(!AUTH.signedIn()){cClr();HL=RD=null}if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='read')goRead();if(tab==='prog')loadProg();if(tab==='cards')loadCards();if(tab==='news')loadNews();if(tab==='plan')loadPlan();if(tab==='bank')loadBank()}else render()});
 // 本機上次的資料先放進來（只有同一個帳號的），route() 會在背景更新
 if(AUTH.signedIn()){P=cGet('prog');PL=cGet('plan');WR=cGet('wrong');CD=cGet('cards');NW=cGet('news');const b=cGet('bank');if(b&&b.BI){BI=b.BI;BI._c=1;CL=b.CL||null;QD=b.QD||null}
  const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items))D=c}
@@ -1272,7 +1344,7 @@ nbGet().then(v=>{NB=v;render()}).catch(()=>{});
 // 已經登入過（本機有登入設定和憑證）就馬上讀，不用先等伺服器的登入設定回來（省掉一次 1–3 秒的來回）
 const early=AUTH.known()&&AUTH.on()&&AUTH.signedIn();
 if(early){load();if(X)tick()}
-AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){if(!early){load();if(tab==='prog')loadProg();if(tab==='cards'&&stale(CD))loadCards();if(tab==='news'&&stale(NW))loadNews();if(X)tick()}}else render()});
+AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){if(!early){load();if(tab==='prog')loadProg();if(tab==='read')goRead();if(tab==='cards'&&stale(CD))loadCards();if(tab==='news'&&stale(NW))loadNews();if(X)tick()}}else render()});
 t0=Date.now();
 /* 加到主畫面、分享、toast() 在共用的 site.js */
 window.SITE=Object.assign(window.SITE||{},{page:'study.html',title:'泌尿專科讀書',icon:'study-apple-touch-icon.png?v=2'});
