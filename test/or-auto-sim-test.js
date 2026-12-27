@@ -41,9 +41,11 @@ function run(scenario, mode, day) {
 const roc = n => { const d = new Date(); d.setDate(d.getDate() + n); return String(d.getFullYear() - 1911) + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); };
 const bad = ['main:', '禁食存檔', '升級緊急刀', '清除', '離開', '清畫面'];
 function safe(r, name) {
-  for (const e of r.events) for (const b of bad) assert.ok(!(e.startsWith('invoke') || e.startsWith('click')) || !e.includes(b), name + '：按了不該按的 ' + e);
-  for (const e of r.events.filter(e => e.startsWith('click'))) assert.ok(/#32770:ope1100\/確定|:瀏覽\/轉檔$/.test(e), name + '：只能按訊息框的確定或轉檔 ' + e);
+  for (const e of r.events) for (const b of bad) if (!e.startsWith('click menu ')) assert.ok(!(e.startsWith('invoke') || e.startsWith('click')) || !e.includes(b), name + '：按了不該按的 ' + e);
+  for (const e of r.events.filter(e => e.startsWith('click') && !e.startsWith('click menu '))) assert.ok(/#32770:ope1100\/確定|:瀏覽\/轉檔$/.test(e), name + '：只能按訊息框的確定或轉檔 ' + e);
   assert.ok(r.tops.includes('SALFRAME:我自己的表.ods - OpenOffice Calc'), name + '：使用者自己的 Calc 不能關');
+  assert.ok(!r.events.some(e => /^invoke menu:/.test(e) && !r.events.includes('click menu ' + e.slice(12))), name + '：選單要用點的，不能用 UI 自動化 Invoke');
+  for (const e of r.events.filter(e => e.startsWith('click menu '))) assert.ok(/^click menu (科別查詢|醫師查詢)$/.test(e), name + '：只能點科別查詢、醫師查詢 ' + e);
   assert.ok(!/\d{8,}/.test(r.log.replace(/SIMRESULT.*/, '').replace(/orauto-\w+/g, '')), name + '：紀錄裡不能有病歷號');
 }
 
@@ -61,6 +63,7 @@ async function main() {
     r = await run('ok', 'Once', roc(1));
     assert.strictEqual(r.exit, 0, r.log);
     assert.deepStrictEqual(r.queries, ['科別查詢|7530|' + roc(1) + '|'], '查明天科別：' + r.queries);
+    assert.ok(r.events.includes('click menu 科別查詢') && /已點選單（位置 /.test(r.log), '選單用點的');
     assert.ok(r.events.some(e => e.startsWith('select date=' + roc(1) + ' (')), '日期用選的');
     assert.ok(r.events.some(e => e === 'invoke export'), '有按轉檔');
     assert.ok(r.events.some(e => e === 'close SALFRAME:無標題 1 - OpenOffice Calc'), '關掉新開的 Calc');
@@ -83,7 +86,7 @@ async function main() {
     // 4. 查無資料：停下來、不按任何鈕
     r = await run('nodata', 'Once', roc(1));
     assert.strictEqual(r.exit, 3, r.log); assert.ok(/查無資料/.test(r.log));
-    assert.ok(!r.events.some(e => e.startsWith('click')), '查無資料不按確定');
+    assert.ok(!r.events.some(e => e.startsWith('click') && !e.startsWith('click menu ')), '查無資料不按確定');
     safe(r, '查無資料');
 
     // 5. 正在開單：整輪跳過，不填不按
@@ -101,6 +104,7 @@ async function main() {
     r = await run('uiafail', 'Once', roc(1));
     assert.strictEqual(r.exit, 0, r.log);
     assert.ok(/改用按鈕訊息（BM_CLICK）/.test(r.log), '要改用 BM_CLICK：\n' + r.log);
+    assert.ok(/別的程式的新視窗，不算：Chrome_WidgetWin_1/.test(r.log), '別的程式的視窗不算反應');
     assert.strictEqual(r.events.filter(e => /瀏覽\/轉檔$/.test(e)).length, 1, '只補按一次');
     assert.ok(/UI 自動化回報：invoked/.test(r.log) && /轉檔鈕可按=True/.test(r.log) && /匯出檔：/.test(r.log), '紀錄要有診斷：\n' + r.log);
     safe(r, 'UI 自動化沒反應');
