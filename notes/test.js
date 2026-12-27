@@ -156,6 +156,32 @@ t('額度重置時間＝太平洋午夜', () => {
 t('檔名：日期、分類、預設檔名', () => {
   assert.strictEqual(L.extractDateFromName_('20261128 TUA 半年會.m4a'), '2026-11-28');
   assert.strictEqual(L.extractDateFromName_('251301 錄音.m4a'), '');
+  // 只有月日：用檔案建立日期的年份補；跨年（1/3 上傳 12/19 的課）算前一年；沒有 ref 不猜
+  assert.strictEqual(L.extractDateFromName_('1_吳俊賢_Pathophysiology of geriatric LUTD_1219.pptx', new Date(2026, 11, 23)), '2026-12-19');
+  assert.strictEqual(L.extractDateFromName_('講座_1219.pptx', new Date(2027, 0, 3)), '2026-12-19');
+  assert.strictEqual(L.extractDateFromName_('講座_1219.pptx'), '');
+  assert.strictEqual(L.extractDateFromName_('Chapter 1234.pdf', new Date(2026, 11, 23)), '');
+  // 亂碼修正：JSON 吃掉的 \neq、俄文、簡體字；正常文字不動
+  const NL = String.fromCharCode(10), TAB = String.fromCharCode(9), BS = String.fromCharCode(92);
+  assert.strictEqual(L.fixNoteText_('沒有明顯收縮 $' + NL + 'eq$ DU'), '沒有明顯收縮 ≠ DU');
+  assert.strictEqual(L.fixNoteText_('$5 ' + TAB + 'imes 2$'), '$5 ' + BS + 'times 2$');
+  assert.strictEqual(L.fixNoteText_('第一行' + NL + 'urine $x$'), '第一行' + NL + 'urine $x$');
+  assert.strictEqual(L.fixNoteText_('радикаль盆腔手術 (Radical pelvic surgery)'), '盆腔手術 (Radical pelvic surgery)');
+  assert.strictEqual(L.fixNoteText_('拟交感神經劑'), '擬交感神經劑');
+  assert.strictEqual(L.fixNoteText_('α1-阻斷劑、β3 致效劑，PVR > 150 mL'), 'α1-阻斷劑、β3 致效劑，PVR > 150 mL');
+  const kb = [{ t: 'table', rows: [['疾患'], ['радикаль盆腔']] }, { t: 'ul', x: '拟' }];
+  assert.strictEqual(L.fixNoteBlocks_(kb), 2);
+  assert.strictEqual(kb[0].rows[1][0], '盆腔');
+  // 核心重點只有第一點在第一層：拉平
+  const kp = L.flattenLoneKeyPoint_([{ t: 'ul', x: '**DO**：所有患者皆進行行為治療；藥物失敗時用 Botox 或 SNM。' }, { t: 'ul', lv: 1, x: 'BOO：…' }, { t: 'ul', lv: 1, x: 'DU：…' }]);
+  assert.deepStrictEqual(kp.map(b => +b.lv || 0), [0, 0, 0]);
+  const grp = L.flattenLoneKeyPoint_([{ t: 'ul', x: '**腎囊腫 (Renal Cysts)**' }, { t: 'ul', lv: 1, x: 'a' }, { t: 'ul', lv: 1, x: 'b' }]);
+  assert.deepStrictEqual(grp.map(b => +b.lv || 0), [0, 1, 1]);
+  // 投影片標題：像檔名的不當課名
+  assert.strictEqual(L.fileLikeTitle_('DO_BOO_DU_treatment'), true);
+  assert.strictEqual(L.fileLikeTitle_('Myelomeningocele _ NLUTD'), true);
+  assert.strictEqual(L.fileLikeTitle_('Detrusor Overactivity, Bladder Outlet Obstruction, and Detrusor Underactivity – treatment options'), false);
+  assert.strictEqual(L.tidyFileTitle_('4_姜秉均_UroNext_2026_Geriatric_UI_EN R.pptx'), '姜秉均 UroNext 2026 Geriatric UI EN R');
   const m = L.parseFilenameMeta_('[腫瘤, 微創與達文西手術] RARP 技巧 part2.m4a');
   assert.strictEqual(m.userTitle, 'RARP 技巧');
   assert.deepStrictEqual(Array.from(m.userTags), ['腫瘤', '微創與達文西手術']);

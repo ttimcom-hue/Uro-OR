@@ -103,7 +103,7 @@ const CONFIG = {
 
   // 8. 教科書／論文／指引 PDF → Notion 筆記（Book.gs；BOOK_FOLDER_ID 資料夾的 PDF，或檔名開頭 [書]／[paper]／[指引] 等的 PDF）
   BOOK_TASK_WORDS: 2000,           // 結構導覽：每個 Task 涵蓋的原文上限（字／英文單字）
-  BOOK_LANGUAGE: '以繁體中文為主：句子、說明、條列與表格內容一律用中文寫，不要整句英文；專有名詞第一次出現寫成「中文 (English)」（例如「惡性 (Malignant)」「血管平滑肌脂肪瘤 (Angiomyolipoma, AML)」），之後用中文或常用英文縮寫（RCC、CT、eGFR）；藥名、基因、試驗名稱、分期分級系統保留英文原文',
+  BOOK_LANGUAGE: '以繁體中文為主：句子、說明、條列與表格內容一律用中文寫，不要整句英文；專有名詞第一次出現寫成「中文 (English)」（例如「惡性 (Malignant)」「血管平滑肌脂肪瘤 (Angiomyolipoma, AML)」），之後用中文或常用英文縮寫（RCC、CT、eGFR）；藥名、基因、試驗名稱、分期分級系統保留英文原文，藥名不要音譯（寫 desmopressin、silodosin，不要寫成中文譯音）；雷射照元素寫：Holmium＝鈥雷射（HoLEP）、Thulium＝銩雷射（ThuLEP）；只用繁體中文和英文，不要出現簡體字或其他語言',
   BOOK_SCAN_BOOKS: 15,             // 書名對應的那本書裡找不到章節時，最多再到幾本書（上層頁面底下的分頁）用章號＋章名找
   BOOK_ENGINE: 'gemini',           // 'hai'＝逐段的細節萃取交給院內 AI（院內電腦點書籤「🤖 院內 AI」→「📚 筆記」），Gemini 只做結構導覽、核心重點、考點卡；控制台「🏥 院內 AI 模式」切換（存在指令碼屬性 BOOK_ENGINE，優先於這裡）
   BOOK_HAI_FALLBACK_HOURS: 72,     // 院內 AI 模式：超過幾小時沒有送回新的段落，剩下的改用 Gemini（0＝一直等）
