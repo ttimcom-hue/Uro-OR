@@ -82,7 +82,7 @@ eq(B.calc(B.defaults()).total,0,'空表');
 { // 篇名很像但 DOI 不同是兩篇；真的同一篇才去重（全部假資料，篇名重疊 7/10）
  const now=Date.UTC(2026,11,27),T1='Comparative outcomes of retroperitoneal partial nephrectomy for aa1 and bb2 renal tumors: a single-center experience',T2='Early Postoperative Outcomes of Retroperitoneal Partial Nephrectomy of Anterior and Posterior Renal Tumors: A 5-Year Experience in a Single Center';
  const mk=(id,t,cite,doi,at)=>({id,who:'（假）丁',title:'Meeting '+id,at:at||[],pub:{t,cite,doi,au:['（假）丁']}}),who=[{full:'（假）丁'}];
- const run=(items,papers,subs)=>B.board({past:{items},papers:papers||[],subs:subs||[],now,people:who})[0],nJ=r=>r.items.filter(x=>x.sec==='journal').length;
+ const run=(items,papers,subs)=>B.board({past:{items,en:{'（假）丁':['Ding,Fake-Name']}},auth:{'10.1234/a':['Ding FN','Wu A'],'10.1234/b':['Ding FN','Wu A'],'41':['Ding FN']},papers:papers||[],subs:subs||[],now,people:who})[0],nJ=r=>r.items.filter(x=>x.sec==='journal').length;
  const a=mk('a',T1,'BMC Urol 2025;25:1. PMID: 41 doi:10.1234/a','10.1234/a'),b=mk('b',T2,'J Endourol 2023;37:5. PMID: 42 doi:10.1234/b','10.1234/b');
  const R=run([a,b]);eq([nJ(R),R.now.total],[2,5],'兩篇 DOI 不同、篇名相近，都要算');eq(nJ(run([b,a])),2,'順序反過來也一樣');
  eq(nJ(run([a,mk('a2','Totally different words here','BMC Urol 2025;25:1. doi:10.1234/A.','10.1234/A')])),1,'DOI 一樣（大小寫、句點不同）是同一篇');
@@ -105,5 +105,25 @@ eq(B.calc(B.defaults()).total,0,'空表');
  eq(['10.1089/end.2022.0692','10.1186/s12894-025-01786-8'].map(d=>J.items.filter(x=>x.k&&x.k[1]===d).length),[1,1],'J Endourol 2023 和 BMC Urol 2025 兩篇都算到');eq(J.now.total,10,'加總到上限 10 分');
  const all=past.items.filter(x=>x.pub).map(x=>x.pub.doi.toLowerCase()),one=B.records({past:Object.assign({},past,{items:past.items.filter(x=>x.pub).map(x=>Object.assign({},x,{pub:Object.assign({},x.pub,{au:['（假）戊']})}))}),papers:[],subs:[],now,who:{full:'（假）戊'},exam:2027}).filter(x=>x.sec==='journal').map(x=>x.k[1]);
  eq(one.sort(),all.sort(),'整份資料假設同一個人寫的，一篇都不能少');
+}
+{ // 論文目錄的論文要看作者順序：自動加入的負責人不一定是第一或通訊作者（全部假資料）
+ const now=Date.UTC(2026,11,27),P={items:[],en:{'（假）己':['Ji,Fake-Name']},corr:{'51':[],'52':['（假）己'],'56':[]},cf:{'54':['（假）別人','（假）己']}},who=[{full:'（假）己'}];
+ const pp=(id,title,o)=>Object.assign({who:'（假）己',st:'發表',title,journal:'Fake J',cite:id?'Fake J 2025. PMID: '+id+' doi:10.5555/'+id:''},o),A=['Wu A','Ji FN','Li B'];
+ const run=(papers,auth,o)=>B.board(Object.assign({past:P,papers,subs:[],now,auth:auth||{},people:who},o))[0],J=r=>r.items.filter(x=>x.sec==='journal'),C=r=>r.chk.map(x=>!!x.ask);
+ let R=run([pp('51','Fifth author paper on sleep'),pp('51','Fifth author paper on sleep')],{'51':A});
+ eq([J(R).length,R.now.total,R.today,C(R)],[0,0,0,[false]],'不是第一也不是通訊作者：不計分，重複登錄只列一次');eq(/第 2 作者（共 3 位）/.test(R.chk[0].note),true,'寫出第幾作者');
+ R=run([pp('51','First author paper')],{'51':['Ji FN','Wu A']});eq([J(R).length,J(R)[0].role,C(R)],[1,'第一作者',[]],'第一作者照算');
+ R=run([pp('52','Corresponding paper')],{'52':A});eq([J(R).length,J(R)[0].role],[1,'通訊作者'],'通訊作者照算');
+ R=run([pp('54','Shared first paper')],{'54':A});eq([J(R)[0].role,J(R)[0].authors],['共同第一作者',2],'共同第一作者照算、除以人數');
+ R=run([pp('53','Unknown corresponding')],{'53':A});eq([J(R).length,C(R)],[0,[true]],'第 2 作者、通訊作者還沒查：先不計分，要本人確認');
+ R=run([pp('51','No author list')]);eq([J(R).length,C(R)],[0,[true]],'PubMed 查不到作者：先不計分，要本人確認');
+ R=run([pp('51','Same abbreviation twice')],{'51':['Ji FN','Ji FN']});eq(C(R),[true],'同姓同縮寫有兩位：要本人確認');
+ R=run([pp('','Accepted without PMID',{st:'接受',journal:'Urological Science'})]);eq([R.now.total,C(R)],[3,[]],'手動登錄、還沒有 PMID 的照舊計分');
+ R=run([pp('','Url cite',{cite:'https://pubmed.ncbi.nlm.nih.gov/51/'})],{'51':A});eq(C(R),[false],'貼 PubMed 網址也看作者順序');
+ R=run([pp('56','Old paper',{cite:'Fake J 2015. PMID: 56'})],{'56':A});eq([J(R).length,C(R)],[0,[]],'過期的不用確認');
+ // 不計分的論文，同一題的會議報告不折半
+ const sub=[{who:'（假）己',conf:'TUA 半年會 2026',title:'Fifth author paper on sleep',st:'接受－口頭',ts:now}],h=a=>run([pp('51','Fifth author paper on sleep')],{'51':a},{subs:sub}).items.filter(x=>x.sec==='local').map(x=>!!x.half);
+ eq([h(A),h(['Ji FN'])],[[false],[true]],'會議只和自己計分的論文折半');
+ eq([B.authorPos({},['Lin JC','Lin CH'],'','Lin CH'),B.authorPos({},['Lin JC'],'','Lin CH'),B.authorPos({},['De La Cruz M'],'','De La Cruz M')],[2,0,1],'自己填的英文名');
 }
 console.log('study-bonus-test: '+n+' 項通過');
