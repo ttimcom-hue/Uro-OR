@@ -177,6 +177,22 @@ t('檔名：日期、分類、預設檔名', () => {
   assert.deepStrictEqual(kp.map(b => +b.lv || 0), [0, 0, 0]);
   const grp = L.flattenLoneKeyPoint_([{ t: 'ul', x: '**腎囊腫 (Renal Cysts)**' }, { t: 'ul', lv: 1, x: 'a' }, { t: 'ul', lv: 1, x: 'b' }]);
   assert.deepStrictEqual(grp.map(b => +b.lv || 0), [0, 1, 1]);
+  // 會議清單：名稱或別名出現在檔名、標題裡（不分大小寫、去空白年份標點），取最長的
+  const ML = [{ n: 'UroNext', d: '2026-12-19', a: ['泌尿新知'] }, { n: 'TUA 年會', d: '', a: [] }];
+  assert.strictEqual(L.findMeeting_('3_江元宏_2026_UroNext_DO_BOO.pptx', ML).n, 'UroNext');
+  assert.strictEqual(L.findMeeting_('2026 泌尿新知研討會', ML).n, 'UroNext');
+  assert.strictEqual(L.findMeeting_('2026tua年會 結石', ML).n, 'TUA 年會');
+  assert.strictEqual(L.findMeeting_('7_許竣凱_Myelomeningocele.pptx', ML), null);
+  const PM = L.parseMeetings_('UroNext｜2026-12-19｜泌尿新知、UN\n\nTUA 年會\nuronext｜2027-01-01');
+  assert.strictEqual(JSON.stringify(PM.map(m => m.n)), JSON.stringify(['UroNext', 'TUA 年會']), '重複的會議只留第一個');
+  assert.strictEqual(JSON.stringify(PM[0].a), JSON.stringify(['泌尿新知']), '太短的別名（UN）不要，免得誤配');
+  assert.strictEqual(L.meetingsText_(PM), 'UroNext｜2026-12-19｜泌尿新知\nTUA 年會');
+  // 同一批上傳：一個檔名有日期／會議，整批都用
+  assert.strictEqual(JSON.stringify(L.batchGuess_(['1_吳俊賢_LUTD_1219.pptx', '7_許竣凱_NLUTD.pptx', '4_姜秉均_UroNext_2026_UI.pptx'], ML, new Date(2026, 11, 23))), JSON.stringify({ date: '2026-12-19', meeting: 'UroNext' }));
+  // 封面日期：上傳前 400 天內才用
+  assert.strictEqual(L.coverDate_('2026-12-19', new Date(2026, 11, 23)), '2026-12-19');
+  assert.strictEqual(L.coverDate_('2027-03-01', new Date(2026, 11, 23)), '');
+  assert.strictEqual(L.coverDate_('12/19', new Date(2026, 11, 23)), '');
   // 會議名稱當分類
   assert.strictEqual(L.meetingTag_('UroNext 2026'), 'UroNext');
   assert.strictEqual(L.meetingTag_('2026 TUA 年會'), 'TUA 年會');

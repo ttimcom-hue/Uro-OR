@@ -295,6 +295,7 @@ function planBook_(job) {
     job.sessions[0].lite = true;
     Logger.log(`Ch ${chapterNo || '?'} 不在 BOOK_DETAIL_CHAPTERS，跳過細節萃取，只做核心重點與考點卡。`);
   }
+  if (kind === 'slides') resolveMeeting_(job, job.sessions[0], o);
   job.totalPages = pages;
   job.cur = 0;
   if (CONFIG.BOOK_IMAGES !== false) {
@@ -306,6 +307,36 @@ function planBook_(job) {
   job.stage = 'dest';
   Logger.log(`結構導覽完成：${BOOK_KIND_LABEL[kind]}「${job.sessions[0].title}」${pages ? pages + ' 頁，' : ''}${tasks.length} 個 Task｜`
     + tasks.map((t, i) => `${i + 1}. ${t.t}（p.${t.f}–${t.e}）`).join('；').slice(0, 600));
+}
+
+// 投影片的會議名稱與日期（Tim 2026-12-27：同一場會議可能不同天上傳）
+// 會議：上傳時選的 > 檔名／標題／封面會議名對得上會議清單（含別名）> 同一批上傳判斷出來的 > AI 讀的封面會議名（新會議，記進清單）> 待確認
+// 日期：上傳時填的、檔名的照用；只能用上傳日時改用 會議清單的日期 > 同一批的 > AI 讀的封面日期 > 上傳日（標待確認）
+function resolveMeeting_(job, s, o) {
+  const list = loadMeetings_();
+  const memo = batchMemo_(job.meta.batch);
+  const aiName = meetingTag_(o.book_title);
+  let m = job.meta.meeting || '';
+  if (!m) { const hit = findMeeting_([job.fileName, job.meta.title, s.docTitle, o.book_title].join(' '), list); if (hit) m = hit.n; }
+  if (!m && memo.m) m = memo.m;
+  if (!m && aiName) m = aiName;
+  const unsure = [];
+  if (job.dateSrc === 'created') {
+    const known = m ? (findMeeting_(m, list) || {}).d : '';
+    const cover = coverDate_(o.cover_date, job.createdAt);
+    const d = known || memo.d || cover;
+    if (d) {
+      Logger.log(`上課日期：檔名和上傳時都沒有，改用${known ? '會議清單' : memo.d ? '同一批上傳' : '投影片封面'}的 ${d}（原本是上傳日 ${job.classDate}）。`);
+      job.classDate = d;
+      job.dateSrc = known ? 'meeting' : memo.d ? 'batch' : 'cover';
+    } else unsure.push('日期');
+  }
+  if (m) m = rememberMeeting_(m, job.dateSrc === 'created' ? '' : job.classDate, aiName && aiName !== m ? aiName : '') || m;
+  else unsure.push('會議');
+  batchMemo_(job.meta.batch, { m: m, d: job.dateSrc === 'created' ? '' : job.classDate });
+  s.meeting = m || '待確認';
+  s.unsure = unsure;
+  Logger.log(`會議：${s.meeting}${unsure.length ? `（${unsure.join('、')}判斷不出來，標「待確認」）` : ''}`);
 }
 
 // ---------- dest：決定每個 Notion 目標寫到哪裡 ----------
@@ -477,10 +508,10 @@ function resolveBookDest_(s, c) {
   if (parent) {
     const top = listChildPages_(parent);
     // 「書／學會／研究類型」那一頁：Campbell Urology、EAU guideline、Phase III RCTs…；上層頁面本身就是那一頁時直接用
-    let box = s.book ? matchContainerPage_(top.pages, s.book) : null;
-    // 投影片：會議分頁（例如「UroNext」）還沒有就建一頁，筆記放在裡面
-    const meet = slides ? meetingTag_(s.book) : '';
-    if (!box && meet) box = matchContainerPage_(top.pages, meet);
+    // 投影片：會議分頁（例如「UroNext」；判斷不出來的放「待確認」）還沒有就建一頁，筆記放在裡面
+    const meet = slides ? (s.meeting || meetingTag_(s.book)) : '';
+    let box = meet ? (top.pages.find(p => meetNorm_(p.title) === meetNorm_(meet)) || matchContainerPage_(top.pages, meet))
+      : s.book ? matchContainerPage_(top.pages, s.book) : null;
     if (!box && meet) {
       const pg = notion_('post', '/pages', { parent: { page_id: parent }, icon: { type: 'emoji', emoji: '🏛️' }, properties: { title: { title: [{ text: { content: meet } }] } } });
       Logger.log(`「${c.t.label}」新建會議分頁：${meet}`);
@@ -606,7 +637,8 @@ function ensureBookPage_(job, s, c) {
   // 課程筆記資料庫（投影片）：分類用會議名稱（例如 UroNext，Tim 12/27 決定；主題分類只填既有選項、不新增），新講者直接新增選項
   // 其他資料庫（VS lecture 等）講者和分類都只填既有選項
   const mainDb = !!c.dbId && normalizeNotionId_(c.dbId) === normalizeNotionId_(dbId);
-  const extra = mainDb && s.kind === 'slides' ? { newTags: meetingTag_(s.book) ? [meetingTag_(s.book)] : [], newSpeaker: true } : null;
+  const meet = s.kind === 'slides' ? (s.meeting || meetingTag_(s.book)) : '';
+  const extra = mainDb && s.kind === 'slides' ? { newTags: meet ? [meet] : [], newSpeaker: true } : null;
   const page = notion_('post', '/pages', { parent: { database_id: dbId }, icon: icon, properties: buildProps_(schema, s.title, date, s.tags, s.speaker || '', job.fileUrl, db.properties, extra) });
   Logger.log(`已在「${c.t.label}」資料庫建立頁面：${s.title}｜分類：${(s.tags || []).join(', ')}`);
   return { id: page.id, url: page.url || '' };

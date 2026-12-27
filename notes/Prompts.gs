@@ -235,7 +235,7 @@ const PROMPTS = {
 8. short_cite：論文填「第一作者 et al. 期刊縮寫 年份」，其他填 ""。
 9. tags：嚴格只從指定分類清單挑 1～2 個。
 10. total_pages：PDF 總頁數。
-11. speaker：投影片封面或結尾寫的講者姓名與職稱（例如「黃冠華醫師」）；不是投影片或沒有寫就填 ""。投影片的 doc_title 填封面上的演講題目（照原文；不要用檔名，不要有底線），book_title 填會議或課程名稱（沒有就填 ""）。
+11. speaker：投影片封面或結尾寫的講者姓名與職稱（例如「黃冠華醫師」）；不是投影片或沒有寫就填 ""。投影片的 doc_title 填封面上的演講題目（照原文；不要用檔名，不要有底線），book_title 填會議或課程名稱（封面、頁首頁尾或浮水印上的，例如「UroNext 2026」；沒有就填 ""），cover_date 填封面或頁尾寫的演講日期（YYYY-MM-DD，只有月日就依會議年份補；沒有就填 ""）。
 12. main：只有投影片用，這個 Task 屬於整場演講的哪一個大主題（中文，15 字以內，不要加編號或「第一部分」）。先看完整份投影片，把全部內容分成 3～6 個大主題，再把每個 Task 歸到其中一個；同一個大主題的 Task 要連在一起、main 寫得一字不差，一個 Task 不要跨兩個大主題。不是投影片就填 ""。
 
 指定分類清單：[{{CATEGORIES}}]`,
@@ -426,6 +426,7 @@ const SCHEMAS = {
     properties: {
       doc_type: { type: 'STRING', enum: ['textbook', 'paper', 'guideline', 'slides'] },
       speaker: { type: 'STRING' },
+      cover_date: { type: 'STRING' },
       doc_title: { type: 'STRING' },
       book_title: { type: 'STRING' },
       chapter_number: { type: 'INTEGER' },

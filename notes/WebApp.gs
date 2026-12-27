@@ -39,6 +39,7 @@ function hubApi_(b) {
   if (b.op === 'whoami') {
     const w = { email: me.email, staff: staff, admin: !!me.admin, owner: Session.getEffectiveUser().getEmail(), types: routeTypes_().map(r => ({ key: r.key, name: r.name })) };
     // 「📂 從我的雲端硬碟選」：Google Picker 的 API 金鑰與 Cloud 專案編號（瀏覽器用的公開金鑰，限制網域；存在指令碼屬性，不放 repo）
+    if (staff) w.meetings = loadMeetings_().map(x => ({ n: x.n, d: x.d || '', a: x.a || [] }));   // 🏛️ 上傳時選會議
     if (staff) Object.assign(w, { pickerKey: secretOrEmpty_('PICKER_API_KEY'), pickerApp: secretOrEmpty_('PICKER_APP_ID'), browse: browseRoots_().length > 0 });
     return w;
   }
@@ -46,6 +47,13 @@ function hubApi_(b) {
   if (b.op === 'research_doc') return researchDoc_(b, me);   // 研究論文頁（research.html）的教學：讀科內 Notion 頁面
   if (b.op === 'upInit') return upInit_(b, me);
   if (b.op === 'upCommit') return upCommit_(b, me);
+  // 🏛️ 會議清單（管理員）：一行一場「名稱｜日期｜別名、別名」，整份取代
+  if (b.op === 'meetings_save') {
+    if (!me.admin) throw new Error('只有管理員可以改會議清單');
+    const list = parseMeetings_(b.text);
+    saveMeetings_(list);
+    return { meetings: list };
+  }
   if (b.op === 'driveCopy') return driveCopy_(b, me);
   if (b.op === 'driveBrowse') return driveBrowse_(b);
   if (b.op === 'drivePick') return drivePick_(b, me);
@@ -353,8 +361,10 @@ function rerunFile_(b, me) {
 function upCommit_(b, me) {
   const f = b.files || {};
   const input = secret_('INPUT_FOLDER_ID');
+  const names = [];
   const check = ids => [].concat(ids || []).map(String).filter(id => {
     const file = DriveApp.getFileById(id);
+    names.push(file.getName().replace(UPLOADING_PREFIX, ''));
     const inInput = file.getParents().hasNext() && file.getParents().next().getId() === input;
     if (!inInput || file.getName().indexOf(UPLOADING_PREFIX) !== 0) throw new Error('檔案不是剛剛上傳的：' + id);
     file.setName(file.getName().slice(UPLOADING_PREFIX.length));
@@ -371,8 +381,10 @@ function upCommit_(b, me) {
     speaker: String(m.speaker || '').trim().slice(0, 60),
     date: /^\d{4}-\d{2}-\d{2}$/.test(String(m.date || '')) ? String(m.date) : '',
     tags: [].concat(m.tags || []).map(String).filter(x => CONFIG.UROLOGY_CATEGORIES.indexOf(x) >= 0),
-    ltype: normType_(m.ltype)
+    ltype: normType_(m.ltype),
+    meeting: String(m.meeting || '').trim().slice(0, 40)
   };
+  applyMeetingMeta_(meta, names);
   registerUploads_(meta, audio, slides, pdfs, formBookKind_(b.pdfKind));
   Logger.log(`科務入口上傳（${me.email}）：${meta.title || '(未填名稱)'}，錄音 ${audio.length}、投影片 ${slides.length}、PDF ${pdfs.length}`);
   return { audio: audio.length, slides: slides.length, pdf: pdfs.length };
@@ -635,7 +647,11 @@ function onNoteFormSubmit(e) {
     else if (title === F.slides) slides = [].concat(v || []);
     else if (title === F.pdf) pdfs = [].concat(v || []);
     else if (title === F.pdfKind) bookKind = formBookKind_(v);
+    else if (F.meeting && title === F.meeting) meta.meeting = String(v || '').trim().slice(0, 40);
   });
+  const names = [];
+  audio.concat(slides, pdfs).forEach(id => { try { names.push(DriveApp.getFileById(id).getName()); } catch (x) {} });
+  applyMeetingMeta_(meta, names);
   registerUploads_(meta, audio, slides, pdfs, bookKind);
   Logger.log(`表單上傳：${meta.title || '(未填名稱)'}，錄音 ${audio.length}、投影片 ${slides.length}`);
 }

@@ -856,6 +856,9 @@ function checkSlides(out) {
   const meets = Object.values(pages).filter(p => p.parentPage === '33c297bd59bd8035af1de7aaa0e4589d' && T(p) === 'GU 年會');
   assert.strictEqual(meets.length, 1, '科內自動建會議分頁「GU 年會」（只建一次）');
   assert.ok(Object.values(pages).some(p => p.parentPage === meets[0].id && T(p) === '攝護腺癌新知'), '科內 workspace 也有，放在會議分頁裡');
+  // 新會議記進會議清單，日期用檔名的
+  const ml = JSON.parse(props.NOTE_MEETINGS_V1 || '[]');
+  assert.ok(ml.some(m => m.n === 'GU 年會' && m.d === '2026-12-01'), '新會議自動記進清單：' + props.NOTE_MEETINGS_V1);
   // 我的 workspace：分類加上會議名稱
   assert.ok(deck[0].properties['分類'].multi_select.some(x => x.name === 'GU 年會'), '分類用會議名稱');
   assert.strictEqual(deck[0].properties['上課日期'].date.start, '2026-12-01', '投影片筆記填上課日期（檔名）');

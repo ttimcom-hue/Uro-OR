@@ -95,6 +95,7 @@ const CONFIG = {
     slides: '投影片（選填）',
     pdf: 'PDF 檔',                 // PDF 轉筆記表單（PDF_FORM_ID）：教科書章節、論文、指引
     pdfKind: '文件類型',           // 選項：自動判斷／教科書／論文／指引／投影片
+    meeting: '會議名稱',          // 選填：醫學會、研討會的名稱（例如 UroNext）；不同天上傳的投影片靠它歸在同一場
     ltype: '課程類型'              // 選填，選項：VS lecture／Journal reading／Book reading／七院聯合討論會／其他課程或演講（決定分到 Notion 哪個子頁面）
   },
 
