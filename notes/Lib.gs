@@ -2000,7 +2000,65 @@ function isValidIsoDate_(iso) {
 }
 
 // 檔名裡的日期（20261128、2026-11-28、261128）；找不到回 ''
-function extractDateFromName_(name) {
+// ---------- AI 文字的機械修正（寫進 Notion 前） ----------
+// 只修一定是錯的：JSON 把 LaTeX 的 \neq、\times、\beta… 吃成換行／tab／退格；俄文、韓文、日文假名等不該出現的文字；簡體字（只收繁體不會用的字）
+const NOTE_S2T_ = { '拟': '擬', '们': '們', '这': '這', '个': '個', '为': '為', '与': '與', '时': '時', '说': '說', '应': '應', '发': '發', '对': '對', '门': '門',
+  '药': '藥', '疗': '療', '术': '術', '肾': '腎', '输': '輸', '剂': '劑', '胆': '膽', '检': '檢', '压': '壓', '张': '張', '肿': '腫', '尔': '爾', '诊': '診',
+  '断': '斷', '经': '經', '缩': '縮', '证': '證', '据': '據', '议': '議', '试': '試', '验': '驗', '较': '較', '变': '變', '会': '會', '后': '後', '见': '見' };
+const NOTE_ODD_SCRIPT_ = /[\u0400-\u052F\u0590-\u05FF\u0600-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u1100-\u11FF\uAC00-\uD7AF]+/g;
+
+function fixNoteText_(x) {
+  let s = String(x == null ? '' : x);
+  if (s.indexOf('$') >= 0) {
+    s = s.replace(/\$\s*\n\s*eq\s*\$/g, '≠').replace(/\n(eq|eq|abla|ot|u)(?=[\s$\\{}^_]|$)/g, '\\n$1')
+      .replace(/\t(imes|ext|heta|au|o)(?=[\s$\\{}^_]|$)/g, '\\t$1').replace(/\x08(eta)/g, '\\b$1').replace(/\f(rac)/g, '\\f$1').replace(/\r(ight|ho)/g, '\\r$1');
+  }
+  s = s.replace(NOTE_ODD_SCRIPT_, '');
+  return s.replace(/[\u4E00-\u9FFF]/g, c => NOTE_S2T_[c] || c);
+}
+
+// 整份 JSON 區塊（x 文字、表格 cells、kids）都過一次 fixNoteText_；回傳修了幾處，給執行紀錄用
+function fixNoteBlocks_(list) {
+  let n = 0;
+  const fix = v => { const f = fixNoteText_(v); if (f !== String(v)) n++; return f; };
+  const walk = arr => (Array.isArray(arr) ? arr : []).forEach(b => {
+    if (!b || typeof b !== 'object') return;
+    if (typeof b.x === 'string') b.x = fix(b.x);
+    ['rows', 'cells', 'header'].forEach(k => {
+      if (Array.isArray(b[k])) b[k] = b[k].map(r => Array.isArray(r) ? r.map(c => typeof c === 'string' ? fix(c) : c) : typeof r === 'string' ? fix(r) : r);
+    });
+    if (b.kids) walk(b.kids);
+  });
+  walk(list);
+  return n;
+}
+
+// 核心重點只有第一點在第一層、其他全掉到第二層（AI 把第一點當成分組標題）：第一點是完整句子就整組拉回第一層
+function flattenLoneKeyPoint_(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const lis = arr.filter(b => b && /^(ul|ol|li)$/i.test(String(b.t || '')));
+  const top = lis.filter(b => !(+b.lv >= 1));
+  if (top.length !== 1 || lis.length < 3) return arr;
+  const first = String(top[0].x || '').replace(/\*\*/g, '');
+  if (first.length < 30 || !/[：:，。；]/.test(first)) return arr;
+  lis.forEach(b => { if (+b.lv >= 1) b.lv = 0; });
+  return arr;
+}
+
+// 標題看起來像檔名（有底線或副檔名）：真正的課名、章名幾乎不會有底線
+function fileLikeTitle_(t) {
+  const s = String(t || '').trim();
+  return !!s && (/_/.test(s) || /\.(pptx?|pdf|key|docx?)$/i.test(s));
+}
+
+// 檔名整理成標題：拿掉副檔名、開頭的「3_」「投影片PDF_」，底線換空白
+function tidyFileTitle_(t) {
+  return String(t || '').replace(/\.(pptx?|pdf|key)$/i, '').replace(/^(?:投影片PDF_)?\d{1,2}_/, '')
+    .replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// ref（選填，檔案建立時間）：檔名只有月日（例如「_1219」）時用 ref 的年份補，補出來比 ref 晚超過 31 天就算前一年
+function extractDateFromName_(name, ref) {
   const s = String(name || '');
   const full = s.match(/(?:^|\D)(20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:\D|$)/);
   if (full) {
@@ -2011,6 +2069,16 @@ function extractDateFromName_(name) {
   if (short) {
     const iso = `20${short[1]}-${short[2]}-${short[3]}`;
     if (isValidIsoDate_(iso)) return iso;
+  }
+  const md = ref ? s.match(/(?:^|[_\-\s.(（])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?=[_\-\s.)）]|$)/) : null;
+  if (md) {
+    const r = new Date(ref);
+    if (!isNaN(r.getTime())) {
+      let y = r.getFullYear();
+      if (new Date(y, +md[1] - 1, +md[2]).getTime() - r.getTime() > 31 * 864e5) y--;
+      const iso = `${y}-${md[1]}-${md[2]}`;
+      if (isValidIsoDate_(iso)) return iso;
+    }
   }
   return '';
 }

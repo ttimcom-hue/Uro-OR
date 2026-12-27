@@ -266,7 +266,9 @@ function planBook_(job) {
   const docTitle = String(o.doc_title || o.chapter_title || '').replace(/^#+\s*/, '').trim();
   // 章號：檔名（例如 Chapter (9).pdf）優先，其次 AI 讀到的章號
   const chapterNo = kind === 'textbook' ? (chapterNo_(stripBookMark_(job.fileName)) || Math.max(0, Math.round(+o.chapter_number || 0))) : 0;
-  const base = job.meta.title || docTitle || fm.userTitle || fm.rawBaseName;
+  // AI 有時把檔名（Gemini 看得到檔名）當題目：像檔名的不用，最後才把檔名整理成標題（底線換空白、拿掉開頭編號）
+  const goodDoc = fileLikeTitle_(docTitle) ? '' : docTitle;
+  const base = job.meta.title || goodDoc || (kind === 'slides' ? tidyFileTitle_(fm.userTitle || fm.rawBaseName || docTitle) : '') || fm.userTitle || fm.rawBaseName;
   job.sessions = [{
     title: (chapterNo && !job.meta.title ? fill_(CONFIG.BOOK_CHAPTER_TITLE || 'Ch {{N}} : {{TITLE}}', { N: chapterNo, TITLE: base.replace(/^(?:chapter|ch\.?)\s*\d+\s*[:：.\-]?\s*/i, '') }) : base).slice(0, 120),
     docTitle: (docTitle || base).slice(0, 120),
@@ -571,6 +573,14 @@ function ensureBookPage_(job, s, c) {
     const page = fetchNotionPage_(d.id);
     if (!page) throw new Error(`找不到分頁「${d.title}」（可能被刪除或沒有分享給這個 connection）`);
     if (d.hasContent && !d.quizOnly && !d.enhance && !d.redo) appendBlocks_(page.id, [nb_('divider', {})]);
+    // 重做投影片時，舊頁面標題如果只是檔名（例如「DO_BOO_DU_treatment」），換成這次讀到的課名
+    if (s.kind === 'slides' && s.title && !fileLikeTitle_(s.title)) {
+      const tp = Object.keys(page.properties || {}).find(k => page.properties[k].type === 'title');
+      const old = tp ? extractPropPlainText_(page.properties[tp]) : '';
+      if (tp && old !== s.title && fileLikeTitle_(old)) {
+        try { notion_('patch', `/pages/${page.id}`, { properties: { [tp]: { title: [{ text: { content: s.title.slice(0, 200) } }] } } }); } catch (e) { Logger.log('標題沒有更新：' + e); }
+      }
+    }
     Logger.log(`寫進「${c.t.label}」既有分頁：${d.title}`);
     return { id: page.id, url: page.url || '' };
   }
@@ -584,7 +594,9 @@ function ensureBookPage_(job, s, c) {
   const db = notion_('get', `/databases/${dbId}`);
   const schema = resolveDatabaseSchema_(db.properties || {});
   const date = d.type === 'db' && !d.date ? '' : job.classDate;
-  const page = notion_('post', '/pages', { parent: { database_id: dbId }, icon: icon, properties: buildProps_(schema, s.title, date, s.tags, s.speaker || '', job.fileUrl, db.properties) });
+  // 課程筆記資料庫（投影片）：新講者、新分類直接新增選項；其他資料庫（VS lecture 等）只填既有選項
+  const mainDb = !!c.dbId && normalizeNotionId_(c.dbId) === normalizeNotionId_(dbId);
+  const page = notion_('post', '/pages', { parent: { database_id: dbId }, icon: icon, properties: buildProps_(schema, s.title, date, s.tags, s.speaker || '', job.fileUrl, mainDb ? null : db.properties) });
   Logger.log(`已在「${c.t.label}」資料庫建立頁面：${s.title}｜分類：${(s.tags || []).join(', ')}`);
   return { id: page.id, url: page.url || '' };
 }
@@ -790,7 +802,7 @@ function bookKeyPointBlocks_(job, s) {
     KP_NONE: kr.kpNone ? `如果原文沒有這些框格：第一個區塊用 p 寫「${kr.kpNone}」，再整理 5～10 點最重要的觀念。` : '整理 5～10 點，每點 1～2 句。',
     LANGUAGE: CONFIG.BOOK_LANGUAGE || '繁體中文'
   }) }], { tier: 'bulk', schema: SCHEMAS.BLOCKS, temperature: 0.2, tag: '核心重點' });
-  let blocks = parseBlocks_(r.text);
+  let blocks = flattenLoneKeyPoint_(parseBlocks_(r.text));
   if (CONFIG.BOOK_HIGHLIGHT_KEYPOINTS !== false) blocks = highlightBlocks_(blocks);
   return blocks;
 }

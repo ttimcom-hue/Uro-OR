@@ -360,7 +360,7 @@ function getSortedCandidateFiles_() {
     if (x.meta && x.meta.bookKind && (x.info.kind === 'pdf' || (x.info.kind === 'book' && !x.info.bookKind))) x.info = bookInfo_(x.meta.bookKind);
     const slides = (x.meta && x.meta.slides) || [];
     x.slidesIds = x.info.kind === 'audio' ? Array.from(new Set(slides.concat(slidesByKey[x.key] || []))) : [];
-    x.classDate = (x.meta && x.meta.date) || extractDateFromName_(x.name)
+    x.classDate = (x.meta && x.meta.date) || extractDateFromName_(x.name, x.file.getDateCreated())
       || Utilities.formatDate(x.file.getDateCreated(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
     x.createdMs = x.file.getDateCreated().getTime();
   });
@@ -979,10 +979,19 @@ function runDetail_(job, s, task, segs) {
 function parseBlocks_(text) {
   try {
     const j = parseJsonLoose_(text);
-    if (j && Array.isArray(j.blocks)) return j.blocks;
+    if (j && Array.isArray(j.blocks)) return fixedBlocks_(j.blocks);
   } catch (e) {}
   Logger.log('⚠️ 回傳不是 JSON，改用 Markdown 轉換。');
-  return markdownToJsonBlocks_(text);
+  return fixedBlocks_(markdownToJsonBlocks_(text));
+}
+
+// 壞掉的 LaTeX、俄文韓文等亂碼、簡體字：寫進 Notion 前修掉（Lib.gs 的 fixNoteBlocks_）
+function fixedBlocks_(blocks) {
+  try {
+    const n = fixNoteBlocks_(blocks);
+    if (n) Logger.log(`🧹 修正 ${n} 處亂碼／簡體字／壞掉的公式。`);
+  } catch (e) {}
+  return blocks;
 }
 
 // 每個目標各建一頁（或合併到既有頁）；副目標失敗只標記略過
@@ -1660,6 +1669,7 @@ function buildProps_(schema, title, classDate, tags, speaker, sourceUrl, dbProps
     if (v) p[schema.tagsProp.name] = v;
   }
   if (schema.speakerProp && speaker) {
+    speaker = String(speaker).replace(/\s+(醫師|醫生|主任|教授|副院長|院長)$/, '$1');   // 「江元宏 醫師」→「江元宏醫師」，和既有選項一致
     const o = schema.speakerProp.type === 'rich_text' ? null : opts(schema.speakerProp.name);
     const sp = o ? matchOption_(speaker, o) : speaker;
     const v = sp ? buildSingleValuePayload_(sp, schema.speakerProp.type) : null;
