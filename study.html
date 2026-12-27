@@ -2,7 +2,6 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta charset="utf-8">
 <script>/* 安裝版（加到主畫面）重新打開時回到「這個 App 的網站」：例如在刀房調度板 App 裡點到科務入口，退出重進會回到調度板；退出時本來就在調度板就不動。
   App 從主畫面圖示打開時網址帶 ?source=pwa（manifest 的 start_url）→ 記下這個 App 的網站（or:pwaHome）。
   之後若是「新的一次開啟」（sessionStorage 是空的，iOS 會直接開回上次的頁面）或離開超過 10 分鐘再回來，而目前不在那個網站，就轉回去。
@@ -46,6 +45,7 @@ main{max-width:820px;margin:auto;padding:14px max(3vw,10px) 70px}
 .stat.anki.on{background:var(--okbg);border-color:var(--ok)}
 .stat.anki.on b{color:var(--ok)}
 @media(max-width:480px){.stats{grid-template-columns:repeat(2,1fr)}}
+.stats.s3{grid-template-columns:repeat(3,1fr)}
 .qmeta{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--mut);margin-bottom:6px;flex-wrap:wrap}
 .tag.warnt{background:var(--badbg);color:var(--bad)}
 .tag{display:inline-block;background:var(--soft);color:var(--acc);border-radius:99px;padding:1px 10px;font-size:12.5px;font-weight:700}
@@ -287,13 +287,13 @@ function head(){$('#tabs').innerHTML=tabsHtml();$('#tools').innerHTML=(window.AU
 async function load(){if(busy)return;busy=true;err='';
  const c0=qCh;if(!D&&!topic&&!qCh){const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items)){D=c;cur=0;ans={};flagged={}}}
  render();
- try{await flush();const n=await api('study.today',qCh?{ch:qCh}:topic?{topic}:{});n.on=!!(n.done||n.anki);if(!topic&&!c0&&!qRe)cSet('today',n);
+ try{await flush();if(!qCh&&!topic)loadGame();const n=await api('study.today',qCh?{ch:qCh}:topic?{topic}:{});n.on=!!(n.done||n.anki);if(!topic&&!c0&&!qRe)cSet('today',n);
   if(D&&D._c&&Object.keys(ans).length){D=Object.assign(n,{items:D.items,on:D.on||n.on});saveToday()}   // 已經在做本機那份：題目不換，只更新統計
   else{D=n;cur=0;ans={};flagged={};RW=null}}
  catch(e){err=e.message;D=null}
  busy=false;if(qRe){qRe=again=false;D=null;return load()}   // 讀取途中換成練某一章
  if(again){again=false;if(D)D._c=1;return load()}   // 讀取途中改了考試日期：再讀一次
- render();if(D&&!err)loadGame()}
+ render();if(D&&!err&&(qCh||topic))loadGame()}
 
 /* 只練一章：#quiz-73（計畫、單字卡、Notion 筆記的連結用）。0＝回到每日題目 */
 function goQuiz(ch){qCh=ch;topic='';D=null;RW=null;cur=0;ans={};flagged={};err='';if(busy)qRe=true;else if(AUTH.known()&&AUTH.on()&&AUTH.signedIn())load();else render()}
@@ -308,12 +308,11 @@ function gate(){
  if(!D)return '<p class="muted">載入中…</p>';
  return ''}
 
-function stats(){const left=D.items.filter(x=>!ans[x.id]).length;
- return `<div class="stats">
- <div class="stat"><b class="t">${D.exam.days}</b><span>天後考試</span></div>
- <div class="stat"><b class="t">${left}</b><span>今日待做${D.done?`｜已做 ${D.done}`:''}</span></div>
- <div class="stat"><b class="t">${D.streak}</b><span>連續天數</span></div>
- <div class="stat anki ${D.anki?'on':''}" data-act="anki" role="button" tabindex="0" aria-pressed="${D.anki}"><b>${D.anki?'✓':'☐'}</b><span>Anki 已完成</span></div></div>`}
+function stats(){const left=D.items.filter(x=>!ans[x.id]).length;   // 考試倒數在頁首、連續天數在等級條（等級條沒出來才放這裡），不重複
+ return `<div class="stats s3">
+ <div class="stat"><b class="t">${left}</b><span>今日待做</span></div>
+ <div class="stat"><b class="t">${D.done||0}</b><span>今天已做${!G&&D.streak?`｜連續 ${D.streak} 天`:''}</span></div>
+ <div class="stat anki ${D.anki?'on':''}" data-act="anki" role="button" tabindex="0" aria-pressed="${D.anki}" title="在單字卡分頁刷完會自動勾；用桌面 Anki 的人刷完自己點"><b>${D.anki?'✓':'☐'}</b><span>單字卡已刷</span></div></div>`}
 
 function optHtml(it,k,o){const a=ans[it.id],L='ABCDE'[k];let c='';
  if(a){if(isAns(L,it.ans))c='right';else if(L===a.choice)c='wrong'}
@@ -337,7 +336,7 @@ function question(){const N=D.items.length,it=D.items[cur],a=ans[it.id];
 
 // ---------- 遊戲化（study.game：伺服器從紀錄算經驗值；答題當下先在本機加分）----------
 let G=null,gCombo=0,gTimer=null;const GK='study:ach',GCK='study:chest';
-async function loadGame(){try{const old=G,g=await api('study.game');G=g;
+async function loadGame(){try{const old=G&&!G._c?G:null,g=await api('study.game');G=g;cSet('game',g);
   let seen=null;try{seen=JSON.parse(localStorage.getItem(GK))}catch(e){}
   const got=g.ach.filter(a=>a.got).map(a=>a.id);
   if(seen){const nw=g.ach.filter(a=>a.got&&!seen.includes(a.id));nw.forEach((a,i)=>setTimeout(()=>gAch(a),i*2600))}
@@ -389,7 +388,9 @@ function gHeat(){const h=G.heat;if(!h)return '';const C=13,lv=v=>v<=0?0:v<10?1:v
  <p class="muted" style="margin:6px 0 0">🛡️ 值班保護：漏掉一天不會斷，7 天內可用一次。${G.shield.used?`上次用在 ${md(G.shield.used)}。`:''}${G.shield.ready?'現在可以用。':'最近用過了，明天記得回來。'}最長連續 ${G.maxStreak} 天。</p></div>`}
 function gProg(){if(!G)return '';const got=G.ach.filter(a=>a.got).length;
  const H=G.hist.map(h=>({l:md(h.d),v:h.xp,tip:`${md(h.d)}：${h.xp} XP`}));
- return gBar()+gBoss()+gHeat()+`<div class="card"><h2>🏆 成就（${got}/${G.ach.length}）</h2><div class="gbadges">${G.ach.map(a=>`<div class="gbadge ${a.got?'':'lock'}" title="${esc(a.desc)}"><div class="gi">${a.icon}</div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`).join('')}</div></div>
+ const badge=a=>`<div class="gbadge ${a.got?'':'lock'}" title="${esc(a.desc)}"><div class="gi">${a.icon}</div><b>${esc(a.name)}</b><span>${esc(a.desc)}</span></div>`,lock=G.ach.filter(a=>!a.got);
+ // 進度頁先看讀書的數字，遊戲化放最後；還沒拿到的成就收起來
+ return gBoss()+gHeat()+`<div class="card"><h2>🏆 成就（${got}/${G.ach.length}）</h2>${got?`<div class="gbadges">${G.ach.filter(a=>a.got).map(badge).join('')}</div>`:'<p class="muted" style="margin:0">還沒有成就，答第一題就有。</p>'}${lock.length?`<details><summary class="muted" style="cursor:pointer;margin-top:6px">還沒拿到的 ${lock.length} 個</summary><div class="gbadges">${lock.map(badge).join('')}</div></details>`:''}</div>
  <div class="card"><h2>⭐ 經驗值（近 14 天，本週 ${G.week} XP）</h2>${miniChart(H,{kind:'bar',label:'每日經驗值'})}
  <p class="muted" style="margin:6px 0 0">答題 +${G.rule.ans}、答對再 +${G.rule.ok}、連對 3 題起每題 +${G.rule.combo3}（10 題起 +${G.rule.combo10}）；單字卡每張 +${G.rule.card}、模考 +${G.rule.mock}、口試 +${G.rule.oral}；達成每日題數 +${G.rule.goal}、每日任務 +${G.rule.quest}；連續天數每天最多再 +${G.rule.day*G.rule.dayMax}。</p>
  <div class="grank" style="margin-top:8px">${G.ranks.map(r=>`<span class="${G.level>=r.lv?'on':''}">Lv ${r.lv} ${esc(r.t)}</span>`).join('')}</div></div>`}
@@ -418,8 +419,7 @@ function summary(){const L=Object.values(ans),ok=L.filter(x=>x.ok).length;
  <div class="row" style="justify-content:center;flex-wrap:wrap"><a class="btn" href="#cards" style="text-decoration:none">🃏 刷單字卡（每張 +1 XP）</a><a class="btn" href="#mock" style="text-decoration:none">📝 來一場模考（+40 XP）</a><button class="btn ghost" data-act="reload">重新整理（看還有沒有到期題）</button></div></div>`}
 
 function logCard(){return `<div class="card"><h2>📝 今天的讀書紀錄</h2><div class="row" style="margin-top:4px"><label>讀書 <input id="mins" type="number" min="0" max="1440" inputmode="numeric" style="width:90px" value="${D.minutes||''}"> 分鐘</label>
- <input id="note" maxlength="300" placeholder="備註（例：讀完 Ch 130）" style="flex:1;min-width:180px" value="${esc(D.note||'')}"><button class="btn small" data-act="savelog">儲存</button></div>
- <p class="muted" style="margin:8px 0 0">填空卡在 Anki 刷（見 study/Anki使用說明.md），刷完點上面的「Anki 已完成」。</p></div>`}
+ <input id="note" maxlength="300" placeholder="備註（例：讀完 Ch 130）" style="flex:1;min-width:180px" value="${esc(D.note||'')}"><button class="btn small" data-act="savelog">儲存</button></div></div>`}
 
 function todayView(){const g=gate();if(g)return g;
  const allDone=cur>=D.items.length;
@@ -466,13 +466,13 @@ function progView(){const g=gate();if(g&&!D)return g;
  const W=P.weeks.map(w=>({l:md(w.wk),v:w.n,tip:`${md(w.wk)} 那週：${w.n} 題${w.acc==null?'':`，正確率 ${w.acc}%`}`}));
  const A=P.weeks.map(w=>({l:md(w.wk),v:w.acc,tip:`${md(w.wk)} 那週：正確率 ${pct(w.acc)}（${w.n} 題）`}));
  const M=P.mocks.slice(-12).map(m=>({l:md(m.date),v:m.score,tip:`${m.date.replace(/-/g,'/')} 模考 ${m.n} 題：${m.score} 分`}));
- return gProg()+`<div class="stats six">
+ return gBar()+`<div class="stats six">
  <div class="stat"><b class="t">${P.exam.days}</b><span>天後考試</span></div>
  <div class="stat"><b class="t">${P.total}</b><span>累計作答</span></div>
  <div class="stat"><b class="t">${P.streak}</b><span>連續天數</span></div>
  <div class="stat"><b class="t">${pct(P.n7?P.acc7:null)}</b><span>近 7 天正確率（${P.n7} 題）</span></div>
  <div class="stat"><b class="t">${pct(P.n30?P.acc30:null)}</b><span>近 30 天正確率（${P.n30} 題）</span></div>
- <div class="stat"><b class="t">${P.ankiDays}</b><span>Anki 完成天數</span></div></div>
+ <div class="stat"><b class="t">${P.ankiDays}</b><span>單字卡完成天數</span></div></div>
  <div class="card"><h2>🗓️ 讀書階段：${esc(ph.name)}</h2>
  <div class="phases">${ph.phases.map((x,i)=>`<div class="${i===ph.idx?'cur':''}">${esc(x.name)}<br>${x.from.slice(0,7).replace('-','/')}–${x.to.slice(0,7).replace('-','/')}</div>`).join('')}</div>
  <div>目標：${esc(ph.desc)}</div>
@@ -493,7 +493,7 @@ function progView(){const g=gate();if(g&&!D)return g;
  ${P.mocks.length?`<table class="chl"><tr><th>模考日期</th><th>題數</th><th>分數</th></tr>${P.mocks.map(m=>`<tr><td>${m.date.replace(/-/g,'/')}</td><td class="n">${m.n}</td><td class="n">${m.score}</td></tr>`).join('')}</table>`:''}</details></div>
  <div class="card"><h2>📖 章節進度</h2><p class="muted" style="margin:0 0 4px">「已讀」「已匯入 Anki」在題庫試算表的章節分頁勾選；正確率低於 60% 標紅。</p>
  ${P.chapters.map(gp=>`<details class="topic"><summary><span>${esc(gp.topic)} <span class="tag">${esc(gp.pri)}</span></span><span class="muted t">已讀 ${gp.read}/${gp.chs.length}</span></summary>
- <table class="chl"><tr><th>章</th><th>已讀</th><th>Anki</th><th>考點卡</th><th>30 天</th></tr>${gp.chs.map(c=>`<tr><td>${c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch}</a>`:`Ch ${c.ch}`} ${esc(c.name)}</td><td>${c.read?'✓':''}</td><td>${c.anki?'✓':''}</td><td class="n">${c.cards||''}</td><td class="n ${c.acc30!=null&&c.acc30<60?'low':''}">${c.acc30==null?'':c.acc30+'%'}</td></tr>`).join('')}</table></details>`).join('')}</div>`}
+ <table class="chl"><tr><th>章</th><th>已讀</th><th>Anki</th><th>考點卡</th><th>30 天</th></tr>${gp.chs.map(c=>`<tr><td>${c.link?`<a href="${esc(c.link)}" target="_blank" rel="noopener">Ch ${c.ch}</a>`:`Ch ${c.ch}`} ${esc(c.name)}</td><td>${c.read?'✓':''}</td><td>${c.anki?'✓':''}</td><td class="n">${c.cards||''}</td><td class="n ${c.acc30!=null&&c.acc30<60?'low':''}">${c.acc30==null?'':c.acc30+'%'}</td></tr>`).join('')}</table></details>`).join('')}</div>`+gProg()}
 
 // ---------- 計畫 ----------
 // PD：計畫頁還沒儲存的輸入（背景更新重畫頁面時要留著）；plSeq：儲存過就 +1，比較早送出的讀取回來不能蓋掉新的
@@ -1112,7 +1112,7 @@ function genCard(){if(OUT())return '';if(!CD.kb)return `<div class="card mini"><
  return `<div class="card mini"><h2>🤖 請 AI 多出幾張</h2><p class="muted" style="margin:0 0 6px">AI 只讀那一章的 Notion 筆記出卡（全科共用），補「一頁速記」沒有的比較、機轉和流程，出好的卡在「待挑」。每天清晨也會自動出 3 章，優先級高的先。</p>
   ${CH?(L.length?`<div class="row"><select id="cgch">${L.map(c=>`<option value="${c.ch}" ${c.ch===cdCh?'selected':''}>Ch ${c.ch} ${esc(String(c.name).slice(0,40))}${c.cards?`（已有 ${c.cards} 張）`:''}${c.read?' ✓讀過':''}</option>`).join('')}</select><button class="btn small" data-cd="gen" ${cgBusy?'disabled':''}>${cgBusy?'產生中…（約 30 秒）':'產生這章的卡'}</button></div>`:'<p class="muted">知識庫裡還找不到章節頁（目錄頁的子頁要叫「Ch N : 章名」）。</p>'):'<p class="muted">讀取章節中…</p>'}</div>`}
 function cardRun(){const c=CQ[cqI];
- if(!c)return `<div class="card center"><div class="big">🎉</div><h2>${cqBr?'翻完了':cdDeck()?'這疊刷完了':'今天的卡刷完了'}</h2><p class="muted">${cqBr?`看了 ${cqN} 張，沒有計分。`:`複習了 ${cqN} 次${cdDeck()?'，明天起會照排程再出現。':'，已幫你勾「Anki 已完成」。'}`}</p><button class="btn" data-cd="back">回單字卡</button></div>`;
+ if(!c)return `<div class="card center"><div class="big">🎉</div><h2>${cqBr?'翻完了':cdDeck()?'這疊刷完了':'今天的卡刷完了'}</h2><p class="muted">${cqBr?`看了 ${cqN} 張，沒有計分。`:`複習了 ${cqN} 次${cdDeck()?'，明天起會照排程再出現。':'，已幫你勾「單字卡已刷」。'}`}</p><button class="btn" data-cd="back">回單字卡</button></div>`;
  return `<div class="card"><div class="qmeta"><span><span class="tag">${esc(c.kind)}</span> <span class="muted">${esc(SHORT[c.topic]||c.topic)}${c.ch?'・Ch '+c.ch:''}</span></span><span class="muted">剩 ${CQ.length-cqI} 張</span></div>
   <div class="qtext" style="font-size:1.15em">${c.kind==='口訣'?'🧠 ':''}${esc(c.front)}</div>
   ${cqShow?`<div class="exp" style="white-space:pre-wrap">${esc(c.back)}</div><div class="src">${esc(c.src||'')}${c.link?`　<a href="${esc(c.link)}" target="_blank" rel="noopener">📖 看筆記</a>`:''}</div>
@@ -1336,7 +1336,7 @@ document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[da
 window.addEventListener('auth:change',()=>{if(!AUTH.signedIn()){cClr();HL=RD=null}if(AUTH.signedIn()&&!D&&!busy){load();if(tab==='read')goRead();if(tab==='prog')loadProg();if(tab==='cards')loadCards();if(tab==='news')loadNews();if(tab==='plan')loadPlan();if(tab==='bank')loadBank()}else render()});
 // 本機上次的資料先放進來（只有同一個帳號的），route() 會在背景更新
 if(AUTH.signedIn()){P=cGet('prog');PL=cGet('plan');WR=cGet('wrong');CD=cGet('cards');NW=cGet('news');const b=cGet('bank');if(b&&b.BI){BI=b.BI;BI._c=1;CL=b.CL||null;QD=b.QD||null}
- const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items))D=c}
+ G=cGet('game');const c=cGet('today');if(c&&c.today===tpeDay()&&Array.isArray(c.items))D=c}
 try{NB=NB||JSON.parse(localStorage.getItem('study:nbc')||'null')}catch(e){}
 route();
 if(OR&&OR.deadline)startTimer();

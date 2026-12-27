@@ -553,7 +553,18 @@ function studyEnsure_(ss) {
   C.put(studyOkKey_(ss.getId()), '1', 21600);
 }
 
+// 只讀的 API（今日、計畫、遊戲化）同一次請求裡同一個分頁只讀一次：今日題目原本「章節」「計畫」「作答」各讀兩三次，每次 0.2–1 秒
+// 會寫入的動作不開（寫完再讀要讀到新的）；studyApi_ 每次請求開頭重設
+let studyMemo_ = null;
+const STUDY_MEMO_OPS = { today: 1, plan: 1, game: 1 };
 function studyTab_(ss, t) {
+  const mk = 'tab:' + t;
+  if (studyMemo_ && studyMemo_[mk]) return studyMemo_[mk];
+  const R = studyTabRead_(ss, t);
+  if (studyMemo_) studyMemo_[mk] = R;
+  return R;
+}
+function studyTabRead_(ss, t) {
   const sh = ss.getSheetByName(t);
   const n = sh.getLastRow();
   const w = STUDY_TABS[t].length;
@@ -561,6 +572,13 @@ function studyTab_(ss, t) {
 }
 // 只讀最後 max 列（作答紀錄會越來越多）
 function studyTail_(ss, t, max) {
+  const mk = 'tail:' + t + ':' + max;
+  if (studyMemo_ && studyMemo_[mk]) return studyMemo_[mk];
+  const R = studyTailRead_(ss, t, max);
+  if (studyMemo_) studyMemo_[mk] = R;
+  return R;
+}
+function studyTailRead_(ss, t, max) {
   const sh = ss.getSheetByName(t);
   const n = sh.getLastRow();
   const from = Math.max(2, n - max + 1);
@@ -632,6 +650,10 @@ function studyItem_(q, chMap) {
 
 function studyApi_(b) {
   const op = String(b.action || '').replace(/^study\./, '');
+  studyMemo_ = STUDY_MEMO_OPS[op] ? {} : null;
+  try { return studyApiRun_(b, op); } finally { studyMemo_ = null; }
+}
+function studyApiRun_(b, op) {
   studyInMem_ = {};
   const email = studyUser_(b.sess);
   if ((op === 'cardGen' || op === 'cardChs' || op === 'cardNote') && !studyInside_(email)) throw new Error('AI 出卡會加進全科共用的卡片，只開放科內帳號');
