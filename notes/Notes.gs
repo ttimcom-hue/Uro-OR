@@ -1654,7 +1654,9 @@ function findPropByCandidates_(props, candidates, allowedTypes, excludeName) {
 }
 
 // dbProps（選填）：資料庫的欄位定義。選單欄位已經有選項時，只填對得上的選項（不新增）
-function buildProps_(schema, title, classDate, tags, speaker, sourceUrl, dbProps) {
+// extra（選填）：{ newTags: [會議名稱]（沒有這個選項也新增）, newSpeaker: true（講者對不上既有選項就新增） }
+function buildProps_(schema, title, classDate, tags, speaker, sourceUrl, dbProps, extra) {
+  extra = extra || {};
   const opts = name => {
     const p = dbProps && dbProps[name];
     const o = p && ((p.select && p.select.options) || (p.multi_select && p.multi_select.options));
@@ -1664,14 +1666,15 @@ function buildProps_(schema, title, classDate, tags, speaker, sourceUrl, dbProps
   if (schema.dateProp && classDate) p[schema.dateProp] = { date: { start: classDate } };
   if (schema.tagsProp) {
     const o = opts(schema.tagsProp.name);
-    const list = o ? (tags || []).map(t => matchOption_(t, o, CONFIG.TAG_ALIASES)).filter(Boolean) : tags;
+    let list = o ? (tags || []).map(t => matchOption_(t, o, CONFIG.TAG_ALIASES)).filter(Boolean) : (tags || []);
+    (extra.newTags || []).forEach(t => { const m = o ? matchOption_(t, o) : ''; const v = m || t; if (v && list.indexOf(v) < 0) list = [v].concat(list); });
     const v = buildTagsPayload_(list, schema.tagsProp.type);
     if (v) p[schema.tagsProp.name] = v;
   }
   if (schema.speakerProp && speaker) {
     speaker = String(speaker).replace(/\s+(醫師|醫生|主任|教授|副院長|院長)$/, '$1');   // 「江元宏 醫師」→「江元宏醫師」，和既有選項一致
     const o = schema.speakerProp.type === 'rich_text' ? null : opts(schema.speakerProp.name);
-    const sp = o ? matchOption_(speaker, o) : speaker;
+    const sp = o ? (matchOption_(speaker, o) || (extra.newSpeaker ? speaker : '')) : speaker;
     const v = sp ? buildSingleValuePayload_(sp, schema.speakerProp.type) : null;
     if (v) p[schema.speakerProp.name] = v;
   }

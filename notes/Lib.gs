@@ -2045,6 +2045,12 @@ function flattenLoneKeyPoint_(list) {
   return arr;
 }
 
+// 會議名稱 → 分類：「UroNext 2026」→「UroNext」，「2026 TUA 年會」→「TUA 年會」；拿掉年份、括號、逗號
+function meetingTag_(name) {
+  return String(name || '').replace(/[（(][^）)]*[）)]/g, ' ').replace(/(?:^|\s)(?:19|20)\d{2}(?:年)?(?=\s|$)/g, ' ')
+    .replace(/[,，]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
 // 標題看起來像檔名（有底線或副檔名）：真正的課名、章名幾乎不會有底線
 function fileLikeTitle_(t) {
   const s = String(t || '').trim();

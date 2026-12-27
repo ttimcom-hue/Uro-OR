@@ -264,6 +264,8 @@ function notion(method, url, body, auth) {
     pages[id] = { id, db: body.parent.database_id || pageDb(body.parent.page_id), parentPage: body.parent.page_id, url: 'https://notion.example/' + id, icon: body.icon, properties: pr, last_edited_time: String(Date.now()) };
     checkBlocks(body.children || []);
     children[id] = withIds(id, body.children);
+    // 真的 Notion：建在頁面底下的子頁面會出現在上層頁面的區塊裡（child_page）
+    if (body.parent.page_id) (children[body.parent.page_id] = children[body.parent.page_id] || []).push({ id, type: 'child_page', child_page: { title: pr[tk].title[0].plain_text } });
     return pages[id];
   }
   if ((m = p.match(/^\/blocks\/(\w+)\/children$/)) && method === 'patch') {
@@ -850,7 +852,12 @@ function checkSlides(out) {
   const form = Object.values(pages).filter(p => p.db === 'db1' && T(p) === '院際研討會：BPH 新藥');
   assert.strictEqual(deck.length, 1, '只有投影片也能做成課程筆記');
   assert.strictEqual(form.length, 1, '表單只上傳投影片：用表單填的課程名稱');
-  assert.ok(Object.values(pages).some(p => p.db === 'db2' && T(p) === '攝護腺癌新知'), '科內 workspace 也有');
+  // 科內：放在指定頁面（CONFIG.SLIDES_PAGE_DEFAULT）底下的會議分頁「GU 年會」裡，會議分頁只建一次
+  const meets = Object.values(pages).filter(p => p.parentPage === '33c297bd59bd8035af1de7aaa0e4589d' && T(p) === 'GU 年會');
+  assert.strictEqual(meets.length, 1, '科內自動建會議分頁「GU 年會」（只建一次）');
+  assert.ok(Object.values(pages).some(p => p.parentPage === meets[0].id && T(p) === '攝護腺癌新知'), '科內 workspace 也有，放在會議分頁裡');
+  // 我的 workspace：分類加上會議名稱
+  assert.ok(deck[0].properties['分類'].multi_select.some(x => x.name === 'GU 年會'), '分類用會議名稱');
   assert.strictEqual(deck[0].properties['上課日期'].date.start, '2026-12-01', '投影片筆記填上課日期（檔名）');
   assert.strictEqual(form[0].properties['上課日期'].date.start, '2026-12-02', '表單填的日期');
   assert.deepStrictEqual(deck[0].properties.Speaker.multi_select.map(x => x.name), ['陳醫師'], '講者：投影片封面');
