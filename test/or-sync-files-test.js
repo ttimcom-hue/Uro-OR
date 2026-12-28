@@ -30,4 +30,17 @@ assert.ok(/Havewritethefile/.test(auto), '只按轉檔完成訊息的確定');
 assert.ok(!/; , \$script:(tt|kk) }/.test(auto), 'Tops/Kids 要逐一輸出，不能整包（Tops | Where-Object 會出錯）');
 assert.ok(/'\\d\{8,\}'/.test(auto), '只遮 8 位以上病歷號，日期和人事號要看得到');
 for (const bad of ['禁食存檔', '升級緊急刀', '清畫面']) assert.ok(!new RegExp("FindBtn \\$\\w+ '" + bad).test(auto), '不能按 ' + bad);
+// 自動更新（or-live.ps1 Self-Update）：manifest.json 要列出 ZIP 每個檔的 SHA-256，和 repo 裡的檔一致。改了這些檔跑 node test/or-sync-files-test.js --update
+{
+  const crypto = require('crypto'), mf = path.join(DIR, 'manifest.json');
+  const want = { note: '刀表同步自動更新用：每個檔的 SHA-256。改了 his-tools/or-sync 的檔要跑 node test/or-sync-files-test.js --update', files: {} };
+  for (const f of list) want.files[f] = crypto.createHash('sha256').update(fs.readFileSync(path.join(DIR, f))).digest('hex');
+  const txt = JSON.stringify(want, null, 1) + '\n';
+  if (process.argv.includes('--update')) fs.writeFileSync(mf, txt);
+  assert.ok(fs.existsSync(mf) && fs.readFileSync(mf, 'utf8') === txt, 'his-tools/or-sync/manifest.json 和檔案不一致：跑 node test/or-sync-files-test.js --update');
+  assert.ok(!list.some(f => /local|key/.test(f)), '自動更新不能包含個人設定');
+  const live = fs.readFileSync(path.join(DIR, 'or-live.ps1'), 'utf8');
+  assert.ok(/-notmatch '\^\[\\w\.-\]\+\$' -or \$n -match 'local\|key'/.test(live), '自動更新只收一般檔名、不碰個人設定');
+  assert.ok(/核對不符/.test(live) && /backup/.test(live), '雜湊不符就整批放棄、舊檔先備份');
+}
 console.log('刀表自動匯入 ZIP 檔案測試通過（' + list.length + ' 個檔）');

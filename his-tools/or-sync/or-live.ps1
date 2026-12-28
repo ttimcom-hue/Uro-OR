@@ -33,6 +33,9 @@ $Cfg = @{
   LiveEvery = 5           # 幾分鐘讀一次
   LiveFrom  = '07:00'     # 幾點開始
   LiveTo    = '23:59'     # 幾點停（醫院電腦半夜會自動關機）
+  AutoUpdate = 'true'     # 自動更新刀表同步程式（資訊室 2026-12-28 同意；要關寫 AutoUpdate = false）
+  UpdateUrl = 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/his-tools/or-sync/'
+  UpdateHours = 3         # 幾小時檢查一次新版
   TmrFrom   = '12:00'     # 幾點開始每 10 分鐘查明天的術房清單（上線時間不固定）
 }
 function Load-Ini([string]$p) {
@@ -226,6 +229,43 @@ function Tmr([switch]$Show) {
   return [ordered]@{ date = $d; n = $n; stable = $stable; first = $first; rows = $rows }
 }
 
+# ---------- 自動更新（AutoUpdate = true 才做；只更新 manifest.json 列的檔，個人設定 or-sync-local.ini／or-sync-key.ini 不動） ----------
+# 下載 manifest.json（每個檔的 SHA-256）→ 和本機不同的檔先下載到 out\update，全部核對 SHA-256 都對才覆蓋（舊檔先備份到 out\backup）；
+# 任何一個下載失敗或雜湊不符就整批放棄、保留舊版，下次再試。覆蓋後 or-live 自己發現檔案變了會重新啟動。
+function Sha([byte[]]$b) { $h = [Security.Cryptography.SHA256]::Create(); return (($h.ComputeHash($b) | ForEach-Object { $_.ToString('x2') }) -join '') }
+function Get-Bytes([string]$u) {
+  try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+  $wc = New-Object System.Net.WebClient; $wc.Headers['Cache-Control'] = 'no-cache'
+  return $wc.DownloadData($u + '?t=' + [DateTime]::UtcNow.Ticks)
+}
+function Self-Update {
+  if (@('1', 'true', 'yes', 'on') -notcontains ([string]$Cfg.AutoUpdate).ToLower()) { return }
+  $base = $Cfg.UpdateUrl.TrimEnd('/') + '/'
+  $man = [Text.Encoding]::UTF8.GetString((Get-Bytes ($base + 'manifest.json'))) | ConvertFrom-Json
+  $todo = @()
+  foreach ($p in $man.files.PSObject.Properties) {
+    $n = $p.Name; $want = [string]$p.Value
+    if ($n -notmatch '^[\w.-]+$' -or $n -match 'local|key') { continue }   # 只收同一個資料夾的一般檔名；個人設定不碰
+    $f = Join-Path $Root $n
+    $have = if (Test-Path -LiteralPath $f) { Sha ([IO.File]::ReadAllBytes($f)) } else { '' }
+    if ($have -ne $want) { $todo += [pscustomobject]@{ n = $n; want = $want } }
+  }
+  if (-not $todo.Count) { return }
+  $tmp = Join-Path $OutDir 'update'; if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }; New-Item -ItemType Directory -Path $tmp | Out-Null
+  foreach ($t in $todo) {
+    $b = Get-Bytes ($base + $t.n)
+    if ((Sha $b) -ne $t.want) { Log ('自動更新：' + $t.n + ' 核對不符（可能還在同步），這次不更新'); return }
+    [IO.File]::WriteAllBytes((Join-Path $tmp $t.n), $b)
+  }
+  $bak = Join-Path $OutDir 'backup'; if (-not (Test-Path -LiteralPath $bak)) { New-Item -ItemType Directory -Path $bak | Out-Null }
+  foreach ($t in $todo) {
+    $f = Join-Path $Root $t.n
+    if (Test-Path -LiteralPath $f) { Copy-Item -LiteralPath $f -Destination (Join-Path $bak $t.n) -Force }
+    Copy-Item -LiteralPath (Join-Path $tmp $t.n) -Destination $f -Force
+  }
+  Log ('自動更新：已更新 ' + $todo.Count + ' 個檔（' + (($todo | ForEach-Object { $_.n }) -join '、') + '）')
+}
+
 function Upload($data) {
   if (-not $Cfg.UploadKey -or -not $Cfg.UploadUrl) { Log '沒有 UploadKey／UploadUrl，不上傳（在調度板「📥 匯入刀表 › 🤖 自動匯入」產生金鑰，貼到 or-sync-local.ini）'; return $false }
   $json = [ordered]@{ token = ''; action = 'orLive'; key = $Cfg.UploadKey; data = $data } | ConvertTo-Json -Compress -Depth 6
@@ -263,7 +303,7 @@ function Run-One {
   if ($j -eq $script:LastJ -and $script:LastAt -and ($now - $script:LastAt).TotalMinutes -lt 15) { return }
   if (Upload $d) { $script:LastJ = $j; $script:LastAt = $now; Log ('已上傳：泌尿科 ' + $d.rooms.Count + ' 台、急診等待 ' + $d.er.Count + ' 筆') }
 }
-$script:LastJ = ''; $script:LastAt = $null
+$script:LastJ = ''; $script:LastAt = $null; $script:UpdAt = $null
 
 if ($Once) { try { Run-One } catch { Log ('失敗：' + (Clean $_.Exception.Message 160)) }; exit 0 }
 if ($Loop) {
@@ -284,6 +324,11 @@ if ($Loop) {
       if ($ConfigPath) { $args2 += ' -ConfigPath "' + $ConfigPath + '"' }
       Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -WindowStyle Hidden
       exit 0
+    }
+    if (-not $script:UpdAt -or ((Get-Date) - $script:UpdAt).TotalHours -ge [Math]::Max(1, $Cfg.UpdateHours)) {
+      $script:UpdAt = Get-Date
+      try { Self-Update } catch { Log ('自動更新失敗（保留舊版）：' + (Clean $_.Exception.Message 120)) }
+      if ((Stamp) -ne $stamp0) { continue }   # 有更新 → 回到上面重新啟動
     }
     $hm = Get-Date -Format 'HH:mm'
     if ($hm -ge $Cfg.LiveFrom -and $hm -le $Cfg.LiveTo) {

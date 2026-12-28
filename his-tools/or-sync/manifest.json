@@ -1,0 +1,29 @@
+{
+ "note": "刀表同步自動更新用：每個檔的 SHA-256。改了 his-tools/or-sync 的檔要跑 node test/or-sync-files-test.js --update",
+ "files": {
+  "or-sync.ps1": "4b5677491bc6e5af16b4477599b0e9ff5d40fdd98bce4c58dea22e9f7dc4be9a",
+  "or-sync-config.ini": "6aa177d38a65788c5a82bf9f89c165faadcecfe99e52a6f73f17e9b7c53d69c1",
+  "setup.ps1": "d75ad02dd33008e00c700748b932e1433b3f1bb3bb0dfd9b6506258ea5fee3e2",
+  "setup.bat": "b3f2095f791e86104eebc4fef38d285db8a8d6a6d6be6dd626bda2b9eb703c00",
+  "copy-or.ps1": "9c2d09572f116fb89a6d55df77c350ff62f892c776612cef5db40a983a07f94e",
+  "copy-or.bat": "75dbbfee0e9bf260a32e3578d7a16d722a5e9a896817b582f9dadb8c5f21b192",
+  "install-or-sync.bat": "f5ef6e90b8589acc2fb75a1ecbe1ec408a24b0d6a289dd785e9f2de89171ae81",
+  "uninstall-or-sync.bat": "e2ad9ef425e90ac853273051ed77c9ad30bca92a0250089fb3153bdddc566b8c",
+  "watch-hidden.vbs": "ef66d549d65d19f3603c9b5e2d3f7c50ac35d3f883110e8010cc2dec0589b804",
+  "README.txt": "f1b989de2247a10c45ab98b7aa5130201f0e2d959a2fb1948a9a39ecb032c539",
+  "or-auto.ps1": "fbe415d9e87c403943ba85761889501e30f66946416c3dedd70309fc4f261813",
+  "or-auto-dryrun.bat": "61fbca45acf72407bb35a781842f80a3335af082f25c5412107fe41307691a98",
+  "or-auto-once.bat": "70e96171292f711711d5e96b1456a2e9c3310a3c7953d1888f96c539d6990e5b",
+  "or-auto-run.bat": "0b5ce28a9ee3018cd8d8f2f87d61945e8f93d4f2dd143eed8da226a8f34d65ab",
+  "install-or-auto.ps1": "830e2dd4ca2a97df4c163fbaa2b686073a2909f77132f982cd1675ac3e29e44a",
+  "install-or-auto.bat": "3f63f6663ab4358b7d7d7ec701f6d5e76fd72a11f6a464b91ec9e4e1767ef008",
+  "uninstall-or-auto.bat": "d039295fa6cb3ab5d5588c79c051cf7b33b73203f6d3c1bd3509025c6c3f26da",
+  "or-live.ps1": "7978354bbd62f36c9ed0a52e9666c983cd491a54c6a2284e666b38fc5298b2c9",
+  "or-live-probe.bat": "31d51da4dd475b7e4ec1b5126c4dc5af25eae4219da133b0d73aa6f2983360b3",
+  "or-live-once.bat": "e04445d0464ebf50ded7606daa0d7fad7ef2d5c3b7818d1f9ea8aac62572138b",
+  "or-live-run.bat": "fd82508e3f27d52f6e12b0bde937ee4a24d05870c84136ce8b0abdcfba399174",
+  "install-or-live.ps1": "7d86cc02c162837255601686c4cb0903d910e8c47a67c61b17cd10cf3625932a",
+  "install-or-live.bat": "001f9aadbdc0ca1ca4e8e562ac30a36502923a356fc70b9ca1f4a39687d50fdd",
+  "uninstall-or-live.bat": "0ee7b6236d1bc19217c0d2864d724e9fff0b6748157ab11a672d230b0e09d698"
+ }
+}
