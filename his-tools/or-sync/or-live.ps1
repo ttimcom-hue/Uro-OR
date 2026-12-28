@@ -45,7 +45,11 @@ function Load-Ini([string]$p) {
     if ($Cfg[$k] -is [int]) { $n = 0; if ([int]::TryParse($v, [ref]$n)) { $Cfg[$k] = $n } } else { $Cfg[$k] = $v }
   }
 }
-if ($ConfigPath) { Load-Ini $ConfigPath } else { Load-Ini (Join-Path $Root 'or-sync-config.ini'); Load-Ini (Join-Path $Root 'or-sync-local.ini') }
+# or-sync-key.ini＝院內小工具下載 ZIP 時附的上傳金鑰；和 or-sync-local.ini 比，較新的那份的 UploadKey 為準
+if ($ConfigPath) { Load-Ini $ConfigPath } else {
+  Load-Ini (Join-Path $Root 'or-sync-config.ini')
+  @((Join-Path $Root 'or-sync-local.ini'), (Join-Path $Root 'or-sync-key.ini')) | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } | ForEach-Object { Load-Ini $_ }
+}
 
 $OutDir = Join-Path $Root 'out'
 if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null }
@@ -269,7 +273,7 @@ if ($Loop) {
   if (-not $got) { Write-Host 'or-live 已經在跑了（背景排程），不用再開。'; exit 0 }
   Log ('開始：每 ' + $Cfg.LiveEvery + ' 分鐘讀一次（' + $Cfg.LiveFrom + '–' + $Cfg.LiveTo + '），關掉這個視窗就停')
   # 重新下載程式或改設定（例如 UploadKey）後自己重新啟動，不用移除再安裝排程
-  $watch = @($Self, (Join-Path $Root 'or-sync-config.ini'), (Join-Path $Root 'or-sync-local.ini'))
+  $watch = @($Self, (Join-Path $Root 'or-sync-config.ini'), (Join-Path $Root 'or-sync-local.ini'), (Join-Path $Root 'or-sync-key.ini'))
   if ($ConfigPath) { $watch += $ConfigPath }
   function Stamp { ($watch | ForEach-Object { if (Test-Path -LiteralPath $_) { (Get-Item -LiteralPath $_).LastWriteTimeUtc.Ticks } else { 0 } }) -join ',' }
   $stamp0 = Stamp

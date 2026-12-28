@@ -59,7 +59,8 @@ $Cfg = @{
 
 function Load-Config {
   # or-sync-config.ini＝預設（重新下載會被蓋掉）；or-sync-local.ini＝你自己的設定（上傳金鑰放這裡，重新下載不會蓋掉）
-  $inis = if ($ConfigPath) { @($ConfigPath) } else { @((Join-Path $Root 'or-sync-config.ini'), (Join-Path $Root 'or-sync-local.ini')) }
+  # or-sync-key.ini＝院內小工具下載 ZIP 時附的上傳金鑰；和 or-sync-local.ini 比，較新的那份的 UploadKey 為準
+  $inis = if ($ConfigPath) { @($ConfigPath) } else { @((Join-Path $Root 'or-sync-config.ini')) + @(@((Join-Path $Root 'or-sync-local.ini'), (Join-Path $Root 'or-sync-key.ini')) | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc }) }
   foreach ($ini in $inis) {
   if (-not (Test-Path $ini)) { continue }
   foreach ($line in Get-Content -LiteralPath $ini -Encoding UTF8) {
