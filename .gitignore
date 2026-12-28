@@ -15,4 +15,5 @@ his-tools/**/out/
 
 # or-sync 個人設定（上傳金鑰）
 **/or-sync-local.ini
+**/or-sync-key.ini
 **/or-auto.log

@@ -274,10 +274,10 @@ details>:not(summary){font-size:14px}
 <section id="or-sync">
  <h2>🔄 刀表自動匯入<span class="where">院內電腦</span></h2>
  <p class="mut">在院內電腦自動查 HIS 刀表（ope1100 手術開單作業：泌尿外科今天前 2 天～後 3 天，加黃主任）、按「轉檔」，拿掉病歷號和姓名後上傳，<a href="index.html">刀房調度板</a>打開就自動匯入。也可以只用「你按轉檔、它自動上傳」的半自動。只按查詢和轉檔，不碰開單、存檔，不存帳密；主畫面有資料（正在開單）就跳過。</p>
- <div class="row"><button class="btn o" id="orSync">⬇ 下載刀表自動匯入（ZIP）</button><span class="mut" id="orSyncMsg"></span></div>
+ <div class="row"><button class="btn o" id="orSync">⬇ 下載刀表自動匯入（ZIP）</button><label class="mut"><input type="checkbox" id="orSyncKey" checked> 附上我的上傳金鑰（要登入核可帳號；會讓之前下載的金鑰失效）</label><span class="mut" id="orSyncMsg"></span></div>
  <ol>
   <li>解壓縮到固定資料夾（例如 <code>D:\tools\or-sync</code>，重新下載時解壓覆蓋同一個資料夾），雙擊 <code>setup.bat</code>：自我測試（看到 PASS）、開機自動監看匯出檔。</li>
-  <li>上傳金鑰：在調度板「📥 匯入刀表 › 🤖 自動匯入」產生，貼到同一個資料夾的 <code>or-sync-local.ini</code>（沒有就用記事本新建，存成 UTF-8），內容一行 <code>UploadKey = …</code>。這個檔重新下載不會被蓋掉。</li>
+  <li>上傳金鑰：登入後下載，勾「附上我的上傳金鑰」就會放在 ZIP 裡（<code>or-sync-key.ini</code>），不用自己貼。每次附金鑰下載都會換一把新的、舊的失效，所以有好幾台電腦時用同一份 ZIP。也可以照舊在調度板「📥 匯入刀表 › 🤖 自動匯入」產生後貼到 <code>or-sync-local.ini</code>；兩個檔都有時以較新的為準。</li>
   <li>先打開 ope1100 主畫面（不要開單），雙擊 <code>or-auto-dryrun.bat</code>：只看畫面、什麼都不填不按，把結果貼回給 Claude。</li>
   <li>沒問題後雙擊 <code>or-auto-once.bat</code>，在旁邊看它查明天、轉檔一次並上傳。</li>
   <li>都正常再雙擊 <code>install-or-auto.bat</code>，每天 07:30、12:30、16:30 自動跑（時間可在 <code>or-sync-local.ini</code> 寫 <code>AutoTimes = 07:30,12:30,16:30</code>）。要停：<code>uninstall-or-auto.bat</code>。</li>
@@ -475,8 +475,10 @@ $('#haiAhk').onclick=async()=>{const b=$('#haiAhk'),m=$('#haiAhkMsg');b.disabled
 /* ==刀表同步 or-sync ZIP（從 his-tools/or-sync 即時打包）== */
 const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.ps1','setup.bat','copy-or.ps1','copy-or.bat','install-or-sync.bat','uninstall-or-sync.bat','watch-hidden.vbs','README.txt','or-auto.ps1','or-auto-dryrun.bat','or-auto-once.bat','or-auto-run.bat','install-or-auto.ps1','install-or-auto.bat','uninstall-or-auto.bat','or-live.ps1','or-live-probe.bat','or-live-once.bat','or-live-run.bat','install-or-live.ps1','install-or-live.bat','uninstall-or-live.bat'];
 (function(){const _b=$('#orSync');if(!_b)return;_b.onclick=async()=>{const b=$('#orSync'),m=$('#orSyncMsg');b.disabled=true;m.textContent='準備中…';
- try{const files=await grabSet('his-tools/or-sync/',OR_SYNC,'or-sync/');
- const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='or-sync.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
+ try{const files=await grabSet('his-tools/or-sync/',OR_SYNC,'or-sync/');let kmsg='';
+ /* 上傳金鑰：登入的核可帳號下載時才向後端產生（action ortok，只能上傳、讀不到資料），放進 ZIP 的 or-sync-key.ini；不寫進網頁或 repo */
+ if($('#orSyncKey')&&$('#orSyncKey').checked){if(!(window.AUTH&&AUTH.signedIn&&AUTH.signedIn()))kmsg='，沒有附金鑰（要先登入）';else{try{const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:'',action:'ortok'}))});const j=await r.json();if(!j.ok)throw new Error(j.err==='auth'?'不是核可帳號或登入過期':j.err);files.push({name:'or-sync/or-sync-key.ini',data:new TextEncoder().encode('\uFEFF# 院內小工具下載時產生的上傳金鑰（只能上傳刀表與各房進度、讀不到資料）。不要貼到 LINE 或公開的地方。\r\nUploadKey = '+j.value.key+'\r\n')});kmsg='，已附上傳金鑰'}catch(x){kmsg='，沒有附金鑰（'+(x.message||x)+'）'}}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='or-sync.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案'+kmsg+'）'}
  catch(e){m.textContent='下載失敗：'+(e.message||e)}
  b.disabled=false};})();
 /* ==/刀表同步== */

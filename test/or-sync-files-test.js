@@ -19,8 +19,11 @@ for (const f of ['or-auto.ps1', 'or-auto-dryrun.bat', 'or-auto-once.bat', 'insta
 assert.ok(!list.some(f => /local|\.log$|out\//.test(f)), 'ZIP 不能包含個人設定或紀錄');
 const ini = fs.readFileSync(path.join(DIR, 'or-sync-config.ini'), 'utf8');
 assert.ok(/^UploadKey\s*=\s*$/m.test(ini), '設定檔範本的 UploadKey 要是空的');
+assert.ok(!list.includes('or-sync-key.ini'), '金鑰檔不能放 repo，只在下載時由後端產生');
+assert.ok(/action:'ortok'/.test(html) && /or-sync\/or-sync-key\.ini/.test(html) && /AUTH\.signedIn\(\)/.test(html), '登入的人下載時才向後端要金鑰、放進 ZIP');
+for (const f of ['or-live.ps1', 'or-sync.ps1']) assert.ok(/or-sync-key\.ini/.test(fs.readFileSync(path.join(DIR, f), 'utf8')) && /LastWriteTimeUtc/.test(fs.readFileSync(path.join(DIR, f), 'utf8')), f + ' 要讀 or-sync-key.ini（和 local 比較新的為準）');
 const gi = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
-assert.ok(/or-sync-local\.ini/.test(gi), 'or-sync-local.ini 要在 .gitignore');
+assert.ok(/or-sync-local\.ini/.test(gi) && /or-sync-key\.ini/.test(gi), 'or-sync-local.ini、or-sync-key.ini 要在 .gitignore');
 // or-auto 的安全規則：不按主畫面的確定等按鈕、只按轉檔完成訊息
 const auto = fs.readFileSync(path.join(DIR, 'or-auto.ps1'), 'utf8');
 assert.ok(/Havewritethefile/.test(auto), '只按轉檔完成訊息的確定');
