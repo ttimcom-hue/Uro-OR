@@ -21,7 +21,8 @@
   用法：or-live-probe.bat（先跑一次，把畫面結果貼回來）→ or-live-once.bat（上傳一次）→ or-live-run.bat（開視窗一直跑）或 install-or-live.bat（登入就在背景跑，uninstall-or-live.bat 移除）
 #>
 $ErrorActionPreference = 'Stop'
-$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$Self = $MyInvocation.MyCommand.Path
+$Root = Split-Path -Parent $Self
 
 $Cfg = @{
   UploadUrl = ''
@@ -262,8 +263,24 @@ $script:LastJ = ''; $script:LastAt = $null
 
 if ($Once) { try { Run-One } catch { Log ('失敗：' + (Clean $_.Exception.Message 160)) }; exit 0 }
 if ($Loop) {
+  # 同時只跑一份（排程、自己重新啟動、手動 or-live-run 不會重複）；重新啟動時等舊的結束
+  $mx = New-Object System.Threading.Mutex($false, 'Local\UroORLive')
+  $got = $false; try { $got = $mx.WaitOne(60000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+  if (-not $got) { Write-Host 'or-live 已經在跑了（背景排程），不用再開。'; exit 0 }
   Log ('開始：每 ' + $Cfg.LiveEvery + ' 分鐘讀一次（' + $Cfg.LiveFrom + '–' + $Cfg.LiveTo + '），關掉這個視窗就停')
+  # 重新下載程式或改設定（例如 UploadKey）後自己重新啟動，不用移除再安裝排程
+  $watch = @($Self, (Join-Path $Root 'or-sync-config.ini'), (Join-Path $Root 'or-sync-local.ini'))
+  if ($ConfigPath) { $watch += $ConfigPath }
+  function Stamp { ($watch | ForEach-Object { if (Test-Path -LiteralPath $_) { (Get-Item -LiteralPath $_).LastWriteTimeUtc.Ticks } else { 0 } }) -join ',' }
+  $stamp0 = Stamp
   while ($true) {
+    if ((Stamp) -ne $stamp0) {
+      Log '程式或設定有更新，重新啟動'
+      $args2 = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $Self + '" -Loop'
+      if ($ConfigPath) { $args2 += ' -ConfigPath "' + $ConfigPath + '"' }
+      Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -WindowStyle Hidden
+      exit 0
+    }
     $hm = Get-Date -Format 'HH:mm'
     if ($hm -ge $Cfg.LiveFrom -and $hm -le $Cfg.LiveTo) {
       try { Run-One } catch { Log ('失敗：' + (Clean $_.Exception.Message 160)) }
