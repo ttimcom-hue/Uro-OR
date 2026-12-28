@@ -559,7 +559,7 @@ function lineDo_(op, arg, uid, src, dm) {
   if (op === 'poll') return { msgs: [linePollHub_(uid, dm)] };
   if (op === 'ask') {
     CacheService.getScriptCache().put(lineWaitKey_(src), 'ask', 600);
-    return nt((dm ? '' : '請剛剛按按鈕的人，') + '直接打要問的事送出（10 分鐘內），例如：\n下週三晚上有什麼活動？\n這週六誰值班？\n幫我登記 1 月 9 號週六不能上班\n\nAI 只看行程、值班、公告、科會待辦這些科部資料；要改資料會先給你確認。請不要打病人資料。');
+    return nt((dm ? '' : '請剛剛按按鈕的人，') + '直接打要問的事送出（10 分鐘內），例如：\n下週三晚上有什麼活動？\n這週六誰值班？\n幫我登記 1 月 9 號週六不能上班\n\nAI 只看行程、值班、公告、科會待辦、去識別的刀表這些科部資料；要改資料會先給你確認。請不要打病人資料。');
   }
   if (op === 'newpoll') {
     CacheService.getScriptCache().put(lineWaitKey_(src), 'poll', 600);

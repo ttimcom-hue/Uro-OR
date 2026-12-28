@@ -32,7 +32,7 @@ this.T={lineHook_,doPost};`, Object.assign(ctx, { store, prompts: [], opts: [], 
 
 // 假資料：一台刀（不能進 AI）、名冊、活動、公告
 store['common/people'] = { people: [{ id: 'r1', n: '小明', full: '王小明', role: 'R', on: true }, { id: 'v1', n: '趙主治', full: '趙主治', role: 'VS', on: true }] };
-store['days/' + today] = { cases: [{ room: '11', proc: '假術式TURP', name: '假病人甲', chart: '1234567', dx: '假診斷BPH' }] };
+store['days/' + today] = { cases: [{ room: '11', order: 1, time: '08:00', surgeon: '趙主治', procs: ['假術式TURP'], equip: [{ n: '鈥雷射', q: 2 }], pt: 'P9X', note: '假病人甲 要備血', raw: '1234567 假病人甲 假診斷BPH', name: '假病人甲', chart: '1234567', dx: '假診斷BPH', spec: ['假特殊'] }] };
 store['calendar/events'] = { events: [{ id: 'x1', title: '某主任蒞臨演講', cat: 'sem', date: addD(3), time: '18:30', place: '554', aud: 'all' }], att: {} };
 store['config/main'] = { cfg: { res: [], duty: { [today]: ['r1:sec'] }, leaves: [], vsLeaves: [] } };
 store['line/notices'] = { items: [{ id: 'n1', t: Date.now(), text: '週五科內聚餐', by: '趙主治' }] };
@@ -51,7 +51,8 @@ assert.ok(r.ok, r.err); assert.strictEqual(r.value.answer, '今天二線是王�
 const P = ctx.prompts[ctx.prompts.length - 1];
 assert.ok(/二線 同仁A01/.test(P) && /某主任蒞臨演講/.test(P) && /週五科內聚餐/.test(P) && /整理年度報告（同仁A01）/.test(P) && /問的人：同仁A01（R）/.test(P) && /刀房 1 台/.test(P), '科部資料');
 assert.ok(!/王小明|小明|趙主治/.test(P), '名字要換成代號');
-assert.ok(!/假術式|假病人|1234567|假診斷/.test(P), '刀的內容不能交給 AI');
+assert.ok(/11 房 第1台 08:00 同仁A02：假術式TURP［器材 鈥雷射］/.test(P) && new RegExp(addD(1) + '.*刀表還沒匯入').test(P), '刀表白名單欄位');
+assert.ok(!/P9X|假病人|1234567|假診斷|備血|假特殊/.test(P), '病人代碼、備註、原始文字、其他欄位不能交給 AI');
 assert.ok(P.indexOf('今天誰值班？') > 0 && ctx.opts[0].schema);
 post({ sess: 'a', op: 'q', q: '怎麼換班', help: '排班（roster.html）：到「預班・換班」找人換班' }); assert.ok(/網站使用教學[\s\S]*預班・換班/.test(ctx.prompts[ctx.prompts.length - 1]), '教學文字');
 // 問題有病歷號、身分證字號 → 不送
