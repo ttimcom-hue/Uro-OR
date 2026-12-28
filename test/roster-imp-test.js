@@ -7,10 +7,10 @@ hub(async ({ p, B, db, errs }) => {
   db['meeting/cal'] = { ts: 1, items: [], leaves: [], duty: { [ym]: { ts: 1, ward: {}, sat: { '06': { or: ['測甲'], opd: ['測乙'] } } }, '2027-04': { ts: 1, ward: { '05': { sec: '假測丙', icu: ['別科某'] } } } } };
   await p.goto(B + 'roster.html#t=grid&m=' + ym); await p.waitForSelector('#impNote');
   const n = await p.innerText('#impNote'); assert(/刀房調度板 1 天值班/.test(n) && /人力表 1 個週六/.test(n), n); assert.strictEqual(await cell(2, 0), '值'); assert(/ICU/.test(await cell(2, 1)));
-  await p.click('#tabs [data-v=sat]'); assert(/全天/.test(await p.innerText('td[data-sat="6|r0"]')) && /半天/.test(await p.innerText('td[data-sat="6|r1"]'))); await saved(); assert(!db['roster/' + ym], '只看不能寫入');
+  await p.click('.sub2 [data-v=sat]'); assert(/全天/.test(await p.innerText('td[data-sat="6|r0"]')) && /半天/.test(await p.innerText('td[data-sat="6|r1"]'))); await saved(); assert(!db['roster/' + ym], '只看不能寫入');
   // 調度板沒有 → 外科部值班表
   await p.click('[data-act=mon][data-n="1"]'); await p.waitForFunction(() => /外科部值班表 1 天/.test((document.querySelector('#impNote') || {}).innerText || '')); 
-  await p.click('#tabs [data-v=grid]'); assert.strictEqual(await cell(5, 2), '值');
+  await p.click('.sub2 [data-v=grid]'); assert.strictEqual(await cell(5, 2), '值');
   // 改了才存，連同帶入的一起；存了就不再顯示提示
   await p.click('[data-act=mon][data-n="-1"]'); await p.waitForSelector('#impNote'); await p.click('[data-act=edit]'); await p.click('[data-act=brush][data-v=x]'); await p.click('td[data-c="9|r2"]'); await saved();
   assert.deepStrictEqual(db['roster/' + ym].asg[2].or, ['r0']); assert.strictEqual(db['roster/' + ym].req.r2[9], 'x'); assert.strictEqual(await p.locator('#impNote').count(), 0);
