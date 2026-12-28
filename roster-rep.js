@@ -159,16 +159,20 @@ function repAg(){const R=repR(),TT=Object.fromEntries(RP.typesOf(R).map(t=>[t.id
  ((S.mcal||{}).items||[]).forEach(x=>{if(x&&inM(x.d)&&x.title&&!/截止|截稿|繳交|報名|錄取/.test(x.title+(x.kind||'')))L.push({d:x.d,title:x.title,who:repKeys(x.who),src:'行程表'})});
  ((S.cale||{}).events||[]).forEach(e=>{if(!e||e.del)return;if(inM(e.date)&&e.title)L.push({d:e.date,title:e.title,who:repKeys(e.who),src:'行事曆'});if(e.pre)pre(e.date,e.title,e.preWho)});
  return RP.agCheck(RP.agMerge(L,new Set(repPpl().map(p=>p.id))),repLv())}
-function agCard(){const A=repAg(),lv=repLv(),bad=A.filter(x=>x.off.length),R=repR(),M=repM();if(!A.length)return'';
+/* 給 roster.html：主講人請假的場數、編輯時進度列的兩步 */
+const repOffN=()=>S.loading?0:repAg().filter(x=>x.off.length&&x.d>=TODAY).length;
+function repSteps(){const L=RP.live(repR(),ym),n=L.filter(x=>!(x.who||[]).length).length,F=fwOf(ym),V=fwVS().filter(v=>v.c.k!=='x'),k=V.filter(v=>!(F[v.id]||{}).w).length;
+ return[['rep','報告',!!L.length&&!n&&!!repM().pub,!L.length?'還沒排':n?`${n} 場沒人`:'還沒公告'],['fw','跟主治',!!V.length&&!k,k===V.length?'還沒排':`缺 ${k} 位`]]}
+function agCard(){const A=repAg(),lv=repLv(),bad=A.filter(x=>x.off.length),R=repR(),M=repM();if(!A.length)return'<p class="card note">這個月還沒有晨會或會議。</p>';
  const row=x=>{let sug='';if(x.off.length&&x.d>=TODAY){const it=x.rid&&(M.items||[]).find(y=>y.id===x.rid),offK=x.off.map(o=>o.k).filter(k=>it&&(it.who||[]).includes(k));
    const alt=RP.altDates(ym,x.d,x.who,lv,repIsHol,TODAY).filter(d=>!A.some(y=>y!==x&&y.d===d&&y.rid&&it&&(M.items||[]).find(z=>z.id===y.rid&&z.t===it.t))).slice(0,3);
    let who=[];if(it&&offK.length){const leave={};lv.forEach(l=>{if(l.a<=x.d&&l.b>=x.d)(leave[l.k]=leave[l.k]||{})[x.d]=1});who=RP.cands({R,ym,cur:repCur(),ppl:repIn(),vs:repVS(),leave,today:TODAY,skip:it.who||[]},it.id,3)}
    const b=(k,a,t)=>edit&&it?`<button class="btn s" data-rp="${k}" data-id="${esc(it.id)}" ${a}>${esc(t)}</button>`:esc(t);
    sug=`<div class="note agsug">💡 ${who.length?`可以換成 ${who.map(w=>b('rsw',`data-from="${esc(offK[0])}" data-to="${esc(w)}"`,repName(w))).join(' ')}`:''}${who.length&&alt.length?'　或 ':''}${alt.length?`改到 ${alt.map(d=>b('rmv',`data-d="${d}"`,repMd(d))).join(' ')}`:''}${!who.length&&!alt.length?'這個月找不到同星期幾主講人都在的日子，請另外協調':''}${it?'':'（這場在科會網站或行事曆，請到那邊改）'}</div>`}
   return `<li class="rpi ${x.off.length?'agbad':''} ${x.d<TODAY?'past':''}"><span class="t">${repMd(x.d)}</span><b>${esc(x.title)}</b><span>${x.who.length?esc(x.who.map(repKN).join('、')):'<span class="note">—</span>'}</span>${x.src.map(s=>`<span class="chip">${esc(s)}</span>`).join('')}${x.off.map(o=>`<span class="chip r">${esc(repKN(o.k))} 當天${esc(o.why)}</span>`).join('')}${sug}</li>`};
- return `<section class="card" id="agCard"><details data-rpd="ag" ${repDet.ag!==false?'open':''}><summary><b>📅 ${+ym.slice(5)} 月所有晨會與會議</b> <small>${A.length} 場${bad.length?`，<span class="chip r">⚠️ ${bad.length} 場主講人請假</span>`:'，主講人都沒有請假'}</small></summary>
+ return `<section class="card" id="agCard"><h2>📅 ${+ym.slice(5)} 月所有晨會與會議 <small>${A.length} 場${bad.length?`，<span class="chip r">⚠️ ${bad.length} 場主講人請假</span>`:'，主講人都沒有請假'}</small></h2>
   <p class="note">合併「報告」、科會網站的晨會規劃（例行項目、預報）、開會行程表和行事曆，同一場只列一次。休假讀調度板休假登記與人力表；請假的會標紅並建議可以換的人或日期，不會自動改掉已經排好或鎖定的場次。</p>
-  <ul class="rpl">${A.map(row).join('')}</ul></details></section>`}
+  <ul class="rpl">${A.map(row).join('')}</ul></section>`}
 /* 存檔：先改畫面，再讀最新的、套用同一個修改後存回；沒存成功的留在 repQ 之後再試 */
 const repQ=[];let repBusy=false,repTm=null;
 function mutRep(fn){const m=ym,f=R=>{repYm=m;const M=repOf(R);fn(R,M);const c=repCur();if(S.people)(R.m[c]=R.m[c]||{}).sn=Object.fromEntries(repPpl().map(p=>[p.id,inDept(p,c)?'in':'out']));RP.norm(R);R.ts=Date.now()};
@@ -176,7 +180,7 @@ function mutRep(fn){const m=ym,f=R=>{repYm=m;const M=repOf(R);fn(R,M);const c=re
 async function repFlush(){if(repBusy)return;repBusy=true;clearTimeout(repTm);saving++;render0();
  try{while(repQ.length){const n=repQ.length,R=(await get('roster/rep'))||{};repQ.slice(0,n).forEach(f=>f(R));await set('roster/rep',R);repQ.splice(0,n);repQ.forEach(f=>f(R));S.rep=R;LS.set('roster/rep',R)}if(S.err==='save')S.err=''}
  catch(e){S.err='save';repTm=setTimeout(repFlush,15000)}
- saving--;repBusy=false;render0();if(tab==='rep'&&!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||''))render()}
+ saving--;repBusy=false;render0();if(isRep()&&!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||''))render()}
 function repLoaded(v){if(v&&!repQ.length&&!repBusy){S.rep=v;LS.set('roster/rep',v)}}
 if(typeof window!=='undefined')addEventListener('beforeunload',e=>{if(repQ.length){e.preventDefault();e.returnValue=''}});
 
@@ -247,7 +251,7 @@ function repPage(){const lvAll=repLv(),vsN={};for(let i=0;i<(+repR().vsWin||12);
    <select id="rpNew" aria-label="要新增的報告">${TY.filter(t=>t.on!==false).sort((a,b)=>(b.f==='x')-(a.f==='x')).map(t=>`<option value="${t.id}">${esc(t.n)}</option>`).join('')}</select><button class="btn" data-rp="add">＋ 新增一場</button></div>`:''}
   ${sug.length?`<div class="card" style="margin-bottom:10px">📆 行事曆上有：${sug.map(s=>`<button class="btn s" data-rp="sug" data-t="${s.t.id}" data-d="${esc(s.c.d)}">＋ ${repMd(s.c.d)} ${esc(s.t.n)}</button>`).join(' ')}</div>`:''}
   ${L.length?`<ul class="rpl">${L.map(row).join('')}</ul>`:`<p class="note">這個月還沒有安排報告。${edit?'按「⚡ 自動安排」會列出每週、每月固定的報告並挑好人，再自己調整。':'總醫師按「✏️ 編輯」就可以開始排。'}</p>`}
-  ${edit&&TT.vsl&&TT.vsl.on!==false?`<details style="margin-top:10px" data-rpd="vs" ${repDet.vs?'open':''}><summary>👨‍⚕️ VS lecture：近 ${+R.vsWin||12} 個月每位主治上了幾堂（未上課不算，會優先補排）</summary><div class="row" style="margin-top:8px">${repVS().map(p=>`<label class="row">${esc(nameOf(p.id))} <b>${vsN[p.id]||0}</b> 堂・份量<input type="number" min="0" step="0.1" style="width:60px" data-rpc="share" data-id="${esc(p.id)}" value="${esc(String((R.share||{})[p.id]??''))}" placeholder="1"></label>`).join('')}</div><p class="note">份量 0＝不排（例如不負責 lecture 的主治），0.5＝一半。每月幾堂在下面「⚙️ 報告種類與規則」改。</p></details>`:''}
+  ${edit&&TT.vsl&&TT.vsl.on!==false?`<details style="margin-top:10px" data-rpd="vs" ${repDet.vs?'open':''}><summary>👨‍⚕️ VS lecture：近 ${+R.vsWin||12} 個月每位主治上了幾堂（未上課不算，會優先補排）</summary><div class="row" style="margin-top:8px">${repVS().map(p=>`<label class="row">${esc(nameOf(p.id))} <b>${vsN[p.id]||0}</b> 堂・份量<input type="number" min="0" step="0.1" style="width:60px" data-rpc="share" data-id="${esc(p.id)}" value="${esc(String((R.share||{})[p.id]??''))}" placeholder="1"></label>`).join('')}</div><p class="note">份量 0＝不排（例如不負責 lecture 的主治），0.5＝一半。每月幾堂在「⚖️ 累計・規則」改。</p></details>`:''}
   <div class="row noprint" style="margin-top:10px">${edit&&L.length?`<button class="btn ${M.pub?'':'p'}" data-rp="pub">${M.pub?'取消公告':'📣 公告報告'}</button>`:''}${L.length?'<button class="btn" data-rp="copy">📋 複製 LINE 訊息</button>':''}</div>
   ${edit?'<p class="note">公告後，每個人的「我要報告」（科務入口、LINE 機器人）和科會的 MM 報告人會跟著顯示。題目請不要寫病人資料。</p>':''}</section>`;
  const cols=TY.filter(t=>t.on!==false&&t.pool!=='pgy'&&P.some(p=>A[p.id].by[t.id]));
@@ -258,7 +262,8 @@ function repPage(){const lvAll=repLv(),vsN={};for(let i=0;i<(+repR().vsWin||12);
  const set=edit?`<section class="card"><details data-rpd="set" ${repDet.set?'open':''}><summary><b>⚙️ 報告種類與規則</b></summary><div class="row" style="margin:10px 0"><label class="row">累計看幾個月<select data-rpc="win">${[3,6,12].map(n=>`<option ${n===win?'selected':''}>${n}</option>`).join('')}</select></label><label class="row">回科的人每月優先排<select data-rpc="backMax">${[0,1,2,3].map(n=>`<option ${n===(R.backMax==null?2:+R.backMax)?'selected':''}>${n}</option>`).join('')}</select>場固定報告</label><label class="row">VS lecture 每月<select data-rpc="ty" data-id="vsl" data-f="per">${[1,2,3,4,5,6].map(n=>`<option ${n===(+TT.vsl.per||3)?'selected':''}>${n}</option>`).join('')}</select>堂</label></div>
   <div class="gwrap" style="max-height:none"><table class="sx"><thead><tr><th>使用</th><th class="l">報告</th><th>多久一次</th><th>預設日期</th><th>一場幾人</th><th title="一場算幾份">算幾份</th><th>回科優先</th><th>外run中也排</th><th>總醫師也排</th></tr></thead><tbody>${TY.map(t=>{const ck=(f,v)=>`<input type="checkbox" data-rpc="ty" data-id="${t.id}" data-f="${f}" ${v?'checked':''} aria-label="${esc(t.n)} ${f}">`,q=t.pool==='pgy';
    return `<tr><td>${ck('on',t.on!==false)}</td><td class="l">${esc(t.n)}${q?' <span class="note">PGY</span>':t.auto===false?' <span class="note">手動選人</span>':''}</td><td>${{w:'每週',m:'每月',h:'半年輪到',x:'臨時'}[t.f]}</td><td>${t.f==='m'||t.f==='w'?`${t.f==='m'?`<select data-rpc="ty" data-id="${t.id}" data-f="nth" aria-label="第幾個">${[['1','第 1 個'],['2','第 2 個'],['3','第 3 個'],['4','第 4 個'],['L','最後一個']].map(([k,n])=>`<option value="${k}" ${String(t.nth||'1')===k?'selected':''}>${n}</option>`).join('')}</select>`:''}<select data-rpc="ty" data-id="${t.id}" data-f="dow" aria-label="星期幾">${t.f==='m'?'<option value="">照行事曆</option>':''}${[1,2,3,4,5,6].map(d=>`<option value="${d}" ${String(t.dow??'')===String(d)?'selected':''}>週${DOW[d]}</option>`).join('')}</select>`:''}</td><td><input type="number" min="1" max="6" style="width:56px" data-rpc="ty" data-id="${t.id}" data-f="c" value="${t.c}" aria-label="${esc(t.n)} 人數"></td><td><input type="number" min="0" max="5" step="0.5" style="width:60px" data-rpc="ty" data-id="${t.id}" data-f="w" value="${t.w}" aria-label="${esc(t.n)} 份量"></td><td>${q?'':ck('pri',t.pri)}</td><td>${q?'':ck('out',t.out)}</td><td>${q?'':ck('cr',t.cr!==false)}</td></tr>`}).join('')}</tbody></table></div><p class="note">會議日期先看科內行事曆（上傳的行程表）；行事曆還沒有時才用這裡的預設日期，國定假日的週四不排。</p></details></section>`:'';
- return agCard()+list+fwCard(P)+bal+set}
+ const offN=repOffN(),tip=offN?`<p class="card agtip">⚠️ 這個月有 ${offN} 場主講人當天請假。 <button class="btn s" data-act="tab" data-v="ag">看是哪幾場、可以換誰</button></p>`:'';
+ return tab==='ag'?agCard():tab==='fw'?fwCard(P)||'<p class="card note">這個月還沒有排 R 跟哪位主治。總醫師按「✏️ 編輯」就可以開始排。</p>':tab==='bal'?bal+set:tip+list}
 const repDet={};
 if(typeof document!=='undefined'){
 document.addEventListener('toggle',e=>{const k=e.target.dataset&&e.target.dataset.rpd;if(k)repDet[k]=e.target.open},true);
