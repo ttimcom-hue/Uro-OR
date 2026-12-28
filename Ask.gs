@@ -63,7 +63,7 @@ function askCtx_(me, uid) {
 }
 
 /* 問一題 → {answer, act:{id,type,say}|null}。owner＝'l:LINE 使用者' 或 'w:email'，確認時要同一人 */
-function askRun_(q, me, owner, uid) {
+function askRun_(q, me, owner, uid, help) {   // help：科務入口送來的使用教學（hub.html 的 GUIDE，公開的說明文字）
   q = String(q || '').replace(/\r/g, '').trim();
   if (q.length < 2) return { answer: '請打要問的事。' };
   if (q.length > ASK_MAX) return { answer: `問題太長了（最多 ${ASK_MAX} 字）。` };
@@ -73,7 +73,7 @@ function askRun_(q, me, owner, uid) {
   if (n >= lim) return { answer: `今天已經問了 ${n} 次，明天再問。` };
   C.put(nk, String(n + 1), 86400);
   const M = askMask_();
-  const r0 = askAI_(M.enc(ASK_RULES + '\n名字都換成代號（例如 同仁A01），回答時照樣用代號。\n\n=== 科部資料 ===\n' + askCtx_(me, uid) + '\n\n=== 同事的問題 ===\n' + q)) || {};
+  const r0 = askAI_(M.enc(ASK_RULES + '\n名字都換成代號（例如 同仁A01），回答時照樣用代號。\n\n=== 科部資料 ===\n' + askCtx_(me, uid) + (help ? '\n\n=== 網站使用教學 ===\n' + String(help).slice(0, 8000) : '') + '\n\n=== 同事的問題 ===\n' + q)) || {};
   const r = { answer: M.dec(r0.answer), act: r0.act && Object.assign({}, r0.act, { text: M.dec(r0.act.text) }) };
   const answer = String(r.answer || '').trim().slice(0, 1500) || '（AI 沒有回答，請換個說法再問一次）';
   const a = askAct_(r.act, me);
@@ -174,7 +174,7 @@ function askApi_(b) {
   if (authOn() && !email) throw new Error('請先登入');
   if (authOn() && !approved_(email)) throw new Error('問 AI 只開放核可帳號，請在科務入口按「📨 申請存取權」');
   const me = askMe_(email), owner = 'w:' + (email || 'anon');
-  if (b.op === 'q') return askRun_(b.q, me, owner, '');
+  if (b.op === 'q') return askRun_(b.q, me, owner, '', b.help);
   if (b.op === 'do') return { say: askDo_(b.id, owner, me, me ? (me.full || me.n) : String(email || '').split('@')[0], '') };
   if (b.op === 'no') return { say: askNo_(b.id, owner) };
   throw new Error('不認得的動作');

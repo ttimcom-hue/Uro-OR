@@ -53,6 +53,7 @@ assert.ok(/二線 同仁A01/.test(P) && /某主任蒞臨演講/.test(P) && /週�
 assert.ok(!/王小明|小明|趙主治/.test(P), '名字要換成代號');
 assert.ok(!/假術式|假病人|1234567|假診斷/.test(P), '刀的內容不能交給 AI');
 assert.ok(P.indexOf('今天誰值班？') > 0 && ctx.opts[0].schema);
+post({ sess: 'a', op: 'q', q: '怎麼換班', help: '排班（roster.html）：到「預班・換班」找人換班' }); assert.ok(/網站使用教學[\s\S]*預班・換班/.test(ctx.prompts[ctx.prompts.length - 1]), '教學文字');
 // 問題有病歷號、身分證字號 → 不送
 const n0 = ctx.prompts.length;
 assert.ok(/病歷號/.test(ask('12345678 的報告出來了嗎').value.answer));
