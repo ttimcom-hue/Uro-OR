@@ -710,7 +710,10 @@ var LIVE=null,liveAt=0;
 function liveCheck(force){return liveRun(force)}
 async function liveRun(force){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.signedIn())return;if(!force&&Date.now()-liveAt<6e4)return;liveAt=Date.now();
  let v;try{v=await orApi({action:'orLiveGet',since:LIVE&&LIVE.ts||0})}catch(e){return}if(!v||!Array.isArray(v.rooms))return;LIVE=v;
- const a=document.activeElement;if(tab==='plan'&&day&&day.date===localISO()&&!document.querySelector('.imodal')&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()}
+ const a=document.activeElement;if((tab==='prep'||tab==='plan'&&day&&day.date===localISO())&&!document.querySelector('.imodal')&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()}
+/* 明天刀房檢查：智慧手術室術房清單的明天台數（只比對、不匯入；上線時間不固定，沒出現時寫「尚未上線」，不當 0 台） */
+function liveTmr(date,n){const t=LIVE&&LIVE.tmr;if(!t||t.date!==date)return'';
+ return`<p class="note" id="tmrLive" style="margin:-4px 0 8px">🏥 智慧手術室術房清單：${t.n?`${t.n} 台${t.stable?'':'（還在更新）'}${t.first?`，${esc(t.first.slice(5).replace('-','/'))} 第一次出現`:''}${t.n!==n?` <b style="color:#c0392b">和調度板的 ${n} 台不同</b>`:'，和調度板台數相同'}`:'明天刀表尚未上線'}（${esc(fmtTs(LIVE.ts))} 檢查）</p>`}
 function liveCard(){if(!LIVE||!day||day.date!==localISO())return'';if(LIVE.date!==day.date)return LIVE.date<day.date?`<p class="card note" id="liveCard" style="padding:8px 12px">📡 各房即時進度：今天還沒有資料（最後一次是 ${esc(fmtTs(LIVE.ts))}），院內電腦的 or-live 可能還沒開機或登入。</p>`:'';
  const now=new Date().toTimeString().slice(0,5),age=(Date.now()-LIVE.ts)/6e4,R={};for(const c of LIVE.rooms||[])(R[c.r||'?']=R[c.r||'?']||[]).push(c);
  const rk=Object.keys(R).sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
@@ -720,8 +723,9 @@ function liveCard(){if(!LIVE||!day||day.date!==localISO())return'';if(LIVE.date!
   /* 智慧手術室的預計結束不可靠（2026-12-28 實測常比開始晚 6 小時以上或跨日），不顯示；有些房沒記實際結束，所以同房只有最晚開始、還沒結束的那台算手術中 */
   const lastAs=L.filter(c=>c.as).map(c=>c.as).sort().pop()||'';for(const c of L)c.run=!!(c.as&&!c.ae&&c.as===lastAs);const run=L.some(c=>c.run),done=L.every(c=>c.ae||(c.as&&!c.run));
   return`<div style="padding:4px 0;border-top:1px solid #eee"><b>${esc(r)}</b> ${run?'🔴':done?'✅':'⏳'}<div style="padding-left:12px">${L.map(c=>`<div>${st(c)}　${esc(c.s||'')}${c.op?' · '+esc(c.op):''}${em(c)}</div>`).join('')}</div></div>`}).join('');
+ const eq=(LIVE.erq||[]).filter(e=>!/完成|結束/.test(e.st||'')).map(e=>`<li>${esc(e.s||'')}${e.op?' · '+esc(e.op):''} · ${e.r&&e.r!=='ER'?esc(e.r):'還沒排房'}${e.st?' · '+esc(e.st):''}${e.ps&&e.ps!=='00:00'?' · '+esc(e.ps):''} <b style="color:#fff;background:#c0392b;border-radius:4px;padding:0 4px">${esc(e.t||'急')}</b></li>`).join('');
  const er=(LIVE.er||[]).map(e=>`<li>等超過 ${e.w} 小時：${esc(e.s||'')}${e.r&&e.r!=='ER'?' · '+esc(e.r):' · 還沒排房'}${e.ps&&e.ps!=='00:00'?' · 預計 '+esc(e.ps):''}</li>`).join('');
- return`<section class="card" id="liveCard" style="padding:8px 12px"><b>📡 各房即時進度</b> <span class="note">智慧手術室 ${esc(fmtTs(LIVE.ts))} 更新${age>20?' · <b style="color:#c0392b">超過 20 分鐘沒更新，院內電腦的 or-live 可能停了</b>':''}</span>${rows||'<p class="note">今天智慧手術室沒有泌尿科的刀</p>'}${er?`<div style="margin-top:6px"><b>⚠ 急診刀等太久</b><ul style="margin:2px 0 0 18px;padding:0">${er}</ul></div>`:''}</section>`}
+ return`<section class="card" id="liveCard" style="padding:8px 12px"><b>📡 各房即時進度</b> <span class="note">智慧手術室 ${esc(fmtTs(LIVE.ts))} 更新${age>20?' · <b style="color:#c0392b">超過 20 分鐘沒更新，院內電腦的 or-live 可能停了</b>':''}</span>${rows||'<p class="note">今天智慧手術室沒有泌尿科的刀</p>'}${eq?`<div style="margin-top:6px"><b>🚑 今天的急診刀</b><ul style="margin:2px 0 0 18px;padding:0">${eq}</ul></div>`:''}${er?`<div style="margin-top:6px"><b>⚠ 急診刀等太久</b><ul style="margin:2px 0 0 18px;padding:0">${er}</ul></div>`:''}</section>`}
 
 let rosterSyncAt=Date.now();setInterval(()=>{try{impMetaCheck();rosterDuty();if(Date.now()-rosterSyncAt>3e5){rosterSyncAt=Date.now();rosterSync()}const a=document.activeElement;if(tab==='er'&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))loadER()}catch(e){}},45000);
 async function loadDay(date){setTimeout(()=>{if(day&&Array.isArray(day.er)&&day.er.length)loadER()},50);curDate=date;LS.set('last',date);let d=null;if(gsOn()){try{d=await gsGet('days/'+date)}catch(e){syncState='err'}}
@@ -867,7 +871,7 @@ function tmrCard(D,lab){const cs=(D.cases||[]).filter(c=>!c.del);if(!cs.length)r
  const unf=asg.unfilled.map(d=>`${d.half==='am'?'上午':'下午'} R${esc(d.room)}`);const eq=L.filter(x=>x.g==='eq'||/^(撞機|借)/.test(x.tag||''));const ot=L.filter(x=>/結束（超過|預估超過|可能開不完/.test(x.t));
  const li=(ok,t,b)=>`<li class="${ok?'dn':''}"><span>${ok?'✓':'⚠'} ${t}</span>${b?`<div class="note">${b}</div>`:''}</li>`;
  return `<section class="card" id="tmrChk" style="border-left:4px solid ${st.lv==='r'?'var(--red,#dc2626)':st.lv==='a'?'#d97706':'#16a34a'}"><h2>🌙 ${esc(lab)}刀房檢查 <span class="note" style="font-weight:400">${cs.length} 台・${rooms.length} 間房</span></h2>
- <p class="row" style="gap:8px;margin:0 0 8px"><span class="chip ${st.lv}" id="tmrImp">📥 ${ts?'刀表 '+fmtTs(ts)+' 匯入':'刀表匯入時間不明'}</span><span class="note">${esc(st.t)}</span><button class="btn s edonly" data-imp="1">重新匯入刀表</button></p>${orAutoMsg?`<p class="note" style="margin:-4px 0 8px">🤖 ${esc(orAutoMsg)}</p>`:''}
+ <p class="row" style="gap:8px;margin:0 0 8px"><span class="chip ${st.lv}" id="tmrImp">📥 ${ts?'刀表 '+fmtTs(ts)+' 匯入':'刀表匯入時間不明'}</span><span class="note">${esc(st.t)}</span><button class="btn s edonly" data-imp="1">重新匯入刀表</button></p>${orAutoMsg?`<p class="note" style="margin:-4px 0 8px">🤖 ${esc(orAutoMsg)}</p>`:''}${liveTmr(D.date,cs.length)}
  <ul class="pl">${li(!unf.length,unf.length?`沒排到住院醫師：${unf.join('、')}`:'每間房都排到住院醫師',unf.length?'需要加班人力：自願認領 → 專責加班 → 總醫師分配。':'')}
  ${li(!eq.length,eq.length?`器材：${eq.length} 項要處理`:'器材沒有撞機、不用借',eq.map(x=>esc(x.t)).join('<br>'))}
  ${li(!ot.length,ot.length?`可能超時：${ot.length} 項`:'預估都在下班前結束',ot.map(x=>esc(x.t)).join('<br>'))}</ul>

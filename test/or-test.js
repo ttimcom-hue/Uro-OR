@@ -145,7 +145,7 @@ const server = http.createServer((req, res) => {
   // 4g. 📡 各房即時進度（院內 or-live 讀智慧手術室上傳）：只在今天的「今日排程」顯示；手術中、完成、急診、急診等太久
   {
     const n0 = new Date(), today = `${n0.getFullYear()}-${String(n0.getMonth() + 1).padStart(2, '0')}-${String(n0.getDate()).padStart(2, '0')}`;
-    orLive = { ts: Date.now(), date: today, by: '測試', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '排刀(常規)', ps: '08:30', pe: '10:00', as: '08:40', ae: '09:50' }, { r: 'R5', s: '假主治', op: 'URS', t: '排刀(常規)', ps: '10:10', pe: '23:59', as: '10:20', ae: '' }, { r: 'R6', s: '假乙', op: 'PCNL', t: '急刀', ps: '13:00', pe: '15:00', as: '', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:00', pe: '03:00', as: '09:00', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:30', pe: '04:00', as: '09:30', ae: '' }], er: [{ w: 24, r: '', s: '假乙', ps: '' }] };
+    orLive = { ts: Date.now(), date: today, by: '測試', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '排刀(常規)', ps: '08:30', pe: '10:00', as: '08:40', ae: '09:50' }, { r: 'R5', s: '假主治', op: 'URS', t: '排刀(常規)', ps: '10:10', pe: '23:59', as: '10:20', ae: '' }, { r: 'R6', s: '假乙', op: 'PCNL', t: '急刀', ps: '13:00', pe: '15:00', as: '', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:00', pe: '03:00', as: '09:00', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:30', pe: '04:00', as: '09:30', ae: '' }], er: [{ w: 24, r: '', s: '假乙', ps: '' }], erq: [{ r: 'ER', s: '假丁', op: 'URS', t: '緊急刀', st: '未開始', ps: '15:00' }, { r: 'R6', s: '假戊', op: 'DJ', t: '急刀', st: '完成', ps: '' }] };
     await p.goto(BASE + 'index.html');
     await p.waitForSelector('nav.tabs', { timeout: 8000 });
     if (await p.$('[data-dtoday]')) await p.click('[data-dtoday]');
@@ -155,12 +155,29 @@ const server = http.createServer((req, res) => {
     const lt = await p.textContent('#liveCard');
     assert.ok(/各房即時進度/.test(lt) && /R5/.test(lt) && /R6/.test(lt) && /手術中/.test(lt) && /✓ 08:40–09:50/.test(lt) && /急刀/.test(lt) && /等超過 24 小時/.test(lt) && !/沒更新/.test(lt), '即時進度：' + lt);
     assert.ok(lt.indexOf('R5') < lt.indexOf('R6'), '房間照順序');
+    assert.ok(/今天的急診刀/.test(lt) && /假丁 · URS · 還沒排房 · 未開始 · 15:00/.test(lt) && !/假戊/.test(lt), '急診刀（還沒排房的列出、完成的不列）：' + lt);
     assert.strictEqual((lt.match(/手術中/g) || []).length, 2, '同房沒記結束的舊台不算手術中：' + lt);
     assert.ok(/09:00 開始（沒記結束）/.test(lt) && !/03:00|04:00|23:59/.test(lt), '不顯示不可靠的預計結束：' + lt);
     // 不是今天：不顯示
     await p.click('[data-dstep="1"]');
     await p.waitForTimeout(300);
     assert.ok(!(await p.$('#liveCard')), '別天不顯示即時進度');
+    // 明天刀房檢查：智慧手術室明天名單還沒出現 → 尚未上線；出現後比對台數
+    {
+      const n1 = new Date(); let t = new Date(n1.getFullYear(), n1.getMonth(), n1.getDate() + 1); if (t.getDay() === 0) t = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
+      const tk = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+      orLive = Object.assign({}, orLive, { ts: Date.now() + 500, tmr: { date: tk, n: 0, stable: false, first: '', rows: [] } });
+      await p.click('[data-act="tab"][data-k="prep"]');
+      await p.evaluate(async () => { await liveCheck(true); });
+      await p.waitForSelector('#tmrLive', { timeout: 5000 });
+      assert.ok(/明天刀表尚未上線/.test(await p.textContent('#tmrLive')), await p.textContent('#tmrLive'));
+      orLive = Object.assign({}, orLive, { ts: Date.now() + 800, tmr: { date: tk, n: 3, stable: true, first: '2026-12-28 23:10', rows: [] } });
+      await p.evaluate(async () => { await liveCheck(true); });
+      await p.waitForFunction(() => /3 台/.test((document.querySelector('#tmrLive') || {}).textContent || ''), null, { timeout: 5000 });
+      const tt = await p.textContent('#tmrLive');
+      assert.ok(/12\/28 23:10 第一次出現/.test(tt) && /和調度板的 2 台不同/.test(tt), tt);
+      await p.click('[data-act="tab"][data-k="plan"]');
+    }
     // 資料停在昨天：今天顯示「還沒有資料」
     orLive = Object.assign({}, orLive, { ts: Date.now() + 1000, date: '2000-01-01' });
     await p.click('[data-dtoday]');
