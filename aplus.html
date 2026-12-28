@@ -290,6 +290,7 @@ details>:not(summary){font-size:14px}
   <li>內容正確再雙擊 <code>or-live-once.bat</code> 上傳一次，打開調度板看「📡 各房即時進度」。</li>
   <li>要一直更新就雙擊 <code>or-live-run.bat</code>（上班時間每 5 分鐘讀一次，關掉視窗就停）。紀錄在 <code>out\or-live.log</code>，只記台數和錯誤。</li>
   <li>想在背景自動跑（不用開視窗）：先確認這台電腦可以設自動排程，再雙擊 <code>install-or-live.bat</code>。登入 Windows 就在背景跑，電腦定時關機也沒關係，下次開機登入會自動接上；要停雙擊 <code>uninstall-or-live.bat</code>。不會改電腦的自動關機設定。</li>
+  <li>裝好後會自動更新：每 3 小時檢查一次新版，檔案核對無誤才換，失敗就繼續用舊版；金鑰和個人設定不會動到。不要自動更新就在 <code>or-sync-local.ini</code> 寫 <code>AutoUpdate = false</code>。</li>
  </ol>
  <details>
   <summary>醫院下載不了？</summary>
