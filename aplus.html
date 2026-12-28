@@ -283,6 +283,13 @@ details>:not(summary){font-size:14px}
   <li>都正常再雙擊 <code>install-or-auto.bat</code>，每天 07:30、12:30、16:30 自動跑（時間可在 <code>or-sync-local.ini</code> 寫 <code>AutoTimes = 07:30,12:30,16:30</code>）。要停：<code>uninstall-or-auto.bat</code>。</li>
  </ol>
  <p class="mut">只在你登入 Windows、ope1100 開著時有效；螢幕鎖定、被登出、主畫面不是空的那一輪會自動跳過。紀錄在 <code>out\or-auto.log</code>（沒有病歷號姓名）。不想自動監看了，雙擊 <code>uninstall-or-sync.bat</code>。</p>
+ <h3 style="margin:12px 0 4px">📡 各房即時進度（智慧手術室）</h3>
+ <p class="mut">同一個 ZIP 裡的 <code>or-live</code>：讀院內智慧手術室，只取泌尿科當天的房號、主刀、術式、刀種、預計／實際時間（不取姓名、病歷號），上傳後調度板「今日排程」上面就會出現各房進度和急診刀等太久的提醒。只讀、不碰系統的任何修改功能；用上面同一把上傳金鑰。</p>
+ <ol>
+  <li>雙擊 <code>or-live-probe.bat</code>：只讀不傳，畫面會列出欄位名稱和要上傳的內容，把結果貼回給 Claude。</li>
+  <li>內容正確再雙擊 <code>or-live-once.bat</code> 上傳一次，打開調度板看「📡 各房即時進度」。</li>
+  <li>要一直更新就雙擊 <code>or-live-run.bat</code>（上班時間每 5 分鐘讀一次，關掉視窗就停）。紀錄在 <code>out\or-live.log</code>，只記台數和錯誤。</li>
+ </ol>
  <details>
   <summary>醫院下載不了？</summary>
   <p>醫院擋 github.io（放網站的主機）時，上面的下載鈕會失敗。改下載 <a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">整個 repo 的 ZIP</a>（從 github.com，通常不會被擋），解壓後裡面的 <code>his-tools/or-sync</code> 資料夾就是這個工具，一樣雙擊 <code>setup.bat</code>。</p>
@@ -465,7 +472,7 @@ $('#haiAhk').onclick=async()=>{const b=$('#haiAhk'),m=$('#haiAhkMsg');b.disabled
  b.disabled=false};
 /* ==/院內 AI== */
 /* ==刀表同步 or-sync ZIP（從 his-tools/or-sync 即時打包）== */
-const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.ps1','setup.bat','copy-or.ps1','copy-or.bat','install-or-sync.bat','uninstall-or-sync.bat','watch-hidden.vbs','README.txt','or-auto.ps1','or-auto-dryrun.bat','or-auto-once.bat','or-auto-run.bat','install-or-auto.ps1','install-or-auto.bat','uninstall-or-auto.bat'];
+const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.ps1','setup.bat','copy-or.ps1','copy-or.bat','install-or-sync.bat','uninstall-or-sync.bat','watch-hidden.vbs','README.txt','or-auto.ps1','or-auto-dryrun.bat','or-auto-once.bat','or-auto-run.bat','install-or-auto.ps1','install-or-auto.bat','uninstall-or-auto.bat','or-live.ps1','or-live-probe.bat','or-live-once.bat','or-live-run.bat'];
 (function(){const _b=$('#orSync');if(!_b)return;_b.onclick=async()=>{const b=$('#orSync'),m=$('#orSyncMsg');b.disabled=true;m.textContent='準備中…';
  try{const files=await grabSet('his-tools/or-sync/',OR_SYNC,'or-sync/');
  const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='or-sync.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}

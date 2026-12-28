@@ -693,7 +693,7 @@ let nextDay=null;const nextWork=ds=>{let d=addDays(ds,1);if(dowOf(d)===0)d=addDa
 async function fetchDay(date){let d=null;if(gsOn()){try{d=await gsGet('days/'+date)}catch(e){}}return newer(d,LS.get('days/'+date))||null}
 async function loadNext(){loadER();return loadUp()}
 /* 刀表最後更新（meta/import）：別台電腦匯入後，這裡的「刀表最後更新」也跟著變 */
-async function impMetaCheck(){if(!gsOn())return;try{const mi=await gsGet('meta/import');if(mi&&mi.ts&&(!lastImp||mi.ts>lastImp.ts)){lastImp=mi;if(tab==='plan')render()}}catch(e){}orAutoCheck()}
+async function impMetaCheck(){if(!gsOn())return;try{const mi=await gsGet('meta/import');if(mi&&mi.ts&&(!lastImp||mi.ts>lastImp.ts)){lastImp=mi;if(tab==='plan')render()}}catch(e){}orAutoCheck();liveCheck()}
 /* 自動匯入：院內電腦 his-tools/or-sync 上傳的去識別化刀表（Code.gs orUp_／orGet_，只有登入的核可帳號讀得到）。
    比上次匯入（meta/import）新才匯入；正在打字或開著視窗時先不動；不送癌症討論會表（沒有病歷號）。 */
 async function orApi(o){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token,...o}))});const j=await r.json();if(!j.ok)throw new Error(j.err||'err');return j.value}
@@ -703,6 +703,23 @@ async function orAutoRun(force){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.
  if(!v||!v.txt||!(v.ts>seen))return;const a=document.activeElement;if(document.querySelector('.imodal')||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))){orAutoAt=0;return}
  impAuto=true;let R;try{R=importAll(v.txt)}finally{impAuto=false}LS.set('orAutoTs',v.ts);
  if(R&&R.dates.length){lastImp={ts:v.ts,src:'自動匯入',by:v.by||''};gsSet('meta/import',lastImp).catch(()=>{});orAutoMsg=`已自動匯入 ${fmtTs(v.ts)} 上傳的刀表（${R.dates.map(d=>+d.slice(5,7)+'/'+(+d.slice(8))).join('、')}）`;try{await loadUp()}catch(x){}render()}}
+
+/* 📡 各房即時進度：院內電腦 his-tools/or-sync/or-live.ps1 讀智慧手術室（只取房號、主刀、術式、刀種、預計／實際時間）上傳 Code.gs orLive_，
+   核可帳號約每分鐘 orLiveGet；只在「今日排程」選今天時顯示，不改刀表。外院版不啟用。 */
+var LIVE=null,liveAt=0;
+function liveCheck(force){return liveRun(force)}
+async function liveRun(force){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.signedIn())return;if(!force&&Date.now()-liveAt<6e4)return;liveAt=Date.now();
+ let v;try{v=await orApi({action:'orLiveGet',since:LIVE&&LIVE.ts||0})}catch(e){return}if(!v||!Array.isArray(v.rooms))return;LIVE=v;
+ const a=document.activeElement;if(tab==='plan'&&day&&day.date===localISO()&&!document.querySelector('.imodal')&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()}
+function liveCard(){if(!LIVE||!day||day.date!==localISO()||LIVE.date!==day.date)return'';
+ const now=new Date().toTimeString().slice(0,5),age=(Date.now()-LIVE.ts)/6e4,R={};for(const c of LIVE.rooms||[])(R[c.r||'?']=R[c.r||'?']||[]).push(c);
+ const rk=Object.keys(R).sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
+ const st=c=>c.ae?`<span class="note">✓ ${esc(c.as||'')}–${esc(c.ae)}</span>`:c.as?`<b style="color:#c0392b">● 手術中</b> ${esc(c.as)} 開始${c.pe?`，預計 ${esc(c.pe)} 結束`:''}${c.pe&&now>c.pe?' <b style="color:#c0392b">已超過預計</b>':''}`:`⏳ 預計 ${esc(c.ps||'—')}${c.pe?'–'+esc(c.pe):''}`;
+ const em=c=>/急|777/.test(c.t||'')?' <b style="color:#fff;background:#c0392b;border-radius:4px;padding:0 4px">'+esc(c.t)+'</b>':'';
+ const rows=rk.map(r=>{const L=R[r].slice().sort((a,b)=>(a.ps||a.as||'99').localeCompare(b.ps||b.as||'99'));const run=L.some(c=>c.as&&!c.ae),done=L.every(c=>c.ae);
+  return`<div style="padding:4px 0;border-top:1px solid #eee"><b>${esc(r)}</b> ${run?'🔴':done?'✅':'⏳'}<div style="padding-left:12px">${L.map(c=>`<div>${st(c)}　${esc(c.s||'')}${c.op?' · '+esc(c.op):''}${em(c)}</div>`).join('')}</div></div>`}).join('');
+ const er=(LIVE.er||[]).map(e=>`<li>等超過 ${e.w} 小時：${esc(e.s||'')}${e.r?' · '+esc(e.r):''}${e.ps?' · 預計 '+esc(e.ps):''}</li>`).join('');
+ return`<section class="card" id="liveCard" style="padding:8px 12px"><b>📡 各房即時進度</b> <span class="note">智慧手術室 ${esc(fmtTs(LIVE.ts))} 更新${age>20?' · <b style="color:#c0392b">超過 20 分鐘沒更新，院內電腦的 or-live 可能停了</b>':''}</span>${rows||'<p class="note">今天智慧手術室沒有泌尿科的刀</p>'}${er?`<div style="margin-top:6px"><b>⚠ 急診刀等太久</b><ul style="margin:2px 0 0 18px;padding:0">${er}</ul></div>`:''}</section>`}
 
 let rosterSyncAt=Date.now();setInterval(()=>{try{impMetaCheck();rosterDuty();if(Date.now()-rosterSyncAt>3e5){rosterSyncAt=Date.now();rosterSync()}const a=document.activeElement;if(tab==='er'&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))loadER()}catch(e){}},45000);
 async function loadDay(date){setTimeout(()=>{if(day&&Array.isArray(day.er)&&day.er.length)loadER()},50);curDate=date;LS.set('last',date);let d=null;if(gsOn()){try{d=await gsGet('days/'+date)}catch(e){syncState='err'}}
@@ -728,7 +745,7 @@ function planView(tl,asg,L){const S=cfg.set,dl=T(S.deadline),ot=T(S.nurseOT);
  const late=tl.rooms.filter(r=>otRm(r.id)&&r.end>dl),last=tl.rooms.filter(r=>otRm(r.id)).reduce((m,r)=>Math.max(m,r.end),0);
  const top=topS(),topRooms=tl.rooms.filter(r=>r.cases.some(x=>top.includes(x.c.surgeon)));const topBad=L.some(l=>l.lv==='bad'&&l.t.includes('★'));
  const otNeed=late.length+asg.unfilled.length;
- return `${rulesCard()}${(()=>{const ls=(cfg.vsLeaves||[]).filter(l=>l.from<=day.date&&(l.to||l.from)>=day.date);return ls.length?`<p class="card" style="padding:8px 12px">今日主治休假：${ls.map(l=>`<b>${esc(l.s)}</b>${l.half&&l.half!=='all'?(l.half==='am'?'（上午）':'（下午）'):''}${l.sub?` → 代理 <b>${esc(l.sub)}</b> 使用其刀日`:'（無代理，刀房空出）'}`).join('；')}</p>`:''})()}${edMode?awayCard():(day.away||[]).length?`<p class="card" style="padding:8px 12px">⏸ 主治不在：${(day.away||[]).map(a=>`<b>${esc(a.s)}</b> ${esc(a.f||'')}–${esc(a.t||'')}${a.why?' '+esc(a.why):''}`).join('；')}</p>`:''}${day.demo?`<p class="note">目前顯示範例資料：11/20（五）刀表截圖內容與當天人力，任何修改後即成為你的資料。</p>`:''}
+ return `${rulesCard()}${liveCard()}${(()=>{const ls=(cfg.vsLeaves||[]).filter(l=>l.from<=day.date&&(l.to||l.from)>=day.date);return ls.length?`<p class="card" style="padding:8px 12px">今日主治休假：${ls.map(l=>`<b>${esc(l.s)}</b>${l.half&&l.half!=='all'?(l.half==='am'?'（上午）':'（下午）'):''}${l.sub?` → 代理 <b>${esc(l.sub)}</b> 使用其刀日`:'（無代理，刀房空出）'}`).join('；')}</p>`:''})()}${edMode?awayCard():(day.away||[]).length?`<p class="card" style="padding:8px 12px">⏸ 主治不在：${(day.away||[]).map(a=>`<b>${esc(a.s)}</b> ${esc(a.f||'')}–${esc(a.t||'')}${a.why?' '+esc(a.why):''}`).join('；')}</p>`:''}${day.demo?`<p class="note">目前顯示範例資料：11/20（五）刀表截圖內容與當天人力，任何修改後即成為你的資料。</p>`:''}
  <section class="kpis">
  <div class="kpi ${tl.rooms.length?'':'warn'}"><span>今日刀房</span><b class="num">${tl.rooms.length||'–'}</b><span>${day.cases.length} 筆刀單${tl.eve.length?`，小夜 ${tl.eve.length}`:''}</span></div>
  <div class="kpi ${last>ot?'bad':last>dl?'warn':'ok'}"><span>最晚預估結束</span><b class="num">${last?HM(last):'–'}</b><span>目標 ${S.deadline} 前</span></div>
@@ -1273,7 +1290,7 @@ document.addEventListener('pointermove',e=>{if(pend&&!drag){if(pend.el&&Math.hyp
 document.addEventListener('pointerup',e=>{if(pend&&!drag){const id=pend.id,click=pend.click||pend.el&&(pend.el.classList.contains('bar')||pend.el.classList.contains('vb'));pend=null;if(click){selId=id;render();const p=document.querySelector('.selp');if(p&&p.scrollIntoView)p.scrollIntoView({block:'nearest',behavior:'smooth'})}return}pend=null;endDrag(true)});document.addEventListener('pointercancel',()=>endDrag(false));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(drag)endDrag(false);else if(selId){selId=null;render()}}});
 let rzT=null;window.addEventListener('resize',()=>{clearTimeout(rzT);rzT=setTimeout(()=>{const a=document.activeElement;if(!drag&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()},250)});
-if(window.AUTH){AUTH.init(gs.url,gs.token);{const pm=AUTH.prefs().orMode;if(pm)edMode=pm==='edit'}addEventListener('auth:change',()=>{render();orAutoCheck(true)});setTimeout(()=>orAutoCheck(true),3000)}
+if(window.AUTH){AUTH.init(gs.url,gs.token);{const pm=AUTH.prefs().orMode;if(pm)edMode=pm==='edit'}addEventListener('auth:change',()=>{render();orAutoCheck(true);liveCheck(true)});setTimeout(()=>{orAutoCheck(true);liveCheck(true)},3000)}
 render();gsBoot().then(loadNext).then(impMetaCheck);
 /* 晨會規定：開頁讀一次、之後每 30 分鐘 */
 const rulesLoad=async()=>{try{if(gsOn()){MRULES=await gsGet('meeting/rules');render()}}catch(e){}};setTimeout(rulesLoad,1500);setInterval(()=>{if(!document.hidden)rulesLoad()},1800000);

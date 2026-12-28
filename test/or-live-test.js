@@ -1,0 +1,68 @@
+// 測試「📡 各房即時進度」：後端 Code.gs 的 orLive_／orLiveGet_（上傳金鑰只能上傳、白名單欄位、6 位以上數字拒收、核可帳號才讀得到），
+// 和院內程式 his-tools/or-sync/or-live.ps1 的安全規則（只呼叫查詢 API、白名單、不碰寫入功能）。全部假資料、不連網。
+// 用法：node test/or-live-test.js
+const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
+const props = {}, cache = {}, store = {}, sent = [];let mailFail = false;
+const ctx = {
+  console, JSON,
+  PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; }, getProperties: () => Object.assign({}, props) }) },
+  CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
+  LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }), getUserLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
+  ContentService: { createTextOutput: t => ({ t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
+  Session: { getEffectiveUser: () => ({ getEmail: () => 'script.owner@example.com' }) },
+  MailApp: { sendEmail: o => { if (mailFail) throw new Error('no scope'); sent.push(o); } },
+  Utilities: {
+    formatDate: d => d.toISOString().slice(0, 16), getUuid: () => String(Math.random()),
+    computeDigest: (a, s) => Array.from(require('crypto').createHash('sha256').update(String(s)).digest()).map(b => b > 127 ? b - 256 : b),
+    DigestAlgorithm: { SHA_256: 1 }, base64EncodeWebSafe: s => Buffer.from(Array.isArray(s) ? s.map(b => b & 255) : String(s)).toString('base64url')
+  }
+};
+vm.createContext(ctx);
+const src = fs.readFileSync(path.join(__dirname, '..', 'Code.gs'), 'utf8');
+vm.runInContext(src + `
+dataGet_=k=>this.store[k]?JSON.stringify(this.store[k]):'';
+dataSet_=(k,v)=>{this.store[k]=JSON.parse(v)};
+hoMainId_=()=>'DOCID';
+shareList_=()=>({all:['ok.doctor@example.com','admin@example.com'],admins:['admin@example.com']});
+meetingScan=()=>'SCANNED';meetingCal=()=>'CAL';
+this.T={doPost,doGet,sessNew_};`, Object.assign(ctx, { store }));
+const T = ctx.T;
+const post = b => JSON.parse(T.doPost({ postData: { contents: JSON.stringify(b) } }).t);
+const get = p => JSON.parse(T.doGet({ parameter: p }).t);
+const sess = e => T.sessNew_(e).token;
+// 1. 上傳金鑰（和刀表自動匯入同一把）
+const sOk = sess('ok.doctor@example.com'), sNo = sess('stranger@example.com');
+const key = post({ action: 'ortok', sess: sOk }).value.key;
+const data = { date: '2026-12-28', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '急刀', ps: '08:30', pe: '10:00', as: '08:41', ae: '', name_patient: '測試甲', no_rec_patient: '90000001' }], er: [{ w: 48, r: 'R6', s: '假乙', ps: '13:00', diagnosis: '假診斷' }] };
+assert.strictEqual(post({ action: 'orLive', key: 'or-fake', data }).err, 'auth');
+assert.strictEqual(post({ action: 'orLive', key: sOk, data }).err, 'auth', '登入 sess 不能當上傳金鑰');
+// 2. 白名單：多的欄位（姓名、病歷號、診斷）丟掉；6 位以上數字拒收；日期格式不對拒收
+const up = post({ action: 'orLive', key, data });
+assert.ok(up.ok && up.value.ts, JSON.stringify(up));
+const v = store['orauto/live'];
+assert.deepStrictEqual(v.rooms, [{ r: 'R5', s: '假主治', op: 'TURP', t: '急刀', ps: '08:30', pe: '10:00', as: '08:41', ae: '' }]);
+assert.deepStrictEqual(v.er, [{ w: 48, r: 'R6', s: '假乙', ps: '13:00' }]);
+assert.ok(!/測試甲|90000001|假診斷/.test(JSON.stringify(store)), '病人欄位不能存');
+assert.strictEqual(post({ action: 'orLive', key, data: { date: '2026-12-28', rooms: [{ r: 'R5', op: 'TURP 90000001' }] } }).err, 'mrn');
+assert.strictEqual(post({ action: 'orLive', key, data: { date: '12/28', rooms: [] } }).err, 'date');
+assert.strictEqual(post({ action: 'orLive', key, data: { date: '2026-12-28', rooms: [{ r: 'R5', ps: '2026-12-28 08:30' }] } }).value && store['orauto/live'].rooms[0].ps, '', '時間只收 HH:MM');
+post({ action: 'orLive', key, data });
+// 3. 公開讀不到、蓋不掉；核可帳號讀得到；陌生人、上傳金鑰讀不到；since 之後沒新的只回 ts
+assert.ok(!get({ key: 'orauto/live' }).value, '公開 ?key= 讀不到');
+assert.strictEqual(post({ key: 'orauto/live', value: 1 }).err, 'key');
+assert.strictEqual(post({ action: 'orLiveGet', sess: sNo }).err, 'auth');
+assert.strictEqual(post({ action: 'orLiveGet', sess: key }).err, 'auth', '上傳金鑰不能讀');
+const g = post({ action: 'orLiveGet', sess: sOk }).value;
+assert.ok(g.rooms.length === 1 && g.date === '2026-12-28' && g.by, JSON.stringify(g));
+assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sOk, since: g.ts }).value, { ts: g.ts });
+// 4. 院內程式 or-live.ps1：只呼叫查詢 API、不碰寫入功能；白名單欄位；遮 6 位以上數字；有 UTF-8 BOM
+const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'or-live.ps1'));
+assert.ok(ps[0] === 0xEF && ps[1] === 0xBB && ps[2] === 0xBF, 'or-live.ps1 要有 UTF-8 BOM');
+const src2 = ps.toString('utf8');
+const calls = [...new Set([...src2.matchAll(/Icc '(\/\w+)'/g)].map(m => m[1]))].sort();
+assert.deepStrictEqual(calls, ['/FormIccHomeDetail', '/ListIccChartPatiDetail', '/ListIccHomeCountDetail', '/SysFormPara01'], '只能呼叫這幾個查詢：' + calls);
+for (const bad of ['EditRoomOpen', 'dragAndDrop', 'scheduleid_move', 'time_plan_change', 'Edit', 'Save', 'Update', 'Del'].map(x => "'/" + x)) assert.ok(!src2.includes(bad), '不能呼叫寫入功能 ' + bad);
+const outKeys = [...src2.matchAll(/\[ordered\]@\{([^}]*)\}/g)].map(m => m[1]).join(' ');
+for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'no_bed', 'age_patient']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
+assert.ok(/-replace '\\d\{6,\}'/.test(src2), '要遮 6 位以上數字');
+console.log('各房即時進度測試通過');
