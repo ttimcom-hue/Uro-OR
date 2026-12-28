@@ -24,17 +24,17 @@ const ctx = {
 };
 ctx.GH_RAW = 'https://raw.githubusercontent.com/x/main/';   // 正式環境在 Updater.gs
 vm.createContext(ctx);
-const src = ['Code.gs', 'Line.gs', 'Study.gs'].map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
+const src = ['Code.gs', 'Line.gs', 'Study.gs', 'Ask.gs'].map(f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n');
 vm.runInContext(src + `
 dataGet_=k=>{this.reads(k);return this.store[k]?JSON.stringify(this.store[k]):''};
 dataGetMany_=L=>{this.reads('many:'+L.length);return Object.fromEntries(L.map(k=>[k,this.store[k]?JSON.parse(JSON.stringify(this.store[k])):null]))};
 dataSet_=(k,v)=>{this.store[k]=JSON.parse(v);lineStale_([k])};
 meetingCalRead=()=>{this.reads('cal');return this.mc}; meetingRead=()=>({weeks:[]});
-calDocRun_=(doc,name)=>this.ai; attSave_=()=>({id:'f1',own:1}); calWrite_=(k,o)=>{this.cal[k]=o};
+calDocRun_=(doc,name)=>this.ai; aiCall_=(c,o)=>this.askAI(c,o); attSave_=()=>({id:'f1',own:1}); calWrite_=(k,o)=>{this.cal[k]=o};
 studySS_=()=>this.studySS; studyUserKeys_=()=>Object.keys(this.store).filter(k=>k.indexOf('user/')===0);
 approved_=e=>String(e).slice(-12)==='@example.com';
 admin_=e=>e==='boss@example.com'; authOn=()=>this.auth!==false; sessEmail_=t=>({b:'boss@example.com',r:'r1@example.com'})[t]||'';
-this.T={lineHook_,doPost,lineTok_,studyLineDaily,studyLineWeekly,studyDailyText_,studyWeekText_};`, Object.assign(ctx, { store, cal: {}, reads: k => reads.push(k) }));
+this.T={lineHook_,doPost,lineTok_,studyLineDaily,studyLineWeekly,studyDailyText_,studyWeekText_};`, Object.assign(ctx, { store, cal: {}, reads: k => reads.push(k), askAI: () => ({ answer: '好，幫你發公告。', act: { type: 'notice', text: 'AI 擬的公告', mo: '', days: [], okDays: [], key: '', v: '' } }) }));
 store['common/people'] = { people: [{ id: 'r1', n: '小明', full: '王小明', role: 'R', on: true }, { id: 'r2', n: '大華', full: '李大華', role: 'R', on: true }] };
 store['calendar/events'] = { events: [{ id: 'x1', title: '某主任蒞臨演講', cat: 'sem', date: addD(3), time: '18:30', place: '554', aud: 'all' }, { id: 'x2', title: '科部晨會', cat: 'mtg', date: addD(2) }], att: {} };
 store['config/main'] = { cfg: { res: [{ id: 'r1', n: '小明' }], duty: { [today]: ['r1:sec'] }, leaves: [], vsLeaves: [] } };
@@ -215,6 +215,7 @@ assert.ok(!ctx.cal['l:m2']);
       const out = hook([{ type: 'postback', replyToken: 'rt', source: o, postback: { data: a, params: {} } }]); assert.ok(out.length || (o.type === 'group' && vm.runInContext('lineIsAns_', ctx)(d)), '按了沒反應：' + a); out.forEach(x => find(x.body));
       if (d[1] === 'newpoll') hook([text('週五聚餐誰要來', o)]).forEach(x => find(x.body));
       if (d[1] === 'post') hook([text('測試公告內容', o)]).forEach(x => find(x.body));
+      if (d[1] === 'ask') hook([text('幫我發公告：週五聚餐', o)]).forEach(x => find(x.body));
     }
     return got;
   };

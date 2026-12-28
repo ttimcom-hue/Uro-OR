@@ -195,7 +195,7 @@ const GEM_MODELS=['gemini-3.5-flash','gemini-flash-latest','gemini-2.5-flash'];
 function aiProp_(k){try{return PropertiesService.getScriptProperties().getProperty(k)||''}catch(e){return ''}}
 function aiKey_(){return aiProp_('CLAUDE_API_KEY')||aiProp_('GEMINI_KEY')}
 function aiCall_(content,o){o=o||{};const key=aiProp_('CLAUDE_API_KEY');if(!key){if(aiProp_('GEMINI_KEY'))return gemCall_(content,o);throw new Error('沒有設定 CLAUDE_API_KEY 或 GEMINI_KEY')}
-  const body={model:AI_MODEL,max_tokens:o.max||16000,fallbacks:'default',output_config:{effort:o.effort||'low'},messages:[{role:'user',content}]};
+  const body={model:o.model||AI_MODEL,max_tokens:o.max||16000,fallbacks:'default',output_config:{effort:o.effort||'low'},messages:[{role:'user',content}]};
   if(o.schema)body.output_config.format={type:'json_schema',schema:o.schema};
   if(o.tools)body.tools=o.tools;
   for(let i=0;i<5;i++){
@@ -864,6 +864,7 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='calDel')return run(()=>calDel_(b));
   if(b.action==='meetingUrl')return run(()=>meetingUrl_(b));
   if(b.action==='meetingText')return run(()=>meetingText_(b));
+  if(b.action==='ask')return run(()=>{if(typeof askApi_!=='function')throw new Error('問 AI 的伺服器程式還沒裝好，請管理者在科務入口按「🔄 立即更新」再更新一次');return askApi_(b)});  // 🤖 問 AI（Ask.gs，要登入、核可帳號）
   if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key)));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
   const k=String(b.key||'');if(!k||PRIVATE_KEY.test(k))return out({ok:false,err:'key'});
   dataSet_(k,JSON.stringify(b.value));return out({ok:true})}
