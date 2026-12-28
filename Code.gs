@@ -852,6 +852,8 @@ function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==
   if(b.action==='ortok')return run(()=>orTok_(b.sess));  // 刀房調度板自動匯入：產生院內電腦 or-sync 用的上傳金鑰
   if(b.action==='orUp')return run(()=>orUp_(b));  // or-sync 上傳去識別化刀表（只收、不能讀）
   if(b.action==='orGet')return run(()=>orGet_(b));  // 調度板讀最新自動上傳的刀表（核可帳號）
+  if(b.action==='orLive')return run(()=>orLive_(b));  // or-live 上傳智慧手術室的泌尿科各房即時進度（只收、不能讀）
+  if(b.action==='orLiveGet')return run(()=>orLiveGet_(b));  // 調度板讀各房即時進度（核可帳號）
   if(/^line\./.test(String(b.action||'')))return run(()=>{if(typeof lineAdmin_!=='function')throw new Error('LINE 的伺服器程式還沒裝好，請管理者按「🔄 立即更新」再更新一次');return lineAdmin_(b)});  // 🤖 LINE 機器人設定（Line.gs，限管理員）
   if(/^study\./.test(String(b.action||'')))return run(()=>studyApi_(b));  // 專科讀書（Study.gs）
   if(/^surg\./.test(String(b.action||'')))return run(()=>surgApi_(b));
@@ -882,6 +884,14 @@ function orHasMrn_(t){return String(t).split(/[\t\r\n]+/).some(x=>/^\s*\d{8,10}\
 function orUp_(b){const e=orTokEmail_(b.key);if(!e)throw new Error('auth');const t=String(b.text||'');if(!t.trim()||t.length>400000)throw new Error('size');if(orHasMrn_(t))throw new Error('mrn');
   const me=meFor_(e),v={ts:Date.now(),txt:t,by:me.name||e.split('@')[0]};dataSet_(OR_AUTO_KEY,JSON.stringify(v));return{ts:v.ts}}
 function orGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const v=JSON.parse(dataGet_(OR_AUTO_KEY)||'null');if(!v)return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts};return v}
+// ===== 智慧手術室 → 調度板「📡 各房即時進度」（院內電腦 his-tools/or-sync/or-live.ps1 上傳，用同一把上傳金鑰） =====
+// 資訊室同意的範圍：只有房號、主刀、術式、刀種、預計／實際時間；這裡再用白名單挑一次，6 位以上數字一律拒收。存私人 key orauto/live，只有核可帳號讀得到。
+const OR_LIVE_KEY='orauto/live';
+function orLiveClean_(d){const S=(v,n)=>{const t=String(v==null?'':v).replace(/[\r\n\t]+/g,' ').trim().slice(0,n);if(/\d{6,}/.test(t))throw new Error('mrn');return t},H=v=>{const t=String(v||'');return/^\d{2}:\d{2}$/.test(t)?t:''};
+  if(!d||!/^\d{4}-\d{2}-\d{2}$/.test(String(d.date||'')))throw new Error('date');const R=Array.isArray(d.rooms)?d.rooms:[],E=Array.isArray(d.er)?d.er:[];if(R.length>200||E.length>100)throw new Error('size');
+  return{date:d.date,rooms:R.map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps),pe:H(x.pe),as:H(x.as),ae:H(x.ae)})),er:E.map(x=>({w:+x.w===48?48:24,r:S(x.r,12),s:S(x.s,12),ps:H(x.ps)}))}}
+function orLive_(b){const e=orTokEmail_(b.key);if(!e)throw new Error('auth');const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];dataSet_(OR_LIVE_KEY,JSON.stringify(v));return{ts:v.ts}}
+function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');if(!v)return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts};return v}
 // ===== 黃部長交班單 → 調度板術前資料（即時讀取，只回傳數值，不回傳姓名、病歷號、床號，也不存進同步資料） =====
 const HO_DOC_ID='1MUwbZVat96vpyil2ahjP6lIv-NzW_MHbOC99EXTx7Yk';
 // A+ 交班小幫手「用我自己的交班單」：這次請求（b.mine）改讀寫那個人設定的交班單（hoApCfgUse_ 設定 HO_ALT）。每次執行都是新的，不會影響別人
