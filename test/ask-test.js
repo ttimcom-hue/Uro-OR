@@ -61,6 +61,7 @@ assert.ok(/太長/.test(ask('問'.repeat(301)).value.answer));
 assert.strictEqual(ctx.prompts.length, n0, '沒有送出');
 // 只用免費 AI：有 CLAUDE_API_KEY 也不用；有 GROQ_KEY 先用 Groq，失敗再用 Gemini；都沒有就說要設定
 props.CLAUDE_API_KEY = 'x'; ctx.used.length = 0; ask('下週有什麼活動'); assert.strictEqual(ctx.used.join(), 'gem');
+assert.strictEqual(ctx.opts[ctx.opts.length - 1].gmodel[0], 'gemini-flash-lite-latest', '預設 Flash-Lite');
 props.ASK_GEMINI_MODEL = 'gemini-flash-lite-latest'; ask('下週有什麼活動'); assert.strictEqual(ctx.opts[ctx.opts.length - 1].gmodel, 'gemini-flash-lite-latest'); delete props.ASK_GEMINI_MODEL;
 props.GROQ_KEY = 'g'; ctx.used.length = 0; ask('下週有什麼活動'); assert.strictEqual(ctx.used.join(), 'groq');
 ctx.groqBad = 1; ctx.used.length = 0; assert.ok(ask('下週有什麼活動').value.answer); assert.strictEqual(ctx.used.join(), 'groq,gem'); ctx.groqBad = 0; delete props.GROQ_KEY;

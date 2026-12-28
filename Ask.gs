@@ -6,7 +6,7 @@
 // 只用免費 AI，不用 Claude（使用者 2026-12-28：不要用到自己的 Claude 額度）：有 GROQ_KEY 先用 Groq（GROQ_MODEL，預設 openai/gpt-oss-120b），
 //   不行再用 GEMINI_KEY 的免費 Gemini；額度用完就說明天再問，不會改用 CLAUDE_API_KEY。「放進行事曆」的辨識也強制用 Gemini（AI_FREE）。
 // 同仁名字送出前換成代號（askMask_），回來再換回名字：免費 Gemini 的內容可能被人工審閱，條款要求不要送個人資料。
-// 用量：每人每天 ASK_DAY 次（指令碼屬性，預設 30）；ASK_GEMINI_MODEL 可只讓問 AI 用另一個 Gemini 模型。
+// 用量：每人每天 ASK_DAY 次（指令碼屬性，預設 30）；預設 Gemini Flash-Lite（ASK_GEM_MODELS），ASK_GEMINI_MODEL 可改成別的模型。
 
 const ASK_MAX = 300;
 const ASK_PHI = /(^|[^\d])\d{7,10}(?!\d)|[A-Z][12]\d{8}/i;
@@ -85,9 +85,10 @@ function askRun_(q, me, owner, uid) {
 }
 
 /* 免費 AI：Groq（有 GROQ_KEY）→ 免費 Gemini；不用 Claude */
+const ASK_GEM_MODELS = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite'].concat(GEM_MODELS);   // 使用者 2026-12-28：改用 Flash-Lite（免費一天約 500 次，Flash 約 20 次）
 function askKey_() { return aiProp_('GROQ_KEY') || aiProp_('GEMINI_KEY'); }
 function askAI_(text) {
-  const o = { schema: ASK_SCHEMA, max: 8000, gmodel: aiProp_('ASK_GEMINI_MODEL') };   // 免費額度不夠時可指定額度較多的 Flash-Lite
+  const o = { schema: ASK_SCHEMA, max: 8000, gmodel: aiProp_('ASK_GEMINI_MODEL') || ASK_GEM_MODELS };   // 預設 Flash-Lite：免費額度比 Flash 多很多
   if (aiProp_('GROQ_KEY')) { try { return groqCall_(text, o); } catch (e) { if (!aiProp_('GEMINI_KEY')) throw e; console.log('groq', e); } }
   return gemCall_([{ type: 'text', text }], o);
 }

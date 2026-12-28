@@ -217,7 +217,7 @@ function gemCall_(content,o){const key=aiProp_('GEMINI_KEY'),pick=o.gmodel||aiPr
   const body={contents:[{role:'user',parts}],generationConfig:{temperature:0,maxOutputTokens:o.max||32768}};
   if(o.tools)body.tools=[{google_search:{}}];else if(o.schema)body.generationConfig.responseMimeType='application/json';
   let why='';
-  for(const m of(pick?[pick]:GEM_MODELS)){
+  for(const m of(Array.isArray(pick)?pick:pick?[pick]:GEM_MODELS)){  // pick 可以是清單：不存在（404）就試下一個
     const r=UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'post',contentType:'application/json',muteHttpExceptions:true,headers:{'x-goog-api-key':key},payload:JSON.stringify(body)});
     const code=r.getResponseCode();if(code===404){why+=m+' 不存在；';continue}
     if(code===429)throw new Error('Gemini 429：免費額度用完或太頻繁，下次再試');
