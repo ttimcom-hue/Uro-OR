@@ -36,6 +36,7 @@ $Cfg = @{
   AutoUpdate = 'true'     # 自動更新刀表同步程式（資訊室 2026-12-28 同意；要關寫 AutoUpdate = false）
   UpdateUrl = 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/his-tools/or-sync/'
   UpdateHours = 3         # 幾小時檢查一次新版
+  ErRooms   = 2           # 推估急診刀等候時間：同時開急診刀的房間數（粗估）
   TmrFrom   = '12:00'     # 幾點開始每 10 分鐘查明天的術房清單（上線時間不固定）
 }
 function Load-Ini([string]$p) {
@@ -196,12 +197,40 @@ function Sche-Of([string]$date, [switch]$Show) {
 }
 # 今天的急診刀：術房清單（ListOpSche）今天、刀種含急／777 的（2026-12-28 實測：還沒排房的急刀也在這裡，術房顯示 ER）
 # 只取房號、主治、術式、刀種、狀態、開單時間；特殊器械備註、診斷、姓名病歷號都不讀
+$script:ErT = @{}   # 日期|scheduleid → 第一次看到的刀種（看出「急刀 → 緊急刀」升級）；只在記憶體
+# 估計要等多久：全院（含其他科）還沒開始的急診刀，只用刀種、申請時間、術式（Tim 2026-12-28 同意），在這台電腦算完就丟，不存、不上傳
+function Pri([string]$t) { if ($t -match '緊急') { return 0 }; return 1 }
+function Mins([string]$op) {   # 依術式粗估一台幾分鐘
+  if ($op -match '(?i)davinci|robot|PCNL|craniotomy|laparotomy|whipple|nephrectomy|cystectomy|transplant|CABG') { return 150 }
+  if ($op -match '(?i)cysto|double|DJ\b|I&D|debrid|incision|drain|removal|biopsy|reduction') { return 40 }
+  return 75
+}
+function Pending($x) { $r = Pick $x @('name_room') 12; $st = Pick $x @('status_op') 10; return (($st -match '未') -or $r -eq 'ER' -or -not $r) -and ($st -notmatch '完成|結束|取消') }
 function Er-Of([string]$date, [switch]$Show) {
-  $rows = @()
+  $rows = @(); $uro = @()
   foreach ($x in @(Sche-Raw $date)) {
     $t = Pick $x @('type_op') 10
     if ($t -notmatch '急|777') { continue }
-    $rows += [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); ps = (HM (Prop $x 'time_apply')) }
+    $sid = [string](Prop $x 'scheduleid'); $k = $date + '|' + $sid
+    if ($sid -and -not $script:ErT.ContainsKey($k)) { $script:ErT[$k] = $t }
+    $up = [bool]($sid -and $t -match '緊急' -and $script:ErT[$k] -notmatch '緊急')
+    $e = [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); ps = (HM (Prop $x 'time_apply')); up = $up; q = -1; eta = -1 }
+    $rows += $e; if (Pending $x) { $uro += [pscustomobject]@{ e = $e; sid = $sid; key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim() } }
+  }
+  if ($uro.Count) {
+    try {
+      $all = @(Icc '/ListOpSche' ([ordered]@{ date_op = $date; name_op = ''; name_op_firm = ''; id_type_med = ''; id_med = ''; type_op = ''; id_emergency_wait_24 = ''; id_emergency_wait_48 = '' }))
+      $wait = @(); foreach ($x in $all) { $t = [string](Prop $x 'type_op'); if ($t -match '急|777' -and (Pending $x)) { $wait += [pscustomobject]@{ sid = [string](Prop $x 'scheduleid'); p = (Pri $t); key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim(); m = (Mins ([string](Prop $x 'operationName'))) } } }
+      $all = $null
+      foreach ($u in $uro) {
+        if (-not $u.key) { continue }   # 沒有申請時間 → 無法推估
+        $p = Pri $u.e.t; $n = 0; $m = 0
+        foreach ($w in $wait) { if ($w.sid -eq $u.sid -or -not $w.key) { continue }; if ($w.p -lt $p -or ($w.p -eq $p -and $w.key -lt $u.key)) { $n++; $m += $w.m } }
+        $u.e.q = $n; $u.e.eta = [int][Math]::Ceiling($m / [Math]::Max(1, $Cfg.ErRooms))
+      }
+      if ($Show) { Write-Host ('  全院等候中的急診刀（只算台數，不上傳）：' + $wait.Count) }
+      $wait = $null
+    } catch { if ($Show) { Write-Host ('  全院急診刀讀不到，無法推估：' + (Clean $_.Exception.Message 120)) } }
   }
   if ($Show) { Write-Host ('今天泌尿科急診刀（術房清單）：' + $rows.Count + ' 台') }
   return ,$rows

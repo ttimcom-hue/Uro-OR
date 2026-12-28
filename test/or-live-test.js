@@ -48,8 +48,8 @@ assert.strictEqual(post({ action: 'orLive', key, data: { date: '12/28', rooms: [
 assert.strictEqual(post({ action: 'orLive', key, data: { date: '2026-12-28', rooms: [{ r: 'R5', ps: '2026-12-28 08:30' }] } }).value && store['orauto/live'].rooms[0].ps, '', '時間只收 HH:MM');
 post({ action: 'orLive', key, data });
 // 2b. 急診刀（病患手術資訊）與明天術房清單：一樣白名單、6 位以上數字拒收
-post({ action: 'orLive', key, data: Object.assign({}, data, { erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', ps: '15:00', patientName: '測試甲' }], tmr: { date: '2026-12-29', n: 9, stable: true, first: '2026-12-28 23:10', rows: [{ r: 'R5', s: '假主治', op: 'TURP', t: '常規刀', ps: '08:30', no_rec_patient: '90000001' }] } }) });
-assert.deepStrictEqual(store['orauto/live'].erq, [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', ps: '15:00' }]);
+post({ action: 'orLive', key, data: Object.assign({}, data, { erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', ps: '15:00', up: true, q: 3, eta: 120, patientName: '測試甲', others: [{ op: '別科' }] }], tmr: { date: '2026-12-29', n: 9, stable: true, first: '2026-12-28 23:10', rows: [{ r: 'R5', s: '假主治', op: 'TURP', t: '常規刀', ps: '08:30', no_rec_patient: '90000001' }] } }) });
+assert.deepStrictEqual(store['orauto/live'].erq, [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', ps: '15:00', up: true, q: 3, eta: 120 }]);
 assert.deepStrictEqual(store['orauto/live'].tmr, { date: '2026-12-29', n: 1, stable: true, first: '2026-12-28 23:10', rows: [{ r: 'R5', s: '假主治', op: 'TURP', t: '常規刀', ps: '08:30' }] }, '台數以實際筆數為準');
 assert.ok(!/測試甲|90000001/.test(JSON.stringify(store)));
 assert.strictEqual(post({ action: 'orLive', key, data: Object.assign({}, data, { tmr: { date: '2026-12-29', rows: [{ op: 'x 1234567' }] } }) }).err, 'mrn');
