@@ -191,14 +191,14 @@ function linePlain_(t, uid, dm, src) {
   if (w === 'poll' && t.length >= 2) { C.remove(k); return { msgs: [lineDraft_(uid, t, '要發這個調查嗎？', 1)] }; }
   if (w === '1') { const r = lineMeet_(t); if (r) { C.remove(k); return r; } }
   if (!dm) return null;
-  return t.length >= 6 ? { msgs: [lineDraft_(uid, t, '這段文字要做什麼？')] } : { msgs: [lineText_('請按下面的按鈕。'), lineMenuCard_()] };
+  return t.length >= 6 ? { msgs: [lineDraft_(uid, t, '這段文字要做什麼？', 0, 1)] } : { msgs: [lineText_('請按下面的按鈕。'), lineMenuCard_()] };
 }
 /* 內容先放快取 1 小時，按了確認才發布或交給 AI。按鈕 draft|編號|post／cal／poll／no */
-function lineDraft_(uid, t, title, poll) {
+function lineDraft_(uid, t, title, poll, ask) {   // ask：私訊貼的文字，多一顆「🤖 問 AI」（300 字內）
   const id = Utilities.getUuid().replace(/-/g, '').slice(-16);
   CacheService.getScriptCache().put('linedraft:' + id, JSON.stringify({ u: uid, t: t.slice(0, 5000) }), 3600);
   if (poll) { const p = linePollParse_(t); return lineCard_(title, p.q + '\n' + p.o.map(x => '・' + x).join('\n'), [[lineBtn_('✓ 發調查', 'draft|' + id + '|poll', 'primary'), lineBtn_('✕ 取消', 'draft|' + id + '|no')]]); }
-  return lineCard_(title, t.length > 200 ? t.slice(0, 200) + '…' : t, [[lineBtn_('📢 發公告', 'draft|' + id + '|post', 'primary'), lineBtn_('🗓 放進行事曆', 'draft|' + id + '|cal')], [lineBtn_('📊 做成調查', 'draft|' + id + '|poll'), lineBtn_('✕ 都不要', 'draft|' + id + '|no')]]);
+  return lineCard_(title, t.length > 200 ? t.slice(0, 200) + '…' : t, [[lineBtn_('📢 發公告', 'draft|' + id + '|post', 'primary'), lineBtn_('🗓 放進行事曆', 'draft|' + id + '|cal')], [lineBtn_('📊 做成調查', 'draft|' + id + '|poll'), lineBtn_('✕ 都不要', 'draft|' + id + '|no')]].concat(ask && t.length <= ASK_MAX ? [[lineBtn_('🤖 問 AI', 'draft|' + id + '|ask')]] : []));
 }
 function lineDraftDo_(ev, id, act, uid) {
   const C = CacheService.getScriptCache(), k = 'linedraft:' + id, o = JSON.parse(C.get(k) || 'null');
@@ -207,6 +207,7 @@ function lineDraftDo_(ev, id, act, uid) {
   if (o.u !== uid) return say('這則要由傳內容的人自己按。');
   if (act === 'no') { C.remove(k); return say('好，沒有發布也沒有存。'); }
   if (o[act]) return say('這則已經處理過了。');
+  if (act === 'ask') { o.ask = 1; C.put(k, JSON.stringify(o), 3600); const r = lineAsk_(o.t, uid); return lineReply_(ev, lineQuick_(r.msgs, r.q)); }   // 問完還可以按其他按鈕
   if (['post', 'cal', 'poll'].indexOf(act) < 0) return;
   o[act] = 1; C.put(k, JSON.stringify(o), 3600);   // 先記，連按兩下不會發兩次；另一顆還可以按
   if (act === 'poll') {
