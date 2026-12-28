@@ -45,6 +45,7 @@ assert.deepStrictEqual(RP.agMerge([{ d: '2027-02-08', title: 'AUA video', who: [
 // VS lecture：每月 3 堂、同月不重複、份量 0 不排、0.5 約一半；「未上課」不算，下個月優先補排
 const vc = {}; Object.values(Q.m).forEach(M => { const v = M.items.filter(x => x.t === 'vsl'); assert.strictEqual(v.length, 3); const w = v.flatMap(x => x.who); assert.strictEqual(new Set(w).size, 3, '同月不重複'); w.forEach(id => vc[id] = (vc[id] || 0) + 1) });
 assert(!vc.v7, '份量 0 不排'); assert(vc.v6 < Math.min(vc.v1, vc.v2, vc.v3, vc.v4, vc.v5), 'v6 份量一半 ' + JSON.stringify(vc));
+assert.deepStrictEqual([RP.share({ fw: { v1: { k: 'x' } } }, { id: 'v1' }), RP.share({ fw: { v1: { k: 'x' } }, share: { v1: 1 } }, { id: 'v1' }), RP.share({ fw: { v1: { k: 'r' } } }, { id: 'v1' })], [0, 1, 1], '不配主治的也不排 VS lecture，自己填份量的照填的');
 const VQ = { m: { '2027-01': { items: [{ id: 'a1', t: 'vsl', d: '2027-01-05', who: ['v1'], k: 'no' }, { id: 'a2', t: 'vsl', d: '2027-01-12', who: ['v2'] }, { id: 'a3', t: 'vsl', d: '2027-01-19', who: ['v3'], k: 'jr' }] }, '2027-02': { items: [{ id: 'b1', t: 'vsl', d: '', who: [] }] } } };
 assert.deepStrictEqual(RP.assign({ R: VQ, ym: '2027-02', cur: '2027-02', ppl: [], vs: VS.slice(0, 4), mode: 'fill', today: '2027-01-01' }).b1, ['v1'], '未上課的先補');
 VQ.m['2027-02'].items[0].d = '2027-02-02'; assert.notDeepStrictEqual(RP.assign({ R: VQ, ym: '2027-02', cur: '2027-02', ppl: [], vs: VS.slice(0, 4), mode: 'fill', today: '2027-01-01', leave: { v1: { '2027-02-02': 1 } } }).b1, ['v1'], '請假的主治不排');
