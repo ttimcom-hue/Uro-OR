@@ -1,7 +1,7 @@
 {
  "note": "刀表同步自動更新用：每個檔的 SHA-256。改了 his-tools/or-sync 的檔要跑 node test/or-sync-files-test.js --update",
  "files": {
-  "or-sync.ps1": "4b5677491bc6e5af16b4477599b0e9ff5d40fdd98bce4c58dea22e9f7dc4be9a",
+  "or-sync.ps1": "7961ae927bdb728f1a9db1c80eb74e93dd4965e6676a335f3055eba919c87aca",
   "or-sync-config.ini": "6aa177d38a65788c5a82bf9f89c165faadcecfe99e52a6f73f17e9b7c53d69c1",
   "setup.ps1": "d75ad02dd33008e00c700748b932e1433b3f1bb3bb0dfd9b6506258ea5fee3e2",
   "setup.bat": "b3f2095f791e86104eebc4fef38d285db8a8d6a6d6be6dd626bda2b9eb703c00",
@@ -10,8 +10,8 @@
   "install-or-sync.bat": "f5ef6e90b8589acc2fb75a1ecbe1ec408a24b0d6a289dd785e9f2de89171ae81",
   "uninstall-or-sync.bat": "e2ad9ef425e90ac853273051ed77c9ad30bca92a0250089fb3153bdddc566b8c",
   "watch-hidden.vbs": "ef66d549d65d19f3603c9b5e2d3f7c50ac35d3f883110e8010cc2dec0589b804",
-  "README.txt": "f1b989de2247a10c45ab98b7aa5130201f0e2d959a2fb1948a9a39ecb032c539",
-  "or-auto.ps1": "fbe415d9e87c403943ba85761889501e30f66946416c3dedd70309fc4f261813",
+  "README.txt": "5bc741b1a6d6825758ef58f3ede298f88cbcaa5182d1ed4e2720680b757690a4",
+  "or-auto.ps1": "2a5e919c2931497be1dda7d0e788e662e9ef02b9e2a681345b430624c18acc85",
   "or-auto-dryrun.bat": "61fbca45acf72407bb35a781842f80a3335af082f25c5412107fe41307691a98",
   "or-auto-once.bat": "70e96171292f711711d5e96b1456a2e9c3310a3c7953d1888f96c539d6990e5b",
   "or-auto-run.bat": "0b5ce28a9ee3018cd8d8f2f87d61945e8f93d4f2dd143eed8da226a8f34d65ab",

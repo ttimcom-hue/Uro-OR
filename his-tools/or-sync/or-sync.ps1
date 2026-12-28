@@ -26,6 +26,7 @@ param(
   [switch]$SelfTest,
   [switch]$Watch,
   [switch]$SnapOnly,      # or-auto 用：把現在的匯出檔存成一份快照、列出刀別欄的值，不上傳
+  [string]$InFile,        # or-auto 用：改讀這個檔（轉檔開 Excel 的電腦，從 Excel 讀出來存的 Tab 文字）
   [string]$ConfigPath
 )
 
@@ -769,6 +770,7 @@ function Invoke-Watch {
 
 # ---------------- 進入點 ----------------
 Load-Config
+if ($InFile) { $Cfg.TempFile = $InFile }
 if ($SelfTest) { Invoke-SelfTest; return }
 if ($Describe) { Invoke-Describe; return }
 if ($Watch)    { Invoke-Watch; return }

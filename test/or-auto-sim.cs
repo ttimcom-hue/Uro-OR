@@ -112,11 +112,30 @@ public class OA {
   public static IntPtr GetAncestor(IntPtr h, uint f) { SimWin w; if (!Sim.W.TryGetValue((long)h, out w)) return IntPtr.Zero; while (w.Parent != null) w = w.Parent; return new IntPtr(w.H); }
   // 假選單列在主視窗左上角，座標＝螢幕座標
   public static IntPtr Deepest(IntPtr top, int sx, int sy, out int cx, out int cy) { cx = sx; cy = sy; return (long)top == Sim.MainH && sy < 24 ? new IntPtr(Sim.MenuH) : top; }
+  public static object ExcelWin(IntPtr h) { FakeXlApp a; if (!Sim.Xl.TryGetValue((long)h, out a) || a.Workbooks.Count == 0) return null; return new FakeXlWin { Application = a }; }
   public static IntPtr OpenInputDesktop(uint f, bool i, uint a) { return Sim.Locked ? IntPtr.Zero : new IntPtr(1); }
   public static bool CloseDesktop(IntPtr h) { return true; }
 }
 
+// 假 Excel（只給 or-auto 讀活頁簿用）
+public class FakeRows { public int Count; }
+public class FakeRange { public object Value2; public FakeRows Rows = new FakeRows(); }
+public class FakeWs { public string Name; public FakeRange UsedRange = new FakeRange(); }
+public class FakeWb {
+  public string Name; public List<FakeWs> Worksheets = new List<FakeWs>(); public FakeXlApp App;
+  public void Close(bool save) { if (save) throw new InvalidOperationException("不能存檔"); Sim.Ev("xl close " + Name); App.Workbooks.Remove(this); }
+}
+public class FakeXlApp { public List<FakeWb> Workbooks = new List<FakeWb>(); }
+public class FakeXlWin { public FakeXlApp Application; }
 public static class Sim {
+  public static Dictionary<long, FakeXlApp> Xl = new Dictionary<long, FakeXlApp>();
+  public static FakeWb MakeWb(FakeXlApp app, string name, object[][] rows) {
+    var wb = new FakeWb { Name = name, App = app }; var ws = new FakeWs { Name = "工作表1" };
+    int rr = rows.Length, cc = 0; foreach (var x in rows) cc = Math.Max(cc, x.Length);
+    var v = Array.CreateInstance(typeof(object), new[] { rr, cc }, new[] { 1, 1 });
+    for (int i = 0; i < rr; i++) for (int j = 0; j < rows[i].Length; j++) v.SetValue(rows[i][j], i + 1, j + 1);
+    ws.UsedRange.Value2 = v; ws.UsedRange.Rows.Count = rr; wb.Worksheets.Add(ws); app.Workbooks.Add(wb); return wb;
+  }
   public static Dictionary<long, SimWin> W = new Dictionary<long, SimWin>();
   public static List<SimWin> Tops = new List<SimWin>();
   public static List<string> Events = new List<string>();
@@ -139,7 +158,8 @@ public static class Sim {
     Win("ThunderRT6FormDC", "ope1100 手術開單作業（舊版）", null).Pid = 40;   // 舊版 VB6 同時開著：不能抓錯
     var main = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "ope1100 手術開單作業 2.0.42", null); MainH = main.H;
     MenuH = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "menuStrip1", main).H;
-    Win("SALFRAME", "我自己的表.ods - OpenOffice Calc", null).Pid = 20;   // 使用者自己開的 Calc：不能碰
+    Win("SALFRAME", "我自己的表.ods - OpenOffice Calc", null).Pid = 20;
+    if (scenario == "xl") { var ux = Win("XLMAIN", "我的.xlsx - Excel", null); ux.Pid = 51; var ua = new FakeXlApp(); Xl[ux.H] = ua; MakeWb(ua, "我的.xlsx", new[] { new object[] { "不能碰" } }); }   // 使用者自己開的 Calc：不能碰
     var CT = typeof(System.Windows.Automation.ControlType);
     var root = new System.Windows.Automation.AutomationElement("ope1100", System.Windows.Automation.ControlType.Window, 0, 0, 1200, 800);
     System.Windows.Automation.AutomationElement.ByHwnd[main.H] = root;
@@ -186,6 +206,22 @@ public static class Sim {
       var be = new System.Windows.Automation.AutomationElement("轉檔", System.Windows.Automation.ControlType.Button, 0, 0, 60, 24); be.Act = "export";
       System.Windows.Automation.AutomationElement.ByHwnd[bt.H] = be;
       Win("WindowsForms10.BUTTON.app.0.2360855_r3_ad1", "離開", br);
+      return;
+    }
+    if (e.Act == "export" && Scenario == "xl") {   // 這台電腦轉檔開 Excel、資料只在 Excel 裡（日期變序號、0830 變 830）
+      Ev("export to excel book");
+      var q = Queries[Queries.Count - 1].Split('|'); string d = q[2];
+      var dt = d.Length == 7 ? new DateTime(int.Parse(d.Substring(0, 3)) + 1911, int.Parse(d.Substring(3, 2)), int.Parse(d.Substring(5, 2))) : DateTime.Today.AddDays(1);
+      double oa = dt.ToOADate();
+      FakeXlApp app = null; SimWin xw = null;
+      foreach (var w in Tops) if (w.Cls == "XLMAIN" && w.Pid == 50) xw = w;
+      if (xw == null) { xw = Win("XLMAIN", "Excel", null); xw.Pid = 50; app = new FakeXlApp(); Xl[xw.H] = app; } else app = Xl[xw.H];
+      calcN++;
+      var rows = new List<object[]> { new object[] { "泌尿科手術工作表" }, new object[] { "" }, new object[] { "" },
+        new object[] { "病歷號", "姓名", "床號", "手術日", "時", "手術師", "刀別", "手術名稱" } };
+      if (q[0] == "醫師查詢") rows.Add(new object[] { 90000021.0, "假病人", "10A", oa, 830.0, "黃冠華", "常規", "OP-H" });
+      else { rows.Add(new object[] { 90000011.0, "假病人", "10A", oa, 830.0, "假醫師甲", "常規", "OP-A" }); rows.Add(new object[] { 90000012.0, "假病人", "10B", oa, "TF1", "假醫師甲", "已刪", "OP-B" }); }
+      MakeWb(app, "活頁簿" + calcN, rows.ToArray());
       return;
     }
     if (e.Act == "export" && Scenario == "excel") { Ev("export to excel"); Win("XLMAIN", "活頁簿1 - Excel", null).Pid = 50; return; }   // 這台電腦轉檔開 Excel、沒有匯出檔
