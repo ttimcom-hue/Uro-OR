@@ -52,6 +52,7 @@
 - 2026-12-28 使用者要「直接問 AI 科部的問題，也能請 AI 幫忙更新資料」，網站和 LINE 都要。
 - **交給 AI 的只有非病人資料**（`askCtx_`）：今天（刀只有台數）、7 天值班、60 天活動、晨會議程、公告、科會待辦、可回覆出席的活動、週六調查月份、名冊名字、問的人自己的「我的」。全部沿用 `Line.gs` 給 LINE 看的摘要。刀的內容、交班、癌症討論會、病歷都不讀；問題有 7–10 位數字或身分證字號就不送（`ASK_PHI`）。新增資料來源時也只能放非病人資料。
 - **更新只擬不寫**：AI 回 `act`（`notice` 發公告、`cal` 放進行事曆、`sat` 週六不能上班、`att` 出席），`askAct_` 檢查後放快取 `askdraft:` 1 小時，問的人按「✓ 確認」才用原本的 `lineNotice_`、`meetingText_`、`lineSat_`、`lineAtt_` 寫入；別人不能按，按兩下只做一次。週六是接著原本登記的（`days` 加上、`okDays` 拿掉）。要加新的更新種類：`ASK_SCHEMA` 加 enum、`askAct_` 檢查、`askDo_` 寫入，並加測試。
+- 其他頁面直接問（2026-12-28 使用者要整合到搜尋、教學等頁面）：全站搜尋結果上面有「💬 問 AI」，找不到時按 Enter 也直接問；「📖 教學」頁有問題框。都走 `askGo` 帶著問題到 `#ask` 送出。每次問都附上 `GUIDE` 的純文字（`askHelp`，`b.help`，最多 8000 字），AI 才能回答「怎麼用」。上傳頁（筆記、班表）本來就由 AI 處理，沒有加。
 - 科務入口：`doPost` 的 `action:'ask'` → `askApi_`，要登入、核可帳號；身分用帳號 prefs 的 `me`（「👤 我的今天」選的人），不信任網頁送來的 id。問答紀錄只在網頁記憶體。
 - LINE：按鈕 `do|ask`（`inputOption: openKeyboard`）→ 10 分鐘內那個人的下一則文字是問題（`linePlain_` 的 `ask`）；打字「問 …」「AI：…」在 `LINE_CMDS`（群組要 / 或 @）。確認卡按鈕 `ask|編號|ok／no`。
 - **只用免費 AI**（2026-12-28 使用者：不要用到自己的 Claude 額度）：`askAI_` 有 `GROQ_KEY` 先用 Groq（`GROQ_MODEL`，預設 `openai/gpt-oss-120b`），失敗或沒有再用 `GEMINI_KEY` 的免費 Gemini（預設 Flash-Lite `ASK_GEM_MODELS`，不存在就依序試下一個；`ASK_GEMINI_MODEL` 可改）；**有 `CLAUDE_API_KEY` 也不用**，額度用完就請對方明天再問。「放進行事曆」確認後的辨識也設 `AI_FREE` 強制用 Gemini。
