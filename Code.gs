@@ -194,7 +194,8 @@ const AI_MODEL='claude-opus-5-5';
 const GEM_MODELS=['gemini-3.5-flash','gemini-flash-latest','gemini-2.5-flash'];
 function aiProp_(k){try{return PropertiesService.getScriptProperties().getProperty(k)||''}catch(e){return ''}}
 function aiKey_(){return aiProp_('CLAUDE_API_KEY')||aiProp_('GEMINI_KEY')}
-function aiCall_(content,o){o=o||{};const key=aiProp_('CLAUDE_API_KEY');if(!key){if(aiProp_('GEMINI_KEY'))return gemCall_(content,o);throw new Error('沒有設定 CLAUDE_API_KEY 或 GEMINI_KEY')}
+let AI_FREE=false;  // 問 AI（Ask.gs）觸發的辨識只用免費 Gemini，不用 Claude 額度
+function aiCall_(content,o){o=o||{};const key=AI_FREE?'':aiProp_('CLAUDE_API_KEY');if(!key){if(aiProp_('GEMINI_KEY'))return gemCall_(content,o);throw new Error(AI_FREE?'放進行事曆要用免費 Gemini，請設定 GEMINI_KEY':'沒有設定 CLAUDE_API_KEY 或 GEMINI_KEY')}
   const body={model:o.model||AI_MODEL,max_tokens:o.max||16000,fallbacks:'default',output_config:{effort:o.effort||'low'},messages:[{role:'user',content}]};
   if(o.schema)body.output_config.format={type:'json_schema',schema:o.schema};
   if(o.tools)body.tools=o.tools;
@@ -210,7 +211,7 @@ function aiCall_(content,o){o=o||{};const key=aiProp_('CLAUDE_API_KEY');if(!key)
     const m=txt.match(/\{[\s\S]*\}/);return m?JSON.parse(m[0]):null}
   throw new Error('Claude 沒有完成')}
 /* Gemini：把 Claude 格式的 content（text／image／document）轉成 Gemini parts；schema 改成文字要求＋JSON 輸出；網路搜尋改用 google_search */
-function gemCall_(content,o){const key=aiProp_('GEMINI_KEY'),pick=aiProp_('GEMINI_MODEL');
+function gemCall_(content,o){const key=aiProp_('GEMINI_KEY'),pick=o.gmodel||aiProp_('GEMINI_MODEL');
   const parts=content.map(c=>c.type==='text'?{text:c.text}:{inline_data:{mime_type:c.source.media_type,data:c.source.data}});
   if(o.schema)parts.push({text:'只輸出一個 JSON 物件，符合這個 JSON Schema（每個欄位都要有，沒有資料就用空字串、0 或空陣列）：'+JSON.stringify(o.schema)});
   const body={contents:[{role:'user',parts}],generationConfig:{temperature:0,maxOutputTokens:o.max||32768}};

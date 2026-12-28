@@ -24,11 +24,11 @@ dataGet_=k=>this.store[k]?JSON.stringify(this.store[k]):'';
 dataGetMany_=L=>Object.fromEntries(L.map(k=>[k,this.store[k]?JSON.parse(JSON.stringify(this.store[k])):null]));
 dataSet_=(k,v)=>{this.store[k]=JSON.parse(v);lineStale_([k])};
 meetingCalRead=()=>({items:[],duty:{},leaves:[]}); meetingRead=()=>({weeks:[]});
-meetingText_=(b,internal)=>{this.calText=[b.text,internal];return{n:1,items:[{d:'${addD(5)}',t:'18:30',title:'假的聚餐'}]}};
-aiCall_=(c,o)=>{this.prompts.push(c[0].text);this.opts.push(o);return this.ai};
+meetingText_=(b,internal)=>{this.calText=[b.text,internal,AI_FREE];return{n:1,items:[{d:'${addD(5)}',t:'18:30',title:'假的聚餐'}]}};
+aiCall_=()=>{throw new Error('不能用 Claude')}; gemCall_=(c,o)=>{this.used.push('gem');this.prompts.push(c[0].text);this.opts.push(o);return this.ai}; groqCall_=(t,o)=>{this.used.push('groq');if(this.groqBad)throw new Error('Groq 429');this.prompts.push(t);this.opts.push(o);return this.ai};
 approved_=e=>/@ok\\.com$/.test(e); authOn=()=>true; sessEmail_=t=>({a:'r1@ok.com',b:'out@x.com',c:'vs@ok.com'})[t]||'';
 userGet_=e=>({ 'r1@ok.com':{prefs:{me:'r1'}}, 'vs@ok.com':{prefs:{me:'v1'}} })[e]||{};
-this.T={lineHook_,doPost};`, Object.assign(ctx, { store, prompts: [], opts: [] }));
+this.T={lineHook_,doPost};`, Object.assign(ctx, { store, prompts: [], opts: [], used: [] }));
 
 // 假資料：一台刀（不能進 AI）、名冊、活動、公告
 store['common/people'] = { people: [{ id: 'r1', n: '小明', full: '王小明', role: 'R', on: true }, { id: 'v1', n: '趙主治', full: '趙主治', role: 'VS', on: true }] };
@@ -45,11 +45,12 @@ const act = (type, x) => Object.assign({ type, text: '', mo: '', days: [], okDay
 assert.ok(/請先登入/.test(post({ op: 'q', q: '今天誰值班' }).err));
 assert.ok(/核可帳號/.test(ask('今天誰值班', 'b').err));
 // 只回答：給 AI 的資料有值班、活動、公告、待辦、問的人；刀只有台數，沒有術式、姓名、病歷號、診斷
-ctx.ai = { answer: '今天二線是王小明。', act: act('none') };
+ctx.ai = { answer: '今天二線是同仁A01。', act: act('none') };
 let r = ask('今天誰值班？');
 assert.ok(r.ok, r.err); assert.strictEqual(r.value.answer, '今天二線是王小明。'); assert.ok(!r.value.act);
 const P = ctx.prompts[ctx.prompts.length - 1];
-assert.ok(/二線 王小明/.test(P) && /某主任蒞臨演講/.test(P) && /週五科內聚餐/.test(P) && /整理年度報告/.test(P) && /問的人：王小明（R）/.test(P) && /刀房 1 台/.test(P), '科部資料');
+assert.ok(/二線 同仁A01/.test(P) && /某主任蒞臨演講/.test(P) && /週五科內聚餐/.test(P) && /整理年度報告（同仁A01）/.test(P) && /問的人：同仁A01（R）/.test(P) && /刀房 1 台/.test(P), '科部資料');
+assert.ok(!/王小明|小明|趙主治/.test(P), '名字要換成代號');
 assert.ok(!/假術式|假病人|1234567|假診斷/.test(P), '刀的內容不能交給 AI');
 assert.ok(P.indexOf('今天誰值班？') > 0 && ctx.opts[0].schema);
 // 問題有病歷號、身分證字號 → 不送
@@ -58,17 +59,21 @@ assert.ok(/病歷號/.test(ask('12345678 的報告出來了嗎').value.answer));
 assert.ok(/病歷號/.test(ask('A123456789 住哪床').value.answer));
 assert.ok(/太長/.test(ask('問'.repeat(301)).value.answer));
 assert.strictEqual(ctx.prompts.length, n0, '沒有送出');
-// 指定模型
-props.ASK_MODEL = 'claude-haiku-5-5'; ask('下週有什麼活動'); assert.strictEqual(ctx.opts[ctx.opts.length - 1].model, 'claude-haiku-5-5'); delete props.ASK_MODEL;
+// 只用免費 AI：有 CLAUDE_API_KEY 也不用；有 GROQ_KEY 先用 Groq，失敗再用 Gemini；都沒有就說要設定
+props.CLAUDE_API_KEY = 'x'; ctx.used.length = 0; ask('下週有什麼活動'); assert.strictEqual(ctx.used.join(), 'gem');
+props.ASK_GEMINI_MODEL = 'gemini-flash-lite-latest'; ask('下週有什麼活動'); assert.strictEqual(ctx.opts[ctx.opts.length - 1].gmodel, 'gemini-flash-lite-latest'); delete props.ASK_GEMINI_MODEL;
+props.GROQ_KEY = 'g'; ctx.used.length = 0; ask('下週有什麼活動'); assert.strictEqual(ctx.used.join(), 'groq');
+ctx.groqBad = 1; ctx.used.length = 0; assert.ok(ask('下週有什麼活動').value.answer); assert.strictEqual(ctx.used.join(), 'groq,gem'); ctx.groqBad = 0; delete props.GROQ_KEY;
+delete props.GEMINI_KEY; assert.ok(/GEMINI_KEY 或 GROQ_KEY/.test(ask('下週有什麼活動').value.answer)); props.GEMINI_KEY = 'dummy'; delete props.CLAUDE_API_KEY;
 
 // 發公告：先擬、確認才寫；別人不能按；按兩下只發一次
-ctx.ai = { answer: '幫你發公告。', act: act('notice', { text: '下週五晚上科內聚餐' }) };
+ctx.ai = { answer: '幫你發公告。', act: act('notice', { text: '下週五晚上科內聚餐，同仁A02 請客' }) };
 r = ask('幫我發公告：下週五晚上科內聚餐').value;
-assert.strictEqual(r.act.type, 'notice'); assert.ok(/下週五晚上科內聚餐/.test(r.act.say));
+assert.strictEqual(r.act.type, 'notice'); assert.ok(/下週五晚上科內聚餐，趙主治 請客/.test(r.act.say), '代號換回名字');
 assert.strictEqual(store['line/notices'].items.length, 1, '還沒確認不能寫');
 assert.ok(/自己按/.test(post({ sess: 'c', op: 'do', id: r.act.id }).value.say));
 assert.ok(/已同步/.test(post({ sess: 'a', op: 'do', id: r.act.id }).value.say));
-assert.strictEqual(store['line/notices'].items[0].text, '下週五晚上科內聚餐'); assert.strictEqual(store['line/notices'].items[0].by, '王小明');
+assert.strictEqual(store['line/notices'].items[0].text, '下週五晚上科內聚餐，趙主治 請客'); assert.strictEqual(store['line/notices'].items[0].by, '王小明');
 assert.ok(/處理過/.test(post({ sess: 'a', op: 'do', id: r.act.id }).value.say)); assert.strictEqual(store['line/notices'].items.length, 2);
 // 取消
 r = ask('幫我發公告：測試').value; assert.ok(/沒有改/.test(post({ sess: 'a', op: 'no', id: r.act.id }).value.say));
@@ -81,7 +86,7 @@ r = ask('幫我發公告').value; assert.ok(!r.act && /病歷號/.test(r.answer)
 ctx.ai = { answer: '幫你放進行事曆。', act: act('cal', { text: addD(5) + ' 18:30 科內聚餐 地點 554' }) };
 r = ask('下週二晚上 6 點半在 554 科內聚餐，幫我放行事曆').value;
 const cs = post({ sess: 'a', op: 'do', id: r.act.id }).value.say;
-assert.ok(/已放進行事曆 1 筆/.test(cs) && /假的聚餐/.test(cs)); assert.strictEqual(JSON.stringify(ctx.calText), JSON.stringify([addD(5) + ' 18:30 科內聚餐 地點 554', true]));
+assert.ok(/已放進行事曆 1 筆/.test(cs) && /假的聚餐/.test(cs)); assert.strictEqual(JSON.stringify(ctx.calText), JSON.stringify([addD(5) + ' 18:30 科內聚餐 地點 554', true, true]));
 
 // 週六：住院醫師才能登記；接著原本的登記，可以改成可以；不是週六的日子不收
 const mo = vm.runInContext('lineSatMo_()', ctx), S = vm.runInContext(`lineSatDays_('${mo}')`, ctx);
@@ -134,6 +139,6 @@ ctx.ai = { answer: '下週三沒有活動。', act: act('none') };
 assert.ok(/下週三沒有活動/.test(reply(hook([text('/問 下週三有什麼活動')]))));
 assert.ok(/下週三沒有活動/.test(reply(hook([text('AI：下週三有什麼活動', { type: 'user', userId: 'U1' })]))));
 // AI 出錯 → 說暫時沒有回應，不會整個壞掉
-vm.runInContext('aiCall_=()=>{throw new Error("Gemini 429：免費額度用完")}', ctx);
+vm.runInContext('gemCall_=()=>{throw new Error("Gemini 429：免費額度用完")}', ctx);
 assert.ok(/暫時沒有回應.*429/.test(reply(hook([text('/問 今天誰值班')]))));
 console.log('✓ 問 AI：登入、隱私（刀的內容不送、病歷號擋下）、確認才寫入（公告、行事曆、週六、出席）、每日上限、LINE');
