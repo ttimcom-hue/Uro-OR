@@ -21,6 +21,7 @@ const LINE_HELP = [
   '・發公告：按「發公告」，直接打內容送出，再按確認。',
   '・會議、班表：按「傳會議圖」，傳照片、PDF、網址或貼上公告文字。',
   '・私訊我直接貼一段文字，我會問要發公告還是放進行事曆。',
+  '・問 AI：按「全部功能 › 🤖 問 AI」再打問題，例如「下週三有什麼活動」；也可以請它發公告、放進行事曆、登記週六不能上班、回覆出席，按確認才會改。',
   '',
   '請不要傳病人資料。',
 ].join('\n');
@@ -155,6 +156,7 @@ const LINE_CMDS = [
   [/^週六(調查|統計)\s*(\d{1,2})?\s*月?$/, 'sat', 0, (m, x) => { const mo = lineSatMo_(m[2]); return m[1] === '統計' ? { msgs: [lineText_(lineSatSum_(mo))], q: lineSatQ_(mo) } : lineDo_('sat', mo, x.uid, x.src, x.dm); }],
   [/^週六\s*(不能|無法|都可以|都能)(?:出勤)?[:：\s]*([\d\/、,，\s]*)$/, 'sat', 0, (m, x) => lineSatSay_(x.uid, /都/.test(m[1]), m[2], x.dm)],
   [/^廠商備機$/, 'vd', 1],
+  [/^(問\s*AI|AI)$/i, 'ask', 1], [/^(?:問\s*AI|AI|問)[:：\s]+([\s\S]{2,})$/i, 'ask', 1, (m, x) => lineAsk_(m[1], x.uid)],
   [/^發公告$/, 'post', 1], [/^(?:[#＃]公告|【公告】)[:：\s]*([\s\S]*)$/, 'post', 0, (m, x) => m[1].trim() ? { msgs: [lineText_(lineNotice_(m[1], x.uid))] } : lineDo_('post', '', x.uid, x.src, x.dm)],
   [/^(傳會議圖|傳圖)$/, 'img', 1], [/^[#＃]會議[:：\s]*([\s\S]*)$/, 'img', 0, (m, x) => lineMeet_(m[1].trim()) || lineLastImg_(x.uid) || lineDo_('img', '', x.uid, x.src, x.dm)],
 ];
@@ -185,6 +187,7 @@ function lineLastImg_(uid) {
 function linePlain_(t, uid, dm, src) {
   const C = CacheService.getScriptCache(), k = lineWaitKey_(src), w = C.get(k);
   if (w === 'post' && t.length >= 2) { C.remove(k); return { msgs: [lineDraft_(uid, t, '要發這則公告嗎？')] }; }
+  if (w === 'ask' && t.length >= 2) { C.remove(k); return lineAsk_(t, uid); }
   if (w === 'poll' && t.length >= 2) { C.remove(k); return { msgs: [lineDraft_(uid, t, '要發這個調查嗎？', 1)] }; }
   if (w === '1') { const r = lineMeet_(t); if (r) { C.remove(k); return r; } }
   if (!dm) return null;
@@ -213,6 +216,15 @@ function lineDraftDo_(ev, id, act, uid) {
   }
   if (act === 'cal') { const r = lineMeet_(o.t); return r && r.url ? lineUrl_(ev, r.url) : lineTextCal_(ev, o.t); }
   return say(lineNotice_(o.t, uid), (o.cal ? [] : [lineQ_('🗓 也放進行事曆', 'draft|' + id + '|cal')]).concat([lineQ_('📢 看公告', 'do|note'), lineQ_('📋 選單', 'do|menu')]));
+}
+
+/* 🤖 問 AI（Ask.gs）：回答＋要改資料時附確認卡（ask|編號|ok／no，只有問的人能按） */
+function lineAsk_(q, uid) {
+  let r;
+  try { r = askRun_(q, lineWho_(uid), 'l:' + uid, uid); } catch (e) { console.log('ask', e); r = { answer: 'AI 暫時沒有回應（' + String(e && e.message || e).slice(0, 80) + '），請稍後再問。' }; }
+  const msgs = [lineText_('🤖 ' + r.answer)];
+  if (r.act) msgs.push(lineCard_('要幫你做這件事嗎？', r.act.say.slice(0, 300), [[lineBtn_('✓ 確認', 'ask|' + r.act.id + '|ok', 'primary'), lineBtn_('✕ 不用', 'ask|' + r.act.id + '|no')]]));
+  return { msgs, q: [lineQ_('🤖 再問', 'do|ask'), lineQ_('📋 選單', 'do|menu')] };
 }
 
 // ---------- 綁定 ----------
@@ -315,6 +327,7 @@ function linePostback_(ev) {
     return say(lineSat_(me, d[1], d[2]), lineSatQ_(d[1]));
   }
   if (d[0] === 'draft' && d[1]) return lineDraftDo_(ev, d[1], d[2], uid);
+  if (d[0] === 'ask' && d[1]) return say(d[2] === 'ok' ? askDo_(d[1], 'l:' + uid, lineWho_(uid), '', uid) : askNo_(d[1], 'l:' + uid), [lineQ_('🤖 再問', 'do|ask'), lineQ_('📋 選單', 'do|menu')]);
   if (d[0] !== 'do') return;
   const r = lineDo_(d[1], d[2] || (pb.params || {}).date || '', uid, src, dm);
   if (r) return lineOut_(ev, r);
@@ -544,6 +557,10 @@ function lineDo_(op, arg, uid, src, dm) {
   if (op === 'myduty') lineWarm_(['common/people', 'config/main', 'meeting/cal'].concat(lineMonths_()));
   if (op === 'myduty') return lineWho_(uid) ? nt(lineMyDuty_(uid)) : { msgs: lineWhoCards_('先選你是誰，之後就記住了。') };
   if (op === 'poll') return { msgs: [linePollHub_(uid, dm)] };
+  if (op === 'ask') {
+    CacheService.getScriptCache().put(lineWaitKey_(src), 'ask', 600);
+    return nt((dm ? '' : '請剛剛按按鈕的人，') + '直接打要問的事送出（10 分鐘內），例如：\n下週三晚上有什麼活動？\n這週六誰值班？\n幫我登記 1 月 9 號週六不能上班\n\nAI 只看行程、值班、公告、科會待辦這些科部資料；要改資料會先給你確認。請不要打病人資料。');
+  }
   if (op === 'newpoll') {
     CacheService.getScriptCache().put(lineWaitKey_(src), 'poll', 600);
     return nt((dm ? '' : '請剛剛按按鈕的人，') + '直接打要問的事送出（10 分鐘內），例如：\n週五聚餐誰要來？\n\n選項會是「參加／不參加／未定」。要自己訂選項，就在問題下面一行寫一個，最多 8 個。');
@@ -580,6 +597,7 @@ function lineDo_(op, arg, uid, src, dm) {
 const lineWaitKey_ = s => 'linewait:' + (s.groupId || s.roomId || '') + ':' + (s.userId || '');
 /* 發公告：手機按了直接打開鍵盤，下一則文字就是公告內容（linePlain_），按確認才發布 */
 const LINE_TEAL = '#0f7d86';
+const LINE_ASK_ACT = { type: 'postback', label: '🤖 問 AI', data: 'do|ask', inputOption: 'openKeyboard' };
 const LINE_POST_ACT = { type: 'postback', label: '📢 發公告', data: 'do|post', inputOption: 'openKeyboard' };
 function lineBtn_(label, data, style) { return { type: 'button', style: style || 'secondary', height: 'sm', ...(style === 'primary' ? { color: LINE_TEAL } : {}), action: typeof data === 'string' ? { type: 'postback', label: label.slice(0, 20), data } : data }; }
 function lineQ_(label, data) { return { type: 'action', action: { type: 'postback', label: label.slice(0, 20), data } }; }
@@ -611,7 +629,7 @@ function lineMenuCard_() {
 }
 function lineMoreCard_() {
   const u = (label, f) => lineBtn_(label, { type: 'uri', label, uri: LINE_SITE + f + (f.indexOf('?') < 0 ? '?' : '&') + 'openExternalBrowser=1' });
-  return lineCard_('全部功能', '', [[lineBtn_('✅ 活動出席', 'do|att'), lineBtn_('＋ 發調查', 'do|newpoll')], [lineBtn_('📢 看公告', 'do|note'), lineBtn_('📚 讀書', 'do|study')], [lineBtn_('🌙 我的值班', 'do|myduty'), lineBtn_('🔔 讀書提醒', 'do|remind')], [lineBtn_('🙅 週六調查', 'do|sat'), lineBtn_('📋 週六統計', 'sat|' + lineSatMo_() + '|sum')], [lineBtn_('🙋 我是誰', 'do|who'), lineBtn_('🔧 廠商備機', 'do|vd')], [lineBtn_('❓ 說明', 'do|help')],
+  return lineCard_('全部功能', '', [[lineBtn_('✅ 活動出席', 'do|att'), lineBtn_('＋ 發調查', 'do|newpoll')], [lineBtn_('📢 看公告', 'do|note'), lineBtn_('📚 讀書', 'do|study')], [lineBtn_('🌙 我的值班', 'do|myduty'), lineBtn_('🔔 讀書提醒', 'do|remind')], [lineBtn_('🙅 週六調查', 'do|sat'), lineBtn_('📋 週六統計', 'sat|' + lineSatMo_() + '|sum')], [lineBtn_('🙋 我是誰', 'do|who'), lineBtn_('🔧 廠商備機', 'do|vd')], [lineBtn_('🤖 問 AI', LINE_ASK_ACT, 'primary'), lineBtn_('❓ 說明', 'do|help')],
     [u('科務入口', 'hub.html'), u('行事曆', 'calendar.html')], [u('排班', 'roster.html'), u('科會', 'meeting.html')], [u('刀房調度板', 'index.html')]]);
 }
 /* 選「我是誰」：人員名冊分組，兩欄一列。after＝選完接著登記的出席（|場次鍵|y） */
@@ -811,9 +829,9 @@ function lineNotices_() {
   return L.length ? '📢 最近 30 天的公告\n\n' + L.map(x => `${lineMd_(Utilities.formatDate(new Date(x.t), 'Asia/Taipei', 'yyyy-MM-dd'))}${x.by ? ' ' + x.by : ''}\n${String(x.text).slice(0, 400)}`).join('\n\n') : '最近 30 天沒有公告。';
 }
 /* 我的：接下來的值班、要報告的、科會待辦、還沒回覆的活動 */
-function lineMine_(uid) {
+function lineMine_(uid, me0) {   // me0：科務入口「問 AI」直接給名冊上的人
   lineWarm_(['common/people', 'config/main', 'meeting/cal', 'calendar/events', 'meeting/plan', 'roster/rep', 'line/polls'].concat(lineMonths_()));
-  const me = lineWho_(uid);
+  const me = me0 || lineWho_(uid);
   if (!me) return { msgs: lineWhoCards_('先選你是誰，之後就記住了。') };
   const a = lineToday_(), z = lineToday_(60), M = lineJson_('meeting/plan') || {}, has = s => String(s || '').split(/[、,，\/／&]/).some(x => lineIs_(me, x.replace(/醫師|主任|部長/g, '').trim())), out = [`👤 ${me.full || me.n}`];
   const duty = lineMyDutyList_(me);
@@ -933,11 +951,11 @@ function lineMorning_() {
 
 // ---------- 公告 ----------
 /* line/notices {ts, items:[{id,t,text,by}]}：科務入口首頁與晨會網站顯示最近 30 天；最多留 50 則 */
-function lineNotice_(text, uid) {
+function lineNotice_(text, uid, byName) {   // byName：科務入口「問 AI」發的（沒有 LINE 帳號）
   text = String(text || '').trim();
   if (text.length < 2) return '公告內容是空的。用法：#公告 12/5 晚上科內聚餐，請回覆是否參加';
   if (/\b\d{7,8}\b/.test(text)) return '公告裡好像有病歷號（7–8 位數字），為了隱私沒有同步。請拿掉後再傳一次。';
-  const me = lineWho_(uid), by = me ? (me.full || me.n) : lineName_(uid);
+  const me = uid ? lineWho_(uid) : null, by = byName || (me ? (me.full || me.n) : uid ? lineName_(uid) : '');
   const L = LockService.getScriptLock(); L.waitLock(15000);
   try {
     const N = lineFresh_('line/notices') || { items: [] }; N.items = N.items || [];

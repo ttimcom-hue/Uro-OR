@@ -18,6 +18,7 @@ const GH_FILES = [
   ['StudyImg.gs', 'StudyImg', 'SERVER_JS', /^function studyImgSeed_\b/m],  // 專科讀書內建的公開影像題
   ['Surg.gs', 'Surg', 'SERVER_JS', /^function surgApi_\b/m],
   ['Push.gs', 'Push', 'SERVER_JS', /^function pushApi_\b/m],
+  ['Ask.gs', 'Ask', 'SERVER_JS', /^function askApi_\b/m],  // 🤖 問 AI（科務入口與 LINE）
   ['Research.gs', 'Research', 'SERVER_JS', /^function rsApi_\b/m],
   ['Open.gs', 'Open', 'SERVER_JS', /^function opApi_\b/m],
   ['Updater.gs', 'Updater', 'SERVER_JS', /^function updateFromGitHub\b/m],

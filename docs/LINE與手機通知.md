@@ -48,6 +48,15 @@
 - **費用**：一律用「回覆」（免費）。`LINE_PUSH=1` 才允許推播（回覆逾時時補送、`lineDaily` 每天 18 點推「明天值班與活動」到群組，要先在編輯器執行 `lineDailySetup()`；專科讀書每天 07:00 私訊提醒與週日週報，要執行 `studyLineSetup()`，私訊一人一則）；推播按群組人數計算則數，免費額度很快用完，預設關閉。
 - 測試：`node test/line-test.js`（模擬 webhook 事件與管理員設定、假資料、不連網）、`node test/line-page-test.js`（設定頁瀏覽器測試）。
 
+## 💬 問 AI（`Ask.gs`、科務入口 `hub.html#ask`、LINE「全部功能 › 🤖 問 AI」）
+- 2026-12-28 使用者要「直接問 AI 科部的問題，也能請 AI 幫忙更新資料」，網站和 LINE 都要。
+- **交給 AI 的只有非病人資料**（`askCtx_`）：今天（刀只有台數）、7 天值班、60 天活動、晨會議程、公告、科會待辦、可回覆出席的活動、週六調查月份、名冊名字、問的人自己的「我的」。全部沿用 `Line.gs` 給 LINE 看的摘要。刀的內容、交班、癌症討論會、病歷都不讀；問題有 7–10 位數字或身分證字號就不送（`ASK_PHI`）。新增資料來源時也只能放非病人資料。
+- **更新只擬不寫**：AI 回 `act`（`notice` 發公告、`cal` 放進行事曆、`sat` 週六不能上班、`att` 出席），`askAct_` 檢查後放快取 `askdraft:` 1 小時，問的人按「✓ 確認」才用原本的 `lineNotice_`、`meetingText_`、`lineSat_`、`lineAtt_` 寫入；別人不能按，按兩下只做一次。週六是接著原本登記的（`days` 加上、`okDays` 拿掉）。要加新的更新種類：`ASK_SCHEMA` 加 enum、`askAct_` 檢查、`askDo_` 寫入，並加測試。
+- 科務入口：`doPost` 的 `action:'ask'` → `askApi_`，要登入、核可帳號；身分用帳號 prefs 的 `me`（「👤 我的今天」選的人），不信任網頁送來的 id。問答紀錄只在網頁記憶體。
+- LINE：按鈕 `do|ask`（`inputOption: openKeyboard`）→ 10 分鐘內那個人的下一則文字是問題（`linePlain_` 的 `ask`）；打字「問 …」「AI：…」在 `LINE_CMDS`（群組要 / 或 @）。確認卡按鈕 `ask|編號|ok／no`。
+- 用量與模型：每人每天 `ASK_DAY` 次（指令碼屬性，預設 30）；`ASK_MODEL` 可指定較便宜的 Claude 模型（沒設用 `AI_MODEL`）；只有 `GEMINI_KEY` 時用免費 Gemini（免費方案的內容可能被人工審閱、用來改善產品，所以更不能有病人資料）。
+- 測試：`node test/ask-test.js`（伺服器、LINE、隱私）、`node test/hub-ask-test.js`（網頁）。
+
 ## 🔔 手機通知（`Push.gs`、`sw.js`、科務入口「👤 我的帳號」）
 - 科務入口或 LINE 發公告（`line/notices` 出現沒看過的項目 id）時，推播給有開通知的裝置。急診刀（`er/list`）通知**先關閉**（`PUSH_TOPICS` 的 `off: true`；2026-12-17 使用者：刀表還是手動匯入、不即時），仍會記下已看過的項目，拿掉 `off` 就能開，不會一次推舊的。`Code.gs` 的 `dataSetMany_` 寫完資料後呼叫 `pushHook_`（包在 try 裡，推播失敗不影響存檔）。
 - 第一次（指令碼屬性 `PUSH_SEEN_ER`／`PUSH_SEEN_NOTICE` 還沒有）只記下現有項目、不推；一次新增超過 10 項（匯入、還原）不推；同時編輯造成項目暫時消失再出現不重推。
