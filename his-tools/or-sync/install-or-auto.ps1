@@ -21,3 +21,4 @@ $principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunL
 $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 60) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $tn -Action $action -Trigger $trig -Principal $principal -Settings $set -Force | Out-Null
 Write-Host ('已設定 or-auto 排程：每天 ' + $times + '。紀錄在 out\or-auto.log。要移除：uninstall-or-auto.bat')
+if (-not (Test-Path -LiteralPath (Join-Path $root 'out\or-auto-ok.txt'))) { Write-Host '注意：這台電腦還沒有成功跑完一次 or-auto-once.bat（含上傳），排程到時間會先跳過；跑成功一次後就會自動開始。' -ForegroundColor Yellow }

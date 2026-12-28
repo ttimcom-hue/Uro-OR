@@ -426,6 +426,9 @@ function Query-Export($main, [string]$menu, [string]$tag) {
 # ================= 進入點 =================
 if (-not ($DryRun -or $Once -or $Run)) { $DryRun = $true }
 Log ('or-auto 開始（' + $(if ($DryRun) { '試跑：只偵測，不填不按' } elseif ($Once) { '跑一次：一天的科別查詢' } else { '正式' }) + '）')
+# 排程（-Run）要等「跑一次」成功上傳過才動作：還沒在這台電腦實測成功前，排程什麼都不做
+$OkFile = Join-Path $Root 'out\or-auto-ok.txt'
+if ($Run -and -not (Test-Path -LiteralPath $OkFile)) { Log '這台電腦還沒有成功跑完一次 or-auto-once（含上傳），排程先不動作。'; exit 0 }
 if (Locked) { Stop-Run '螢幕鎖定中' }
 $main = Find-Main
 if ($main -eq [IntPtr]::Zero) { Stop-Run ('找不到剛好一個新版 ope1100 手術開單作業主畫面（' + $script:mainNote + '；沒開、沒登入，或開了兩個新版）') }
@@ -472,7 +475,13 @@ if ($Run -and $A.HuangCode -and $doc -and $n -lt $A.MaxQueries) {
   Set-Combo $doc '^$' '' '手術醫師（清空）'
   }
 }
-if ($script:lastIn) { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -Force -InFile $script:lastIn | ForEach-Object { Log $_ } }
-else { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -Force | ForEach-Object { Log $_ } }
+$up = $false
+$fin = @('-Force'); if ($script:lastIn) { $fin += @('-InFile', $script:lastIn) }
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') @fin | ForEach-Object { if ([string]$_ -match '已自動上傳') { $up = $true }; Log $_ }
+if ($up -and $Once -and -not (Test-Path -LiteralPath $OkFile)) {
+  [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $OkFile))
+  [IO.File]::WriteAllText($OkFile, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' or-auto-once 成功上傳', (New-Object Text.UTF8Encoding($false)))
+  Log '第一次成功上傳：之後排程（install-or-auto）才會自動跑。'
+}
 Log '完成。'
 exit 0
