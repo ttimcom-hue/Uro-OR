@@ -64,7 +64,9 @@ try { ({ chromium } = require('playwright')); } catch (e) { console.log('沒有 
   const plan = () => page.textContent('.card:has(#fdate)'), day = n => new Date(Date.now() + 288e5 + n * 864e5).toISOString().slice(0, 10);
   assert.ok(/推估的 10\/\d/.test(await plan()) && /等 11\d 年題庫/.test(await plan()), '沒填日期用推估；題庫比考試年度舊會提醒');
   assert.deepStrictEqual(await page.evaluate(() => [{}, { m: 3, o: 2, c: 10, a: 1 }, { m: 1, o: 1, c: 1 }, { o: 2, c: 2 }].map(pBonus)), [0, 8, 4.5, 5], '加分上限');
-  await page.fill('#fdate', day(4)); await page.waitForSelector('text=還有 4 天'); assert.ok(/今天：背會 3 題.*單選優先/.test(await plan()), await plan());
+  await page.fill('#fdate', day(4)); await page.waitForSelector('text=還有 4 天');
+  // 4 天後若已跨年（例如 12/28 以後），考試年度變 116、假題庫只有 115 年：其他複選要等新題庫，只排單選＋好背的複選 6 題÷3 天＝2 題
+  const per4 = +day(4).slice(0, 4) - 1911 > 115 ? 2 : 3; assert.ok(new RegExp(`今天：背會 ${per4} 題.*單選優先`).test(await plan()), await plan());
   await page.fill('#fdate', day(0)); await page.waitForSelector('text=今天考試');
   await page.click('text=筆試加分試算'); await page.selectOption('[data-pb=a]', '1'); await page.waitForSelector('text=等於筆試考 59 分'); 
   await page.fill('#fdate', ''); await page.waitForSelector('text=還沒公告'); if (process.env.SHOT) { await page.click('text=每個階段'); await page.screenshot({ path: process.env.SHOT + '5.png', fullPage: true }); } ok('外專計畫：每天題數、階段、推估日期、加分試算');
