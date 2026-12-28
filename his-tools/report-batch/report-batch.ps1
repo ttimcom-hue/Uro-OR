@@ -28,6 +28,7 @@
     report-batch.ps1 -Follow   -Source scrotal-us -Purpose "IRB ..."   # 跟隨模式：你在醫囑系統點病人，程式自動查＋收報告
     report-batch.ps1 -SumCheck                            # 院內：只讀，列出病歷彙總和 qrylab 畫面上的元件
     report-batch.ps1 -Summary -Max 2                      # 院內：病歷彙總逐位查詢（名單開始選一次用途和調閱理由）
+    report-batch.ps1 -SumFollow                           # 院內備案：你在病歷彙總操作，工具只看 qrylab 自動收
 
   加一個新研究主題：複製 $Sources 裡的 'TEMPLATE'（或在 report-batch-sources.json 加一段），
   改名、填好四格，再在院內電腦跑 report-batch.ps1 -Describe -Source 你的主題名，把去識別化結果貼回來。
@@ -48,7 +49,8 @@ param(
   [switch]$Follow,
   [switch]$Drive,          # 全自動：在 inh8470 病人清單逐位填病歷號、按查詢，qrylab 跟著換人就收報告（院外連線也能用）
   [switch]$Summary,        # 院內：病歷彙總（Edge IE 模式）逐位查詢 → 檢驗 → qrylab，讀報告全文
-  [switch]$SumCheck,       # 只讀：列出病歷彙總與 qrylab 畫面上的元件（去識別化）
+  [switch]$SumCheck,
+  [switch]$SumFollow,      # 院內備案：你在病歷彙總自己查、選理由、按檢驗，工具只看 qrylab 自動收       # 只讀：列出病歷彙總與 qrylab 畫面上的元件（去識別化）
   [string]$Use = '',   # 這份名單的用途：clinical 臨床／research 研究（不給就問，沒有預設）
   [int]$Max = 0,            # 這次最多幾位（小測試用 1、2；0＝用設定的 MaxCount）
   [string]$ConfigPath
@@ -399,11 +401,20 @@ function Click-Row([IntPtr]$lv, [int]$i, [int]$x) {
   } catch { return $false }
 }
 
+# qrylab 的主畫面：這個程式看得到的 VB6 表單（ThunderRT6Form…）裡子視窗最多的那個
+# （程式的 MainWindowHandle 有時是看不見的 ThunderRT6Main，2026-12-28 院內實測）
 function Get-HisControls {
   Init-HisApi
-  $p = Get-Process -Name $His.Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
-  if (-not $p) { return $null }
-  $w = $p.MainWindowHandle
+  $pids = @(Get-Process -Name $His.Process -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+  if (-not $pids.Count) { return $null }
+  $w = [IntPtr]::Zero; $best = -1
+  foreach ($t in [RbHis]::TopWindows()) {
+    if ($pids -notcontains [int][RbHis]::PidOf($t)) { continue }
+    if (-not [RbHis]::IsWindowVisible($t) -or [RbHis]::ClassOf($t) -notlike 'ThunderRT6Form*') { continue }
+    $n = @([RbHis]::Children($t)).Count
+    if ($n -gt $best) { $best = $n; $w = $t }
+  }
+  if ($w -eq [IntPtr]::Zero) { return $null }
   return @{
     Win      = $w
     Mrn      = [RbHis]::FindById($w, $His.IdMrn)
@@ -971,6 +982,57 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
 }
 
 # -SumCheck：只讀，列出病歷彙總和 qrylab 畫面上的元件（去識別化），不點、不填任何東西
+# -SumFollow：病歷彙總跟隨（備案，不碰網頁）：你在病歷彙總自己查詢、選調閱理由、按「檢驗」；
+# 工具只看 qrylab：新的 qrylab 打開就讀病歷號欄（id 103）、逐列讀報告全文、收完按「結束」，等你開下一位。
+function Invoke-SumFollow($Src, [string]$use, [string]$purpose, [string]$listPath) {
+  $allowed = $null
+  if ($listPath) {
+    if (-not (Test-Path $listPath)) { Write-Host ("找不到清單檔：{0}" -f $listPath) -ForegroundColor Yellow; return }
+    $allowed = @{}; Get-Content -LiteralPath $listPath | ForEach-Object { $x = ($_ -replace '\s', ''); if (Is-Mrn $x) { $allowed[$x] = $true } }
+  }
+  Init-HisApi
+  $useName = if ($use -eq 'research') { '研究' } else { '臨床' }
+  $runId = New-RunId
+  $tag = if ($use -eq 'research') { 'research_' + (($purpose -replace '[^A-Za-z0-9-]', '_') -replace '_+', '_').Trim('_') } else { 'clinical' }
+  $outCsv = Join-Path $Cfg.OutDir ("{0}_summary_{1}_with_id.csv" -f ($Src.Name -replace '[^A-Za-z0-9_-]', '_'), $tag)
+  $srcLabel = if ($listPath) { $listPath } else { 'sumfollow' }
+  Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'sumfollow'; source = $srcLabel; use = $useName; reason = '使用者每位自己選'; purpose = ('"' + $purpose + '"') }
+  $fieldNames = Get-FieldNames $Src
+  $rows = New-Object System.Collections.Generic.List[object]
+  $done = @{}; $patients = 0; $reports = 0; $lastWin = [IntPtr]::Zero
+  $noPage = @{ Id = ''; Texts = @() }
+  Write-Host ("病歷彙總跟隨（主題 {0}，用途 {1}，最多 {2} 位）：" -f $Src.Name, $useName, $Cfg.MaxCount) -ForegroundColor Cyan
+  Write-Host '  請在病歷彙總自己查詢、選調閱理由、按「檢驗」。qrylab 打開後工具會自動收，收完自動按「結束」。按 Q 結束。' -ForegroundColor Cyan
+  try {
+    while ($patients -lt $Cfg.MaxCount) {
+      if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true); if ($key.Key -eq 'Q') { break } }
+      $c = Get-HisControls
+      if (-not $c -or $c.Win -eq $lastWin -or (Get-HisMissing $c).Count) { Start-Sleep -Milliseconds 800; continue }
+      Start-Sleep -Milliseconds 1500
+      $c = Get-HisControls
+      if (-not $c -or (Get-HisMissing $c).Count) { continue }
+      $lastWin = $c.Win
+      $mrn = (([RbHis]::GetText($c.Mrn)) -replace '\s', '')
+      if (-not (Is-Mrn $mrn)) { Write-Host '  讀不到 qrylab 的病歷號，這位不收（請按「結束」後重開）' -ForegroundColor DarkYellow; continue }
+      if ($allowed -and -not $allowed.ContainsKey($mrn)) { Write-Host '  這位不在清單裡，不收' -ForegroundColor DarkYellow; continue }
+      if ($done.ContainsKey($mrn)) { Write-Host '  這位這次已經收過，不重複收' -ForegroundColor DarkYellow; continue }
+      $patients++
+      Write-Host ("  第 {0} 位：收報告中…（病歷號不顯示；不要動 qrylab）" -f $patients)
+      $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $useName; PatientId = $mrn; TimeRange = ''; Row = '' }
+      $g = Collect-SumPatient $c $Src $mrn $noPage $runId $useName $fieldNames $rows
+      if ($g -le 0) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $(if ($g -lt 0) { 'NO_TEXTBOX' } else { 'NO_REPORT' }); $rows.Add([PSCustomObject]$base) }
+      if ($g -gt 0) { $reports += $g }
+      $done[$mrn] = $true
+      Write-Host ("  第 {0} 位完成：收 {1} 份報告" -f $patients, [Math]::Max($g, 0)) -ForegroundColor Green
+      if (Close-Qry) { Write-Host '  已關掉 qrylab，請在病歷彙總查下一位。' -ForegroundColor Cyan } else { Write-Host '  qrylab 關不掉，請自己按「結束」再查下一位。' -ForegroundColor Yellow }
+    }
+  } finally {
+    if ($rows.Count -gt 0) { $written = Save-Rows $rows $outCsv $runId; Write-Host ("寫入（本機）{0}" -f $written) -ForegroundColor Green; if ($Deid) { Emit-Deid $rows $runId $Src.Name } }
+    Write-Host ("結果：{0} 位、共 {1} 份報告。請把這行貼回給 Claude（不含病歷號），並打開 CSV 核對。" -f $patients, $reports) -ForegroundColor Cyan
+    Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'sumfollow'; source = $srcLabel; requested = $patients; captured = $reports; use = $useName; note = 'done' }
+  }
+}
+
 # -SumCheck 的線索：所有 IE 模式網頁（Internet Explorer_Server）各自讀得到什麼；只印數量、種類和網址路徑（不含 ? 後面的參數）
 function Get-IeServers {
   $out = @()
@@ -979,26 +1041,47 @@ function Get-IeServers {
   }
   return $out
 }
+$script:DomErr = ''
+function Note-DomErr($err) {
+  if ($script:DomErr) { return }
+  $e = $err.Exception; while ($e.InnerException) { $e = $e.InnerException }
+  $m = ($e.Message -replace '\s+', ' '); if ($m.Length -gt 100) { $m = $m.Substring(0, 100) }
+  $script:DomErr = $e.GetType().Name + '：' + $m
+}
+function Get-ComProp($o, [string]$name) {
+  if ($null -eq $o) { return $null }
+  try { return [System.__ComObject].InvokeMember($name, [Reflection.BindingFlags]::GetProperty, $null, $o, $null) } catch { Note-DomErr $_; return $null }
+}
+function Call-ComMethod($o, [string]$name, [object[]]$a) {
+  if ($null -eq $o) { return $null }
+  try { return [System.__ComObject].InvokeMember($name, [Reflection.BindingFlags]::InvokeMethod, $null, $o, $a) } catch { Note-DomErr $_; return $null }
+}
+function Get-TagCount($d, [string]$tag) { $c = Call-ComMethod $d 'getElementsByTagName' @($tag); $n = Get-ComProp $c 'length'; if ($null -eq $n) { return '?' }; return [int]$n }
 function Get-DomStats($d) {
-  $r = [ordered]@{ path = ''; title = ''; inputs = 0; buttons = 0; links = 0; selects = 0; frames = 0; hasQuery = $false; hasLab = $false; hasForm = $false; ids = 0 }
-  try { $u = [string]$d.url; $r.path = (($u -split '\?')[0] -replace '\d', '#') } catch {}
-  try { $r.title = Mask-Txt ([string]$d.title) } catch {}
-  try { $r.inputs = $d.getElementsByTagName('input').length; $r.buttons = $d.getElementsByTagName('button').length; $r.links = $d.getElementsByTagName('a').length; $r.selects = $d.getElementsByTagName('select').length } catch {}
-  try { $r.frames = $d.frames.length } catch {}
-  $txt = ''
-  try { $txt = [string]$d.documentElement.innerText } catch {}
-  try { foreach ($e in @($d.getElementsByTagName('input'))) { $txt += ' ' + [string]$e.value } } catch {}
+  $r = [ordered]@{ path = ''; title = ''; state = ''; inputs = 0; buttons = 0; links = 0; selects = 0; frames = 0; hasQuery = $false; hasLab = $false; hasForm = $false; ids = 0 }
+  $u = [string](Get-ComProp $d 'url'); $r.path = (($u -split '\?')[0] -replace '\d', '#')
+  $r.title = Mask-Txt ([string](Get-ComProp $d 'title'))
+  $r.state = [string](Get-ComProp $d 'readyState')
+  $r.inputs = Get-TagCount $d 'input'; $r.buttons = Get-TagCount $d 'button'; $r.links = Get-TagCount $d 'a'; $r.selects = Get-TagCount $d 'select'
+  $fr = Get-ComProp $d 'frames'; $fn = Get-ComProp $fr 'length'; $r.frames = $(if ($null -eq $fn) { 0 } else { [int]$fn })
+  $txt = [string](Get-ComProp (Get-ComProp $d 'documentElement') 'innerText')
+  $col = Call-ComMethod $d 'getElementsByTagName' @('input'); $n = Get-ComProp $col 'length'
+  if ($n) { for ($i = 0; $i -lt [Math]::Min([int]$n, 200); $i++) { $txt += ' ' + [string](Get-ComProp (Call-ComMethod $col 'item' @($i)) 'value') } }
   $r.hasQuery = $txt.Contains('查詢'); $r.hasLab = $txt.Contains('檢驗'); $r.hasForm = $txt.Contains($Sum.FormText)
   $r.ids = @([regex]::Matches($txt, $TwIdRe) | ForEach-Object { $_.Value } | Select-Object -Unique).Count
   return $r
 }
 function Show-DomStats($d, [string]$indent, [int]$depth) {
+  $script:DomErr = ''
   $s = Get-DomStats $d
-  Write-Host ('{0}網址 {1}；標題 {2}；input {3}、button {4}、a {5}、select {6}、frame {7}；查詢={8} 檢驗={9} 申請單={10}；像身分證號 {11} 個' -f $indent, $s.path, $s.title, $s.inputs, $s.buttons, $s.links, $s.selects, $s.frames, $s.hasQuery, $s.hasLab, $s.hasForm, $s.ids)
+  Write-Host ('{0}網址 {1}；標題 {2}；狀態 {3}；input {4}、button {5}、a {6}、select {7}、frame {8}；查詢={9} 檢驗={10} 申請單={11}；像身分證號 {12} 個' -f $indent, $s.path, $s.title, $s.state, $s.inputs, $s.buttons, $s.links, $s.selects, $s.frames, $s.hasQuery, $s.hasLab, $s.hasForm, $s.ids)
+  if ($script:DomErr) { Write-Host ('{0}  讀取錯誤：{1}' -f $indent, $script:DomErr) -ForegroundColor DarkYellow }
   if ($depth -ge 2) { return }
+  $fr = Get-ComProp $d 'frames'
   for ($i = 0; $i -lt $s.frames; $i++) {
-    try { $fd = $d.frames.item($i).document; Show-DomStats $fd ($indent + '  └ frame ' + $i + '：') ($depth + 1) }
-    catch { Write-Host ('{0}  └ frame {1}：讀不到（{2}）' -f $indent, $i, $_.Exception.GetType().Name) }
+    $script:DomErr = ''
+    $fd = Get-ComProp (Call-ComMethod $fr 'item' @($i)) 'document'
+    if ($fd) { Show-DomStats $fd ($indent + '  └ frame ' + $i + '：') ($depth + 1) } else { Write-Host ('{0}  └ frame {1}：讀不到（{2}）' -f $indent, $i, $script:DomErr) }
   }
 }
 function Show-SumClues {
@@ -1359,7 +1442,7 @@ if ($SelfTest)    { Invoke-SelfTest; return }
 if ($Describe)    { $src = Resolve-Source $Source; if ($src) { Invoke-Describe $src }; return }
 if ($HisCheck)    { $src = Resolve-Source $Source; if ($src) { Invoke-HisCheck $src }; return }
 if ($SumCheck)    { Invoke-SumCheck; return }
-if ($Summary) {
+if ($Summary -or $SumFollow) {
   $src = Resolve-Source $Source; if (-not $src) { return }
   if ($Use -and @('clinical', 'research') -notcontains $Use) { Write-Host '-Use 只能是 clinical 或 research。' -ForegroundColor Red; return }
   if (-not $Use) {
@@ -1370,6 +1453,7 @@ if ($Summary) {
   if ($Use -eq 'research') { if ([string]::IsNullOrWhiteSpace($Purpose)) { $Purpose = Read-Host 'IRB 編號' } }
   elseif ([string]::IsNullOrWhiteSpace($Purpose)) { $Purpose = Read-Host '臨床用途說明（例如 門診追蹤 12/28）' }
   if ([string]::IsNullOrWhiteSpace($Purpose) -or $Purpose.Trim().Length -lt 3) { Write-Host $(if ($Use -eq 'research') { '研究一定要填 IRB 編號。' } else { '一定要填用途才會跑。' }) -ForegroundColor Red; return }
+  if ($SumFollow) { Invoke-SumFollow $src $Use $Purpose.Trim() $List; return }
   Write-Host '調閱理由（套用到這份名單每一位；沒有預設，請自己選）：'
   for ($k = 0; $k -lt $Sum.Reasons.Count; $k++) { Write-Host ('  {0} {1}' -f ($k + 1), $Sum.Reasons[$k]) }
   Write-Host ('  {0} 每位自己在網頁上選' -f ($Sum.Reasons.Count + 1))
