@@ -49,7 +49,8 @@ function sync(R,ym,cal,isHol,newId){const out=[];typesOf(R).forEach(T=>{let E=ex
 function status(R,p,ym,cur,dep=0){const M=(R.m||{})[ym]||{},s=(M.st||{})[p.id];if(s)return s;const prev=dep<12?status(R,p,addM(ym,-1),cur,dep+1):'in';
  if(prev==='na')return'na';let v;
  const rn=(p.run||{})[ym];if(ym<cur&&M.sn)v=M.sn[p.id]||'new';else if(rn!=null)v=rn?'in':'out';else if(ym<cur)v='in';else v=p.on===false?'out':'in';return v==='in'&&(prev==='out'||/R[12]$/.test(p.lv||''))?'back':v}
-const share=(R,p)=>{const s=(R.share||{})[p.id];return s!=null&&s!==''?+s:p.lv==='CR'?.3:p.r0?1.5:1};
+/* 沒填份量時：跟主治規則設「不配」的主治＝0，VS lecture 也不排（要排就自己填份量） */
+const share=(R,p)=>{const s=(R.share||{})[p.id];return s!=null&&s!==''?+s:((R.fw||{})[p.id]||{}).k==='x'?0:p.lv==='CR'?.3:p.r0?1.5:1};
 /* 每人累計：n 份量、by 各類次數、act 在科月數、mon 這個月幾場、last 最近一次；rate＝平均到每個月、除以份量（比誰做得多） */
 function load(R,ym,ppl,cur){const win=+R.win||6,W=Object.fromEntries(typesOf(R).map(t=>[t.id,+t.w])),ms=[];for(let i=win-1;i>=0;i--)ms.push(addM(ym,-i));
  const first=ms.find(m=>live(R,m).length)||ym,o={};ppl.forEach(p=>{const a={n:0,by:{},act:0,mon:0,last:''};
@@ -237,12 +238,13 @@ function repPage(){const lvAll=repLv(),vsN={};for(let i=0;i<(+repR().vsWin||12);
   return `<option value="">（選人）</option>${T.pool==='pgy'?g+r:r+g}`};
  const row=x=>{const T=TT[x.t]||{n:'報告',c:1},w=x.who||[],mine=me&&w.includes(me),bad=x.d?w.filter(id=>(off[id]||{})[+x.d.slice(8)]):[],same=x.d?w.filter(id=>L.some(y=>y!==x&&y.d===x.d&&(y.who||[]).includes(id))):[];
   const warn=(bad.length?`<span class="chip r">${esc(bad.map(repName).join('、'))} 當天休假</span>`:'')+(same.length?`<span class="chip a">${esc(same.map(repName).join('、'))} 同一天兩場</span>`:'');
+  const noL=T.pool==='vs'&&x.k!=='no'?w.filter(id=>(repVS().find(v=>v.id===id)||{}).sh===0):[],warnL=noL.length?`<span class="chip r">${esc(noL.map(repName).join('、'))} 設定不排課，請換人</span>`:'';
   const topic=edit||mine?`<input data-rpc="topic" data-id="${esc(x.id)}" value="${esc(x.topic||'')}" maxlength="80" placeholder="題目（可空白）" aria-label="題目">`:x.topic?`<span class="note">${esc(x.topic)}</span>`:'';
-  if(!edit)return `<li class="rpi ${mine?'me':''} ${x.d&&x.d<TODAY?'past':''}"><span class="t">${repMd(x.d)}</span><b>${esc(x.n||T.n)}</b>${x.k==='jr'?'<span class="chip">Journal</span>':x.k==='no'?'<span class="chip a">未上課（會補排）</span>':''}<span>${w.length?esc(w.map(repName).join('、')):'<span class="chip a">待定</span>'}</span>${topic}${warn}</li>`;
+  if(!edit)return `<li class="rpi ${mine?'me':''} ${x.d&&x.d<TODAY?'past':''}"><span class="t">${repMd(x.d)}</span><b>${esc(x.n||T.n)}</b>${x.k==='jr'?'<span class="chip">Journal</span>':x.k==='no'?'<span class="chip a">未上課（會補排）</span>':''}<span>${w.length?esc(w.map(repName).join('、')):'<span class="chip a">待定</span>'}</span>${topic}${warnL}${warn}</li>`;
   const n=Math.max(+x.c||+T.c||1,w.length);
   return `<li class="rpi ed"><input type="date" data-rpc="d" data-id="${esc(x.id)}" value="${esc(x.d||'')}" min="${ym}-01" max="${ym}-${pad(RE.daysIn(ym))}" aria-label="日期">${T.f==='x'?`<input data-rpc="n" data-id="${esc(x.id)}" value="${esc(x.n||'')}" maxlength="40" placeholder="${esc(T.n)}" aria-label="名稱">`:`<b>${esc(T.n)}</b>`}${T.pool==='vs'?`<select data-rpc="k" data-id="${esc(x.id)}" aria-label="上課方式">${[['','上課'],['jr','Journal'],['no','未上課']].map(([v,n])=>`<option value="${v}" ${(x.k||'')===v?'selected':''}>${n}</option>`).join('')}</select>`:''}
    <span class="rpw">${[...Array(n)].map((_,i)=>`<select data-rpc="who" data-id="${esc(x.id)}" data-i="${i}" aria-label="報告人">${opt(x,w[i]||'')}</select>`).join('')}<button class="btn s" data-rp="more" data-id="${esc(x.id)}" title="這一場再加一個人" aria-label="加一個人">＋</button></span>${topic}
-   <span class="rpb"><button class="btn s" data-rp="lk" data-id="${esc(x.id)}" title="鎖定後自動安排不會換掉">${x.lk?'📌 已鎖定':'鎖定'}</button><button class="btn s d" data-rp="del" data-id="${esc(x.id)}" aria-label="刪除">✕</button></span>${warn}</li>`};
+   <span class="rpb"><button class="btn s" data-rp="lk" data-id="${esc(x.id)}" title="鎖定後自動安排不會換掉">${x.lk?'📌 已鎖定':'鎖定'}</button><button class="btn s d" data-rp="del" data-id="${esc(x.id)}" aria-label="刪除">✕</button></span>${warnL}${warn}</li>`};
  /* 行事曆有、但這裡還沒有的半年輪一次的會議與 Journal reading */
  const sug=edit?TY.filter(t=>t.on!==false&&(t.f==='h'||t.pool==='pgy')).flatMap(t=>RP.calHits(t,ym,repCal()).filter(c=>!((M.items||[]).some(x=>x.t===t.id&&x.d===c.d))).map(c=>({t,c}))):[];
  const warnN=L.filter(x=>!(x.who||[]).length).length;
@@ -251,7 +253,7 @@ function repPage(){const lvAll=repLv(),vsN={};for(let i=0;i<(+repR().vsWin||12);
    <select id="rpNew" aria-label="要新增的報告">${TY.filter(t=>t.on!==false).sort((a,b)=>(b.f==='x')-(a.f==='x')).map(t=>`<option value="${t.id}">${esc(t.n)}</option>`).join('')}</select><button class="btn" data-rp="add">＋ 新增一場</button></div>`:''}
   ${sug.length?`<div class="card" style="margin-bottom:10px">📆 行事曆上有：${sug.map(s=>`<button class="btn s" data-rp="sug" data-t="${s.t.id}" data-d="${esc(s.c.d)}">＋ ${repMd(s.c.d)} ${esc(s.t.n)}</button>`).join(' ')}</div>`:''}
   ${L.length?`<ul class="rpl">${L.map(row).join('')}</ul>`:`<p class="note">這個月還沒有安排報告。${edit?'按「⚡ 自動安排」會列出每週、每月固定的報告並挑好人，再自己調整。':'總醫師按「✏️ 編輯」就可以開始排。'}</p>`}
-  ${edit&&TT.vsl&&TT.vsl.on!==false?`<details style="margin-top:10px" data-rpd="vs" ${repDet.vs?'open':''}><summary>👨‍⚕️ VS lecture：近 ${+R.vsWin||12} 個月每位主治上了幾堂（未上課不算，會優先補排）</summary><div class="row" style="margin-top:8px">${repVS().map(p=>`<label class="row">${esc(nameOf(p.id))} <b>${vsN[p.id]||0}</b> 堂・份量<input type="number" min="0" step="0.1" style="width:60px" data-rpc="share" data-id="${esc(p.id)}" value="${esc(String((R.share||{})[p.id]??''))}" placeholder="1"></label>`).join('')}</div><p class="note">份量 0＝不排（例如不負責 lecture 的主治），0.5＝一半。每月幾堂在「⚖️ 累計・規則」改。</p></details>`:''}
+  ${edit&&TT.vsl&&TT.vsl.on!==false?`<details style="margin-top:10px" data-rpd="vs" ${repDet.vs?'open':''}><summary>👨‍⚕️ VS lecture：近 ${+R.vsWin||12} 個月每位主治上了幾堂（未上課不算，會優先補排）</summary><div class="row" style="margin-top:8px">${repVS().map(p=>`<label class="row">${esc(nameOf(p.id))} <b>${vsN[p.id]||0}</b> 堂・份量<input type="number" min="0" step="0.1" style="width:60px" data-rpc="share" data-id="${esc(p.id)}" value="${esc(String((R.share||{})[p.id]??''))}" placeholder="${p.sh}"></label>`).join('')}</div><p class="note">份量 0＝不排；「R 跟主治」設成不配的主治自動算 0，要排就自己填份量。0.5＝一半。每月幾堂在「⚖️ 累計・規則」改。</p></details>`:''}
   <div class="row noprint" style="margin-top:10px">${edit&&L.length?`<button class="btn ${M.pub?'':'p'}" data-rp="pub">${M.pub?'取消公告':'📣 公告報告'}</button>`:''}${L.length?'<button class="btn" data-rp="copy">📋 複製 LINE 訊息</button>':''}</div>
   ${edit?'<p class="note">公告後，每個人的「我要報告」（科務入口、LINE 機器人）和科會的 MM 報告人會跟著顯示。題目請不要寫病人資料。</p>':''}</section>`;
  const cols=TY.filter(t=>t.on!==false&&t.pool!=='pgy'&&P.some(p=>A[p.id].by[t.id]));
