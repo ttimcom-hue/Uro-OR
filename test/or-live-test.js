@@ -78,4 +78,6 @@ const inst = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 
 assert.ok(/-AtLogOn/.test(inst) && /IgnoreNew/.test(inst) && /RunLevel Limited/.test(inst), '背景排程：登入就跑、不重複開、不用系統管理員');
 assert.ok(!/shutdown|powercfg|Highest/i.test(inst), '不能改關機或電源設定、不能要系統管理員');
 assert.ok(/WindowsIdentity\]::GetCurrent\(\)\.Name/.test(inst) && !/USERNAME/.test(inst), '帳號要給「網域或電腦\帳號」（帳號和電腦同名時只給帳號會參數錯誤）');
+assert.ok(/Mutex\(\$false, 'Local\\UroORLive'\)/.test(src2), '同時只跑一份');
+assert.ok(/\(Stamp\) -ne \$stamp0/.test(src2) && /or-sync-local\.ini/.test(src2), '程式或設定更新後自己重新啟動');
 console.log('各房即時進度測試通過');
