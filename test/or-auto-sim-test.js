@@ -124,6 +124,20 @@ async function main() {
     assert.ok(r.tops.includes('XLMAIN:活頁簿1 - Excel'));
     safe(r, 'Excel');
 
+    // 6e. 轉檔開 Excel、資料只在 Excel 裡：從 Excel 讀出來（日期、時間還原）、關掉那本不存檔，別的 Excel 不碰，照常上傳
+    const n2 = ups.length;
+    r = await run('xl', 'Run');
+    assert.strictEqual(r.exit, 0, r.log);
+    assert.ok(/從 Excel 讀到工作表「工作表1」2 列/.test(r.log), r.log);
+    assert.strictEqual(r.events.filter(e => /^xl close 活頁簿/.test(e)).length, 7, '每次查詢關掉自己那本：' + r.events);
+    assert.ok(!r.events.some(e => /xl close 我的/.test(e)) && r.tops.includes('XLMAIN:我的.xlsx - Excel'), '使用者自己的 Excel 不能碰');
+    assert.ok(!/BM_CLICK/.test(r.log), 'Excel 有反應就不補按');
+    assert.ok(ups.length > n2, '要上傳：\n' + r.log);
+    const tx = ups[ups.length - 1].text;
+    assert.ok(!/\b\d{8,10}\b/.test(tx), '上傳不能有病歷號');
+    assert.ok(new RegExp(roc(1)).test(tx) && /08:30/.test(tx) && /TF:1/.test(tx) && /OP-H/.test(tx), '日期、時間要還原，黃主任也要在：' + tx.slice(0, 400));
+    safe(r, 'Excel 讀取');
+
     // 7. 正式：逐日 −2～+3、再查黃主任（日期清空），最後合併上傳
     const n1 = ups.length;
     r = await run('ok', 'Run');
@@ -137,7 +151,7 @@ async function main() {
     assert.ok(!/\b\d{8,10}\b/.test(tt), '正式上傳不能有病歷號');
     safe(r, '正式');
 
-    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、存檔提示、UI 自動化沒反應、正式）');
+    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、存檔提示、UI 自動化沒反應、開 Excel、正式）');
   } catch (e) { console.error(e.message || e); process.exitCode = 1; }
   finally { srv.close(); }
 }

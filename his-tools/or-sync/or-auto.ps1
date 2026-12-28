@@ -76,6 +76,15 @@ public class OA {
  [DllImport("user32.dll")] static extern IntPtr ChildWindowFromPointEx(IntPtr p,POINT pt,uint f);
  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h,ref POINT p);
  public struct POINT { public int X, Y; }
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p,IntPtr after,string cls,string title);
+ [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h,uint id,ref Guid iid,[MarshalAs(UnmanagedType.IDispatch)] out object o);
+ // Excel 主視窗（XLMAIN）→ 它的 Excel.Window 物件（只用來讀活頁簿；沒有開活頁簿時是 null）
+ public static object ExcelWin(IntPtr xlmain) {
+  IntPtr desk = FindWindowEx(xlmain, IntPtr.Zero, "XLDESK", null); if (desk == IntPtr.Zero) return null;
+  IntPtr w = FindWindowEx(desk, IntPtr.Zero, "EXCEL7", null); if (w == IntPtr.Zero) return null;
+  Guid g = new Guid("00020400-0000-0000-C000-000000000046"); object o;
+  return AccessibleObjectFromWindow(w, 0xFFFFFFF0, ref g, out o) == 0 ? o : null;
+ }
  public static uint Pid(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
  // 從主視窗往下找螢幕座標 (sx,sy) 底下最深的子視窗（被別的視窗蓋住也找得到），回傳它和它自己的座標
  public static IntPtr Deepest(IntPtr top, int sx, int sy, out int cx, out int cy) {
@@ -100,6 +109,46 @@ function Kids([IntPtr]$p) { $script:kk = New-Object Collections.ArrayList; $cb =
 function FindBtn([IntPtr]$top, [string]$label) { foreach ($k in (Kids $top)) { if ((ClassOf $k) -match '(?i)button' -and (Norm (TextOf $k)) -eq (Norm $label)) { return $k } }; [IntPtr]::Zero }
 function TopSet { $s = @{}; foreach ($t in (Tops)) { $s[[string]$t] = $true }; $s }
 function FileInfo { if (Test-Path -LiteralPath $A.OutFile) { $f = Get-Item -LiteralPath $A.OutFile; return ($f.LastWriteTime.ToString('MM/dd HH:mm:ss') + '，' + $f.Length + ' bytes') }; '不存在' }
+# ---------- 轉檔開 Excel 的電腦：直接從 Excel 讀出這次新開的活頁簿（只讀，不存檔）----------
+# 回傳 @{ key＝程式代號|活頁簿名; wb＝活頁簿 }，列出所有 Excel 視窗裡開著的活頁簿
+function Xl-Books {
+  $out = @()
+  foreach ($t in (Tops)) {
+    if ((ClassOf $t) -ne 'XLMAIN') { continue }
+    try { $xw = [OA]::ExcelWin($t); if (-not $xw) { continue }; foreach ($wb in $xw.Application.Workbooks) { $out += @{ key = ([string][OA]::Pid($t) + '|' + [string]$wb.Name); wb = $wb } } } catch { }
+  }
+  $seenK = @{}; @($out | Where-Object { if ($seenK.ContainsKey($_.key)) { $false } else { $seenK[$_.key] = $true; $true } })
+}
+function Xl-Rows($wb) { try { $n = 0; foreach ($ws in $wb.Worksheets) { $n += [int]$ws.UsedRange.Rows.Count }; $n } catch { -1 } }
+# 活頁簿 → Tab 分隔文字（找有「病歷號」表頭的工作表；Excel 把日期變成序號、把 0830 變成 830 的都還原）
+function Xl-Tsv($wb) {
+  foreach ($ws in $wb.Worksheets) {
+    $v = $ws.UsedRange.Value2
+    if ($null -eq $v -or -not ($v -is [Array]) -or $v.Rank -ne 2) { continue }
+    $r0 = $v.GetLowerBound(0); $r1 = $v.GetUpperBound(0); $c0 = $v.GetLowerBound(1); $c1 = $v.GetUpperBound(1)
+    $hdr = -1; $kind = @{}
+    for ($i = $r0; $i -le [Math]::Min($r1, $r0 + 9) -and $hdr -lt 0; $i++) {
+      for ($j = $c0; $j -le $c1; $j++) { if ((Norm ([string]$v[$i, $j])) -match '病歷號') { $hdr = $i } }
+    }
+    if ($hdr -lt 0) { continue }
+    for ($j = $c0; $j -le $c1; $j++) { $h = Norm ([string]$v[$hdr, $j]); $kind[$j] = if ($h -match '日') { 'date' } elseif ($h -eq '時') { 'time' } else { '' } }
+    $sb = New-Object Text.StringBuilder
+    for ($i = $r0; $i -le $r1; $i++) {
+      $cells = for ($j = $c0; $j -le $c1; $j++) {
+        $x = $v[$i, $j]
+        if ($null -eq $x) { '' }
+        elseif ($x -is [double]) {
+          if ($i -gt $hdr -and $kind[$j] -eq 'date' -and $x -gt 20000 -and $x -lt 80000) { [DateTime]::FromOADate($x).ToString('MM/dd/yyyy') }
+          elseif ($i -gt $hdr -and $kind[$j] -eq 'time' -and $x -ge 0 -and $x -lt 2400 -and [Math]::Floor($x) -eq $x) { ([int]$x).ToString('0000') }
+          elseif ([Math]::Floor($x) -eq $x) { ([int64]$x).ToString() } else { $x.ToString([Globalization.CultureInfo]::InvariantCulture) }
+        } else { ([string]$x) -replace "[`t`r`n]+", ' ' }
+      }
+      [void]$sb.Append((@($cells) -join "`t") + "`r`n")
+    }
+    return @{ text = $sb.ToString(); rows = ($r1 - $hdr); sheet = [string]$ws.Name }
+  }
+  $null
+}
 function Responsive([IntPtr]$h) { $res = [IntPtr]::Zero; [OA]::SendMessageTimeout($h, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$res) -ne [IntPtr]::Zero }
 function Stop-Run([string]$why) { Log ('停止：' + $why); exit 3 }
 function Locked { $d = [OA]::OpenInputDesktop(0, $false, 0x0100); if ($d -eq [IntPtr]::Zero) { return $true }; [void][OA]::CloseDesktop($d); $false }
@@ -269,10 +318,11 @@ function Query-Export($main, [string]$menu, [string]$tag) {
   Log ("[$tag] 名單有回應（再等 " + [int]$sw.Elapsed.TotalSeconds + ' 秒）；轉檔鈕可按=' + [OA]::IsWindowEnabled($btn) + '；匯出檔：' + (FileInfo))
   if (-not [OA]::IsWindowEnabled($btn)) { Stop-Run ("[$tag] 轉檔鈕是灰的，不能按") }
   $before2 = TopSet
+  $xlBase = @{}; foreach ($x in (Xl-Books)) { $xlBase[$x.key] = $true }
   Log ("[$tag] 按「轉檔」（UI 自動化）")
   $j = Invoke-Async ([int64]$btn) '' 'button'
   # 等轉檔完成訊息（Have write the file）→ 只按那個「確定」；記下新開的 Calc
-  $done = $false; $calc = @(); $seen = @{}; $other = @{}; $tSheet = $null; $retried = $false; $jr = $null
+  $done = $false; $calc = @(); $seen = @{}; $other = @{}; $tSheet = $null; $xlNew = $null; $xlRows = @(); $xlFile = $null; $tXl = 0; $retried = $false; $jr = $null
   $sw = [Diagnostics.Stopwatch]::StartNew()
   while ($sw.Elapsed.TotalSeconds -lt $A.WaitExport -and -not $done) {
     Start-Sleep -Milliseconds 500
@@ -295,12 +345,31 @@ function Query-Export($main, [string]$menu, [string]$tag) {
         Log ("[$tag] 轉檔完成訊息，已按確定（轉檔 " + [int]$sw.Elapsed.TotalSeconds + " 秒）"); $done = $true; break
       }
     }
-    if (-not $done -and $null -ne $tSheet -and $sw.Elapsed.TotalSeconds -ge $tSheet + $A.SheetSec) {
+    # 這台電腦轉檔開 Excel：找這次新開的活頁簿，等列數穩定（HIS 填完）再讀出來
+    if (-not $done -and $sw.Elapsed.TotalSeconds -ge $tXl + 2) {
+      $tXl = $sw.Elapsed.TotalSeconds
+      if (-not $xlNew) { $nb = @(Xl-Books | Where-Object { -not $xlBase.ContainsKey($_.key) }); if ($nb.Count -ge 1) { $xlNew = $nb[0]; if ($null -eq $tSheet) { $tSheet = $sw.Elapsed.TotalSeconds }; Log ("[$tag] Excel 新開活頁簿「" + (Mask $xlNew.wb.Name) + '」，等它填完') } }
+      if ($xlNew) {
+        $xlRows += (Xl-Rows $xlNew.wb)
+        $k = $xlRows.Count
+        if ($k -ge 3 -and $xlRows[$k - 1] -gt 1 -and $xlRows[$k - 1] -eq $xlRows[$k - 2] -and $xlRows[$k - 2] -eq $xlRows[$k - 3]) {
+          $tv = $null; try { $tv = Xl-Tsv $xlNew.wb } catch { Log ("[$tag] 讀 Excel 出錯：" + $_.Exception.Message) }
+          if ($tv) {
+            $xlFile = Join-Path $Root 'out\or-auto-excel.txt'
+            if (-not (Test-Path (Split-Path $xlFile))) { New-Item -ItemType Directory -Path (Split-Path $xlFile) | Out-Null }
+            [IO.File]::WriteAllText($xlFile, $tv.text, (New-Object Text.UTF8Encoding($false)))
+            Log ("[$tag] 從 Excel 讀到工作表「" + (Mask $tv.sheet) + '」' + $tv.rows + ' 列（存在本機 out，只給 or-sync 用）')
+            $done = $true; break
+          } elseif ($k -ge 6) { Log ("[$tag] Excel 活頁簿裡找不到有「病歷號」表頭的工作表"); break }
+        }
+      }
+    }
+    if (-not $done -and $null -ne $tSheet -and -not $xlNew -and $sw.Elapsed.TotalSeconds -ge $tSheet + $A.SheetSec) {
       $tn = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null }
       if (-not ($tn -and (-not $t0 -or $tn -gt $t0))) { Log ("[$tag] Excel 開了 " + $A.SheetSec + " 秒，沒有轉檔完成訊息、匯出檔也沒更新"); break }
     }
     # 完全沒反應（沒有新視窗、檔案沒動）→ 改用按鈕訊息 BM_CLICK 再按一次，只一次
-    if (-not $done -and -not $retried -and $sw.Elapsed.TotalSeconds -ge $A.ReactSec -and $seen.Count -eq 0) {
+    if (-not $done -and -not $retried -and $sw.Elapsed.TotalSeconds -ge $A.ReactSec -and $seen.Count -eq 0 -and -not $xlNew) {
       $tn = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null }
       if (-not ($tn -and (-not $t0 -or $tn -gt $t0))) {
         $retried = $true
@@ -309,7 +378,7 @@ function Query-Export($main, [string]$menu, [string]$tag) {
         [void][OA]::PostMessage($btn, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero); $tRetry = $sw.Elapsed.TotalSeconds
       }
     }
-    if (-not $done -and $retried -and $seen.Count -eq 0 -and $sw.Elapsed.TotalSeconds -ge $tRetry + $A.ReactSec) {
+    if (-not $done -and $retried -and $seen.Count -eq 0 -and -not $xlNew -and $sw.Elapsed.TotalSeconds -ge $tRetry + $A.ReactSec) {
       if ($null -eq $jr) { Log ("[$tag] UI 自動化回報：" + (Wait-Job2 $j 1)) }
       Stop-Run ("[$tag] 兩種按法都沒反應（沒有新視窗、匯出檔：" + (FileInfo) + '）；名單有回應=' + (Responsive $win) + '。名單視窗留著，請手動按轉檔')
     }
@@ -317,6 +386,14 @@ function Query-Export($main, [string]$menu, [string]$tag) {
   if ($null -eq $jr) { Log ("[$tag] UI 自動化回報：" + (Wait-Job2 $j 1)) }
   if (-not $done) { Log ("[$tag] 等了 " + [int]$sw.Elapsed.TotalSeconds + ' 秒沒看到轉檔完成訊息；新視窗 ' + $seen.Count + ' 個；匯出檔：' + (FileInfo)) }
   Remove-Job $j -Force -ErrorAction SilentlyContinue
+  if ($xlFile) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -SnapOnly -InFile $xlFile | ForEach-Object { Log ("[$tag] " + $_) }
+    $script:lastIn = $xlFile
+    # 關掉這次 HIS 新開的活頁簿，不存檔（只關這一本，你自己開的 Excel 不碰）
+    try { if ($A.CloseCalc) { $xlNew.wb.Close($false); Log ("[$tag] 已關掉這次新開的 Excel 活頁簿（不存檔）") } } catch { Log ("[$tag] 關 Excel 活頁簿失敗：" + $_.Exception.Message) }
+    if ([OA]::IsWindow($win) -and (Norm (TextOf $win)) -eq '瀏覽') { [void][OA]::PostMessage($win, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Seconds 1 }
+    return
+  }
   $t1 = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null }
   for ($i = 0; $i -lt 20 -and -not ($t1 -and (-not $t0 -or $t1 -gt $t0)); $i++) { Start-Sleep -Milliseconds 500; $t1 = if (Test-Path -LiteralPath $A.OutFile) { (Get-Item -LiteralPath $A.OutFile).LastWriteTime } else { $null } }
   if (-not ($t1 -and (-not $t0 -or $t1 -gt $t0))) {
@@ -395,6 +472,7 @@ if ($Run -and $A.HuangCode -and $doc -and $n -lt $A.MaxQueries) {
   Set-Combo $doc '^$' '' '手術醫師（清空）'
   }
 }
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -Force | ForEach-Object { Log $_ }
+if ($script:lastIn) { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -Force -InFile $script:lastIn | ForEach-Object { Log $_ } }
+else { & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -Force | ForEach-Object { Log $_ } }
 Log '完成。'
 exit 0
