@@ -107,7 +107,8 @@ function Chart-Of([string]$date, $sid, [switch]$Show) {
     if ($d.Count) {
       $x = $d[0]
       if ($Show) { Write-Host ('  每台細節的欄位：' + (Keys $x)) }
-      $c = @{ op = Clean (Prop $x 'operation') 80; s = Clean (Prop $x 'name_med') 12; vs = Clean (Prop $x 'name_vs') 12; t = Clean (Prop $x 'type_op') 10; med = Clean (Prop $x 'type_med') 20 }
+      $ops = @(); foreach ($on in @('operationName1', 'operationName2', 'operationName3', 'operation')) { $v = Clean (Prop $x $on) 60; if ($v -and $ops -notcontains $v) { $ops += $v } }
+      $c = @{ op = Clean ($ops -join ' + ') 80; s = Clean (Prop $x 'name_med') 12; vs = Clean (Prop $x 'name_vs') 12; t = Clean (Prop $x 'type_op') 10; med = Clean (Prop $x 'type_med') 20 }
     }
   } catch { if ($Show) { Write-Host ('  每台細節讀不到：' + (Clean $_.Exception.Message 120)) } }
   $script:Chart[$k] = $c
