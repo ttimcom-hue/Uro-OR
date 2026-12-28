@@ -46,8 +46,12 @@ assert.ok(!/Read-ReportText|Wait-NewFile/.test(sm), '病歷彙總模式讀報告
 assert.ok(/'NOT_GOT'/.test(sm) && /\$t -ne \$prev/.test(sm), '報告全文沒換就記 NOT_GOT');
 assert.ok(/\$q\.Id -eq \$page\.Id/.test(sm) && /\$q\.Name/.test(sm), '讀不到病歷號時要比身分證號＋姓名，不能只比姓名');
 assert.ok(/\$p\.Id -ne \$prevPageId/.test(sm), '彙總表要換成新的一位才繼續');
-const entry = ps.slice(ps.indexOf('if ($Summary) {'));
+const entry = ps.slice(ps.indexOf('if ($Summary -or $SumFollow) {'));
 assert.ok(/沒有選理由，不會跑/.test(entry) && /要選 1 或 2 才會跑/.test(entry) && /研究一定要填 IRB 編號/.test(entry), '用途和理由沒有預設，研究要 IRB');
 const menu = fs.readFileSync(path.join(DIR, 'run-report-batch.ps1'), 'utf8');
-assert.ok(/'-Summary', '-Max', '2'/.test(menu) && /'-SumCheck'/.test(menu), '選單要有病歷彙總小測試和只讀檢查');
+assert.ok(/'-Summary', '-Max', '2'/.test(menu) && /'-SumCheck'/.test(menu) && /'S' \{ Run \(@\('-SumFollow'\)/.test(menu), '選單要有病歷彙總小測試、只讀檢查和跟隨備案');
+const sf = sm.slice(sm.indexOf('function Invoke-SumFollow'), sm.indexOf('# -SumCheck 的線索'));
+assert.ok(sf.length > 100 && !/Get-SumControls|Submit-SumReason|Invoke-Uia/.test(sf), '跟隨備案不能碰病歷彙總網頁');
+assert.ok(/if \(-not \(Is-Mrn \$mrn\)\)/.test(sf) && /Close-Qry/.test(sf), '跟隨備案要讀得到 qrylab 病歷號才收，收完關 qrylab');
+assert.ok(/-notlike 'ThunderRT6Form\*'/.test(ps), 'qrylab 要抓看得到的 VB6 表單，不是 MainWindowHandle');
 console.log('✓ report-batch-drive-test 全部通過');

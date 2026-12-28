@@ -20,8 +20,9 @@ Write-Host '  院內「病歷彙總」（Edge IE 模式打開病歷彙總）：'
 Write-Host '  8) 病歷彙總小測試（1～2 位；開始時選一次用途和調閱理由）'
 Write-Host '  9) 病歷彙總（貼病歷號清單，每次上限 20 位）'
 Write-Host '  0) 檢查病歷彙總畫面（只讀，不點）'
+Write-Host '  S) 病歷彙總跟隨（你自己查詢、選理由、按檢驗，它自動收 qrylab）'
 Write-Host ''
-$c = Read-Host '請選 0-9'
+$c = (Read-Host '請選 0-9 或 S').Trim().ToUpper()
 if ($c -eq '6') { Run @('-SelfTest'); Read-Host '按 Enter 結束'; return }
 if ($c -eq '0') { Run @('-SumCheck'); Read-Host '按 Enter 結束'; return }
 if ($c -eq '7') { Run @('-ListSources'); Read-Host '按 Enter 結束'; return }
@@ -35,6 +36,7 @@ switch ($c) {
   '5' { Run (@('-HisCheck') + $srcArgs) }
   '8' { Run (@('-Summary', '-Max', '2') + $srcArgs) }
   '9' { Run (@('-Summary') + $srcArgs) }
+  'S' { Run (@('-SumFollow') + $srcArgs) }
   default { Write-Host '沒有這個選項。' }
 }
 Read-Host '按 Enter 結束'
