@@ -40,12 +40,14 @@ for (const l of sm.match(/Write-(Host|Audit)[^;\n]*/g)) assert.ok(!/\$mrn|\$ids\
 assert.ok(/use = \$useName; reason = \$reasonShow/.test(sm), '稽核要記用途和理由');
 assert.ok(/_summary_\{1\}_with_id\.csv/.test(sm) && /'research_'/.test(sm) && /'clinical'/.test(sm), '臨床和研究分開輸出');
 assert.ok(/確認無誤請輸入 Y 開始/.test(sm), '開始前要顯示用途、理由、人數讓使用者確認');
-assert.ok(/\$opt\.Count -ne 1/.test(sm) && /\$ok\.Count -ne 1/.test(sm) && /Test-UiaSelected \$opt\[0\]/.test(sm), '申請單的理由和確認都要剛好一個、選了要確定勾到');
+assert.ok(/\$opt\.Count -ne 1/.test(sm) && /\$ok\.Count -ne 1/.test(sm) && /Get-DomAttr \$opt\[0\] 'checked'/.test(sm), '申請單的理由和確認都要剛好一個、選了要確定勾到');
 assert.ok(/\$stop = '申請單和預期不同：'/.test(sm) && /沒有出現「病歷借閱申請單」/.test(sm), '申請單不符就整批停');
 assert.ok(!/Read-ReportText|Wait-NewFile/.test(sm), '病歷彙總模式讀報告全文，不讀 qrylab 寫出的檔（點別的檢查不會換）');
 assert.ok(/'NOT_GOT'/.test(sm) && /\$t -ne \$prev/.test(sm), '報告全文沒換就記 NOT_GOT');
 assert.ok(/\$q\.Id -eq \$page\.Id/.test(sm) && /\$q\.Name/.test(sm), '讀不到病歷號時要比身分證號＋姓名，不能只比姓名');
-assert.ok(/\$p\.Id -ne \$prevPageId/.test(sm), '彙總表要換成新的一位才繼續');
+assert.ok(/\$p\.Key -ne \$prevPageId/.test(sm), '彙總表要換成新的一位才繼續');
+assert.ok(/function Get-SumDocs/.test(sm) && /return , \$r/.test(ps), '病歷彙總網頁走 DOM（各 frame），COM 集合不能被拆開');
+assert.ok(/臨床（未填說明）/.test(ps), '臨床用途說明可以不填（Tim 2026-12-28）');
 const entry = ps.slice(ps.indexOf('if ($Summary -or $SumFollow) {'));
 assert.ok(/沒有選理由，不會跑/.test(entry) && /要選 1 或 2 才會跑/.test(entry) && /研究一定要填 IRB 編號/.test(entry), '用途和理由沒有預設，研究要 IRB');
 const menu = fs.readFileSync(path.join(DIR, 'run-report-batch.ps1'), 'utf8');
@@ -54,4 +56,9 @@ const sf = sm.slice(sm.indexOf('function Invoke-SumFollow'), sm.indexOf('# -SumC
 assert.ok(sf.length > 100 && !/Get-SumControls|Submit-SumReason|Invoke-Uia/.test(sf), '跟隨備案不能碰病歷彙總網頁');
 assert.ok(/if \(-not \(Is-Mrn \$mrn\)\)/.test(sf) && /Close-Qry/.test(sf), '跟隨備案要讀得到 qrylab 病歷號才收，收完關 qrylab');
 assert.ok(/-notlike 'ThunderRT6Form\*'/.test(ps), 'qrylab 要抓看得到的 VB6 表單，不是 MainWindowHandle');
+// 視窗介面：調閱理由沒有預設、開始前跳確認框、清單暫存檔讀完就刪
+assert.ok(/function Show-Gui/.test(menu) && /（請選，沒有預設）/.test(menu) && /\$cbReason\.SelectedIndex -le 0/.test(menu), '視窗介面的調閱理由沒有預設');
+assert.ok(/'開始前請確認', 'YesNo'/.test(menu) && /'-Yes', '-ListOnce'/.test(menu), '視窗介面開始前要確認，清單用暫存檔');
+assert.ok(/if \(\$ListOnce\) \{ Remove-Item -LiteralPath \$path/.test(ps), '暫存清單讀完就刪');
+assert.ok(/\$Sum\.Reasons -contains \$PickReason/.test(ps), '視窗介面傳來的理由要在清單上');
 console.log('✓ report-batch-drive-test 全部通過');

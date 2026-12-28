@@ -264,7 +264,7 @@ details>:not(summary){font-size:14px}
  <div class="row"><button class="btn o" id="rbZip">⬇ 下載檢查報告批量匯出（ZIP）</button><span class="mut" id="rbZipMsg" style="color:#c0392b">⚠ 待資訊室在防毒放行後才能執行</span></div>
  <ol>
   <li>從 HIS 打開「inh8470 病人清單」（已登入），選一位病人按一次「檢驗檢查」，讓報告視窗開著。</li>
-  <li>解壓縮後雙擊 <code>run-report-batch.bat</code>，先選「全自動小測試」貼 1～2 個病歷號、填用途，打開 <code>C:\cm_export</code> 的 CSV 核對是不是這位病人的報告。</li>
+  <li>解壓縮後雙擊 <code>run-report-batch.bat</code>（會開一個可以用滑鼠點的視窗），先選「全自動小測試」貼 1～2 個病歷號、填用途，打開 <code>C:\cm_export</code> 的 CSV 核對是不是這位病人的報告。</li>
   <li>正確後再選「全自動」貼整份清單（每次上限 20 位、每位固定間隔）。</li>
  </ol>
  <p><b>院內「病歷彙總」</b>：在 Edge（IE 模式）打開病歷彙總，選單先按 0 檢查畫面（只讀），再選 8 小測試。開始時選一次用途（臨床或研究，研究填 IRB）和調閱理由（沒有預設），工具在每位的病歷借閱申請單套用同一個理由；臨床和研究分開跑、分開存。報告讀 qrylab 下方的全文，內容有換才存。工具讀不到網頁時，選 S「病歷彙總跟隨」：你自己查詢、選理由、按「檢驗」，它自動收 qrylab。</p>
