@@ -11,8 +11,10 @@ const ups = [];
 const srv = http.createServer((req, res) => { let b = ''; req.on('data', c => b += c); req.on('end', () => { ups.push(JSON.parse(b)); res.setHeader('Content-Type', 'application/json'); res.end('{"ok":true}'); }); });
 srv.listen(0, '127.0.0.1', main);
 
-function setup() {
+function setup(okFile) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orauto-'));
+  // 排程（Run）要先有「跑一次成功」的紀錄才會動作
+  if (okFile) { fs.mkdirSync(path.join(dir, 'out'), { recursive: true }); fs.writeFileSync(path.join(dir, 'out', 'or-auto-ok.txt'), 'test'); }
   for (const f of ['or-auto.ps1', 'or-sync.ps1', 'or-sync-config.ini']) fs.copyFileSync(path.join(SRC, f), path.join(dir, f));
   const out = path.join(dir, '手術工作表.txt');
   fs.writeFileSync(path.join(dir, 'or-sync-local.ini'), [
@@ -20,8 +22,8 @@ function setup() {
     'UploadUrl = http://127.0.0.1:' + srv.address().port + '/exec', 'UploadKey = fakekey', 'AutoReactSec = 2', 'AutoSheetSec = 2', 'Clipboard = false', ''].join('\n'), 'utf8');
   return dir;
 }
-function run(scenario, mode, day) {
-  const dir = setup();
+function run(scenario, mode, day, okFile) {
+  const dir = setup(okFile === undefined ? mode === 'Run' : okFile);
   const a = ['-NoProfile', '-File', path.join(__dirname, 'or-auto-sim.ps1'), '-Dir', dir, '-Scenario', scenario, '-Mode', mode, '-Pwsh', pwsh];
   if (day) a.push('-Day', day);
   const env = Object.assign({}, process.env, { NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', POWERSHELL_TELEMETRY_OPTOUT: '1' });
@@ -62,6 +64,7 @@ async function main() {
     // 2. 跑一次，指定下拉裡有的日期
     const n0 = ups.length;
     r = await run('ok', 'Once', roc(1));
+    assert.ok(fs.existsSync(path.join(r.dir, 'out', 'or-auto-ok.txt')) && /第一次成功上傳/.test(r.log), '跑一次成功上傳要留下紀錄，排程之後才會動：\n' + r.log);
     assert.strictEqual(r.exit, 0, r.log);
     assert.deepStrictEqual(r.queries, ['科別查詢|7530|' + roc(1) + '|'], '查明天科別：' + r.queries);
     assert.ok(r.events.includes('click menu 科別查詢') && /已點選單（位置 /.test(r.log), '選單用點的');
@@ -138,6 +141,15 @@ async function main() {
     assert.ok(new RegExp(roc(1)).test(tx) && /08:30/.test(tx) && /TF:1/.test(tx) && /OP-H/.test(tx), '日期、時間要還原，黃主任也要在：' + tx.slice(0, 400));
     safe(r, 'Excel 讀取');
 
+    // 6f. 還沒成功跑過一次：排程什麼都不做（不查詢、不上傳）
+    const nz = ups.length;
+    r = await run('ok', 'Run', '', false);
+    assert.strictEqual(r.exit, 0, r.log);
+    assert.ok(/還沒有成功跑完一次 or-auto-once/.test(r.log), r.log);
+    assert.strictEqual(r.queries.length, 0, '不能查詢：' + r.queries);
+    assert.strictEqual(ups.length, nz, '不能上傳');
+    assert.ok(!r.events.some(e => /^(invoke|click)/.test(e)), '不能按任何東西：' + r.events);
+
     // 7. 正式：逐日 −2～+3、再查黃主任（日期清空），最後合併上傳
     const n1 = ups.length;
     r = await run('ok', 'Run');
@@ -151,7 +163,7 @@ async function main() {
     assert.ok(!/\b\d{8,10}\b/.test(tt), '正式上傳不能有病歷號');
     safe(r, '正式');
 
-    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、存檔提示、UI 自動化沒反應、開 Excel、正式）');
+    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、存檔提示、UI 自動化沒反應、開 Excel、沒跑成功過排程不動、正式）');
   } catch (e) { console.error(e.message || e); process.exitCode = 1; }
   finally { srv.close(); }
 }
