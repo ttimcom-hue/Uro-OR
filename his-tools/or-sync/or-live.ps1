@@ -18,7 +18,7 @@
     - 不呼叫任何會改資料的功能（EditRoomOpen、拖曳改排程、術房設定、術房互換…程式裡完全沒有）。
     - 文字裡 6 位以上的數字一律遮掉（避免病歷號混進術式或備註）。
     - 紀錄 out\or-live.log 只記時間、台數和錯誤，不記內容。
-  用法：or-live-probe.bat（先跑一次，把畫面結果貼回來）→ or-live-once.bat（上傳一次）→ or-live-run.bat（上班時間一直跑）
+  用法：or-live-probe.bat（先跑一次，把畫面結果貼回來）→ or-live-once.bat（上傳一次）→ or-live-run.bat（開視窗一直跑）或 install-or-live.bat（登入就在背景跑，uninstall-or-live.bat 移除）
 #>
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -52,6 +52,7 @@ function Log([string]$m) {
   $m = Mask $m
   $line = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $m
   Write-Host $line
+  try { if ((Test-Path -LiteralPath $LogFile) -and (Get-Item -LiteralPath $LogFile).Length -gt 1MB) { Move-Item -LiteralPath $LogFile -Destination ($LogFile + '.old') -Force } } catch {}
   try { Add-Content -LiteralPath $LogFile -Value $line -Encoding UTF8 } catch {}
 }
 # 6 位以上的數字遮成 #（病歷號 8 碼、身分證後 9 碼都會被遮；時間、房號、人事號 6 碼以下不受影響）
