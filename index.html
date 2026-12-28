@@ -711,7 +711,7 @@ function liveCheck(force){return liveRun(force)}
 async function liveRun(force){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.signedIn())return;if(!force&&Date.now()-liveAt<6e4)return;liveAt=Date.now();
  let v;try{v=await orApi({action:'orLiveGet',since:LIVE&&LIVE.ts||0})}catch(e){return}if(!v||!Array.isArray(v.rooms))return;LIVE=v;
  const a=document.activeElement;if(tab==='plan'&&day&&day.date===localISO()&&!document.querySelector('.imodal')&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()}
-function liveCard(){if(!LIVE||!day||day.date!==localISO()||LIVE.date!==day.date)return'';
+function liveCard(){if(!LIVE||!day||day.date!==localISO())return'';if(LIVE.date!==day.date)return LIVE.date<day.date?`<p class="card note" id="liveCard" style="padding:8px 12px">📡 各房即時進度：今天還沒有資料（最後一次是 ${esc(fmtTs(LIVE.ts))}），院內電腦的 or-live 可能還沒開機或登入。</p>`:'';
  const now=new Date().toTimeString().slice(0,5),age=(Date.now()-LIVE.ts)/6e4,R={};for(const c of LIVE.rooms||[])(R[c.r||'?']=R[c.r||'?']||[]).push(c);
  const rk=Object.keys(R).sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
  const st=c=>c.ae?`<span class="note">✓ ${esc(c.as||'')}–${esc(c.ae)}</span>`:c.run?`<b style="color:#c0392b">● 手術中</b> ${esc(c.as)} 開始`:c.as?`<span class="note">✓ ${esc(c.as)} 開始（沒記結束）</span>`:`⏳ 預計 ${esc(c.ps||'—')}`;

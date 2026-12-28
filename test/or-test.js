@@ -161,6 +161,12 @@ const server = http.createServer((req, res) => {
     await p.click('[data-dstep="1"]');
     await p.waitForTimeout(300);
     assert.ok(!(await p.$('#liveCard')), '別天不顯示即時進度');
+    // 資料停在昨天：今天顯示「還沒有資料」
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 1000, date: '2000-01-01' });
+    await p.click('[data-dtoday]');
+    await p.evaluate(async () => { await liveCheck(true); });
+    await p.waitForSelector('#liveCard', { timeout: 5000 });
+    assert.ok(/今天還沒有資料/.test(await p.textContent('#liveCard')), '舊資料要提醒');
     orLive = null;
   }
   // 4f. 新版 ope1100（2026-12）的寫法：日期 12/08/2026、時 0830、TF1，手動貼上也要認得，結果和舊寫法一樣；舊寫法不變
