@@ -124,7 +124,8 @@ assert.ok(!ctx.cal['l:m2']);
       assert.ok(/處理過/.test(reply(hook([pb(k[0], src)])))); assert.strictEqual(nn(), before + 1);
       assert.strictEqual(hook([pb(k[1], src)]).length, 1); }
     // 私訊直接貼一段文字 → 問要做什麼；取消就不存；太短 → 給選單
-    const D = { type: 'user', userId: 'U1' }; let k = acts(hook([text('12/20 18:30 某會議 地點在大講堂', D)])); assert.strictEqual(k.length, 4); assert.ok(/沒有發布/.test(reply(hook([pb(k[3], D)])))); assert.ok(/處理過/.test(reply(hook([pb(k[0], D)]))));
+    const D = { type: 'user', userId: 'U1' }; let k = acts(hook([text('12/20 18:30 某會議 地點在大講堂', D)])); assert.strictEqual(k.length, 5); assert.ok(/\|ask$/.test(k[4]));
+    { const ra = reply(hook([pb(k[4], D)])); assert.ok(/🤖 好，幫你發公告/.test(ra), ra); }   // 私訊貼的文字可以直接問 AI（確認卡另外按） assert.ok(/沒有發布/.test(reply(hook([pb(k[3], D)])))); assert.ok(/處理過/.test(reply(hook([pb(k[0], D)]))));
     assert.ok(/選單/.test(reply(hook([text('嗯嗯', D)])))); assert.strictEqual(nn(), n0 + 2); store['line/notices'].items.splice(0, 2); }
   assert.strictEqual(hook([pb('do|nope')]).length + hook([pb('xx')]).length + hook([pb('')]).length, 0);
   assert.ok(last(hook([pb('do|cal')])).quickReply.items.some(x => x.action.data === 'do|menu'));
