@@ -36,7 +36,7 @@ $Cfg = @{
   AutoUpdate = 'true'     # 自動更新刀表同步程式（資訊室 2026-12-28 同意；要關寫 AutoUpdate = false）
   UpdateUrl = 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/his-tools/or-sync/'
   UpdateHours = 3         # 幾小時檢查一次新版
-  ErRooms   = 2           # 推估急診刀等候時間：同時開急診刀的房間數（粗估）
+  ErRooms   = '00:00=2,08:00=2,16:00=4'   # 推估急診刀等候：各時段同時開急刀的房間數（Tim 12/28：小夜約 4 間、大夜約 2 間；白天先用 2；白班 08、小夜 16、大夜 00 點起）
   TmrFrom   = '12:00'     # 幾點開始每 10 分鐘查明天的術房清單（上線時間不固定）
 }
 function Load-Ini([string]$p) {
@@ -199,6 +199,16 @@ function Sche-Of([string]$date, [switch]$Show) {
 # 只取房號、主治、術式、刀種、狀態、開單時間；特殊器械備註、診斷、姓名病歷號都不讀
 $script:ErT = @{}   # 日期|scheduleid → 第一次看到的刀種（看出「急刀 → 緊急刀」升級）；只在記憶體
 # 估計要等多久：全院（含其他科）還沒開始的急診刀，只用刀種、申請時間、術式（Tim 2026-12-28 同意），在這台電腦算完就丟，不存、不上傳
+function Rooms-At([datetime]$t) {   # 這個時間同時開急刀的房間數（ErRooms 時段表）
+  $hm = $t.ToString('HH:mm'); $n = 2; $best = ''
+  foreach ($p in ([string]$Cfg.ErRooms -split ',')) { $kv = $p.Trim() -split '='; if ($kv.Count -eq 2 -and $kv[0] -match '^\d{2}:\d{2}$' -and $kv[0] -le $hm -and $kv[0] -ge $best) { $best = $kv[0]; $n = [Math]::Max(1, [int]$kv[1]) } }
+  return $n
+}
+function Eta-Min([int]$work, [datetime]$from) {   # 前面各台加起來的「房間‧分鐘」，依各時段房間數一分鐘一分鐘消化；跨時段房間數會變
+  $t = $from; $min = 0
+  while ($work -gt 0 -and $min -lt 2880) { $work -= (Rooms-At $t); $t = $t.AddMinutes(1); $min++ }
+  return $min
+}
 function Pri([string]$t) { if ($t -match '緊急') { return 0 }; return 1 }
 function Mins([string]$op) {   # 依術式粗估一台幾分鐘
   if ($op -match '(?i)davinci|robot|PCNL|craniotomy|laparotomy|whipple|nephrectomy|cystectomy|transplant|CABG') { return 150 }
@@ -226,7 +236,7 @@ function Er-Of([string]$date, [switch]$Show) {
         if (-not $u.key) { continue }   # 沒有申請時間 → 無法推估
         $p = Pri $u.e.t; $n = 0; $m = 0
         foreach ($w in $wait) { if ($w.sid -eq $u.sid -or -not $w.key) { continue }; if ($w.p -lt $p -or ($w.p -eq $p -and $w.key -lt $u.key)) { $n++; $m += $w.m } }
-        $u.e.q = $n; $u.e.eta = [int][Math]::Ceiling($m / [Math]::Max(1, $Cfg.ErRooms))
+        $u.e.q = $n; $u.e.eta = Eta-Min $m (Get-Date)
       }
       if ($Show) { Write-Host ('  全院等候中的急診刀（只算台數，不上傳）：' + $wait.Count) }
       $wait = $null
