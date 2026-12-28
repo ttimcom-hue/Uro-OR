@@ -155,7 +155,7 @@ const server = http.createServer((req, res) => {
     const lt = await p.textContent('#liveCard');
     assert.ok(/各房即時進度/.test(lt) && /R5/.test(lt) && /R6/.test(lt) && /手術中/.test(lt) && /✓ 08:40–09:50/.test(lt) && /急刀/.test(lt) && /等超過 24 小時/.test(lt) && !/沒更新/.test(lt), '即時進度：' + lt);
     assert.ok(lt.indexOf('R5') < lt.indexOf('R6'), '房間照順序');
-    assert.ok(/今天的急診刀/.test(lt) && /假丁 · URS · 還沒排房 · 未開始 · 15:00/.test(lt) && !/假戊/.test(lt), '急診刀（還沒排房的列出、完成的不列）：' + lt);
+    assert.ok(/今天的急診刀/.test(lt) && /假丁 · URS · 還沒排房 · 未開始 · 開單 15:00/.test(lt) && !/假戊/.test(lt), '急診刀（還沒排房的列出、完成的不列）：' + lt);
     assert.strictEqual((lt.match(/手術中/g) || []).length, 2, '同房沒記結束的舊台不算手術中：' + lt);
     assert.ok(/09:00 開始（沒記結束）/.test(lt) && !/03:00|04:00|23:59/.test(lt), '不顯示不可靠的預計結束：' + lt);
     // 不是今天：不顯示

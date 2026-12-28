@@ -68,12 +68,11 @@ assert.ok(ps[0] === 0xEF && ps[1] === 0xBB && ps[2] === 0xBF, 'or-live.ps1 要�
 const src2 = ps.toString('utf8');
 const calls = [...new Set([...src2.matchAll(/Icc '(\/\w+)'/g)].map(m => m[1]))].sort();
 assert.deepStrictEqual(calls, ['/FormIccHomeDetail', '/ListIccChartPatiDetail', '/ListIccHomeCountDetail', '/ListOpSche', '/SysFormPara01'], '只能呼叫這幾個查詢：' + calls);
-const urls = [...new Set([...src2.matchAll(/'\/imedtac\/[\w\/]+'/g)].map(m => m[0]))];
-assert.deepStrictEqual(urls, ["'/imedtac/IDB/patientFindByParams'"], 'imedtac 只能讀病患手術資訊：' + urls);
-assert.strictEqual((src2.match(/UploadString\(/g) || []).length, 2, '只有兩個地方送請求到院內系統');
+assert.ok(!/imedtac/.test(src2), '不用 imedtac 的程式');
+assert.strictEqual((src2.match(/UploadString\(/g) || []).length, 1, '只有一個地方送請求到院內系統（Icc）');
 for (const bad of ['EditRoomOpen', 'dragAndDrop', 'scheduleid_move', 'time_plan_change', 'Edit', 'Save', 'Update', 'Del'].map(x => "'/" + x)) assert.ok(!src2.includes(bad), '不能呼叫寫入功能 ' + bad);
 const outKeys = [...src2.matchAll(/\[ordered\]@\{([^}]*)\}/g)].map(m => m[1]).join(' ');
-for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'no_bed', 'age_patient']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
+for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'no_bed', 'age_patient', 'remark_equit', 'remark_op']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
 assert.ok(/-replace '\\d\{6,\}'/.test(src2), '要遮 6 位以上數字');
 const inst = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'install-or-live.ps1'), 'utf8');
 assert.ok(/-AtLogOn/.test(inst) && /IgnoreNew/.test(inst) && /RunLevel Limited/.test(inst), '背景排程：登入就跑、不重複開、不用系統管理員');
