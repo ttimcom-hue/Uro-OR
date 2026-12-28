@@ -48,8 +48,8 @@ assert.strictEqual(post({ action: 'orLive', key, data: { date: '12/28', rooms: [
 assert.strictEqual(post({ action: 'orLive', key, data: { date: '2026-12-28', rooms: [{ r: 'R5', ps: '2026-12-28 08:30' }] } }).value && store['orauto/live'].rooms[0].ps, '', '時間只收 HH:MM');
 post({ action: 'orLive', key, data });
 // 2b. 急診刀（病患手術資訊）與明天術房清單：一樣白名單、6 位以上數字拒收
-post({ action: 'orLive', key, data: Object.assign({}, data, { erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', ps: '15:00', up: true, q: 3, eta: 120, patientName: '測試甲', others: [{ op: '別科' }] }], tmr: { date: '2026-12-29', n: 9, stable: true, first: '2026-12-28 23:10', rows: [{ r: 'R5', s: '假主治', op: 'TURP', t: '常規刀', ps: '08:30', no_rec_patient: '90000001' }] } }) });
-assert.deepStrictEqual(store['orauto/live'].erq, [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', ps: '15:00', up: true, q: 3, eta: 120 }]);
+post({ action: 'orLive', key, data: Object.assign({}, data, { erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', ps: '15:00', up: true, q: 3, eta: 120, eta2: 180, patientName: '測試甲', others: [{ op: '別科' }] }], tmr: { date: '2026-12-29', n: 9, stable: true, first: '2026-12-28 23:10', rows: [{ r: 'R5', s: '假主治', op: 'TURP', t: '常規刀', ps: '08:30', no_rec_patient: '90000001' }] } }) });
+assert.deepStrictEqual(store['orauto/live'].erq, [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', ps: '15:00', up: true, q: 3, eta: 120, eta2: 180 }]);
 assert.deepStrictEqual(store['orauto/live'].tmr, { date: '2026-12-29', n: 1, stable: true, first: '2026-12-28 23:10', rows: [{ r: 'R5', s: '假主治', op: 'TURP', t: '常規刀', ps: '08:30' }] }, '台數以實際筆數為準');
 assert.ok(!/測試甲|90000001/.test(JSON.stringify(store)));
 assert.strictEqual(post({ action: 'orLive', key, data: Object.assign({}, data, { tmr: { date: '2026-12-29', rows: [{ op: 'x 1234567' }] } }) }).err, 'mrn');
@@ -80,5 +80,5 @@ assert.ok(!/shutdown|powercfg|Highest/i.test(inst), '不能改關機或電源設
 assert.ok(/WindowsIdentity\]::GetCurrent\(\)\.Name/.test(inst) && !/USERNAME/.test(inst), '帳號要給「網域或電腦\帳號」（帳號和電腦同名時只給帳號會參數錯誤）');
 assert.ok(/Mutex\(\$false, 'Local\\UroORLive'\)/.test(src2), '同時只跑一份');
 assert.ok(/\(Stamp\) -ne \$stamp0/.test(src2) && /or-sync-local\.ini/.test(src2), '程式或設定更新後自己重新啟動');
-assert.ok(/ErRooms   = '00:00=2,08:00=2,16:00=4'/.test(src2) && /function Eta-Min/.test(src2), '急診刀等候推估依時段房間數（小夜 4、大夜 2）');
+assert.ok(/ErRooms   = '00:00=2,08:00=2-4,16:00=4'/.test(src2) && /function Eta-Min/.test(src2), '急診刀等候推估依時段房間數（小夜 4、大夜 2）');
 console.log('各房即時進度測試通過');

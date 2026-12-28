@@ -36,7 +36,10 @@ $Cfg = @{
   AutoUpdate = 'true'     # 自動更新刀表同步程式（資訊室 2026-12-28 同意；要關寫 AutoUpdate = false）
   UpdateUrl = 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/his-tools/or-sync/'
   UpdateHours = 3         # 幾小時檢查一次新版
-  ErRooms   = '00:00=2,08:00=2,16:00=4'   # 推估急診刀等候：各時段同時開急刀的房間數（Tim 12/28：小夜約 4 間、大夜約 2 間；白天先用 2；白班 08、小夜 16、大夜 00 點起）
+  ErRooms   = '00:00=2,08:00=2-4,16:00=4'   # 推估急診刀等候：各時段同時開急刀的房間數，可寫範圍（Tim 12/28：白天 2～4、小夜約 4、大夜約 2；白班 08、小夜 16、大夜 00 點起）
+  ErEveTotal = 7          # 小夜總房數：當下小夜時用「7 − 正在開常規／小夜刀的房」當可接急刀的房數（讀不到就用上面的 4）
+  ErTurn    = 20          # 每台之間的銜接（分鐘）
+  ErNightSlow = 0.7       # 大夜接得特別慢：大夜的效率（0.7＝同樣房數只做 7 成）
   TmrFrom   = '12:00'     # 幾點開始每 10 分鐘查明天的術房清單（上線時間不固定）
 }
 function Load-Ini([string]$p) {
@@ -199,19 +202,37 @@ function Sche-Of([string]$date, [switch]$Show) {
 # 只取房號、主治、術式、刀種、狀態、開單時間；特殊器械備註、診斷、姓名病歷號都不讀
 $script:ErT = @{}   # 日期|scheduleid → 第一次看到的刀種（看出「急刀 → 緊急刀」升級）；只在記憶體
 # 估計要等多久：全院（含其他科）還沒開始的急診刀，只用刀種、申請時間、術式（Tim 2026-12-28 同意），在這台電腦算完就丟，不存、不上傳
-function Rooms-At([datetime]$t) {   # 這個時間同時開急刀的房間數（ErRooms 時段表）
-  $hm = $t.ToString('HH:mm'); $n = 2; $best = ''
-  foreach ($p in ([string]$Cfg.ErRooms -split ',')) { $kv = $p.Trim() -split '='; if ($kv.Count -eq 2 -and $kv[0] -match '^\d{2}:\d{2}$' -and $kv[0] -le $hm -and $kv[0] -ge $best) { $best = $kv[0]; $n = [Math]::Max(1, [int]$kv[1]) } }
-  return $n
+function Rooms-At([datetime]$t, [switch]$Hi) {   # 這個時間同時開急刀的房間數；範圍取低（-Hi 取高）；大夜乘效率
+  $hm = $t.ToString('HH:mm'); $v = '2'; $best = ''
+  foreach ($p in ([string]$Cfg.ErRooms -split ',')) { $kv = $p.Trim() -split '='; if ($kv.Count -eq 2 -and $kv[0] -match '^\d{2}:\d{2}$' -and $kv[0] -le $hm -and $kv[0] -ge $best) { $best = $kv[0]; $v = $kv[1].Trim() } }
+  $ab = $v -split '-'; $n = [double]$(if ($Hi) { $ab[-1] } else { $ab[0] })
+  if ($hm -ge '16:00' -and $script:EveFree -gt 0 -and $t.Date -eq $script:EveDay) { $n = $script:EveFree }   # 今天小夜：用 7 − 被占用的房
+  if ($hm -lt '08:00') { $n = $n * [double]$Cfg.ErNightSlow }
+  return [Math]::Max(0.5, $n)
 }
-function Eta-Min([int]$work, [datetime]$from) {   # 前面各台加起來的「房間‧分鐘」，依各時段房間數一分鐘一分鐘消化；跨時段房間數會變
+function Eta-Min([double]$work, [datetime]$from, [switch]$Hi) {   # 前面各台加起來的「房間‧分鐘」，依各時段房間數一分鐘一分鐘消化；跨時段房間數會變
   $t = $from; $min = 0
-  while ($work -gt 0 -and $min -lt 2880) { $work -= (Rooms-At $t); $t = $t.AddMinutes(1); $min++ }
+  while ($work -gt 0 -and $min -lt 2880) { $work -= (Rooms-At $t -Hi:$Hi); $t = $t.AddMinutes(1); $min++ }
   return $min
+}
+# 今天小夜還能接急刀的房：全院時間軸（只看各房時間，不看病人、不存不上傳），有刀已開始、沒結束、而且 6 小時內開始的房算被占用
+$script:EveFree = 0; $script:EveDay = [datetime]::MinValue
+function Eve-Free {
+  $script:EveFree = 0
+  try {
+    $now = Get-Date; $hm = $now.ToString('HH:mm'); $busy = 0
+    foreach ($rm in @(Icc '/FormIccHomeDetail' @{ id_type_med = ''; stat_room = '' })) {
+      $b = $false
+      foreach ($it in @(Prop $rm 'detail_sche')) { $as = HM (Prop $it 'time_act_s'); $ae = HM (Prop $it 'time_act_e'); if ($as -and -not $ae -and ($now - [datetime]($now.ToString('yyyy-MM-dd') + ' ' + $as)).TotalHours -lt 6 -and $as -le $hm) { $b = $true } }
+      if ($b) { $busy++ }
+    }
+    $script:EveFree = [Math]::Max(2, [int]$Cfg.ErEveTotal - $busy); $script:EveDay = $now.Date
+  } catch {}
 }
 function Pri([string]$t) { if ($t -match '緊急') { return 0 }; return 1 }
 function Mins([string]$op) {   # 依術式粗估一台幾分鐘
-  if ($op -match '(?i)davinci|robot|PCNL|craniotomy|laparotomy|whipple|nephrectomy|cystectomy|transplant|CABG') { return 150 }
+  if ($op -match '(?i)transplant|移植|liver|aort|dissection') { return 360 }
+  if ($op -match '(?i)davinci|robot|PCNL|craniotomy|laparotomy|whipple|nephrectomy|cystectomy|CABG') { return 150 }
   if ($op -match '(?i)cysto|double|DJ\b|I&D|debrid|incision|drain|removal|biopsy|reduction') { return 40 }
   return 75
 }
@@ -224,19 +245,20 @@ function Er-Of([string]$date, [switch]$Show) {
     $sid = [string](Prop $x 'scheduleid'); $k = $date + '|' + $sid
     if ($sid -and -not $script:ErT.ContainsKey($k)) { $script:ErT[$k] = $t }
     $up = [bool]($sid -and $t -match '緊急' -and $script:ErT[$k] -notmatch '緊急')
-    $e = [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); ps = (HM (Prop $x 'time_apply')); up = $up; q = -1; eta = -1 }
+    $e = [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); ps = (HM (Prop $x 'time_apply')); up = $up; q = -1; eta = -1; eta2 = -1 }
     $rows += $e; if (Pending $x) { $uro += [pscustomobject]@{ e = $e; sid = $sid; key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim() } }
   }
   if ($uro.Count) {
     try {
       $all = @(Icc '/ListOpSche' ([ordered]@{ date_op = $date; name_op = ''; name_op_firm = ''; id_type_med = ''; id_med = ''; type_op = ''; id_emergency_wait_24 = ''; id_emergency_wait_48 = '' }))
+      if ((Get-Date).ToString('HH:mm') -ge '16:00') { Eve-Free }
       $wait = @(); foreach ($x in $all) { $t = [string](Prop $x 'type_op'); if ($t -match '急|777' -and (Pending $x)) { $wait += [pscustomobject]@{ sid = [string](Prop $x 'scheduleid'); p = (Pri $t); key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim(); m = (Mins ([string](Prop $x 'operationName'))) } } }
       $all = $null
       foreach ($u in $uro) {
         if (-not $u.key) { continue }   # 沒有申請時間 → 無法推估
         $p = Pri $u.e.t; $n = 0; $m = 0
-        foreach ($w in $wait) { if ($w.sid -eq $u.sid -or -not $w.key) { continue }; if ($w.p -lt $p -or ($w.p -eq $p -and $w.key -lt $u.key)) { $n++; $m += $w.m } }
-        $u.e.q = $n; $u.e.eta = Eta-Min $m (Get-Date)
+        foreach ($w in $wait) { if ($w.sid -eq $u.sid -or -not $w.key) { continue }; if ($w.p -lt $p -or ($w.p -eq $p -and $w.key -lt $u.key)) { $n++; $m += $w.m + [int]$Cfg.ErTurn } }
+        $u.e.q = $n; $u.e.eta = Eta-Min $m (Get-Date) -Hi; $u.e.eta2 = Eta-Min $m (Get-Date)
       }
       if ($Show) { Write-Host ('  全院等候中的急診刀（只算台數，不上傳）：' + $wait.Count) }
       $wait = $null
