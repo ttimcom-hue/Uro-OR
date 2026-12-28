@@ -272,6 +272,11 @@ public static class RbHis {
   public static void BmClick(IntPtr h) { PostMessage(h, 0x00F5, IntPtr.Zero, IntPtr.Zero); }    // BM_CLICK
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
+  [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("oleacc.dll", PreserveSig=false)] [return: MarshalAs(UnmanagedType.Interface)] static extern object ObjectFromLresult(UIntPtr r, [MarshalAs(UnmanagedType.LPStruct)] Guid iid, IntPtr w);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
 
@@ -326,6 +331,20 @@ public static class RbHis {
     IntPtr lp = (IntPtr)(((p.Y & 0xFFFF) << 16) | (x & 0xFFFF));
     PostMessage(lv, 0x0201, (IntPtr)1, lp); PostMessage(lv, 0x0202, IntPtr.Zero, lp);
     return true;
+  }
+  // 所有頂層視窗
+  public static IntPtr[] TopWindows() {
+    List<IntPtr> list = new List<IntPtr>();
+    EnumWindows(delegate(IntPtr h, IntPtr l) { list.Add(h); return true; }, IntPtr.Zero);
+    return list.ToArray();
+  }
+  public static string ClassOf(IntPtr h) { StringBuilder sb = new StringBuilder(128); GetClassName(h, sb, 128); return sb.ToString(); }
+  public static uint PidOf(IntPtr h) { uint pid; GetWindowThreadProcessId(h, out pid); return pid; }
+  // IE 模式網頁的文件物件（IE 的標準做法：WM_HTML_GETOBJECT＋ObjectFromLresult，只讀取網頁 DOM）
+  public static object HtmlDoc(IntPtr h) {
+    uint msg = RegisterWindowMessage("WM_HTML_GETOBJECT"); IntPtr r;
+    if (SendMessageTimeout(h, msg, IntPtr.Zero, IntPtr.Zero, 2, 3000, out r) == IntPtr.Zero || r == IntPtr.Zero) return null;
+    try { return ObjectFromLresult((UIntPtr)(ulong)r.ToInt64(), new Guid("332C4425-26CB-11D0-B483-00C04FD90119"), IntPtr.Zero); } catch { return null; }
   }
   // 所有子視窗（列舉順序）
   public static IntPtr[] Children(IntPtr root) {
@@ -952,6 +971,68 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
 }
 
 # -SumCheck：只讀，列出病歷彙總和 qrylab 畫面上的元件（去識別化），不點、不填任何東西
+# -SumCheck 的線索：所有 IE 模式網頁（Internet Explorer_Server）各自讀得到什麼；只印數量、種類和網址路徑（不含 ? 後面的參數）
+function Get-IeServers {
+  $out = @()
+  foreach ($t in [RbHis]::TopWindows()) {
+    foreach ($h in @($t) + @([RbHis]::Children($t))) { if ([RbHis]::ClassOf($h) -eq 'Internet Explorer_Server') { $out += [PSCustomObject]@{ Top = $t; Hwnd = $h } } }
+  }
+  return $out
+}
+function Get-DomStats($d) {
+  $r = [ordered]@{ path = ''; title = ''; inputs = 0; buttons = 0; links = 0; selects = 0; frames = 0; hasQuery = $false; hasLab = $false; hasForm = $false; ids = 0 }
+  try { $u = [string]$d.url; $r.path = (($u -split '\?')[0] -replace '\d', '#') } catch {}
+  try { $r.title = Mask-Txt ([string]$d.title) } catch {}
+  try { $r.inputs = $d.getElementsByTagName('input').length; $r.buttons = $d.getElementsByTagName('button').length; $r.links = $d.getElementsByTagName('a').length; $r.selects = $d.getElementsByTagName('select').length } catch {}
+  try { $r.frames = $d.frames.length } catch {}
+  $txt = ''
+  try { $txt = [string]$d.documentElement.innerText } catch {}
+  try { foreach ($e in @($d.getElementsByTagName('input'))) { $txt += ' ' + [string]$e.value } } catch {}
+  $r.hasQuery = $txt.Contains('查詢'); $r.hasLab = $txt.Contains('檢驗'); $r.hasForm = $txt.Contains($Sum.FormText)
+  $r.ids = @([regex]::Matches($txt, $TwIdRe) | ForEach-Object { $_.Value } | Select-Object -Unique).Count
+  return $r
+}
+function Show-DomStats($d, [string]$indent, [int]$depth) {
+  $s = Get-DomStats $d
+  Write-Host ('{0}網址 {1}；標題 {2}；input {3}、button {4}、a {5}、select {6}、frame {7}；查詢={8} 檢驗={9} 申請單={10}；像身分證號 {11} 個' -f $indent, $s.path, $s.title, $s.inputs, $s.buttons, $s.links, $s.selects, $s.frames, $s.hasQuery, $s.hasLab, $s.hasForm, $s.ids)
+  if ($depth -ge 2) { return }
+  for ($i = 0; $i -lt $s.frames; $i++) {
+    try { $fd = $d.frames.item($i).document; Show-DomStats $fd ($indent + '  └ frame ' + $i + '：') ($depth + 1) }
+    catch { Write-Host ('{0}  └ frame {1}：讀不到（{2}）' -f $indent, $i, $_.Exception.GetType().Name) }
+  }
+}
+function Show-SumClues {
+  Write-Host '  — 線索：標題含「病歷彙總」的視窗 —' -ForegroundColor Yellow
+  foreach ($w in (Get-TopWindows)) {
+    $nm = UName $w
+    if ($nm -match '病歷彙總|借閱|申請') {
+      $pn = ''; try { $pn = (Get-Process -Id $w.Current.ProcessId -ErrorAction Stop).ProcessName } catch {}
+      Write-Host ('  {0}｜程式 {1}｜種類 {2}｜看得到元件 {3} 個' -f (Mask-Txt $nm), $pn, $w.Current.ClassName, (Get-UiaAll $w).Count)
+    }
+  }
+  Write-Host '  — 線索：每個 IE 模式網頁（含背景分頁）—' -ForegroundColor Yellow
+  $k = 0
+  foreach ($s in (Get-IeServers)) {
+    $k++
+    $r = New-Object RbHis+RECT; [void][RbHis]::GetWindowRect($s.Hwnd, [ref]$r)
+    $pn = ''; try { $pn = (Get-Process -Id ([RbHis]::PidOf($s.Hwnd)) -ErrorAction Stop).ProcessName } catch {}
+    $ptn = ''; try { $ptn = (Get-Process -Id ([RbHis]::PidOf($s.Top)) -ErrorAction Stop).ProcessName } catch {}
+    $topName = Mask-Txt ([RbHis]::GetText($s.Top))
+    $uiaN = -1; try { Init-Uia; $uiaN = (Get-UiaAll ([System.Windows.Automation.AutomationElement]::FromHandle($s.Hwnd))).Count } catch {}
+    Write-Host ('  #{0} 看得到={1} {2}x{3}｜網頁程式 {4}｜外框 {5}（{6}）{7}｜UI Automation 元件 {8} 個' -f $k, [RbHis]::IsWindowVisible($s.Hwnd), ($r.Right - $r.Left), ($r.Bottom - $r.Top), $pn, $ptn, [RbHis]::ClassOf($s.Top), $topName, $uiaN)
+    $d = [RbHis]::HtmlDoc($s.Hwnd)
+    if ($d) { Show-DomStats $d '     DOM：' 0 } else { Write-Host '     DOM：讀不到' }
+  }
+  if (-not $k) { Write-Host '  找不到任何 IE 模式網頁視窗' }
+  $qp = @(Get-Process -Name $His.Process -ErrorAction SilentlyContinue)
+  Write-Host ('  — 線索：qrylab 程式 {0} 個 —' -f $qp.Count) -ForegroundColor Yellow
+  foreach ($t in [RbHis]::TopWindows()) {
+    if ($qp.Id -notcontains [int][RbHis]::PidOf($t)) { continue }
+    $r = New-Object RbHis+RECT; [void][RbHis]::GetWindowRect($t, [ref]$r)
+    Write-Host ('  視窗 {0} 看得到={1} {2}x{3} 子視窗 {4} 個 {5}' -f [RbHis]::ClassOf($t), [RbHis]::IsWindowVisible($t), ($r.Right - $r.Left), ($r.Bottom - $r.Top), @([RbHis]::Children($t)).Count, (Mask-Txt ([RbHis]::GetText($t))))
+  }
+}
+
 function Invoke-SumCheck {
   Init-HisApi
   Write-Host '=== 病歷彙總畫面檢查（只讀，不點、不填；可安全貼回給 Claude）===' -ForegroundColor Cyan
@@ -975,6 +1056,7 @@ function Invoke-SumCheck {
     Write-Host ('  病歷號框＋查詢鈕：' + $(if ($sc.Err) { $sc.Err } else { 'OK' }))
     Write-Host ('  「檢驗」：' + (Find-SumLab $doc).Count + ' 個')
   }
+  Show-SumClues
   $c = Get-HisControls
   if (-not $c) { Write-Host '  qrylab 沒開（要看 qrylab 的部分，先從彙總表按「檢驗」再跑一次）'; return }
   Write-Host '  — qrylab 子視窗（id、種類、位置、文字形狀）—' -ForegroundColor Yellow
