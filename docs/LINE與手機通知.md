@@ -54,7 +54,9 @@
 - **更新只擬不寫**：AI 回 `act`（`notice` 發公告、`cal` 放進行事曆、`sat` 週六不能上班、`att` 出席），`askAct_` 檢查後放快取 `askdraft:` 1 小時，問的人按「✓ 確認」才用原本的 `lineNotice_`、`meetingText_`、`lineSat_`、`lineAtt_` 寫入；別人不能按，按兩下只做一次。週六是接著原本登記的（`days` 加上、`okDays` 拿掉）。要加新的更新種類：`ASK_SCHEMA` 加 enum、`askAct_` 檢查、`askDo_` 寫入，並加測試。
 - 科務入口：`doPost` 的 `action:'ask'` → `askApi_`，要登入、核可帳號；身分用帳號 prefs 的 `me`（「👤 我的今天」選的人），不信任網頁送來的 id。問答紀錄只在網頁記憶體。
 - LINE：按鈕 `do|ask`（`inputOption: openKeyboard`）→ 10 分鐘內那個人的下一則文字是問題（`linePlain_` 的 `ask`）；打字「問 …」「AI：…」在 `LINE_CMDS`（群組要 / 或 @）。確認卡按鈕 `ask|編號|ok／no`。
-- 用量與模型：每人每天 `ASK_DAY` 次（指令碼屬性，預設 30）；`ASK_MODEL` 可指定較便宜的 Claude 模型（沒設用 `AI_MODEL`）；只有 `GEMINI_KEY` 時用免費 Gemini（免費方案的內容可能被人工審閱、用來改善產品，所以更不能有病人資料）。
+- **只用免費 AI**（2026-12-28 使用者：不要用到自己的 Claude 額度）：`askAI_` 有 `GROQ_KEY` 先用 Groq（`GROQ_MODEL`，預設 `openai/gpt-oss-120b`），失敗或沒有再用 `GEMINI_KEY` 的免費 Gemini（`ASK_GEMINI_MODEL` 可只讓問 AI 用另一個模型，例如額度較多的 Flash-Lite）；**有 `CLAUDE_API_KEY` 也不用**，額度用完就請對方明天再問。「放進行事曆」確認後的辨識也設 `AI_FREE` 強制用 Gemini。
+- **名字換代號**（`askMask_`）：名冊上的全名、簡稱送出前換成「同仁A01」，回答和擬好的內容回來再換回名字。免費 Gemini 的內容可能被人工審閱、用來改善產品，條款要求不要送個人資料。活動名稱裡的外院講者等名字不在名冊，不會換。
+- 用量：每人每天 `ASK_DAY` 次（指令碼屬性，預設 30）。
 - 測試：`node test/ask-test.js`（伺服器、LINE、隱私）、`node test/hub-ask-test.js`（網頁）。
 
 ## 🔔 手機通知（`Push.gs`、`sw.js`、科務入口「👤 我的帳號」）

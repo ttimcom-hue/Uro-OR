@@ -3,7 +3,10 @@
 //       刀的內容、交班、癌症討論會、病歷都不讀；問題裡有像病歷號（7–10 位數字）或身分證字號的就不送。
 // 更新資料：AI 只「擬」（發公告、放進行事曆、週六不能上班、回覆活動出席），內容放快取 1 小時，
 //           本人按「確認」才用原本的函式寫入（lineNotice_、meetingText_、lineSat_、lineAtt_），權限照原本的。
-// 用量：每人每天 ASK_DAY 次（指令碼屬性，預設 30）；ASK_MODEL 可指定 Claude 模型（沒設就用 AI_MODEL）。
+// 只用免費 AI，不用 Claude（使用者 2026-12-28：不要用到自己的 Claude 額度）：有 GROQ_KEY 先用 Groq（GROQ_MODEL，預設 openai/gpt-oss-120b），
+//   不行再用 GEMINI_KEY 的免費 Gemini；額度用完就說明天再問，不會改用 CLAUDE_API_KEY。「放進行事曆」的辨識也強制用 Gemini（AI_FREE）。
+// 同仁名字送出前換成代號（askMask_），回來再換回名字：免費 Gemini 的內容可能被人工審閱，條款要求不要送個人資料。
+// 用量：每人每天 ASK_DAY 次（指令碼屬性，預設 30）；ASK_GEMINI_MODEL 可只讓問 AI 用另一個 Gemini 模型。
 
 const ASK_MAX = 300;
 const ASK_PHI = /(^|[^\d])\d{7,10}(?!\d)|[A-Z][12]\d{8}/i;
@@ -65,11 +68,13 @@ function askRun_(q, me, owner, uid) {
   if (q.length < 2) return { answer: '請打要問的事。' };
   if (q.length > ASK_MAX) return { answer: `問題太長了（最多 ${ASK_MAX} 字）。` };
   if (ASK_PHI.test(q)) return { answer: '問題裡好像有病歷號或身分證字號，為了隱私沒有送出。請拿掉再問；病人的事請用院內 AI。' };
-  if (!aiKey_()) return { answer: 'Apps Script 還沒設定 AI 金鑰（CLAUDE_API_KEY 或 GEMINI_KEY），暫時不能問。' };
+  if (!askKey_()) return { answer: 'Apps Script 還沒設定免費 AI 的金鑰（GEMINI_KEY 或 GROQ_KEY），暫時不能問。' };
   const C = CacheService.getScriptCache(), nk = 'askn:' + lineToday_() + ':' + owner, n = +(C.get(nk) || 0), lim = +(aiProp_('ASK_DAY') || 30);
   if (n >= lim) return { answer: `今天已經問了 ${n} 次，明天再問。` };
   C.put(nk, String(n + 1), 86400);
-  const r = aiCall_([{ type: 'text', text: ASK_RULES + '\n\n=== 科部資料 ===\n' + askCtx_(me, uid) + '\n\n=== 同事的問題 ===\n' + q }], { schema: ASK_SCHEMA, max: 8000, model: aiProp_('ASK_MODEL') }) || {};
+  const M = askMask_();
+  const r0 = askAI_(M.enc(ASK_RULES + '\n名字都換成代號（例如 同仁A01），回答時照樣用代號。\n\n=== 科部資料 ===\n' + askCtx_(me, uid) + '\n\n=== 同事的問題 ===\n' + q)) || {};
+  const r = { answer: M.dec(r0.answer), act: r0.act && Object.assign({}, r0.act, { text: M.dec(r0.act.text) }) };
   const answer = String(r.answer || '').trim().slice(0, 1500) || '（AI 沒有回答，請換個說法再問一次）';
   const a = askAct_(r.act, me);
   if (!a) return { answer };
@@ -77,6 +82,34 @@ function askRun_(q, me, owner, uid) {
   const id = Utilities.getUuid().replace(/-/g, '').slice(-16);
   C.put('askdraft:' + id, JSON.stringify({ o: owner, a }), 3600);
   return { answer, act: { id, type: a.type, say: a.say } };
+}
+
+/* 免費 AI：Groq（有 GROQ_KEY）→ 免費 Gemini；不用 Claude */
+function askKey_() { return aiProp_('GROQ_KEY') || aiProp_('GEMINI_KEY'); }
+function askAI_(text) {
+  const o = { schema: ASK_SCHEMA, max: 8000, gmodel: aiProp_('ASK_GEMINI_MODEL') };   // 免費額度不夠時可指定額度較多的 Flash-Lite
+  if (aiProp_('GROQ_KEY')) { try { return groqCall_(text, o); } catch (e) { if (!aiProp_('GEMINI_KEY')) throw e; console.log('groq', e); } }
+  return gemCall_([{ type: 'text', text }], o);
+}
+function groqCall_(text, o) {
+  const body = { model: aiProp_('GROQ_MODEL') || 'openai/gpt-oss-120b', temperature: 0, max_completion_tokens: o.max || 8000, response_format: { type: 'json_object' },
+    messages: [{ role: 'user', content: text + '\n\n只輸出一個 JSON 物件，符合這個 JSON Schema（每個欄位都要有，沒有就用空字串或空陣列）：' + JSON.stringify(o.schema) }] };
+  const r = UrlFetchApp.fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + aiProp_('GROQ_KEY') }, payload: JSON.stringify(body) });
+  const code = r.getResponseCode();
+  if (code === 429) throw new Error('Groq 429：免費額度用完或太頻繁，下次再試');
+  if (code >= 300) throw new Error('Groq ' + code + '：' + String(r.getContentText()).slice(0, 160));
+  const t = ((((JSON.parse(r.getContentText() || '{}').choices || [])[0] || {}).message || {}).content || '').replace(/^\s*```(?:json)?/, '').replace(/```\s*$/, '').trim();
+  return JSON.parse(t);
+}
+/* 名冊上的名字 ↔ 同仁A01（全名、簡稱都換；長的先換）。只換 2 個字以上的名字 */
+function askMask_() {
+  const P = linePeopleW_(), L = [];
+  P.forEach((p, i) => { const c = '同仁' + String.fromCharCode(65 + Math.floor(i / 99) % 26) + String(i % 99 + 1).padStart(2, '0'); [p.full, p.n].forEach(n => { n = String(n || '').trim(); if (n.length >= 2 && !L.some(x => x[0] === n)) L.push([n, c, p.full || p.n]); }); });
+  L.sort((a, b) => b[0].length - a[0].length);
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = L.length ? new RegExp(L.map(x => esc(x[0])).join('|'), 'g') : null, back = {};
+  L.forEach(x => { back[x[1]] = x[2]; });
+  return { enc: s => re ? String(s || '').replace(re, m => L.find(x => x[0] === m)[1]) : String(s || ''), dec: s => String(s || '').replace(/同仁[A-Z]\d{2}/g, m => back[m] || m) };
 }
 
 /* 檢查 AI 擬的更新，整理成確認時要做的事；不合格 → {err} */
@@ -120,7 +153,7 @@ function askDo_(id, owner, me, by, uid) {
   const a = o.a;
   if (a.type === 'notice') return lineNotice_(a.text, uid || '', by);
   if (a.type === 'cal') {
-    const r = meetingText_({ text: a.text }, true);
+    let r; AI_FREE = true; try { r = meetingText_({ text: a.text }, true); } finally { AI_FREE = false; }   // 辨識也用免費 Gemini
     return r.n ? `✓ 已放進行事曆 ${r.n} 筆：\n` + r.items.slice(0, 5).map(x => `・${lineMd_(x.d)}${x.t ? ' ' + x.t : ''} ${x.title}`).join('\n') : '沒有讀到日期，沒有放進行事曆。請寫清楚日期再問一次。';
   }
   if (!me) return '先選你是誰，才能幫你登記。';

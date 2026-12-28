@@ -30,7 +30,7 @@ dataGet_=k=>{this.reads(k);return this.store[k]?JSON.stringify(this.store[k]):''
 dataGetMany_=L=>{this.reads('many:'+L.length);return Object.fromEntries(L.map(k=>[k,this.store[k]?JSON.parse(JSON.stringify(this.store[k])):null]))};
 dataSet_=(k,v)=>{this.store[k]=JSON.parse(v);lineStale_([k])};
 meetingCalRead=()=>{this.reads('cal');return this.mc}; meetingRead=()=>({weeks:[]});
-calDocRun_=(doc,name)=>this.ai; aiCall_=(c,o)=>this.askAI(c,o); attSave_=()=>({id:'f1',own:1}); calWrite_=(k,o)=>{this.cal[k]=o};
+calDocRun_=(doc,name)=>this.ai; gemCall_=(c,o)=>this.askAI(c,o); attSave_=()=>({id:'f1',own:1}); calWrite_=(k,o)=>{this.cal[k]=o};
 studySS_=()=>this.studySS; studyUserKeys_=()=>Object.keys(this.store).filter(k=>k.indexOf('user/')===0);
 approved_=e=>String(e).slice(-12)==='@example.com';
 admin_=e=>e==='boss@example.com'; authOn=()=>this.auth!==false; sessEmail_=t=>({b:'boss@example.com',r:'r1@example.com'})[t]||'';
