@@ -1,6 +1,7 @@
 // 🤖 問 AI：科務入口（hub.html#ask）與 LINE「🤖 問 AI」共用。說明在 docs/LINE與手機通知.md「問 AI」。
 // 隱私：交給 AI 的只有非病人資料（行程、值班、休假、公告、科會待辦、晨會議程、出席調查、名冊上的名字），
-//       刀的內容、交班、癌症討論會、病歷都不讀；問題裡有像病歷號（7–10 位數字）或身分證字號的就不送。
+//       刀表只送白名單欄位（askOr_：房間、台序、時間、主刀、術式、器材；使用者 2026-12-28：刀表已去識別，可以接外部 AI），
+//       病人代碼、備註、原始文字不送；交班、癌症討論會、病歷都不讀；問題裡有像病歷號（7–10 位數字）或身分證字號的就不送。
 // 更新資料：AI 只「擬」（發公告、放進行事曆、週六不能上班、回覆活動出席），內容放快取 1 小時，
 //           本人按「確認」才用原本的函式寫入（lineNotice_、meetingText_、lineSat_、lineAtt_），權限照原本的。
 // 只用免費 AI，不用 Claude（使用者 2026-12-28：不要用到自己的 Claude 額度）：有 GROQ_KEY 先用 Groq（GROQ_MODEL，預設 openai/gpt-oss-120b），
@@ -24,7 +25,7 @@ const ASK_RULES = [
   '你是奇美醫院泌尿科的科務小幫手。只根據下面「科部資料」回答同事的問題；資料裡沒有的就說不知道，並告訴對方去哪個網站看，不要猜。',
   '回答用繁體中文，口語、簡短，日期寫成 1/9（五）這種格式。',
   '同事要你幫忙更新資料時，act 選對應的種類，answer 說明會做什麼並請他按確認；你不能直接寫入。只能做這四種：發公告、放進行事曆、登記週六不能上班（只有住院醫師）、回覆活動出席。其他的更新（排刀、交班、排班規則等）請他到對應網站自己改。',
-  '只是問問題時 act.type 用 none。資料裡不會有病人資料；同事問到病人的事，請他用院內 AI。',
+  '只是問問題時 act.type 用 none。刀表只有房間、台序、時間、主刀、術式、器材，沒有病人資料；同事問到病人的事（姓名、病歷、病情），請他用院內 AI。刀表的改動請他到刀房調度板改。',
 ].join('\n');
 const ASK_SITES = [
   '科務入口 hub.html：今天值班、公告、行程、各網站入口、我的今天、調查結果',
@@ -41,7 +42,7 @@ function askMe_(email) {
   return id ? linePeopleW_().find(p => p.id === id) || null : null;
 }
 
-/* 給 AI 的科部資料（純文字）。都是 Line.gs 原本給 LINE 看的摘要，刀只有台數 */
+/* 給 AI 的科部資料（純文字）。大多是 Line.gs 原本給 LINE 看的摘要；刀表另外用 askOr_ 只取白名單欄位 */
 function askCtx_(me, uid) {
   const d = lineToday_(), z = lineToday_(60), out = [];
   lineWarm_(['days/' + d, 'common/people', 'config/main', 'meeting/cal', 'calendar/events', 'meeting/plan', 'line/notices', 'line/polls', 'roster/rep'].concat(lineMonths_()));
@@ -50,6 +51,7 @@ function askCtx_(me, uid) {
   tryAdd(lineTodayText_);
   tryAdd(() => '🌙 接下來 7 天的值班\n' + [1, 2, 3, 4, 5, 6, 7].map(n => lineDuty_(lineToday_(n))).join('\n'));
   tryAdd(() => { const L = lineEvents_(d, z); return '🗓 接下來 60 天的活動\n' + (L.length ? L.slice(0, 60).map(x => `${x.d}（${lineDow_(x.d)}）${x.t ? x.t + ' ' : ''}${x.title}${x.place ? '＠' + x.place : ''}`).join('\n') : '沒有登記的活動'); });
+  tryAdd(askOr_);
   tryAdd(lineMorning_);
   tryAdd(lineNotices_);
   tryAdd(() => { const T = ((lineJson_('meeting/plan') || {}).todos || []).filter(x => x && !x.del && x.title && x.st !== 'done'); return T.length ? '📝 科會待辦（還沒完成）\n' + T.slice(0, 40).map(x => `・${x.title}${x.who ? '（' + x.who + '）' : ''}${x.due ? ' 期限 ' + x.due : ''}`).join('\n') : ''; });
@@ -60,6 +62,24 @@ function askCtx_(me, uid) {
   else out.push('🙋 問的人：還沒選自己是誰（要登記週六或出席，請他先選）');
   out.push('🔗 網站\n' + ASK_SITES);
   return out.join('\n\n').slice(0, 30000);
+}
+
+/* 刀表（今天起 4 天）：只送白名單欄位。pt（病人代碼）、note（自由備註）、raw（原始文字）、spec 等其他欄位一律不送 */
+const ASK_OR_DAYS = 4;
+function askOr_() {
+  const D = [], keys = [];
+  for (let i = 0; i < ASK_OR_DAYS; i++) { D.push(lineToday_(i)); keys.push('days/' + lineToday_(i)); }
+  const M = dataGetMany_(keys), cut = (x, n) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, n), out = [];
+  D.forEach((d, i) => {
+    const cs = ((M[keys[i]] || {}).cases || []).filter(Boolean);
+    if (!cs.length) return out.push(`${d}（${lineDow_(d)}）：刀表還沒匯入`);
+    const L = cs.slice().sort((a, b) => String(a.room).localeCompare(String(b.room), 'zh', { numeric: true }) || (+a.order || 0) - (+b.order || 0)).map(c => {
+      const eq = (Array.isArray(c.equip) ? c.equip : []).map(e => cut(e && (e.n || e), 20)).filter(Boolean).join('、');
+      return `・${cut(c.room, 8)} 房${c.order ? ' 第' + cut(c.order, 3) + '台' : ''}${c.eve ? '（小夜）' : ''}${c.time ? ' ' + cut(c.time, 11) : ''} ${cut(c.surgeon, 12)}：${(Array.isArray(c.procs) ? c.procs : []).map(x => cut(x, 80)).join('＋') || '術式未填'}${eq ? '［器材 ' + eq + '］' : ''}`;
+    });
+    out.push(`${d}（${lineDow_(d)}）${cs.length} 台\n` + L.slice(0, 60).join('\n'));
+  });
+  return '🔪 刀表（去識別，只有房間、台序、時間、主刀、術式、器材）\n' + out.join('\n');
 }
 
 /* 問一題 → {answer, act:{id,type,say}|null}。owner＝'l:LINE 使用者' 或 'w:email'，確認時要同一人 */
