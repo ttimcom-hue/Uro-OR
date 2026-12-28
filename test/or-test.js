@@ -145,7 +145,7 @@ const server = http.createServer((req, res) => {
   // 4g. 📡 各房即時進度（院內 or-live 讀智慧手術室上傳）：只在今天的「今日排程」顯示；手術中、完成、急診、急診等太久
   {
     const n0 = new Date(), today = `${n0.getFullYear()}-${String(n0.getMonth() + 1).padStart(2, '0')}-${String(n0.getDate()).padStart(2, '0')}`;
-    orLive = { ts: Date.now(), date: today, by: '測試', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '排刀(常規)', ps: '08:30', pe: '10:00', as: '08:40', ae: '09:50' }, { r: 'R5', s: '假主治', op: 'URS', t: '排刀(常規)', ps: '10:10', pe: '23:59', as: '10:20', ae: '' }, { r: 'R6', s: '假乙', op: 'PCNL', t: '急刀', ps: '13:00', pe: '15:00', as: '', ae: '' }], er: [{ w: 24, r: '', s: '假乙', ps: '' }] };
+    orLive = { ts: Date.now(), date: today, by: '測試', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '排刀(常規)', ps: '08:30', pe: '10:00', as: '08:40', ae: '09:50' }, { r: 'R5', s: '假主治', op: 'URS', t: '排刀(常規)', ps: '10:10', pe: '23:59', as: '10:20', ae: '' }, { r: 'R6', s: '假乙', op: 'PCNL', t: '急刀', ps: '13:00', pe: '15:00', as: '', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:00', pe: '03:00', as: '09:00', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:30', pe: '04:00', as: '09:30', ae: '' }], er: [{ w: 24, r: '', s: '假乙', ps: '' }] };
     await p.goto(BASE + 'index.html');
     await p.waitForSelector('nav.tabs', { timeout: 8000 });
     if (await p.$('[data-dtoday]')) await p.click('[data-dtoday]');
@@ -155,6 +155,8 @@ const server = http.createServer((req, res) => {
     const lt = await p.textContent('#liveCard');
     assert.ok(/各房即時進度/.test(lt) && /R5/.test(lt) && /R6/.test(lt) && /手術中/.test(lt) && /✓ 08:40–09:50/.test(lt) && /急刀/.test(lt) && /等超過 24 小時/.test(lt) && !/沒更新/.test(lt), '即時進度：' + lt);
     assert.ok(lt.indexOf('R5') < lt.indexOf('R6'), '房間照順序');
+    assert.strictEqual((lt.match(/手術中/g) || []).length, 2, '同房沒記結束的舊台不算手術中：' + lt);
+    assert.ok(/09:00 開始（沒記結束）/.test(lt) && !/03:00|04:00|23:59/.test(lt), '不顯示不可靠的預計結束：' + lt);
     // 不是今天：不顯示
     await p.click('[data-dstep="1"]');
     await p.waitForTimeout(300);

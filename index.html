@@ -714,11 +714,13 @@ async function liveRun(force){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.si
 function liveCard(){if(!LIVE||!day||day.date!==localISO()||LIVE.date!==day.date)return'';
  const now=new Date().toTimeString().slice(0,5),age=(Date.now()-LIVE.ts)/6e4,R={};for(const c of LIVE.rooms||[])(R[c.r||'?']=R[c.r||'?']||[]).push(c);
  const rk=Object.keys(R).sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
- const st=c=>c.ae?`<span class="note">✓ ${esc(c.as||'')}–${esc(c.ae)}</span>`:c.as?`<b style="color:#c0392b">● 手術中</b> ${esc(c.as)} 開始${c.pe?`，預計 ${esc(c.pe)} 結束`:''}${c.pe&&now>c.pe?' <b style="color:#c0392b">已超過預計</b>':''}`:`⏳ 預計 ${esc(c.ps||'—')}${c.pe?'–'+esc(c.pe):''}`;
+ const st=c=>c.ae?`<span class="note">✓ ${esc(c.as||'')}–${esc(c.ae)}</span>`:c.run?`<b style="color:#c0392b">● 手術中</b> ${esc(c.as)} 開始`:c.as?`<span class="note">✓ ${esc(c.as)} 開始（沒記結束）</span>`:`⏳ 預計 ${esc(c.ps||'—')}`;
  const em=c=>/急|777/.test(c.t||'')?' <b style="color:#fff;background:#c0392b;border-radius:4px;padding:0 4px">'+esc(c.t)+'</b>':'';
- const rows=rk.map(r=>{const L=R[r].slice().sort((a,b)=>(a.ps||a.as||'99').localeCompare(b.ps||b.as||'99'));const run=L.some(c=>c.as&&!c.ae),done=L.every(c=>c.ae);
+ const rows=rk.map(r=>{const L=R[r].map(c=>({...c})).sort((a,b)=>(a.ps||a.as||'99').localeCompare(b.ps||b.as||'99'));
+  /* 智慧手術室的預計結束不可靠（2026-12-28 實測常比開始晚 6 小時以上或跨日），不顯示；有些房沒記實際結束，所以同房只有最晚開始、還沒結束的那台算手術中 */
+  const lastAs=L.filter(c=>c.as).map(c=>c.as).sort().pop()||'';for(const c of L)c.run=!!(c.as&&!c.ae&&c.as===lastAs);const run=L.some(c=>c.run),done=L.every(c=>c.ae||(c.as&&!c.run));
   return`<div style="padding:4px 0;border-top:1px solid #eee"><b>${esc(r)}</b> ${run?'🔴':done?'✅':'⏳'}<div style="padding-left:12px">${L.map(c=>`<div>${st(c)}　${esc(c.s||'')}${c.op?' · '+esc(c.op):''}${em(c)}</div>`).join('')}</div></div>`}).join('');
- const er=(LIVE.er||[]).map(e=>`<li>等超過 ${e.w} 小時：${esc(e.s||'')}${e.r?' · '+esc(e.r):''}${e.ps?' · 預計 '+esc(e.ps):''}</li>`).join('');
+ const er=(LIVE.er||[]).map(e=>`<li>等超過 ${e.w} 小時：${esc(e.s||'')}${e.r&&e.r!=='ER'?' · '+esc(e.r):' · 還沒排房'}${e.ps&&e.ps!=='00:00'?' · 預計 '+esc(e.ps):''}</li>`).join('');
  return`<section class="card" id="liveCard" style="padding:8px 12px"><b>📡 各房即時進度</b> <span class="note">智慧手術室 ${esc(fmtTs(LIVE.ts))} 更新${age>20?' · <b style="color:#c0392b">超過 20 分鐘沒更新，院內電腦的 or-live 可能停了</b>':''}</span>${rows||'<p class="note">今天智慧手術室沒有泌尿科的刀</p>'}${er?`<div style="margin-top:6px"><b>⚠ 急診刀等太久</b><ul style="margin:2px 0 0 18px;padding:0">${er}</ul></div>`:''}</section>`}
 
 let rosterSyncAt=Date.now();setInterval(()=>{try{impMetaCheck();rosterDuty();if(Date.now()-rosterSyncAt>3e5){rosterSyncAt=Date.now();rosterSync()}const a=document.activeElement;if(tab==='er'&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))loadER()}catch(e){}},45000);
