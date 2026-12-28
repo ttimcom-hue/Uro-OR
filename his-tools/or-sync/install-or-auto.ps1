@@ -16,7 +16,8 @@ $ps = Join-Path $root 'or-auto.ps1'
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $ps + '" -Run')
 $trig = @(); foreach ($t in ($times -split ',')) { $t = $t.Trim(); if ($t -match '^\d{1,2}:\d{2}$') { $trig += New-ScheduledTaskTrigger -Daily -At $t } }
 if (-not $trig.Count) { Write-Host ('AutoTimes 寫法不對：' + $times); return }
-$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name   # 網域或電腦名稱\帳號（帳號和電腦同名時只給帳號會「參數錯誤」）
+$principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
 $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 60) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $tn -Action $action -Trigger $trig -Principal $principal -Settings $set -Force | Out-Null
 Write-Host ('已設定 or-auto 排程：每天 ' + $times + '。紀錄在 out\or-auto.log。要移除：uninstall-or-auto.bat')

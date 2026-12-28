@@ -12,8 +12,9 @@ if ($Remove) {
 }
 $ps = Join-Path $root 'or-live.ps1'
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $ps + '" -Loop')
-$trig = @((New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME), (New-ScheduledTaskTrigger -Daily -At '07:00'))
-$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name   # 網域或電腦名稱\帳號（帳號和電腦同名時只給帳號會「參數錯誤」）
+$trig = @((New-ScheduledTaskTrigger -AtLogOn -User $me), (New-ScheduledTaskTrigger -Daily -At '07:00'))
+$principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
 $set = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
 Register-ScheduledTask -TaskName $tn -Action $action -Trigger $trig -Principal $principal -Settings $set -Force | Out-Null
 Start-ScheduledTask -TaskName $tn

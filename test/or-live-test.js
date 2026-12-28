@@ -47,6 +47,13 @@ assert.strictEqual(post({ action: 'orLive', key, data: { date: '2026-12-28', roo
 assert.strictEqual(post({ action: 'orLive', key, data: { date: '12/28', rooms: [] } }).err, 'date');
 assert.strictEqual(post({ action: 'orLive', key, data: { date: '2026-12-28', rooms: [{ r: 'R5', ps: '2026-12-28 08:30' }] } }).value && store['orauto/live'].rooms[0].ps, '', '時間只收 HH:MM');
 post({ action: 'orLive', key, data });
+// 2b. 急診刀（病患手術資訊）與明天術房清單：一樣白名單、6 位以上數字拒收
+post({ action: 'orLive', key, data: Object.assign({}, data, { erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', ps: '15:00', patientName: '測試甲' }], tmr: { date: '2026-12-29', n: 9, stable: true, first: '2026-12-28 23:10', rows: [{ r: 'R5', s: '假主治', op: 'TURP', t: '常規刀', ps: '08:30', no_rec_patient: '90000001' }] } }) });
+assert.deepStrictEqual(store['orauto/live'].erq, [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', ps: '15:00' }]);
+assert.deepStrictEqual(store['orauto/live'].tmr, { date: '2026-12-29', n: 1, stable: true, first: '2026-12-28 23:10', rows: [{ r: 'R5', s: '假主治', op: 'TURP', t: '常規刀', ps: '08:30' }] }, '台數以實際筆數為準');
+assert.ok(!/測試甲|90000001/.test(JSON.stringify(store)));
+assert.strictEqual(post({ action: 'orLive', key, data: Object.assign({}, data, { tmr: { date: '2026-12-29', rows: [{ op: 'x 1234567' }] } }) }).err, 'mrn');
+post({ action: 'orLive', key, data });
 // 3. 公開讀不到、蓋不掉；核可帳號讀得到；陌生人、上傳金鑰讀不到；since 之後沒新的只回 ts
 assert.ok(!get({ key: 'orauto/live' }).value, '公開 ?key= 讀不到');
 assert.strictEqual(post({ key: 'orauto/live', value: 1 }).err, 'key');
@@ -60,7 +67,10 @@ const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'o
 assert.ok(ps[0] === 0xEF && ps[1] === 0xBB && ps[2] === 0xBF, 'or-live.ps1 要有 UTF-8 BOM');
 const src2 = ps.toString('utf8');
 const calls = [...new Set([...src2.matchAll(/Icc '(\/\w+)'/g)].map(m => m[1]))].sort();
-assert.deepStrictEqual(calls, ['/FormIccHomeDetail', '/ListIccChartPatiDetail', '/ListIccHomeCountDetail', '/SysFormPara01'], '只能呼叫這幾個查詢：' + calls);
+assert.deepStrictEqual(calls, ['/FormIccHomeDetail', '/ListIccChartPatiDetail', '/ListIccHomeCountDetail', '/ListOpSche', '/SysFormPara01'], '只能呼叫這幾個查詢：' + calls);
+const urls = [...new Set([...src2.matchAll(/'\/imedtac\/[\w\/]+'/g)].map(m => m[0]))];
+assert.deepStrictEqual(urls, ["'/imedtac/IDB/patientFindByParams'"], 'imedtac 只能讀病患手術資訊：' + urls);
+assert.strictEqual((src2.match(/UploadString\(/g) || []).length, 2, '只有兩個地方送請求到院內系統');
 for (const bad of ['EditRoomOpen', 'dragAndDrop', 'scheduleid_move', 'time_plan_change', 'Edit', 'Save', 'Update', 'Del'].map(x => "'/" + x)) assert.ok(!src2.includes(bad), '不能呼叫寫入功能 ' + bad);
 const outKeys = [...src2.matchAll(/\[ordered\]@\{([^}]*)\}/g)].map(m => m[1]).join(' ');
 for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'no_bed', 'age_patient']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
@@ -68,4 +78,5 @@ assert.ok(/-replace '\\d\{6,\}'/.test(src2), '要遮 6 位以上數字');
 const inst = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'install-or-live.ps1'), 'utf8');
 assert.ok(/-AtLogOn/.test(inst) && /IgnoreNew/.test(inst) && /RunLevel Limited/.test(inst), '背景排程：登入就跑、不重複開、不用系統管理員');
 assert.ok(!/shutdown|powercfg|Highest/i.test(inst), '不能改關機或電源設定、不能要系統管理員');
+assert.ok(/WindowsIdentity\]::GetCurrent\(\)\.Name/.test(inst) && !/USERNAME/.test(inst), '帳號要給「網域或電腦\帳號」（帳號和電腦同名時只給帳號會參數錯誤）');
 console.log('各房即時進度測試通過');

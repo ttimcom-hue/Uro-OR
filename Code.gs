@@ -889,7 +889,10 @@ function orGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw ne
 const OR_LIVE_KEY='orauto/live';
 function orLiveClean_(d){const S=(v,n)=>{const t=String(v==null?'':v).replace(/[\r\n\t]+/g,' ').trim().slice(0,n);if(/\d{6,}/.test(t))throw new Error('mrn');return t},H=v=>{const t=String(v||'');return/^\d{2}:\d{2}$/.test(t)?t:''};
   if(!d||!/^\d{4}-\d{2}-\d{2}$/.test(String(d.date||'')))throw new Error('date');const R=Array.isArray(d.rooms)?d.rooms:[],E=Array.isArray(d.er)?d.er:[];if(R.length>200||E.length>100)throw new Error('size');
-  return{date:d.date,rooms:R.map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps),pe:H(x.pe),as:H(x.as),ae:H(x.ae)})),er:E.map(x=>({w:+x.w===48?48:24,r:S(x.r,12),s:S(x.s,12),ps:H(x.ps)}))}}
+  return{date:d.date,rooms:R.map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps),pe:H(x.pe),as:H(x.as),ae:H(x.ae)})),er:E.map(x=>({w:+x.w===48?48:24,r:S(x.r,12),s:S(x.s,12),ps:H(x.ps)})),erq:(Array.isArray(d.erq)?d.erq:[]).slice(0,100).map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),st:S(x.st,10),ps:H(x.ps)})),tmr:orLiveTmr_(d.tmr,S,H)}}
+// 明天的術房清單（ListOpSche）：台數、是否連兩次一樣（stable）、第一次出現的時間（yyyy-MM-dd HH:mm），每台只有房號、主刀、術式、刀種、時間
+function orLiveTmr_(t,S,H){if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date||'')))return null;const R=(Array.isArray(t.rows)?t.rows:[]).slice(0,200);
+  return{date:t.date,n:R.length,stable:!!t.stable,first:/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(t.first||''))?t.first:'',rows:R.map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps)}))}}
 function orLive_(b){const e=orTokEmail_(b.key);if(!e)throw new Error('auth');const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];dataSet_(OR_LIVE_KEY,JSON.stringify(v));return{ts:v.ts}}
 function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');if(!v)return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts};return v}
 // ===== 黃部長交班單 → 調度板術前資料（即時讀取，只回傳數值，不回傳姓名、病歷號、床號，也不存進同步資料） =====
