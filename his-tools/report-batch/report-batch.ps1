@@ -406,18 +406,21 @@ function Click-Row([IntPtr]$lv, [int]$i, [int]$x) {
 
 # qrylab 的主畫面：這個程式看得到的 VB6 表單（ThunderRT6Form…）裡子視窗最多的那個
 # （程式的 MainWindowHandle 有時是看不見的 ThunderRT6Main，2026-12-28 院內實測）
-function Get-HisControls {
+# qrylab 看得到的 VB6 表單（ThunderRT6Form…）
+function Get-QryForms {
   Init-HisApi
   $pids = @(Get-Process -Name $His.Process -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
-  if (-not $pids.Count) { return $null }
-  $w = [IntPtr]::Zero; $best = -1
+  $out = @()
+  if (-not $pids.Count) { return $out }
   foreach ($t in [RbHis]::TopWindows()) {
     if ($pids -notcontains [int][RbHis]::PidOf($t)) { continue }
     if (-not [RbHis]::IsWindowVisible($t) -or [RbHis]::ClassOf($t) -notlike 'ThunderRT6Form*') { continue }
-    $n = @([RbHis]::Children($t)).Count
-    if ($n -gt $best) { $best = $n; $w = $t }
+    if (@([RbHis]::Children($t)).Count -lt 20) { continue }   # 主畫面有上百個子視窗；小對話框不算
+    $out += , $t
   }
-  if ($w -eq [IntPtr]::Zero) { return $null }
+  return $out
+}
+function Get-HisControlsFor([IntPtr]$w) {
   return @{
     Win      = $w
     Mrn      = [RbHis]::FindById($w, $His.IdMrn)
@@ -426,6 +429,12 @@ function Get-HisControls {
     Query    = [RbHis]::FindById($w, $His.IdQuery)
     List     = [RbHis]::FindReportList($w)
   }
+}
+function Get-HisControls {
+  $w = [IntPtr]::Zero; $best = -1
+  foreach ($t in (Get-QryForms)) { $n = @([RbHis]::Children($t)).Count; if ($n -gt $best) { $best = $n; $w = $t } }
+  if ($w -eq [IntPtr]::Zero) { return $null }
+  return (Get-HisControlsFor $w)
 }
 function Get-HisMissing($c) {
   $names = @{ Mrn = '病歷號欄(103)'; Category = '檢查種類(64)'; Time = '院區時間(63)'; Query = '查詢鈕(68)'; List = '報告列表' }
@@ -896,6 +905,24 @@ function Test-QryPatient($c, [string]$mrn, $page) {
   if ($q.Id -and $q.Name -and $page.Id -and $q.Id -eq $page.Id -and @($page.Texts | Where-Object { $_ -eq $q.Name -or $_.Contains($q.Name) }).Count) { return 'id+name' }
   return ''
 }
+# 核對 qrylab 的病人（可以等一下）：病歷號欄暫時空白（剛打開或查詢中）就等，最多 $sec 秒；讀到別人的病歷號立刻回傳空字串
+function Confirm-QryPatient($c, [string]$mrn, $page, [int]$sec) {
+  $deadline = (Get-Date).AddSeconds($sec)
+  do {
+    $m = if ($c.Mrn -ne [IntPtr]::Zero) { (([RbHis]::GetText($c.Mrn)) -replace '\s', '') } else { '' }
+    if (Is-Mrn $m) { if ($m -eq $mrn) { return 'mrn' } else { return '' } }
+    $h = Test-QryPatient $c $mrn $page
+    if ($h) { return $h }
+    Start-Sleep -Milliseconds 500
+  } while ((Get-Date) -lt $deadline)
+  return ''
+}
+# 等 qrylab 的病歷號欄出現病歷號（剛打開時可能還是空的），最多 $sec 秒；讀不到回傳空字串
+function Wait-QryMrnText($c, [int]$sec) {
+  $deadline = (Get-Date).AddSeconds($sec)
+  do { $m = (([RbHis]::GetText($c.Mrn)) -replace '\s', ''); if (Is-Mrn $m) { return $m }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $deadline)
+  return ''
+}
 # qrylab 報告全文格：同一個位置可能疊了兩格（RichText 和一般文字框，依報告種類顯示其中一格），所以都讀、看哪一格換了
 function Get-QryTextBoxes([IntPtr]$w) {
   if ($Sum.IdText -gt 0) { return @([RbHis]::FindById($w, $Sum.IdText)) }
@@ -919,8 +946,8 @@ function Wait-TextChange($hs, $prev) {
   }
   return $null
 }
-function Close-Qry {
-  $c = Get-HisControls
+function Close-Qry([IntPtr]$w = [IntPtr]::Zero) {
+  $c = if ($w -ne [IntPtr]::Zero) { if ([RbHis]::IsWindow($w)) { Get-HisControlsFor $w } else { $null } } else { Get-HisControls }
   if (-not $c) { return $true }
   $b = [RbHis]::FindByText($c.Win, '結束')
   if ($b -ne [IntPtr]::Zero) { [RbHis]::ClickButton($b) } else { [void][RbHis]::PostMessage($c.Win, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }   # WM_CLOSE
@@ -940,7 +967,7 @@ function Wait-QryOpen {
 
 # 收一位：選檢查種類 → 每個時間範圍查一次 → 逐列點，等下方報告全文真的換了才存（沒換＝NOT_GOT）
 function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [string]$use, $fieldNames, $rows) {
-  $got = 0
+  $got = 0; $script:CollectCut = $false
   $tbs = @(Get-QryTextBoxes $c.Win)
   if (-not $tbs.Count) { Write-Host '  找不到 qrylab 的報告全文格，這位略過（請跑「檢查病歷彙總畫面」）' -ForegroundColor Red; return -1 }
   if ($Src.HisCategory) {
@@ -957,13 +984,14 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
     [RbHis]::ClickButton($c.Query)
     $n = Wait-ListStable $c.List
     for ($i = 0; $i -lt $n; $i++) {
-      if (-not (Test-QryPatient $c $mrn $page)) { Write-Host '  qrylab 的病人對不上了，停止這位' -ForegroundColor DarkYellow; return $got }
+      if (-not (Confirm-QryPatient $c $mrn $page 6)) { $script:CollectCut = $true; Write-Host '  qrylab 的病人對不上了（或病歷號一直讀不到），停止這位：標成「未收完」' -ForegroundColor DarkYellow; return $got }
       $txt = $null
       if (Click-Row $c.List $i $His.RowClickX) { $txt = Wait-TextChange $tbs $last }
       if ($null -eq $txt) { [RbHis]::KeyToRow($c.List, $i); $txt = Wait-TextChange $tbs $last }   # 備案：鍵盤
       $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; TimeRange = $t; Row = ($i + 1) }
       if ($null -eq $txt) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = 'NOT_GOT'; $rows.Add([PSCustomObject]$base); continue }
       $last = Get-BoxTexts $tbs
+      if (-not (Confirm-QryPatient $c $mrn $page 3)) { $script:CollectCut = $true; Write-Host '  讀完報告後核對病人對不上，這份不存，停止這位：標成「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
       if ($seenTxt.ContainsKey($txt)) { continue }
       $seenTxt[$txt] = $true
       if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { continue }
@@ -1003,7 +1031,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'summary'; source = $listSource; requested = $ids.Count; use = $useName; reason = $reasonShow; purpose = ('"' + $purpose + '"') }
   $fieldNames = Get-FieldNames $Src
   $rows = New-Object System.Collections.Generic.List[object]
-  $ok = 0; $skip = 0; $reports = 0; $stop = ''; $prevPageId = ''; $how = @{}
+  $ok = 0; $skip = 0; $reports = 0; $stop = ''; $prevPageId = ''; $how = @{}; $saved = 0; $written = ''
   Write-Host ("病歷彙總（主題 {0}，{1} 位）：不要動病歷彙總和 qrylab；按 Q 停止。" -f $Src.Name, $ids.Count) -ForegroundColor Cyan
   try {
     if (-not (Close-Qry)) { $stop = 'qrylab 關不掉（請先手動按「結束」）'; return }
@@ -1042,20 +1070,23 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
       if (-not (Click-Dom $lab[0].El)) { & $mark 'LAB_FAIL'; $skip++; Write-Host '  按不到「檢驗」，跳過' -ForegroundColor DarkYellow; continue }
       $c = Wait-QryOpen
       if (-not $c) { & $mark 'QRY_FAIL'; $skip++; Write-Host '  qrylab 沒有打開，跳過' -ForegroundColor DarkYellow; continue }
-      $h = Test-QryPatient $c $mrn $page
+      $h = Confirm-QryPatient $c $mrn $page 10
       if (-not $h) { & $mark 'MISMATCH'; $skip++; Write-Host '  qrylab 的病人和這位對不上，跳過' -ForegroundColor DarkYellow }
       else {
         $how[$h] = 1 + [int]$how[$h]
         $g = Collect-SumPatient $c $Src $mrn $page $runId $useName $fieldNames $rows
         if ($g -lt 0) { & $mark 'NO_TEXTBOX'; $skip++ }
+        elseif ($script:CollectCut) { $reports += $g; $skip++; & $mark 'INCOMPLETE'; Write-Host ("  第 {0} 位未收完（收到 {1} 份，CSV 標 INCOMPLETE），之後可以重跑這位" -f ($i + 1), $g) -ForegroundColor Yellow }
         else { $reports += $g; $ok++; if (-not $g) { & $mark 'NO_REPORT' }; Write-Host ("  第 {0} 位完成（核對方式 {1}）：收 {2} 份報告" -f ($i + 1), $h, $g) -ForegroundColor Green }
       }
+      if ($rows.Count -gt $saved) { $written = Save-Rows ($rows.GetRange($saved, $rows.Count - $saved)) $outCsv $runId; $saved = $rows.Count }   # 每位收完就存，視窗被關也不會整批遺失
       if (-not (Close-Qry)) { $stop = 'qrylab 關不掉，無法確保下一位是新的畫面'; break }
       if ($i -lt $ids.Count - 1) { Start-Sleep -Seconds $Cfg.FixedWaitSec }
     }
   } finally {
     $hs = (($how.Keys | Sort-Object | ForEach-Object { $_ + '=' + $how[$_] }) -join ' ')
-    if ($rows.Count -gt 0) { $written = Save-Rows $rows $outCsv $runId; Write-Host ("寫入（本機）{0}" -f $written) -ForegroundColor Green; if ($Deid) { Emit-Deid $rows $runId $Src.Name } }
+    if ($rows.Count -gt $saved) { $written = Save-Rows ($rows.GetRange($saved, $rows.Count - $saved)) $outCsv $runId; $saved = $rows.Count }
+    if ($rows.Count -gt 0) { Write-Host ("寫入（本機）{0}" -f $written) -ForegroundColor Green; if ($Deid) { Emit-Deid $rows $runId $Src.Name } }
     Write-Host ''
     if ($stop) { Write-Host ('整批停止：' + $stop) -ForegroundColor Red }
     Write-Host ("結果：完成 {0} 位、跳過 {1} 位、共 {2} 份報告；核對方式 {3}" -f $ok, $skip, $reports, $hs) -ForegroundColor Cyan
@@ -1082,36 +1113,53 @@ function Invoke-SumFollow($Src, [string]$use, [string]$purpose, [string]$listPat
   Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'sumfollow'; source = $srcLabel; use = $useName; reason = '使用者每位自己選'; purpose = ('"' + $purpose + '"') }
   $fieldNames = Get-FieldNames $Src
   $rows = New-Object System.Collections.Generic.List[object]
-  $done = @{}; $patients = 0; $reports = 0; $lastWin = [IntPtr]::Zero
+  $done = @{}; $patients = 0; $reports = 0; $cut = 0; $lastWin = [IntPtr]::Zero; $saved = 0; $written = ''
   $noPage = @{ Id = ''; Texts = @() }
   Write-Host ("病歷彙總跟隨（主題 {0}，用途 {1}，最多 {2} 位）：" -f $Src.Name, $useName, $Cfg.MaxCount) -ForegroundColor Cyan
   Write-Host '  請在病歷彙總自己查詢、選調閱理由、按「檢驗」。qrylab 打開後工具會自動收，收完自動按「結束」。按 Q 結束。' -ForegroundColor Cyan
+  # 開始前就開著的 qrylab 不收（不知道是哪位、什麼時候開的），請使用者先關掉
+  $old = @{}; foreach ($w in (Get-QryForms)) { $old[[string]$w] = $true }
+  if ($old.Count) { Write-Host ('  現在已經開著 {0} 個 qrylab：這些不會收。請先按它的「結束」關掉，再從病歷彙總按「檢驗」重開。' -f $old.Count) -ForegroundColor Yellow }
+  $multiWarned = $false
   try {
     while ($patients -lt $Cfg.MaxCount) {
       if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true); if ($key.Key -eq 'Q') { break } }
-      $c = Get-HisControls
-      if (-not $c -or $c.Win -eq $lastWin -or (Get-HisMissing $c).Count) { Start-Sleep -Milliseconds 800; continue }
+      $forms = @(Get-QryForms | Where-Object { -not $old.ContainsKey([string]$_) -and $_ -ne $lastWin })
+      $alive = @(Get-QryForms)
+      if ($alive.Count -gt 1) { if (-not $multiWarned) { Write-Host '  同時開著好幾個 qrylab，分不出是哪一位：請只留一個（其他按「結束」）。' -ForegroundColor Yellow; $multiWarned = $true }; Start-Sleep -Milliseconds 800; continue }
+      $multiWarned = $false
+      if ($forms.Count -ne 1) { Start-Sleep -Milliseconds 800; continue }
       Start-Sleep -Milliseconds 1500
-      $c = Get-HisControls
-      if (-not $c -or (Get-HisMissing $c).Count) { continue }
+      if (-not [RbHis]::IsWindow($forms[0])) { continue }
+      $c = Get-HisControlsFor $forms[0]
+      if ((Get-HisMissing $c).Count) { Start-Sleep -Milliseconds 800; continue }
       $lastWin = $c.Win
-      $mrn = (([RbHis]::GetText($c.Mrn)) -replace '\s', '')
-      if (-not (Is-Mrn $mrn)) { Write-Host '  讀不到 qrylab 的病歷號，這位不收（請按「結束」後重開）' -ForegroundColor DarkYellow; continue }
+      $mrn = Wait-QryMrnText $c 15
+      if (-not (Is-Mrn $mrn)) { Write-Host '  等了 15 秒還是讀不到 qrylab 的病歷號，這位不收（請按「結束」後重開）' -ForegroundColor DarkYellow; continue }
       if ($allowed -and -not $allowed.ContainsKey($mrn)) { Write-Host '  這位不在清單裡，不收' -ForegroundColor DarkYellow; continue }
       if ($done.ContainsKey($mrn)) { Write-Host '  這位這次已經收過，不重複收' -ForegroundColor DarkYellow; continue }
       $patients++
       Write-Host ("  第 {0} 位：收報告中…（病歷號不顯示；不要動 qrylab）" -f $patients)
+      Start-Sleep -Milliseconds 800
       $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $useName; PatientId = $mrn; TimeRange = ''; Row = '' }
       $g = Collect-SumPatient $c $Src $mrn $noPage $runId $useName $fieldNames $rows
-      if ($g -le 0) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $(if ($g -lt 0) { 'NO_TEXTBOX' } else { 'NO_REPORT' }); $rows.Add([PSCustomObject]$base) }
       if ($g -gt 0) { $reports += $g }
-      $done[$mrn] = $true
-      Write-Host ("  第 {0} 位完成：收 {1} 份報告" -f $patients, [Math]::Max($g, 0)) -ForegroundColor Green
-      if (Close-Qry) { Write-Host '  已關掉 qrylab，請在病歷彙總查下一位。' -ForegroundColor Cyan } else { Write-Host '  qrylab 關不掉，請自己按「結束」再查下一位。' -ForegroundColor Yellow }
+      if ($g -ge 0 -and $script:CollectCut) {
+        foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = 'INCOMPLETE'; $rows.Add([PSCustomObject]$base)
+        $cut++; $patients--
+        Write-Host ("  這位未收完（收到 {0} 份，CSV 標 INCOMPLETE）。可以再查一次這位重收。" -f $g) -ForegroundColor Yellow
+      } else {
+        if ($g -le 0) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $(if ($g -lt 0) { 'NO_TEXTBOX' } else { 'NO_REPORT' }); $rows.Add([PSCustomObject]$base) }
+        $done[$mrn] = $true
+        Write-Host ("  第 {0} 位完成：收 {1} 份報告" -f $patients, [Math]::Max($g, 0)) -ForegroundColor Green
+      }
+      if ($rows.Count -gt $saved) { $written = Save-Rows ($rows.GetRange($saved, $rows.Count - $saved)) $outCsv $runId; $saved = $rows.Count }   # 每位收完就存
+      if (Close-Qry $c.Win) { Write-Host '  已關掉 qrylab，請在病歷彙總查下一位。' -ForegroundColor Cyan } else { Write-Host '  qrylab 關不掉，請自己按「結束」再查下一位。' -ForegroundColor Yellow }
     }
   } finally {
-    if ($rows.Count -gt 0) { $written = Save-Rows $rows $outCsv $runId; Write-Host ("寫入（本機）{0}" -f $written) -ForegroundColor Green; if ($Deid) { Emit-Deid $rows $runId $Src.Name } }
-    Write-Host ("結果：{0} 位、共 {1} 份報告。請把這行貼回給 Claude（不含病歷號），並打開 CSV 核對。" -f $patients, $reports) -ForegroundColor Cyan
+    if ($rows.Count -gt $saved) { $written = Save-Rows ($rows.GetRange($saved, $rows.Count - $saved)) $outCsv $runId; $saved = $rows.Count }
+    if ($rows.Count -gt 0) { Write-Host ("寫入（本機）{0}" -f $written) -ForegroundColor Green; if ($Deid) { Emit-Deid $rows $runId $Src.Name } }
+    Write-Host ("結果：完成 {0} 位、未收完 {1} 次、共 {2} 份報告。請把這行貼回給 Claude（不含病歷號），並打開 CSV 核對。" -f $patients, $cut, $reports) -ForegroundColor Cyan
     Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'sumfollow'; source = $srcLabel; requested = $patients; captured = $reports; use = $useName; note = 'done' }
   }
 }

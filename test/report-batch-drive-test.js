@@ -61,4 +61,10 @@ assert.ok(/function Show-Gui/.test(menu) && /（請選，沒有預設）/.test(m
 assert.ok(/'開始前請確認', 'YesNo'/.test(menu) && /'-Yes', '-ListOnce'/.test(menu), '視窗介面開始前要確認，清單用暫存檔');
 assert.ok(/if \(\$ListOnce\) \{ Remove-Item -LiteralPath \$path/.test(ps), '暫存清單讀完就刪');
 assert.ok(/\$Sum\.Reasons -contains \$PickReason/.test(ps), '視窗介面傳來的理由要在清單上');
+// 跟隨模式（Tim 2026-12-28 實跑）：中途對不上標未收完、存檔前再核對、開始前已開的 qrylab 不收、每位收完就存
+assert.ok(/'INCOMPLETE'/.test(sm) && /\$script:CollectCut = \$true/.test(sm), '中途對不上要標 INCOMPLETE，不能算完成');
+assert.ok(/存檔前再核對一次/.test(sm), '讀完報告、存檔前要再核對病人');
+assert.ok(/開始前就開著的 qrylab 不收/.test(sm) && /同時開著好幾個 qrylab/.test(sm), '跟隨模式不收開始前已開的 qrylab，多個 qrylab 時不收');
+assert.ok((sm.match(/每位收完就存/g) || []).length >= 2, '每位收完就存檔');
+assert.ok(/if \(Is-Mrn \$m\) \{ if \(\$m -eq \$mrn\) \{ return 'mrn' \} else \{ return '' \} \}/.test(sm), '讀到別人的病歷號要立刻停');
 console.log('✓ report-batch-drive-test 全部通過');
