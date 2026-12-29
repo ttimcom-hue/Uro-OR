@@ -271,6 +271,8 @@ const server = http.createServer((req, res) => {
       assert.strictEqual(yc[0].note, '昨天備註', '過去日期備註保留');
       assert.strictEqual(yc[1].room, '6', '過去日期對不到的不動');
       assert.strictEqual(yc.length, 2, '過去日期不新增');
+      const pc = await p.textContent('#liveCard');
+      assert.ok(/術房清單：2 台，對到 1 台/.test(pc) && /✗ 假辛 TURBT/.test(pc) && /R9/.test(pc), '過去日期摘要：' + pc);
       await p.click('[data-dtoday]'); }
     // 急診刀分頁：智慧手術室急診刀、等候粗估；對得到的急診刀卡也標上
     await p.click('[data-act="tab"][data-k="er"]');
