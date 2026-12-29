@@ -58,8 +58,17 @@ const FH = []; for (let m = 0; m < 12; m++) { const o = RP.follow({ vs: FV, ppl:
   if (m) Object.keys(o).forEach(v => { if (v !== 'V2') assert.notStrictEqual(o[v], FH[0][v], '連續 ' + v) }); FH.unshift(o) }
 { const o = RP.follow({ vs: FV, ppl: FP, pgy: ['p:PGY1'], cur: { V0: { w: 'd', lk: 1 }, V4: { w: 'f' } }, hist: [], mode: 'fill' }); assert.deepStrictEqual([o.V0, o.V4], ['d', 'f'], '鎖定、只補空的不動') }
 { const o = RP.follow({ vs: FV, ppl: [], pgy: [], cur: {}, hist: [], mode: 'all' }); assert.deepStrictEqual(o, {}, '沒人可配不會壞') }
+// 最高級別、跟他的人不再跟別人、盡量不配這個月有請假的人
+{ const P = [['a', 'R5'], ['b', 'R4'], ['c', 'R3'], ['d', 'R1']].map(([i, lv]) => ({ id: i, lv })), V = [{ id: 'H', c: { k: 'r', min: 3, max: 4, one: 1, lv: 1 } }, ...[1, 2, 3, 4, 5, 6].map(i => ({ id: 'V' + i, c: {} }))];
+  assert(!RP.fwOk(V[0].c, 'a', Object.fromEntries(P.map(p => [p.id, p]))), 'R5 超過最高級別');
+  const o = RP.follow({ vs: V, ppl: P, pgy: [], cur: {}, hist: [], mode: 'all', off: ['b'] }); assert.strictEqual(o.H, 'c', '有請假的盡量不配'); assert.strictEqual(Object.values(o).filter(w => w === 'c').length, 1, '跟他的人不再跟別人');
+  assert.strictEqual(RP.follow({ vs: V, ppl: P.filter(p => p.id !== 'c'), pgy: [], cur: {}, hist: [], mode: 'all', off: ['b'] }).H, 'b', '沒別人時還是可以配請假的') }
 { const vi = n => ({ 假主治: 'V1', 假部長: 'V0' })[n] || '', wi = n => ({ 甲: 'a', 乙: 'b' })[n] || '', r = RP.fwParse('\t1月\t12月\t11月\n假部長\t甲\t\t乙\n假主治\tR1甲\tPGY2\t沒這人\n離職的\t甲\t甲\t甲\n規則\t假部長\t只配住院醫師 R3以上 不含：乙\n規則\t假主治\t不配', '2026-12-26', vi, wi);
   assert.deepStrictEqual(r.m, { '2027-01': { V0: 'a', V1: 'a' }, '2026-11': { V0: 'b' }, '2026-12': { V1: 'p:PGY2' } }, '空白格不會錯位'); assert.deepStrictEqual(r.rule, { V0: { k: 'r', min: 3, no: ['b'] }, V1: { k: 'x' } }); assert.deepStrictEqual(r.bad, ['沒這人', '離職的']) }
 assert.deepStrictEqual(RP.fwParse('\t2026-12\t2026-11\nX\tPGY 新人\t甲', '2026-12-26', () => 'V', () => 'a').m, { '2026-12': { V: 'p:新人' }, '2026-11': { V: 'a' } });
 assert.deepStrictEqual(RP.fwParse('2026-12\t2026-11\t2026-10\nX\t甲\t\t甲', '2026-12-26', () => 'V', () => 'a').m, { '2026-12': { V: 'a' }, '2026-10': { V: 'a' } }, '左上角空白格掉了也不會錯位');
+// 跟主治的人請長假：跨月的年休只算這個月、不可值班不算、2 天不算、有人代理就不提醒
+{ const lv = [{ k: 'a', a: '2026-12-28', b: '2027-01-10', why: '年休' }, { k: 'a', a: '2027-01-20', b: '2027-01-21', why: '公假' }, { k: 'b', a: '2027-01-05', b: '2027-01-05', why: '不可值班' }, { k: 'b', a: '2027-01-06', b: '2027-01-06', why: '不可值班' }, { k: 'b', a: '2027-01-07', b: '2027-01-07', why: '不可值班' }];
+  assert.deepStrictEqual(RP.fwGap(lv, 'a', '2027-01'), [{ a: '2027-01-01', b: '2027-01-10', why: '年休' }]); assert.deepStrictEqual(RP.fwGap(lv, 'b', '2027-01'), []); assert.deepStrictEqual(RP.fwGap(lv, 'p:PGY1', '2027-01'), []);
+  assert.deepStrictEqual(RP.fwGap(lv, 'a', '2027-01', { id: 'c', a: '2027-01-01', b: '2027-01-10' }), []); assert.deepStrictEqual(RP.fwGap(lv, 'a', '2027-01', null, 2).length, 2) }
 console.log('排報告測試通過');

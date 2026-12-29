@@ -43,6 +43,13 @@ hub(async ({ p, B, db, errs }) => {
   assert.deepStrictEqual(await p.evaluate(() => fwOf(ym)), { v0: { w: 'r2', lk: 1 }, v2: { w: 'p:新來的', lk: 1 } }); await p.selectOption('[data-rpc=fw][data-id=v2]', ''); await saved(); assert.deepStrictEqual(await p.evaluate(() => [fwOf(ym).v0.w, fwOf(ym).v2.w]), ['r2', '']);
   await p.evaluate(() => { ym = RP.addM(ym, -1); render() });
   await p.selectOption('[data-rpc=fw][data-id=v2]', 'p:假一'); await saved(); await p.click('[data-rp=fwall]'); await saved(); assert.deepStrictEqual(M().fw.v2, { w: 'p:假一', lk: 1 }); await shot('fw');
+  // 每位主治的規則：最高級別、跟他的人不再跟別人、盡量不配有請假的人（存在網站，不寫進程式）
+  await p.evaluate(() => { repDet.fw = true; render() }); await p.selectOption('[data-rpc=fwx][data-id=v1]', '4'); await saved(); await p.check('[data-rpc=fwone][data-id=v1]'); await saved(); await p.check('[data-rpc=fwlv][data-id=v1]'); await saved();
+  assert.deepStrictEqual(db['roster/rep'].fw.v1, { k: 'r', min: 3, no: ['r3'], max: 4, one: 1, lv: 1 }); await p.uncheck('[data-rpc=fwlv][data-id=v1]'); await saved(); assert(!('lv' in db['roster/rep'].fw.v1));
+  // 跟的人請假 3 天以上 → 提醒找人代理；選了代理人就不再提醒，沒按編輯也看得到
+  await p.selectOption('[data-rpc=fw][data-id=v0]', 'r2'); await saved(); { const t = await p.locator('#fwCard').innerText(); assert(/測丙 \d+\/19–\d+\/21 年休，要找人代理/.test(t), t) }
+  await p.selectOption('[data-rpc=fwdp][data-id=v0]', 'r3'); await saved(); assert.deepStrictEqual(M().fw.v0, { w: 'r2', lk: 1, dp: { id: 'r3', a: day(19), b: day(21) } });
+  { const t = await p.locator('#fwCard').innerText(); assert(!/要找人代理/.test(t) && /由 假測丁 代理/.test(t), t) } await p.click('[data-act=edit]'); assert(/由 假測丁 代理/.test(await p.locator('#fwCard').innerText())); await p.click('[data-act=edit]');
   // 公告 → out；自己填題目（不用按編輯）
   await go('rep'); assert(!M().out); await p.click('[data-rp=pub]'); await saved(); assert(M().out.some(x => x.d === day(11) && x.who[0] === 'r4')); await p.click('[data-act=edit]'); assert.strictEqual(await p.locator('[data-rpc]').count(), 0); await p.selectOption('select[data-ch=me]', 'r4'); await p.fill(`[data-rpc=topic][data-id="${tri.id}"]`, '假題目'); await p.click('header',{position:{x:2,y:2}}); await saved(); assert.strictEqual(it('tri').topic, '假題目'); assert(M().out.some(x => /三院區：假題目/.test(x.t)));
   assert(/<b>主任指派<\/b>/.test(await txt()), '名稱要跳脫'); await shot('rep'); assert(/測戊/.test(await p.evaluate(() => repText())));
