@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..');
 
 // 假的 Apps Script：key-value
 const db = {};
-let orAuto = null, orLive = null, cancerN = 0, orReq = null, orReqN = 0;
+let orAuto = null, orLive = null, cancerN = 0, orReq = null, orReqN = 0, failGet = false;
 function api(method, q, body) {
   if (method === 'POST') {
     const b = JSON.parse(body || '{}');
@@ -43,6 +43,7 @@ const server = http.createServer((req, res) => {
   await ctx.route(/fonts\.googleapis|fonts\.gstatic|accounts\.google|jsdelivr|raw\.githubusercontent|tesseract|ttimcom-hue\.github\.io/, r => r.abort());
   await ctx.route(/script\.google/, async r => {
     const req = r.request(), u = new URL(req.url());
+    if (failGet && req.method() === 'GET') return r.abort();
     r.fulfill({ contentType: 'application/json', body: JSON.stringify(api(req.method(), u.searchParams, req.postData())) });
   });
   const p = await ctx.newPage();
@@ -319,6 +320,30 @@ const server = http.createServer((req, res) => {
   assert.ok(eq.v >= 26 && eq.ca && !/電視系統/.test(eq.tv) && /C-arm:true/.test(eq.tv), '設定要有 C-arm（PCNL、黃冠華 JJ）、沒有電視系統：' + JSON.stringify(eq));
   assert.ok(eq.rsv.length === 1 && /4 台要用 假C臂：記得先聯絡/.test(eq.rsv[0]) && /R24/.test(eq.rsv[0]) && /R5/.test(eq.rsv[0]) && !/R26/.test(eq.rsv[0]), '要提醒聯絡：' + JSON.stringify(eq.rsv));
   assert.strictEqual(eq.clash, 0, 'C-arm 不算撞機');
+
+  // 4z. 刀表被空白蓋掉的防護：本機是 0 台的空白一天（ts 比較新）、雲端有刀 → 用雲端，換日存檔不會存回空白；雲端讀不到時不把這天存回雲端
+  {
+    const go = async d => { await p.evaluate(d => { const el = document.querySelector('#date'); el.value = d; el.dispatchEvent(new Event('change', { bubbles: true })); }, d); await p.waitForFunction(d => document.querySelector('#date') && document.querySelector('#date').value === d, d, { timeout: 8000 }); await p.waitForTimeout(1500); };
+    const three = id => [{ id: id + '1', room: '5', order: 1, surgeon: '黃冠華', procs: ['TURP'] }, { id: id + '2', room: '5', order: 2, surgeon: '黃冠華', procs: ['URS'] }, { id: id + '3', room: '6', order: 1, surgeon: '黃冠華', procs: ['PCNL'] }];
+    db['days/2031-03-03'] = { date: '2031-03-03', ts: Date.now() - 864e5, cases: three('g') };
+    await p.evaluate(() => localStorage.setItem('or:days/2031-03-03', JSON.stringify({ date: '2031-03-03', ts: Date.now(), cases: [] })));
+    await go('2031-03-03');
+    await go('2031-03-10');
+    assert.strictEqual(db['days/2031-03-03'].cases.length, 3, '本機空白、雲端有刀要用雲端，換日存檔不會蓋成 0 台');
+    // 雲端讀不到、本機也沒有 → 空白頁；換日時存檔不能送回雲端
+    db['days/2031-03-04'] = { date: '2031-03-04', ts: Date.now() - 864e5, cases: three('h') };
+    failGet = true;
+    await go('2031-03-04');
+    const rf = await p.evaluate(() => rfDays.has('2031-03-04'));
+    await go('2031-03-11');
+    failGet = false;
+    assert.ok(rf, '讀不到要記下來');
+    assert.strictEqual(db['days/2031-03-04'].cases.length, 3, '讀不到時不存回雲端');
+    // 真的新的一天（雲端沒有這個鍵）照常能存
+    await go('2031-03-05');
+    await go('2031-03-12');
+    assert.ok(db['days/2031-03-05'], '新的一天照常存');
+  }
 
   // 5. 沒有 JS 錯誤
   assert.deepStrictEqual(errs, [], '頁面錯誤：' + errs.join(' | '));

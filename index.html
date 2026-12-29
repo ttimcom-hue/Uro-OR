@@ -628,12 +628,16 @@ let cache={asg:{am:{},pm:{}}},syncState='local',tab='plan',day=null,curDate=(()=
 day=LS.get('days/'+curDate)||newDay(curDate);
 const timers={},writing={};
 const pendP=new Set();let lastSaved=null;const newer=(a,b)=>!a?b:!b?a:((+b.ts||0)>(+a.ts||0)?b:a);
+/* 刀表專用（a＝雲端、b＝本機）：本機 0 台、雲端有刀 → 一律用雲端（12/13～12/27 每晚當天刀表被本機的空白一天蓋掉） */
+const newerDay=(a,b)=>a&&b&&!(b.cases||[]).length&&(a.cases||[]).length?a:newer(a,b);
+/* 這幾天的雲端沒讀成功：先不把這幾天存回雲端（本機照存），讀到之後再說；雲端回覆「沒有這天」＝真的新的一天，照常存 */
+var rfDays=new Set();
 /* 存刀表時順便寫出每位住院醫師上午／下午在哪（days/日期.out），給科務入口「我的今天」用；sig 見 site.js 的 daySig */
 function dayOut(d){try{delete d.out;if(!window.daySig||!d.date||!(d.cases||[]).length)return;const a=assign(d,demands(d,timeline(d))),r={};
  for(const p of cfg.res){const x=['am','pm'].map(h=>tok(a[h][p.id]));if(x.some(t=>t!=='—'))r[p.id]=x}d.out={sig:daySig(d,cfgRaw||cfg),r}}catch(e){}}
 /* 存刀表時順便寫出廠商備機摘要（days/日期.vd），給 LINE 小幫手「🔧 廠商備機」整理要提醒哪家廠商、同時段要幾台（Line.gs 的 lineVdDay_）。只有機器、術式、房間、預估時段、刀的 id，沒有病人和主治 */
 function dayVd(d){try{delete d.vd;if(!d.date||!(d.cases||[]).length)return;const L=vendorList(d).map(v=>({it:v.its.join('+'),k:(v.c.procs.filter(p=>/[（(]廠/.test(p)).join('+')||v.its.join('+')).replace(/[（(]廠[）)]/g,'').trim().slice(0,80),r:String(v.c.room),c:v.c.id,...(v.t.eve?{eve:1}:v.t.s!=null?{s:v.t.s,e:v.t.e}:{})}));if(L.length)d.vd=L}catch(e){}}
-function persist(path,obj){if(path==='config/main'&&obj&&obj.cfg)cfgRaw=JSON.parse(JSON.stringify(obj.cfg));if(/^days\//.test(path)&&obj){dayOut(obj);dayVd(obj)}if(obj&&typeof obj==='object')obj.ts=Date.now();LS.set(path,obj);LS.set('touched',1);pendP.add(path);const se=$('#sync');if(se)se.textContent=syncTxt();if(!gsOn()){pendP.delete(path);lastSaved=new Date();return}clearTimeout(timers[path]);timers[path]=setTimeout(()=>gsFlush(path,JSON.parse(JSON.stringify(obj))),900)}
+function persist(path,obj){if(path==='config/main'&&obj&&obj.cfg)cfgRaw=JSON.parse(JSON.stringify(obj.cfg));if(/^days\//.test(path)&&obj){dayOut(obj);dayVd(obj)}if(obj&&typeof obj==='object')obj.ts=Date.now();LS.set(path,obj);LS.set('touched',1);pendP.add(path);const se=$('#sync');if(se)se.textContent=syncTxt();if(!gsOn()){pendP.delete(path);lastSaved=new Date();return}if(/^days\//.test(path)&&rfDays.has(path.slice(5))){pendP.delete(path);syncState='err';if(se)se.textContent='⚠ 這天的雲端沒讀到，先存在本機、不存回雲端（會自動重試）';rfRetrySoon();return}clearTimeout(timers[path]);timers[path]=setTimeout(()=>gsFlush(path,JSON.parse(JSON.stringify(obj))),900)}
 const gsOn=()=>!!(gs.on&&gs.url);
 /* 登入（auth.js）：請求帶 sess。調度板所有功能（看刀表、排刀模式、匯入、急診刀）都不用登入；登入只用在個人偏好與交班單術前數值 */
 const AQ=()=>window.AUTH?AUTH.q():'',AB=o=>window.AUTH?AUTH.body(o):o;
@@ -692,11 +696,18 @@ async function flushDays(dates){if(!gsOn()||!dates||!dates.length)return;const k
   try{await gsSetMany(part);part.forEach(x=>pendP.delete(x.key));syncState='gs';lastSaved=new Date()}catch(e){syncState='err';part.forEach((x,k)=>setTimeout(()=>{if(pendP.has(x.key)){const v=LS.get(x.key);if(v)gsFlush(x.key,v)}},15000+k*1500+Math.random()*4000))}
   const el=$('#sync');if(el)el.textContent=syncTxt()}}
 async function gsFlush(path,obj){if(writing[path]){writing[path].next=obj;return}writing[path]={};try{await gsSlot();try{await gsSet(path,obj)}finally{gsFree()}syncState='gs';if(!writing[path].next){pendP.delete(path);lastSaved=new Date()}}catch(e){{syncState='err';setTimeout(()=>{if(pendP.has(path)){const v=LS.get(path);if(v)gsFlush(path,v)}},15000+Math.random()*15000)}}const nx=writing[path].next;delete writing[path];if(nx)gsFlush(path,nx);const el=$('#sync');if(el)el.textContent=syncTxt()}
-async function gsBoot(){if(!gsOn())return loadNext();try{gsPre=null;const K=['config/main','days/'+curDate,'common/people','meeting/cal','er/list','meta/import','meeting/rules',...dutyMonths(curDate).map(m=>'roster/'+m),...upDates(curDate).map(x=>'days/'+x)];const M=await gsGetMany([...new Set(K)]);gsPre={t:Date.now(),v:{...M}};delete gsPre.v['config/main'];delete gsPre.v['days/'+curDate];if(!('config/main' in M))throw new Error('fail');const c0=M['config/main'],cl=LS.get('config/main'),c=newer(c0,cl);if(c&&c.cfg)cfg=fixCfg(c.cfg);if(c&&c===cl&&c0&&(+cl.ts||0)>(+c0.ts||0))persist('config/main',{cfg});if(!(('days/'+curDate) in M))throw new Error('fail');const d0=M['days/'+curDate];const loc=LS.get('days/'+curDate);const d=newer(d0,loc);if(d&&d===loc&&d0&&(+loc.ts||0)>(+d0.ts||0))persist('days/'+curDate,loc);if(d){day=d;for(const k of Object.keys(newDay(curDate)))if(day[k]==null)day[k]=newDay(curDate)[k]}syncState='gs'}catch(e){syncState='err'}render();rosterSync().then(inboxDuty).then(()=>rosterDuty(true))}
+async function gsBoot(){if(!gsOn())return loadNext();try{gsPre=null;const K=['config/main','days/'+curDate,'common/people','meeting/cal','er/list','meta/import','meeting/rules',...dutyMonths(curDate).map(m=>'roster/'+m),...upDates(curDate).map(x=>'days/'+x)];const M=await gsGetMany([...new Set(K)]);gsPre={t:Date.now(),v:{...M}};delete gsPre.v['config/main'];delete gsPre.v['days/'+curDate];if(!('config/main' in M))throw new Error('fail');const c0=M['config/main'],cl=LS.get('config/main'),c=newer(c0,cl);if(c&&c.cfg)cfg=fixCfg(c.cfg);if(c&&c===cl&&c0&&(+cl.ts||0)>(+c0.ts||0))persist('config/main',{cfg});if(!(('days/'+curDate) in M))throw new Error('fail');rfDays.delete(curDate);const d0=M['days/'+curDate];const loc=LS.get('days/'+curDate);const d=newerDay(d0,loc);if(d&&d===loc&&d0&&(+loc.ts||0)>(+d0.ts||0))persist('days/'+curDate,loc);if(d){day=d;for(const k of Object.keys(newDay(curDate)))if(day[k]==null)day[k]=newDay(curDate)[k]}syncState='gs'}catch(e){syncState='err';rfDays.add(curDate);rfRetrySoon()}render();rosterSync().then(inboxDuty).then(()=>rosterDuty(true))}
 const saveCfg=()=>persist('config/main',{cfg});
 const saveDay=()=>{delete day.demo;persist('days/'+day.date,day)};
 const syncTxt=()=>(pendP.size?'儲存中…・':lastSaved?`已自動儲存 ${String(lastSaved.getHours()).padStart(2,'0')}:${String(lastSaved.getMinutes()).padStart(2,'0')}・`:'')+(syncState==='gs'?'已同步 Google 試算表':syncState==='cloud'?'已同步到雲端':syncState==='err'?'雲端同步失敗，暫存於本機':'僅存於此瀏覽器');
-async function fetchDay(date){let d=null;if(gsOn()){try{d=await gsGet('days/'+date)}catch(e){}}return newer(d,LS.get('days/'+date))||null}
+async function fetchDay(date){let d=null;if(gsOn()){try{d=await gsGet('days/'+date);rfDays.delete(date)}catch(e){rfDays.add(date)}}return newerDay(d,LS.get('days/'+date))||null}
+/* 雲端沒讀到的日子：每 30 秒重讀；讀到後選雲端或本機（newerDay），本機比較新（而且不是空白蓋有刀）才存回去 */
+let rfT=0;function rfRetrySoon(){if(rfT||!gsOn())return;rfT=setTimeout(async()=>{rfT=0;const ds=[...rfDays];if(!ds.length)return;let M=null;try{M=await gsGetMany(ds.map(d=>'days/'+d))}catch(e){}
+ for(const d of ds){const k='days/'+d;if(!M||!(k in M))continue;rfDays.delete(d);const loc=d===day.date?day:LS.get(k),v=newerDay(M[k],loc);if(d===day.date){if(v!==day){day=v;for(const x of Object.keys(newDay(d)))if(day[x]==null)day[x]=newDay(d)[x]}else if(loc&&(+loc.ts||0)>(+(M[k]||{}).ts||0))saveDay();syncState='gs'}else if(v&&v===loc&&(+loc.ts||0)>(+(M[k]||{}).ts||0))persist(k,loc);else if(M[k])LS.set(k,M[k])}
+ if(rfDays.size)rfRetrySoon();try{render()}catch(e){}},30000)}
+/* 匯入前先讀這份刀表裡其他日期的雲端（本機沒有那天時，不能從空白開始匯入再存回去，會蓋掉人員、備註） */
+async function impPre(txt){if(!gsOn())return;let ds=[];try{ds=[...new Set(parseText(txt,day.date).map(r=>r.date).filter(Boolean))].filter(d=>d!==day.date)}catch(e){return}if(!ds.length)return;let M={};try{M=await gsGetMany(ds.map(d=>'days/'+d))}catch(e){}
+ for(const d of ds){const k='days/'+d;if(!(k in M)){rfDays.add(d);rfRetrySoon();continue}rfDays.delete(d);const v=newerDay(M[k],LS.get(k));if(v)LS.set(k,v)}}
 async function loadNext(){loadER();return loadUp()}
 /* 刀表最後更新（meta/import）：別台電腦匯入後，這裡的「刀表最後更新」也跟著變 */
 async function impMetaCheck(){if(!gsOn())return;try{const mi=await gsGet('meta/import');if(mi&&mi.ts&&(!lastImp||mi.ts>lastImp.ts)){lastImp=mi;if(tab==='plan')render()}}catch(e){}orAutoCheck();liveCheck()}
@@ -727,7 +738,7 @@ async function orAutoRun(force,again){if(!gsOn()||window.OR_SITE||!window.AUTH||
  const seen=again?0:Math.max(+LS.get('orAutoTs')||0,lastImp&&lastImp.ts||0);let v;try{v=await orApi({action:'orGet',since:seen})}catch(e){if(again)throw e;return}
  if(!v||!v.txt||!(v.ts>seen)){if(again)throw new Error('none');return}const a=document.activeElement;if(!again&&(document.querySelector('.imodal')||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))){orAutoAt=0;return}
  /* again＝「↩︎ 重新套用上次上傳」：今天起的日期照上傳重排（先清空那幾天的刀），過去的日期不動 */
- impAuto=true;impFresh=again?(window.orFreshFrom||localISO()):false;let R;try{R=importAll(v.txt)}finally{impAuto=false;impFresh=false}if(again&&!(R&&R.dates.length))throw new Error('nodate');LS.set('orAutoTs',v.ts);
+ await impPre(v.txt);impAuto=true;impFresh=again?(window.orFreshFrom||localISO()):false;let R;try{R=importAll(v.txt)}finally{impAuto=false;impFresh=false}if(again&&!(R&&R.dates.length))throw new Error('nodate');LS.set('orAutoTs',v.ts);
  if(R&&R.dates.length){lastImp={ts:v.ts,src:'自動匯入',by:v.by||''};gsSet('meta/import',lastImp).catch(()=>{});orAutoMsg=`已自動匯入 ${fmtTs(v.ts)} 上傳的刀表（${R.dates.map(d=>+d.slice(5,7)+'/'+(+d.slice(8))).join('、')}）`+(lastGuess?`；⚠ ${lastGuess} 台 HIS 還沒給房號，先照門診房／星期範本排，請確認房間`:'');try{await loadUp()}catch(x){}render()}}
 
 /* 📡 各房即時進度：院內電腦 his-tools/or-sync/or-live.ps1 讀智慧手術室（只取房號、主刀、術式、刀種、預計／實際時間）上傳 Code.gs orLive_，
@@ -780,8 +791,8 @@ function liveErBox(){if(!liveOn())return'';const eq=liveErq(),er=LIVE.er||[];if(
  return`<details class="card note" id="liveEr" style="padding:6px 12px" ${eq.some(q=>!mine.has(q))||er.length?'open':''}><summary>🏥 <b>智慧手術室急診刀 ${eq.length} 台</b> ${esc(fmtTs(LIVE.ts))}${er.length?` · <b style="color:#c0392b">⚠ ${er.length} 台等太久</b>`:''}${eq.length-[...mine].length?` · ${eq.length-[...mine].length} 台下面沒有`:''}</summary><ul style="margin:2px 0 0 18px;padding:0">${eq.map(e=>`<li>${esc(e.s||'')}${e.op?' · '+esc(e.op):''} · ${e.r&&e.r!=='ER'?esc(e.r):'還沒排房'}${e.st?' · '+esc(e.st):''}${e.ps&&e.ps!=='00:00'?' · 開單 '+esc(e.ps):''} <i class="tag r">${esc(e.t||'急')}</i>${e.up?' <b style="color:#c0392b">⬆ 已升級緊急刀</b>':''}${liveWait(e)?` · ${liveWait(e)}`:''}${mine.has(e)?'':' <span class="chip a">下面沒有</span>'}</li>`).join('')}${er.map(e=>`<li><b style="color:#c0392b">等超過 ${e.w} 小時</b>：${esc(e.s||'')}${e.r&&e.r!=='ER'?' · '+esc(e.r):' · 還沒排房'}${e.ps&&e.ps!=='00:00'?' · 預計 '+esc(e.ps):''}</li>`).join('')}</ul><p class="note" style="margin:2px 0 0">等候是粗估（全院急診刀台數、術式、時段房數），實際順序由開刀房決定。</p></details>`}
 
 let rosterSyncAt=Date.now();setInterval(()=>{try{impMetaCheck();rosterDuty();if(Date.now()-rosterSyncAt>3e5){rosterSyncAt=Date.now();rosterSync()}const a=document.activeElement;if(tab==='er'&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))loadER()}catch(e){}},45000);
-async function loadDay(date){setTimeout(()=>{if(day&&Array.isArray(day.er)&&day.er.length)loadER()},50);curDate=date;LS.set('last',date);let d=null;if(gsOn()){try{d=await gsGet('days/'+date)}catch(e){syncState='err'}}
- const loc=LS.get('days/'+date);day=newer(d,loc)||newDay(date);if(loc&&day===loc&&d&&(+loc.ts||0)>(+d.ts||0))persist('days/'+date,day);for(const k of Object.keys(newDay(date)))if(day[k]==null)day[k]=newDay(date)[k]}
+async function loadDay(date){setTimeout(()=>{if(day&&Array.isArray(day.er)&&day.er.length)loadER()},50);curDate=date;LS.set('last',date);let d=null;if(gsOn()){try{d=await gsGet('days/'+date);rfDays.delete(date)}catch(e){syncState='err';rfDays.add(date);rfRetrySoon()}}
+ const loc=LS.get('days/'+date);day=newerDay(d,loc)||newDay(date);if(loc&&day===loc&&d&&(+loc.ts||0)>(+d.ts||0))persist('days/'+date,day);for(const k of Object.keys(newDay(date)))if(day[k]==null)day[k]=newDay(date)[k]}
 
 function render(){siteCats();const tl=timeline(day),D=demands(day,tl),asg=assign(day,D),pl=planMoves(day,tl),L=advise(day,tl,asg,pl);cache={asg};
  const w=dowOf(day.date),wk=isoWeek(day.date),par=day.par||(wk%2?'odd':'even');
@@ -873,7 +884,7 @@ function prepItems(d){const BW=borrowNeeds(d);const out=[];for(const c of (d.cas
 let upDays={};
 /* 未來幾天：這一天之後 8 天＋今天起 9 天（loadUp 和開頁一趟讀齊共用） */
 const upDates=base=>{const ds=[];const TD=localISO();for(let i=1;i<=8;i++)ds.push(addDays(base,i));for(let i=0;i<=8;i++){const x=addDays(TD,i);if(x!==base&&!ds.includes(x))ds.push(x)}return ds};
-async function loadUp(){const ds=upDates(day.date);const M=gsOn()?await gsGetMany(ds.map(x=>'days/'+x)):{};for(const x of ds){const v=newer(M['days/'+x],LS.get('days/'+x))||null;upDays[x]=v||newDay(x);upDays[x].date=x}render()}
+async function loadUp(){const ds=upDates(day.date);const M=gsOn()?await gsGetMany(ds.map(x=>'days/'+x)):{};for(const x of ds){if(gsOn()&&!(('days/'+x) in M))rfDays.add(x);else rfDays.delete(x);const v=newerDay(M['days/'+x],LS.get('days/'+x))||null;upDays[x]=v||newDay(x);upDays[x].date=x}render()}
 let prepSel='',prepPick=0;
 function prepGroups(d){const cs=(d.cases||[]).slice().sort((a,b)=>String(a.room).localeCompare(String(b.room),'zh',{numeric:true})||a.order-b.order);const chk=d.chk||{};const G=[];
  const ord=c=>{const n=cs.filter(x=>x.room===c.room&&!x.eve&&x.order<=c.order).length;return c.eve?'小夜':c.wait?'TF':'第'+n+'台'};
@@ -1576,7 +1587,7 @@ function impModal(){const m=document.createElement('div');m.className='imodal im
  document.body.appendChild(m);impScope='auto';{const sel=m.querySelector('#impS');if(sel)sel.addEventListener('change',()=>{impScope=sel.value})}setTimeout(()=>{const t=m.querySelector('#impT');if(t)t.focus()},50);
  m.addEventListener('click',async e=>{if(e.target===m||e.target.closest('[data-impclose]')){m.remove();return}
   if(e.target.closest('[data-impgo]')){const txt=m.querySelector('#impT').value;if(!txt.trim())return;const cb=m.querySelector('#impC');if(cb){cfg.set.cancerAuto=cb.checked;saveCfg()}
-   const R=importAll(txt);const res=m.querySelector('#impR');if(R.dates.length){lastImp={ts:Date.now(),src:LOCAL?'院內電腦':'調度板'};if(gsOn())gsSet('meta/import',lastImp).catch(()=>{})}
+   await impPre(txt);const R=importAll(txt);const res=m.querySelector('#impR');if(R.dates.length){lastImp={ts:Date.now(),src:LOCAL?'院內電腦':'調度板'};if(gsOn())gsSet('meta/import',lastImp).catch(()=>{})}
    const dl=R.dates.map(d=>{const st=R.stats[d]||{};return `<li><b>${+d.slice(5,7)}/${+d.slice(8)}（${DOW[dowOf(d)]}）</b> ${st.fresh?`新匯入 ${st.n} 台`:`更新 ${st.n} 台（保留順序 ${st.kept}${st.changed?`，術式變更 ${st.changed}`:''}${st.added?`，新增 ${st.added}`:''}${st.removed?`，移除 ${st.removed} 台（刀表上沒有＝改期或刪除）`:''}）`}${st.sur?`<span class="inote">　只更新 ${esc(st.sur)} 的刀，其他主治的刀保留</span>`:''}</li>`}).join('');
    res.innerHTML=R.dates.length||R.emg?`<div class="ok-box"><b>✓ 匯入完成</b><ul style="margin:4px 0;padding-left:20px">${dl}${R.emg?`<li>急診刀 ${R.emg} 筆 → 急診刀分頁${R.ne?`（新增 ${R.ne} 台）`:'（都已存在）'}</li>`:''}<li>術前準備、機器調度已依新刀表更新</li>${R.sendC?'<li id="impCan">癌症討論會表：送出中…</li>':''}</ul>${R.del?`<span class="inote">略過 ${R.del} 筆已刪除的刀</span>`:''}</div>`:'<p style="color:var(--red)">讀不到刀單，請確認是 HIS 手術工作表整頁複製。</p>';
    m.querySelector('#impT').value='';
