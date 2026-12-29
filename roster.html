@@ -646,22 +646,24 @@ function autoShow(){S.imp=[];if(S.loading||window.OR_SITE)return;const m=MON();
  if(!m.asg){const D=DAYS(),{out,src}=existingDuty(D),n=Object.keys(out).length;if(n){m.asg=dutyAsg(D,out);S.imp.push(`${src==='調度板'?'刀房調度板':src} ${n} 天值班`)}}
  if(!m.sat&&satSheet()){const o=satFrom(satSheet(),DAYS()).o,n=Object.keys(o).length;if(n){m.sat=o;S.imp.push(`人力表 ${n} 個週六`)}}
  const pm=RE.addMonth(ym,-1);if(!((S.hist||{})[pm]||{}).asg){const D=RE.days(pm,CFG(),{}),x=existingDuty(D,pm).out;if(Object.keys(x).length)S.hist[pm]=Object.assign({},S.hist[pm],{asg:dutyAsg(D,x)})}}
-function pasteImport(){const t=($('#pasteGrid')||{}).value||'';if(!t.trim()){toast('先把班表貼進框框');return}
+async function pasteImport(){const t=($('#pasteGrid')||{}).value||'';if(!t.trim()){toast('先把班表貼進框框');return}
  const U=CFG().units,isUnit=h=>U.find(u=>u.replace(/\s/g,'')===h)||(/^\d?[A-Z]{1,3}\d*[前後全]?$/i.test(h)&&/BI|ICU/i.test(h)?h:null);
  const r=RE.parseGrid(t,idByName,isUnit);
  if(!r.cols){toast(('找不到名字那一列：第一列要有至少兩位'+RE.N.m+'的名字（要在人員名冊裡）'));return}
  if(!r.n){toast('沒有讀到任何一天的班：每一列第一格要是日期');return}
  const D=DAYS(),newU=[...new Set(Object.values(r.days).flatMap(o=>Object.keys(o.icu)))].filter(u=>!U.includes(u));
  if(!confirm(`讀到 ${r.n} 天${r.unknown.length?`；對不到的名字：${r.unknown.slice(0,6).join('、')}`:''}${newU.length?`；新的 ${RE.N.iu}：${newU.join('、')}`:''}。匯入到 ${+ym.slice(5)} 月（取代目前的班）？`))return;
+ await keepVer();
  if(newU.length)saveCfg(c=>{c.units=c.units.concat(newU)});
  let nx=0;mut(m=>{m.asg={};m.er={};m.req=m.req||{};D.forEach(dy=>{const o=r.days[dy.d];if(!o)return;const a={icu:Object.assign({},o.icu),or:o.or.slice(),m:{}};
    const free=dy.icu.concat(CFG().units.filter(u=>!dy.icu.includes(u)));o.loose.forEach(id=>{const u=free.find(x=>!a.icu[x]);if(u)a.icu[u]=id});
    Object.values(a.icu).concat(a.or).forEach(id=>a.m[id]=1);m.asg[dy.d]=a;if(o.er)m.er[dy.d]=o.er;m.need=m.need||{};m.need[dy.d]={icu:CFG().units.filter(u=>a.icu[u])};
    o.x.forEach(id=>{(m.req[id]=m.req[id]||{})[dy.d]='x';nx++})})},'匯入已排好的班表');
  msg=`✓ 已匯入 ${r.n} 天${nx?`、不可值班 ${nx} 格`:''}。沒標單位的 ${RE.N.i} 依當天需要的單位依序放，請到「📋 班表」確認；沒問題就可以公告。`;tab='grid';setHash();render()}
-function importExisting(){const D=DAYS(),{out,src}=existingDuty(D);const n=Object.keys(out).length;if(!n){toast('調度板和外科部值班表都還沒有這個月的值班');return}
+async function importExisting(){const D=DAYS(),{out,src}=existingDuty(D);const n=Object.keys(out).length;if(!n){toast('調度板和外科部值班表都還沒有這個月的值班');return}
  const has=D.some(dy=>{const a=(MON().asg||{})[dy.d];return a&&(Object.keys(a.icu||{}).length||(a.or||[]).length)});
  if(!confirm(`從${src}帶入 ${n} 天的值班${has?'（會取代這個月目前的班）':''}？帶入的班會鎖定。`))return;
+ if(has)await keepVer();
  mut(m=>{m.asg=dutyAsg(D,out)},`從${src}帶入值班`);
  msg=`✓ 已從${src}帶入 ${n} 天。${RE.N.iu}是依當天需要的單位依序放，請確認。`;render()}
 
@@ -971,10 +973,14 @@ function yearCard(){const Y=S.yr,y=ym.slice(0,4);if(!Y||Y.y!==y)return `<section
 const csv=R=>'\ufeff'+R.map(r=>r.map(c=>{c=String(c??'');if(/^[=+\-@]/.test(c)&&isNaN(c))c="'"+c;return /[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(',')).join('\r\n');
 const verKey=()=>'roster/'+ym+'/ver';
 async function loadVer(){const k=verKey();let v=LS.get(k);if(on())v=await get(k)||{items:[]};if(k===verKey())S.ver=v||{items:[]};return v||{items:[]}}
+/* 匯入或帶入前留一份目前的班（通常是自動排的），之後可以比較；跟最新一份一樣就不重複存 */
+async function keepVer(){const m=MON(),asg=JSON.parse(JSON.stringify(m.asg||{}));if(!Object.values(asg).some(o=>o&&(Object.values(o.icu||{}).some(Boolean)||(o.or||[]).some(Boolean))))return false;
+ try{const v=await loadVer(),it=(v.items||[])[0];if(it&&!verDiff(it.asg,asg))return false}catch(e){}
+ return saveVer('匯入前（自動排）')}
 async function saveVer(name){const m=MON(),k=verKey(),it={t:Date.now(),n:String(name||'').slice(0,40),asg:JSON.parse(JSON.stringify(m.asg||{})),er:Object.assign({},m.er)};try{const v=await loadVer();v.items=[it].concat(v.items||[]).slice(0,8);v.ts=Date.now();if(on())await set(k,v);else LS.set(k,v);if(k===verKey())S.ver=v;return true}catch(e){return false}}
 /* 兩份班表差幾格（每人每天） */
 function verDiff(a,b){const f=x=>{const s=new Set();Object.entries(x||{}).forEach(([d,o])=>{Object.entries(o.icu||{}).forEach(([u,i])=>i&&s.add(d+u+i));(o.or||[]).forEach(i=>i&&s.add(d+'|'+i))});return s},A=f(a),B=f(b);return Math.max([...A].filter(x=>!B.has(x)).length,[...B].filter(x=>!A.has(x)).length)}
-function verCard(){const V=S.ver;return `<section class="card"><h2>💾 版本 <small>最多留 8 份，公告時自動存一份</small></h2><div class="row"><input id="verN" maxlength="40" placeholder="版本名稱，例如：初稿" aria-label="版本名稱"><button class="btn" data-act="verSave">存下目前的班表</button></div>${V?(V.items||[]).length?`<ul class="iss swl" style="margin-top:8px">${V.items.map((x,i)=>{const n=verDiff(x.asg,MON().asg);return `<li class="swr"><div><b>${esc(x.n||'（沒有名稱）')}</b> <span class="note">${new Date(x.t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}・${n?`跟目前差 ${n} 班`:'跟目前一樣'}</span></div>${n?`<button class="btn s" data-act="verUse" data-i="${i}">還原成這份</button>`:''}</li>`}).join('')}</ul>`:'<p class="note">還沒有存過版本。</p>':'<p><button class="btn s" data-act="verLoad">看存過的版本</button></p>'}</section>`}
+function verCard(){const V=S.ver;return `<section class="card"><h2>💾 版本 <small>最多留 8 份，公告與匯入前自動存一份</small></h2><div class="row"><input id="verN" maxlength="40" placeholder="版本名稱，例如：初稿" aria-label="版本名稱"><button class="btn" data-act="verSave">存下目前的班表</button></div>${V?(V.items||[]).length?`<ul class="iss swl" style="margin-top:8px">${V.items.map((x,i)=>{const n=verDiff(x.asg,MON().asg);return `<li class="swr"><div><b>${esc(x.n||'（沒有名稱）')}</b> <span class="note">${new Date(x.t).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}・${n?`跟目前差 ${n} 班`:'跟目前一樣'}</span></div>${n?`<button class="btn s" data-act="verUse" data-i="${i}">還原成這份</button>`:''}</li>`}).join('')}</ul>`:'<p class="note">還沒有存過版本。</p>':'<p><button class="btn s" data-act="verLoad">看存過的版本</button></p>'}</section>`}
 
 /* ---------- 畫面 ---------- */
 /* 排班是獨立網站（可加到主畫面）：其他網站的連結在頁面最下面 */
