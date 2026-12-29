@@ -1,21 +1,26 @@
 ﻿param(
-  [ValidateSet('Check', 'Fill', 'Suggest')]
-  [string]$Mode = 'Check',  # Check＝只看不點；Fill＝一列一列選好（不存檔）；Suggest＝只比對 -Text 的手術名稱（測試用）
+  [ValidateSet('Check', 'Fill', 'Suggest', 'Geo')]
+  [string]$Mode = 'Check',  # Check＝只看不點；Fill＝一列一列選好（不存檔）；Suggest／Geo＝離線測試用
   [int]$Max = 0,            # Fill：最多選幾列（0＝全部）；train-item-one.bat 用 1
   [string]$Text = '',       # Suggest：要比對的手術名稱，多個用 || 隔開
+  [string]$TsvPath = '',    # Suggest：改讀這個 Tab 分隔檔（格式和「匯出資料」的 Excel 一樣），列出每列的建議
+  [string]$Lines = '',      # Geo：表格每條橫線的顏色（16 進位，逗號隔開）
+  [int]$GeoRows = 0,        # Geo：匯出的列數
   [string]$RulesPath
 )
 <#
   train-item.ps1 — 手術病摘資料查詢（ipo221）自動選「手術訓練項目」
   ------------------------------------------------------------------
-  在你自己已登入、已按「查詢」的 ipo221 畫面：
-    ① 讀表格每一列的「手術名稱」，照 train-item-rules.txt 找出該選的訓練項目
-    ② Fill 時一列一列：點那一列 → Step1 選「泌尿科」→ Step2 選對照到的項目 → 讀回核對
-    ③ 全部選完就停，「批次存檔」由你看過後自己按
+  ipo221 的表格是外部讀不到字的元件（2026-12-29 院內實測），所以：
+    ① 你按「查詢」、再按「匯出資料」（開出 Excel，留著不要關），然後點表格的「第一列」
+    ② 工具從那份 Excel 讀每一列的手術名稱（只讀，不存檔），照 train-item-rules.txt 找出該選的訓練項目
+    ③ 看表格畫面：選起來（藍色）的那一列要是第一列、表格列數要和 Excel 一樣，不然就停
+    ④ Fill：一列一列點 → 確認藍色的正是那一列 → Step1 選「泌尿科」→ Step2 選對照的項目 → 讀回核對
+    ⑤ 全部選完就停，「批次存檔」由你看過後自己按
   安全：
     - 不按任何按鈕（查詢、批次存檔、匯出資料、離開都不按），只點表格的列和選兩個下拉選單。
-    - 讀回不對、跳出沒看過的視窗、列數變了、螢幕鎖定就停，不再動。
-    - 不存帳密、不登入；畫面和紀錄不顯示姓名、病歷號（只顯示列號和手術名稱，8 碼以上數字遮成 #）。
+    - 不讀 HIS 程式的記憶體；表格只看畫面顏色。點了不是那一列、讀回不對、跳出沒看過的視窗、螢幕鎖定就停。
+    - 不存帳密；畫面和紀錄不顯示姓名、病歷號（只顯示列號、手術名稱、大項細項，8 碼以上數字遮成 #）。
 #>
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -43,9 +48,93 @@ function Suggest($rules, [string]$name) {
   ''
 }
 $Rules = Load-Rules $RulesPath
+function Norm($s) { ([string]$s -replace '\s', '') }
+
+# ---------- 匯出的表格 → 每一列的手術名稱、大項、細項 ----------
+# $cell＝{ param($r,$c) 回傳文字 }（從 0 算）；找有「手術名稱」的欄名列，往下讀到空白列
+function Export-Rows([scriptblock]$cell, [int]$nr, [int]$nc) {
+  $hdr = -1; $col = @{}
+  for ($i = 0; $i -lt [Math]::Min($nr, 10) -and $hdr -lt 0; $i++) {
+    for ($j = 0; $j -lt $nc; $j++) { if ((Norm (& $cell $i $j)) -eq '手術名稱') { $hdr = $i } }
+  }
+  if ($hdr -lt 0) { return $null }
+  for ($j = 0; $j -lt $nc; $j++) { $h = Norm (& $cell $hdr $j); if ($h -and -not $col.ContainsKey($h)) { $col[$h] = $j } }
+  $out = @()
+  for ($i = $hdr + 1; $i -lt $nr; $i++) {
+    $any = $false; for ($j = 0; $j -lt [Math]::Min($nc, 5); $j++) { if ((Norm (& $cell $i $j)) -ne '') { $any = $true } }
+    if (-not $any) { break }
+    $g = { param($n) if ($col.ContainsKey($n)) { ([string](& $cell $i $col[$n])).Trim() } else { '' } }
+    $out += , @{ Name = (& $g '手術名稱'); Big = (& $g '大項'); Small = (& $g '細項') }
+  }
+  , $out
+}
+
+# ---------- 表格畫面 → 列的位置 ----------
+# $lc＝表格每條橫線最多的顏色（0xRRGGBB）。回傳 @{ Ok; Why; Top; H; Pitch; Sel }
+function Rgb([int]$c) { , @((($c -shr 16) -band 255), (($c -shr 8) -band 255), ($c -band 255)) }
+function Is-Blue([int]$c) { $x = Rgb $c; ($x[2] -ge 150 -and $x[0] -le 130 -and ($x[2] - $x[0]) -ge 70) }
+function Is-Gray([int]$c) { $x = Rgb $c; ([Math]::Max([Math]::Abs($x[0] - $x[1]), [Math]::Abs($x[1] - $x[2])) -le 12 -and $x[0] -le 225) }
+function Is-Light([int]$c) { $x = Rgb $c; ([Math]::Min([Math]::Min($x[0], $x[1]), $x[2]) -ge 200) }
+function Blue-Bands([int[]]$lc) {
+  $b = @(); $s = -1
+  for ($y = 0; $y -le $lc.Count; $y++) {
+    $on = ($y -lt $lc.Count) -and (Is-Blue $lc[$y])
+    if ($on -and $s -lt 0) { $s = $y } elseif (-not $on -and $s -ge 0) { if ($y - $s -ge 6) { $b += , @($s, ($y - 1)) }; $s = -1 }
+  }
+  , $b
+}
+function Geometry([int[]]$lc, [int]$n) {
+  $r = @{ Ok = $false; Why = '' }
+  $bands = Blue-Bands $lc
+  if ($bands.Count -ne 1) { $r.Why = '表格上選起來（藍色）的列有 ' + $bands.Count + ' 條，要剛好 1 條（請先點表格的第一列）'; return $r }
+  $top = $bands[0][0]; $h = $bands[0][1] - $bands[0][0] + 1
+  # 表格下面沒有資料的灰色區：從藍色往下找連續 4 條灰線
+  $end = -1; $run = 0
+  for ($y = $bands[0][1] + 1; $y -lt $lc.Count; $y++) { if (Is-Gray $lc[$y]) { $run++; if ($run -ge 4) { $end = $y - 3; break } } else { $run = 0 } }
+  if ($end -lt 0) { $r.Why = '表格下面沒有空白的灰色區（列太多塞滿了表格？請一次查少一點天數，或把視窗拉高）'; return $r }
+  if ($n -lt 1) { $r.Why = '匯出的 Excel 沒有資料列'; return $r }
+  # 列距：藍色那列的頂端到下一列（白色或黃色）的頂端；只有一列時就是到灰色區
+  $pitch = $end - $top
+  for ($y = $bands[0][1] + 1; $y -lt $end; $y++) { if (Is-Light $lc[$y]) { $pitch = $y - $top; break } }
+  $cnt = ($end - $top) / $pitch
+  if ($pitch -lt $h -or $pitch -gt $h + 4 -or [Math]::Abs($cnt - $n) -gt 0.3) {
+    $r.Why = '從藍色那列往下看到約 ' + [Math]::Round($cnt, 1) + ' 列，但 Excel 有 ' + $n + ' 列：藍色的不是第一列，或 Excel 和畫面不是同一次查詢'; return $r
+  }
+  $r.Ok = $true; $r.Top = $top; $r.H = $h; $r.Pitch = $pitch; $r.End = $end
+  $r
+}
+# 除錯用：顏色一段一段（第幾條線到第幾條線是什麼顏色），只有顏色沒有字
+function Runs([int[]]$lc) {
+  $o = @(); $s = 0
+  for ($y = 1; $y -le $lc.Count; $y++) { if ($y -eq $lc.Count -or $lc[$y] -ne $lc[$s]) { if ($y - $s -ge 2) { $o += ('' + $s + '-' + ($y - 1) + ':' + $lc[$s].ToString('X6')) }; $s = $y } }
+  ($o | Select-Object -First 40) -join ' '
+}
+# 現在藍色的是第幾列（從 0 算）；不是剛好一條、位置對不上整數列就回 -1
+function Sel-Row([int[]]$lc, $geo) {
+  $bands = Blue-Bands $lc
+  if ($bands.Count -ne 1) { return -1 }
+  $k = ($bands[0][0] - $geo.Top) / $geo.Pitch; $i = [Math]::Round($k)
+  if ([Math]::Abs($bands[0][0] - ($geo.Top + $i * $geo.Pitch)) -gt 3) { return -1 }
+  [int]$i
+}
 
 if ($Mode -eq 'Suggest') {
-  foreach ($n in ($Text -split '\|\|')) { Write-Output ('SUGGEST ' + $n.Trim() + ' => ' + (Suggest $Rules $n.Trim())) }
+  if ($TsvPath) {
+    $tsv = @(Get-Content -LiteralPath $TsvPath -Encoding UTF8 | ForEach-Object { , ($_ -split "`t") })
+    $nc = 0; foreach ($t in $tsv) { $nc = [Math]::Max($nc, $t.Count) }
+    $rows = Export-Rows { param($r, $c) if ($c -lt $tsv[$r].Count) { $tsv[$r][$c] } else { '' } } $tsv.Count $nc
+    if ($null -eq $rows) { Write-Output 'ROWS none'; exit 0 }
+    Write-Output ('ROWS ' + $rows.Count)
+    foreach ($x in $rows) { Write-Output ('SUGGEST ' + $x.Name + ' => ' + (Suggest $Rules $x.Name) + ' | ' + $x.Small) }
+  } else {
+    foreach ($n in ($Text -split '\|\|')) { Write-Output ('SUGGEST ' + $n.Trim() + ' => ' + (Suggest $Rules $n.Trim())) }
+  }
+  exit 0
+}
+if ($Mode -eq 'Geo') {
+  $lc = [int[]]@($Lines -split ',' | ForEach-Object { [Convert]::ToInt32($_.Trim(), 16) })
+  $g = Geometry $lc $GeoRows
+  if ($g.Ok) { Write-Output ('GEO ok top=' + $g.Top + ' h=' + $g.H + ' pitch=' + $g.Pitch + ' sel=' + (Sel-Row $lc $g)) } else { Write-Output ('GEO fail ' + $g.Why) }
   exit 0
 }
 
@@ -57,28 +146,40 @@ public static class TiWin {
   [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc cb, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
-  [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsChild(IntPtr p, IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
   [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, StringBuilder l);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, IntPtr l, int f, int t, out IntPtr r);
   [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(int f, bool inh, int acc);
   [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr d);
-  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(int acc, bool inh, uint pid);
-  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-  [DllImport("kernel32.dll")] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr a, int size, int type, int prot);
-  [DllImport("kernel32.dll")] static extern bool VirtualFreeEx(IntPtr p, IntPtr a, int size, int type);
-  [DllImport("kernel32.dll")] static extern bool WriteProcessMemory(IntPtr p, IntPtr a, byte[] b, int n, out IntPtr w);
-  [DllImport("kernel32.dll")] static extern bool ReadProcessMemory(IntPtr p, IntPtr a, byte[] b, int n, out IntPtr r);
-  [DllImport("kernel32.dll")] static extern bool IsWow64Process(IntPtr p, out bool w);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr after, string cls, string title);
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+  [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleBitmap(IntPtr dc, int w, int h);
+  [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, int rop);
+  [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr o);
+  [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+  [StructLayout(LayoutKind.Sequential)] public struct BMIH { public uint Size; public int Width, Height; public ushort Planes, BitCount; public uint Compression, SizeImage; public int XPels, YPels; public uint ClrUsed, ClrImportant; }
+  [DllImport("gdi32.dll")] static extern int GetDIBits(IntPtr dc, IntPtr bmp, uint start, uint lines, [Out] int[] bits, ref BMIH bi, uint usage);
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [MarshalAs(UnmanagedType.IDispatch)] out object o);
 
   public static string Text(IntPtr h) { StringBuilder sb = new StringBuilder(512); GetWindowText(h, sb, 512); return sb.ToString(); }
   public static string Class(IntPtr h) { StringBuilder sb = new StringBuilder(256); GetClassName(h, sb, 256); return sb.ToString(); }
@@ -107,92 +208,48 @@ public static class TiWin {
     SendMessage(p, 0x0111, (IntPtr)((1 << 16) | (id & 0xFFFF)), h);
   }
 
-  // 表格（ListView）：文字在 HIS 程式的記憶體裡，要借一塊它的記憶體來讀（只讀表格文字，不改任何資料）
-  static IntPtr Open(IntPtr h, out bool is32) {
-    IntPtr p = OpenProcess(0x0438, false, Pid(h));   // VM_OPERATION|VM_READ|VM_WRITE|QUERY_INFORMATION
-    if (p == IntPtr.Zero) throw new Exception("讀不到表格（OpenProcess 失敗）");
-    bool wow = false;
-    is32 = IntPtr.Size == 4 || (IsWow64Process(p, out wow) && wow);
-    return p;
-  }
-  static void PutInt(byte[] b, int off, long v, int size) { for (int i = 0; i < size; i++) b[off + i] = (byte)((v >> (8 * i)) & 0xFF); }
-  static string Decode(byte[] b, bool wide) {
-    if (wide) { string s = Encoding.Unicode.GetString(b); int z = s.IndexOf('\0'); return z >= 0 ? s.Substring(0, z) : s; }
-    int n = Array.IndexOf(b, (byte)0); if (n < 0) n = b.Length;
-    Encoding e; try { e = Encoding.GetEncoding(950); } catch { e = Encoding.Default; }
-    return e.GetString(b, 0, n);
-  }
-  public static int LvCount(IntPtr lv) { return (int)SendMessage(lv, 0x1004, IntPtr.Zero, IntPtr.Zero); }
-  public static bool LvSelected(IntPtr lv, int i) { return ((int)SendMessage(lv, 0x102C, (IntPtr)i, (IntPtr)2) & 2) != 0; }
-  public static void LvEnsure(IntPtr lv, int i) { SendMessage(lv, 0x1013, (IntPtr)i, IntPtr.Zero); }
-  // 一列的文字（cols 欄）；wide＝先試 Unicode，讀不到再試 Big5
-  public static string[] LvRow(IntPtr lv, int item, int cols) {
-    bool is32; IntPtr p = Open(lv, out is32);
-    IntPtr mem = VirtualAllocEx(p, IntPtr.Zero, 4096, 0x3000, 0x04);
+  // 表格畫面：每一條橫線最多的顏色（0xRRGGBB），只看顏色、不認字
+  public static int[] LineColors(IntPtr h) {
+    RECT r; GetWindowRect(h, out r); int w = r.Right - r.Left, ht = r.Bottom - r.Top;
+    int[] o = new int[Math.Max(0, ht)];
+    if (w < 40 || ht < 10) return o;
+    // 從螢幕複製表格那一塊（GDI BitBlt），只看顏色
+    IntPtr scr = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(scr), bmp = CreateCompatibleBitmap(scr, w, ht);
+    int[] px = new int[w * ht];
     try {
-      string[] o = new string[cols];
-      for (int c = 0; c < cols; c++) o[c] = LvCell(p, mem, is32, lv, item, c);
-      return o;
-    } finally { VirtualFreeEx(p, mem, 0, 0x8000); CloseHandle(p); }
-  }
-  static string LvCell(IntPtr p, IntPtr mem, bool is32, IntPtr lv, int item, int sub) {
-    for (int pass = 0; pass < 2; pass++) {
-      bool wide = pass == 0;
-      byte[] it = new byte[80]; IntPtr txt = (IntPtr)((long)mem + 512); IntPtr w;
-      PutInt(it, 0, 1, 4); PutInt(it, 4, item, 4); PutInt(it, 8, sub, 4);       // mask=LVIF_TEXT, iItem, iSubItem
-      if (is32) { PutInt(it, 20, (long)txt, 4); PutInt(it, 24, 1024, 4); }
-      else { PutInt(it, 24, (long)txt, 8); PutInt(it, 32, 1024, 4); }
-      WriteProcessMemory(p, mem, it, it.Length, out w);
-      WriteProcessMemory(p, txt, new byte[2048], 2048, out w);
-      int n = (int)SendMessage(lv, wide ? 0x1073 : 0x102D, (IntPtr)item, mem);   // LVM_GETITEMTEXTW / A
-      if (n <= 0) continue;
-      byte[] buf = new byte[2048]; ReadProcessMemory(p, txt, buf, buf.Length, out w);
-      string s = Decode(buf, wide); if (s.Length > 0) return s;
+      IntPtr old = SelectObject(mem, bmp);
+      BitBlt(mem, 0, 0, w, ht, scr, r.Left, r.Top, 0x00CC0020 | 0x40000000);
+      SelectObject(mem, old);
+      BMIH bi = new BMIH(); bi.Size = 40; bi.Width = w; bi.Height = -ht; bi.Planes = 1; bi.BitCount = 32;
+      GetDIBits(mem, bmp, 0, (uint)ht, px, ref bi, 0);
+    } finally { DeleteObject(bmp); DeleteDC(mem); ReleaseDC(IntPtr.Zero, scr); }
+    for (int y = 0; y < ht; y++) {
+      Dictionary<int, int> cnt = new Dictionary<int, int>(); int best = 0, bc = -1;
+      for (int x = 4; x < w - 24; x += 2) { int c = px[y * w + x] & 0xFFFFFF; int v; cnt.TryGetValue(c, out v); v++; cnt[c] = v; if (v > bc) { bc = v; best = c; } }
+      o[y] = best;
     }
-    return "";
+    return o;
   }
-  public static string[] LvHeaders(IntPtr lv) {
-    IntPtr hd = SendMessage(lv, 0x101F, IntPtr.Zero, IntPtr.Zero);   // LVM_GETHEADER
-    if (hd == IntPtr.Zero) return new string[0];
-    int cnt = (int)SendMessage(hd, 0x1200, IntPtr.Zero, IntPtr.Zero);
-    bool is32; IntPtr p = Open(lv, out is32);
-    IntPtr mem = VirtualAllocEx(p, IntPtr.Zero, 4096, 0x3000, 0x04);
-    try {
-      string[] o = new string[Math.Max(0, cnt)];
-      for (int c = 0; c < cnt; c++) {
-        o[c] = "";
-        for (int pass = 0; pass < 2 && o[c] == ""; pass++) {
-          bool wide = pass == 0;
-          byte[] hi = new byte[80]; IntPtr txt = (IntPtr)((long)mem + 512); IntPtr w;
-          PutInt(hi, 0, 2, 4);                                              // mask=HDI_TEXT
-          if (is32) { PutInt(hi, 8, (long)txt, 4); PutInt(hi, 16, 1024, 4); }
-          else { PutInt(hi, 8, (long)txt, 8); PutInt(hi, 24, 1024, 4); }
-          WriteProcessMemory(p, mem, hi, hi.Length, out w);
-          WriteProcessMemory(p, txt, new byte[2048], 2048, out w);
-          SendMessage(hd, wide ? 0x120B : 0x1203, (IntPtr)c, mem);          // HDM_GETITEMW / A
-          byte[] buf = new byte[2048]; ReadProcessMemory(p, txt, buf, buf.Length, out w);
-          o[c] = Decode(buf, wide);
-        }
-      }
-      return o;
-    } finally { VirtualFreeEx(p, mem, 0, 0x8000); CloseHandle(p); }
+  // 表格上 (x,y)（表格左上角算起）底下的視窗；要是表格自己或它裡面的才算
+  public static IntPtr At(IntPtr grid, int x, int y, out int cx, out int cy) {
+    RECT r; GetWindowRect(grid, out r); POINT p; p.X = r.Left + x; p.Y = r.Top + y;
+    IntPtr w = WindowFromPoint(p); cx = -1; cy = -1;
+    if (w != grid && !IsChild(grid, w)) return IntPtr.Zero;
+    ScreenToClient(w, ref p); cx = p.X; cy = p.Y; return w;
   }
-  // 這一列在表格裡的位置（表格內座標）
-  public static int[] LvItemRect(IntPtr lv, int item) {
-    bool is32; IntPtr p = Open(lv, out is32);
-    IntPtr mem = VirtualAllocEx(p, IntPtr.Zero, 64, 0x3000, 0x04);
-    try {
-      IntPtr w; WriteProcessMemory(p, mem, new byte[16], 16, out w);        // left=LVIR_BOUNDS
-      if (SendMessage(lv, 0x100E, (IntPtr)item, mem) == IntPtr.Zero) return null;
-      byte[] b = new byte[16]; ReadProcessMemory(p, mem, b, 16, out w);
-      return new int[] { BitConverter.ToInt32(b, 0), BitConverter.ToInt32(b, 4), BitConverter.ToInt32(b, 8), BitConverter.ToInt32(b, 12) };
-    } finally { VirtualFreeEx(p, mem, 0, 0x8000); CloseHandle(p); }
-  }
-  // 用滑鼠點表格內某一點（和你用滑鼠點那一列一樣）
+  // 用滑鼠訊息點一下（和你用滑鼠點那一列一樣，不移動你的滑鼠）
   public static void ClickClient(IntPtr h, int x, int y) {
     IntPtr lp = (IntPtr)(((y & 0xFFFF) << 16) | (x & 0xFFFF));
     PostMessage(h, 0x0201, (IntPtr)1, lp); PostMessage(h, 0x0202, IntPtr.Zero, lp);
   }
+  // Excel 主視窗（XLMAIN）→ Excel.Window 物件（只讀活頁簿）
+  public static object ExcelWin(IntPtr xlmain) {
+    IntPtr desk = FindWindowEx(xlmain, IntPtr.Zero, "XLDESK", null); if (desk == IntPtr.Zero) return null;
+    IntPtr w = FindWindowEx(desk, IntPtr.Zero, "EXCEL7", null); if (w == IntPtr.Zero) return null;
+    Guid g = new Guid("00020400-0000-0000-C000-000000000046"); object o;
+    return AccessibleObjectFromWindow(w, 0xFFFFFFF0, ref g, out o) == 0 ? o : null;
+  }
+  public static object Uno() { try { Type t = Type.GetTypeFromProgID("com.sun.star.ServiceManager"); return t == null ? null : Activator.CreateInstance(t); } catch { return null; } }
 }
 "@
 
@@ -212,30 +269,24 @@ function Save-Log {
   } catch { }
 }
 function Stop-Run([string]$why) { Say ('停止：' + $why) 'Red'; Save-Log; exit 3 }
-function Norm($s) { ([string]$s -replace '\s', '') }
-
 # 去掉標題裡「登入者」以後的部分（不印出帳號）
 function Short([string]$t) { $t = [string]$t; $i = $t.IndexOf('登入者'); if ($i -ge 0) { $t = $t.Substring(0, $i) }; Mask $t.Trim() }
-function Has-Grid([IntPtr]$h) { foreach ($k in [TiWin]::Kids($h)) { if ([TiWin]::IsWindowVisible($k) -and [TiWin]::Class($k) -match '(?i)ListView|SysListView') { return $true } }; $false }
-# ipo221 視窗：標題含 ipo221 的頂層視窗，或包在主程式裡的子視窗（MDI）；有好幾個時只留有表格的
+
+# ipo221 視窗：標題含 ipo221 的頂層視窗，或包在主程式裡的子視窗（MDI）；不算 VB6 背後看不見的 ThunderRT6Main
 function Find-Main {
   $rx = '(?i)ipo\s*221'
   $c = New-Object Collections.ArrayList
   foreach ($t in [TiWin]::Tops()) {
     if ([TiWin]::Text($t) -match $rx) { [void]$c.Add($t); continue }
-    foreach ($k in [TiWin]::Kids($t)) { if ([TiWin]::IsWindowVisible($k) -and [TiWin]::Text($k) -match $rx -and [TiWin]::Class($k) -notmatch '(?i)Edit|Static|Label|Button|Combo') { [void]$c.Add($k) } }
+    foreach ($k in [TiWin]::Kids($t)) { if ([TiWin]::IsWindowVisible($k) -and [TiWin]::Text($k) -match $rx -and [TiWin]::Class($k) -match '^ThunderRT6Form') { [void]$c.Add($k) } }
   }
-  # VB6 程式都有一個看不到內容的 ThunderRT6Main（標題一樣），不算（2026-12-29 院內實測）
   $c = @($c | Where-Object { [TiWin]::Class($_) -notmatch '^ThunderRT6Main$' })
   $script:mainSeen = $c
   if ($c.Count -le 1) { if ($c.Count) { return $c[0] }; return [IntPtr]::Zero }
-  $g = @($c | Where-Object { Has-Grid $_ })
-  if ($g.Count -eq 1) { return $g[0] }
   $f = @($c | Where-Object { [TiWin]::Class($_) -match '^ThunderRT6Form' })
   if ($f.Count -eq 1) { return $f[0] }
   [IntPtr]::Zero
 }
-# 找不到時列出看起來像 HIS 的視窗（類別＋標題，不含登入者）
 function Show-Near {
   $n = 0
   foreach ($t in [TiWin]::Tops()) {
@@ -244,13 +295,13 @@ function Show-Near {
     if ($n -ge 20) { break }
   }
   Say ('  （共 ' + @([TiWin]::Tops()).Count + ' 個看得到的視窗）')
-  if (-not $n) { Say '  （沒有看到 VB6 程式的視窗；HIS 是不是用「以系統管理員身分執行」打開的？這時請用同樣方式執行 bat）' }
 }
+# 表格：最大的那個不是框架、按鈕、下拉、文字框的元件（2026-12-29 院內是 ATL:xxxxxxxx）
 function Find-Grid([IntPtr]$main) {
   $best = [IntPtr]::Zero; $area = 0
   foreach ($k in [TiWin]::Kids($main)) {
     if (-not [TiWin]::IsWindowVisible($k)) { continue }
-    if ([TiWin]::Class($k) -notmatch '(?i)ListView|SysListView') { continue }
+    if ([TiWin]::Class($k) -match '(?i)Frame|Form|Picture|Button|Combo|Edit|Text|Label|Static|DTPicker|Scroll') { continue }
     $r = [TiWin]::Rect($k); $a = ($r[2] - $r[0]) * ($r[3] - $r[1])
     if ($a -gt $area) { $area = $a; $best = $k }
   }
@@ -263,10 +314,57 @@ function Find-Steps([IntPtr]$main, [IntPtr]$grid) {
   , $cs
 }
 function Others([uint32]$procId, $known) {
-  @([TiWin]::Tops() | Where-Object { [TiWin]::Pid($_) -eq $procId -and -not $known.ContainsKey([string]$_) })
+  @([TiWin]::Tops() | Where-Object { [TiWin]::Pid($_) -eq $procId -and -not $known.ContainsKey([string]$_) -and [TiWin]::Class($_) -notmatch '^ThunderRT6Main$' })
 }
 function Combo-Text([IntPtr]$c) { $i = [TiWin]::ComboSel($c); if ($i -lt 0) { return '' }; $its = [TiWin]::ComboItems($c); if ($i -lt $its.Count) { return $its[$i] }; '' }
 function Code-Rx([string]$code) { '^\s*' + [regex]::Escape($code) + '(\s|$)' }
+
+# 開著的「匯出資料」：Excel（或 OpenOffice Calc）裡第一格含「手術病摘資料」的那一份；有好幾份就停
+function Read-Export {
+  $found = @()
+  foreach ($t in [TiWin]::Tops()) {
+    if ([TiWin]::Class($t) -ne 'XLMAIN') { continue }
+    try {
+      $xw = [TiWin]::ExcelWin($t); if (-not $xw) { continue }
+      foreach ($wb in $xw.Application.Workbooks) {
+        foreach ($ws in $wb.Worksheets) {
+          $v = $ws.UsedRange.Value2
+          if ($null -eq $v -or -not ($v -is [Array]) -or $v.Rank -ne 2) { continue }
+          if ([string]$v[$v.GetLowerBound(0), $v.GetLowerBound(1)] -notmatch '手術病摘') { continue }
+          $r0 = $v.GetLowerBound(0); $c0 = $v.GetLowerBound(1)
+          $rows = Export-Rows { param($r, $c) [string]$v[($r0 + $r), ($c0 + $c)] } ($v.GetUpperBound(0) - $r0 + 1) ($v.GetUpperBound(1) - $c0 + 1)
+          if ($null -ne $rows) { $found += , @{ From = 'Excel'; Rows = $rows } }
+        }
+      }
+    } catch { }
+  }
+  if (-not $found.Count) {
+    try {
+      $sm = [TiWin]::Uno()
+      if ($null -ne $sm) {
+        $en = $sm.createInstance('com.sun.star.frame.Desktop').getComponents().createEnumeration()
+        while ($en.hasMoreElements()) {
+          $doc = $en.nextElement()
+          try {
+            $sh = $doc.getSheets().getByIndex(0)
+            if ([string]$sh.getCellByPosition(0, 0).getString() -notmatch '手術病摘') { continue }
+            $rows = Export-Rows { param($r, $c) [string]$sh.getCellByPosition($c, $r).getString() } 400 14
+            if ($null -ne $rows) { $found += , @{ From = 'OpenOffice'; Rows = $rows } }
+          } catch { }
+        }
+      }
+    } catch { }
+  }
+  , $found
+}
+# 把 ipo221 叫到最前面，確定表格沒被蓋住，再看畫面
+function Grid-Lines([IntPtr]$main, [IntPtr]$grid) {
+  if ([TiWin]::IsIconic($main)) { [void][TiWin]::ShowWindow($main, 9) }
+  [void][TiWin]::SetForegroundWindow($main); Start-Sleep -Milliseconds 400
+  $r = [TiWin]::Rect($grid); $cx = 0; $cy = 0
+  if ([TiWin]::At($grid, [int](($r[2] - $r[0]) / 2), [int](($r[3] - $r[1]) / 2), [ref]$cx, [ref]$cy) -eq [IntPtr]::Zero) { Stop-Run '表格被別的視窗蓋住了（請把 ipo221 移到最前面、Excel 移開，再跑一次）' }
+  , [TiWin]::LineColors($grid)
+}
 
 # ---------- 找畫面 ----------
 Say ('手術訓練項目小幫手　' + (Get-Date -Format 'yyyy/MM/dd HH:mm') + '　模式：' + $Mode)
@@ -275,7 +373,7 @@ $main = Find-Main
 if ($main -eq [IntPtr]::Zero) {
   if ($script:mainSeen.Count -gt 1) {
     Say ('標題含 ipo221 的視窗有 ' + $script:mainSeen.Count + ' 個：') 'Yellow'
-    foreach ($h in $script:mainSeen) { Say ('  ' + [TiWin]::Class($h) + '　' + (Short ([TiWin]::Text($h))) + $(if (Has-Grid $h) { '（有表格）' } else { '' })) }
+    foreach ($h in $script:mainSeen) { Say ('  ' + [TiWin]::Class($h) + '　' + (Short ([TiWin]::Text($h)))) }
     Stop-Run 'ipo221 開了不只一個，請只留一個再跑；或把上面這段貼給 Claude'
   }
   Say '看得到的相近視窗：' 'Yellow'
@@ -284,62 +382,41 @@ if ($main -eq [IntPtr]::Zero) {
 }
 Say ('視窗：' + (Short ([TiWin]::Text($main))) + '（' + [TiWin]::Class($main) + '）')
 $procId = [TiWin]::Pid($main)
+# 螢幕縮放不是 100% 時，畫面的位置和點的位置會對不上：先比較開了「高 DPI」前後的視窗大小
+$before = [TiWin]::Rect($main) -join ','; [void][TiWin]::SetProcessDPIAware()
+if (([TiWin]::Rect($main) -join ',') -ne $before) { Stop-Run 'Windows 的螢幕縮放不是 100%（設定 › 顯示器 › 縮放），請改成 100% 再跑' }
 $grid = Find-Grid $main
-if ($grid -eq [IntPtr]::Zero) {
-  Say '找不到 ListView 表格。畫面上的元件（類別、位置、按鈕和標籤的字）：' 'Yellow'
-  $big = [IntPtr]::Zero; $area = 0
-  foreach ($k in [TiWin]::Kids($main)) {
-    if (-not [TiWin]::IsWindowVisible($k)) { continue }
-    $r = [TiWin]::Rect($k); $cl = [TiWin]::Class($k)
-    $tx = if ($cl -match '(?i)Button|Label|Frame|Command|Static') { '　「' + (Mask ([TiWin]::Text($k))) + '」' } else { '' }
-    Say ('  ' + $cl + '　' + ($r -join ',') + $tx)
-    $a = ($r[2] - $r[0]) * ($r[3] - $r[1])
-    if ($cl -notmatch '(?i)Frame|Form|Picture' -and $a -gt $area) { $area = $a; $big = $k }
-  }
-  # 最大的元件大概就是表格：看無障礙介面讀不讀得到格子（只印格子的種類和數量、欄名，不印內容）
-  if ($big -ne [IntPtr]::Zero) {
-    try {
-      Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-      $ae = [System.Windows.Automation.AutomationElement]::FromHandle($big)
-      $all = $ae.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-      $kinds = @{}; $hd = @()
-      foreach ($e in $all) {
-        $ty = $e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''; $kinds[$ty] = 1 + [int]$kinds[$ty]
-        $nm = Norm $e.Current.Name; if (@('姓名', '病歷號', '手術名稱', '大項', '指導VS', '主刀') -contains $nm) { $hd += $nm }
-      }
-      Say ('  最大的元件 ' + [TiWin]::Class($big) + '：無障礙介面看到 ' + $all.Count + ' 個（' + (($kinds.Keys | ForEach-Object { $_ + ' ' + $kinds[$_] }) -join '、') + '）；認得的欄名：' + $(if ($hd.Count) { $hd -join '、' } else { '沒有' }))
-    } catch { Say ('  無障礙介面讀不到：' + $_.Exception.Message) }
-  }
-  Stop-Run '表格不是 ListView，請把上面這段貼給 Claude'
-}
-$heads = @([TiWin]::LvHeaders($grid))
-$count = [TiWin]::LvCount($grid)
-Say ('表格：' + [TiWin]::Class($grid) + '，' + $count + ' 列；欄位：' + ($heads -join '、'))
-$nameCol = [array]::IndexOf($heads, '手術名稱'); if ($nameCol -lt 0) { $nameCol = 4; Say '讀不到「手術名稱」欄名，先用第 5 欄' 'Yellow' }
-$bigCol = [array]::IndexOf($heads, '大項')
-$cols = [Math]::Max($heads.Count, $nameCol + 1)
+if ($grid -eq [IntPtr]::Zero) { Stop-Run '找不到表格' }
+$gr = [TiWin]::Rect($grid)
+Say ('表格：' + [TiWin]::Class($grid) + '　' + ($gr -join ','))
 $steps = Find-Steps $main $grid
-Say ('表格下方的下拉選單：' + $steps.Count + ' 個')
-if ($steps.Count -lt 2) { Stop-Run '找不到 Step1、Step2 兩個下拉選單' }
+if ($steps.Count -lt 2) { Stop-Run ('表格下面找到 ' + $steps.Count + ' 個下拉選單，要有 Step1、Step2 兩個') }
 $s1 = $steps[0]; $s2 = $steps[1]
 $s1Items = @([TiWin]::ComboItems($s1))
-Say ('Step1 選項 ' + $s1Items.Count + ' 個：' + (($s1Items | ForEach-Object { Norm $_ }) -join '、'))
-Say ('Step1 目前：' + (Combo-Text $s1) + '　Step2 目前：' + (Combo-Text $s2) + '（選項 ' + ([TiWin]::ComboItems($s2)).Count + ' 個）')
 $s1Idx = -1; for ($i = 0; $i -lt $s1Items.Count; $i++) { if ((Norm $s1Items[$i]) -match [regex]::Escape($Rules.Step1)) { $s1Idx = $i; break } }
+Say ('Step1 選項 ' + $s1Items.Count + ' 個，「' + $Rules.Step1 + '」' + $(if ($s1Idx -ge 0) { '在第 ' + ($s1Idx + 1) + ' 個' } else { '找不到' }) + '；目前選：' + (Combo-Text $s1) + '　Step2 目前：' + (Combo-Text $s2))
 if ($s1Idx -lt 0) { Stop-Run ('Step1 沒有含「' + $Rules.Step1 + '」的選項') }
 
-# ---------- 每一列的建議 ----------
-$plan = @()
-for ($i = 0; $i -lt $count; $i++) {
-  $row = [TiWin]::LvRow($grid, $i, $cols)
-  $nm = [string]$row[$nameCol]
-  $big = if ($bigCol -ge 0) { [string]$row[$bigCol] } else { '' }
-  $code = Suggest $Rules $nm
-  $plan += , @{ Row = $i; Name = $nm; Code = $code; Big = $big }
-  $show = '第 ' + ($i + 1) + ' 列｜' + (Mask $nm) + '｜' + $(if ($code) { '→ ' + $code } else { '→ 沒有符合，留給你選' })
-  if ($bigCol -ge 0) { $show += '｜大項：' + (Mask $big) }
-  Say $show $(if ($code) { '' } else { 'Yellow' })
+# ---------- 匯出資料 → 每一列的建議 ----------
+$ex = Read-Export
+if ($ex.Count -eq 0) { Stop-Run '找不到「匯出資料」開的 Excel（按「查詢」後再按「匯出資料」，Excel 留著不要關）' }
+if ($ex.Count -gt 1) { Stop-Run ('開著 ' + $ex.Count + ' 份「手術病摘資料」的 Excel，請只留這次匯出的那一份') }
+$plan = @(); $i = 0
+foreach ($x in $ex[0].Rows) {
+  $code = Suggest $Rules $x.Name
+  $done = ($x.Small -ne '')
+  $plan += , @{ Row = $i; Name = $x.Name; Code = $code; Done = $done }
+  $show = '第 ' + ($i + 1) + ' 列｜' + (Mask $x.Name) + '｜' + $(if ($done) { '已選過，跳過' } elseif ($code) { '→ ' + $code } else { '→ 沒有符合，留給你選' }) + '｜大項：' + (Mask $x.Big) + '　細項：' + (Mask $x.Small)
+  Say $show $(if ($code -or $done) { '' } else { 'Yellow' })
+  $i++
 }
+Say ('匯出資料（' + $ex[0].From + '）共 ' + $plan.Count + ' 列')
+
+# ---------- 表格畫面：藍色的是第一列、列數一樣 ----------
+$lc = Grid-Lines $main $grid
+$geo = Geometry $lc $plan.Count
+if (-not $geo.Ok) { Say ('表格顏色：' + (Runs $lc)) 'DarkGray'; Stop-Run ($geo.Why + '。點了還是不行就把上面整段貼給 Claude') }
+Say ('表格畫面：每列高 ' + $geo.H + '，間距 ' + [Math]::Round($geo.Pitch, 1) + '，' + $plan.Count + ' 列和 Excel 一樣，藍色的是第 1 列') 'Green'
 
 if ($Mode -eq 'Check') {
   Say '只看不點：什麼都沒選、沒按。確認上面的建議沒問題，再雙擊 train-item-one.bat 先選一列試試。' 'Green'
@@ -348,21 +425,20 @@ if ($Mode -eq 'Check') {
 
 # ---------- Fill：一列一列選 ----------
 $known = @{}; foreach ($t in [TiWin]::Tops()) { $known[[string]$t] = $true }
-$done = 0; $todo = @($plan | Where-Object { $_.Code })
+$n = 0; $todo = @($plan | Where-Object { $_.Code -and -not $_.Done })
 if ($Max -gt 0 -and $todo.Count -gt $Max) { $todo = $todo[0..($Max - 1)] }
 foreach ($p in $todo) {
   if ([TiWin]::Locked()) { Stop-Run '螢幕鎖定了' }
   if (-not [TiWin]::IsWindow($main) -or -not [TiWin]::Responsive($main)) { Stop-Run 'ipo221 視窗關掉或沒有回應' }
-  if ([TiWin]::LvCount($grid) -ne $count) { Stop-Run '表格列數變了（有人重新查詢？）' }
-  $now = [TiWin]::LvRow($grid, $p.Row, $cols)
-  if ([string]$now[$nameCol] -ne $p.Name) { Stop-Run ('第 ' + ($p.Row + 1) + ' 列的手術名稱和剛才讀的不同') }
+  if ((([TiWin]::Rect($grid)) -join ',') -ne ($gr -join ',')) { Stop-Run 'ipo221 視窗移動或改了大小，請不要動它，再跑一次' }
   $tag = '第 ' + ($p.Row + 1) + ' 列（' + (Mask $p.Name) + '）'
-  # 點這一列
-  [TiWin]::LvEnsure($grid, $p.Row); Start-Sleep -Milliseconds 200
-  $rc = [TiWin]::LvItemRect($grid, $p.Row)
-  if (-not $rc) { Stop-Run ($tag + '找不到位置') }
-  [TiWin]::ClickClient($grid, $rc[0] + 6, [int](($rc[1] + $rc[3]) / 2)); Start-Sleep -Milliseconds 600
-  if (-not [TiWin]::LvSelected($grid, $p.Row)) { Stop-Run ($tag + '點了沒有選到') }
+  # 點這一列（點在列的左邊、往下半列高的位置），再看藍色的是不是這一列
+  $y = [int]($geo.Top + $p.Row * $geo.Pitch + $geo.H / 2); $cx = 0; $cy = 0
+  $w = [TiWin]::At($grid, 12, $y, [ref]$cx, [ref]$cy)
+  if ($w -eq [IntPtr]::Zero) { Stop-Run ($tag + '的位置被別的視窗蓋住') }
+  [TiWin]::ClickClient($w, $cx, $cy); Start-Sleep -Milliseconds 700
+  $sel = Sel-Row (Grid-Lines $main $grid) $geo
+  if ($sel -ne $p.Row) { Stop-Run ($tag + '點了以後選起來的是' + $(if ($sel -lt 0) { '看不出哪一列' } else { '第 ' + ($sel + 1) + ' 列' }) + '，不是這一列') }
   # Step1
   if ([TiWin]::ComboSel($s1) -ne $s1Idx) { [TiWin]::SelectCombo($s1, $s1Idx); Start-Sleep -Milliseconds 600 }
   if ([TiWin]::ComboSel($s1) -ne $s1Idx) { Stop-Run ($tag + 'Step1 讀回不是「' + $Rules.Step1 + '」') }
@@ -375,12 +451,12 @@ foreach ($p in $todo) {
   if ($got -notmatch (Code-Rx $p.Code)) { Stop-Run ($tag + 'Step2 讀回是「' + $got + '」，和要選的不同') }
   $pop = Others $procId $known
   if ($pop.Count) { Stop-Run ('跳出沒看過的視窗「' + (Mask ([TiWin]::Text($pop[0]))) + '」，什麼都沒按，請自己看一下') }
-  $done++
-  $msg = $tag + '：已選 ' + (Norm $got)
-  if ($bigCol -ge 0) { $msg += '｜大項現在：' + (Mask ([string]([TiWin]::LvRow($grid, $p.Row, $cols))[$bigCol])) }
-  Say $msg 'Green'
-  Start-Sleep -Milliseconds 400
+  # 選完藍色還要在這一列
+  if ((Sel-Row (Grid-Lines $main $grid) $geo) -ne $p.Row) { Stop-Run ($tag + '選完以後表格選起來的列變了，請自己看一下') }
+  $n++
+  Say ($tag + '：已選 ' + (Norm $got)) 'Green'
+  Start-Sleep -Milliseconds 300
 }
-$skip = @($plan | Where-Object { -not $_.Code }).Count
-Say ('選好 ' + $done + ' 列' + $(if ($skip) { '，' + $skip + ' 列沒有符合的項目要你自己選' } else { '' }) + '。還沒存檔：請看過後自己按「批次存檔」。') 'Cyan'
+$skip = @($plan | Where-Object { -not $_.Code -and -not $_.Done }).Count
+Say ('選好 ' + $n + ' 列' + $(if ($skip) { '，' + $skip + ' 列沒有符合的項目要你自己選' } else { '' }) + '。還沒存檔：請看過後自己按「批次存檔」；存完可以再按一次「匯出資料」看細項對不對。') 'Cyan'
 Save-Log
