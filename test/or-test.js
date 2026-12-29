@@ -225,6 +225,12 @@ const server = http.createServer((req, res) => {
     await p.evaluate(async () => { await liveCheck(true); });
     await p.waitForSelector('#liveCard', { timeout: 5000 });
     assert.ok(/今天還沒有資料/.test(await p.textContent('#liveCard')), '舊資料要提醒');
+    assert.ok(/院內電腦沒有送資料|07:00/.test(await p.textContent('#liveCard')), '說明可能原因');
+    // 院內電腦拿舊金鑰來傳 → 說金鑰換新了、怎麼處理
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 1200, rej: { ts: Date.now() + 1300, why: 'rep', rep: Date.now() } });
+    await p.evaluate(async () => { await liveCheck(true); });
+    await p.waitForFunction(() => /舊金鑰/.test((document.querySelector('#liveCard') || {}).textContent || ''), null, { timeout: 5000 });
+    assert.ok(/原本的 or-sync 資料夾/.test(await p.textContent('#liveCard')));
     orLive = null;
     if (dk0) db['days/' + today] = dk0; else delete db['days/' + today];
     if (er0) db['er/list'] = er0; else delete db['er/list'];

@@ -34,7 +34,9 @@ for (const bad of ['禁食存檔', '升級緊急刀', '清畫面']) assert.ok(!n
 {
   const crypto = require('crypto'), mf = path.join(DIR, 'manifest.json');
   const want = { note: '刀表同步自動更新用：每個檔的 SHA-256。改了 his-tools/or-sync 的檔要跑 node test/or-sync-files-test.js --update', files: {} };
-  for (const f of list) want.files[f] = crypto.createHash('sha256').update(fs.readFileSync(path.join(DIR, f))).digest('hex');
+  // .bat 在 .gitattributes 設 eol=crlf：repo 裡（raw.githubusercontent 和 ZIP 下載到的）是 LF，工作目錄才是 CRLF → 依 repo 的樣子算（2026-12-29 院內「setup.bat 核對不符」）
+  const blob = f => { const b = fs.readFileSync(path.join(DIR, f)); return /\.bat$/i.test(f) ? Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1') : b; };
+  for (const f of list) want.files[f] = crypto.createHash('sha256').update(blob(f)).digest('hex');
   const txt = JSON.stringify(want, null, 1) + '\n';
   if (process.argv.includes('--update')) fs.writeFileSync(mf, txt);
   assert.ok(fs.existsSync(mf) && fs.readFileSync(mf, 'utf8') === txt, 'his-tools/or-sync/manifest.json 和檔案不一致：跑 node test/or-sync-files-test.js --update');

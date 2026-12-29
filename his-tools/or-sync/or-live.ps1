@@ -363,7 +363,7 @@ function Run-One {
   if ($script:TmrLast) { $d.tmr = $script:TmrLast }
   $j = $d | ConvertTo-Json -Compress -Depth 6
   $now = Get-Date
-  if ($j -eq $script:LastJ -and $script:LastAt -and ($now - $script:LastAt).TotalMinutes -lt 15) { return }
+  # 沒變也照傳（約 5 分鐘一次），調度板才分得出「沒變化」和「院內電腦停了」
   if (Upload $d) { $script:LastJ = $j; $script:LastAt = $now; Log ('已上傳：泌尿科 ' + $d.rooms.Count + ' 台、急診等待 ' + $d.er.Count + ' 筆') }
 }
 $script:LastJ = ''; $script:LastAt = $null; $script:UpdAt = $null
@@ -421,12 +421,21 @@ if ($Loop) {
   $got = $false; try { $got = $mx.WaitOne(60000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
   if (-not $got) { Write-Host 'or-live 已經在跑了（背景排程），不用再開。'; exit 0 }
   Log ('開始：每 ' + $Cfg.LiveEvery + ' 分鐘讀一次（' + $Cfg.LiveFrom + '–' + $Cfg.LiveTo + '），關掉這個視窗就停')
+  # 舊版排程沒有「每 15 分鐘檢查」→ 自己補上（只改這台電腦自己帳號的 UroORLive，不需要系統管理員；意外停了 15 分鐘內會再開）
+  try {
+    $tk = Get-ScheduledTask -TaskName 'UroORLive' -ErrorAction Stop
+    if (-not @($tk.Triggers | Where-Object { $_.Repetition -and $_.Repetition.Interval })) {
+      $ip = Join-Path $Root 'install-or-live.ps1'
+      if (Test-Path -LiteralPath $ip) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ip -NoStart | Out-Null; Log '背景排程加上「每 15 分鐘檢查一次」（停了會自己再開）' }
+    }
+  } catch {}
   # 重新下載程式或改設定（例如 UploadKey）後自己重新啟動，不用移除再安裝排程
   $watch = @($Self, (Join-Path $Root 'or-sync-config.ini'), (Join-Path $Root 'or-sync-local.ini'), (Join-Path $Root 'or-sync-key.ini'))
   if ($ConfigPath) { $watch += $ConfigPath }
   function Stamp { ($watch | ForEach-Object { if (Test-Path -LiteralPath $_) { (Get-Item -LiteralPath $_).LastWriteTimeUtc.Ticks } else { 0 } }) -join ',' }
   $stamp0 = Stamp
   while ($true) {
+   try {
     if ((Stamp) -ne $stamp0) {
       Log '程式或設定有更新，重新啟動'
       $args2 = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $Self + '" -Loop'
@@ -449,6 +458,7 @@ if ($Loop) {
       try { Req-Tick } catch { Log ('遠端更新：' + (Clean $_.Exception.Message 120)) }
       Start-Sleep -Seconds 60
     }
+   } catch { Log ('意外錯誤（1 分鐘後繼續）：' + (Clean $_.Exception.Message 160)); Start-Sleep -Seconds 60 }
   }
 }
 Write-Host '用法：or-live-probe.bat（測試）、or-live-once.bat（上傳一次）、or-live-run.bat（一直跑）'
