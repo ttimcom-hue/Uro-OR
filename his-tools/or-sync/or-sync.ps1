@@ -379,6 +379,13 @@ Sp Davinci Partial nephrectomy
     $dm = Deidentify $mt
     $mChecks += @{d='合併後去識別化：沒有病歷號'; ok=($dm.text -notmatch '9000001')}
     $mChecks += @{d='病人代碼和調度板 ptag 一致（90000011 → 992498）'; ok=((Mrn-Code '90000011') -eq '992498')}
+    # 台數估計：同一位病人同一時段兩個術式算一台；已刪、時間分鐘不是 10 的倍數不算
+    $d1 = $Cfg.OutDir; $Cfg.OutDir = $d1 + '-n'
+    $HK = $H + "`t刀別"; $rk = { param($m, $t, $op, $k) "$m`t測試`t`t1151227`t$t`t假主治`tN`tR5`t$op`t$k" }
+    [void](Save-Snap (($HK, (& $rk 90000031 '08:30' 'OP-1' '常規'), (& $rk 90000031 '08:30' 'OP-2' '常規'), (& $rk 90000032 'TF:1' 'OP-3' '已刪'), (& $rk 90000032 'TF:1' 'OP-4' '已刪'), (& $rk 90000033 'TF:2' 'OP-5' '常規'), (& $rk 90000034 '08:35' 'OP-6' '常規')) -join "`n") $t0)
+    $mk = Merge-Snaps $today
+    $mChecks += @{d=('台數：6 列＝2 台、已刪 3 列不算（得到 ' + $mk.rows + ' 列 ' + $mk.cases + ' 台 已刪 ' + $mk.del + '）'); ok=($mk.rows -eq 6 -and $mk.cases -eq 2 -and $mk.del -eq 3)}
+    Remove-Item -LiteralPath $Cfg.OutDir -Recurse -Force -ErrorAction SilentlyContinue; $Cfg.OutDir = $d1
     foreach ($ck in $mChecks) {
       if ($ck.ok) { Write-Host ("   OK  " + $ck.d) -ForegroundColor Green }
       else        { Write-Host ("  FAIL " + $ck.d) -ForegroundColor Red; $fail++ }
@@ -535,7 +542,7 @@ function Sync-Once([bool]$force, [bool]$quiet, [bool]$doUpload = $true) {
     $m = Merge-Snaps $now
     if ($m.rows -gt 0) {
       $src = $m.text
-      $note = ("合併後 {0} 台，日期 {1}" -f $m.rows, (($m.dates | ForEach-Object { $_.ToString().Substring(3, 2) + '/' + $_.ToString().Substring(5, 2) }) -join '、'))
+      $note = ("合併後 {0} 列（約 {1} 台{2}），日期 {3}" -f $m.rows, $m.cases, $(if ($m.del) { '，已刪 ' + $m.del + ' 列不算' } else { '' }), (($m.dates | ForEach-Object { $_.ToString().Substring(3, 2) + '/' + $_.ToString().Substring(5, 2) }) -join '、'))
     }
     Write-Audit ("轉檔 {0} 列；{1}" -f $n, $(if ($note) { $note } else { '沒有可合併的列，用這份原檔' }))
   }
@@ -715,7 +722,17 @@ function Merge-Snaps([datetime]$today) {
   }
   $out = @(); if ($hdr) { $out += $hdr }
   foreach ($r in $keep.Values) { $out += ($r -join "`t") }
-  return @{ text = ($out -join "`r`n"); rows = $keep.Count; dates = @($dates) }
+  # 估計台數（和調度板一樣）：已刪／刪除／取消、時間分鐘不是 10 的倍數不算；同一位病人同一天、同一位主治、同一時段的好幾列（不同術式）算一台
+  $iK = -1; $iL = -1; if ($hdr) { $hc = @($hdr -split "`t" | ForEach-Object { $_.Trim() }); $iK = [array]::IndexOf($hc, '刀別'); $iL = [array]::IndexOf($hc, '手術位置') }
+  $cases = @{}; $del = 0
+  foreach ($r in $keep.Values) {
+    $t = ($r[$p.iT] -replace '\s', '')
+    $isDel = ($iK -ge 0 -and $iK -lt $r.Count -and $r[$iK] -match '已刪|刪除|取消') -or ($t -match '^\d{1,2}:(\d{2})$' -and ([int]$Matches[1] % 10) -ne 0)
+    if ($isDel) { $del++; continue }
+    $loc = if ($iL -ge 0 -and $iL -lt $r.Count) { $r[$iL].Trim() } else { '' }
+    $cases[($r[$p.iM].Trim() + '|' + $r[$p.iD].Trim() + '|' + $r[$p.iS].Trim() + '|' + $loc + '|' + $t)] = 1
+  }
+  return @{ text = ($out -join "`r`n"); rows = $keep.Count; cases = $cases.Count; del = $del; dates = @($dates) }
 }
 
 # 紀錄（不含病歷號、姓名）：時間、列數、日期、結果；只留最後 500 行

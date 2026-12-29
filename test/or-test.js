@@ -137,6 +137,12 @@ const server = http.createServer((req, res) => {
     // or-sync 把新版 ope1100 匯出（12/28/2026、0830、TF1）換成的寫法：同一時段兩個術式、已刪都照原本規則
     const nv = await p.evaluate(() => parseText('病歷號\t姓名\t床號\t手術日\t時\t手術師\t癌\t手術位置\t手術名稱\t特殊器械\t來源\t送單日\t送單時\t麻醉\t預估失血\tASA\t科別\t刀別\n992516\t—\t\t1151228\t08:30\t黃冠華\tN\t3F R5\tTURP(廠)\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t常規\n992516\t—\t\t1151228\t08:30\t黃冠華\tN\t3F R5\tCystoscopy(全)\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t常規\n993725\t—\t\t1151228\tTF:1\t黃冠華\tN\t3F R5\tURS\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t已刪', '2026-12-28').map(r => [r.date, r.time, r.name, !!r.del]));
     assert.deepStrictEqual(nv, [['2026-12-28', '08:30', 'TURP(廠)', false], ['2026-12-28', '08:30', 'Cystoscopy(全)', false], ['2026-12-28', 'TF:1', 'URS', true]], JSON.stringify(nv));
+    // 台數和 or-sync 紀錄的「約 N 台」算法一樣：6 列＝2 台（同病人同時段兩術式一台），已刪 2 列、分鐘非 10 倍數 1 列不算
+    const H6 = '病歷號\t姓名\t床號\t手術日\t時\t手術師\t癌\t手術位置\t手術名稱\t特殊器械\t來源\t送單日\t送單時\t麻醉\t預估失血\tASA\t科別\t刀別\n';
+    const r6 = (m, t, op, k) => `${m}\t—\t\t1151228\t${t}\t黃冠華\tN\t3F R5\t${op}\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t${k}`;
+    const c6 = await p.evaluate(t => { const by = rowsToCases(parseText(t, '2026-12-28')); return [(by['2026-12-28'] || []).length]; },
+      H6 + [r6(992501, '08:30', 'OP-1', '常規'), r6(992501, '08:30', 'OP-2', '常規'), r6(992502, 'TF:1', 'OP-3', '已刪'), r6(992502, 'TF:1', 'OP-4', '已刪'), r6(992503, 'TF:2', 'OP-5', '常規'), r6(992504, '08:35', 'OP-6', '常規')].join('\n'));
+    assert.deepStrictEqual(c6, [2], '6 列＝2 台（已刪、分鐘非 10 倍數不算）：' + JSON.stringify(c6));
     const n1 = JSON.stringify(cases());
     await p.evaluate(async () => { await orAutoCheck(true); });
     await p.waitForTimeout(500);

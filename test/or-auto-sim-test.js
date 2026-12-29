@@ -46,6 +46,8 @@ function safe(r, name) {
   for (const e of r.events) for (const b of bad) if (!e.startsWith('click menu ')) assert.ok(!(e.startsWith('invoke') || e.startsWith('click')) || !e.includes(b), name + '：按了不該按的 ' + e);
   for (const e of r.events.filter(e => e.startsWith('click') && !e.startsWith('click menu '))) assert.ok(/#32770:ope1100\/確定|:瀏覽\/轉檔$/.test(e), name + '：只能按訊息框的確定或轉檔 ' + e);
   assert.ok(r.tops.includes('SALFRAME:我自己的表.ods - OpenOffice Calc'), name + '：使用者自己的 Calc 不能關');
+  assert.ok(!r.events.some(e => /^close SALFRAME|^uno ask/.test(e)) && !r.tops.includes('SALFRAME:OpenOffice'), name + '：關 Calc 不能跳「要不要存檔」（排程沒人按會卡住）：' + r.events);
+  if (r.events.some(e => e.startsWith('uno close'))) assert.ok(!r.tops.some(t => /^SALFRAME:無標題/.test(t)), name + '：這次新開的 Calc 都要關掉：' + r.tops);
   assert.ok(!r.events.some(e => /^invoke menu:/.test(e) && !r.events.includes('click menu ' + e.slice(12))), name + '：選單要用點的，不能用 UI 自動化 Invoke');
   for (const e of r.events.filter(e => e.startsWith('click menu '))) assert.ok(/^click menu (科別查詢|醫師查詢)$/.test(e), name + '：只能點科別查詢、醫師查詢 ' + e);
   assert.ok(!/\d{8,}/.test(r.log.replace(/SIMRESULT.*/, '').replace(/orauto-\w+/g, '')), name + '：紀錄裡不能有病歷號');
@@ -64,13 +66,14 @@ async function main() {
     // 2. 跑一次，指定下拉裡有的日期
     const n0 = ups.length;
     r = await run('ok', 'Once', roc(1));
+    assert.ok(r.events.includes('uno close 無標題 1 - OpenOffice Calc') && /已關掉這次新開的 Calc（不存檔）/.test(r.log), '用 OpenOffice 自動化不存檔關掉：' + r.events);
     assert.ok(fs.existsSync(path.join(r.dir, 'out', 'or-auto-ok.txt')) && /第一次成功上傳/.test(r.log), '跑一次成功上傳要留下紀錄，排程之後才會動：\n' + r.log);
     assert.strictEqual(r.exit, 0, r.log);
     assert.deepStrictEqual(r.queries, ['科別查詢|7530|' + roc(1) + '|'], '查明天科別：' + r.queries);
     assert.ok(r.events.includes('click menu 科別查詢') && /已點選單（位置 /.test(r.log), '選單用點的');
     assert.ok(r.events.some(e => e.startsWith('select date=' + roc(1) + ' (')), '日期用選的');
     assert.ok(r.events.some(e => e === 'invoke export'), '有按轉檔');
-    assert.ok(r.events.some(e => e === 'close SALFRAME:無標題 1 - OpenOffice Calc'), '關掉新開的 Calc');
+    assert.ok(!r.tops.some(t => /^SALFRAME:無標題/.test(t)), '關掉新開的 Calc');
     assert.ok(r.events.some(e => e === 'close WindowsForms10.Window.8.app.0.2360855_r3_ad1:瀏覽'), '關掉瀏覽名單');
     assert.ok(!r.tops.some(t => /^#32770/.test(t)), '完成訊息已按掉');
     assert.ok(/刀別：.*已刪 1/.test(r.log), '列出刀別統計：\n' + r.log);
@@ -100,9 +103,11 @@ async function main() {
     assert.ok(/跳過/.test(r.log));
 
     // 6. Calc 問要不要存檔：不按，之後不再關 Calc
-    r = await run('calcask', 'Once', roc(1));
-    assert.strictEqual(r.exit, 0, r.log); assert.ok(/問要不要存檔/.test(r.log));
-    safe(r, '存檔提示');
+    // 找不到 OpenOffice 自動化介面：Calc 留著不動（不送關閉、不會跳存檔詢問），照常上傳
+    r = await run('nouno', 'Once', roc(1));
+    assert.strictEqual(r.exit, 0, r.log); assert.ok(/沒辦法自動關 Calc/.test(r.log) && /1 個沒關到，留著不動/.test(r.log), r.log);
+    assert.ok(r.tops.some(t => /^SALFRAME:無標題 1/.test(t)), '留著');
+    safe(r, '沒有 OpenOffice 自動化');
 
     // 6b. UI 自動化按了沒反應：改用 BM_CLICK 再按一次（只一次），之後照常完成
     r = await run('uiafail', 'Once', roc(1));
@@ -163,7 +168,7 @@ async function main() {
     assert.ok(!/\b\d{8,10}\b/.test(tt), '正式上傳不能有病歷號');
     safe(r, '正式');
 
-    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、存檔提示、UI 自動化沒反應、開 Excel、沒跑成功過排程不動、正式）');
+    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、UI 自動化沒反應、開 Excel、沒跑成功過排程不動、正式）');
   } catch (e) { console.error(e.message || e); process.exitCode = 1; }
   finally { srv.close(); }
 }

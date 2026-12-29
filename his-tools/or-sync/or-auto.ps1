@@ -21,7 +21,7 @@
     - 欄位用標籤文字找（醫師科別、預定手術日、手術醫師），不寫死位置或代碼；填完讀回不對就停。
     - 畫面和預期不同、跳出沒看過的視窗就停下來；不存、不輸入帳密；HIS 被登出或鎖定就停。
     - 固定間隔、每輪最多 MaxQueries 次查詢；紀錄不含病歷號、姓名（數字 6 碼以上遮成 #，名單內容不讀）。
-    - 每次轉檔 HIS 會開一個 OpenOffice Calc 視窗：只關這次新開、標題是「無標題」的那個；它問要不要存檔就停手、什麼都不按（你自己開的 Calc 不碰）。
+    - 每次轉檔 HIS 會開一個 OpenOffice Calc 視窗：只關這次新開、標題是「無標題」、沒存過檔的那個：用 OpenOffice 自己的自動化介面「不存檔關閉」，不按任何鈕、不跳存檔詢問（你自己開的 Calc 不碰）；關不到就留著。
   用法：or-auto-dryrun.bat（試跑）→ or-auto-once.bat（跑一次，你在旁邊看）→ 沒問題再 or-auto-run.bat、install-or-auto.bat（排程）。
 #>
 $ErrorActionPreference = 'Stop'
@@ -79,6 +79,7 @@ public class OA {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p,IntPtr after,string cls,string title);
  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h,uint id,ref Guid iid,[MarshalAs(UnmanagedType.IDispatch)] out object o);
  // Excel 主視窗（XLMAIN）→ 它的 Excel.Window 物件（只用來讀活頁簿；沒有開活頁簿時是 null）
+ public static object Uno() { try { var t = Type.GetTypeFromProgID("com.sun.star.ServiceManager"); return t == null ? null : Activator.CreateInstance(t); } catch { return null; } }
  public static object ExcelWin(IntPtr xlmain) {
   IntPtr desk = FindWindowEx(xlmain, IntPtr.Zero, "XLDESK", null); if (desk == IntPtr.Zero) return null;
   IntPtr w = FindWindowEx(desk, IntPtr.Zero, "EXCEL7", null); if (w == IntPtr.Zero) return null;
@@ -408,15 +409,36 @@ function Query-Export($main, [string]$menu, [string]$tag) {
   Log ("[$tag] 匯出檔已更新 " + $t1.ToString('HH:mm:ss'))
   # 交給 or-sync 存快照（含病歷號只留本機），並列出刀別欄的值
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Root 'or-sync.ps1') -SnapOnly | ForEach-Object { Log ("[$tag] " + $_) }
-  # 關掉這次新開的 Calc（只關標題「無標題」的）；問存檔就停手
-  if ($A.CloseCalc) {
+  # 關掉這次新開的 Calc（只關這次新開、標題「無標題」、沒存過檔的）：用 OpenOffice 的自動化介面標成未修改再關，
+  # 不送 WM_CLOSE（HIS 填過資料的文件會跳「要不要存檔」，排程沒人按會卡住）；關不到就留著，不按任何鈕
+  if ($A.CloseCalc -and $calc.Count) {
+    $mine = @()
     foreach ($h in $calc) {
-      $hp = [IntPtr][int64]$h; $ti = TextOf $hp
-      if ($ti -notmatch '^(無標題|Untitled)\s*\d+\s*-\s*OpenOffice') { Log ("[$tag] Calc 視窗標題「" + (Mask $ti) + '」不是無標題，不關'); continue }
-      $b3 = TopSet; [void][OA]::PostMessage($hp, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Seconds 3
-      $ask = @(Tops | Where-Object { -not $b3.ContainsKey([string]$_) })
-      if ($ask.Count) { Log ("[$tag] Calc 問要不要存檔（「" + (Mask (TextOf $ask[0])) + '」），不按，之後不再自動關 Calc；請手動按「不儲存」'); $A.CloseCalc = $false; break }
-      Log ("[$tag] 已關掉這次新開的 Calc")
+      $hp = [IntPtr][int64]$h; if (-not [OA]::IsWindow($hp)) { continue }
+      $ti = TextOf $hp
+      if ($ti -match '^(無標題|Untitled)\s*\d+\s*-\s*OpenOffice') { $mine += $ti } else { Log ("[$tag] Calc 視窗標題「" + (Mask $ti) + '」不是無標題，不關') }
+    }
+    if ($mine.Count) {
+      $left = @($mine)
+      try {
+        $sm = [OA]::Uno()
+        if ($null -eq $sm) { throw '這台電腦找不到 OpenOffice 的自動化介面' }
+        $en = $sm.createInstance('com.sun.star.frame.Desktop').getComponents().createEnumeration()
+        while ($en.hasMoreElements() -and $left.Count) {
+          $doc = $en.nextElement()
+          try {
+            if ([string]$doc.getURL() -ne '') { continue }   # 存過檔的（你自己的檔）不碰
+            $ft = [string]$doc.getCurrentController().getFrame().getTitle()
+            if (-not $ft) { continue }
+            $hit = @($left | Where-Object { $_ -eq $ft -or $_.StartsWith($ft + ' -') })
+            if ($hit.Count -ne 1) { continue }
+            $doc.setModified($false); $doc.close($true)
+            $left = @($left | Where-Object { $_ -ne $hit[0] })
+            Log ("[$tag] 已關掉這次新開的 Calc（不存檔）")
+          } catch { }
+        }
+      } catch { Log ("[$tag] 沒辦法自動關 Calc：" + $_.Exception.Message) }
+      if ($left.Count) { Log ("[$tag] 這次新開的 Calc 有 " + $left.Count + ' 個沒關到，留著不動（有空再手動關，按「不儲存」）') }
     }
   }
   # 關「瀏覽」名單（只關這次的；名單視窗關掉不影響資料）
