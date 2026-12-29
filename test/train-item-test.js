@@ -54,7 +54,8 @@ const ps = read('train-item.ps1').toString('utf8');
 ok(ps.charCodeAt(0) === 0xFEFF, 'train-item.ps1 要有 BOM（Windows PowerShell 5.1 才讀得懂中文）');
 ok(!/0x00F5|BM_CLICK|BN_CLICKED|InvokePattern|ClickButton|SendKeys|keybd_event|SendInput/i.test(ps), '不能有按按鈕或送鍵盤的程式');
 for (const line of ps.split(/\r?\n/).filter(l => l.includes('批次存檔'))) ok(/自己按|不按/.test(line), '提到「批次存檔」只能是叫你自己按／不按：' + line.trim());
-ok(/LvSelected\(\$grid, \$p\.Row\)/.test(ps) && /Step2 讀回是/.test(ps), '點列要確認選到、Step2 要讀回核對');
+ok(/Sel-Row \(Grid-Lines \$main \$grid\) \$geo\s*if \(\$sel -ne \$p\.Row\)/.test(ps) && /Step2 讀回是/.test(ps), '點列要確認藍色的正是那一列、Step2 要讀回核對');
+ok(!/VirtualAllocEx|WriteProcessMemory|ReadProcessMemory|OpenProcess/.test(ps), '不能讀寫 HIS 程式的記憶體（院內防毒會擋）');
 ok(/Others \$procId \$known/.test(ps), '跳出沒看過的視窗要停');
 ok(!/Get-Credential|password|密碼/i.test(ps), '不碰帳密');
 
@@ -70,7 +71,7 @@ for (const f of files.filter(f => f.endsWith('.bat'))) {
   ok(/^[\x00-\x7F]*$/.test(b), f + ' 只能有英文（cmd 讀中文會亂碼）');
   ok(!/[^\r]\n/.test(b), f + ' 要用 CRLF 換行');
 }
-for (const f of files) ok(!/\d{8,}/.test(read(f).toString('utf8').replace(/0x[0-9A-F]+/gi, '')), f + ' 不能有 8 碼以上數字（病歷號）');
+for (const f of files) ok(!/\d{8,}/.test(read(f).toString('utf8').replace(/0x[0-9A-F]+/gi, '').replace(/[0-9A-F]{8}-[0-9A-F-]{27}/gi, '')), f + ' 不能有 8 碼以上數字（病歷號）');
 
 // ---- PowerShell：比對結果要一樣、C# 編得過 ----
 const pwsh = [process.env.PWSH, '/tmp/pwsh/pwsh', 'pwsh'].filter(Boolean).find(p => { try { return spawnSync(p, ['-NoProfile', '-Command', '1'], { timeout: 30000 }).status === 0; } catch (e) { return false; } });
@@ -79,6 +80,24 @@ else {
   const r = spawnSync(pwsh, ['-NoProfile', '-File', path.join(DIR, 'train-item.ps1'), '-Mode', 'Suggest', '-Text', CASES.map(c => c[0]).join('||')], { encoding: 'utf8', timeout: 60000 });
   const got = {}; for (const l of r.stdout.split(/\r?\n/)) { const x = l.match(/^SUGGEST (.*) => (.*)$/); if (x) got[x[1]] = x[2].trim(); }
   for (const [nm, want] of CASES) ok(got[nm] === want, 'PowerShell：' + nm + ' 應該是「' + want + '」，實際「' + got[nm] + '」');
+  // 匯出資料（假資料）→ 每列建議；細項已經有的要看得出來
+  const tsv = path.join(require('os').tmpdir(), 'ti-fake.tsv');
+  fs.writeFileSync(tsv, ['手術日期起迄：1151229~1151229 手術病摘資料(全院)', '姓名\t病歷號\t地點\t手術日期\t手術名稱\t指導VS\t主刀\t助理醫師1\t助理醫師2\t助理醫師3\t大項\t細項',
+    '假甲\t0000001\t3F\t2026/12/29\tTURBT\tA\tB\t\t\t\t\t', '假乙\t0000002\t3F\t2026/12/29\tTRUS with prostate biopsy\tA\t\tB\t\t\t\t', '假丙\t0000003\t3F\t2026/12/29\tESWL\tA\t\tB\t\t\t9 泌尿科\t9-12 體外碎石術', '', '\t\t'].join('\n'), 'utf8');
+  const t = spawnSync(pwsh, ['-NoProfile', '-File', path.join(DIR, 'train-item.ps1'), '-Mode', 'Suggest', '-TsvPath', tsv], { encoding: 'utf8', timeout: 60000 }).stdout;
+  ok(/ROWS 3/.test(t), '匯出資料要讀到 3 列：' + t);
+  ok(/SUGGEST TURBT => 9-7 \| \r?\n/.test(t) && /SUGGEST ESWL => 9-12 \| 9-12/.test(t), '匯出資料的建議與細項：' + t);
+  ok(!/假甲|0000001/.test(t), '輸出不能有姓名、病歷號');
+  // 表格畫面（假的每條橫線顏色）：表頭 20 線、每列 16 線藍／白／黃＋1 條格線，下面灰色空白
+  const geo = (rows, selAt, n) => { const lc = Array(20).fill('F0F0F0'); for (let i = 0; i < rows; i++) lc.push(...Array(16).fill(i === selAt ? '0078D7' : (i % 2 ? 'FFFFE0' : 'FFFFFF')), 'A0A0A0'); lc.push(...Array(60).fill('ABABAB'));
+    return spawnSync(pwsh, ['-NoProfile', '-File', path.join(DIR, 'train-item.ps1'), '-Mode', 'Geo', '-Lines', lc.join(','), '-GeoRows', String(n)], { encoding: 'utf8', timeout: 60000 }).stdout; };
+  ok(/GEO ok .*sel=0/.test(geo(4, 0, 4)), '藍色在第一列、列數一樣才可以：' + geo(4, 0, 4));
+  ok(/GEO fail .*不是第一列/.test(geo(4, 1, 4)), '藍色不是第一列要停');
+  ok(/GEO fail/.test(geo(4, 0, 3)) && /GEO fail/.test(geo(4, 0, 5)), '列數和 Excel 不一樣要停');
+  ok(/GEO ok/.test(geo(15, 0, 15)) && /GEO fail/.test(geo(15, 0, 16)) && /GEO fail/.test(geo(15, 0, 14)), '列多時差一列也要看得出來');
+  ok(/GEO ok/.test(geo(1, 0, 1)), '只有一列也可以');
+  ok(/GEO fail/.test(geo(1, 0, 2)), '一列對兩列要停');
+  ok(/GEO fail .*剛好 1 條/.test(geo(4, -1, 4)), '沒有藍色的列要停');
   // Check 模式在 Linux 會在第一個 Windows 呼叫失敗；印出標題行表示 Add-Type（C#）編譯過了
   const c = spawnSync(pwsh, ['-NoProfile', '-File', path.join(DIR, 'train-item.ps1'), '-Mode', 'Check'], { encoding: 'utf8', timeout: 120000 });
   ok(/模式：Check/.test(c.stdout), 'C# 要編得過：' + (c.stdout + c.stderr).slice(0, 800));
