@@ -13,9 +13,21 @@ $Cfg.OutDir = [IO.Path]::GetTempPath(); $Max = 0; $Deid = $false; $Yes = $true; 
 function Start-Sleep { }
 function Write-Audit($f) { $script:Audit += , $f }
 function Save-Rows($rows, $outCsv, $runId) { $script:Saved += @($rows); return $outCsv }
-function Close-Qry { return $true }
-function Wait-QryOpen { if ($script:LabClicks -gt 0) { return @{ Win = [IntPtr]1 } }; return $null }
-function Confirm-QryPatient($c, $mrn, $page, $sec) { if ($script:PageMrn -eq $mrn) { return 'mrn' }; return '' }
+# 假 qrylab：已開著的視窗（oldopen）、剛打開時還留上一位的病歷號（stale）、別人（other）、前面補 0（zero）
+$script:OldOpen = ($Scenario -eq 'oldopen'); $script:Reads = 0; $script:Closed = 0
+function Get-QryForms { if ($script:OldOpen) { return @([IntPtr]7) }; return @() }
+function Close-Qry([IntPtr]$w = [IntPtr]::Zero) { $script:Closed++; $script:OldOpen = $false; return $true }
+function Wait-QryOpen { if ($script:LabClicks -gt 0) { return @{ Win = [IntPtr]1; Mrn = [IntPtr]2 } }; return $null }
+function Read-QryMrn($c) {
+  $script:Reads++
+  switch ($Scenario) {
+    'stale' { if ($script:Reads -le 3) { return '90000099' }; return $script:PageMrn }
+    'other' { return '90000099' }
+    'zero'  { return '00' + $script:PageMrn }
+    default { return $script:PageMrn }
+  }
+}
+function Get-QryIdName($w) { return @{ Id = ''; Name = '' } }
 function Collect-SumPatient($c, $Src, $mrn, $page, $runId, $use, $fieldNames, $rows) { $script:CollectCut = $false; $script:Collected += , $mrn; return 2 }
 function Read-Host { throw 'Read-Host 不應該被叫到（-Yes）' }
 function Init-HisApi { }
@@ -66,4 +78,4 @@ $script:Want = '教學研究'
 $S = $Sources['exam-reports']; $S.Name = 'exam-reports'
 $ids = if ($Scenario -eq 'two') { @('90000001', '90000002') } else { @('90000001') }
 Invoke-HisSummary $S 'research' 'IRB-TEST-1' '教學研究' $ids 'sim' *>&1 | ForEach-Object { "$_" }
-"RESULT collected=$($script:Collected -join ',') lab=$($script:LabClicks) state=$($script:State) audit=$($script:Audit.Count)"
+"RESULT collected=$($script:Collected -join ',') lab=$($script:LabClicks) closed=$($script:Closed) state=$($script:State) audit=$($script:Audit.Count)"
