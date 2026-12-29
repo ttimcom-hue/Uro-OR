@@ -180,13 +180,13 @@ function agCard(){const A=repAg(),lv=repLv(),bad=A.filter(x=>x.off.length),R=rep
   <ul class="rpl">${A.map(row).join('')}</ul></section>`}
 /* 存檔：先改畫面，再讀最新的、套用同一個修改後存回；沒存成功的留在 repQ 之後再試 */
 const repQ=[];let repBusy=false,repTm=null;
-function mutRep(fn){const m=ym,f=R=>{repYm=m;const M=repOf(R);fn(R,M);const c=repCur();if(S.people)(R.m[c]=R.m[c]||{}).sn=Object.fromEntries(repPpl().map(p=>[p.id,inDept(p,c)?'in':'out']));RP.norm(R);R.ts=Date.now()};
+function mutRep(fn){if(typeof RO==='function'&&RO()){msg=roMsg;render();return}const m=ym,f=R=>{repYm=m;const M=repOf(R);fn(R,M);const c=repCur();if(S.people)(R.m[c]=R.m[c]||{}).sn=Object.fromEntries(repPpl().map(p=>[p.id,inDept(p,c)?'in':'out']));RP.norm(R);R.ts=Date.now()};
  f(repR());LS.set('roster/rep',repR());render();if(on()){repQ.push(f);repFlush()}}
 async function repFlush(){if(repBusy)return;repBusy=true;clearTimeout(repTm);saving++;render0();
  try{while(repQ.length){const n=repQ.length,R=(await get('roster/rep'))||{};repQ.slice(0,n).forEach(f=>f(R));await set('roster/rep',R);repQ.splice(0,n);repQ.forEach(f=>f(R));S.rep=R;LS.set('roster/rep',R)}if(S.err==='save')S.err=''}
  catch(e){S.err='save';repTm=setTimeout(repFlush,15000)}
  saving--;repBusy=false;render0();if(isRep()&&!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||''))render()}
-function repLoaded(v){if(v&&!repQ.length&&!repBusy){S.rep=v;LS.set('roster/rep',v)}}
+function repLoaded(v){if(v&&!repQ.length&&!repBusy){S.rep=v;if(!v._ro)LS.set('roster/rep',v)}}  // 沒登入拿到的唯讀版本（_ro）不存本機
 if(typeof window!=='undefined')addEventListener('beforeunload',e=>{if(repQ.length){e.preventDefault();e.returnValue=''}});
 
 function repAuto(mode){const R=JSON.parse(JSON.stringify(repR()));repYm=ym;const M=repOf(R),up=RP.sync(R,ym,repCal(),repIsHol,repId);
