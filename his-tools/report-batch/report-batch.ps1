@@ -858,6 +858,14 @@ function Set-DomValue($e, [string]$v) {
 }
 # 病歷借閱申請單所在的文件
 function Find-SumForm($docs) { foreach ($d in $docs) { if ((Get-DomText $d).Contains($Sum.FormText)) { return $d } }; return $null }
+# 單選鈕現在是否勾著：讀 checked 屬性（真偽值，IE 也可能給 -1），讀不到才看原始屬性
+function Test-DomChecked($e) {
+  $v = Get-ComProp $e 'checked'
+  if ($null -eq $v) { $v = Get-DomAttr $e 'checked' }
+  if ($v -is [bool]) { return $v }
+  return (@('true', '-1', 'checked') -contains ([string]$v).ToLower())
+}
+function Show-Checked($e) { $v = Get-ComProp $e 'checked'; if ($null -eq $v) { return '（空）' }; return ('{0}（{1}）' -f $v, $v.GetType().Name) }
 function Get-RadioLabel($r) {
   $v = (Get-DomAttr $r 'value') -replace '\s', ''
   $p = (([string](Get-ComProp (Get-ComProp $r 'parentElement') 'innerText')) -replace '\s', '')
@@ -870,8 +878,17 @@ function Submit-SumReason($form, [string]$reason) {
   $ok = @(Find-DomClickable @($form) $Sum.ConfirmName)
   if ($ok.Count -ne 1) { return ('申請單上的「確認」找到 {0} 個（要剛好 1 個）' -f $ok.Count) }
   if (-not (Click-Dom $opt[0])) { return '選不到理由' }
-  Start-Sleep -Milliseconds 300
-  if (@('true', '-1', 'checked') -notcontains (Get-DomAttr $opt[0] 'checked').ToLower()) { return '理由選了但沒有勾到' }
+  # 勾選狀態要讀 checked 屬性（getAttribute 讀到的是網頁原始寫的值，不會跟著點選改變）；等最多約 3 秒
+  $all = @(Get-DomTags $form 'input' | Where-Object { (Get-DomAttr $_ 'type').ToLower() -eq 'radio' })
+  $mine = $false; $others = 0
+  for ($t = 0; $t -lt 10; $t++) {
+    Start-Sleep -Milliseconds 300
+    $mine = Test-DomChecked $opt[0]
+    $others = @($all | Where-Object { -not [object]::ReferenceEquals($_, $opt[0]) -and (Test-DomChecked $_) -and (Get-DomAttr $_ 'name') -eq (Get-DomAttr $opt[0] 'name') }).Count
+    if ($mine -and -not $others) { break }
+  }
+  if (-not $mine) { return ('理由「{0}」點了但讀不到已勾選（checked 讀到：{1}）' -f $reason, (Show-Checked $opt[0])) }
+  if ($others) { return ('理由「{0}」已勾選，但同一組還有 {1} 個別的理由也是勾的' -f $reason, $others) }
   if (-not (Click-Dom $ok[0].El)) { return '按不到確認' }
   return ''
 }

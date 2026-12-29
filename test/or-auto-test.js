@@ -59,4 +59,32 @@ assert.deepStrictEqual(post({ action: 'orGet', sess: sOk, since: g.ts }).value, 
 const k2 = post({ action: 'ortok', sess: sOk }).value.key;
 assert.strictEqual(post({ action: 'orUp', key: k1, text: deid }).err, 'auth', '舊金鑰失效');
 assert.ok(post({ action: 'orUp', key: k2, text: deid }).ok);
-console.log('刀表自動上傳測試通過');
+// 6. 遠端「馬上從 HIS 更新」：核可帳號才能按；院內只拿得到固定請求的 id（不帶指令）；5 分鐘一次、每天 10 次；30 分鐘沒人接作廢；進度訊息遮病歷號
+ctx.Utilities.formatDate = d => d.toISOString().slice(0, 10);
+let now = Date.UTC(2026, 11, 29, 0, 0); vm.runInContext('Date.now=()=>this.NOW', Object.assign(ctx, { NOW: now }));
+const at = ms => { now += ms; ctx.NOW = now; };
+assert.strictEqual(post({ action: 'orReq', sess: sNo }).err, 'auth', '陌生人不能按');
+assert.strictEqual(post({ action: 'orReq', sess: k2 }).err, 'auth', '上傳金鑰不能按');
+assert.strictEqual(post({ action: 'orReqPoll', key: 'or-fake' }).err, 'auth');
+assert.strictEqual(post({ action: 'orReqPoll', key: k2 }).value, null, '沒有請求');
+const q1 = post({ action: 'orReq', sess: sOk, cmd: 'del C:\\', args: ['-x'] }).value;
+assert.ok(q1.id && q1.st === 'wait' && q1.by, JSON.stringify(q1));
+assert.ok(post({ action: 'orReq', sess: sOk }).value.dup, '還在等就不重複送');
+const pl = post({ action: 'orReqPoll', key: k2 }).value;
+assert.deepStrictEqual(pl, { id: q1.id }, '院內只拿到 id，不帶任何指令或參數：' + JSON.stringify(pl));
+assert.strictEqual(post({ action: 'orReqSt', key: k2, id: q1.id, st: 'rm' }).err, 'st', '狀態只能是固定幾種');
+assert.strictEqual(post({ action: 'orReqSt', key: sOk, id: q1.id, st: 'got' }).err, 'auth', '登入 sess 不能回報');
+post({ action: 'orReqSt', key: k2, id: q1.id, st: 'got', msg: '院內電腦收到' });
+assert.strictEqual(post({ action: 'orReqPoll', key: k2 }).value, null, '收到之後不再發');
+post({ action: 'orReqSt', key: k2, id: q1.id, st: 'done', msg: '合併後 30 列 病歷號 90000001\n完成' });
+const g1 = post({ action: 'orReqGet', sess: sOk }).value;
+assert.ok(g1.st === 'done' && !/\d{6,}/.test(g1.msg) && !/\n/.test(g1.msg), JSON.stringify(g1));
+assert.strictEqual(post({ action: 'orReqGet', sess: sNo }).err, 'auth');
+assert.strictEqual(post({ action: 'orReq', sess: sOk }).err, 'wait', '5 分鐘內只能按一次');
+at(6 * 6e4); const q2 = post({ action: 'orReq', sess: sOk }).value;
+assert.ok(q2.id !== q1.id && q2.st === 'wait');
+at(31 * 6e4); assert.strictEqual(post({ action: 'orReqPoll', key: k2 }).value, null, '30 分鐘沒人接就作廢');
+for (let i = 0; i < 8; i++) { at(6 * 6e4); assert.ok(post({ action: 'orReq', sess: sOk }).value.id, '第 ' + (i + 3) + ' 次'); post({ action: 'orReqSt', key: k2, id: store['orauto/req'].id, st: 'skip' }); }
+at(6 * 6e4); assert.strictEqual(post({ action: 'orReq', sess: sOk }).err, 'limit', '每天最多 10 次');
+assert.ok(!get({ key: 'orauto/req' }).value, '公開讀不到');
+console.log('刀表自動上傳測試通過（含遠端馬上更新）');
