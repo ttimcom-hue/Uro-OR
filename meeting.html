@@ -115,7 +115,7 @@ h3.mon{color:var(--ink);font-size:17px;margin:18px 2px 8px}
      rules:[{id,title,t,freq,on,ts,del}]               例行項目（freq: last／1–4＝每月第幾個週二／w＝每週）
      hideAuto:{'日期|名稱':true}                        不要顯示的「議程提到的會議」
      todos:[{id,title,who,due,st,d,note,fin,ts,del}]}  科會事項追蹤（st：todo 待辦／doing 進行中／done 完成；d＝哪次科會決定；fin＝完成日） */
-const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 const LS={get(k){try{return JSON.parse(localStorage.getItem('or:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('or:'+k,JSON.stringify(v))}catch(e){}}};
 let gs=LS.get('gsync');if(!gs||!gs.url)gs={url:SYNC_URL,token:'',on:true};
 /* 各院版（?site=代碼，or-site.js）：資料存在這台裝置（SLOC）或他們自己的試算表，「💾 存回平台」給同事（siteOut）。會議名稱、星期、頻率、類型都在 meeting/plan.opt（分頁「⚙ 設定」）。

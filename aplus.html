@@ -283,7 +283,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
   <li>打開 ipo221，選日期按「查詢」，再按「匯出資料」（先跳「請記得先…批次存檔」的提醒，按確定）：開出的 Excel 留著不要關（表格外部讀不到字，手術名稱從這份 Excel 讀）。</li>
   <li>把 Excel 移開，點 ipo221 表格的<b>第一列</b>（變藍色）。</li>
   <li>解壓縮後雙擊 <code>train-item-check.bat</code>：只看不點，列出每一列建議的項目，並確認藍色的是第一列、列數和 Excel 一樣。第一次用把結果貼回給 Claude。</li>
-  <li>雙擊 <code>train-item-one.bat</code> 先選一列試試，正確再雙擊 <code>train-item-fill.bat</code> 全部選好（細項已經有的跳過）。</li>
+  <li>雙擊 <code>train-item-one.bat</code> 先選一列試試，正確再雙擊 <code>train-item-fill.bat</code>。兩個都會先開「對照選單」：每台刀帶入建議的項目，黃色是沒對到，也可以改成別科的項目（例如 Port-A、hernia）；按「開始點選」才動 ipo221，細項已經有的跳過。選過的會記住，下次同樣的手術自動帶入。</li>
   <li>自己檢查後按「批次存檔」。沒有符合的列會留空，請自己選。</li>
  </ol>
  <p class="mut">哪種手術選哪一項寫在 <code>train-item-rules.txt</code>，可以用記事本改（由上往下，用第一個符合的；主刀和助手選一樣的）。不按任何按鈕，只點表格的列和兩個下拉選單；每點一列都看畫面確認藍色的正是那一列；讀回不對或跳出沒看過的視窗就停。不讀 HIS 的記憶體；螢幕縮放要 100%。畫面和紀錄不顯示姓名、病歷號。</p>
@@ -375,7 +375,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
 })();
 </script>
 <script>
-const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=s=>document.querySelector(s);
 

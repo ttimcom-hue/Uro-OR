@@ -4,7 +4,7 @@
 (function(){
 var code='';try{code=(new URLSearchParams(location.search).get('site')||'').replace(/[^\w-]/g,'').slice(0,40)}catch(e){}
 if(!code||window.OR_HOST==='gas')return;
-var API='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec',K='qsite:'+code;
+var API=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec'),K='qsite:'+code;
 var c=function(s,n){return String(s==null?'':s).replace(/[<>"'`&\\]/g,'').slice(0,n||60)};
 function norm(s){if(!s||!Array.isArray(s.exams)||!s.exams.length)return null;
  return{code:code,ts:+s.ts||0,name:c(s.name),by:c(s.by),d:c(s.d,120),color:/^#[0-9a-f]{6}$/i.test(s.color)?s.color:'#17616e',
