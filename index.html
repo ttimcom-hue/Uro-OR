@@ -672,7 +672,9 @@ async function gsGetMany(keys0){const v={},keys=[];for(const k of keys0){const p
   try{const r=await fetch(gs.url+(gs.url.includes('?')?'&':'?')+'keys='+encodeURIComponent(part.join(','))+'&token='+encodeURIComponent(gs.token||'')+AQ());const j=await r.json();if(j.ok&&j.value&&typeof j.value==='object'&&!Array.isArray(j.value))m=j.value}catch(e){}
   if(m)for(const k of part)v[k]=m[k]===undefined?null:m[k];else(await Promise.allSettled(part.map(k=>gsGet(k)))).forEach((x,n)=>{if(x.status==='fulfilled')v[part[n]]=x.value})}
  return v}
-async function gsSet(key,value,keep){const r=await fetch(gs.url,{method:'POST',keepalive:!!keep,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token,key,value}))});const j=await r.json();if(!j.ok){if(j.err==='auth'&&window.AUTH)AUTH.expired();throw new Error(j.err||'fail')}}
+/* 存檔時附上是哪種網頁、裝置、存法（給後端擋下異常存檔時記錄來源；不含個人資料） */
+function gsPg(){try{return 'or '+((navigator.userAgent.match(/Android|iPhone|iPad|Windows|Macintosh|Linux/)||['?'])[0])+(document.hidden?' 背景':'')+' '+location.hostname}catch(e){return 'or'}}
+async function gsSet(key,value,keep){const r=await fetch(gs.url,{method:'POST',keepalive:!!keep,headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token,key,value,pg:gsPg()}))});const j=await r.json();if(!j.ok){if(j.err==='auth'&&window.AUTH)AUTH.expired();throw new Error(j.err||'fail')}}
 /* 同時最多 2 個寫入（Apps Script 一次只讓一個寫入進來，等太久會失敗）；匯入很多天時改用 setMany 一次送 10 天 */
 let gsInFlight=0;const gsWaitQ=[];const gsSlot=()=>new Promise(r=>{if(gsInFlight<2){gsInFlight++;r()}else gsWaitQ.push(r)});const gsFree=()=>{const n=gsWaitQ.shift();if(n)n();else gsInFlight--};
 async function gsSetMany(items){
