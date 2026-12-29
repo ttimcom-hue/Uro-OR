@@ -930,7 +930,8 @@ function Get-QryTextBoxes([IntPtr]$w) {
   foreach ($h in [RbHis]::Children($w)) {
     if (-not [RbHis]::IsWindowVisible($h) -or -not [RbHis]::IsMultiline($h)) { continue }
     $r = New-Object RbHis+RECT; [void][RbHis]::GetWindowRect($h, [ref]$r)
-    if (($r.Bottom - $r.Top) -ge 150 -and ($r.Right - $r.Left) -ge 300) { $out += , $h }
+    # 報告全文格寬約 800、高度會隨版面從 60 到 350 變（2026-12-29 院內實測），所以只要寬 600 以上、高 40 以上的多行文字框都算
+    if (($r.Bottom - $r.Top) -ge 40 -and ($r.Right - $r.Left) -ge 600) { $out += , $h }
   }
   return $out
 }
