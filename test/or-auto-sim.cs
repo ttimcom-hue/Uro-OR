@@ -112,10 +112,26 @@ public class OA {
   public static IntPtr GetAncestor(IntPtr h, uint f) { SimWin w; if (!Sim.W.TryGetValue((long)h, out w)) return IntPtr.Zero; while (w.Parent != null) w = w.Parent; return new IntPtr(w.H); }
   // 假選單列在主視窗左上角，座標＝螢幕座標
   public static IntPtr Deepest(IntPtr top, int sx, int sy, out int cx, out int cy) { cx = sx; cy = sy; return (long)top == Sim.MainH && sy < 24 ? new IntPtr(Sim.MenuH) : top; }
+  public static object Uno() { return Sim.Scenario == "nouno" ? null : new FakeUnoSm(); }
   public static object ExcelWin(IntPtr h) { FakeXlApp a; if (!Sim.Xl.TryGetValue((long)h, out a) || a.Workbooks.Count == 0) return null; return new FakeXlWin { Application = a }; }
   public static IntPtr OpenInputDesktop(uint f, bool i, uint a) { return Sim.Locked ? IntPtr.Zero : new IntPtr(1); }
   public static bool CloseDesktop(IntPtr h) { return true; }
 }
+
+// 假 OpenOffice 自動化（ServiceManager → Desktop → 文件）：HIS 填過資料的文件都是「已修改」，不先標成未修改就關會問存檔
+public class FakeUnoFrame { public string T; public string getTitle() { return T; } }
+public class FakeUnoCtl { public FakeUnoFrame F; public FakeUnoFrame getFrame() { return F; } }
+public class FakeUnoDoc {
+  public SimWin W; public bool Mod = true;
+  public string getURL() { return W.Text.StartsWith("無標題") ? "" : "file:///C:/me/" + W.Text; }
+  public FakeUnoCtl getCurrentController() { return new FakeUnoCtl { F = new FakeUnoFrame { T = W.Text } }; }
+  public void setModified(bool m) { if (getURL() != "") throw new InvalidOperationException("動了使用者自己的 Calc"); Mod = m; }
+  public void close(bool d) { if (getURL() != "") throw new InvalidOperationException("關了使用者自己的 Calc"); if (Mod) { Sim.Ev("uno ask " + W.Text); Sim.Win("SALFRAME", "OpenOffice", null).Pid = 20; return; } Sim.Ev("uno close " + W.Text); Sim.Kill(W); }
+}
+public class FakeUnoEnum { public List<object> L = new List<object>(); int i; public bool hasMoreElements() { return i < L.Count; } public object nextElement() { return L[i++]; } }
+public class FakeUnoComps { public FakeUnoEnum createEnumeration() { var e = new FakeUnoEnum(); foreach (var w in Sim.Tops.ToArray()) if (w.Cls == "SALFRAME" && w.Text.Contains(" - OpenOffice")) e.L.Add(new FakeUnoDoc { W = w }); return e; } }
+public class FakeUnoDesk { public FakeUnoComps getComponents() { return new FakeUnoComps(); } }
+public class FakeUnoSm { public object createInstance(string s) { if (s != "com.sun.star.frame.Desktop") throw new InvalidOperationException(s); return new FakeUnoDesk(); } }
 
 // 假 Excel（只給 or-auto 讀活頁簿用）
 public class FakeRows { public int Count; }
@@ -151,7 +167,7 @@ public static class Sim {
     W[w.H] = w; if (parent == null) Tops.Add(w); else parent.Kids.Add(w);
     return w;
   }
-  static void Kill(SimWin w) { foreach (var k in w.Kids.ToArray()) Kill(k); W.Remove(w.H); Tops.Remove(w); if (w.Parent != null) w.Parent.Kids.Remove(w); }
+  public static void Kill(SimWin w) { foreach (var k in w.Kids.ToArray()) Kill(k); W.Remove(w.H); Tops.Remove(w); if (w.Parent != null) w.Parent.Kids.Remove(w); }
 
   public static void Setup(string outFile, string scenario) {
     OutFile = outFile; Scenario = scenario;
@@ -276,7 +292,7 @@ public static class Sim {
     if (msg == 0x0010) {   // WM_CLOSE
       Ev("close " + w.Cls + ":" + w.Text);
       if (w.Cls == "SALFRAME" && !w.Text.StartsWith("無標題")) throw new InvalidOperationException("關了使用者自己的 Calc");
-      if (w.Cls == "SALFRAME" && Scenario == "calcask") { Win("SALFRAME", "OpenOffice", null).Pid = 20; return; }   // 問要不要存檔
+      if (w.Cls == "SALFRAME") { Win("SALFRAME", "OpenOffice", null).Pid = 20; return; }   // 填過資料的 Calc 用 WM_CLOSE 關會問要不要存檔
       Kill(w); return;
     }
     throw new InvalidOperationException("未預期的訊息 " + msg);
