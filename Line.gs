@@ -89,7 +89,8 @@ function lineWarmAll_() {
   LINE_MEM = null;
   lineWarm_(['common/people', 'calendar/events', 'config/main', 'meeting/plan', 'line/notices', 'line/polls', 'meeting/cal', 'meeting/drive', 'roster/rep', 'days/' + lineToday_()].concat(lineMonths_()), true);
 }
-function lineMonths_() { return [0, 31, 61].map(n => 'roster/' + lineToday_(n).slice(0, 7)); }
+// 今天到 61 天後（「我的值班」看 62 天、「我的」看 60 天）經過的每個月；用月份逐月加，月底時 +31／+61 天才不會跳過二月
+function lineMonths_() { const a = lineToday_().slice(0, 7), z = lineToday_(61).slice(0, 7), out = []; let y = +a.slice(0, 4), m = +a.slice(5, 7); for (let k = 0; k < 4; k++) { const s = y + '-' + String(m).padStart(2, '0'); if (s > z) break; out.push('roster/' + s); if (++m > 12) { m = 1; y++; } } return out; }
 
 // Code.gs 的 doPost 看到 ?line= 就轉來這裡；一律回 200，避免 LINE 一直重送
 function lineHook_(e) {
