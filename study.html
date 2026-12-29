@@ -13,7 +13,7 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
-<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=2"><\/script>')})()</script>
+<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=3"><\/script>')})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="專科讀書"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="study.webmanifest"><link rel="apple-touch-icon" href="study-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="study-favicon.png?v=2"><meta name="theme-color" content="#34424c"><meta property="og:title" content="泌尿專科讀書"><meta property="og:description" content="專科考試：每日選擇題、進度、模考、口試模擬"><meta property="og:image" content="og-study.png?v=2"><meta property="og:type" content="website">
 <title>泌尿專科讀書</title>
@@ -257,7 +257,7 @@ input:focus,textarea:focus,select:focus{outline:0;border-color:var(--acc);box-sh
 <script>
 /* 泌尿專科讀書（study.html）：說明在 study/開發說明.md，後端在 Study.gs（POST action=study.*）。
    只放考試題目與自己的作答紀錄，不放任何病人資料。單字卡（必背＋AI 從 Notion 知識庫出的卡）直接在「單字卡」分頁刷，不用另裝 Anki。 */
-const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const TABS=[['today','今日'],['cards','單字卡'],['read','筆記'],['plan','計畫'],['mock','模考'],['oral','口試'],['img','影像'],['wrong','錯題'],['news','新證據'],['nb','讀書室'],['prog','進度'],['bonus','加分'],['bank','題庫']];
