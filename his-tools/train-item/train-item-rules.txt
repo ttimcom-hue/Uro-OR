@@ -1,0 +1,27 @@
+﻿# 手術訓練項目對照表（train-item.ps1 讀這個檔；可以自己用記事本改，存成 UTF-8）
+#
+# 格式：項目代碼 = 關鍵字 | 關鍵字 | …
+#   - 由上往下比對「手術名稱」，用第一個符合的；都沒符合就不選，留給你自己選。
+#   - 不分大小寫。關鍵字是正規表示式：\b 表示字的邊界（\bDJ\b 不會比對到 ADJUST），.* 表示中間隔任何字。
+#   - 項目代碼要和 Step2 選單開頭一樣（例如 9-11）。
+#   - 主刀和助手選一樣的（Tim 2026-12-29 確認）。
+#
+# Step1 訓練科別：選單文字含這幾個字的那一項
+Step1 = 泌尿科
+
+# ❓ Robotic 的攝護腺、腎臟手術算術式（9-11）還是算器官（9-5、9-8）待 Tim 決定；目前算 9-11
+9-11 = Robotic | Robot | Laparoscop | \bLap\b | da ?Vinci | \bRALP\b | \bRARP\b | \bLRP\b
+9-12 = \bESWL\b | Extracorporeal | shock ?wave
+9-9  = Adrenalectomy
+9-10 = Cystectomy | Cystoprostatectomy
+9-8  = Nephrectomy | Nephroureterectomy
+9-3  = Orchiectomy | Orchidectomy
+9-2  = Vasectomy
+9-4  = Hydrocel | Varicocel | Orchiopexy | Orchidopexy | Scrot | Epididym | Spermatocel | Testicular
+# ❓ TURP 等經尿道的攝護腺手術算 9-5 還是 9-7 待 Tim 決定；目前算 9-5
+9-5  = \bTURP\b | HoLEP | ThuLEP | \bPVP\b | Prostatectomy | Enucleation
+# ❓ URS／RIRS 碎石算 9-6 還是 9-7 待 Tim 決定；目前算 9-6
+9-6  = \bPCNL\b | mini ?PCN | Litho | Stone | Calcul
+9-7  = TUR-?BT | \bTUR\b | \bDJ\b | D-J | Double ?J | \bDVIU\b | Urethrotomy | \bTUI | Ureteroscop | \bURS\b | \bRIRS\b | Bladder ?neck
+9-1  = Cystoscop
+# ❓ TRUS biopsy 清單裡沒有適合的項目，目前不選
