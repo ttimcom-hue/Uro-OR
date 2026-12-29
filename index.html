@@ -771,6 +771,13 @@ function liveSync(){if(!liveOn()||day.demo)return;const key=LIVE.ts+'|'+day.date
 /* 存檔前再讀一次雲端：雲端比較新（別台剛存過、或這個分頁開很久）就放棄這次、重新載入再同步，不拿舊的整份蓋掉新的（2026-12-30 12/30 刀表被蓋掉後加的） */
 let liveSaving=false;
 async function liveSave(){if(liveSaving||!gsOn())return;liveSaving=true;const dt=day.date,t0=+day.ts||0;let re=false;try{if(gsPre&&gsPre.v)delete gsPre.v['days/'+dt];const d=await gsGet('days/'+dt);if(day&&day.date===dt){if(d&&(+d.ts||0)>t0)re=true;else saveDay()}}catch(e){}liveSaving=false;if(re&&day&&day.date===dt){LIVEX=null;await loadDay(dt);render()}}
+/* 過去幾天（院內 or-live 每 3 小時上傳術房清單 LIVE.past，2026-12-29 Tim 同意讀過去日期）：只把房號改成實際開的房（同樣只套一次 c.lvR），沒有時間所以不動順序；對不到的不配、不新增 */
+let LIVEP=null;
+function livePastSync(){if(!LIVE||!Array.isArray(LIVE.past)||!day||day.demo||window.OR_SITE)return;const P=LIVE.past.find(p=>p&&p.date===day.date);if(!P||!Array.isArray(P.rows))return;
+ const key=LIVE.ts+'|'+day.date+'|'+(day.cases||[]).map(c=>c.id+'/'+c.room+'/'+c.surgeon).join();if(LIVEP===key)return;LIVEP=key;
+ const L=P.rows.map(x=>({...x,rid:liveRid(x.r)})),cs=(day.cases||[]).filter(c=>!c.del&&!c.eve&&c.room!=='ESWL'),M=liveMatch(L,cs,c=>c.surgeon);let ch=false;
+ for(const [i,c] of M){const r=L[i].rid;if(/^[\w-]{1,6}$/.test(r)&&r!=='ER'&&c.lvR!==r){c.lvR=r;ch=true;if(String(c.room)!==r)c.room=r}}
+ if(ch){LIVEP=null;liveSave()}}
 function liveIdx(){if(!liveOn())return null;liveSync();return LIVEX}
 const liveDone=v=>!!(v&&(v.ae||(v.as&&!(v.run&&day&&day.date===localISO()))));
 const liveSt=c=>c.ae?`✓ ${esc(c.as||'')}–${esc(c.ae)}`:c.run?`● 手術中 ${esc(c.as)} 起`:c.as?`✓ ${esc(c.as)} 開始`:'';
@@ -817,7 +824,7 @@ let rosterSyncAt=Date.now();setInterval(()=>{try{impMetaCheck();rosterDuty();if(
 async function loadDay(date){setTimeout(()=>{if(day&&Array.isArray(day.er)&&day.er.length)loadER()},50);curDate=date;LS.set('last',date);let d=null;if(gsOn()){try{d=await gsGet('days/'+date)}catch(e){syncState='err'}}
  const loc=LS.get('days/'+date);day=newer(d,loc)||newDay(date);if(loc&&day===loc&&d&&(+loc.ts||0)>(+d.ts||0))persist('days/'+date,day);for(const k of Object.keys(newDay(date)))if(day[k]==null)day[k]=newDay(date)[k]}
 
-function render(){siteCats();try{liveSync()}catch(e){}const tl=timeline(day),D=demands(day,tl),asg=assign(day,D),pl=planMoves(day,tl),L=advise(day,tl,asg,pl);cache={asg};
+function render(){siteCats();try{liveSync();livePastSync()}catch(e){}const tl=timeline(day),D=demands(day,tl),asg=assign(day,D),pl=planMoves(day,tl),L=advise(day,tl,asg,pl);cache={asg};
  const w=dowOf(day.date),wk=isoWeek(day.date),par=day.par||(wk%2?'odd':'even');
  const tr=tplRooms(day).map(([r,s])=>`R${r} ${esc(s)}`).join(' · ')||'無固定刀房';
  $('#app').innerHTML=`<header><div class="hrow"><div><h1>泌尿科刀房調度板</h1>${location.protocol!=='file:'?`<div class="hub row" style="gap:6px;margin:4px 0 2px"><a href="hub.html">🏠 科務入口</a><a href="hub.html#people">人員名冊</a><a href="hub.html#links">常用連結</a><a href="hub.html?from=or#fb">💬 意見回饋</a><a href="#" data-share title="分享或複製這一頁的連結">🔗 分享</a>${isStand()?'':'<a href="#" data-inst>📲 加到主畫面</a>'}</div>`:''}<div class="sub">${esc(tr)}</div></div>
