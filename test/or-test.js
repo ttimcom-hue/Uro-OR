@@ -186,9 +186,16 @@ const server = http.createServer((req, res) => {
       const m = mergeCases(tg, b2); const out = tg.cases;
       return { rooms, after: [...new Set(out.map(c => c.room))].sort(), note: out.every(c => c.note === '手動備註' && c.res === '假住院醫師'), m };
     }, H6.replace('1151228', '1170105') + ['992601\t—\t\t1170105\t08:30\t黃冠華\tN\t{L}\tTURP\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t常規', '992602\t—\t\t1170105\tTF:1\t黃冠華\tN\t{L}\tURS\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t常規', '992603\t—\t\t1170105\t08:30\t王致丞\tN\t{L}\tPCNL\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t常規'].join('\n').replace(/1151228/g, '1170105'));
-    assert.deepStrictEqual(rq.rooms, ['?王致丞', '?黃冠華'], '沒有房號時依主刀分開：' + JSON.stringify(rq));
-    assert.deepStrictEqual(rq.after, ['16', '?王致丞'], '重新匯入換上房號（R16、16房都認得），還沒房號的照舊分開：' + JSON.stringify(rq));
+    assert.deepStrictEqual(rq.rooms, ['6', '?黃冠華'], '沒有房號時：王致丞照週三範本放 R6，範本沒有的主治各自分開：' + JSON.stringify(rq));
+    assert.deepStrictEqual(rq.after, ['16', '6'], '重新匯入換上房號（R16、16房都認得），還沒房號的照舊分開：' + JSON.stringify(rq));
     assert.ok(rq.note && rq.m.kept === 3, '手動內容保留：' + JSON.stringify(rq));
+    // 傍晚 HIS 還沒排房：門診刀（來源「門」、幾點幾分）位置不是設定裡的房 → 放門診房；有猜房會記 lastGuess 提醒
+    {
+      const g = await p.evaluate(() => { const a = rowsToCases(parseText('病歷號\t姓名\t床號\t手術日\t時\t手術師\t癌\t手術位置\t手術名稱\t特殊器械\t來源\n992701\t—\t\t1170105\t09:00\t黃冠華\tN\t4\tCystoscopy\t\t門\n992702\t—\t\t1170105\t小夜\t黃冠華\tN\t\tURS\t\t住', '2028-01-05'))['2028-01-05']; return { op: '29', rooms: a.map(c => [c.room, c.eve]), n: lastGuess }; });
+      assert.ok(g.op, '測試設定要有門診房');
+      assert.deepStrictEqual(g.rooms.find(x => !x[1])[0], g.op, '門診刀放門診房：' + JSON.stringify(g));
+      assert.ok(/^\?/.test(g.rooms.find(x => x[1])[0]) && g.n === 1, '小夜刀不猜：' + JSON.stringify(g));
+    }
     // HIS 改了房 → 換上新房號；在調度板手動換過房的 → 保留
     const mv = await p.evaluate(() => {
       const C = (id, room, hisRoom, pt) => ({ id, date: '2028-01-06', room, hisRoom, pt, surgeon: '黃冠華', procs: ['TURP'], order: 1, slot: 0, fixed: true });
