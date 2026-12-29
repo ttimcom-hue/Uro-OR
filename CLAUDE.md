@@ -17,7 +17,7 @@
 - 每日備份（`Code.gs` 的 `dailyBackup`）：說明在 `docs/共用架構.md`「每日備份」。改完跑 `node test/backup-test.js`。
 - 泌尿科科會網站（`meeting.html`）：改完跑 `node test/meeting-todo-test.js`（事項追蹤）與 `node test/meeting-layout-test.js`（版面、重複會議合併）；說明在 `docs/科會.md`。
 - 交班單小幫手（Google 文件側邊欄）：`HandoffDoc.gs`，改完跑 `node test/handoff-doc.js`；交班網站伺服器程式改完跑 `node test/handoff-server.js`；交班網站頁面（`handoff.html`）的貼上流程跑 `node test/handoff-split-test.js` 與 `node test/handoff-paste-test.js`。
-- 住院醫師排班：`roster.html`（說明在 `docs/排班.md`）。上傳檔案（`roster-file.js`、`Code.gs` 的 `rosterDoc_`）跑 `node test/roster-file-test.js`。改完跑 `node test/roster-test.js` 與 `node test/roster-page-test.js`（整頁瀏覽器測試：預班、換班申請、方案、版本）；「🎤 報告」（`roster-rep.js`，排報告、R 跟哪位主治）跑 `node test/roster-rep-test.js` 與 `node test/roster-rep-page-test.js`。
+- 住院醫師排班：`roster.html`（說明在 `docs/排班.md`）。上傳檔案（`roster-file.js`、`Code.gs` 的 `rosterDoc_`）跑 `node test/roster-file-test.js`。改完跑 `node test/roster-test.js` 與 `node test/roster-page-test.js`（整頁瀏覽器測試：預班、換班申請、方案、版本）；沒登入只能看班表（`Code.gs` 的 `rosterPub_`／`rosterDeny_`、網頁 `RO()`）跑 `node test/roster-ro-test.js`；「🎤 報告」（`roster-rep.js`，排報告、R 跟哪位主治）跑 `node test/roster-rep-test.js` 與 `node test/roster-rep-page-test.js`。
 - 院內小工具「🔎 快速開啟病歷」（`aplus.html#open`、名冊的人事號 `iu`）：改完跑 `node test/aplus-open-test.js`。
 - 檢查報告批量匯出（`his-tools/report-batch`，院內小工具 `aplus.html#report`）：全自動 `-Drive`（inh8470 換人、qrylab 跟著換才收）、院內病歷彙總 `-Summary`（名單開始選一次調閱理由，沒有預設；讀報告全文）與 ZIP（`RB_FILES`）跑 `node test/report-batch-drive-test.js`。**ZIP 裡的檔案改了要同步更新 `his-tools/report-batch/資訊室審核.md` 的 SHA-256 並請資訊室重新放行**（測試會比對）；不要為了通過防毒改寫、混淆或打包成執行檔。
 - 手術訓練項目自動選（`his-tools/train-item`，院內小工具 `aplus.html#train`，ipo221 依手術名稱選 Step1／Step2）：改完跑 `node test/train-item-test.js`；**只點列和下拉選單，不按任何按鈕（批次存檔由使用者自己按）**；對照表在 `train-item-rules.txt`。
