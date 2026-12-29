@@ -16,4 +16,8 @@ o = run('two');
 assert.ok(/RESULT collected=90000001,90000002 lab=2 /.test(o), '兩位都要收到\n' + o);
 o = run('twolab');
 assert.ok(/RESULT collected= lab=0 /.test(o) && /「檢驗」找到 2 個/.test(o), '「檢驗」不只一個要跳過並寫明找到幾個\n' + o);
+o = run('preset');
+assert.ok(/RESULT collected=90000001 lab=1 /.test(o), '申請單預設勾著別的理由時，要改勾 Tim 選的那個再確認\n' + o);
+o = run('nocheck');
+assert.ok(/RESULT collected= lab=0 state=form/.test(o) && /讀不到已勾選/.test(o), '真的沒勾到就整批停、不按確認\n' + o);
 console.log('病歷彙總模擬 ✓');
