@@ -101,6 +101,8 @@ assert.ok(/Mutex\(\$false, 'Local\\UroORLive'\)/.test(src2), '同時只跑一份
 assert.ok(/RepetitionInterval \(New-TimeSpan -Minutes 15\)/.test(inst) && /\$NoStart/.test(inst), '每 15 分鐘檢查一次，停了會自己再開');
 assert.ok(/install-or-live\.ps1/.test(src2) && /Repetition\.Interval/.test(src2), '舊排程自己補上每 15 分鐘檢查');
 assert.ok(/意外錯誤（1 分鐘後繼續）/.test(src2), '迴圈裡的錯誤不能讓程式停掉');
+{ const rb = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'or-live-run.bat'), 'utf8'); assert.ok(/-Start/.test(rb) && !/-Loop/.test(rb), 'or-live-run.bat 交給背景排程（視窗關掉不會停）'); }
+assert.ok(/Start-ScheduledTask -TaskName 'UroORLive'/.test(src2) && /可以關掉這個視窗/.test(inst), '背景跑時說明視窗可以關');
 assert.ok(/or-live\.beat/.test(src2) && /TotalMinutes -gt 15/.test(src2) && /CommandLine -match 'or-live\\\.ps1'/.test(src2), '卡住超過 15 分鐘：只結束 or-live 自己、接手');
 assert.ok(/\(Stamp\) -ne \$stamp0/.test(src2) && /or-sync-local\.ini/.test(src2), '程式或設定更新後自己重新啟動');
 assert.ok(/ErRooms   = '00:00=2,08:00=2-4,16:00=4'/.test(src2) && /function Eta-Min/.test(src2), '急診刀等候推估依時段房間數（小夜 4、大夜 2）');
