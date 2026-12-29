@@ -306,7 +306,12 @@ function aliasWho_(who,A){return String(who||'').split(/[、,，]/).map(s=>s.tri
 /* 名冊級別（貼上公告寫「R3-R5」時用）：「姓名（R4）」；主治不列；本月不在科的也列（外訓中的人一樣要報告） */
 function rosterLevels_(){try{const R=JSON.parse(dataGet_('common/people')||'null');return((R&&R.people)||[]).filter(p=>p&&(p.role==='R'||p.role==='F')&&p.lv).map(p=>(p.full||p.n)+'（'+p.lv+(p.on===false?'，本月不在科':'')+'）').slice(0,60)}catch(e){return[]}}
 function rosterNames_(){try{const R=JSON.parse(dataGet_('common/people')||'null');return((R&&R.people)||[]).filter(p=>p&&p.on!==false).map(p=>p.full||p.n).filter(Boolean).slice(0,80)}catch(e){return[]}}
-function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
+/* 行事曆 PDF 分「會議／休假」「班表」兩段問 AI：某一段失敗（AI 太忙 503、回應不完整、網路斷）就只重試那一段，最多再試 2 次；
+   額度用完（429）、回覆太長、被拒、沒設定金鑰不重試（重試也一樣）；整份已經跑超過 150 秒就不再重試，免得超過 Apps Script 6 分鐘上限 */
+const AI_RETRY_MAX=2,AI_RETRY_NO=/429|額度|截斷|太長|拒絕|沒有設定|找不到可用|不處理/;
+function aiRetry_(f,t0){for(let i=0;;i++){try{return f()}catch(e){const m=String(e&&e.message||e);
+  if(i>=AI_RETRY_MAX||AI_RETRY_NO.test(m)||Date.now()-t0>150000)throw e;console.log('AI 重試',i+1,m.slice(0,120));Utilities.sleep(2000*(i+1))}}}
+function calDocRun_(doc,name,opt){opt=opt||{};const t0=Date.now();const ros=rosterNames_();
   /* 分兩次問：①會議＋休假代理 ②三張班表。一次全部問，四頁的人力表 PDF 回覆太長會被截斷、整份失敗；分開後一次失敗也保留另一次 */
   const head='這是泌尿科的行程或班表文件（來源：'+(name||'')+'），可能有好幾頁、每頁是不同的表。year、month＝表頭的西元年月（民國年加 1911），沒有就填 0。\n';
   const als=rosterAliases_();
@@ -326,18 +331,18 @@ function calDocRun_(doc,name,opt){opt=opt||{};const ros=rosterNames_();
     +((opt.prior||[]).length?'行事曆上已有的公告活動（編號. 日期｜名稱｜人員）：\n'+opt.prior.map((x,i)=>(i+1)+'. '+x.d+'｜'+x.title+'｜'+(x.who||'')).join('\n')
       +'\n這則公告可能是在更改上面的活動（改日期、互換、換人、加要求、取消）。有更改時：replaces 列出被更改或取消的編號，events 列出更改後的完整內容（名稱沿用原本的寫法，沒改到的時間、地點、人員照舊）；沒有關係或沒改到的活動不要放進 replaces，也不要重複列。\n':'replaces 給空陣列。\n')
     +'公告用級別分組（例如「R3-R5 01/08」）時，who 寫出每個人的名字：先從已有活動的同一批名單裡挑符合級別的人，沒有名單才用級別表（CR 算最高年級，「R3-R5」包含 CR；本月不在科的人也算）；公告另外點名改日期的人（例如「@某某 你 1/15 報告」）以點名為準，只放在點名的那天，就算跟公告寫的人數不合也一樣。\n':'';
-  try{Object.assign(r,aiCall_([doc,{type:'text',text:head+txtHint
+  try{Object.assign(r,aiRetry_(()=>aiCall_([doc,{type:'text',text:head+txtHint
     +'請只讀「開會行程表」、研討會邀請函或會議時程（events），以及人力表下方的休假、出國、訓練與代理說明（leaves）。\n'
     +'events：每一場會議：日期（YYYY-MM-DD，年份看文件標題）、開始與結束時間、名稱、主講人或負責人（who，人名去掉稱謂、多人用「、」）、地點、類別。'
     +'類別：本科的晨會、科務會議、Journal reading、討論會、教學等是「科內會議」；他院、聯合、線上聯合討論會是「院際會議」；研討會邀請函是「醫學會」或「課程」。\n'
     +'研討會、邀請函、演講這類有議程表的活動，整場只列一筆：名稱＝研討會主題，時間＝整場的開始到結束，who＝講者（多位用「、」），地點照原文；議程裡的 Opening、Closing、Discussion、各個講題都不要各列一筆。\n'
-    +'leaves：每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'+tail}],{schema:opt.text?txtSchema():pick(['events','year','month','leaves'])})||{})}
+    +'leaves：每位請假的人一筆；代理分好幾段（例如「11/30 甲代理，12 月由乙代理」）就分成好幾筆 subs，寫清楚每段起訖日期。\n'+tail}],{schema:opt.text?txtSchema():pick(['events','year','month','leaves'])}),t0)||{})}
   catch(e){errs.push('會議／休假：'+String(e.message||e).slice(0,100))}
   if(opt.text){if(errs.length)throw new Error(errs[0]);return{items:aiEvents_({events:r.events}).map(x=>({...x,who:aliasWho_(x.who,als)})),replaces:(Array.isArray(r.replaces)?r.replaces:[]).map(Number),duty:null,leaves:[],err:''}}
-  try{const d=aiCall_([doc,{type:'text',text:head
+  try{const d=aiRetry_(()=>aiCall_([doc,{type:'text',text:head
     +'請只讀值班表：ward＝「外科部病房值班表」（欄位有 GS/PDS、GU/CS/CVS、NS/PS、總值、4BI、3BI…）每天一筆；er＝「泌尿外科急診值班表」每天一筆；eswl＝「碎石人力表」每天一筆（整列空白的日子不要列）。'
     +'staff＝人力表第一頁「病房工作責任表」上本月在科的人：vs＝專任主治醫師、r＝住院醫師與總醫師、np＝專科護理師（各列一次，見習醫師、實習醫師不要列；沒有這張表就給空陣列）；fw＝同一張表每位專任主治醫師一筆，r＝同一列「住院醫師」欄的人（總醫師欄、專科護理師欄、見習醫師欄不要寫進 r；同一人可以出現在好幾列）。\n'
-    +'sat＝人力表裡「星期六住院醫師開刀房人力」每個星期六一筆：d＝幾號；or＝上開刀房的人（用頓號、逗號隔開的那些）；opd＝後面標「(OPD)」的人（「宛妤/又瑄(OPD)」是兩個人都 OPD）。「星期六專師值班人員」不要讀。人名照原文（只寫名字沒寫姓也照寫）。\n'+tail}],{schema:pick(['year','month','ward','er','eswl','sat','staff'])})||{};
+    +'sat＝人力表裡「星期六住院醫師開刀房人力」每個星期六一筆：d＝幾號；or＝上開刀房的人（用頓號、逗號隔開的那些）；opd＝後面標「(OPD)」的人（「宛妤/又瑄(OPD)」是兩個人都 OPD）。「星期六專師值班人員」不要讀。人名照原文（只寫名字沒寫姓也照寫）。\n'+tail}],{schema:pick(['year','month','ward','er','eswl','sat','staff'])}),t0)||{};
     r.ward=d.ward;r.er=d.er;r.eswl=d.eswl;r.sat=d.sat;r.staff=d.staff;if(!r.year)r.year=d.year;if(!r.month)r.month=d.month}
   catch(e){errs.push('班表：'+String(e.message||e).slice(0,100))}
   if(errs.length===2)throw new Error(errs.join('；'));
