@@ -135,30 +135,34 @@
   // 全選／定時自動整理只跑已經住院的（目前住院中＋手動加的新病人）；即將入院還沒住院 A+ 讀不到，要的話自己勾
   const autoRows = () => allRows().filter(r => r.tab !== 'up');
   const rowOf = mrn => allRows().find(r => r.mrn === mrn);
+  // 跑一位病人：載入 A+、問 A+、整理成建議
+  async function one(r) {
+    const x = S.res[r.mrn] = { st: 'run', step: '準備中' };
+    render();
+    try {
+      const text = await runPage(r.mrn, H.question(S.prompt, H.strip(r.c, r.hl), new Date(), fullOf(r), goneOf(r.mrn)), s => { x.step = s; render(); });
+      x.text = text; x.sug = H.suggest(r.c, text, r.hl, goneOf(r.mrn)); x.st = 'ok';
+      x.pick = {}; x.sug.cols.forEach(c => { x.pick[c.j] = { on: true, v: c.add.join('\n') }; });
+      if (!x.sug.cols.length) x.st = 'none';
+      const s = x.sug.status;
+      if (s && s.dc && r.tab === 'cur') x.dcd = H.ymdOf(s.dc);                 // 🏠 A+ 顯示已出院
+      if (s && s.adm && r.tab !== 'cur') { x.adm = s.adm; x.bed = s.adm.bed; }  // 🛏 即將入院／新病人已經住進來
+    } catch (e) {
+      x.st = 'err'; x.err = e.message;
+      // 卡在讀病人：A+ 只能讀住院病人，多半已出院。A+ 資料傳一半斷掉（page.js 的 BAD）不算，不能當成出院
+      const gone = x.step === '載入病人資料' && !/A\+ 傳回的資料不完整/.test(x.err);
+      if (r.tab === 'cur' && gone) { x.dcd = H.ymdOf(''); x.gone = true; }
+      if (r.tab !== 'cur' && gone) x.err += '（還沒入院？）';
+    }
+    render();
+  }
   async function runAll() {
     const list = allRows().filter(r => S.sel[r.mrn]);
     if (!list.length) { S.msg = '先勾選病人'; render(); return; }
     S.running = true; S.stop = false; S.msg = ''; render();
     for (const r of list) {
       if (S.stop) break;
-      const x = S.res[r.mrn] = { st: 'run', step: '準備中' };
-      render();
-      try {
-        const text = await runPage(r.mrn, H.question(S.prompt, H.strip(r.c, r.hl), new Date(), fullOf(r), goneOf(r.mrn)), s => { x.step = s; render(); });
-        x.text = text; x.sug = H.suggest(r.c, text, r.hl, goneOf(r.mrn)); x.st = 'ok';
-        x.pick = {}; x.sug.cols.forEach(c => { x.pick[c.j] = { on: true, v: c.add.join('\n') }; });
-        if (!x.sug.cols.length) x.st = 'none';
-        const s = x.sug.status;
-        if (s && s.dc && r.tab === 'cur') x.dcd = H.ymdOf(s.dc);                 // 🏠 A+ 顯示已出院
-        if (s && s.adm && r.tab !== 'cur') { x.adm = s.adm; x.bed = s.adm.bed; }  // 🛏 即將入院／新病人已經住進來
-      } catch (e) {
-        x.st = 'err'; x.err = e.message;
-        // 卡在讀病人：A+ 只能讀住院病人，多半已出院。A+ 資料傳一半斷掉（page.js 的 BAD）不算，不能當成出院
-        const gone = x.step === '載入病人資料' && !/A\+ 傳回的資料不完整/.test(x.err);
-        if (r.tab === 'cur' && gone) { x.dcd = H.ymdOf(''); x.gone = true; }
-        if (r.tab !== 'cur' && gone) x.err += '（還沒入院？）';
-      }
-      render();
+      await one(r);
     }
     let auto = 0;
     if (!S.stop) auto = await autoDc(list);
@@ -179,6 +183,16 @@
     try { await runPage(good.mrn, '', () => {}, 'probe'); } catch (e) { return keep('A+ 現在讀不到病人，可能被登出'); }
     let n = 0;
     for (const r of gone) {
+      // 讀不到的那位再單獨載入一次（A+ 一時忙碌、跳錯誤視窗或超過 60 秒都會讀不到）：讀得到＝還住院中，重跑這位、不搬
+      S.msg = '再確認一次 ' + r.label + ' 是不是真的讀不到…'; render();
+      let back = false;
+      try { await runPage(r.mrn, '', () => {}, 'probe'); back = true; } catch (e) { /* 還是讀不到才當作出院 */ }
+      if (back) {
+        await one(r);
+        const y = S.res[r.mrn];
+        if (y.gone) { y.gone = false; y.err += '（剛剛單獨讀得到，可能還住院中，沒有搬；確認已出院再按下面的「出院」）'; render(); }
+        continue;
+      }
       const x = S.res[r.mrn], cur = S.rows.find(y => y.mrn === r.mrn && y.tab === 'cur');
       if (!cur) continue;
       try {
