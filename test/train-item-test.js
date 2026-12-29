@@ -45,7 +45,11 @@ const CASES = [
   ['DVIU', '9-7'],
   ['Cystoscopy', '9-1'],
   ['Cystoscope + No.4 ureter catheterization', '9-1'],
-  ['TRUS with prostate biopsy', ''],
+  ['TRUS with prostate biopsy(Saturation)', '9-5'],
+  ['Robotic-assisted laparosopic extraperitoneal radical prostatectomy', '9-11'],
+  ['Holmium laser enucleation of prostate', '9-5'],
+  ['Bladder hydrodistention', '9-7'],
+  ['Micro-TESE', '9-4'],
   ['Adjustment of catheter', ''],   // \bDJ\b 不能比對到 ADJustment
 ];
 for (const [nm, want] of CASES) ok(suggest(rules, nm) === want, nm + ' 應該是「' + want + '」，實際「' + suggest(rules, nm) + '」');
@@ -59,6 +63,7 @@ ok(/Sel-Row \(Grid-Lines \$main \$grid\) \$geo\s*if \(\$sel -ne \$p\.Row\)/.test
 ok(!/VirtualAllocEx|WriteProcessMemory|ReadProcessMemory|OpenProcess/.test(ps), '不能讀寫 HIS 程式的記憶體（院內防毒會擋）');
 ok(/Others \$procId \$known/.test(ps), '跳出沒看過的視窗要停');
 ok(!/\(int\)SendMessage/.test(ps) && /unchecked\(\(int\)v\.ToInt64\(\)\)/.test(ps), 'SendMessage 回傳值要用 R() 取低 32 位元（還沒選的 -1 在 64 位元會溢位）');
+ok(/DataGridViewComboBoxColumn/.test(ps) && /Save-Mine/.test(ps) && /Read-Lists/.test(ps), '要有對照選單、記下選過的、讀各科項目');
 ok(/'#32770'/.test(ps) && /請先自己按「確定」/.test(ps), '「匯出資料」的提醒視窗開著要停、不自動按');
 ok(!/Get-Credential|password|密碼/i.test(ps), '不碰帳密');
 
@@ -86,11 +91,16 @@ else {
   // 匯出資料（假資料）→ 每列建議；細項已經有的要看得出來
   const tsv = path.join(require('os').tmpdir(), 'ti-fake.tsv');
   fs.writeFileSync(tsv, ['手術日期起迄：1151229~1151229 手術病摘資料(全院)', '姓名\t病歷號\t地點\t手術日期\t手術名稱\t指導VS\t主刀\t助理醫師1\t助理醫師2\t助理醫師3\t大項\t細項',
-    '假甲\t0000001\t3F\t2026/12/29\tTURBT\tA\tB\t\t\t\t\t', '假乙\t0000002\t3F\t2026/12/29\tTRUS with prostate biopsy\tA\t\tB\t\t\t\t', '假丙\t0000003\t3F\t2026/12/29\tESWL\tA\t\tB\t\t\t9 泌尿科\t9-12 體外碎石術', '', '\t\t'].join('\n'), 'utf8');
+    '假甲\t0000001\t3F\t2026/12/29\tTURBT\tA\tB\t\t\t\t\t', '假乙\t0000002\t3F\t2026/12/29\tPort-A implantation\tA\t\tB\t\t\t\t', '假丙\t0000003\t3F\t2026/12/29\tESWL\tA\t\tB\t\t\t9 泌尿科\t9-12 體外碎石術', '', '\t\t'].join('\n'), 'utf8');
   const t = spawnSync(pwsh, ['-NoProfile', '-File', path.join(DIR, 'train-item.ps1'), '-Mode', 'Suggest', '-TsvPath', tsv], { encoding: 'utf8', timeout: 60000 }).stdout;
   ok(/ROWS 3/.test(t), '匯出資料要讀到 3 列：' + t);
   ok(/SUGGEST TURBT => 9-7 \| \r?\n/.test(t) && /SUGGEST ESWL => 9-12 \| 9-12/.test(t), '匯出資料的建議與細項：' + t);
   ok(!/假甲|0000001/.test(t), '輸出不能有姓名、病歷號');
+  // 選過的對照（假的 train-item-mine.txt）優先於對照表，'-' 表示選了不選
+  const mine = path.join(require('os').tmpdir(), 'ti-mine.txt');
+  fs.writeFileSync(mine, '\uFEFF1-3\tPort-A implantation\n-\tturbt\n', 'utf8');
+  const tm = spawnSync(pwsh, ['-NoProfile', '-File', path.join(DIR, 'train-item.ps1'), '-Mode', 'Suggest', '-TsvPath', tsv, '-MinePath', mine], { encoding: 'utf8', timeout: 60000 }).stdout;
+  ok(/SUGGEST Port-A implantation => 1-3/.test(tm) && /SUGGEST TURBT =>  \|/.test(tm), '選過的對照要優先：' + tm);
   // 表格畫面（假的每條橫線顏色）：表頭 20 線、每列 16 線藍／白／黃＋1 條格線，下面灰色空白
   const geo = (rows, selAt, n) => { const lc = Array(20).fill('F0F0F0'); for (let i = 0; i < rows; i++) lc.push(...Array(16).fill(i === selAt ? '0078D7' : (i % 2 ? 'FFFFE0' : 'FFFFFF')), 'A0A0A0'); lc.push(...Array(60).fill('ABABAB'));
     return spawnSync(pwsh, ['-NoProfile', '-File', path.join(DIR, 'train-item.ps1'), '-Mode', 'Geo', '-Lines', lc.join(','), '-GeoRows', String(n)], { encoding: 'utf8', timeout: 60000 }).stdout; };
