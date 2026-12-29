@@ -1,6 +1,7 @@
 ﻿param(
   [switch]$Probe,         # 測試：只讀不傳，列出科別代碼、各回傳的「欄位名稱」與台數，和要上傳的內容（不含病人資料）
   [switch]$Once,          # 讀一次、上傳一次
+  [switch]$Start,         # or-live-run.bat 用：有背景排程就交給它跑（沒有視窗、不怕被關），沒有才在這個視窗跑
   [switch]$Loop,          # 一直跑：上班時間每 LiveEvery 分鐘讀一次，有變才上傳（至少每 15 分鐘報一次平安）
   [string]$ConfigPath
 )
@@ -415,6 +416,13 @@ function Req-Tick {
 }
 
 if ($Once) { try { Run-One } catch { Log ('失敗：' + (Clean $_.Exception.Message 160)) }; exit 0 }
+if ($Start) {
+  $tk = $null; try { $tk = Get-ScheduledTask -TaskName 'UroORLive' -ErrorAction Stop } catch {}
+  if ($tk) {
+    try { Start-ScheduledTask -TaskName 'UroORLive'; Write-Host 'or-live 已交給背景排程在跑（沒有視窗、關掉這個視窗也不會停）。可以關掉這個視窗了。'; exit 0 } catch { Write-Host ('背景排程開不起來：' + (Clean $_.Exception.Message 80) + '，改在這個視窗跑。') }
+  } else { Write-Host '還沒裝背景排程：先在這個視窗跑（關掉就停）。建議雙擊 install-or-live.bat 改成背景跑。' }
+  $Loop = $true
+}
 if ($Loop) {
   # 同時只跑一份（排程、自己重新啟動、手動 or-live-run 不會重複）；重新啟動時等舊的結束
   $mx = New-Object System.Threading.Mutex($false, 'Local\UroORLive')
@@ -435,7 +443,7 @@ if ($Loop) {
   if (-not $got) { Write-Host 'or-live 已經在跑了（背景排程），不用再開。'; exit 0 }
   function Beat { try { Set-Content -LiteralPath $Beat -Value $PID -Encoding ASCII } catch {} }
   Beat
-  Log ('開始：每 ' + $Cfg.LiveEvery + ' 分鐘讀一次（' + $Cfg.LiveFrom + '–' + $Cfg.LiveTo + '），關掉這個視窗就停')
+  Log ('開始：每 ' + $Cfg.LiveEvery + ' 分鐘讀一次（' + $Cfg.LiveFrom + '–' + $Cfg.LiveTo + '）')
   # 舊版排程沒有「每 15 分鐘檢查」→ 自己補上（只改這台電腦自己帳號的 UroORLive，不需要系統管理員；意外停了 15 分鐘內會再開）
   try {
     $tk = Get-ScheduledTask -TaskName 'UroORLive' -ErrorAction Stop
