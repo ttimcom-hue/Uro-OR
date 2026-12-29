@@ -149,6 +149,21 @@ const server = http.createServer((req, res) => {
     assert.strictEqual(db['meta/import'].src, '自動匯入');
     assert.strictEqual(cancerN, c0, '自動匯入不送癌症討論會表');
     assert.ok(!JSON.stringify(db).includes('90000001'), '沒有病歷號');
+    // 「↩︎ 重新套用上次上傳」：刀表被弄亂（多了假的刀、房號錯）時，照最近一次上傳把今天起的刀重排；過去的日期不動；要按兩次
+    {
+      const r0 = db['days/2026-12-31'].cases[0].room;
+      await p.evaluate(() => { window.orFreshFrom = '2026-12-30'; const d = JSON.parse(localStorage.getItem('or:days/2026-12-31')); d.cases[0].room = '4'; d.cases.push({ id: 'zz', room: '?', order: 1, surgeon: '亂入', procs: ['TURP'] }); localStorage.setItem('or:days/2026-12-31', JSON.stringify(d)); orReqLd = true; render(); });
+      const n08 = (db['days/2026-12-08'].cases || []).length;
+      await p.click('#tmrChk [data-orre]');
+      assert.ok(/再按一次/.test(await p.textContent('#tmrChk [data-orre]')), '第一次只問確定');
+      await p.click('#tmrChk [data-orre]');
+      await p.waitForFunction(() => /已重新套用/.test(document.querySelector('#tmrChk .orReqSt').textContent), null, { timeout: 5000 });
+      for (let t = 0; t < 20 && db['days/2026-12-31'].cases.length !== 1; t++) await p.waitForTimeout(300);
+      const d31 = db['days/2026-12-31'];
+      assert.ok(d31.cases.length === 1 && d31.cases[0].room === r0, '重排回上傳的樣子：' + JSON.stringify(d31.cases));
+      assert.strictEqual((db['days/2026-12-08'].cases || []).length, n08, '過去的日期不動');
+      await p.evaluate(() => { delete window.orFreshFrom; });
+    }
     // 同一天好幾位病人：病歷號換成代碼後要分得開（全換成同一個佔位字會被合成一台）
     const same = await p.evaluate(() => parseText('病歷號\t姓名\t床號\t手術日\t時\t手術師\t癌\t手術位置\t手術名稱\n992498\t—\t\t1151226\t08:30\t假主治\tN\t3F R5\tTURP\n992095\t—\t\t1151226\tTF:1\t假主治\tN\t3F R5\tURS', '2026-12-26').length);
     assert.strictEqual(same, 2, '同一天兩位病人要分開：' + same);
@@ -161,6 +176,27 @@ const server = http.createServer((req, res) => {
     const c6 = await p.evaluate(t => { const by = rowsToCases(parseText(t, '2026-12-28')); return [(by['2026-12-28'] || []).length]; },
       H6 + [r6(992501, '08:30', 'OP-1', '常規'), r6(992501, '08:30', 'OP-2', '常規'), r6(992502, 'TF:1', 'OP-3', '已刪'), r6(992502, 'TF:1', 'OP-4', '已刪'), r6(992503, 'TF:2', 'OP-5', '常規'), r6(992504, '08:35', 'OP-6', '常規')].join('\n'));
     assert.deepStrictEqual(c6, [2], '6 列＝2 台（已刪、分鐘非 10 倍數不算）：' + JSON.stringify(c6));
+    // 刀表沒有房號：不同主刀分開放、不擠成一間；之後 HIS 有房號再匯入 → 換上房號，手動排的人和備註保留（12/30 R16、R06 變成同一間 R?）
+    const rq = await p.evaluate(t => {
+      const a = rowsToCases(parseText(t.replace(/\{L\}/g, ''), '2028-01-05'))['2028-01-05'];
+      const rooms = [...new Set(a.map(c => c.room))].sort();
+      a.forEach(c => { c.note = '手動備註'; c.res = '假住院醫師'; });
+      const tg = { date: '2028-01-05', cases: a };
+      const b2 = rowsToCases(parseText(t.replace(/(\t黃冠華\tN\t)\{L\}(\tTURP)/, '$1R16$2').replace(/(\t黃冠華\tN\t)\{L\}/, '$116房').replace(/\{L\}/g, ''), '2028-01-05'))['2028-01-05'];
+      const m = mergeCases(tg, b2); const out = tg.cases;
+      return { rooms, after: [...new Set(out.map(c => c.room))].sort(), note: out.every(c => c.note === '手動備註' && c.res === '假住院醫師'), m };
+    }, H6.replace('1151228', '1170105') + ['992601\t—\t\t1170105\t08:30\t黃冠華\tN\t{L}\tTURP\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t常規', '992602\t—\t\t1170105\tTF:1\t黃冠華\tN\t{L}\tURS\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t常規', '992603\t—\t\t1170105\t08:30\t王致丞\tN\t{L}\tPCNL\t\t住\t1151220\t101010\tGA\t\t2\t泌尿外科\t常規'].join('\n').replace(/1151228/g, '1170105'));
+    assert.deepStrictEqual(rq.rooms, ['?王致丞', '?黃冠華'], '沒有房號時依主刀分開：' + JSON.stringify(rq));
+    assert.deepStrictEqual(rq.after, ['16', '?王致丞'], '重新匯入換上房號（R16、16房都認得），還沒房號的照舊分開：' + JSON.stringify(rq));
+    assert.ok(rq.note && rq.m.kept === 3, '手動內容保留：' + JSON.stringify(rq));
+    // HIS 改了房 → 換上新房號；在調度板手動換過房的 → 保留
+    const mv = await p.evaluate(() => {
+      const C = (id, room, hisRoom, pt) => ({ id, date: '2028-01-06', room, hisRoom, pt, surgeon: '黃冠華', procs: ['TURP'], order: 1, slot: 0, fixed: true });
+      const tg = { date: '2028-01-06', cases: [C('a', '5', '5', 'p1'), C('b', '7', '5', 'p2')] };
+      mergeCases(tg, [C('x', '6', '6', 'p1'), C('y', '5', '5', 'p2')]);
+      return tg.cases.map(c => c.pt + ':' + c.room).sort();
+    });
+    assert.deepStrictEqual(mv, ['p1:6', 'p2:7'], 'HIS 換房要跟、手動換房要留：' + JSON.stringify(mv));
     const n1 = JSON.stringify(cases());
     await p.evaluate(async () => { await orAutoCheck(true); });
     await p.waitForTimeout(500);
