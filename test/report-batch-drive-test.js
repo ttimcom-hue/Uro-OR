@@ -40,7 +40,7 @@ for (const l of sm.match(/Write-(Host|Audit)[^;\n]*/g)) assert.ok(!/\$mrn|\$ids\
 assert.ok(/use = \$useName; reason = \$reasonShow/.test(sm), '稽核要記用途和理由');
 assert.ok(/_summary_\{1\}_with_id\.csv/.test(sm) && /'research_'/.test(sm) && /'clinical'/.test(sm), '臨床和研究分開輸出');
 assert.ok(/確認無誤請輸入 Y 開始/.test(sm), '開始前要顯示用途、理由、人數讓使用者確認');
-assert.ok(/\$opt\.Count -ne 1/.test(sm) && /\$ok\.Count -ne 1/.test(sm) && /Get-DomAttr \$opt\[0\] 'checked'/.test(sm), '申請單的理由和確認都要剛好一個、選了要確定勾到');
+assert.ok(/\$opt\.Count -ne 1/.test(sm) && /\$ok\.Count -ne 1/.test(sm) && /Test-DomChecked \$opt\[0\]/.test(sm), '申請單的理由和確認都要剛好一個、選了要確定勾到');
 assert.ok(/\$stop = '申請單和預期不同：'/.test(sm) && /沒有出現「病歷借閱申請單」/.test(sm), '申請單不符就整批停');
 assert.ok(!/Read-ReportText|Wait-NewFile/.test(sm), '病歷彙總模式讀報告全文，不讀 qrylab 寫出的檔（點別的檢查不會換）');
 assert.ok(/'NOT_GOT'/.test(sm) && /\$t -ne \$prev/.test(sm), '報告全文沒換就記 NOT_GOT');
@@ -69,3 +69,8 @@ assert.ok(/開始前就開著的 qrylab 不收/.test(sm) && /同時開著好幾�
 assert.ok((sm.match(/每位收完就存/g) || []).length >= 2, '每位收完就存檔');
 assert.ok(/if \(Is-Mrn \$m\) \{ if \(\$m -eq \$mrn\) \{ return 'mrn' \} else \{ return '' \} \}/.test(sm), '讀到別人的病歷號要立刻停');
 console.log('✓ report-batch-drive-test 全部通過');
+{ // 申請單勾選要讀 checked 屬性，getAttribute 讀到的是原始 HTML（Tim 2026-12-29 實測勾了卻說沒勾到）
+  const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'report-batch', 'report-batch.ps1'), 'utf8');
+  assert.ok(/function Test-DomChecked[\s\S]*?Get-ComProp \$e 'checked'/.test(ps), '勾選狀態要讀 checked 屬性');
+  assert.ok(!/Get-DomAttr \$opt\[0\] 'checked'/.test(ps), '不能用 getAttribute 讀勾選狀態');
+}

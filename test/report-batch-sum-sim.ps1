@@ -25,9 +25,9 @@ $script:Audit = @(); $script:Saved = @(); $script:Collected = @(); $script:LabCl
 function New-Coll($items) { $o = [pscustomobject]@{ length = @($items).Count; _i = @($items) }; $o | Add-Member ScriptMethod item { param($i) $this._i[$i] }; return $o }
 function New-El([string]$tag, [hashtable]$attr, [string]$text, $onclick) {
   $e = [pscustomobject]@{ tagName = $tag; value = [string]$attr['value']; id = [string]$attr['id']; innerText = $text; sourceIndex = 0; checked = $false; parentElement = $null; children = (New-Coll @()); _a = $attr; _click = $onclick }
-  $e | Add-Member ScriptMethod getAttribute { param($n) if ($n -eq 'value') { return $this.value }; if ($n -eq 'checked') { return $this.checked }; return $this._a[$n] }
+  $e | Add-Member ScriptMethod getAttribute { param($n) if ($n -eq 'value') { return $this.value }; if ($n -eq 'checked') { return $this._a['checked'] }; return $this._a[$n] }
   $e | Add-Member ScriptMethod setAttribute { param($n, $v) if ($n -eq 'value') { $this.value = $v } else { $this._a[$n] = $v } }
-  $e | Add-Member ScriptMethod click { if ($this._a['type'] -eq 'radio') { $this.checked = $true }; if ($this._click) { & $this._click $this } }
+  $e | Add-Member ScriptMethod click { if ($this._a['type'] -eq 'radio' -and $Scenario -ne 'nocheck') { foreach ($r in $script:Radios) { if ($r._a['name'] -eq $this._a['name']) { $r.checked = $false } }; $this.checked = $true }; if ($this._click) { & $this._click $this } }
   return $e
 }
 function New-Doc([string]$url, $els, [string]$text) {
@@ -49,8 +49,9 @@ function Build-Docs {
       $rb = New-El 'INPUT' @{ type = 'radio'; name = 'reason'; value = [string]$els.Count } '' $null
       $rb.parentElement = [pscustomobject]@{ innerText = $r }; $els += $rb
     }
+    if ($Scenario -eq 'preset') { $els[0].checked = $true; $els[0]._a['checked'] = 'checked' }
     $script:Radios = $els
-    $els += New-El 'INPUT' @{ type = 'button'; value = '確認' } '' { if (@($script:Radios | Where-Object { $_.checked -and $_.parentElement.innerText -eq $script:Want }).Count -eq 1) { $script:State = 'summary'; $script:PageMrn = $script:Asked } }
+    $els += New-El 'INPUT' @{ type = 'button'; value = '確認' } '' { $on = @($script:Radios | Where-Object { $_.checked }); if ($on.Count -eq 1 -and $on[0].parentElement.innerText -eq $script:Want) { $script:State = 'summary'; $script:PageMrn = $script:Asked } }
     $main = New-Doc 'https://x/EPR/reasons.asp' $els '病歷借閱申請單 請選擇調閱理由'
   } elseif ($script:State -eq 'summary') {
     $fakeId = if ($script:Asked -eq '90000001') { 'A123456789' } else { 'B234567890' }
