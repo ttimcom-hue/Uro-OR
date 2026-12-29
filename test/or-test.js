@@ -258,6 +258,19 @@ const server = http.createServer((req, res) => {
     for (let t = 0; t < 20 && !((db['days/' + today].cases.find(c => c.id === 'lv2') || {}).lv || {}).ae; t++) await p.waitForTimeout(300);
     assert.strictEqual(db['days/' + today].cases.find(c => c.id === 'lv4').note, '別台寫的', '雲端比較新時不蓋掉');
     assert.strictEqual(db['days/' + today].cases.find(c => c.id === 'lv2').lv.ae, '11:30', '重新載入後再同步');
+    // 過去日期（LIVE.past，只有房號）：昨天的刀改成實際開的房，對不到的不動
+    { const y0 = new Date(Date.now() - 864e5), yd = `${y0.getFullYear()}-${String(y0.getMonth() + 1).padStart(2, '0')}-${String(y0.getDate()).padStart(2, '0')}`;
+      db['days/' + yd] = { date: yd, ts: Date.now(), cases: [{ id: 'lp1', room: '5', order: 1, surgeon: '假主治', procs: ['PCNL'], note: '昨天備註' }, { id: 'lp2', room: '6', order: 1, surgeon: '假庚', procs: ['RIRS'] }] };
+      orLive = Object.assign({}, orLive, { ts: Date.now() + 400, past: [{ date: yd, rows: [{ r: 'R9', s: '假主治', op: 'PCNL', t: '排刀(常規)', st: '完成' }, { r: 'R3', s: '假辛', op: 'TURBT', t: '排刀(常規)', st: '完成' }] }] });
+      await p.evaluate(async () => { await liveCheck(true); });
+      await p.click('[data-dstep="-1"]');
+      for (let t = 0; t < 20 && db['days/' + yd].cases[0].room !== '9'; t++) await p.waitForTimeout(300);
+      const yc = db['days/' + yd].cases;
+      assert.strictEqual(yc[0].room, '9', '過去日期換成實際開的房');
+      assert.strictEqual(yc[0].note, '昨天備註', '過去日期備註保留');
+      assert.strictEqual(yc[1].room, '6', '過去日期對不到的不動');
+      assert.strictEqual(yc.length, 2, '過去日期不新增');
+      await p.click('[data-dtoday]'); }
     // 急診刀分頁：智慧手術室急診刀、等候粗估；對得到的急診刀卡也標上
     await p.click('[data-act="tab"][data-k="er"]');
     await p.waitForSelector('#liveEr', { timeout: 5000 });
