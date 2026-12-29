@@ -214,10 +214,33 @@ function Save-Log {
 function Stop-Run([string]$why) { Say ('停止：' + $why) 'Red'; Save-Log; exit 3 }
 function Norm($s) { ([string]$s -replace '\s', '') }
 
+# 去掉標題裡「登入者」以後的部分（不印出帳號）
+function Short([string]$t) { $t = [string]$t; $i = $t.IndexOf('登入者'); if ($i -ge 0) { $t = $t.Substring(0, $i) }; Mask $t.Trim() }
+function Has-Grid([IntPtr]$h) { foreach ($k in [TiWin]::Kids($h)) { if ([TiWin]::IsWindowVisible($k) -and [TiWin]::Class($k) -match '(?i)ListView|SysListView') { return $true } }; $false }
+# ipo221 視窗：標題含 ipo221 的頂層視窗，或包在主程式裡的子視窗（MDI）；有好幾個時只留有表格的
 function Find-Main {
-  $all = @([TiWin]::Tops() | Where-Object { [TiWin]::Text($_) -match 'ipo221' })
-  if ($all.Count -ne 1) { return [IntPtr]::Zero }
-  $all[0]
+  $rx = '(?i)ipo\s*221'
+  $c = New-Object Collections.ArrayList
+  foreach ($t in [TiWin]::Tops()) {
+    if ([TiWin]::Text($t) -match $rx) { [void]$c.Add($t); continue }
+    foreach ($k in [TiWin]::Kids($t)) { if ([TiWin]::IsWindowVisible($k) -and [TiWin]::Text($k) -match $rx -and [TiWin]::Class($k) -notmatch '(?i)Edit|Static|Label|Button|Combo') { [void]$c.Add($k) } }
+  }
+  $script:mainSeen = @($c)
+  if ($c.Count -le 1) { if ($c.Count) { return $c[0] }; return [IntPtr]::Zero }
+  $g = @($c | Where-Object { Has-Grid $_ })
+  if ($g.Count -eq 1) { return $g[0] }
+  [IntPtr]::Zero
+}
+# 找不到時列出看起來像 HIS 的視窗（類別＋標題，不含登入者）
+function Show-Near {
+  $n = 0
+  foreach ($t in [TiWin]::Tops()) {
+    $ti = [TiWin]::Text($t); $cl = [TiWin]::Class($t)
+    if ($cl -match '(?i)^Thunder|RAIL|Citrix|Transparent' -or $ti -match '(?i)手術|ipo|病摘|查詢|221|HIS') { Say ('  ' + $cl + '　' + (Short $ti)); $n++ }
+    if ($n -ge 20) { break }
+  }
+  Say ('  （共 ' + @([TiWin]::Tops()).Count + ' 個看得到的視窗）')
+  if (-not $n) { Say '  （沒有看到 VB6 程式的視窗；HIS 是不是用「以系統管理員身分執行」打開的？這時請用同樣方式執行 bat）' }
 }
 function Find-Grid([IntPtr]$main) {
   $best = [IntPtr]::Zero; $area = 0
@@ -245,8 +268,17 @@ function Code-Rx([string]$code) { '^\s*' + [regex]::Escape($code) + '(\s|$)' }
 Say ('手術訓練項目小幫手　' + (Get-Date -Format 'yyyy/MM/dd HH:mm') + '　模式：' + $Mode)
 if ([TiWin]::Locked()) { Stop-Run '螢幕鎖定中' }
 $main = Find-Main
-if ($main -eq [IntPtr]::Zero) { Stop-Run '找不到「手術病摘資料查詢(ipo221)」視窗（要先打開並按「查詢」；開了兩個也會停）' }
-Say ('視窗：' + (Mask ([TiWin]::Text($main))) + '（' + [TiWin]::Class($main) + '）')
+if ($main -eq [IntPtr]::Zero) {
+  if ($script:mainSeen.Count -gt 1) {
+    Say ('標題含 ipo221 的視窗有 ' + $script:mainSeen.Count + ' 個：') 'Yellow'
+    foreach ($h in $script:mainSeen) { Say ('  ' + [TiWin]::Class($h) + '　' + (Short ([TiWin]::Text($h))) + $(if (Has-Grid $h) { '（有表格）' } else { '' })) }
+    Stop-Run 'ipo221 開了不只一個，請只留一個再跑；或把上面這段貼給 Claude'
+  }
+  Say '看得到的相近視窗：' 'Yellow'
+  Show-Near
+  Stop-Run '找不到標題含 ipo221 的視窗（要先打開並按「查詢」）。請把上面這段貼給 Claude'
+}
+Say ('視窗：' + (Short ([TiWin]::Text($main))) + '（' + [TiWin]::Class($main) + '）')
 $procId = [TiWin]::Pid($main)
 $grid = Find-Grid $main
 if ($grid -eq [IntPtr]::Zero) {
