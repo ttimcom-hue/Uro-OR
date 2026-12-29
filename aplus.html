@@ -278,7 +278,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
 <section id="train">
  <h2>🎓 手術訓練項目自動選<span class="where">院內電腦</span></h2>
  <p class="lead">在「手術病摘資料查詢（ipo221）」查出自己的刀以後，照每台刀的手術名稱自動選好下方 Step1 訓練科別（泌尿科）和 Step2 訓練項目。選好就停，「批次存檔」由你看過後自己按。</p>
- <div class="row"><button class="btn o" id="tiZip">⬇ 下載手術訓練項目小幫手（ZIP）</button><span class="mut" id="tiZipMsg"></span></div>
+ <div class="row"><button class="btn o" id="tiZip">⬇ 下載手術訓練項目小幫手（ZIP）</button><label class="mut"><input type="checkbox" id="tiKey" checked> 附上我的對照金鑰（要登入；選過的術式對照存在你的帳號，換電腦也帶得過去）</label><span class="mut" id="tiZipMsg"></span></div>
  <ol>
   <li>打開 ipo221，選日期按「查詢」，再按「匯出資料」（先跳「請記得先…批次存檔」的提醒，按確定）：開出的 Excel 留著不要關（表格外部讀不到字，手術名稱從這份 Excel 讀）。</li>
   <li>把 Excel 移開，點 ipo221 表格的<b>第一列</b>（變藍色）。</li>
@@ -535,8 +535,10 @@ const RB_FILES=['report-batch.ps1','run-report-batch.ps1','run-report-batch.bat'
 /* 手術訓練項目 train-item ZIP */
 const TI_FILES=['train-item.ps1','train-item-rules.txt','train-item-check.bat','train-item-one.bat','train-item-fill.bat','README.txt'];
 (function(){const b=$('#tiZip');if(!b)return;b.onclick=async()=>{const m=$('#tiZipMsg');b.disabled=true;m.textContent='準備中…';
- try{const files=await grabSet('his-tools/train-item/',TI_FILES,'train-item/');
- const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='train-item.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
+ try{const files=await grabSet('his-tools/train-item/',TI_FILES,'train-item/');let kmsg='';
+ /* 個人對照金鑰：登入後下載才向後端產生（action titok，只能讀寫自己的術式對照），放進 ZIP 的 train-item-key.ini；不寫進網頁或 repo */
+ if($('#tiKey')&&$('#tiKey').checked){if(!(window.AUTH&&AUTH.signedIn&&AUTH.signedIn()))kmsg='，沒有附金鑰（要先登入），選過的只記在那台電腦';else{try{const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:'',action:'titok'}))});const j=await r.json();if(!j.ok)throw new Error(j.err==='auth'?'不是核可帳號或登入過期':j.err);files.push({name:'train-item/train-item-key.ini',data:new TextEncoder().encode('\uFEFF# 手術訓練項目小幫手的個人金鑰（只能讀寫你自己的術式對照）。不要貼到 LINE 或公開的地方；重新下載會換新的、舊的失效。\r\nKey = '+j.value.key+'\r\nUrl = '+SYNC_URL+'\r\n')});kmsg='，已附對照金鑰'}catch(x){kmsg='，沒有附金鑰（'+(x.message||x)+'）'}}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='train-item.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案'+kmsg+'）'}
  catch(e){m.textContent='下載失敗：'+(e.message||e)}
  b.disabled=false};})();
 /* ==/手術訓練項目== */

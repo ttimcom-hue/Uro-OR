@@ -881,7 +881,7 @@ function doGet0_(e){const p=(e&&e.parameter)||{};
 /* 🔁 AI 結果拿回來（site.js 的 aiJob）：AI 功能（Gemini／Claude）常要等 20 秒到幾分鐘，手機切 App、醫院網路或 Google 前端中途斷線時，
    瀏覽器只看到「Failed to fetch」，其實伺服器還在跑、跑完也做好了。網頁送出時帶一個隨機代號 job，這裡把回應暫存 10 分鐘，
    斷線後網頁用 ?action=job&id= 拿回同一份結果（不會重跑 AI、不多花額度）。交班、癌症、登入、刀表等含病人資料或金鑰的不暫存。 */
-const JOB_ID=/^[a-z0-9]{16,40}$/,JOB_SKIP=/^(login|claim|hdtok|bmtok|code|ho|cc|cancerImport|ortok|orUp|orGet|orLive|orLiveGet|handoff|line\..*)$/;
+const JOB_ID=/^[a-z0-9]{16,40}$/,JOB_SKIP=/^(login|claim|hdtok|bmtok|code|ho|cc|cancerImport|ortok|orUp|orGet|titok|tiGet|tiSet|orLive|orLiveGet|handoff|line\..*)$/;
 /* 回應可能很大（上傳班表回傳整份行事曆 cal，常超過 CacheService 一格 100 KB 的上限），所以切成每格 25000 字（中文一字 3 bytes）分格存，最多 40 格 */
 const JOB_CHUNK=25000,JOB_MAX=40;
 function jobKeep_(job,act,r){if(!JOB_ID.test(String(job||''))||JOB_SKIP.test(String(act||'')))return r;
@@ -912,7 +912,10 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
   if(b.action==='ho')return run(()=>hoApi_(b));
   if(b.action==='ortok')return run(()=>orTok_(b.sess));  // 刀房調度板自動匯入：產生院內電腦 or-sync 用的上傳金鑰
   if(b.action==='orUp')return run(()=>orUp_(b));  // or-sync 上傳去識別化刀表（只收、不能讀）
-  if(b.action==='orGet')return run(()=>orGet_(b));  // 調度板讀最新自動上傳的刀表（核可帳號）
+  if(b.action==='orGet')return run(()=>orGet_(b));
+  if(b.action==='titok')return run(()=>tiTok_(b.sess));  // 手術訓練項目小幫手：產生院內電腦讀寫「我的術式對照」的個人金鑰
+  if(b.action==='tiGet')return run(()=>tiGet_(b));  // 院內電腦讀自己的術式對照
+  if(b.action==='tiSet')return run(()=>tiSet_(b));  // 院內電腦存自己在對照選單選過的  // 調度板讀最新自動上傳的刀表（核可帳號）
   if(b.action==='orLive')return run(()=>orLive_(b));  // or-live 上傳智慧手術室的泌尿科各房即時進度（只收、不能讀）
   if(b.action==='orLiveGet')return run(()=>orLiveGet_(b));
   if(b.action==='orReq')return run(()=>orReq_(b));  // 調度板「🔄 馬上從 HIS 更新」：請院內電腦跑一次固定的轉檔上傳（核可帳號）
@@ -946,6 +949,20 @@ function orTok_(sess){const e=sessEmail_(sess);if(!e||!canPHI_(sess))throw new E
   const tok='or'+Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),h=sessHash_(tok),exp=Date.now()+OR_TOK_DAYS*864e5;
   P.setProperty('orup:'+h,JSON.stringify({e,exp}));P.setProperty('orupE:'+e,h);return{key:tok,exp}}
 // 換新金鑰時記下舊金鑰的雜湊（最近 8 把、只有雜湊和時間），院內電腦還拿舊的來傳時調度板能說「金鑰已換新」而不是只說沒更新
+// ===== 手術訓練項目小幫手（his-tools/train-item）：每人的術式對照（手術名稱→訓練項目代碼）存在自己的 user/<email> 的 ti =====
+// 院內電腦用個人金鑰（下載 ZIP 時產生、只能讀寫自己的對照）；只收手術名稱和代碼（'-'＝選了不選），8 位以上數字（疑似病歷號）拒收。
+const TI_TOK_DAYS=365;
+function tiTok_(sess){const e=sessEmail_(sess);if(!e||(authOn()&&!approved_(e)))throw new Error('auth');const P=PropertiesService.getScriptProperties();
+  const old=P.getProperty('tiupE:'+e);if(old)P.deleteProperty('tiup:'+old);
+  const tok='ti'+Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),h=sessHash_(tok),exp=Date.now()+TI_TOK_DAYS*864e5;
+  P.setProperty('tiup:'+h,JSON.stringify({e,exp}));P.setProperty('tiupE:'+e,h);return{key:tok,exp}}
+function tiEmail_(key){key=String(key||'');if(!/^ti./.test(key))return'';try{const v=JSON.parse(PropertiesService.getScriptProperties().getProperty('tiup:'+sessHash_(key))||'null');if(!v||v.exp<Date.now())return'';if(authOn()&&!approved_(v.e))return'';return v.e}catch(x){return''}}
+function tiGet_(b){const e=tiEmail_(b.key);if(!e)throw new Error('auth');return userGet_(e).ti||{}}
+function tiSet_(b){const e=tiEmail_(b.key);if(!e)throw new Error('auth');const s=b.set;if(!s||typeof s!=='object'||Array.isArray(s))throw new Error('set');
+  const u=userGet_(e),m=u.ti||{};Object.keys(s).forEach(k=>{const n=String(k).replace(/\s+/g,' ').trim(),c=String(s[k]==null?'':s[k]).trim();
+    if(!n||n.length>200||/\d{8,}/.test(n))throw new Error('name');if(c!==''&&c!=='-'&&!/^\d{1,2}-\d{1,2}$/.test(c))throw new Error('code');
+    if(c==='')delete m[n];else m[n]=c});
+  if(Object.keys(m).length>3000)throw new Error('size');u.ti=m;userPut_(e,u);return{n:Object.keys(m).length}}
 function orRepAdd_(P,h){let m={};try{m=JSON.parse(P.getProperty('orupRep')||'{}')||{}}catch(x){}m[h]=Date.now();const ks=Object.keys(m).sort((a,b)=>m[b]-m[a]).slice(0,8),o={};ks.forEach(k=>o[k]=m[k]);P.setProperty('orupRep',JSON.stringify(o))}
 function orTokEmail_(key){if(!key)return'';try{const v=JSON.parse(PropertiesService.getScriptProperties().getProperty('orup:'+sessHash_(key))||'null');if(!v||v.exp<Date.now())return'';if(authOn()&&!approved_(v.e))return'';return v.e}catch(x){return''}}
 function orHasMrn_(t){return String(t).split(/[\t\r\n]+/).some(x=>/^\s*\d{8,10}\s*$/.test(x))}
