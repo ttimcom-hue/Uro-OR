@@ -42,8 +42,9 @@ function Load-Rules([string]$p) {
   $r
 }
 function Suggest($rules, [string]$name) {
+  $script:hitKw = ''
   foreach ($it in $rules.Items) {
-    foreach ($kw in $it.Kws) { if ([regex]::IsMatch($name, $kw, 'IgnoreCase')) { return $it.Code } }
+    foreach ($kw in $it.Kws) { $m = [regex]::Match($name, $kw, 'IgnoreCase'); if ($m.Success) { $script:hitKw = $m.Value; return $it.Code } }
   }
   ''
 }
@@ -88,14 +89,18 @@ function Geometry([int[]]$lc, [int]$n) {
   $bands = Blue-Bands $lc
   if ($bands.Count -ne 1) { $r.Why = '表格上選起來（藍色）的列有 ' + $bands.Count + ' 條，要剛好 1 條（請先點表格的第一列）'; return $r }
   $top = $bands[0][0]; $h = $bands[0][1] - $bands[0][0] + 1
-  # 表格下面沒有資料的灰色區：從藍色往下找連續 4 條灰線
-  $end = -1; $run = 0
-  for ($y = $bands[0][1] + 1; $y -lt $lc.Count; $y++) { if (Is-Gray $lc[$y]) { $run++; if ($run -ge 4) { $end = $y - 3; break } } else { $run = 0 } }
-  if ($end -lt 0) { $r.Why = '表格下面沒有空白的灰色區（列太多塞滿了表格？請一次查少一點天數，或把視窗拉高）'; return $r }
   if ($n -lt 1) { $r.Why = '匯出的 Excel 沒有資料列'; return $r }
-  # 列距：藍色那列的頂端到下一列（白色或黃色）的頂端；只有一列時就是到灰色區
+  # 表格下面沒有資料的空白區：藍色以下「同一種灰色連續最長」的那一段（資料列裡的淺灰格 E0E0E0 不算，2026-12-29 院內實測）
+  $end = -1; $best = 0; $s0 = -1
+  for ($y = $bands[0][1] + 1; $y -le $lc.Count; $y++) {
+    if ($y -lt $lc.Count -and $s0 -ge 0 -and $lc[$y] -eq $lc[$s0]) { continue }
+    if ($s0 -ge 0 -and ($y - $s0) -gt $best -and (Is-Gray $lc[$s0])) { $best = $y - $s0; $end = $s0 }
+    $s0 = $y
+  }
+  if ($end -lt 0 -or $best -lt 12) { $r.Why = '表格下面沒有空白的灰色區（列太多塞滿了表格？請一次查少一點天數，或把視窗拉高）'; return $r }
+  # 列距：藍色那列的頂端到下一列的頂端（下一列＝藍色以下第一段連續 3 條以上同色、不是藍色的線；格線只有 1～2 條）
   $pitch = $end - $top
-  for ($y = $bands[0][1] + 1; $y -lt $end; $y++) { if (Is-Light $lc[$y]) { $pitch = $y - $top; break } }
+  for ($y = $bands[0][1] + 1; $y + 2 -lt $end; $y++) { if ($lc[$y] -eq $lc[$y + 1] -and $lc[$y] -eq $lc[$y + 2] -and -not (Is-Blue $lc[$y])) { $pitch = $y - $top; break } }
   $cnt = ($end - $top) / $pitch
   if ($pitch -lt $h -or $pitch -gt $h + 4 -or [Math]::Abs($cnt - $n) -gt 0.3) {
     $r.Why = '從藍色那列往下看到約 ' + [Math]::Round($cnt, 1) + ' 列，但 Excel 有 ' + $n + ' 列：藍色的不是第一列，或 Excel 和畫面不是同一次查詢'; return $r
@@ -261,7 +266,7 @@ function Say([string]$m, [string]$color = '') {
   [void]$Log.Add($m)
   if ($color) { Write-Host $m -ForegroundColor $color } else { Write-Host $m }
 }
-function Mask([string]$s) { $t = [regex]::Replace([string]$s, '\d{8,}', { param($x) '#' * $x.Value.Length }); if ($t.Length -gt 60) { $t = $t.Substring(0, 60) + '…' }; $t }
+function Mask([string]$s, [int]$len = 60) { $t = [regex]::Replace([string]$s, '\d{8,}', { param($x) '#' * $x.Value.Length }); if ($t.Length -gt $len) { $t = $t.Substring(0, $len) + '…' }; $t }
 function Save-Log {
   try {
     if (-not (Test-Path -LiteralPath $OutDir)) { [void](New-Item -ItemType Directory -Path $OutDir) }
@@ -411,7 +416,7 @@ foreach ($x in $ex[0].Rows) {
   $code = Suggest $Rules $x.Name
   $done = ($x.Small -ne '')
   $plan += , @{ Row = $i; Name = $x.Name; Code = $code; Done = $done }
-  $show = '第 ' + ($i + 1) + ' 列｜' + (Mask $x.Name) + '｜' + $(if ($done) { '已選過，跳過' } elseif ($code) { '→ ' + $code } else { '→ 沒有符合，留給你選' }) + '｜大項：' + (Mask $x.Big) + '　細項：' + (Mask $x.Small)
+  $show = '第 ' + ($i + 1) + ' 列｜' + (Mask $x.Name 160) + '｜' + $(if ($done) { '已選過，跳過' } elseif ($code) { '→ ' + $code + '（因為有「' + $script:hitKw + '」）' } else { '→ 沒有符合，留給你選' }) + '｜大項：' + (Mask $x.Big) + '　細項：' + (Mask $x.Small)
   Say $show $(if ($code -or $done) { '' } else { 'Yellow' })
   $i++
 }

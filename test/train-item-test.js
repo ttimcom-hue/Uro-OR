@@ -44,6 +44,7 @@ const CASES = [
   ['Cystoscope + DJ insertion', '9-7'],
   ['DVIU', '9-7'],
   ['Cystoscopy', '9-1'],
+  ['Cystoscope + No.4 ureter catheterization', '9-1'],
   ['TRUS with prostate biopsy', ''],
   ['Adjustment of catheter', ''],   // \bDJ\b 不能比對到 ADJustment
 ];
@@ -99,6 +100,12 @@ else {
   ok(/GEO ok/.test(geo(15, 0, 15)) && /GEO fail/.test(geo(15, 0, 16)) && /GEO fail/.test(geo(15, 0, 14)), '列多時差一列也要看得出來');
   ok(/GEO ok/.test(geo(1, 0, 1)), '只有一列也可以');
   ok(/GEO fail/.test(geo(1, 0, 2)), '一列對兩列要停');
+  // 2026-12-29 院內實測的顏色（只有顏色）：資料列裡有淺灰格 E0E0E0，不能當成表格結尾；畫面 4 列
+  const real = (() => { const runs = [[3,33,'F0F0F0'],[36,50,'0078D7'],[53,60,'FFFFC0'],[61,65,'E0E0E0'],[66,67,'FFFFC0'],[69,70,'FFFFFF'],[71,82,'E0E0E0'],[83,84,'FFFFFF'],[88,98,'E0E0E0'],[99,101,'FFFFC0'],[104,284,'ABABAB'],[286,292,'F0F0F0'],[293,294,'858585'],[295,301,'F0F0F0']];
+    const lc = []; for (let y = 0; y < 302; y++) lc.push(y % 2 ? 'A0A0A0' : 'B4B4B4'); for (const [a, b, c] of runs) for (let y = a; y <= b; y++) lc[y] = c; return lc.join(','); })();
+  const geoReal = n => spawnSync(pwsh, ['-NoProfile', '-File', path.join(DIR, 'train-item.ps1'), '-Mode', 'Geo', '-Lines', real, '-GeoRows', String(n)], { encoding: 'utf8', timeout: 60000 }).stdout;
+  ok(/GEO ok .*pitch=17 sel=0/.test(geoReal(4)), '院內實測的顏色要看成 4 列：' + geoReal(4));
+  ok(/GEO fail/.test(geoReal(3)) && /GEO fail/.test(geoReal(5)), '院內實測的顏色對 3 列、5 列要停');
   ok(/GEO fail .*剛好 1 條/.test(geo(4, -1, 4)), '沒有藍色的列要停');
   // Check 模式在 Linux 會在第一個 Windows 呼叫失敗；印出標題行表示 Add-Type（C#）編譯過了
   const c = spawnSync(pwsh, ['-NoProfile', '-File', path.join(DIR, 'train-item.ps1'), '-Mode', 'Check'], { encoding: 'utf8', timeout: 120000 });
