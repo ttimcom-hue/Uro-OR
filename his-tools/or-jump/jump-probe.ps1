@@ -5,6 +5,8 @@
 #   jump-wait-probe.bat    停在選單畫面；時間到（預設 08:00:00）替你按「手術室跳台申請」打開那一頁
 #                          （和你自己點選單一樣，只是打開頁面），接著連續讀 60 秒畫面、列出出現的按鈕和欄位。
 #                          不按申請、不填任何欄位。
+#   jump-watch.bat         斷線測試：每 20 秒讀一次畫面，連續 15 分鐘，只記錄讀不讀得到，什麼都不按。
+#                          開始後把 Horizon 斷線幾分鐘再接回來，看紀錄中間有沒有斷。
 # 紀錄寫在這個資料夾的 jump-probe-日期時間.txt。傳給 Claude 前請遮掉病人資料。
 # 不碰帳號密碼、不讀程式的加密參數（網址只記路徑、不記 ? 後面）、不自己連線送申請。
 #
@@ -13,7 +15,8 @@
 param(
   [switch]$Wait,
   [string]$At = '08:00:00',   # -Wait 時按下選單的時間（這台電腦的時鐘）
-  [int]$WatchSec = 60
+  [int]$WatchSec = 60,
+  [int]$WatchMin = 0          # 斷線測試：連續讀幾分鐘（0＝不做）
 )
 $ErrorActionPreference = 'Stop'
 $MenuName = '手術室跳台申請'
@@ -30,6 +33,10 @@ public static class JpWin {
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string s);
   [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);
+  [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint f, bool i, uint a);
+  [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
+  // 有沒有可以接收輸入的桌面（斷線或鎖定時通常沒有，真實滑鼠鍵盤就不能用）
+  public static bool InputDesktop() { IntPtr d = OpenInputDesktop(0, false, 0x0100); if (d == IntPtr.Zero) return false; CloseDesktop(d); return true; }
   [DllImport("oleacc.dll", PreserveSig=false)] [return: MarshalAs(UnmanagedType.Interface)] static extern object ObjectFromLresult(UIntPtr r, [MarshalAs(UnmanagedType.LPStruct)] Guid iid, IntPtr w);
   // 這個程序的所有 Internet Explorer_Server 子視窗
   public static IntPtr[] IeServers(uint pid) {
@@ -126,6 +133,22 @@ function Clock-Offset {
 }
 
 Log ('試跑開始（不送出申請）。紀錄：' + $Log)
+if ($WatchMin -gt 0) {
+  # 斷線測試：只讀，不按任何東西
+  Log ('斷線測試：每 20 秒讀一次，共 ' + $WatchMin + ' 分鐘。現在可以把 Horizon 斷線，幾分鐘後再接回來。')
+  $end = (Get-Date).AddMinutes($WatchMin)
+  while ((Get-Date) -lt $end) {
+    try {
+      $d = @(Get-Docs); $err = if ($d.Count) { '' } else { '（' + $script:DocErr + '）' }
+      $t = if ($d.Count) { PageText $d } else { '' }
+      $mc = if ($d.Count) { @(Find-Clickable $d $MenuName).Count } else { 0 }
+      Log ('桌面可輸入=' + $(if ([JpWin]::InputDesktop()) { '是' } else { '否' }) + ' | 網頁 ' + $d.Count + ' 份' + $err + ' | 文字 ' + $t.Length + ' 字 | 選單找到 ' + $mc + ' 個')
+    } catch { Log ('讀畫面失敗：' + $_.Exception.Message) }
+    Start-Sleep -Seconds 20
+  }
+  Log '斷線測試結束，請把這份紀錄給 Claude。沒有按任何東西。'
+  exit 0
+}
 $docs = @(Get-Docs)
 if (-not $docs.Count) { Log ($script:DocErr + '。請先開啟 CMedLine 並登入，只開一個。'); exit 2 }
 Log ('讀到網頁 ' + $docs.Count + ' 份：' + (($docs | ForEach-Object { UrlPath $_ }) -join '、'))
