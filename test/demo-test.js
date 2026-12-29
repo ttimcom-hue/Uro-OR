@@ -59,6 +59,7 @@ const server = http.createServer((req, res) => {
   await p.goto(B + 'handoff.html');
   await p.waitForTimeout(600);
   assert.ok(/open\.html#board$/.test(p.url()), '交班轉到工具站的說明：' + p.url());
+  assert.strictEqual(await p.evaluate(() => navigator.sendBeacon('https://script.google.com/macros/s/x/exec', 'x')), false, '展示版關頁的背景存檔也擋');
   assert.strictEqual(real, 0, '展示版不能連科內的 Apps Script');
   // 離開展示版
   await p.goto(B + 'open.html?demo=0');

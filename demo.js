@@ -74,6 +74,9 @@ var of=window.fetch&&window.fetch.bind(window);
 window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';
  if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url))return of(u,o);
  return new Promise(function(res){setTimeout(function(){res(new Response(JSON.stringify(handle(url,o)),{headers:{'Content-Type':'application/json'}}))},150)})};
+// 關頁時的背景存檔（排班 roster.html 的 pagehide 用 sendBeacon）也不能送到科內 Apps Script：展示版的假資料不能寫進正式試算表
+var ob=navigator.sendBeacon&&navigator.sendBeacon.bind(navigator);
+if(ob)navigator.sendBeacon=function(u,d){if(/^https:\/\/script\.google(usercontent)?\.com\//.test(String(u)))return false;return ob(u,d)};
 
 /* ---- 畫面上的真名換成假名 ---- */
 var NAMES={'Steven K. Huang':'David M. Wang','Allen W. Chiu':'Kevin C. Lee','黃冠華':'王大明','黃國勛':'趙志強','黃部長':'王部長','蘇家震':'李小華','劉建良':'張志明','李高漢':'陳建國','洪順興':'林正雄','謝昆霖':'吳文彬','曾文歆':'周子豪','王致丞':'鄭家豪','林才揚':'許志成','陳致豪':'楊明哲','陳俊豪':'蔡宗翰',
