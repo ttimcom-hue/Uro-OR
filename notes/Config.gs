@@ -101,6 +101,7 @@ const CONFIG = {
 
   // 7. 檔案與執行
   MAX_FILE_MB: 500,                // Gemini File API 上限 2 GB；錄音超過約 90 分鐘建議分檔
+  TRASH_DONE_DAYS: 30,             // 「已處理」裡讀完超過幾天的原檔（錄音、投影片、PDF）移到雲端硬碟垃圾桶（30 天內可救回）；0＝不清
   MAX_FILE_FAILS: 3,               // 同一個檔案失敗幾次就移到「失敗」，不再卡住後面的檔案
   MAX_SYSTEM_FAILS: 3,
   SLIDES_ATTACH_ORIGINAL: true,    // 投影片筆記最後附上原始簡報檔（Notion 免費版單檔 ≤ 5 MB，太大會改寫一行說明）             // 非檔案問題（Notion 權限、網路）連續幾次就暫停並寄信

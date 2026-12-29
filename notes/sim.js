@@ -30,7 +30,7 @@ function mkFile(name, folder, size, content, mime) {
     getId: () => id, getName: () => f.name, setName: n => { f.name = n; }, getSize: () => f.size, getMimeType: () => f.mime,
     getDateCreated: () => f.created, getLastUpdated: () => f.created, getUrl: () => 'https://drive.example/' + id, isTrashed: () => !!f.trashed,
     getBlob: () => { const b = { getDataAsString: () => f.content, mime: f.mime }; b.setName = () => b; return b; },
-    getAs: mime => { const b = { _n: f.name, size: Math.round(f.size / 3), mime }; b.setName = n => { b._n = n; return b; }; b.getName = () => b._n; return b; }, setContent: c => { f.content = c; f.size = c.length; }, setTrashed: v => { f.trashed = v; },
+    getAs: mime => { const b = { _n: f.name, size: Math.round(f.size / 3), mime }; b.setName = n => { b._n = n; return b; }; b.getName = () => b._n; return b; }, setContent: c => { f.content = c; f.size = c.length; }, setTrashed: v => { f.trashed = v; }, getDescription: () => f.desc || '', setDescription: d => { f.desc = d; },
     moveTo: folderObj => { f.folder = folderObj.id; },
     makeCopy: (name, folderObj) => mkFile(name, folderObj.id, f.size, f.content, f.mime),
     getParents: () => { let d = false; return { hasNext: () => !d, next: () => { d = true; return { getId: () => f.folder }; } }; }
@@ -1079,6 +1079,8 @@ function checkVideo(out) {
   assert.ok(!props.NOTE_JOB_V3, '流程沒有跑完：\n' + out.slice(-2000));
   assert.ok(Object.values(pages).length, '有寫出筆記');
   assert.ok(Object.values(files).find(f => /影片課\.(mp4|mov)$/.test(f.name)).folder === 'done', '原檔移到已處理');
+  assert.ok(/筆記完成：\d{4}-\d{2}-\d{2}/.test(Object.values(files).find(f => /影片課\.(mp4|mov)$/.test(f.name)).desc || ''), '原檔說明記下完成日期（30 天後移到垃圾桶用）');
+  assert.ok(!Object.values(files).some(f => f.trashed && /影片課\.(mp4|mov)$/.test(f.name)), '剛做完的原檔不會被清掉');
   const t = video.transcribe[0];
   if (opt.video === 'mov') {
     assert.ok(t.file_data.mime_type === 'video/mov' && t.video_metadata.fps === 0.1, 'mov：整支上傳、畫面幾乎不取樣');
