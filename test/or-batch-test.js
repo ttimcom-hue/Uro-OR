@@ -1,12 +1,14 @@
 // 調度板一次讀多天刀表（index.html 的 gsGetMany、loadUp、gsBoot）：不用瀏覽器，抽出函式用假的 fetch 測。
-// 重點：未來 8 天只問 Apps Script 一次（?keys=）；舊版不支援 keys 時改回逐鍵讀；讀不到的天用本機暫存。
+// 重點：未來 8 天只問 Apps Script 一次（?keys=）；舊版不支援 keys 時改回逐鍵讀；讀不到的天用本機暫存；
+// 開頁時 gsBoot 一趟讀齊設定、今天、名冊、排班、急診刀等，之後 10 秒內的 gsGet 直接用（gsPre）。
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const fn = name => { const i = src.indexOf('async function ' + name + '(');assert(i >= 0, '找不到 ' + name);
   let d = 0, j = src.indexOf('{', i);for (; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}' && !--d) break }
   return src.slice(i, j + 1) };
 // gsBoot 一次讀設定和今天的刀表，loadUp 不再逐天 await
-assert(/gsGetMany\(\['config\/main','days\/'\+curDate\]\)/.test(fn('gsBoot')), 'gsBoot 要一次讀 config/main 和今天');
+assert(/gsGetMany\(\[\.\.\.new Set\(K\)\]\)/.test(fn('gsBoot')) && /'config\/main','days\/'\+curDate/.test(fn('gsBoot')), 'gsBoot 要一次讀 config/main、今天和開頁會用到的鍵');
+['common/people', 'meeting/cal', 'er/list', 'meta/import', 'meeting/rules'].forEach(k => assert(fn('gsBoot').includes("'" + k + "'"), 'gsBoot 要一起讀 ' + k));
 assert(!/gsGet\(/.test(fn('gsBoot')), 'gsBoot 不要再逐鍵 gsGet');
 assert(/gsGetMany\(ds\.map/.test(fn('loadUp')) && !/await fetchDay/.test(fn('loadUp')), 'loadUp 要一次讀未來幾天');
 
@@ -20,7 +22,9 @@ function ctx(server) {
     render() { c.rendered++ }, URLSearchParams,
     fetch: async u => { calls.push(u);const q = new URLSearchParams(u.split('?')[1]);return { json: async () => server(q) } } };
   vm.createContext(c);
-  vm.runInContext(['gsGetMany', 'gsGet', 'loadUp'].map(fn).join('\n'), c);
+  const line = start => { const i = src.indexOf(start);assert(i >= 0, '找不到 ' + start);return src.slice(i, src.indexOf('\n', i)) };
+  c.dutyMonth = null;
+  vm.runInContext([line('let gsPre=null;'), line('const upDates='), line('function dutyMonths('), ...['gsGetMany', 'gsGet', 'loadUp'].map(fn)].join('\n') + '\nthis.setPre=v=>{gsPre=v};this.getPre=()=>gsPre;this.upDates=upDates;', c);
   return c;
 }
 const db = { 'days/2026-12-29': { ts: 5, cases: [{ id: 'a' }] }, 'days/2026-12-30': { ts: 1, cases: [] } };
@@ -48,5 +52,25 @@ const db = { 'days/2026-12-29': { ts: 5, cases: [{ id: 'a' }] }, 'days/2026-12-3
   c = ctx(() => { throw new Error('offline') });c.fetch = async () => { throw new Error('offline') };
   c.LS.m['days/2026-12-29'] = { ts: 1, cases: [{ id: 'cached' }] };await c.loadUp();
   assert.strictEqual(c.upDays['2026-12-29'].cases[0].id, 'cached');
+  // 開頁一趟讀齊：gsPre 裡有的鍵不再向伺服器讀，每個鍵只用一次，10 秒後失效
+  c = ctx(q => q.get('keys') ? { ok: true, value: Object.fromEntries(q.get('keys').split(',').map(k => [k, db[k] ?? null])) } : { ok: true, value: 'server:' + q.get('key') });
+  const pre = { 'common/people': { people: [] }, 'meeting/cal': null };
+  for (const x of c.upDates('2026-12-28')) pre['days/' + x] = db['days/' + x] ?? null;
+  c.setPre({ t: Date.now(), v: pre });
+  await c.loadUp();
+  assert.strictEqual(c.calls.length, 0, '開頁已經讀過未來幾天，loadUp 不用再問伺服器');
+  assert.strictEqual(c.upDays['2026-12-29'].cases[0].id, 'a');
+  assert.deepStrictEqual(await c.gsGet('common/people'), { people: [] });
+  assert.strictEqual(await c.gsGet('meeting/cal'), null, '讀到 null 也算讀過');
+  assert.strictEqual(c.calls.length, 0);
+  assert.strictEqual(await c.gsGet('common/people'), 'server:common/people', '每個鍵只用一次，第二次照常向伺服器讀');
+  c.setPre({ t: Date.now() - 11e3, v: { 'er/list': { items: [] } } });
+  assert.strictEqual(await c.gsGet('er/list'), 'server:er/list', '超過 10 秒就照常讀');
+  c.calls.length = 0;c.setPre({ t: Date.now(), v: { a: 1 } });
+  const r3 = await c.gsGetMany(['a', 'b']);
+  assert.strictEqual(r3.a, 1);assert.strictEqual(c.calls.length, 1);assert(/keys=b&/.test(c.calls[0]), '只讀還沒讀過的鍵');
+  // 排班月份：這個月、下個月、正在看的月份
+  const t = new Date(), mo = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  assert.strictEqual(JSON.stringify(c.dutyMonths('2027-05-03')), JSON.stringify([...new Set([mo(t), mo(new Date(t.getFullYear(), t.getMonth() + 1, 1)), '2027-05'])]));
   console.log('調度板一次讀多天刀表：OK');
 })().catch(e => { console.error(e);process.exit(1) });

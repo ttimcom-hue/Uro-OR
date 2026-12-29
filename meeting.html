@@ -13,10 +13,10 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
-<script src="or-site.js?v=7"></script>
+<script>/* 外院版：網址有 ?site= 才載入 or-site.js，平常不用下載；要在 demo.js 和主程式之前 */if(/[?&]site=/.test(location.search)&&window.OR_HOST!=='gas')document.write('<script src="or-site.js?v=7"><\/script>')</script>
 <script>/* 各醫院的科會（?site=代碼）：or-site.js 沒載入成功就不要打開，免得外院看到、改到我們科的科會資料 */
 if(/[?&]site=/.test(location.search)&&!window.OR_SITE&&window.OR_HOST!=='gas'){location.replace('open.html#board');document.write('<plaintext style="display:none">')}</script>
-<script src="demo.js?v=2"></script>
+<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=2"><\/script>')})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="泌尿科科會"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="meeting.webmanifest"><link rel="apple-touch-icon" href="meeting-apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="meeting-favicon.png?v=2"><meta name="theme-color" content="#0b5563"><meta property="og:title" content="泌尿科科會"><meta property="og:description" content="重要公告與規定・重要會議日曆・未來晨會時程"><meta property="og:image" content="og-meeting.png?v=3"><meta property="og:type" content="website">
 <title>泌尿科科會</title>
@@ -123,7 +123,7 @@ let gs=LS.get('gsync');if(!gs||!gs.url)gs={url:SYNC_URL,token:'',on:true};
 const SITE_=!!window.OR_SITE,SLOC=SITE_&&!OR_SITE.be,SNAME=SITE_?(OR_SITE.name+' '+OR_SITE.dept).trim():'';
 let MN='晨會',RN='住院醫師';
 const on=()=>SLOC||gs.on&&gs.url;
-const AQ=()=>window.AUTH?AUTH.q():'',AB=o=>window.AUTH?AUTH.body(o):o,APREF=()=>window.AUTH?AUTH.prefs():{};
+const AQ=()=>window.AUTH?AUTH.q():'',AB=o=>window.AUTH?AUTH.body(o):o;
 const q_=k=>gs.url+(gs.url.includes('?')?'&':'?')+k+'&token='+encodeURIComponent(gs.token||'')+AQ();
 async function getMany(keys){if(SLOC)return keys.map(k=>({status:'fulfilled',value:LS.get(k)}));try{const r=await fetch(q_('keys='+encodeURIComponent(keys.join(','))));const j=await r.json();if(j.ok&&j.value&&typeof j.value==='object'&&!Array.isArray(j.value))return keys.map(k=>({status:'fulfilled',value:j.value[k]??null}))}catch(e){}return Promise.allSettled(keys.map(get))}
 async function get(key){if(SLOC)return LS.get(key);const r=await fetch(q_('key='+encodeURIComponent(key)));const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value}
