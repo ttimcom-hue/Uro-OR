@@ -42,29 +42,29 @@ details>:not(summary){font-size:14px}
 .toc a:hover{border-color:var(--scrub)}
 .toc b{display:block;font-size:15.5px}
 .toc span{font-size:13px;color:var(--mut)}
+details.grp{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin:0 0 14px}
+details.grp>summary{font-size:15.5px;font-weight:700}
+details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(--line);border-radius:0}
 .tip{border-left:3px solid var(--scrub);padding:4px 10px;margin:0 0 14px;font-size:14px;color:var(--mut)}
 </style>
 </head>
 <body>
 <header><a href="hub.html" style="text-decoration:none;font-size:14px;opacity:.85">← 科務入口</a><h1>🧰 院內小工具</h1>
-<div style="opacity:.85;font-size:14px">院內電腦用，免安裝、免管理員權限（A+ 交班小幫手外掛除外）</div></header>
+<div style="opacity:.85;font-size:14px">在院內電腦用：點上面的工具，照 1、2、3 做就好</div></header>
 <main>
 
 <nav class="toc">
- <a href="#open"><b>🔎 快速開啟病歷</b><span>輸入人事號一鍵開病歷系統，病歷號可不填</span></a>
- <a href="#epr"><b>📋 病歷匯出</b><span>EPR 病歷存成文字檔／Excel／新病人交班單</span></a>
- <a href="#note"><b>📝 A+ 病歷</b><span>A+ 幫你寫 Progress／Discharge note</span></a>
- <a href="#aplus"><b>🧩 A+ 交班小幫手</b><span>A+ 整理病人，寫進黃部長交班單</span></a>
- <a href="#hai"><b>🤖 院內 AI</b><span>一鍵開啟院內 AI；整理病歷、報告，資料不出院</span></a>
- <a href="#report"><b>📄 檢查報告批量匯出</b><span>貼病歷號清單，自動查 HIS 檢查報告整理成 CSV</span></a>
- <a href="#train"><b>🎓 手術訓練項目</b><span>ipo221 依手術名稱自動選訓練科別、項目</span></a>
- <a href="#or-sync"><b>🔄 刀表自動匯入</b><span>院內電腦自動查 HIS 刀表、轉檔，上傳到刀房調度板</span></a>
+ <a href="#open"><b>🔎 開病歷</b><span>選自己的名字，一鍵打開病歷系統</span></a>
+ <a href="#epr"><b>📋 病歷匯出</b><span>病歷整理成文字檔、Excel 或交班單</span></a>
+ <a href="#note"><b>📝 A+ 寫病歷</b><span>A+ 幫你寫 Progress／Discharge note</span></a>
+ <a href="#aplus"><b>🧩 A+ 交班小幫手</b><span>A+ 整理新資料，你按確認才寫進交班單</span></a>
+ <a href="#hai"><b>🤖 院內 AI</b><span>一鍵打開醫院自己的 AI，資料不出院</span></a>
 </nav>
-<p class="tip">📌 <b>書籤怎麼放</b>：Chrome 按 <code>Ctrl+Shift+B</code> 叫出書籤列，用滑鼠把藍色按鈕<b>拖到書籤列放開</b>（不要用點的）。只要拖一次，之後工具更新會自動用最新版。</p>
+<p class="tip">📌 <b>藍色按鈕是「書籤」</b>：Chrome 按 <code>Ctrl+Shift+B</code> 叫出書籤列，用滑鼠把按鈕<b>拖到書籤列放開</b>（不要用點的）。拖一次就好，之後自動用最新版。</p>
 
 <section id="open">
- <h2>🔎 快速開啟病歷<span class="where">院內電腦</span></h2>
- <p class="lead">輸入人事號就能一鍵打開病歷系統，<b>不用輸病歷號</b>；有填病歷號就直接開那位病人。</p>
+ <h2>🔎 快速開啟病歷</h2>
+ <p class="lead">選自己的名字，按「開啟病歷」。想直接看某位病人再填病歷號。</p>
  <div class="row">
   <select id="eprWho" style="font:inherit;padding:8px 6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)"><option value="">選自己…</option></select>
   <input id="eprIuser" placeholder="人事號（例如 B12345）" autocomplete="off" style="font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;width:170px;background:var(--card);color:var(--ink);text-transform:uppercase">
@@ -74,110 +74,107 @@ details>:not(summary){font-size:14px}
  </div>
  <div class="row" id="eprBmRow" style="display:none">
   <a class="btn o" id="eprBm" href="#" target="_blank" rel="noopener">🔗 病歷系統</a>
-  <span class="mut">← 拖到書籤列，之後點一下就打開病歷系統（已帶你的人事號）</span>
+  <span class="mut">← 拖到書籤列，之後點一下就打開</span>
  </div>
- <p class="mut">選自己的名字會帶入<a href="hub.html#people">人員名冊</a>上的人事號（名冊上沒有就自己輸入，可以順便補到名冊）。登入時選的人會記在你的帳號（和「👤 我的帳號」的我是誰相同），換電腦登入會自動選好；這台電腦也會記住，和交班網站的「🔗 病歷」共用。只有院內電腦連得到病歷系統。</p>
  <details>
-  <summary>開不了：改用自己的病歷網址</summary>
-  <p class="mut">病歷系統的連線碼換新時，內建網址會開不了。這時在 EPR 查到<b>任一位病人</b>，把網址列整段網址貼到這裡按儲存（只存在這台電腦），並通知改程式。</p>
+  <summary>名單上沒有我／開不了</summary>
+  <p class="mut">名字選單來自<a href="hub.html#people">人員名冊</a>的人事號；沒有就自己輸入人事號（可以順便補到名冊）。選過一次，這台電腦和你的帳號都會記住。只有院內電腦連得到病歷系統。</p>
+  <p class="mut">開不了（病歷系統換了連線碼）：在病歷系統查任一位病人，把網址列整段網址貼到下面按儲存（只存在這台電腦），並告訴管理者。</p>
   <textarea id="eprTpl" rows="2" placeholder="https://ykmrs2.chimei.org.tw/EPR/#/index?iuser=...&ipatient=..." style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
   <div class="row"><button class="btn o" id="eprTplSave">儲存網址</button><button class="btn o" id="eprTplClear">清除</button></div>
  </details>
 </section>
 
 <section id="epr">
- <h2>📋 病歷匯出<span class="where">EPR 病歷系統</span></h2>
- <p class="lead">自動把 EPR 病歷一筆一筆點開整理好，一次可抓很多位病人。</p>
+ <h2>📋 病歷匯出</h2>
+ <p class="lead">自動把病歷一筆一筆點開整理好，可以一次好幾位病人。</p>
  <div class="row">
   <a class="btn" id="eprLoader" href="hub.html" draggable="true" onclick="return eprDrag()">📋 匯出病歷</a>
   <a class="btn o" id="eprFixed" href="hub.html" draggable="true" onclick="return eprDrag()" style="display:none">📋 匯出病歷（固定版）</a>
   <span class="mut" id="eprMsg"></span>
  </div>
  <ol>
-  <li>EPR 查一位病人 → 點書籤「📋 匯出病歷」，右下角出現面板。</li>
-  <li>① 選要做什麼　② 選「目前這位」或「多位」（貼病歷號）　③ 按「▶ 開始」。</li>
-  <li>跑的時候不要操作那個分頁（可切到別的視窗），抓完自動下載。</li>
+  <li>在病歷系統打開一位病人，點書籤「📋 匯出病歷」。</li>
+  <li>在右下角選要做什麼（文字檔、研究用 Excel、新病人交班單），按「▶ 開始」。</li>
+  <li>等它跑完（不要動那個分頁），檔案會自動下載。</li>
  </ol>
- <ul class="mut">
-  <li><b>病歷文字檔</b>：自己看、交班、貼到 Google 文件。</li>
-  <li><b>研究用 Excel</b>：病理、影像、門診、出院病摘、用藥一份一列，自動去掉姓名與身分證號。</li>
-  <li><b>新病人交班單</b>：整理成黃部長交班單的 7 欄，貼到交班網站「即將入院」。</li>
- </ul>
  <details>
-  <summary>新病人交班單細節</summary>
-  <p>只抓最近 3 次泌尿科門診、2 次他科門診、2 次住院（不用 AI）。姓名年齡、病歷號、診斷碼、過去手術、TPV、最近兩次抽血、排的手術由程式填；主述、檢查、診療計劃放門診原文〔 〕讓你自己看。</p>
-  <p>按「📋 複製，貼到交班網站」→ <b>交班網站 → 即將入院 → ＋ 新增即將入院 → 📋 貼上… → ↧ 拆到各欄</b>，好幾位會一次加入。排的手術：「多位」可直接貼 HIS 手術工作表；沒貼時自動查刀房調度板未來 15 天（請核對）。內含姓名、病歷號，只貼到院內的交班網站或交班單。</p>
+  <summary>新病人交班單怎麼貼到交班網站</summary>
+  <p>按「📋 複製，貼到交班網站」→ 交班網站「即將入院」→「＋ 新增即將入院」→「📋 貼上…」→「↧ 拆到各欄」，好幾位會一次加入。排的手術會自動查刀房調度板，請自己核對。內含姓名、病歷號，只貼到院內的交班網站或交班單。</p>
  </details>
  <details>
-  <summary>常見問題</summary>
+  <summary>遇到問題</summary>
   <ul>
-   <li><b>面板說「已有新版」</b>：EPR 頁面按 F5，再點一次書籤。</li>
-   <li><b>跳出「安全設定不允許載入外部程式」</b>：改拖上面的「固定版」（工具更新後要重拖）。</li>
+   <li><b>說「已有新版」</b>：病歷頁面按 F5，再點一次書籤。</li>
+   <li><b>說「安全設定不允許載入外部程式」</b>：改拖上面的「固定版」。</li>
    <li><b>中途被打斷</b>：重新點書籤，按「⏯ 繼續上次批量」。</li>
-   <li><b>想更快</b>：開兩個 EPR 分頁各跑不同病人（不要超過兩個）。</li>
-   <li><b>有些內容抓不到</b>：面板最下面「🛠 抓不到東西時」有檢查工具，把結果給開發者。</li>
-   <li><b>手動建立書籤</b>：<button class="btn o s" id="eprCopyL">複製自動更新版網址</button> <button class="btn o s" id="eprCopyF">複製固定版網址</button>，書籤列按右鍵「新增網頁」貼上。</li>
+   <li><b>有些內容抓不到</b>：面板最下面「🛠 抓不到東西時」，把結果給管理者。</li>
+   <li><b>拖不了書籤</b>：<button class="btn o s" id="eprCopyL">複製自動更新版網址</button> <button class="btn o s" id="eprCopyF">複製固定版網址</button>，在書籤列按右鍵「新增網頁」貼上。</li>
   </ul>
  </details>
 </section>
 
 <section id="note">
- <h2>📝 A+ 病歷<span class="where">A+巡房大聯盟</span></h2>
- <p class="lead">用 A+我要問寫 <b>Progress note（SOAP）</b>或 <b>Discharge note</b>，自動切好段落，一段一段複製貼回病歷。不用登入。</p>
+ <h2>📝 A+ 寫病歷</h2>
+ <p class="lead">讓 A+ 幫你寫 Progress note 或 Discharge note，分好段落，一段一段複製貼回病歷。不用登入。</p>
  <div class="row">
   <a class="btn" id="noteLoader" href="hub.html" draggable="true" onclick="return eprDrag()">📝 A+ 病歷</a>
   <button class="btn o s" id="noteCopy">複製書籤網址</button>
   <span class="mut" id="noteMsg"></span>
  </div>
  <ol>
-  <li>A+巡房大聯盟 → 點書籤「📝 A+ 病歷」，右下角出現面板。</li>
-  <li>填病歷號（空白＝目前畫面的病人；可貼多位）→ 按「📝 Progress note」或「📋 Discharge note」。</li>
-  <li>每段按「📋 複製」貼回病歷系統，多位可「📋 複製全部病人」。</li>
+  <li>在 A+巡房大聯盟點書籤「📝 A+ 病歷」。</li>
+  <li>按「📝 Progress note」或「📋 Discharge note」（不填病歷號就是畫面上這位）。</li>
+  <li>每段按「📋 複製」貼回病歷。</li>
  </ol>
- <p class="mut">「⚙ Prompt」可改 A+ 的提問（只存在這台瀏覽器）。黃部長交班單選單「🩺 交班工具 › 📝 A+ 病歷書籤」也能拿到同一個書籤。</p>
 </section>
 
 <section id="aplus">
- <h2>🧩 A+ 交班小幫手<span class="where">A+巡房大聯盟</span></h2>
- <p class="lead">勾選住院病人，逐一用 A+我要問整理，只列出黃部長交班單還沒有的新資料，你確認後才寫入。</p>
+ <h2>🧩 A+ 交班小幫手</h2>
+ <p class="lead">A+ 幫你整理住院病人，只列出交班單還沒有的新資料，<b>你按確認才會寫進去</b>。</p>
 
- <h3><span class="n">1</span>安裝外掛（院內電腦，一次）</h3>
- <div class="row"><button class="btn" id="dl">⬇ 下載外掛（ZIP）</button><span class="mut" id="dlmsg"></span></div>
+ <h3><span class="n">1</span>安裝（每台電腦一次）</h3>
+ <div class="row"><button class="btn" id="dl">⬇ 下載外掛</button><span class="mut" id="dlmsg"></span></div>
  <ol>
-  <li>解壓縮，把 <code>aplus-ext</code> 資料夾放在固定位置（例如 <code>D:\aplus-ext</code>，之後不要移動）。</li>
-  <li>Chrome 網址列貼上 <code>chrome://extensions</code> <button class="btn o s" data-copy="chrome://extensions">複製</button> → 打開「開發人員模式」→「載入未封裝項目」→ 選資料夾。</li>
-  <li>在資料夾裡點兩下 <code>install-auto-update.bat</code>，之後自動更新（建議）。</li>
+  <li>解壓縮，把 <code>aplus-ext</code> 資料夾放在不會移動的地方（例如 <code>D:\aplus-ext</code>）。</li>
+  <li>Chrome 網址列貼上 <code>chrome://extensions</code> <button class="btn o s" data-copy="chrome://extensions">複製</button>，打開右上「開發人員模式」，按「載入未封裝項目」選這個資料夾。</li>
+  <li>資料夾裡點兩下 <code>install-auto-update.bat</code>，之後會自己更新。</li>
  </ol>
+
+ <h3><span class="n">2</span>每天怎麼用</h3>
+ <ol>
+  <li>A+巡房大聯盟右下角按「🔄 交班」，第一次按「🔑 快速登入」。</li>
+  <li>勾病人 →「▶ 逐一整理」（一位約 1 分鐘，跑的時候不要動 A+）。</li>
+  <li>看過建議，按「✅ 寫入交班單」。</li>
+ </ol>
+
+ <details>
+  <summary>快速登入不行：用登入碼</summary>
+  <p class="mut">在這裡產生 8 碼登入碼（10 分鐘內有效），輸入外掛面板。院內電腦登入不了，就用手機打開這一頁產生。</p>
+  <div id="code"></div>
+ </details>
+ <details>
+  <summary>其他主治：改用自己的交班單</summary>
+  <p class="mut">面板「⚙ 設定」貼上自己交班單（Google 文件，表格同黃部長交班單 7 欄）的網址就好；提示詞也在那裡改，跟著自己的 Google 帳號。</p>
+ </details>
  <details>
   <summary>下載不了／不能自動更新</summary>
-  <p>醫院擋網站時改用 <a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">整個 repo 的 ZIP</a>，裡面的 <code>aplus-ext</code> 資料夾就是外掛。醫院擋工作排程器時，就重新下載覆蓋同一個資料夾 → <code>chrome://extensions</code> 按外掛的 ↻ → 重新整理 A+巡房大聯盟。Chrome 跳出「停用開發人員模式擴充功能」按「取消」。</p>
+  <p>醫院擋網站時改用 <a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">整個 repo 的 ZIP</a>，裡面的 <code>aplus-ext</code> 資料夾就是外掛。不能自動更新時，重新下載覆蓋同一個資料夾，到 <code>chrome://extensions</code> 按外掛的 ↻，再重新整理 A+巡房大聯盟。Chrome 跳出「停用開發人員模式擴充功能」按「取消」。</p>
  </details>
-
- <h3><span class="n">2</span>登入（一次）</h3>
- <p class="mut" style="margin:0">面板按「🔑 快速登入」最快；不行就在這裡產生 8 碼登入碼（10 分鐘內有效），輸入外掛面板。院內電腦登入不了，用手機打開這一頁產生也可以。</p>
- <div id="code"></div>
-
- <h3><span class="n">3</span>每天怎麼用</h3>
- <ol>
-  <li>A+巡房大聯盟 → 右下角 <b>🔄 交班</b> → 勾病人 → ▶ 逐一整理（一位約 30 秒～1 分鐘，跑時不要操作 A+）。「⏰ 定時」可每天自動跑。</li>
-  <li>卡片灰字是交班單原本內容，框內是建議新增（可改、可取消勾選）→ 按 <b>✅ 寫入交班單</b>，只加在各欄最後。</li>
- </ol>
- <p class="mut"><b>其他主治醫師</b>：面板「⚙ 設定」貼上自己交班單（Google 文件，表格同黃部長交班單 7 欄）的網址，就改用自己的交班單；提示詞也在那裡改，跟著自己的 Google 帳號。</p>
-
  <details id="hoxbm">
-  <summary>⚡ 臨時在別台電腦用（不安裝，書籤版）</summary>
-  <p><b>最省事</b>：在這裡產生<b>已經登入好</b>的書籤（30 天有效），拖到書籤列就能用（黃部長交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」拿到的是同一個）。</p>
+  <summary>⚡ 臨時在別台電腦用（不安裝）</summary>
+  <p>按下面產生<b>已經登入好</b>的書籤（30 天有效），拖到書籤列就能用。</p>
   <div id="hoxTok"></div>
-  <p class="mut" style="margin-top:10px">下面這個不含登入，要輸入登入碼：</p>
+  <p class="mut" style="margin-top:10px">不含登入的版本（要輸入登入碼）：</p>
   <div class="row"><a class="btn" id="hoxLoader" href="hub.html" draggable="true" onclick="return eprDrag()">⚡ A+ 交班</a><button class="btn o s" id="hoxCopy">複製書籤網址</button><span class="mut" id="hoxMsg"></span></div>
-  <p class="mut">和外掛的差別：重新整理 A+ 頁面要再點一次書籤；登入只到關掉分頁；沒有定時整理與手機遙控。點了沒反應或「載入失敗」＝那台電腦擋外部程式，只能用外掛。</p>
+  <p class="mut">重新整理 A+ 頁面要再點一次書籤，也沒有定時整理。點了沒反應＝那台電腦擋外部程式，只能安裝外掛。</p>
  </details>
 </section>
 
 
 <section id="hai">
- <h2>🤖 院內 AI<span class="where">院內 AI 網頁</span></h2>
- <p class="lead">用醫院自己的 AI 寫交班單、SOAP、出院病摘、報告重點，一次好幾位。資料只送到 chimei.org.tw，不出院。</p>
+ <h2>🤖 院內 AI</h2>
+ <p class="lead">用醫院自己的 AI 寫交班單、SOAP、出院病摘、報告重點。資料不出院。</p>
  <div class="row">
   <button class="btn" id="haiOpen">🤖 開啟院內 AI ↗</button>
   <a class="btn o" id="haiOpenBm" href="#" target="_blank" rel="noopener" style="display:none">🔗 院內 AI 網頁</a>
@@ -185,7 +182,7 @@ details>:not(summary){font-size:14px}
  </div>
  <details id="haiPageBox">
   <summary>第一次用：貼上你自己的院內 AI 網址</summary>
-  <p class="mut">從院內入口網站照常點開院內 AI，把網址列<b>整段網址</b>複製貼到這裡按儲存，之後按「🤖 開啟院內 AI」就直接打開；也可以把「🔗 院內 AI 網頁」拖到書籤列。網址裡有你自己的代號：<b>登入後跟著你的 Google 帳號</b>，換電腦登入就能用，同事看不到，也不會留在這台電腦（登出就沒有）；沒登入只記到關掉這個分頁。每個人要貼自己的，不要用別人的。打不開（例如入口換了驗證碼）就重新貼一次。</p>
+  <p class="mut">從院內入口網站照常打開院內 AI，把網址列<b>整段網址</b>複製貼到這裡按儲存，之後按「🤖 開啟院內 AI」就直接打開。登入後會跟著你的帳號，換電腦也能用，同事看不到。每個人要貼自己的；打不開就重新貼一次。</p>
   <textarea id="haiPage" rows="2" placeholder="https://intraportal.chimei.org.tw/aoaigenir/index.html?..." autocomplete="off" style="width:100%;box-sizing:border-box;font:13px/1.5 Consolas,monospace"></textarea>
   <div class="row"><button class="btn o" id="haiPageSave">儲存網址</button><button class="btn o" id="haiPageClear">清除</button></div>
  </details>
@@ -195,12 +192,17 @@ details>:not(summary){font-size:14px}
   <span class="mut" id="haiMsg"></span>
  </div>
  <ol>
-  <li>打開院內 AI 網頁 → 點書籤「🤖 院內 AI」→ 第一次按「<b>🔑 一鍵設定</b>」（會幫你問一題「22」記住你的代號）。</li>
-  <li>點範本（📋 交班單 7 欄、📝 SOAP、🏠 出院病摘…）→ 貼病歷 → ▶ 開始。</li>
-  <li>交班單按「<b>➡ 直接加進交班網站</b>」，選加到哪一區就好；其他一份一份複製或存成文字檔。</li>
+  <li>打開院內 AI，點書籤「🤖 院內 AI」，第一次按「🔑 一鍵設定」。</li>
+  <li>選範本（📋 交班單、📝 SOAP、🏠 出院病摘…），貼上病歷，按「▶ 開始」。</li>
+  <li>交班單按「➡ 直接加進交班網站」；其他按複製。</li>
  </ol>
- <p class="mut"><b>不用複製貼上的路線</b>：病歷匯出跑完按「🤖 直接送院內 AI 寫」選範本；交班網站、癌症討論會的「🤖 院內 AI」按「開院內 AI 分頁自動跑」。都會打開院內 AI 網頁，點一次書籤就自動跑，結果自動回到原來的網頁或直接加進交班網站。</p>
+ <p class="mut">AI 寫的只是草稿，進病歷前一定自己看過。</p>
 
+ <p class="mut" style="margin:12px 0 0"><b>進階（不用也沒關係）</b></p>
+ <details>
+  <summary>不用複製貼上：從其他網站直接送</summary>
+  <p class="mut">病歷匯出跑完按「🤖 直接送院內 AI 寫」；交班網站、癌症討論會的「🤖 院內 AI」按「開院內 AI 分頁自動跑」。打開院內 AI 後點一次書籤就會自動跑，結果自動送回原來的網頁。</p>
+ </details>
  <details>
   <summary>在這裡直接問／設定碼</summary>
   <div class="row"><select id="haiTpl" aria-label="整理範本" style="font:inherit;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)"></select></div>
@@ -209,7 +211,6 @@ details>:not(summary){font-size:14px}
   <p class="mut">網站直接呼叫院內 AI 多半會被擋，被擋時會改成「開院內 AI 分頁自動跑」。想試直接送出：書籤面板「⚙ 設定 › 📋 複製設定碼」貼到這裡。</p>
   <div id="haiSet"></div>
  </details>
-
  <details>
   <summary>⌨️ AHK 小工具（HIS 或任何視窗選文字 → Ctrl+Alt+A；書籤被擋的電腦用）</summary>
   <div class="row"><button class="btn o" id="haiAhk">⬇ 下載 AHK 小工具（ZIP）</button><span class="mut" id="haiAhkMsg"></span></div>
@@ -256,9 +257,11 @@ details>:not(summary){font-size:14px}
   <p class="mut">送出去的是教科書、論文的文字，沒有病人資料。院內 AI 超過 3 天沒來領，筆記系統自動改回 Gemini。</p>
  </details>
 
- <p class="mut">⚠️ 每個人用<b>自己的</b>代號；設定只存在你那台電腦。AI 回覆只是草稿，進病歷前一定自己核對。用程式呼叫院內 AI，建議先跟資訊室確認。</p>
 </section>
 
+<details class="grp" id="beta">
+ <summary>🧪 測試中的工具（還在院內試用，一般不用理）</summary>
+ <p class="mut">這些還在院內實際測試，步驟比較多，測好會搬到上面：<a href="#report">📄 檢查報告批量匯出</a>、<a href="#train">🎓 手術訓練項目自動選</a>。</p>
 <section id="report">
  <h2>📄 檢查報告批量匯出<span class="where">院內電腦・院外連線</span></h2>
  <p class="lead">貼一份病歷號清單，自動在 HIS 一位一位查檢查報告（CT、骨掃描、病理、超音波…），把判讀段落整理成一份 CSV。不用自己點病人。</p>
@@ -284,7 +287,10 @@ details>:not(summary){font-size:14px}
  </ol>
  <p class="mut">哪種手術選哪一項寫在 <code>train-item-rules.txt</code>，可以用記事本改（由上往下，用第一個符合的；主刀和助手選一樣的）。不按任何按鈕，只點表格的列和兩個下拉選單；讀回不對或跳出沒看過的視窗就停。畫面和紀錄不顯示姓名、病歷號。</p>
 </section>
+</details>
 
+<details class="grp" id="admin">
+ <summary>🛠 管理者用（只要一台電腦裝好，大家都不用動）</summary>
 <section id="or-sync">
  <h2>🔄 刀表自動匯入<span class="where">院內電腦</span></h2>
  <p class="mut">在院內電腦自動查 HIS 刀表（ope1100 手術開單作業：泌尿外科今天前 2 天～後 3 天，加黃主任）、按「轉檔」，拿掉病歷號和姓名後上傳，<a href="index.html">刀房調度板</a>打開就自動匯入。也可以只用「你按轉檔、它自動上傳」的半自動。只按查詢和轉檔，不碰開單、存檔，不存帳密；主畫面有資料（正在開單）就跳過。</p>
@@ -311,6 +317,7 @@ details>:not(summary){font-size:14px}
   <p>醫院擋 github.io（放網站的主機）時，上面的下載鈕會失敗。改下載 <a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">整個 repo 的 ZIP</a>（從 github.com，通常不會被擋），解壓後裡面的 <code>his-tools/or-sync</code> 資料夾就是這個工具，一樣雙擊 <code>setup.bat</code>。</p>
  </details>
 </section>
+</details>
 
 <div class="warn">⚠️ 病歷屬敏感個資，請遵守院內資安與個資規範。這些工具只在你的瀏覽器內執行，病人資料不經第三方伺服器、不存進這個網站；A+ 的內容只在 A+ 頁面記憶體裡，關掉就清掉。公用電腦用完請在面板按「登出／解除設定」。</div>
 </main>
@@ -559,6 +566,9 @@ function rq(){if(!HOXQ)return;let el=$('#hoxq');if(!el){el=document.createElemen
    sessionStorage.removeItem('hoxq');qmsg='✔ 已送出，A+ 面板會自動登入。這個視窗馬上關閉。';rq();setTimeout(()=>window.close(),1500)}catch(x){qmsg='產生失敗，請重新登入科務入口再試，或改用登入碼。';rq()}}}
 window.addEventListener('auth:change',()=>{if(!window.AUTH||!AUTH.signedIn())hoxTok=null;rc();rq();rt()});
 if(window.AUTH)AUTH.init(SYNC_URL,'').then(()=>{rc();rq();rt()},()=>{rc();rq();rt()});rc();rq();rt();
+/* 網址帶 #report、#train、#or-sync 等收起來的區塊時自動展開並捲過去 */
+function openHash(){const id=decodeURIComponent(location.hash.slice(1));const el=id&&document.getElementById(id);if(!el)return;let d=el.parentElement;while(d){if(d.tagName==='DETAILS')d.open=true;d=d.parentElement}el.scrollIntoView()}
+window.addEventListener('hashchange',openHash);openHash();
 </script>
 </body>
 </html>
