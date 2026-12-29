@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=2"><\/script>')})()</script>
+<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=3"><\/script>')})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <link rel="icon" href="hub-favicon.png">
@@ -375,7 +375,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
 })();
 </script>
 <script>
-const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=s=>document.querySelector(s);
 

@@ -16,7 +16,7 @@ var hid=0;document.addEventListener('visibilitychange',function(){if(document.hi
 <script>/* 外院版：網址有 ?site= 才載入 or-site.js，平常不用下載；要在 demo.js 和主程式之前 */if(/[?&]site=/.test(location.search)&&window.OR_HOST!=='gas')document.write('<script src="or-site.js?v=7"><\/script>')</script>
 <script>/* 各醫院的排班（?site=代碼）：or-site.js 沒載入成功就不要打開，免得外院看到、改到我們科的班表 */
 if(/[?&]site=/.test(location.search)&&!window.OR_SITE&&window.OR_HOST!=='gas'){location.replace('open.html#board');document.write('<plaintext style="display:none">')}</script>
-<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=2"><\/script>')})()</script>
+<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=3"><\/script>')})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="排班"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="roster.webmanifest"><link rel="apple-touch-icon" href="roster-apple-touch-icon.png?v=2"><link rel="icon" type="image/png" href="roster-favicon.png?v=2"><meta name="theme-color" content="#1f6f4a"><meta property="og:title" content="泌尿科 住院醫師排班"><meta property="og:description" content="住院醫師值班（刀班、ICU、急診）自動排班、換班、統計與匯出"><meta property="og:image" content="og-roster.png?v=2"><meta property="og:type" content="website">
 <title>泌尿科 住院醫師排班</title>
@@ -479,7 +479,7 @@ if(typeof module!=='undefined')module.exports=RE;
    讀：common/people（住院醫師名單；id 與調度板 cfg.res 相同）、config/main（調度板休假 cfg.leaves 自動當「不可」）、meeting/cal（人力表的休假）。
    寫：「套用到刀房調度板」把這個月的刀班／ICU 寫進 config/main 的 cfg.duty（id:sec＝二線可上刀、id:icu＝ICU）。
    只放住院醫師姓名與日期，不放病人資料。 */
-const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 const NOTION_URL='https://shengmin.notion.site/a40ece61b33441b8950284c54ab01f55';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('or:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('or:'+k,JSON.stringify(v))}catch(e){}}};
 let gs=LS.get('gsync');if(!window.OR_SITE&&(!gs||!gs.url))gs={url:SYNC_URL,token:'',on:true};

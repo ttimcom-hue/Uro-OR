@@ -3,7 +3,7 @@
 // 各種網址（?demo=1、?demo=0、分頁在展示模式、?site=、Google 網址版）會不會載入。不用瀏覽器。用法：node test/lazy-load-test.js
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 const ROOT = path.join(__dirname, '..');
-const pages = fs.readdirSync(ROOT).filter(f => /\.html$/.test(f) && f !== 'demo.html');
+const pages = fs.readdirSync(ROOT).filter(f => /\.html$/.test(f) && f !== 'demo.html' /* 只轉到 open.html */);
 const lazy = s => [...s.matchAll(/<script>(\/\*[^*]*(?:展示版|外院版)[\s\S]*?)<\/script>/g)].map(m => m[1]).filter(x => /document\.write/.test(x));
 function run(code, { search = '', flag = null, gas = false } = {}) {
   const out = [], ss = { getItem: k => k === 'uroDemo' ? flag : null };
@@ -37,6 +37,6 @@ for (const p of pages) {
   }
 }
 assert(n >= 12, '應該有 12 個以上的網頁有展示版的判斷，實際 ' + n);
-// demo.html 本身就是展示版入口，照舊直接載 demo.js
-assert(/<script src="demo\.js/.test(fs.readFileSync(path.join(ROOT, 'demo.html'), 'utf8')), 'demo.html 要直接載 demo.js');
+// demo.html 已併進醫院共用工具站：只轉到 open.html，不載 demo.js
+{ const d = fs.readFileSync(path.join(ROOT, 'demo.html'), 'utf8'); assert(!/demo\.js/.test(d) && /location\.replace\('open\.html'/.test(d), 'demo.html 要轉到 open.html'); }
 console.log('展示版／外院版用到才載入：' + n + ' 個網頁 OK');

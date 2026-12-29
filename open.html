@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=2"><\/script>')})()</script>
+<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=3"><\/script>')})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta property="og:title" content="醫院共用工具站"><meta property="og:description" content="建你自己專科或國考的讀書網站、你們醫院的科務網站，有刀房調度板、排班、行事曆和科會，還有可以直接用、可以改的小工具"><meta property="og:image" content="og-hub.png?v=2">
@@ -64,7 +64,7 @@ textarea.code{font:13.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;o
 <script src="open-tools.js?v=8"></script>
 <script>
 {
-const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 const TABS=[['tools','作品交流'],['study','讀書網站'],['board','科務網站']];
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const COL=['#17616e','#1d5a86','#2f6b3c','#7a4b1e','#8a3040','#5b4a8a','#3f4f5c'];
@@ -182,7 +182,9 @@ function vBoard(){
  <div class="two"><label class="f">主治醫師（可以之後再填）<textarea name="sur" rows="2" placeholder="逗號分開"></textarea></label><label class="f">要排班的人（姓名加級職，級職可以自己取）<textarea name="res" rows="2" placeholder="例如 王小明R3、李小華 專師"></textarea></label></div>
  <p class="muted">知道網址的人都看得到名單，不想公開可以用代號。</p><div class="row"><button class="btn">建立</button><span id="hm" role="status"></span></div></form>`;
  const join=`<details style="margin-top:10px"><summary class="muted">有邀請碼？加入同事建好的</summary><form id="jf" class="row"><input name="inv" maxlength="8" placeholder="8 碼邀請碼" aria-label="邀請碼" style="flex:0 1 200px"><button class="btn g">加入</button><span id="jm" role="status"></span></form></details>`;
- return `${problem()}${okMsg()}${hero('填醫院和人員，就有你們自己的科務入口、排班、行事曆、科會和刀房調度板，只用其中一個也可以。規則和名稱都能改。刀表和班表不會存在這裡，只在你的裝置。',inn()&&H().length?'':(inn()?'':loginBtn('登入後建立'))+demo)}`+(inn()?list+(H().length?`<details><summary class="muted">再建一個</summary>${form}</details>`:form)+join:'')}
+ /* 原本 demo.html「給外院的入口」的整套自建與只放說明的功能（2026-12-29 併進來） */
+ const own=`<details id="own" style="margin-top:14px"><summary class="muted">想要整套網站，或交班、癌症討論會？</summary><p class="muted">交班、癌症討論會、研究論文和院內小工具有病人資料或綁我們醫院的系統，不提供試用。想要整套網站（含這些功能、資料放在你們自己的 Google 試算表）可以把程式整套複製一份，不會寫程式也能請 AI 照說明一步一步做。</p><p><a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/docs/%E5%A4%96%E9%99%A2%E8%87%AA%E5%BB%BA.md" target="_blank" rel="noopener">📘 整套自建的完整步驟 →</a></p></details>`;
+ return `${problem()}${okMsg()}${hero('填醫院和人員，就有你們自己的科務入口、排班、行事曆、科會和刀房調度板，只用其中一個也可以。規則和名稱都能改。刀表和班表不會存在這裡，只在你的裝置。',inn()&&H().length?'':(inn()?'':loginBtn('登入後建立'))+demo)}`+(inn()?list+(H().length?`<details><summary class="muted">再建一個</summary>${form}</details>`:form)+join:'')+own}
 
 /* 分享：網址、QR code（open-share-qr.png，網址改了要重做）、介紹文字、單頁連結、奇美邀請連結都放這裡 */
 const PUB='https://ttimcom-hue.github.io/Uro-OR/',SHP=[['讀書網站','open.html#study'],['科務網站','open.html#board'],['錄音轉筆記','gemini-notes.html']];

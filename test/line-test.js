@@ -180,6 +180,9 @@ assert.ok(!ctx.cal['l:m2']);
   menu.length = 0; hook([pb('do|today')]); assert.strictEqual(menu.length, 0); menuBad = null; delete cache.linemenutry; hook([pb('do|today')]); assert.strictEqual(props.LINE_MENU_V, MV);
   // 快取：第一次一次讀完，第二次完全不讀試算表；資料改了只重讀那一份；讀出來的內容一樣
   const same = a => { const x = reply(hook([pb(a)])), n1 = reads.slice(), y = reply(hook([pb(a)], '', 1)); assert.strictEqual(x, y); assert.deepStrictEqual(reads, [], a + ' 第二次還在讀：' + reads); return n1; };
+  // 預讀的班表月份：月底也要含二月（12/30 起 62 天到 3/1）
+  { const mo = t => JSON.parse(vm.runInContext(`(() => { const N = Date.now; Date.now = () => ${t}; try { return JSON.stringify(lineMonths_()) } finally { Date.now = N } })()`, ctx));
+    assert.deepStrictEqual(mo(Date.parse('2026-12-30T00:30:00+08:00')), ['roster/2026-12', 'roster/2027-01', 'roster/2027-02', 'roster/2027-03']); assert.deepStrictEqual(mo(Date.parse('2027-01-01T09:00:00+08:00')), ['roster/2027-01', 'roster/2027-02', 'roster/2027-03']) }
   for (const a of ['today', 'duty', 'mine', 'myduty', 'cal', 'mtg', 'note', 'att', 'who']) { const n = same('do|' + a); assert.ok(n.length <= 2, a + ' 讀太多次：' + n); }
   same('nr|' + key); same('do|duty|' + addD(-40));
   hook([pb('do|mine')]); hook([pb('att|' + key + '|m')], '', 1); assert.ok(/我：未定/.test(JSON.stringify(hook([pb('do|att', { type: 'user', userId: 'U1' })], '', 1)[0].body))); assert.deepStrictEqual(reads, ['calendar/events'], '只重讀改過的那份'); assert.ok(flushed > 0);
