@@ -1,4 +1,4 @@
-// 展示版（demo.html、demo.js）整頁測試：從 demo.html 進入各網站，檢查
+// 展示版（demo.js）整頁測試：從醫院共用工具站的「試用」進入各網站（舊入口 demo.html 只轉到工具站），檢查
 //   - 畫面上沒有真實姓名、醫院名稱（調度板各分頁、科務入口、晨會、行事曆、排班、名冊）
 //   - 完全不連科內的 Apps Script
 //   - 本機原本的真資料沒被動到；離開展示版後恢復正常
@@ -24,7 +24,8 @@ const server = http.createServer((req, res) => {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 860 } });
   let real = 0;
   await ctx.route(/fonts\.googleapis|fonts\.gstatic|accounts\.google|jsdelivr|raw\.githubusercontent|github\.io/, r => r.abort());
-  await ctx.route(/script\.google/, r => { real++; r.fulfill({ contentType: 'application/json', body: '{"ok":true,"value":null}' }); });
+  // 工具站（open.html）本身會連 Apps Script，不算
+  await ctx.route(/script\.google/, r => { if (!/open\.html/.test(r.request().frame().url())) real++; r.fulfill({ contentType: 'application/json', body: '{"ok":true,"value":null}' }); });
   const p = await ctx.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
@@ -41,8 +42,14 @@ const server = http.createServer((req, res) => {
     assert.deepStrictEqual(f, [], where + ' 畫面上出現真名：' + f.join('、'));
     assert.ok(await p.$('#demoBar'), where + ' 沒有展示版標語');
   };
+  // 舊的外院入口 demo.html 已併進醫院共用工具站：從工具站「科務網站」的「試用刀房」進入
   await p.goto(B + 'demo.html');
+  await p.waitForTimeout(800);
+  assert.ok(/open\.html$/.test(p.url()), 'demo.html 轉到工具站：' + p.url());
+  await p.goto(B + 'open.html#board');
+  await p.waitForSelector('a[href="index.html?demo=1"]');
   await p.click('a[href="index.html?demo=1"]');
+  await p.waitForURL(/index\.html\?demo=1/);
   await p.waitForTimeout(2500);
   const main = await p.textContent('main');
   assert.ok(/R23|R6/.test(main) && /王大明|李小華/.test(main), '調度板有假的刀表');
@@ -51,10 +58,10 @@ const server = http.createServer((req, res) => {
   for (const f of ['hub.html', 'hub.html#people', 'meeting.html', 'calendar.html', 'roster.html']) { await p.goto(B + f); await p.waitForTimeout(1500); await leak(f); }
   await p.goto(B + 'handoff.html');
   await p.waitForTimeout(600);
-  assert.ok(/demo\.html#handoff$/.test(p.url()), '交班轉回 demo.html：' + p.url());
+  assert.ok(/open\.html#board$/.test(p.url()), '交班轉到工具站的說明：' + p.url());
   assert.strictEqual(real, 0, '展示版不能連科內的 Apps Script');
   // 離開展示版
-  await p.goto(B + 'demo.html?demo=0');
+  await p.goto(B + 'open.html?demo=0');
   await p.waitForTimeout(300);
   const keys1 = await p.evaluate(() => Object.keys(localStorage).filter(k => !k.startsWith('demo:')).sort().join(','));
   assert.strictEqual(keys1, keys0, '本機真資料不變');
@@ -68,12 +75,11 @@ const server = http.createServer((req, res) => {
   await p.waitForTimeout(500);
   assert.ok(/study\.html$/.test(p.url()) && !await p.$('#demoBar'), '專科讀書直接用真的網站：' + p.url());
   assert.strictEqual(await p.evaluate(() => sessionStorage.getItem('uroDemo')), null, '打開讀書就離開展示模式');
-  // 外院入口：四段都在，讀書連結帶 ?demo=0
-  await p.goto(B + 'demo.html');
-  await p.waitForTimeout(300);
-  assert.ok(await p.$('#open a[href="study.html?demo=0"]') && await p.$('#open a[href="surg.html?demo=0"]'), '免費直接用：專科讀書、外科讀書');
-  assert.ok(await p.$('#live a[href="index.html?demo=1"]') && await p.$('#off #handoff') && !await p.$('#off #study'), '假資料試用與只放說明');
-  assert.ok(await p.$('a[href*="docs/%E5%A4%96%E9%99%A2%E8%87%AA%E5%BB%BA.md"]'), '連到外院自建說明');
+  // 原本入口頁的整套自建說明搬到工具站「科務網站」；舊的 demo.html#handoff 也轉到那裡
+  await p.goto(B + 'demo.html#handoff');
+  await p.waitForTimeout(800);
+  assert.ok(/open\.html#board$/.test(p.url()), 'demo.html#handoff 轉到工具站科務網站：' + p.url());
+  assert.ok(await p.$('#own a[href*="docs/%E5%A4%96%E9%99%A2%E8%87%AA%E5%BB%BA.md"]'), '工具站連到外院自建說明');
   assert.deepStrictEqual(errs, [], '頁面錯誤：' + errs.join(' | '));
   await b.close();
   server.close();

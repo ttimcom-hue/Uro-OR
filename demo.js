@@ -1,8 +1,8 @@
-/* 展示版（給外院看）：網址帶 ?demo=1 打開任何一個網站，或從 demo.html 進來。
+/* 展示版（給外院看）：網址帶 ?demo=1 打開任何一個網站，或從醫院共用工具站（open.html）的「試用」進來。
    - 這一個分頁之後都在展示模式（sessionStorage 的 uroDemo），離開按標語上的「離開展示版」。
    - 不連科內的 Apps Script：所有 script.google.com 的請求由這裡的假伺服器回答，資料是假的，存在這台裝置（localStorage 的 demo: 區）。
    - 本機儲存整個換成 demo: 開頭的另一區，展示時的修改不會混進真正的調度板資料。
-   - 有病人資料或院內系統的網站（交班、癌症討論會、院內小工具、研究論文）直接轉回 demo.html 的說明；讀書（study、surg）對外開放，打開時直接離開展示版。
+   - 有病人資料或院內系統的網站（交班、癌症討論會、院內小工具、研究論文）直接轉到 open.html#board 的說明；讀書（study、surg）對外開放，打開時直接離開展示版。
    - 畫面上的真實姓名、醫院名稱換成假的（程式裡的預設值仍有真名，只在畫面上替換）。
    每個網站 <head> 在主程式之前用一小段判斷程式載入這個檔：網址有 ?demo= 或分頁在展示模式時才載入（平常不下載），見 node test/lazy-load-test.js。 */
 (function(){
@@ -14,7 +14,7 @@ if(!on)return;
 window.URO_DEMO=true;
 var page=location.pathname.split('/').pop()||'index.html';
 if(/^(study|surg|open)\.html$/.test(page)){R.call(sessionStorage,FLAG);delete window.URO_DEMO;return}   // 讀書兩站對外開放：直接離開展示版，用真的網站
-if(/^(handoff|cancer|aplus|research)\.html$/.test(page)){location.replace('demo.html#'+page.replace('.html',''));return}
+if(/^(handoff|cancer|aplus|research)\.html$/.test(page)){location.replace('open.html#board');return}
 
 /* ---- 本機儲存換成另一區 ---- */
 var PRE='demo:';
@@ -92,7 +92,7 @@ document.title=fix(document.title);
 /* ---- 標語 ---- */
 function banner(){if(document.getElementById('demoBar'))return;var d=document.createElement('div');d.id='demoBar';
  d.style.cssText='position:sticky;top:0;z-index:1000;background:#fff4dc;color:#7a4b00;border-bottom:1px solid #f0d49a;padding:6px 12px;font:13.5px/1.5 system-ui,sans-serif;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap';
- d.innerHTML='<style>@media(max-width:700px){#demoBar .lg{display:none}}@media(min-width:701px){#demoBar .sm{display:none}}</style><b>🧪 展示版</b><span class="lg">資料都是假的，修改只存在這台裝置，不會影響任何醫院</span><span class="sm">假資料</span><a href="demo.html" style="color:#7a4b00">網站介紹</a><a href="#" data-demoreset style="color:#7a4b00">重設資料</a><a href="demo.html?demo=0" style="color:#7a4b00">離開展示版</a>';
+ d.innerHTML='<style>@media(max-width:700px){#demoBar .lg{display:none}}@media(min-width:701px){#demoBar .sm{display:none}}</style><b>🧪 展示版</b><span class="lg">資料都是假的，修改只存在這台裝置，不會影響任何醫院</span><span class="sm">假資料</span><a href="open.html#board" style="color:#7a4b00">網站介紹</a><a href="#" data-demoreset style="color:#7a4b00">重設資料</a><a href="open.html?demo=0" style="color:#7a4b00">離開展示版</a>';
  document.body.insertBefore(d,document.body.firstChild);
  d.addEventListener('click',function(e){if(e.target.closest('[data-demoreset]')){e.preventDefault();if(confirm('把展示資料重設回一開始的樣子？'))window.URO_DEMO_RESET()}})}
 function start(){banner();walk(document.body);
