@@ -174,6 +174,14 @@ const server = http.createServer((req, res) => {
     assert.deepStrictEqual(rq.rooms, ['?王致丞', '?黃冠華'], '沒有房號時依主刀分開：' + JSON.stringify(rq));
     assert.deepStrictEqual(rq.after, ['16', '?王致丞'], '重新匯入換上房號（R16、16房都認得），還沒房號的照舊分開：' + JSON.stringify(rq));
     assert.ok(rq.note && rq.m.kept === 3, '手動內容保留：' + JSON.stringify(rq));
+    // HIS 改了房 → 換上新房號；在調度板手動換過房的 → 保留
+    const mv = await p.evaluate(() => {
+      const C = (id, room, hisRoom, pt) => ({ id, date: '2028-01-06', room, hisRoom, pt, surgeon: '黃冠華', procs: ['TURP'], order: 1, slot: 0, fixed: true });
+      const tg = { date: '2028-01-06', cases: [C('a', '5', '5', 'p1'), C('b', '7', '5', 'p2')] };
+      mergeCases(tg, [C('x', '6', '6', 'p1'), C('y', '5', '5', 'p2')]);
+      return tg.cases.map(c => c.pt + ':' + c.room).sort();
+    });
+    assert.deepStrictEqual(mv, ['p1:6', 'p2:7'], 'HIS 換房要跟、手動換房要留：' + JSON.stringify(mv));
     const n1 = JSON.stringify(cases());
     await p.evaluate(async () => { await orAutoCheck(true); });
     await p.waitForTimeout(500);

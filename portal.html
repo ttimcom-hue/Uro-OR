@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<script src="or-site.js?v=7"></script>
+<script>/* 外院版：網址有 ?site= 才載入 or-site.js，平常不用下載；要在 demo.js 和主程式之前 */if(/[?&]site=/.test(location.search)&&window.OR_HOST!=='gas')document.write('<script src="or-site.js?v=7"><\/script>')</script>
 <script>/* 各醫院自己的科務入口（一定要有 ?site=代碼）。我們科的是 hub.html */
 if(!window.OR_SITE){location.replace('open.html#board');document.write('<plaintext style="display:none">')}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
