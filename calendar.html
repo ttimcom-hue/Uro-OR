@@ -214,7 +214,7 @@ let S={people:null,cfg:null,mp:null,md:null,cal:null,cc:LS.get('cccache'),err:''
 let edit=!!LS.get('calEdit'),me=LS.get('calMe')||(window.AUTH?AUTH.prefs().me:'')||'',hideCats=LS.get('calHide')||[],noRoutine=!!LS.get('calNoRoutine');
 let cur=today,sel=today,openKey='',form=null,imp=null,gOpen=false,gR=!!LS.get('calGR'),gAll=!!LS.get('calGAll'),gOwn=!!LS.get('calGOwn');
 const page=()=>{const h=location.hash.slice(1);return ['month','week','list','att','setup'].includes(h)?h:'month'};
-const CAL=()=>{const c=S.cal||(S.cal={});c.events=c.events||[];if(!c.rules)c.rules=DEF_RULES.map(x=>({...x}));if(SITE_)c.opt=c.opt||{};c.skip=c.skip||{};c.att=c.att||{};c.mcat=c.mcat||{};c.hideM=c.hideM||{};c.hideO=c.hideO||{};c.who=c.who||{};
+const CAL=()=>{const c=S.cal||(S.cal={});c.events=c.events||[];if(!c.rules)c.rules=DEF_RULES.map(x=>({...x}));if(SITE_)c.opt=c.opt||{};c.skip=c.skip||{};c.att=c.att||{};c.mcat=c.mcat||{};c.hideM=c.hideM||{};c.hideO=c.hideO||{};c.who=c.who||{};c.gHide=c.gHide||{};
  /* 舊資料的預設例行還沒填時間地點 → 補上 */
  c.rules.forEach(r=>{const d=DEF_RULES.find(x=>x.id===r.id);if(d&&!r.time&&!r.place){r.time=d.time;r.place=d.place}});return c};
 
@@ -509,7 +509,7 @@ function detailDialog(){const o=findOcc(openKey);if(!o){openKey='';return''}
  <dl class="dl"><dt>日期</dt><dd>${esc(dateTxt(o))} <span class="note">${until(o.date)}</span></dd>${tmTxt(o)?`<dt>時間</dt><dd>${esc(tmTxt(o))}</dd>`:''}${o.place?`<dt>地點</dt><dd>${esc(o.place)}</dd>`:''}${(()=>{const pr=presenters(o),nm=pnames(pr.ids);return nm.length||o.whoTxt?`<dt>報告人員</dt><dd>${nm.length?esc(nm.join('、')):''}${pr.auto?' <span class="note">（依 AI 讀到的名字，未確認）</span>':''}${o.whoTxt&&!nm.length?esc(o.whoTxt)+' <span class="note">（名冊對不到）</span>':''}</dd>`:''})()}${o.note?`<dt>備註</dt><dd>${esc(o.note)}</dd>`:''}${o.sub?`<dt>行程表</dt><dd>${o.sub.map(esc).join('<br>')}</dd>`:''}${o.file&&o.file.id?`<dt>附件</dt><dd><a href="https://drive.google.com/file/d/${encodeURIComponent(o.file.id)}/view" target="_blank" rel="noopener">📎 ${esc(o.file.name||'原始檔')} ↗</a>${/^image\//.test(o.file.mime||'')?`<br><img src="https://drive.google.com/thumbnail?id=${encodeURIComponent(o.file.id)}&sz=w800" alt="${esc(o.title)} 的圖片" loading="lazy" style="max-width:100%;margin-top:6px;border-radius:8px" onerror="this.remove()">`:''}</dd>`:''}${o.url?`<dt>官網</dt><dd><a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.url.replace(/^https?:\/\//,'').slice(0,40))} ↗</a></dd>`:''}${srcTxt(o)?`<dt>來源</dt><dd class="note">${esc(srcTxt(o))}</dd>`:''}${needsAtt(o)?`<dt>對象</dt><dd>${esc((AUD.find(x=>x[0]===o.aud)||AUD[0])[1])}（${inv.length} 人）</dd>`:''}</dl>
  ${edit&&['e','a','o','g','r'].includes(o.src)?(()=>{const sel=presenters(o).ids;return `<details style="margin-top:8px" ${o.src==='a'&&presenters(o).auto?'open':''}><summary>👤 選擇報告人員${sel.length?'（'+sel.length+' 人）':''}</summary><div class="pick" id="whopick" style="margin-top:6px">${WPPL().filter(p=>p.on!==false||p.role==='R'||p.role==='F'||sel.includes(p.id)).map(p=>`<label><input type="checkbox" value="${esc(p.id)}" ${sel.includes(p.id)?'checked':''}>${esc(pname(p))}${p.on===false?'<span class="note">（不在科）</span>':''}</label>`).join('')}</div><div class="row" style="margin-top:6px"><button class="btn s p" data-act="whosave" data-k="${esc(o.key)}">儲存報告人員</button><button class="btn s" data-act="whoclear" data-k="${esc(o.key)}">清除</button></div></details>`})():''}
  ${ag.length?`<h3>晨會議程</h3><ol style="margin:0;padding-left:22px">${ag.slice(0,15).map(t=>`<li>${esc(t)}</li>`).join('')}</ol>`:''}
- <div class="row" style="margin-top:10px"><a class="btn s" href="${esc(gcal(o))}" target="_blank" rel="noopener">＋ Google 日曆</a><button class="btn s" data-act="ics1" data-k="${esc(o.key)}">⬇ .ics</button>
+ <div class="row" style="margin-top:10px"><a class="btn s" href="${esc(gcal(o))}" target="_blank" rel="noopener">＋ Google 日曆</a><button class="btn s" data-act="ics1" data-k="${esc(o.key)}">⬇ .ics</button>${me&&o.src!=='l'?`<button class="btn s" data-act="ghide" data-k="${esc(o.key)}" title="自己 Google 日曆已經有這場：科部同步到你個人日曆時不放，別人不受影響">${(CAL().gHide[me]||{})[o.key]?'↩ 放回我的 Google 日曆':'🙈 這場我有了'}</button>`:''}
   ${edit&&o.src==='e'?`<button class="btn s" data-act="edit1" data-k="${esc(o.key)}">✏️ 編輯</button><button class="btn s d" data-act="del1" data-k="${esc(o.key)}">刪除</button>`:''}
   ${edit&&o.src==='r'?`<button class="btn s" data-act="redit" data-id="${esc(o.id)}">✏️ 編輯例行</button><button class="btn s d" data-act="skip" data-k="${esc(o.key)}">這次取消</button>`:''}
   ${edit&&o.src==='a'?`<button class="btn s p" data-act="ocrok" data-k="${esc(o.key)}">✓ 轉成正式活動</button><button class="btn s" data-act="hideo" data-k="${esc(o.key)}">${o.hidden?'恢復顯示':'不顯示'}</button>`:''}
@@ -573,13 +573,6 @@ async function gAdd(){if(gBusy)return;const w=window.open('about:blank','_blank'
   gMsg=`✓ 已開啟 Google 日曆，按「新增」就完成${j.value.sync?`（目前 ${j.value.sync.n} 場）`:''}。沒有跳出畫面的話 <a href="${esc(url)}" target="_blank" rel="noopener">點這裡</a>。`}
  catch(e){if(w)w.close();const m=String(e.message||e);gMsg=m==='GCAL_API_OFF'?'⚠ 科部的 Google Cloud 專案還沒開啟「Google Calendar API」，所以建不出日曆。管理者用科部帳號到 Google Cloud 主控台（和登入用的 OAuth 同一個專案）→「API 和服務」→「程式庫」→ 搜尋 Google Calendar API → 按「啟用」，等幾分鐘再按一次。完成前可先用下方「⬇ 下載 .ics」。':m==='GCAL_SETUP'?'⚠ 管理者還沒開啟 Google 日曆同步：在試算表選單「🔄 程式更新 › 立即從 GitHub 更新」，重新開啟試算表後按「授權 Google 日曆同步」並允許。完成前可先用下方「⬇ 下載 .ics」或舊的網址訂閱。':'⚠ 建立失敗：'+esc(m.slice(0,120))}
  gBusy=false;render()}
-/* 🤖 自動略過自己 Google 日曆已有的同一場：本人勾選才開（要先把自己的日曆共用給科部帳號），伺服器只在同步時讀標題和時間比對 */
-let gOwnMsg='',gOwnBusy=false;
-async function gOwnSet(on){if(gOwnBusy)return;gOwnBusy=true;gOwnMsg='';render();
- try{const r=await fetch(q_('action=gcal&own='+(on?1:0)+'&me='+encodeURIComponent(me)));const j=await r.json();if(!j.ok)throw new Error(j.err);
-  gOwn=on;LS.set('calGOwn',on);gOwnMsg=on?`✓ 已開啟：你自己日曆已有的同一場不會再出現在科部日曆${j.value.skip?`（目前略過 ${j.value.skip} 場）`:''}。${gAll?'<b>「全部活動」要改訂閱你自己的那份</b>：按下面「＋ 加到 Google 日曆」，之後把舊的「泌尿科行事曆（全部）」取消訂閱。':''}`:'已關閉，下次同步（每小時）會全部放回來。'}
- catch(e){const m=String(e.message||e),sh=m.match(/^GOWN_SHARE:(.*)$/);gOwnMsg=sh?`⚠ 還讀不到你的日曆，請先做：<ol style="padding-left:20px;margin:4px 0"><li>用電腦開 Google 日曆 → 左邊「我的日曆」你自己的日曆旁 ⋮ →「設定和共用」。</li><li>「與特定使用者或群組共用」→ 新增 <b>${esc(sh[1])}</b>，權限選「<b>查看所有活動詳細資料</b>」→ 傳送。</li><li>回來這裡再勾一次「自動略過」。</li></ol>只在每小時同步時讀標題和時間比對，不會存下，也不會改你的行程；不想用時把共用刪掉即可。`:'⚠ '+esc(m.slice(0,120))}
- gOwnBusy=false;render()}
 function gLoad(){if(!me&&!gAll)return;const u=feedUrl();if(gPrev.u===u&&gPrev.st)return;gPrev={u,st:'load',items:[],text:''};
  fetch(u).then(r=>r.text()).then(t=>{if(!/BEGIN:VCALENDAR/.test(t))throw new Error(/"err"/.test(t)?t.slice(0,80):'不是日曆格式');
   const items=t.split('BEGIN:VEVENT').slice(1).map(b=>{const g=k=>((b.match(new RegExp('\\n'+k+'[^:]*:(.*)'))||[])[1]||'').trim();const d=g('DTSTART').slice(0,8);return{title:g('SUMMARY').replace(/\\([,;\\])/g,'$1'),date:d.slice(0,4)+'-'+d.slice(4,6)+'-'+d.slice(6,8)}}).filter(x=>x.title).sort((a,b)=>a.date<b.date?-1:1);
@@ -599,7 +592,8 @@ function gsyncDialog(){gLoad();const p=meP(),ok=me||gAll,u=ok?feedUrl():'',wc=u.
  ${!ok?'<p>先在右上角「我是」選自己，才會產生你個人的日曆；或選「全部活動」。</p>':`
  ${gAll?'':`<p style="margin-top:8px">訂閱後，<b>${esc(pname(p||{n:me}))}</b> 在行事曆回覆「✓ 參加」的會議（醫學會、Seminar）和自己要報告的場次會自動出現在你的 Google 日曆，取消參加也會自動拿掉。每個人看到的只有自己的。</p>`}
  <label class="row" style="gap:6px;color:var(--ink)"><input type="checkbox" data-ch="gR" ${gR?'checked':''} style="min-height:0;width:auto;display:inline">也放每週晨會、癌症討論會（週二、週四 07:25，以及人力表上其他早上的科內會議）</label>
- ${me?`<label class="row" style="gap:6px;color:var(--ink);margin-top:4px"><input type="checkbox" data-ch="gOwn" ${gOwn?'checked':''} ${gOwnBusy?'disabled':''} style="min-height:0;width:auto;display:inline">🤖 自動略過我自己 Google 日曆已有的同一場（同一天、時間重疊、名稱相近；不確定就兩筆都留）${gOwnBusy?' 檢查中…':''}</label>${gOwnMsg?`<div class="note" style="${/⚠/.test(gOwnMsg)?'color:var(--red)':''}">${gOwnMsg}</div>`:''}`:''}
+ ${me&&gAll?`<label class="row" style="gap:6px;color:var(--ink);margin-top:4px"><input type="checkbox" data-ch="gOwn" ${gOwn?'checked':''} style="min-height:0;width:auto;display:inline">用我自己的一份：可以在活動按「🙈 這場我有了」，拿掉跟自己行程重複的（別人不受影響）</label>${gOwn?'<p class="note">改用自己的一份要再按一次「＋ 加到 Google 日曆」，之後把舊的「泌尿科行事曆（全部）」取消訂閱。</p>':''}`:''}
+ ${me&&!gAll?'<p class="note">自己 Google 日曆已經有的會議，在行事曆點開那場按「🙈 這場我有了」，下次同步（每小時）就不放進這份日曆。</p>':''}
  ${(()=>{const g=gCal[gKey()]||{};return `<div class="row" style="margin:10px 0"><button class="btn p" data-act="gadd">${gBusy?'建立中…（第一次約 30 秒）':'＋ 加到 Google 日曆'}</button>${g.id?`<a class="btn" href="${esc(g.ical.replace(/^https:/,'webcal:'))}">iPhone／Mac 行事曆</a>`:''}${gPrev.st==='ok'&&gPrev.u===u&&gPrev.items.length?'<button class="btn" data-act="gdl">⬇ 下載 .ics（一次匯入）</button>':''}</div>
  ${gMsg?`<p class="note" style="${/⚠/.test(gMsg)?'color:var(--red)':''}">${gMsg}</p>`:''}`})()}
  ${gPreview()}
@@ -669,7 +663,7 @@ async function savePlanM(mut){mut(MP());render();saving++;pendingM++;render();
  saving--;pendingM--;render()}
 /* 先改本機畫面，再讀最新的雲端資料、套用同一個修改後存回（避免蓋掉別人剛存的） */
 let pending=0;
-function prune(C){const lim=addD(today,-180);Object.keys(C.att).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim||!Object.keys(C.att[k]||{}).length)delete C.att[k]});Object.keys(C.skip).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.skip[k]});Object.keys(C.who||{}).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.who[k]})}
+function prune(C){const lim=addD(today,-180);Object.keys(C.gHide||{}).forEach(m=>{const H=C.gHide[m]||{};Object.keys(H).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete H[k]});if(!Object.keys(H).length)delete C.gHide[m]});Object.keys(C.att).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim||!Object.keys(C.att[k]||{}).length)delete C.att[k]});Object.keys(C.skip).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.skip[k]});Object.keys(C.who||{}).forEach(k=>{if(k.slice(k.lastIndexOf('@')+1)<lim)delete C.who[k]})}
 async function saveCal(mut){if(SITE_)mut=OR_SITE.newer('cal',mut);mut(CAL());render();saving++;pending++;render();
  try{let fresh=null;try{fresh=await get(KEY)}catch(e){}if(fresh){S.cal=fresh;mut(CAL())}const C=CAL();prune(C);C.ts=Date.now();await set(KEY,C);syncPing(KEY)}catch(e){alert('儲存失敗，請稍後再試')}
  saving--;pending--;render()}
@@ -715,6 +709,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(k==='ocrok'){const o=findOcc(b.dataset.k);if(o){form={kind:'event',title:o.title,cat:o.cat,date:o.date,end:o.end,time:o.time,place:o.place,aud:'all',note:o.note||'',who:presenters(o).ids,pre:o.src==='g'&&/預報/.test(o.note)};openKey='';render()}}
  else if(k==='whosave'||k==='whoclear'){const o=findOcc(b.dataset.k);if(!o)return;const ids=k==='whoclear'?[]:[...document.querySelectorAll('#whopick input:checked')].map(i=>i.value);
   saveCal(C=>{if(o.src==='e'){const x=C.events.find(y=>y.id===o.id);if(x){x.who=ids;x.ts=Date.now()}}else C.who[o.key]=ids});toast(ids.length?'已儲存報告人員：'+pnames(ids).join('、'):'已清除報告人員')}
+ else if(k==='ghide'){const kk=b.dataset.k,on=!(CAL().gHide[me]||{})[kk];saveCal(C=>{const H=C.gHide[me]=C.gHide[me]||{};if(on)H[kk]=1;else delete H[kk];if(!Object.keys(H).length)delete C.gHide[me]});toast(on?'✓ 你的 Google 日曆下次同步（每小時）就不放這場':'已放回你的 Google 日曆')}
  else if(k==='hideo'){const o=findOcc(b.dataset.k);if(!o)return;const hk=o.date+'|'+o.title,kk=o.key;
   if(o.hidden){if(CAL().hideO[kk])saveCal(C=>{delete C.hideO[kk]});if(autoHidden(o.date,o.title))savePlanM(M=>{delete M.hideAuto[hk]})}else{openKey='';savePlanM(M=>{M.hideAuto[hk]=true})}}
  else if(k==='medit'){const o=findOcc(b.dataset.k);if(o&&o.raw){form={...o.raw,kind:'mtg',cat:o.cat,aud:'all'};openKey='';render()}}
@@ -743,7 +738,7 @@ document.addEventListener('change',e=>{const el=e.target,c=el.dataset&&el.datase
  if(!c)return;
  if(c==='me'){me=el.value;LS.set('calMe',me);if(window.AUTH&&AUTH.me())AUTH.savePrefs({me}).catch(()=>{});render()}
  else if(c==='gR'){gR=el.checked;LS.set('calGR',gR);render()}
- else if(c==='gOwn'){gOwnSet(el.checked)}
+ else if(c==='gOwn'){gOwn=el.checked;LS.set('calGOwn',gOwn);render()}
  else if(c==='noRoutine'){noRoutine=el.checked;LS.set('calNoRoutine',noRoutine);render()}
  else if(c==='ron'){const id=el.dataset.id,v=el.checked;saveCal(C=>{const r=C.rules.find(x=>x.id===id);if(r){r.on=v;r.ts=Date.now()}})}
  else if(c==='ocat'){const f=el.dataset.f,v=f==='a'?(el.checked?1:0):f==='n'?el.value.replace(/[<>"'`&\\]/g,'').trim().slice(0,16):el.value;if(f==='n'&&!v){render();return}saveOpt(o=>{const x=o.cats.find(y=>y.k===el.dataset.k);if(x)x[f]=v})}
