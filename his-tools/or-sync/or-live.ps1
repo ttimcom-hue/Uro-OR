@@ -86,6 +86,8 @@ function HM($s) {
   if ($t.Trim() -match '^(\d{2})(\d{2})$') { return $Matches[1] + ':' + $Matches[2] }
   return ''
 }
+# 申請日期 → yyyy-MM-dd（民國 1151229、2026/12/29、2026-12-29 都收；看不懂就空白）。急診刀表用「送單日＋送單時＋主治」辨識同一台
+function Ymd($v) { $t = [string]$v; if ($t -match '^(\d{3})(\d{2})(\d{2})$') { return ('{0}-{1}-{2}' -f ([int]$Matches[1] + 1911), $Matches[2], $Matches[3]) }; if ($t -match '^(\d{4})[-/](\d{1,2})[-/](\d{1,2})') { return ('{0}-{1:D2}-{2:D2}' -f $Matches[1], [int]$Matches[2], [int]$Matches[3]) }; return '' }
 function Prop($o, [string]$k) { if ($null -eq $o) { return $null }; $p = $o.PSObject.Properties[$k]; if ($p) { return $p.Value }; return $null }
 function Keys($o) { if ($null -eq $o) { return '(無)' }; return (($o.PSObject.Properties | ForEach-Object { $_.Name }) -join ', ') }
 
@@ -246,7 +248,7 @@ function Er-Of([string]$date, [switch]$Show) {
     $sid = [string](Prop $x 'scheduleid'); $k = $date + '|' + $sid
     if ($sid -and -not $script:ErT.ContainsKey($k)) { $script:ErT[$k] = $t }
     $up = [bool]($sid -and $t -match '緊急' -and $script:ErT[$k] -notmatch '緊急')
-    $e = [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); ps = (HM (Prop $x 'time_apply')); up = $up; q = -1; eta = -1; eta2 = -1 }
+    $e = [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); ps = (HM (Prop $x 'time_apply')); ad = (Ymd (Prop $x 'date_apply')); up = $up; q = -1; eta = -1; eta2 = -1 }
     $rows += $e; if (Pending $x) { $uro += [pscustomobject]@{ e = $e; sid = $sid; key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim() } }
   }
   if ($uro.Count) {
