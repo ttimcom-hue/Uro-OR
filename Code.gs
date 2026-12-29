@@ -865,10 +865,15 @@ function doGet0_(e){const p=(e&&e.parameter)||{};
    瀏覽器只看到「Failed to fetch」，其實伺服器還在跑、跑完也做好了。網頁送出時帶一個隨機代號 job，這裡把回應暫存 10 分鐘，
    斷線後網頁用 ?action=job&id= 拿回同一份結果（不會重跑 AI、不多花額度）。交班、癌症、登入、刀表等含病人資料或金鑰的不暫存。 */
 const JOB_ID=/^[a-z0-9]{16,40}$/,JOB_SKIP=/^(login|claim|hdtok|bmtok|code|ho|cc|cancerImport|ortok|orUp|orGet|orLive|orLiveGet|handoff|line\..*)$/;
+/* 回應可能很大（上傳班表回傳整份行事曆 cal，常超過 CacheService 一格 100 KB 的上限），所以切成每格 25000 字（中文一字 3 bytes）分格存，最多 40 格 */
+const JOB_CHUNK=25000,JOB_MAX=40;
 function jobKeep_(job,act,r){if(!JOB_ID.test(String(job||''))||JOB_SKIP.test(String(act||'')))return r;
-  try{const t=r&&r.getContent?r.getContent():'';if(t&&t.length<95000)CacheService.getScriptCache().put('job:'+job,t,600)}catch(x){}return r}
-function jobGet_(id){if(!JOB_ID.test(String(id||'')))return out({ok:false,err:'job'});const t=CacheService.getScriptCache().get('job:'+id);
-  return t?ContentService.createTextOutput(t).setMimeType(ContentService.MimeType.JSON):out({ok:false,err:'pending'})}
+  try{const t=r&&r.getContent?r.getContent():'';if(!t)return r;const n=Math.ceil(t.length/JOB_CHUNK);if(n>JOB_MAX)return r;const C=CacheService.getScriptCache(),o={};
+    for(let i=0;i<n;i++)o['job:'+job+':'+i]=t.slice(i*JOB_CHUNK,(i+1)*JOB_CHUNK);o['job:'+job]='#'+n;C.putAll(o,600)}catch(x){console.log('jobKeep',x)}return r}
+function jobGet_(id){if(!JOB_ID.test(String(id||'')))return out({ok:false,err:'job'});const C=CacheService.getScriptCache(),h=C.get('job:'+id);
+  if(!h)return out({ok:false,err:'pending'});let t=h;
+  const m=/^#(\d+)$/.exec(h);if(m){const ks=[];for(let i=0;i<+m[1];i++)ks.push('job:'+id+':'+i);const g=C.getAll(ks);if(ks.some(k=>g[k]==null))return out({ok:false,err:'job'});t=ks.map(k=>g[k]).join('')}
+  return ContentService.createTextOutput(t).setMimeType(ContentService.MimeType.JSON)}
 function doPost(e){const r=doPost0_(e);let b=null;try{b=JSON.parse(e.postData.contents)}catch(x){}return b&&b.job?jobKeep_(b.job,b.action,r):r}
 function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==='function')return lineHook_(e);  // LINE 機器人 webhook（Line.gs）
   if(e&&e.parameter&&e.parameter.state!=null&&(e.parameter.id_token!=null||e.parameter.error!=null))return oauthReturn_(e.parameter);  // Apps Script 版網頁的 Google 登入（跳轉）回來

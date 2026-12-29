@@ -6,7 +6,8 @@ const TO = t => ({ t, setMimeType() { return this; }, getContent() { return t; }
 const ctx = {
   console, JSON,
   PropertiesService: { getScriptProperties: () => ({ getProperty: () => null, setProperty() {}, deleteProperty() {}, getProperties: () => ({}) }) },
-  CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
+  CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; },
+    putAll: o => Object.keys(o).forEach(k => { if (Buffer.byteLength(o[k]) > 100 * 1024) throw new Error('Argument too large'); cache[k] = o[k]; }), getAll: ks => Object.fromEntries(ks.filter(k => k in cache).map(k => [k, cache[k]])) }) },
   LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }), getUserLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
   ContentService: { createTextOutput: TO, MimeType: { JSON: 'json' } },
   Session: { getEffectiveUser: () => ({ getEmail: () => 'owner@example.com' }) },
@@ -29,7 +30,13 @@ post({ action: 'ho', job: 'hohohohohohohohohohohoho' });
 assert.strictEqual(cache['job:hohohohohohohohohohohoho'], undefined); n++;
 // GET 的 AI 動作（meetingCal）也暫存
 const g = T.doGet({ parameter: { action: 'meetingCal', sess: '', job: 'getgetgetgetgetgetgetget' } });
-assert.strictEqual(cache['job:getgetgetgetgetgetgetget'], g.t); n++;
+assert.strictEqual(cache['job:getgetgetgetgetgetgetget'], '#1'); assert.strictEqual(cache['job:getgetgetgetgetgetgetget:0'], g.t); n++;
+// 很大的回應（上傳班表會帶整份行事曆，中文超過 100 KB）：分格存，拿回來一字不差
+ctx.meetingText_ = () => ({ cal: { items: Array.from({ length: 3000 }, (_, i) => ({ title: '泌尿科晨會讀書報告' + i, who: '王甲甲、李乙乙' })) } });
+const big = 'bigbigbigbigbigbigbigbig', R2 = post({ action: 'meetingText', text: 'x', job: big });
+assert.ok(Buffer.byteLength(JSON.stringify(R2)) > 150 * 1024); assert.deepStrictEqual(get({ action: 'job', id: big }), R2); n++;
+// 有一格被清掉：回 job（網頁停止等待），不會拼出壞掉的結果
+delete cache['job:' + big + ':1']; assert.deepStrictEqual(get({ action: 'job', id: big }), { ok: false, err: 'job' }); n++;
 
 // 網頁：site.js 包住 fetch
 (async () => {
