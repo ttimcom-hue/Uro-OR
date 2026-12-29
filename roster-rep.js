@@ -118,9 +118,10 @@ function follow(I){const P=Object.fromEntries(I.ppl.map(p=>[p.id,p])),V=I.vs.fil
  Object.keys(o).forEach(k=>{if(!o[k])delete o[k]});return o}
 /* 貼上過去的表格（從 Excel／Notion 複製，欄位用 Tab 分開）：表頭是月份（2027-01，或「1月」由新到舊），每列一位主治；「規則」開頭的列是規則。
    vsId、who：名字 → id（找不到回空字串）。回傳 {m:{月:{主治:人}}, rule:{主治:規則}, bad:[找不到的名字]} */
-function fwParse(t,today,vsId,who){const out={m:{},rule:{},bad:[]};let H=null;const bad=n=>{if(!out.bad.includes(n))out.bad.push(n)};
+function fwParse(t,today,vsId,who){const out={m:{},rule:{},bad:[],pgy:{},st:{}};let H=null;const bad=n=>{if(!out.bad.includes(n))out.bad.push(n)};
  String(t||'').split(/\r?\n/).forEach(line=>{const c=line.split('\t').map(x=>x.trim());if(c.length<2)return;
-  if(c[0]==='規則'){const v=vsId(c[1]);if(!v){bad(c[1]);return}const x=c.slice(2).join(' '),r={k:/不配$|不配 /.test(x+' ')&&!/不配：/.test(x)?'x':/只配住院醫師/.test(x)?'r':/PGY/.test(x)?'p':''},m=/R(\d)以上/.exec(x),n=/不含[:： ]*([^ ]+)/.exec(x);if(m)r.min=+m[1];if(n)r.no=n[1].split(/[、,，]/).map(y=>{const i=who(y);if(!i)bad(y);return i}).filter(Boolean);out.rule[v]=r;return}
+  if(c[0]==='規則'){const v=vsId(c[1]);if(!v){bad(c[1]);return}const x=c.slice(2).join(' '),r={k:/不配$|不配 /.test(x+' ')&&!/不配：/.test(x)?'x':/只配住院醫師/.test(x)?'r':/PGY/.test(x)?'p':''},m=/R(\d)以上/.exec(x),n=/不含[:： ]*([^ ]+)/.exec(x);if(m)r.min=+m[1];const mx=/最高\s*R(\d)|R\d\s*[-～~、]?\s*R(\d)(?!\d)/.exec(x);if(mx)r.max=+(mx[1]||mx[2]);if(/只跟他|只跟這位|不再跟別人/.test(x))r.one=1;if(/避開請假|不配有請假/.test(x))r.lv=1;if(n)r.no=n[1].split(/[、,，]/).map(y=>{const i=who(y);if(!i)bad(y);return i}).filter(Boolean);out.rule[v]=r;return}
+  if(/^(PGY|在科|外run)$/i.test(c[0])&&/^\d{4}-\d{2}$/.test(c[1]||'')){const L=(c[2]||'').split(/[、,，\s]+/).filter(Boolean);if(/^PGY$/i.test(c[0]))out.pgy[c[1]]=L;else L.forEach(n=>{const i=who(n);if(!i){bad(n);return}(out.st[c[1]]=out.st[c[1]]||{})[i]=c[0]==='在科'?'in':'out'});return}
   if(c.length>2&&/^(\d{4}-\d{2}|\d{1,2}月)$/.test(c[0]))c.unshift('');/* 複製時掉了左上角的空白格 */
   const ms=c.map(x=>/^\d{4}-\d{2}$/.test(x)?x:/^(\d{1,2})月$/.test(x)?+x.slice(0,-1):'');
   if(ms.filter(Boolean).length>=2){let y=0,last=0;H=ms.map(x=>{if(!x||typeof x==='string')return x;if(!y){const T=+today.slice(0,4)*12+ +today.slice(5,7);y=[-1,0,1].map(k=>+today.slice(0,4)+k).sort((a,b)=>Math.abs(a*12+x-T)-Math.abs(b*12+x-T))[0]}else if(x>last)y--;last=x;return y+'-'+pad(x)});return}
@@ -208,7 +209,7 @@ function repText(){const TT=Object.fromEntries(RP.typesOf(repR()).map(t=>[t.id,t
  return L.join('\n')}
 
 /* ---------- R 跟哪位主治 ---------- */
-const FWK=[['','都可以'],['r','只配住院醫師'],['p','以 PGY 為主'],['x','不配']];
+const fwRuleTxt=c=>[(FWK.find(x=>x[0]===(c.k||''))||FWK[0])[1],+c.min?`R${c.min} 以上`:'',+c.max?`最高 R${c.max}`:'',(c.no||[]).length?'不含 '+c.no.map(repKN).join('、'):'',c.one?'跟他的人不再跟別人':'',c.lv?'盡量不配有請假的人':''].filter(Boolean).join('、'),FWK=[['','都可以'],['r','只配住院醫師'],['p','以 PGY 為主'],['x','不配']];
 /* 沒設定過的：部長只配 R3 以上（Tim 2026-12-26） */
 const fwC=p=>((repR().fw||{})[p.id])||(p.lv==='部長'?{k:'r',min:3}:{}),fwVS=()=>allPeople().filter(p=>p.role==='VS'&&p.on!==false).map(p=>({id:p.id,c:fwC(p)}));
 const fwPgy=()=>{const L=(repM().pgy||[]).map(n=>'p:'+n);return L.length?L:['p:PGY1','p:PGY2']},fwN=w=>/^p:PGY\d?$/.test(w)?w.slice(2):repKN(w),/* 上傳的人力表「病房工作責任表」（meeting/cal.duty[月].staff.fw）先帶入，這裡改過的優先（清掉的存 {w:''}）；名冊沒有的人當作 PGY */
@@ -217,11 +218,12 @@ const fwPgy=()=>{const L=(repM().pgy||[]).map(n=>'p:'+n);return L.length?L:['p:P
 /* 總醫師不配主治（人力表上總醫師是另外一欄）；要的話可以手動選 */
 const fwOff=()=>[...new Set(repLv().filter(l=>l.why!=='不可值班'&&l.a<=ym+'-31'&&(l.b||l.a)>=ym+'-01').map(l=>l.k))],fwPpl=()=>repIn().filter(p=>repSt(p)!=='out'&&p.lv!=='CR'),fwHist=()=>[...Array(12)].map((_,i)=>Object.fromEntries(Object.entries(fwOf(RP.addM(ym,-1-i))).map(([v,x])=>[v,x.w])));
 function fwRun(mode){const o=RP.follow({off:fwOff(),vs:fwVS(),ppl:fwPpl(),pgy:fwPgy(),cur:fwOf(ym),hist:fwHist(),mode});const C=fwOf(ym);mutRep((R,M)=>{const F=M.fw=M.fw||{};fwVS().forEach(v=>{const x=F[v.id]||C[v.id];if(x&&x.w&&(x.lk||mode==='fill'))return;if(o[v.id])F[v.id]={w:o[v.id]};else delete F[v.id]})})}
-function fwImp(){const el=$('#fwTxt'),t=(el||{}).value||'',r=RP.fwParse(t,TODAY,n=>{const k=repKey(n),p=allPeople().find(x=>x.id===k);return p&&p.role==='VS'?k:''},n=>repKey(n)),ms=Object.keys(r.m).sort(),nr=Object.keys(r.rule).length;
- if(!ms.length&&!nr){toast('讀不到：第一列要有月份，每列一位主治，欄位用 Tab 分開');return}
- if(!confirm(`匯入 ${ms.length?`${ms[0]}～${ms[ms.length-1]} 共 ${ms.length} 個月`:''}${nr?`${ms.length?'、':''}${nr} 位主治的規則`:''}？同一個月、同一位主治會被取代。${r.bad.length?'\n名冊找不到、略過：'+r.bad.join('、'):''}`))return;
- msg=`✓ 已匯入跟主治的紀錄${ms.length?`（${ms.length} 個月）`:''}${nr?`、${nr} 條規則`:''}。${r.bad.length?'略過：'+r.bad.join('、')+'。':''}`;
- mutRep(R=>{ms.forEach(m=>{const M=R.m[m]=R.m[m]||{},F=M.fw=M.fw||{};Object.entries(r.m[m]).forEach(([v,w])=>F[v]={w,lk:1})});if(nr)R.fw=Object.assign({},R.fw,r.rule)})}
+function fwImp(){const el=$('#fwTxt'),t=(el||{}).value||'',r=RP.fwParse(t,TODAY,n=>{const k=repKey(n),p=allPeople().find(x=>x.id===k);return p&&p.role==='VS'?k:''},n=>repKey(n)),ms=Object.keys(r.m).sort(),nr=Object.keys(r.rule).length,pg=Object.keys(r.pgy),st=Object.keys(r.st);
+ if(!ms.length&&!nr&&!pg.length&&!st.length){toast('讀不到：第一列要有月份，每列一位主治，欄位用 Tab 分開');return}
+ const ch=Object.entries(r.rule).map(([v,c])=>`・${nameOf(v)}：${fwRuleTxt(c)}（原本：${fwRuleTxt(fwC({id:v}))}）`).concat(pg.map(m=>`・${m} 的 PGY：${r.pgy[m].join('、')}`),st.flatMap(m=>Object.entries(r.st[m]).map(([i,v])=>`・${m} ${nameOf(i)}：${v==='in'?'在科':'外run'}`)));
+ if(!confirm(`匯入 ${ms.length?`${ms[0]}～${ms[ms.length-1]} 共 ${ms.length} 個月`:''}${nr?`${ms.length?'、':''}${nr} 位主治的規則`:''}${pg.length||st.length?'、PGY 名單與在科狀況':''}？同一個月、同一位主治會被取代，其他不動。${ch.length?'\n'+ch.join('\n'):''}${r.bad.length?'\n名冊找不到、略過：'+r.bad.join('、'):''}`))return;
+ msg=`✓ 已匯入跟主治的紀錄${ms.length?`（${ms.length} 個月）`:''}${nr?`、${nr} 條規則`:''}${pg.length||st.length?'、PGY 名單與在科狀況':''}。${r.bad.length?'略過：'+r.bad.join('、')+'。':''}`;
+ mutRep(R=>{ms.forEach(m=>{const M=R.m[m]=R.m[m]||{},F=M.fw=M.fw||{};Object.entries(r.m[m]).forEach(([v,w])=>F[v]={w,lk:1})});if(nr)R.fw=Object.assign({},R.fw,r.rule);pg.forEach(m=>{(R.m[m]=R.m[m]||{}).pgy=r.pgy[m]});st.forEach(m=>{const M=R.m[m]=R.m[m]||{};M.st=Object.assign({},M.st,r.st[m])})})}
 function fwCard(P){const F=fwOf(ym),last=fwOf(RP.addM(ym,-1)),V=fwVS().filter(v=>v.c.k!=='x'||(F[v.id]||{}).w),PM=Object.fromEntries(repPpl().map(p=>[p.id,p])),has=V.some(v=>(F[v.id]||{}).w);if(!edit&&!has)return'';
  const n={};V.forEach(v=>{const w=(F[v.id]||{}).w;if(w)n[w]=(n[w]||0)+1});const L=P.filter(p=>repSt(p)!=='out').map(p=>p.id).concat(fwPgy());
  const lvA=repLv(),md=d=>+d.slice(5,7)+'/'+ +d.slice(8),rg=r=>md(r.a)+(r.b!==r.a?'–'+md(r.b):'');
