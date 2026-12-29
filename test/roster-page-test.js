@@ -94,5 +94,10 @@ hub(async ({ p, B, db, errs }) => {
     await p.click('[data-act=alPush]'); await saved(); const V = db['config/main'].cfg.leaves; assert.strictEqual(V.length, 10); assert(V.some(l => l.r === 'r5' && l.type === '請假'), '別的休假不動'); await p.click('[data-act=alPush]'); await saved(); assert.strictEqual(db['config/main'].cfg.leaves.length, 10, '重按不會重複');
     await p.setViewportSize({ width: 390, height: 844 }); await shot('lv-m'); assert.deepStrictEqual(await p.evaluate(() => [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > innerWidth + 1 && !e.closest('.tabs,.gwrap')).slice(0, 5).map(e => e.outerHTML.slice(0, 90))), []); await p.setViewportSize({ width: 1280, height: 900 }) }
   await go('bal'); assert(/假測壬/.test(await txt()));
+  // 匯入班表前自動留一份目前的班（跟最新版本一樣就不重複存）
+  { const V = () => db['roster/' + ym + '/ver'].items, imp = async t => { await go('out'); if (!await p.evaluate(() => edit)) { await go('grid'); await p.click('[data-act=edit]'); await go('out') } await p.fill('#pasteGrid', t); await p.click('[data-act=pasteImport]'); await saved() };
+    await imp('日期\t測甲\t測乙\n1\t值\t\n2\t\t值'); const a1 = JSON.parse(JSON.stringify(db['roster/' + ym].asg));
+    await imp('日期\t測甲\t測乙\n1\t\t值\n2\t值\t'); assert.strictEqual(V()[0].n, '匯入前（自動排）'); assert.deepStrictEqual(V()[0].asg, a1, '存的是匯入前的班'); assert.notDeepStrictEqual(db['roster/' + ym].asg, a1);
+    await go('out'); await p.click('[data-act=verSave]'); await saved(); const n1 = V().length; await imp('日期\t測甲\t測乙\n1\t值\t'); assert.strictEqual(V().length, n1, '跟最新版本一樣不重複存') }
   assert.deepStrictEqual(errs, []); console.log('排班整頁測試通過');
 });
