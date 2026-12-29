@@ -936,10 +936,13 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
   if(b.action==='meetingUrl')return run(()=>meetingUrl_(b));
   if(b.action==='meetingText')return run(()=>meetingText_(b));
   if(b.action==='ask')return run(()=>{if(typeof askApi_!=='function')throw new Error('問 AI 的伺服器程式還沒裝好，請管理者在科務入口按「🔄 立即更新」再更新一次');return askApi_(b)});  // 🤖 問 AI（Ask.gs，要登入、核可帳號）
-  if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key))&&!rosterDeny_(String(x.key),x.value,b.sess));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
+  if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key))&&!rosterDeny_(String(x.key),x.value,b.sess)&&!testData_(x.value));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
   const k=String(b.key||'');if(!k||PRIVATE_KEY.test(k))return out({ok:false,err:'key'});
   if(rosterDeny_(k,b.value,b.sess))return out({ok:false,err:'roster'});
+  if(testData_(b.value))return out({ok:false,err:'test'});
   dataSet_(k,JSON.stringify(b.value));return out({ok:true})}
+// 自動測試的假資料（假主治、測甲～測辛）一律不收：舊分支的瀏覽器測試關頁時用 keepalive 存檔，Playwright 攔不到，會寫進正式資料（2026-12-30）
+function testData_(v){try{return /假主治|"測[甲乙丙丁戊己庚辛]"/.test(JSON.stringify(v))}catch(e){return false}}
 // ===== 刀房調度板自動匯入（院內電腦 his-tools/or-sync → 這裡 → 調度板） =====
 // 上傳金鑰只能上傳刀表（不是登入，讀不到任何資料）；每人一把，重新產生就取代舊的，365 天失效。
 // 刀表只收去識別化的文字（病歷號、姓名已換成「—」）：裡面還有 8–10 位數字（疑似病歷號）就拒收。存在私人 key orauto/latest，只有核可帳號讀得到。

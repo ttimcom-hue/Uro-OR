@@ -87,4 +87,9 @@ at(31 * 6e4); assert.strictEqual(post({ action: 'orReqPoll', key: k2 }).value, n
 for (let i = 0; i < 8; i++) { at(6 * 6e4); assert.ok(post({ action: 'orReq', sess: sOk }).value.id, '第 ' + (i + 3) + ' 次'); post({ action: 'orReqSt', key: k2, id: store['orauto/req'].id, st: 'skip' }); }
 at(6 * 6e4); assert.strictEqual(post({ action: 'orReq', sess: sOk }).err, 'limit', '每天最多 10 次');
 assert.ok(!get({ key: 'orauto/req' }).value, '公開讀不到');
+// 7. 測試假資料（假主治、測甲…）不收，真的照收
+assert.strictEqual(post({ key: 'days/2030-01-02', value: { cases: [{ room: '5', surgeon: '假主治' }] } }).err, 'test');
+post({ action: 'setMany', items: [{ key: 'days/2030-01-03', value: { st: { n: '測甲' } } }] });
+assert.ok(!store['days/2030-01-02'] && !store['days/2030-01-03'], '假資料沒寫進去');
+assert.ok(post({ key: 'days/2030-01-04', value: { cases: [{ room: '5', surgeon: '黃冠華' }] } }).ok && store['days/2030-01-04'], '真的照收');
 console.log('刀表自動上傳測試通過（含遠端馬上更新）');
