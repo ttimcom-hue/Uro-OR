@@ -52,4 +52,27 @@ assert.strictEqual(mine.length, 1); assert.strictEqual(mine[0].title, '🌙 值�
 assert(!feed(false).some(x => /值班/.test(x.title)), '全部活動不放個人值班');
 store['roster/' + mo].pub = null;
 assert(!ctx.T.icsFeed_('r1', false, false, true).out.some(x => /值班/.test(x.title)), '草稿不放');
+// 自己要報告的會議跟原本的會議只留一筆（Google 日曆不該一場出現兩次）
+store['roster/' + mo] = null;
+const MCI = store['meeting/cal'].items, C0 = store['calendar/events'];
+MCI[0].who = '王小明';                                   // 人力表：週二新知介紹由王小明報告
+let r1 = ctx.T.icsFeed_('r1', true, false, true).out.filter(x => x.date === tue && x.time);
+assert.strictEqual(r1.length, 1, '週二晨會＋自己報告只該 1 筆：' + r1.map(x => x.title).join('、'));
+assert(/^🎤 科部晨會/.test(r1[0].title) && /新知/.test(r1[0].title) && /^r:r_mtg/.test(r1[0].uid), '要併進晨會並加 🎤：' + JSON.stringify(r1[0]));
+assert(/報告：王小明/.test(r1[0].note || ''), '說明要寫報告人');
+// 不勾晨會、但行事曆標了參加晨會：同樣只留一筆
+C0.att = { ['r:r_mtg@' + tue]: { r1: 'y' } };
+r1 = ctx.T.icsFeed_('r1', false, false, true).out.filter(x => x.date === tue);
+assert.strictEqual(r1.length, 1, '已參加的晨會＋自己報告只該 1 筆：' + r1.map(x => x.title).join('、'));
+assert(/^🎤/.test(r1[0].title));
+// 行事曆單次活動：參加又是報告人 → 1 筆、有 🎤
+C0.att = { ['e:ev1@' + conf]: { r1: 'y' } };
+C0.events = [{ id: 'ev1', title: '院際病例討論', date: conf, time: '18:30', who: ['r1'] }];
+r1 = ctx.T.icsFeed_('r1', false, false, true).out.filter(x => x.date === conf);
+assert.strictEqual(r1.length, 1); assert.strictEqual(r1[0].title, '🎤 院際病例討論');
+// 全部活動＋晨會（me 有給）：同一場也只有一筆
+r1 = ctx.T.icsFeed_('r1', true, true, true).out.filter(x => x.date === tue && x.time);
+assert.strictEqual(r1.length, 1, '全部活動週二只該 1 筆：' + r1.map(x => x.title).join('、'));
+// 別天、別的會議不受影響
+assert(ctx.T.icsFeed_('r1', true, false, true).out.some(x => x.date === thu && x.title === 'GU 癌症討論會'), '週四沒報告不加 🎤');
 console.log('✓ ics-feed 測試通過');
