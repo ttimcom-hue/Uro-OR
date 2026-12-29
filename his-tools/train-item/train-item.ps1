@@ -6,7 +6,8 @@
   [string]$TsvPath = '',    # Suggest：改讀這個 Tab 分隔檔（格式和「匯出資料」的 Excel 一樣），列出每列的建議
   [string]$Lines = '',      # Geo：表格每條橫線的顏色（16 進位，逗號隔開）
   [int]$GeoRows = 0,        # Geo：匯出的列數
-  [string]$RulesPath
+  [string]$RulesPath,
+  [string]$MinePath       # 你在選單改過的對照（只有手術名稱和項目，存在這台電腦）
 )
 <#
   train-item.ps1 — 手術病摘資料查詢（ipo221）自動選「手術訓練項目」
@@ -26,30 +27,48 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $RulesPath) { $RulesPath = Join-Path $Root 'train-item-rules.txt' }
 $OutDir = Join-Path $Root 'out'
+if (-not $MinePath) { $MinePath = Join-Path $Root 'train-item-mine.txt' }
 
 # ---------- 對照表 ----------
 function Load-Rules([string]$p) {
-  $r = @{ Step1 = '泌尿科'; Items = @() }
+  $r = @{ Step1 = '泌尿科'; Items = @(); Names = @() }
   foreach ($line in Get-Content -LiteralPath $p -Encoding UTF8) {
     $t = $line.Trim(); if ($t -eq '' -or $t.StartsWith('#')) { continue }
     $kv = $t -split '=', 2; if ($kv.Count -ne 2) { continue }
     $k = $kv[0].Trim(); $v = $kv[1].Trim()
     if ($k -eq 'Step1') { $r.Step1 = $v; continue }
+    if ($k -eq '項目') { $r.Names = @($v -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' }); continue }
     if ($k -notmatch '^\d+-\d+$') { continue }
     $kws = @($v -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
     $r.Items += , @{ Code = $k; Kws = $kws }
   }
   $r
 }
+# 你在選單選過的：手術名稱（去空白、不分大小寫）→ 項目代碼；空字串＝你選了「不選」
+function Mine-Key([string]$n) { (Norm $n).ToLowerInvariant() }
+function Load-Mine([string]$p) {
+  $m = @{}
+  if (Test-Path -LiteralPath $p) { foreach ($line in Get-Content -LiteralPath $p -Encoding UTF8) { $kv = $line -split "`t", 2; if ($kv.Count -eq 2 -and $kv[0] -match '^(\d+-\d+|-)$') { $m[(Mine-Key $kv[1])] = $(if ($kv[0] -eq '-') { '' } else { $kv[0] }) } } }
+  $m
+}
+function Save-Mine([string]$p, $m, $names) {
+  $old = @(); if (Test-Path -LiteralPath $p) { $old = @(Get-Content -LiteralPath $p -Encoding UTF8) }
+  $keep = @($old | Where-Object { $kv = $_ -split "`t", 2; -not ($kv.Count -eq 2 -and $names.ContainsKey((Mine-Key $kv[1]))) })
+  $add = @($names.Keys | ForEach-Object { $(if ($names[$_].Code) { $names[$_].Code } else { '-' }) + "`t" + $names[$_].Name })
+  [IO.File]::WriteAllLines($p, [string[]]($keep + $add), (New-Object Text.UTF8Encoding($true)))
+}
 function Suggest($rules, [string]$name) {
   $script:hitKw = ''
+  $k = Mine-Key $name
+  if ($script:Mine -and $script:Mine.ContainsKey($k)) { $script:hitKw = '上次你選的'; return $script:Mine[$k] }
   foreach ($it in $rules.Items) {
     foreach ($kw in $it.Kws) { $m = [regex]::Match($name, $kw, 'IgnoreCase'); if ($m.Success) { $script:hitKw = $m.Value; return $it.Code } }
   }
   ''
 }
-$Rules = Load-Rules $RulesPath
 function Norm($s) { ([string]$s -replace '\s', '') }
+$Rules = Load-Rules $RulesPath
+$Mine = Load-Mine $MinePath
 
 # ---------- 匯出的表格 → 每一列的手術名稱、大項、細項 ----------
 # $cell＝{ param($r,$c) 回傳文字 }（從 0 算）；找有「手術名稱」的欄名列，往下讀到空白列
@@ -404,6 +423,8 @@ if ($steps.Count -lt 2) { Stop-Run ('表格下面找到 ' + $steps.Count + ' 個
 $s1 = $steps[0]; $s2 = $steps[1]
 $s1Items = @([TiWin]::ComboItems($s1))
 $s1Idx = -1; for ($i = 0; $i -lt $s1Items.Count; $i++) { if ((Norm $s1Items[$i]) -match [regex]::Escape($Rules.Step1)) { $s1Idx = $i; break } }
+# 項目代碼的科別（9-5 → 9）在 Step1 的第幾個：Step1 選項開頭是科別號碼（例如「9 泌尿科」）
+function Dept-Idx([string]$code) { $d = ($code -split '-')[0]; for ($k = 0; $k -lt $s1Items.Count; $k++) { if ($s1Items[$k] -match ('^\s*' + [regex]::Escape($d) + '(\s|$)')) { return $k } }; -1 }
 Say ('Step1 選項 ' + $s1Items.Count + ' 個，「' + $Rules.Step1 + '」' + $(if ($s1Idx -ge 0) { '在第 ' + ($s1Idx + 1) + ' 個' } else { '找不到' }) + '；目前選：' + (Combo-Text $s1) + '　Step2 目前：' + (Combo-Text $s2))
 if ($s1Idx -lt 0) { Stop-Run ('Step1 沒有含「' + $Rules.Step1 + '」的選項') }
 
@@ -415,8 +436,9 @@ $plan = @(); $i = 0
 foreach ($x in $ex[0].Rows) {
   $code = Suggest $Rules $x.Name
   $done = ($x.Small -ne '')
-  $plan += , @{ Row = $i; Name = $x.Name; Code = $code; Done = $done }
-  $show = '第 ' + ($i + 1) + ' 列｜' + (Mask $x.Name 160) + '｜' + $(if ($done) { '已選過，跳過' } elseif ($code) { '→ ' + $code + '（因為有「' + $script:hitKw + '」）' } else { '→ 沒有符合，留給你選' }) + '｜大項：' + (Mask $x.Big) + '　細項：' + (Mask $x.Small)
+  $why = $script:hitKw
+  $plan += , @{ Row = $i; Name = $x.Name; Code = $code; Done = $done; Why = $why }
+  $show = '第 ' + ($i + 1) + ' 列｜' + (Mask $x.Name 160) + '｜' + $(if ($done) { '已選過，跳過' } elseif ($code) { '→ ' + $code + $(if ($why -eq '上次你選的') { '（上次你選的）' } else { '（因為有「' + $why + '」）' }) } elseif ($why -eq '上次你選的') { '→ 上次你選不選' } else { '→ 沒有符合，留給你選' }) + '｜大項：' + (Mask $x.Big) + '　細項：' + (Mask $x.Small)
   Say $show $(if ($code -or $done) { '' } else { 'Yellow' })
   $i++
 }
@@ -432,6 +454,75 @@ if ($Mode -eq 'Check') {
   Say '只看不點：什麼都沒選、沒按。確認上面的建議沒問題，再雙擊 train-item-one.bat 先選一列試試。' 'Green'
   Save-Log; exit 0
 }
+
+# ---------- Fill：先開對照選單讓你確認每台刀的項目 ----------
+function Pick-Items($plan, $names) {
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $none = '（不選）'
+  $f = New-Object Windows.Forms.Form
+  $f.Text = '手術訓練項目：確認每台刀要選的項目（按「開始點選」後才會動 ipo221）'; $f.Width = 980; $f.Height = 460; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
+  $g = New-Object Windows.Forms.DataGridView
+  $g.Dock = 'Fill'; $g.AllowUserToAddRows = $false; $g.AllowUserToDeleteRows = $false; $g.RowHeadersVisible = $false; $g.AutoSizeColumnsMode = 'Fill'; $g.EditMode = 'EditOnEnter'; $g.SelectionMode = 'CellSelect'
+  $c0 = New-Object Windows.Forms.DataGridViewTextBoxColumn; $c0.HeaderText = '列'; $c0.ReadOnly = $true; $c0.FillWeight = 6
+  $c1 = New-Object Windows.Forms.DataGridViewTextBoxColumn; $c1.HeaderText = '手術名稱'; $c1.ReadOnly = $true; $c1.FillWeight = 64
+  $c2 = New-Object Windows.Forms.DataGridViewComboBoxColumn; $c2.HeaderText = '訓練項目（點一下可以改，也能選別科）'; $c2.FillWeight = 30; $c2.FlatStyle = 'Flat'
+  $c2.MaxDropDownItems = 30
+  [void]$c2.Items.Add($none); foreach ($nm in $names) { [void]$c2.Items.Add($nm) }
+  [void]$g.Columns.Add($c0); [void]$g.Columns.Add($c1); [void]$g.Columns.Add($c2)
+  foreach ($p in $plan) {
+    $val = $none
+    if (-not $p.Done -and $p.Code) { $hit = @($names | Where-Object { $_ -match (Code-Rx $p.Code) }); if ($hit.Count) { $val = $hit[0] } }
+    $k = $g.Rows.Add(@([string]($p.Row + 1), ($p.Name + $(if ($p.Done) { '　〔已選過，跳過〕' } else { '' })), $val))
+    if ($p.Done) { $g.Rows[$k].ReadOnly = $true; $g.Rows[$k].DefaultCellStyle.ForeColor = [Drawing.Color]::Gray }
+    elseif ($val -eq $none) { $g.Rows[$k].DefaultCellStyle.BackColor = [Drawing.Color]::LightYellow }
+  }
+  $bar = New-Object Windows.Forms.FlowLayoutPanel; $bar.Dock = 'Bottom'; $bar.Height = 44; $bar.FlowDirection = 'RightToLeft'
+  $ok = New-Object Windows.Forms.Button; $ok.Text = '開始點選'; $ok.Width = 120; $ok.Height = 32; $ok.DialogResult = 'OK'
+  $no = New-Object Windows.Forms.Button; $no.Text = '取消'; $no.Width = 90; $no.Height = 32; $no.DialogResult = 'Cancel'
+  $tip = New-Object Windows.Forms.Label; $tip.Text = '黃色＝沒有對到，請選一下。選過的對照會記在這台電腦，下次同樣的手術自動帶入。批次存檔還是你自己按。'; $tip.AutoSize = $true; $tip.Padding = New-Object Windows.Forms.Padding(0, 10, 20, 0)
+  $bar.Controls.AddRange(@($ok, $no, $tip)); $f.AcceptButton = $ok; $f.CancelButton = $no
+  $f.Controls.Add($g); $f.Controls.Add($bar)
+  if ($f.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { return $null }
+  $g.EndEdit() | Out-Null
+  $out = @()
+  for ($i = 0; $i -lt $plan.Count; $i++) { $v = [string]$g.Rows[$i].Cells[2].Value; $out += $(if ($v -eq $none -or $v -eq '') { '' } else { ($v -split '\s+')[0] }) }
+  , $out
+}
+# 各科的 Step2 項目：存在 train-item-lists.txt（只有科別和項目名稱）；沒有或 Step1 選項變了才重讀。
+# 重讀＝Step1 逐一選每一科、讀 Step2 的選項，讀完把兩個下拉選單改回原本的樣子（還沒存檔，不會寫進紀錄）
+$ListPath = Join-Path $Root 'train-item-lists.txt'
+function Load-Lists {
+  if (-not (Test-Path -LiteralPath $ListPath)) { return $null }
+  $l = @(Get-Content -LiteralPath $ListPath -Encoding UTF8)
+  if (-not $l.Count -or $l[0] -ne ('#Step1 ' + (($s1Items | ForEach-Object { Norm $_ }) -join '|'))) { return $null }
+  , @($l | Select-Object -Skip 1 | Where-Object { $_ -match '^\d+-\d+\s' })
+}
+function Read-Lists {
+  $o1 = [TiWin]::ComboSel($s1); $o2 = [TiWin]::ComboSel($s2); $all = @()
+  for ($k = 0; $k -lt $s1Items.Count; $k++) {
+    if ((Norm $s1Items[$k]) -eq '') { continue }
+    [TiWin]::SelectCombo($s1, $k); Start-Sleep -Milliseconds 500
+    if ([TiWin]::ComboSel($s1) -ne $k) { Say ('讀不到「' + (Norm $s1Items[$k]) + '」的項目') 'Yellow'; continue }
+    $all += @([TiWin]::ComboItems($s2) | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ -match '^\d+-\d+\s' })
+  }
+  [TiWin]::SelectCombo($s1, $o1); Start-Sleep -Milliseconds 500; [TiWin]::SelectCombo($s2, $o2); Start-Sleep -Milliseconds 300
+  try { [IO.File]::WriteAllLines($ListPath, [string[]](@('#Step1 ' + (($s1Items | ForEach-Object { Norm $_ }) -join '|')) + $all), (New-Object Text.UTF8Encoding($true))) } catch { }
+  Say ('讀到 ' + $all.Count + ' 個訓練項目（各科），存在 ' + $ListPath) 'DarkGray'
+  , $all
+}
+$names = Load-Lists
+if ($null -eq $names -or -not $names.Count) { $names = Read-Lists }
+if (-not $names.Count) { $names = $Rules.Names }
+if (-not $names.Count) { Stop-Run '讀不到 Step2 的項目，train-item-rules.txt 也沒有「項目 = …」那一行' }
+$picked = Pick-Items $plan $names
+if ($null -eq $picked) { Stop-Run '你按了取消，什麼都沒點' }
+$save = @{}
+for ($i = 0; $i -lt $plan.Count; $i++) {
+  if ($plan[$i].Done) { continue }
+  $plan[$i].Code = $picked[$i]
+  $save[(Mine-Key $plan[$i].Name)] = @{ Name = (($plan[$i].Name -replace "[`t`r`n]", ' ').Trim()); Code = $picked[$i] }
+}
+try { Save-Mine $MinePath $Mine $save; Say ('對照已記在 ' + $MinePath + '（只有手術名稱和項目）') 'DarkGray' } catch { Say ('對照沒記下來：' + $_.Exception.Message) 'Yellow' }
 
 # ---------- Fill：一列一列選 ----------
 $known = @{}; foreach ($t in [TiWin]::Tops()) { $known[[string]$t] = $true }
@@ -450,8 +541,10 @@ foreach ($p in $todo) {
   $sel = Sel-Row (Grid-Lines $main $grid) $geo
   if ($sel -ne $p.Row) { Stop-Run ($tag + '點了以後選起來的是' + $(if ($sel -lt 0) { '看不出哪一列' } else { '第 ' + ($sel + 1) + ' 列' }) + '，不是這一列') }
   # Step1
-  if ([TiWin]::ComboSel($s1) -ne $s1Idx) { [TiWin]::SelectCombo($s1, $s1Idx); Start-Sleep -Milliseconds 600 }
-  if ([TiWin]::ComboSel($s1) -ne $s1Idx) { Stop-Run ($tag + 'Step1 讀回不是「' + $Rules.Step1 + '」') }
+  $di = Dept-Idx $p.Code
+  if ($di -lt 0) { Stop-Run ($tag + 'Step1 沒有「' + $p.Code + '」的科別') }
+  if ([TiWin]::ComboSel($s1) -ne $di) { [TiWin]::SelectCombo($s1, $di); Start-Sleep -Milliseconds 600 }
+  if ([TiWin]::ComboSel($s1) -ne $di) { Stop-Run ($tag + 'Step1 讀回不是「' + (Norm $s1Items[$di]) + '」') }
   # Step2
   $its = @([TiWin]::ComboItems($s2)); $j = -1
   for ($k = 0; $k -lt $its.Count; $k++) { if ($its[$k] -match (Code-Rx $p.Code)) { $j = $k; break } }
