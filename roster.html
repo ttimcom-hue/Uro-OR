@@ -485,10 +485,14 @@ const LS={get(k){try{return JSON.parse(localStorage.getItem('or:'+k))}catch(e){r
 let gs=LS.get('gsync');if(!window.OR_SITE&&(!gs||!gs.url))gs={url:SYNC_URL,token:'',on:true};
 const on=()=>gs.on&&gs.url;
 const AQ=()=>window.AUTH?AUTH.q():'',AB=o=>window.AUTH?AUTH.body(o):o;
+/* 唯讀（2026-12-29）：沒登入或不是核可帳號＝只能看班表，不能改。伺服器（Code.gs 的 rosterPub_／rosterDeny_）也只回傳班表欄位、拒收寫入；
+   伺服器給的唯讀版本帶 _ro，也當唯讀（登入過期時）。各院版（OR_SITE）不受影響。 */
+const RO=()=>!window.OR_SITE&&(!!window.AUTH&&(AUTH.known()?AUTH.need():!(AUTH.me()&&AUTH.me().ok))||!!(S.mon&&S.mon._ro)||!!(S.cfg&&S.cfg._ro));
+const roMsg='沒登入只能看班表。要預班、換班或排班，請按右上「🔑 登入」。';
 const q_=k=>gs.url+(gs.url.includes('?')?'&':'?')+k+'&token='+encodeURIComponent(gs.token||'')+AQ();
 async function get(key){const r=await fetch(q_('key='+encodeURIComponent(key)));const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value}
 async function getMany(keys){try{const r=await fetch(q_('keys='+encodeURIComponent(keys.join(','))));const j=await r.json();if(j.ok&&j.value&&typeof j.value==='object'&&!Array.isArray(j.value))return keys.map(k=>({status:'fulfilled',value:j.value[k]??null}))}catch(e){}return Promise.allSettled(keys.map(get))}
-async function set(key,value){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',key,value}))});const j=await r.json();if(!j.ok)throw new Error(j.err||'fail')}
+async function set(key,value){if(RO())throw new Error('ro');const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token||'',key,value}))});const j=await r.json();if(!j.ok)throw new Error(j.err||'fail')}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -603,7 +607,7 @@ function holInp(){const f=ym+'-01',n=RE.daysIn(ym),t=ym+'-'+pad(n),lb={},lbp={},
 /* 註記（不可／盡量不要／想值）：自己填的（p 文件）＋總醫師在班表上填的（優先，'ok'＝取消） */
 function ownReq(){const R={};Object.entries(S.pd||{}).forEach(([id,o])=>{if(o&&o.req)R[id]=Object.assign({},o.req)});
  Object.entries(MON().req||{}).forEach(([id,o])=>Object.entries(o||{}).forEach(([d,v])=>{R[id]=R[id]||{};if(v==='ok')delete R[id][d];else R[id][d]=v}));return R}
-function reqAll(){const L=leaveMap(),R=ownReq();
+function reqAll(){if(RO())return{req:{},L:{}};const L=leaveMap(),R=ownReq();
  residents().forEach(p=>{const nd=String(rc(p).nodow||'');if(!nd)return;for(let d=1;d<=RE.daysIn(ym);d++)if(nd.includes(DOW[RE.dowOf(RE.dsOf(ym,d))])){const o=R[p.id]=R[p.id]||{};if(!o[d]&&((MON().req||{})[p.id]||{})[d]!=='ok')o[d]='x'}});Object.entries(L).forEach(([id,o])=>Object.entries(o).forEach(([d,x])=>{R[id]=R[id]||{};if(x.v==='x'||!R[id][d])R[id][d]=x.v}));return{req:R,L}}
 /* 上個月底值班：上個月的班表 → 沒有就看調度板／外科部值班表 → 再沒有就手動填（mon.pv{'0'＝最後一天,'-1','-2'：[id]}，手動優先） */
 const prevAsg=()=>{const pm=S.prev;if(pm&&pm.asg&&Object.keys(pm.asg).length)return{src:'上個月的班表',asg:pm.asg};const pym=RE.addMonth(ym,-1),x=existingDuty(RE.days(pym,CFG(),{}),pym),asg={};Object.entries(x.out).forEach(([d,o])=>asg[d]={icu:Object.assign({},o.ic),or:o.or});return{src:x.src,asg}};
@@ -616,7 +620,7 @@ const targetsNow=D=>{const c=slotCounts(D);return RE.targets(engPeople(),c.i,c.o
 const erNow=D=>RE.erPick(D,MON().asg||{},MON().er||{},rules().er,CFG().units);
 const offDays=()=>{const o={};Object.entries(leaveMap()).forEach(([id,m])=>Object.entries(m).forEach(([d,x])=>{if(x.v==='x')(o[id]=o[id]||{})[d]=1}));return o};
 const inp=()=>({...holInp(),req:reqAll().req,ppl:engPeople(),prev:prevDuty(),rules:rules(),leave:offDays(),name:nameOf});
-function issues(D){return RE.check(D,MON().asg||{},inp()).concat(wardDiff(D))}
+function issues(D){if(RO())return[];return RE.check(D,MON().asg||{},inp()).concat(wardDiff(D))}
 /* 班表上的人名 → 住院醫師 id（全名、簡稱、全名結尾是簡稱；三字以上錯一個字也算，但只能對到一個人） */
 function idByName(name){name=String(name||'').replace(/\s|醫師$/g,'');if(!name)return null;const R=allPeople().filter(p=>p.role==='R'||dutyMan(p));
  const hit=R.find(p=>p.full===name||p.n===name||(p.full&&name.endsWith(p.n)&&p.n.length>=2)||(name.length>=2&&p.full&&p.full.endsWith(name)));if(hit)return hit.id;
@@ -663,7 +667,7 @@ function importExisting(){const D=DAYS(),{out,src}=existingDuty(D);const n=Objec
 
 /* ---------- 存檔 ---------- */
 function snapshot(){undo.push(JSON.stringify(MON()));if(undo.length>40)undo.shift()}
-function mut(fn,logText){S.imp=[];snapshot();const m=MON();fn(m);if(m.pub&&logText){m.log=m.log||[];m.log.push({t:Date.now(),s:logText});if(m.log.length>200)m.log=m.log.slice(-200)}
+function mut(fn,logText){if(RO()){msg=roMsg;render();return}S.imp=[];snapshot();const m=MON();fn(m);if(m.pub&&logText){m.log=m.log||[];m.log.push({t:Date.now(),s:logText});if(m.log.length>200)m.log=m.log.slice(-200)}
  m.ts=Date.now();LS.set('roster/'+ym,m);queueSave();render()}
 function queueSave(){dirty=1;clearTimeout(saveT);saveT=setTimeout(saveNow,900);render0()}
 async function saveNow(){if(!on()){dirty=0;return}clearTimeout(saveT);const m=MON(),k='roster/'+ym;
@@ -674,7 +678,7 @@ function outOf(D){const m=MON(),er=erNow(D),out={};D.forEach(dy=>{const a=(m.asg
   CFG().units.concat(Object.keys(a.icu||{})).forEach(u=>{if((a.icu||{})[u]&&!icu[u])icu[u]=a.icu[u]});if(!or.length&&!Object.keys(icu).length)return;out[dy.d]={or,icu,er:er[dy.d]||''}});return out}
 /* 規則大家都能改：存檔前先讀雲端最新的一份，別人剛改過就把自己的修改套在他的上面（不整份蓋掉）；logText 會記在 cfg.rlog（規則頁「最近的修改」） */
 let cfgPend=[],cfgTs=null,cfgQ=Promise.resolve();
-function saveCfg(fn,logText){const t=Date.now(),by=me?nameOf(me):'';const ap=c=>{fn(c);if(logText)c.rlog=(c.rlog||[]).concat({t,by,s:String(logText).slice(0,200)}).slice(-60);c.ts=Date.now()};
+function saveCfg(fn,logText){if(RO()){msg=roMsg;render();return cfgQ}const t=Date.now(),by=me?nameOf(me):'';const ap=c=>{fn(c);if(logText)c.rlog=(c.rlog||[]).concat({t,by,s:String(logText).slice(0,200)}).slice(-60);c.ts=Date.now()};
  ap(CFG());LS.set('roster/cfg',CFG());render();if(!on())return cfgQ;cfgPend.push(ap);
  return cfgQ=cfgQ.then(async()=>{const n=cfgPend.length;if(!n)return;saving++;render0();try{const rm=await get('roster/cfg');if(rm&&rm.ts&&rm.ts!==cfgTs){S.cfg=rm;fixCfg();cfgPend.forEach(f=>f(rm));LS.set('roster/cfg',rm);render()}
   const c=CFG(),k=cfgPend.length,ts=c.ts;await set('roster/cfg',c);cfgTs=ts;cfgPend.splice(0,k);if(S.err==='save')S.err=''}catch(e){S.err='save'}saving--;render0()})}
@@ -683,7 +687,7 @@ addEventListener('pagehide',()=>{if(dirty)try{navigator.sendBeacon&&navigator.se
 
 /* 個人文件（預班、換班申請）：只有本人（或目前選「我是」的人）寫 */
 const pT={},pKey=(id,m)=>'roster/'+(m||ym)+'/p/'+id;
-function setP(id,fn){const o=S.pd[id]=S.pd[id]||{};fn(o);o.ts=Date.now();const k=pKey(id);LS.set(k,o);if(on()){clearTimeout((pT[k]||{}).t);pT[k]={v:o,t:setTimeout(()=>sendP(k),600)}}render()}
+function setP(id,fn){if(RO()){msg=roMsg;render();return}const o=S.pd[id]=S.pd[id]||{};fn(o);o.ts=Date.now();const k=pKey(id);LS.set(k,o);if(on()){clearTimeout((pT[k]||{}).t);pT[k]={v:o,t:setTimeout(()=>sendP(k),600)}}render()}
 async function sendP(k){const x=pT[k];if(!x)return;clearTimeout(x.t);const ts=x.v.ts;try{saving++;render0();await set(k,x.v);if(pT[k]===x&&x.v.ts===ts)delete pT[k];if(S.err==='save')S.err=''}catch(e){S.err='save';if(pT[k]===x)x.t=setTimeout(()=>sendP(k),15000)}saving--;render0()}
 addEventListener('pagehide',()=>{Object.entries(pT).forEach(([k,x])=>{try{navigator.sendBeacon&&navigator.sendBeacon(gs.url,JSON.stringify(AB({token:gs.token||'',key:k,value:x.v})))}catch(e){}})});
 async function loadP(m){const ids=residents().map(p=>p.id),ks=ids.map(id=>pKey(id,m)),out={};let v=[];
@@ -691,13 +695,14 @@ async function loadP(m){const ids=residents().map(p=>p.id),ks=ids.map(id=>pKey(i
  if(m!==ym)return;ids.forEach((id,i)=>{if(pT[ks[i]]){out[id]=pT[ks[i]].v;return}const rv=v[i]&&v[i].status==='fulfilled'?v[i].value:null,o=newer(rv,LS.get(ks[i]))||(on()&&v[i]&&v[i].status!=='fulfilled'?S.pd[id]:null);if(o)out[id]=o});S.pd=out}
 
 /* ---------- 載入 ---------- */
-const newer=(a,b)=>!a?b:!b?a:(+a.ts||0)>=(+b.ts||0)?a:b;
+const lsRo=x=>x&&x._ro&&!RO()?null:x;
+const newer=(a,b)=>(b=lsRo(b),!a?b:!b?a:(+a.ts||0)>=(+b.ts||0)?a:b);
 async function load(){const ym0=ym,keys=['common/people','roster/cfg','roster/'+ym,'roster/'+RE.addMonth(ym,-1),'config/main','meeting/cal'];for(let i=2;i<=6;i++)keys.push('roster/'+RE.addMonth(ym,-i));keys.push('roster/rep','calendar/events','meeting/plan');
  S.cfg=newer(null,LS.get('roster/cfg'))||S.cfg;if(SITE_)fixCfg();S.mon=LS.get('roster/'+ym)||S.mon;
  if(window.OR_SITE)S.board=(LS.get('config/main')||{}).cfg||null;
  if(!on()){S.loading=false;if(window.OR_SITE){S.prev=LS.get('roster/'+RE.addMonth(ym,-1));S.hist={};for(let i=1;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=LS.get('roster/'+RE.addMonth(ym,-i));fixCfg();await loadP(ym)}else S.err='nosync';render();return}
  try{const r=await getMany(keys);if(ym0!==ym)return;const v=i=>r[i]&&r[i].status==='fulfilled'?r[i].value:null;
-  S.people=v(0)||S.people;cfgTs=v(1)?v(1).ts:null;const c=newer(v(1),LS.get('roster/cfg'));if(c)S.cfg=c;
+  S.people=v(0)||S.people;cfgTs=v(1)?v(1).ts:null;const c=newer(v(1),LS.get('roster/cfg'));if(c){S.cfg=c;fixCfg()}
   if(!dirty){const m=newer(v(2),LS.get('roster/'+ym));S.mon=m||{};if(m&&v(2)&&m!==v(2)&&(+m.ts||0)>(+v(2).ts||0)){dirty=1;queueSave()}}
   S.prev=v(3);S.board=(v(4)||{}).cfg||(window.OR_SITE?S.board:null);S.mcal=v(5);S.hist={};S.hist[RE.addMonth(ym,-1)]=v(3);for(let i=2;i<=6;i++)S.hist[RE.addMonth(ym,-i)]=v(4+i);S.cale=v(12)||S.cale;S.mplan=v(13)||S.mplan;if(!window.OR_SITE&&window.repLoaded)repLoaded(v(11));
   S.next=await get('roster/'+RE.addMonth(ym0,1)).catch(()=>null);await loadP(ym0);if(ym0!==ym)return;
@@ -977,9 +982,9 @@ function verCard(){const V=S.ver;return `<section class="card"><h2>💾 版本 <
 const REP=window.OR_SITE||!window.repPage?[]:[['rep','🎤 報告'],['fw','🧑‍⚕️ R 跟主治'],['ag','📅 所有晨會'],['bal','⚖️ 累計・規則']];
 const TABS=[['grid','📋 班表',[['grid','📋 值班'],['sat','🗓️ 週六人力'],['lv','🏖️ 年休・過年'],['stats','📊 統計']]],['my','🙋 預班・換班'],...(REP.length?[['rep','🎤 報告',REP]]:[]),['out','📤 匯出・公告'],['set','⚙️ 設定',[['set','👥 人員與需求'],['rule','📜 規則']]]];
 const emo=v=>v.replace(/^(\S+) /,'<span class="em">$1 </span>'),grpOf=t=>TABS.find(g=>g[0]===t||(g[2]||[]).some(x=>x[0]===t))||TABS[0],isRep=()=>REP.some(x=>x[0]===tab);
-function navTabs(){const g=grpOf(tab)[0];return TABS.map(([k,v])=>`<a href="#t=${k}&m=${ym}" data-act="tab" data-v="${k}" ${g===k?'aria-current="page"':''}>${emo(v)}${k==='my'&&!S.loading&&mySwN()?` <span class="nb">${mySwN()}</span>`:''}</a>`).join('')
+function navTabs(){const g=grpOf(tab)[0];return TABS.filter(x=>!RO()||x[0]==='grid').map(([k,v])=>`<a href="#t=${k}&m=${ym}" data-act="tab" data-v="${k}" ${g===k?'aria-current="page"':''}>${emo(v)}${k==='my'&&!S.loading&&mySwN()?` <span class="nb">${mySwN()}</span>`:''}</a>`).join('')
  +'<span class="sep"></span><a class="ext" href="hub.html">🏠 科務入口</a>'}
-function subTabs(){const g=grpOf(tab),L=(g[2]||[]).filter(([k])=>k!=='sat'||satOn()),n=g[0]==='rep'?repOffN():0;return L.length<2?'':`<nav class="sub2 noprint" aria-label="${esc(g[1])}的分頁">${L.map(([k,v])=>`<button class="${tab===k?'on':''}" data-act="tab" data-v="${k}" ${tab===k?'aria-current="page"':''}>${emo(v)}${k==='ag'&&n?` <span class="nb">${n}</span>`:''}</button>`).join('')}</nav>`}
+function subTabs(){const g=grpOf(tab),L=(g[2]||[]).filter(([k])=>(k!=='sat'||satOn())&&!(RO()&&k==='lv')),n=g[0]==='rep'?repOffN():0;return L.length<2?'':`<nav class="sub2 noprint" aria-label="${esc(g[1])}的分頁">${L.map(([k,v])=>`<button class="${tab===k?'on':''}" data-act="tab" data-v="${k}" ${tab===k?'aria-current="page"':''}>${emo(v)}${k==='ag'&&n?` <span class="nb">${n}</span>`:''}</button>`).join('')}</nav>`}
 /* 少用的卡片收起來：把 <section class="card"><h2>…</h2>… 換成可以展開的 details。op(標題)＝預設要不要打開，null＝不收；開關過的記在 FD */
 const FD={};
 const fold=(h,op)=>h.replace(/<section class="card"( id="[^"]*")?><h2>([\s\S]*?)<\/h2>([\s\S]*?)<\/section>/g,(a,id,t,x)=>{const o=op(t,x),k=tab+t.replace(/<small[\s\S]*$/,'').replace(/<[^>]*>|[\d\s]/g,'');return o===null?a:`<details class="card fd"${id||''} data-fd="${esc(k)}" ${(k in FD?FD[k]:o)?'open':''}><summary><h2>${t}</h2></summary>${x}</details>`});
@@ -994,15 +999,15 @@ function stepBar(D){const m=MON(),a=m.asg||{},pre=shown().filter(p=>!(S.pd[p.id]
  L.push(['out','公告',!!m.pub,'還沒公告']);
  return `<nav class="steps noprint" aria-label="${+ym.slice(5)} 月排班進度">${L.map(([k,n,ok,t],i)=>`<button class="${ok?'ok':''} ${tab===k?'on':''}" data-act="tab" data-v="${k}"><b>${ok?'✓':i+1} ${n}</b><small>${ok?'完成':t}</small></button>`).join('')}</nav>`}
 function render0(){const e=$('#sync');if(e)e.textContent=busy||(saving?'儲存中…':dirty?'尚未儲存…':S.loading?'讀取中…':S.err==='conn'?'無法連上同步，顯示可能不是最新':S.err==='save'?'⚠️ 儲存失敗，稍後會再試':S.err==='nosync'?'未設定同步（只存在這台裝置）':'已同步')}
-function render(){render0();$('#sub').textContent='值班、門診、輪訓；排好帶入刀房調度板';$('#tabs').innerHTML=navTabs();
+function render(){if(RO()){edit=false;pop=null;dlg=null}render0();$('#sub').textContent='值班、門診、輪訓；排好帶入刀房調度板';$('#tabs').innerHTML=navTabs();
  $('#tools').innerHTML=`${window.AUTH?AUTH.badge('hub.html#me'):''}<label class="sub" style="display:flex;gap:4px;align-items:center">我是<select data-ch="me" aria-label="我是"><option value="">（選擇）</option>${residents().map(p=>`<option value="${esc(p.id)}" ${me===p.id?'selected':''}>${esc(nameOf(p.id))}</option>`).join('')}</select></label><a href="#" class="hbtn" data-share>🔗 分享</a>${isStand()?'':'<a href="#" class="hbtn" data-inst>📲 加到主畫面</a>'}`;
  if(S.loading&&!S.mon){$('#app').innerHTML='<p class="note">讀取中…</p>';return}
  const m=MON(),D=DAYS();
  const bar=`<div class="bar"><span class="mon"><button class="btn s" data-act="mon" data-n="-1" aria-label="上個月">◀</button><span class="ttl">${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月</span><button class="btn s" data-act="mon" data-n="1" aria-label="下個月">▶</button></span>
   ${isRep()||grpOf(tab)[0]==='set'?'':m.pub?`<span class="chip g">✓ 已公告 ${new Date(m.pub.ts).toLocaleDateString('zh-TW')}</span>`:'<span class="chip a">草稿</span>'}
   ${tab==='grid'&&!edit?`<span class="seg"><button class="${view!=='cal'?'on':''}" data-act="view" data-v="grid">表格</button><button class="${view==='cal'?'on':''}" data-act="view" data-v="cal">月曆</button></span>`:''}
-  ${/^(stats|rule|out)$/.test(tab)?'':`<button class="btn s ${edit?'p':''}" data-act="edit" ${edit?'title="再按一次結束編輯"':''}>${edit?'✓ 編輯中':'✏️ 編輯'}</button>`}</div>`+(edit&&grpOf(tab)[0]!=='set'?stepBar(D):'');
- $('#app').innerHTML=subTabs()+bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(/^(grid|sat|stats|my)$/.test(tab)&&(S.imp||[]).length?`<p class="note noprint" id="impNote">📥 這個月還沒在這裡排過，先顯示已匯入的資料：${esc(S.imp.join('、'))}。要修改按「✏️ 編輯」，改了才會存成排班的班表。</p>`:'')+(tab==='stats'?statsPage(D):tab==='set'?fold(setPage(D),(t,x)=>SITE_&&/每天需要/.test(t)?null:/^📆|每天需要|週末與假日|^🎉/.test(t)?x.includes('本月名冊不一致'):null):tab==='out'?fold(outPage(D),t=>/^(📣|📤)/.test(t)?null:false):tab==='my'?myPage(D):isRep()?repPage():tab==='sat'&&satOn()?satPage(D):tab==='lv'?fold(lvPage(D),t=>/^🎌/.test(t)?false:null):tab==='rule'?fold(rulePage(D),t=>!/^🕘/.test(t)&&innerWidth>760):gridPage(D))+`<p class="note noprint more2">其他網站：<a href="calendar.html">📆 行事曆</a><a href="./">🗓️ 刀房調度板</a><a href="hub.html?from=roster#fb">💬 意見回饋</a></p>`+popHtml()+dlgHtml()}
+  ${/^(stats|rule|out)$/.test(tab)||RO()?'':`<button class="btn s ${edit?'p':''}" data-act="edit" ${edit?'title="再按一次結束編輯"':''}>${edit?'✓ 編輯中':'✏️ 編輯'}</button>`}</div>`+(edit&&grpOf(tab)[0]!=='set'?stepBar(D):'');
+ $('#app').innerHTML=subTabs()+bar+(msg?`<div class="card noprint" style="margin-bottom:10px;border-color:var(--scrub)" role="status">${esc(msg)} <button class="btn s" data-act="msgx" aria-label="關閉">✕</button></div>`:'')+(/^(grid|sat|stats|my)$/.test(tab)&&(S.imp||[]).length?`<p class="note noprint" id="impNote">📥 這個月還沒在這裡排過，先顯示已匯入的資料：${esc(S.imp.join('、'))}。要修改按「✏️ 編輯」，改了才會存成排班的班表。</p>`:'')+(RO()&&(grpOf(tab)[0]!=='grid'||tab==='lv')?AUTH.lockCard('登入後才能預班、換班、排班'):tab==='stats'?statsPage(D):tab==='set'?fold(setPage(D),(t,x)=>SITE_&&/每天需要/.test(t)?null:/^📆|每天需要|週末與假日|^🎉/.test(t)?x.includes('本月名冊不一致'):null):tab==='out'?fold(outPage(D),t=>/^(📣|📤)/.test(t)?null:false):tab==='my'?myPage(D):isRep()?repPage():tab==='sat'&&satOn()?satPage(D):tab==='lv'?fold(lvPage(D),t=>/^🎌/.test(t)?false:null):tab==='rule'?fold(rulePage(D),t=>!/^🕘/.test(t)&&innerWidth>760):gridPage(D))+`<p class="note noprint more2">其他網站：<a href="calendar.html">📆 行事曆</a><a href="./">🗓️ 刀房調度板</a><a href="hub.html?from=roster#fb">💬 意見回饋</a></p>`+popHtml()+dlgHtml()}
 
 function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=erNow(D),iss=issues(D),badSet=new Set(iss.filter(x=>x.lv==='err'&&x.pid&&x.d).map(x=>x.d+'|'+x.pid));
  const ppl=P.length?P:[];const missUnit=(dy,u)=>dy.icu.includes(u)&&!((m.asg||{})[dy.d]||{icu:{}}).icu[u];
@@ -1021,13 +1026,13 @@ function gridPage(D){const m=MON(),P=shown(),U=CFG().units,{req,L}=reqAll(),er=e
  const pal=edit?`<div class="pal noprint"><button class="go" data-act="auto" title="保留鎖定的班，其餘重排">⚡ 自動排班</button><button data-act="fill" title="現有的都不動，只補空格">➕ 只補空格</button><button data-act="undo" ${undo.length?'':'disabled'}>↩ 復原</button>
    <span class="lbl" style="margin-left:6px">點格子＝</span>${[['menu','☰ 選單'],['x','⬛ 不可'],['swap','⇄ 換班'],['clr','✕ 清除']].concat(palO?[]:more.filter(x=>x[0]===brush)).map(br).join('')}<button data-act="palO" aria-expanded="${palO}">${palO?'收起 ▴':'更多 ▾'}</button>
    ${palO?`<span class="brk"></span><span class="lbl">點格子＝</span>${more.map(br).join('')}<span class="brk"></span><span class="lbl">整個月</span><button data-act="plans" title="一次排三種，比較數字再挑">🎲 比較方案</button><button data-act="import" title="從刀房調度板或外科部值班表帶入已經有的值班">📥 帶入現有值班</button><button data-act="lockAll">📌 全部鎖定</button><button data-act="clearAuto">🧹 清除未鎖定</button>`:''}</div>`:'',none=!anyAsg(D);
- const tip=edit?(brush==='need'?('<p class="note noprint">需求模式：點右邊「'+RE.N.iu+'」格子切換這天要不要派人；點「'+RE.N.o+'」格子指定'+RE.N.o2+'人數（0→1→2→自動）；點左邊日期切換 平日→週六→假日→自動。</p>'):brush==='swap'?'<p class="note noprint">換班：先點有班的格子，再點要換的人（同一天＝代班／互換；不同天＝兩人對調）。換完自動鎖定。</p>':''):`<p class="note noprint">要填不可值班的日子或找人換班，到上面「🙋 預班・換班」；總醫師排班按右上「✏️ 編輯」。點名字可以標出自己的那一欄。</p>`;
+ const tip=edit?(brush==='need'?('<p class="note noprint">需求模式：點右邊「'+RE.N.iu+'」格子切換這天要不要派人；點「'+RE.N.o+'」格子指定'+RE.N.o2+'人數（0→1→2→自動）；點左邊日期切換 平日→週六→假日→自動。</p>'):brush==='swap'?'<p class="note noprint">換班：先點有班的格子，再點要換的人（同一天＝代班／互換；不同天＝兩人對調）。換完自動鎖定。</p>':''):RO()?`<p class="note noprint">👀 ${esc(roMsg)}點名字可以標出自己的那一欄。</p>`:`<p class="note noprint">要填不可值班的日子或找人換班，到上面「🙋 預班・換班」；總醫師排班按右上「✏️ 編輯」。點名字可以標出自己的那一欄。</p>`;
  const leg=`<div class="legend"><span><i style="background:#111"></i>不可（休假自動帶入）</span><span>△ 盡量不要</span><span>○ 想值</span><span><i style="background:light-dark(#fff2cc,#3a3214)"></i>週六</span><span><i style="background:light-dark(#ffd966,#4a3a0c)"></i>週日・國定假日</span><span>● 左上小點＝鎖定（手動）</span><span style="color:var(--red)">缺＝還沒排</span></div>`;
  const mine=me&&!edit?myCard(D,er):'',pre=edit?prevCard()+preCard(D,req):'';
  const first=SITE_&&!CFG().pre&&!Object.keys(m.asg||{}).length?`<div class="card noprint" style="margin-bottom:10px"><b>第一次用？</b> 先選你們的排班方式、加入人員，再回來排班。 <button class="btn p" data-act="tab" data-v="set">開始設定</button></div>`:'';
  return `${first}${pal}${tip}${pre}${mine}<div class="printonly"><h2>${+ym.slice(0,4)} 年 ${+ym.slice(5)} 月 ${DEPT}${RE.N.m}班表</h2></div>
  ${view==='cal'&&!edit?calPage(D):`<div class="gwrap"><table class="g ${edit?'ed':''}"><thead>${head}</thead><tbody>${rows}</tbody><tfoot>${head}</tfoot></table></div>${leg}`}
- <div class="grid2 noprint" style="margin-top:12px"><section class="card"><h2>需要處理 <small>${none?'<span class="chip a">還沒排班</span>':nE?`<span class="chip r">${nE} 個問題</span>`:'<span class="chip g">沒有問題</span>'} ${nW&&!none?`<span class="chip a">${nW} 個提醒</span>`:''}</small></h2>${none?`<p class="note">這個月還沒有人排班。${edit?'預班收齊後按上面的「⚡ 自動排班」，排完會在這裡列出缺人和違規的地方。':'總醫師按「✏️ 編輯」就可以開始排。'}</p>`:iss.length?`<ul class="iss">${iss.slice(0,80).map(x=>`<li class="${x.lv}" ${x.d?`data-act="jump" data-d="${x.d}"`:''}>${x.d?`<b class="t">${md(x.d)}</b> `:''}${esc(x.msg)}</li>`).join('')}</ul>`:'<p class="note">全部排滿，沒有違反規則。</p>'}${(CFG().xr||[]).length?`<p class="note" style="margin-top:8px"><b>請自己確認的約定：</b></p><ul class="iss">${CFG().xr.map(x=>`<li class="info">${esc(x.t)}</li>`).join('')}</ul>`:''}</section>
+ <div class="grid2 noprint" style="margin-top:12px">${RO()?'':`<section class="card"><h2>需要處理 <small>${none?'<span class="chip a">還沒排班</span>':nE?`<span class="chip r">${nE} 個問題</span>`:'<span class="chip g">沒有問題</span>'} ${nW&&!none?`<span class="chip a">${nW} 個提醒</span>`:''}</small></h2>${none?`<p class="note">這個月還沒有人排班。${edit?'預班收齊後按上面的「⚡ 自動排班」，排完會在這裡列出缺人和違規的地方。':'總醫師按「✏️ 編輯」就可以開始排。'}</p>`:iss.length?`<ul class="iss">${iss.slice(0,80).map(x=>`<li class="${x.lv}" ${x.d?`data-act="jump" data-d="${x.d}"`:''}>${x.d?`<b class="t">${md(x.d)}</b> `:''}${esc(x.msg)}</li>`).join('')}</ul>`:'<p class="note">全部排滿，沒有違反規則。</p>'}${(CFG().xr||[]).length?`<p class="note" style="margin-top:8px"><b>請自己確認的約定：</b></p><ul class="iss">${CFG().xr.map(x=>`<li class="info">${esc(x.t)}</li>`).join('')}</ul>`:''}</section>`}
  ${miniStats(D)}</div>${logCard()}`}
 function prevCard(){const n=RE.daysIn(RE.addMonth(ym,-1)),pm=RE.addMonth(ym,-1),o=prevDuty(),src=prevAsg().src,man=Object.keys(MON().pv||{}).length,at=k=>Object.keys(o).filter(id=>o[id].includes(k)),none=!src&&!man;
  return `<details class="card noprint" id="pvBox" style="margin-bottom:10px" ${none?'open':''}><summary>🌙 上個月底誰值班：${none?'<span class="chip r">沒有資料，請填最後 3 天</span>':[-1,0].map(k=>`${+pm.slice(5)}/${n+k} ${esc(at(k).map(nameOf).join('、')||'—')}`).join('　')}</summary><p class="note">用來避免月底、月初連著值班，1 日是週六時也會看前一天。${src?`目前來自${esc(src)}，`:''}可以直接改，名字用「、」分隔。</p><div class="row">${[-2,-1,0].map(k=>`<label class="note">${+pm.slice(5)}/${n+k} <input data-ch="pv" data-k="${k}" value="${esc(at(k).map(nameOf).join('、'))}" placeholder="名字" aria-label="${+pm.slice(5)}/${n+k} 值班"></label>`).join('')}</div></details>`}
@@ -1377,7 +1382,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&(pop||swapSel||dlg)
 addEventListener('storage',e=>{if(e.key==='or:roster/'+ym&&!dirty){S.mon=LS.get('roster/'+ym);render()}});
 addEventListener('hashchange',()=>{const t=(location.hash.match(/t=(\w+)/)||[])[1];if(t&&t!==tab){tab=t;render()}});
 load();setInterval(()=>{if(!document.hidden&&!dirty&&!saving&&!pop&&!dlg&&!busy&&!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||''))load()},120000);
-if(window.AUTH){AUTH.init(gs.url,gs.token);addEventListener('auth:change',()=>{const pm=AUTH.prefs().rosterMe;if(pm&&!me)me=pm;render()})}
+if(window.AUTH){AUTH.init(gs.url,gs.token);let ro0=RO();addEventListener('auth:change',()=>{const pm=AUTH.prefs().rosterMe;if(pm&&!me)me=pm;
+ /* 登入／登出後權限變了：重新讀（登入後才拿得到完整的班表資料） */const ro=!window.OR_SITE&&!!window.AUTH&&(AUTH.known()?AUTH.need():!(AUTH.me()&&AUTH.me().ok));if(ro!==ro0){ro0=ro;if(!ro){if(S.mon&&S.mon._ro)S.mon=null;if(S.cfg&&S.cfg._ro)S.cfg=defCfg();if(S.rep&&S.rep._ro)S.rep=null}msg='';load();return}render()})}
 
 function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}
 /* 加到主畫面、分享、toast()、copyText() 在共用的 site.js */

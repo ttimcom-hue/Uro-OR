@@ -757,8 +757,21 @@ function authMine_(sess,b){const e=sessEmail_(sess);if(!e)throw new Error('auth'
     u.mine=m;userPut_(e,u)}
   return m}
 const MINE_OK_={hai:/^https:\/\/([a-z0-9-]+\.)*chimei\.org\.tw\/aoaigenir\/[^\s"'<>]*$/i};
-// 讀取：私密鍵一律不給，其他都開放
-function readKey_(k,sess){if(PRIVATE_KEY.test(k))return{deny:1};const v=dataGet_(k);return{v:v?JSON.parse(v):null}}
+// 讀取：私密鍵一律不給，其他都開放（排班 roster/ 沒有核可帳號時只給班表欄位，見 rosterPub_）
+function readKey_(k,sess){if(PRIVATE_KEY.test(k))return{deny:1};const v=dataGet_(k);let o=v?JSON.parse(v):null;if(ROSTER_KEY.test(k)&&!rosterOk_(sess))o=rosterPub_(k,o);return{v:o}}
+// ===== 住院醫師排班（roster.html）：沒登入（或不是核可帳號）只能看班表、不能改（2026-12-29 Tim 決定，不另外做分享連結） =====
+//   讀：只回傳畫班表需要的欄位（rosterPub_），加 _ro:1；預班、換班申請、版本、請假／不可值班、偏好、個人例外規則都不回傳。
+//   寫：roster/ 的鍵要核可帳號（canPHI_）；內容帶 _ro（唯讀版本）一律拒收，免得把刪過欄位的版本存回去。
+//   刀房調度板、科務入口、行事曆讀的 pub／out／ts 都保留，LINE 機器人在伺服器端直接讀，不受影響。
+const ROSTER_KEY=/^roster\//;
+function rosterOk_(sess){try{return canPHI_(sess)}catch(e){return false}}
+function rosterPub_(k,o){if(!o||typeof o!=='object')return o;const pick=(x,ks)=>{const r={};ks.forEach(f=>{if(x&&x[f]!==undefined)r[f]=x[f]});return r};
+  if(/^roster\/\d{4}-\d\d$/.test(k))return Object.assign(pick(o,['ts','dt','need','asg','er','sat','ev','pub','out']),{_ro:1});
+  if(k==='roster/cfg'){const r=pick(o,['ts','units','tpl','disp','nm','or2']);r.res={};Object.keys(o.res||{}).forEach(id=>{r.res[id]=pick(o.res[id],['icu','or','color','show','ord'])});return Object.assign(r,{_ro:1})}
+  if(k==='roster/rep'){const m={};Object.keys(o.m||{}).forEach(y=>{const x=o.m[y];if(x&&x.pub)m[y]={pub:x.pub,out:x.out}});return{m,_ro:1}}
+  return null}
+// 寫入排班：沒有權限回 err:'roster'（不回 'auth'，網頁收到 auth 會清掉登入）
+function rosterDeny_(k,v,sess){return ROSTER_KEY.test(k)&&(!rosterOk_(sess)||!!(v&&typeof v==='object'&&v._ro))}
 // 【注意】只要有 HtmlService 網頁（Google 網址版的各網頁），任何人都能用 google.script.run 呼叫「名稱不以 _ 結尾」的伺服器函式。
 //   所以讀資料、寫刀表、讀交班單的函式一律以 _ 結尾（dataGet_、dataSet_、hoRows_、handoffFor_、cancerImport_…），
 //   新增的伺服器函式也要照做；只有觸發器與選單用的才不加 _。
@@ -857,7 +870,8 @@ function doGet0_(e){const p=(e&&e.parameter)||{};
   if(p.action==='handoff'){if(!canPHI_(p.sess))return deny();return run(()=>handoffFor_(p.dates))}
   // ?keys=a,b,c：一次讀多個鍵（入口網頁載入用，只讀一次 data 工作表）；沒權限的鍵回 null 並列在 denied
   if(p.keys){const ks=String(p.keys).split(',').slice(0,40),denied=ks.filter(k=>PRIVATE_KEY.test(k));
-    const v=dataGetMany_(ks.filter(k=>denied.indexOf(k)<0));denied.forEach(k=>v[k]=null);return out({ok:true,value:v,denied})}
+    const v=dataGetMany_(ks.filter(k=>denied.indexOf(k)<0));denied.forEach(k=>v[k]=null);
+    if(ks.some(k=>ROSTER_KEY.test(k))&&!rosterOk_(p.sess))ks.forEach(k=>{if(ROSTER_KEY.test(k))v[k]=rosterPub_(k,v[k])});return out({ok:true,value:v,denied})}
   if(p.key){const r=readKey_(p.key,p.sess);return r.deny?deny():out({ok:true,value:r.v})}
   // 不再提供 Apps Script 版網頁：HtmlService 網頁可讓任何人呼叫所有伺服器函式（包含讀交班單原文），一律改用 GitHub Pages
   return menuPage_()}
@@ -912,8 +926,9 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
   if(b.action==='meetingUrl')return run(()=>meetingUrl_(b));
   if(b.action==='meetingText')return run(()=>meetingText_(b));
   if(b.action==='ask')return run(()=>{if(typeof askApi_!=='function')throw new Error('問 AI 的伺服器程式還沒裝好，請管理者在科務入口按「🔄 立即更新」再更新一次');return askApi_(b)});  // 🤖 問 AI（Ask.gs，要登入、核可帳號）
-  if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key)));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
+  if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key))&&!rosterDeny_(String(x.key),x.value,b.sess));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
   const k=String(b.key||'');if(!k||PRIVATE_KEY.test(k))return out({ok:false,err:'key'});
+  if(rosterDeny_(k,b.value,b.sess))return out({ok:false,err:'roster'});
   dataSet_(k,JSON.stringify(b.value));return out({ok:true})}
 // ===== 刀房調度板自動匯入（院內電腦 his-tools/or-sync → 這裡 → 調度板） =====
 // 上傳金鑰只能上傳刀表（不是登入，讀不到任何資料）；每人一把，重新產生就取代舊的，365 天失效。
