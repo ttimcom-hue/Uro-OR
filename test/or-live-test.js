@@ -54,6 +54,12 @@ assert.deepStrictEqual(store['orauto/live'].tmr, { date: '2026-12-29', n: 1, sta
 assert.ok(!/測試甲|90000001/.test(JSON.stringify(store)));
 assert.strictEqual(post({ action: 'orLive', key, data: Object.assign({}, data, { tmr: { date: '2026-12-29', rows: [{ op: 'x 1234567' }] } }) }).err, 'mrn');
 post({ action: 'orLive', key, data });
+// 2c. 過去日期（術房清單）：只收房號、主刀、術式、刀種、狀態；姓名病歷號丟掉、6 位以上數字拒收
+post({ action: 'orLive', key, data: Object.assign({}, data, { past: [{ date: '2026-12-27', rows: [{ r: 'R16', s: '假主治', op: 'TURP', t: '常規刀', st: '完成', name_patient: '測試甲', no_rec_patient: '90000001' }] }, { date: 'bad', rows: [] }] }) });
+assert.deepStrictEqual(store['orauto/live'].past, [{ date: '2026-12-27', rows: [{ r: 'R16', s: '假主治', op: 'TURP', t: '常規刀', st: '完成' }] }]);
+assert.ok(!/測試甲|90000001/.test(JSON.stringify(store)));
+assert.strictEqual(post({ action: 'orLive', key, data: Object.assign({}, data, { past: [{ date: '2026-12-27', rows: [{ op: 'x 1234567' }] }] }) }).err, 'mrn');
+post({ action: 'orLive', key, data });
 // 3. 公開讀不到、蓋不掉；核可帳號讀得到；陌生人、上傳金鑰讀不到；since 之後沒新的只回 ts
 assert.ok(!get({ key: 'orauto/live' }).value, '公開 ?key= 讀不到');
 assert.strictEqual(post({ key: 'orauto/live', value: 1 }).err, 'key');
@@ -106,4 +112,5 @@ assert.ok(/Start-ScheduledTask -TaskName 'UroORLive'/.test(src2) && /可以關�
 assert.ok(/or-live\.beat/.test(src2) && /TotalMinutes -gt 15/.test(src2) && /CommandLine -match 'or-live\\\.ps1'/.test(src2), '卡住超過 15 分鐘：只結束 or-live 自己、接手');
 assert.ok(/\(Stamp\) -ne \$stamp0/.test(src2) && /or-sync-local\.ini/.test(src2), '程式或設定更新後自己重新啟動');
 assert.ok(/ErRooms   = '00:00=2,08:00=2-4,16:00=4'/.test(src2) && /function Eta-Min/.test(src2), '急診刀等候推估依時段房間數（小夜 4、大夜 2）');
+assert.ok(/PastDays  = 3/.test(src2) && /function Past/.test(src2), '過去日期上傳');
 console.log('各房即時進度測試通過');
