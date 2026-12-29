@@ -41,6 +41,8 @@ $Cfg = @{
   ErEveTotal = 7          # 小夜總房數：當下小夜時用「7 − 正在開常規／小夜刀的房」當可接急刀的房數（讀不到就用上面的 4）
   ErTurn    = 20          # 每台之間的銜接（分鐘）
   ErNightSlow = 0.7       # 大夜接得特別慢：大夜的效率（0.7＝同樣房數只做 7 成）
+  PastDays  = 3           # 過去幾天的術房清單也上傳（房號、主刀、術式、刀種、狀態；Tim 2026-12-29 同意讀過去日期），調度板拿來更新過去的刀表
+  PastHours = 3           # 過去日期幾小時重讀一次
   TmrFrom   = '12:00'     # 幾點開始每 10 分鐘查明天的術房清單（上線時間不固定）
   RemoteRun = 'true'      # 調度板按「🔄 馬上從 HIS 更新」時，這台電腦跑一輪 or-auto（每分鐘問一次；照共用電腦規則：沒人用才跑、倒數可取消）；要關寫 RemoteRun = false
 }
@@ -283,6 +285,19 @@ function First-Seen([string]$date, [int]$n) {
 }
 $script:TmrN = @{}   # 日期 → 上次台數（連兩次一樣才算完整）
 # 排程狀態（ListOpScheDetail）不用：2026-12-29 院內實測選明天時回的是今天的刀，不能當明天刀表（明天仍以 HIS 為準）。
+# 過去日期（Tim 2026-12-29：過去的日期也可以讀；只讀、不取姓名病歷號）：術房清單 ListOpSche 依日期查，只留房號、主刀、術式、刀種、狀態
+$script:Past = @{}; $script:PastAt = $null
+function Past([switch]$Show) {
+  $n = 0; try { $n = [int]$Cfg.PastDays } catch {}
+  if ($n -le 0) { return @() }
+  $out = @()
+  for ($k = 1; $k -le [Math]::Min(7, $n); $k++) {
+    $d = (Get-Date).AddDays(-$k).ToString('yyyy-MM-dd'); $rows = @()
+    foreach ($x in @(Sche-Raw $d -Show:$Show)) { $rows += [ordered]@{ r = (Pick $x @('name_room', 'room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = (Pick $x @('type_op') 10); st = (Pick $x @('status_op') 10) } }
+    $out += [ordered]@{ date = $d; rows = $rows }
+  }
+  return $out
+}
 function Tmr([switch]$Show) {
   $d = (Get-Date).AddDays(1).ToString('yyyy-MM-dd')
   $rows = Sche-Of $d -Show:$Show; $src = '術房清單'
@@ -347,6 +362,8 @@ if ($Probe) {
     Write-Host ('泌尿科今天：' + $d.rooms.Count + ' 台、急診等待 ' + $d.er.Count + ' 筆、急診刀 ' + $d.erq.Count + ' 台。會上傳的內容（只有房號、主刀、術式、刀種、時間）：')
     Write-Host ($d | ConvertTo-Json -Compress -Depth 6)
     Write-Host ''
+    try { $p = @(Past -Show); foreach ($q in $p) { Write-Host ('過去 ' + $q.date + ' 泌尿科：' + $q.rows.Count + ' 台') }; if ($p.Count) { Write-Host ($p[0] | ConvertTo-Json -Compress -Depth 6) } } catch { Write-Host ('過去日期讀不到：' + (Clean $_.Exception.Message 160)) }
+    Write-Host ''
     try { $t = Tmr -Show; Write-Host ('明天（' + $t.date + '）泌尿科（' + $t.src + '）：' + $t.n + ' 台。會上傳的內容：'); Write-Host ($t | ConvertTo-Json -Compress -Depth 6) } catch { Write-Host ('術房清單讀不到：' + (Clean $_.Exception.Message 160)) }
   } catch { Write-Host ('失敗：' + (Clean $_.Exception.Message 160)) }
   Write-Host ''
@@ -362,6 +379,9 @@ function Run-One {
     try { $script:TmrLast = Tmr; $script:TmrAt = $now0 } catch { Log ('明天術房清單讀不到：' + (Clean $_.Exception.Message 120)) }
   }
   if ($script:TmrLast) { $d.tmr = $script:TmrLast }
+  $ph = 3; try { $ph = [Math]::Max(1, [double]$Cfg.PastHours) } catch {}
+  if (-not $script:PastAt -or ($now0 - $script:PastAt).TotalHours -ge $ph) { try { $script:Past = @(Past); $script:PastAt = $now0 } catch { Log ('過去日期的術房清單讀不到：' + (Clean $_.Exception.Message 120)) } }
+  if ($script:Past.Count) { $d.past = $script:Past }
   $j = $d | ConvertTo-Json -Compress -Depth 6
   $now = Get-Date
   # 沒變也照傳（約 5 分鐘一次），調度板才分得出「沒變化」和「院內電腦停了」
