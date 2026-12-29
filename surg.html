@@ -162,7 +162,7 @@ async function api(action,body){
 async function flush(){await sendX();const L=LS.get(QK)||[];if(!L.length)return;const left=[];for(const x of L){try{await api(x.op==='mark'?'surg.mark':'surg.answer',x)}catch(e){if(!/找不到|surg-denied/.test(e.message))left.push(x)}}LS.set(QK,left.slice(-200))}
 
 /* 外院帳號（surg.info 回 inside:false）：不顯示科內網站連結，帳號鈕改成登出 */
-const OUT=()=>!!QS||!!(I&&I.inside===false);
+const OUT=()=>!!QS||!!(I&&I.inside===false);window.SITE=Object.assign(window.SITE||{},{noNav:()=>OUT()});   // 外院帳號不顯示科內網站的快速切換（site.js）
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('[data-outlogout]')){e.preventDefault();AUTH.logout()}});
 function head(){
  $('#ex').hidden=EXAMS.length<2;$('#ex').style.display=EXAMS.length<2?'none':'';$('#ex').innerHTML=EXAMS.map(([k,n])=>`<button class="${exam===k?'on':''}" data-exam="${k}">${n}</button>`).join('');
