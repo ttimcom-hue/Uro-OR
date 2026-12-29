@@ -942,9 +942,11 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
 // 刀表只收去識別化的文字（病歷號、姓名已換成「—」）：裡面還有 8–10 位數字（疑似病歷號）就拒收。存在私人 key orauto/latest，只有核可帳號讀得到。
 const OR_AUTO_KEY='orauto/latest',OR_TOK_DAYS=365;
 function orTok_(sess){const e=sessEmail_(sess);if(!e||!canPHI_(sess))throw new Error('auth');const P=PropertiesService.getScriptProperties();
-  const old=P.getProperty('orupE:'+e);if(old)P.deleteProperty('orup:'+old);
+  const old=P.getProperty('orupE:'+e);if(old){P.deleteProperty('orup:'+old);orRepAdd_(P,old)}
   const tok='or'+Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),h=sessHash_(tok),exp=Date.now()+OR_TOK_DAYS*864e5;
   P.setProperty('orup:'+h,JSON.stringify({e,exp}));P.setProperty('orupE:'+e,h);return{key:tok,exp}}
+// 換新金鑰時記下舊金鑰的雜湊（最近 8 把、只有雜湊和時間），院內電腦還拿舊的來傳時調度板能說「金鑰已換新」而不是只說沒更新
+function orRepAdd_(P,h){let m={};try{m=JSON.parse(P.getProperty('orupRep')||'{}')||{}}catch(x){}m[h]=Date.now();const ks=Object.keys(m).sort((a,b)=>m[b]-m[a]).slice(0,8),o={};ks.forEach(k=>o[k]=m[k]);P.setProperty('orupRep',JSON.stringify(o))}
 function orTokEmail_(key){if(!key)return'';try{const v=JSON.parse(PropertiesService.getScriptProperties().getProperty('orup:'+sessHash_(key))||'null');if(!v||v.exp<Date.now())return'';if(authOn()&&!approved_(v.e))return'';return v.e}catch(x){return''}}
 function orHasMrn_(t){return String(t).split(/[\t\r\n]+/).some(x=>/^\s*\d{8,10}\s*$/.test(x))}
 function orUp_(b){const e=orTokEmail_(b.key);if(!e)throw new Error('auth');const t=String(b.text||'');if(!t.trim()||t.length>400000)throw new Error('size');if(orHasMrn_(t))throw new Error('mrn');
@@ -959,8 +961,11 @@ function orLiveClean_(d){const S=(v,n)=>{const t=String(v==null?'':v).replace(/[
 // 明天的術房清單（ListOpSche）：台數、是否連兩次一樣（stable）、第一次出現的時間（yyyy-MM-dd HH:mm），每台只有房號、主刀、術式、刀種、時間
 function orLiveTmr_(t,S,H){if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date||'')))return null;const R=(Array.isArray(t.rows)?t.rows:[]).slice(0,200);
   return{date:t.date,n:R.length,stable:!!t.stable,src:/^(術房清單|排程狀態)$/.test(String(t.src||''))?t.src:'',first:/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(t.first||''))?t.first:'',rows:R.map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps)}))}}
-function orLive_(b){const e=orTokEmail_(b.key);if(!e)throw new Error('auth');const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];dataSet_(OR_LIVE_KEY,JSON.stringify(v));return{ts:v.ts}}
-function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');if(!v)return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts};return v}
+function orLive_(b){const e=orTokEmail_(b.key);if(!e){orLiveRej_(b.key);throw new Error('auth')}const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];dataSet_(OR_LIVE_KEY,JSON.stringify(v));return{ts:v.ts}}
+// 院內電腦有送、但金鑰不對（rep＝已換新的舊金鑰、bad＝不認得）：只記時間與原因，5 分鐘寫一次
+function orLiveRej_(key){try{const P=PropertiesService.getScriptProperties(),now=Date.now(),o=JSON.parse(P.getProperty('orliveRej')||'null');let m={};try{m=JSON.parse(P.getProperty('orupRep')||'{}')||{}}catch(x){}const h=key?sessHash_(String(key)):'',why=h&&m[h]?'rep':'bad';if(o&&o.why===why&&now-o.ts<5*6e4)return;P.setProperty('orliveRej',JSON.stringify({ts:now,why,rep:h&&m[h]||0}))}catch(x){}}
+function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');let rj=null;try{rj=JSON.parse(PropertiesService.getScriptProperties().getProperty('orliveRej')||'null')}catch(x){}if(rj&&v&&rj.ts<v.ts)rj=null;
+  if(!v)return rj?{ts:0,rej:rj}:null;if(+b.since&&v.ts<=+b.since)return rj?{ts:v.ts,rej:rj}:{ts:v.ts};return rj?Object.assign({},v,{rej:rj}):v}
 // ===== 遠端請院內電腦「馬上從 HIS 更新刀表」：只能觸發固定的 or-auto 單輪（院內照共用電腦規則：沒人用才跑、倒數可取消），不帶任何指令或參數 =====
 // 5 分鐘內只能按一次、每天最多 OR_REQ_MAX 次；請求 30 分鐘沒人接就作廢（院內不會隔很久才突然跑）。進度訊息遮掉 6 位以上數字。
 const OR_REQ_KEY='orauto/req',OR_REQ_TTL=30*6e4,OR_REQ_GAP=5*6e4,OR_REQ_MAX=10,OR_REQ_ST=/^(got|run|done|skip|fail)$/;

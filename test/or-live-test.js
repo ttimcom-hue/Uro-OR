@@ -62,6 +62,23 @@ assert.strictEqual(post({ action: 'orLiveGet', sess: key }).err, 'auth', '上傳
 const g = post({ action: 'orLiveGet', sess: sOk }).value;
 assert.ok(g.rooms.length === 1 && g.date === '2026-12-28' && g.by, JSON.stringify(g));
 assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sOk, since: g.ts }).value, { ts: g.ts });
+// 3b. 換新金鑰後院內電腦還拿舊的來傳：拒收，但記下「舊金鑰」時間，調度板讀得到原因（不記內容）
+{
+  const g0 = post({ action: 'orLiveGet', sess: sOk }).value;
+  const key2 = post({ action: 'ortok', sess: sOk }).value.key;
+  assert.strictEqual(post({ action: 'orLive', key, data }).err, 'auth', '舊金鑰失效');
+  const g1 = post({ action: 'orLiveGet', sess: sOk, since: g0.ts }).value;
+  assert.ok(g1.rej && g1.rej.why === 'rep' && g1.rej.ts > 0 && g1.rej.rep > 0 && !g1.rooms, '舊金鑰被拒要回原因：' + JSON.stringify(g1));
+  assert.ok(!/測試甲|90000001/.test(JSON.stringify(props)), '拒收時不記內容');
+  delete props.orliveRej;
+  post({ action: 'orLive', key: 'or-nope', data });
+  assert.strictEqual(post({ action: 'orLiveGet', sess: sOk, since: g0.ts }).value.rej.why, 'bad');
+  delete props.orliveRej;
+  assert.ok(post({ action: 'orLive', key: key2, data }).ok);
+  props.orliveRej = JSON.stringify({ ts: 1, why: 'rep' });
+  assert.ok(!post({ action: 'orLiveGet', sess: sOk }).value.rej, '之後有成功上傳就不再顯示舊的拒收');
+  delete props.orliveRej;
+}
 // 4. 院內程式 or-live.ps1：只呼叫查詢 API、不碰寫入功能；白名單欄位；遮 6 位以上數字；有 UTF-8 BOM
 const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'or-live.ps1'));
 assert.ok(ps[0] === 0xEF && ps[1] === 0xBB && ps[2] === 0xBF, 'or-live.ps1 要有 UTF-8 BOM');
@@ -81,6 +98,9 @@ assert.ok(/-AtLogOn/.test(inst) && /IgnoreNew/.test(inst) && /RunLevel Limited/.
 assert.ok(!/shutdown|powercfg|Highest/i.test(inst), '不能改關機或電源設定、不能要系統管理員');
 assert.ok(/WindowsIdentity\]::GetCurrent\(\)\.Name/.test(inst) && !/USERNAME/.test(inst), '帳號要給「網域或電腦\帳號」（帳號和電腦同名時只給帳號會參數錯誤）');
 assert.ok(/Mutex\(\$false, 'Local\\UroORLive'\)/.test(src2), '同時只跑一份');
+assert.ok(/RepetitionInterval \(New-TimeSpan -Minutes 15\)/.test(inst) && /\$NoStart/.test(inst), '每 15 分鐘檢查一次，停了會自己再開');
+assert.ok(/install-or-live\.ps1/.test(src2) && /Repetition\.Interval/.test(src2), '舊排程自己補上每 15 分鐘檢查');
+assert.ok(/意外錯誤（1 分鐘後繼續）/.test(src2), '迴圈裡的錯誤不能讓程式停掉');
 assert.ok(/\(Stamp\) -ne \$stamp0/.test(src2) && /or-sync-local\.ini/.test(src2), '程式或設定更新後自己重新啟動');
 assert.ok(/ErRooms   = '00:00=2,08:00=2-4,16:00=4'/.test(src2) && /function Eta-Min/.test(src2), '急診刀等候推估依時段房間數（小夜 4、大夜 2）');
 console.log('各房即時進度測試通過');
