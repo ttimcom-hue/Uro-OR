@@ -528,7 +528,9 @@ function haiInGo(t){if(!ok()){alert('請先登入');return}if(!S.doc){alert('交
 if(window.opener){try{window.opener.postMessage({hoImport:'ready'},'*')}catch(e){}}
 AUTH.init(gs.url,gs.token);let wasOk=false;
 addEventListener('auth:change',()=>{const o=ok();if(o&&!wasOk)load(true);if(!o){S.doc=null;S.items=[];S.at=0}wasOk=o;render();haiInBar()});
-AUTH.ready.then(()=>{wasOk=ok();if(wasOk)load();render()});render();loadVS();
+/* 已經登入過（本機有登入設定和憑證）就馬上讀交班單，不用先等伺服器的登入設定（authcfg）回來，省一趟 1–3 秒；登入過期時伺服器會回 auth，照常要求重新登入 */
+wasOk=ok();if(wasOk)load();
+AUTH.ready.then(()=>{const o=ok();if(o&&!wasOk)load();wasOk=o;render()});render();loadVS();
 }
 </script>
 </body>
