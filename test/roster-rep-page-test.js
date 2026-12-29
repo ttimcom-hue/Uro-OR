@@ -46,6 +46,9 @@ hub(async ({ p, B, db, errs }) => {
   // 每位主治的規則：最高級別、跟他的人不再跟別人、盡量不配有請假的人（存在網站，不寫進程式）
   await p.evaluate(() => { repDet.fw = true; render() }); await p.selectOption('[data-rpc=fwx][data-id=v1]', '4'); await saved(); await p.check('[data-rpc=fwone][data-id=v1]'); await saved(); await p.check('[data-rpc=fwlv][data-id=v1]'); await saved();
   assert.deepStrictEqual(db['roster/rep'].fw.v1, { k: 'r', min: 3, no: ['r3'], max: 4, one: 1, lv: 1 }); await p.uncheck('[data-rpc=fwlv][data-id=v1]'); await saved(); assert(!('lv' in db['roster/rep'].fw.v1));
+  // 貼上一次套用：規則（含新選項）、這個月的 PGY 名單與在科狀況；其他主治的規則與配對不動
+  { const fw0 = JSON.stringify(M().fw); await p.evaluate(() => { repDet.fwi = true; render() }); await p.fill('#fwTxt', ['規則\t假主治丙\t只配住院醫師 R3以上 最高R4 不含：假測丁 只跟他 避開請假', 'PGY\t' + ym + '\t假三、假四', '在科\t' + ym + '\t假測己'].join('\n')); await p.click('[data-rp=fwimp]'); await saved();
+    assert.deepStrictEqual(db['roster/rep'].fw.v2, { k: 'r', min: 3, max: 4, one: 1, lv: 1, no: ['r3'] }); assert.strictEqual(db['roster/rep'].fw.v1.max, 4, '別的主治不動'); assert.deepStrictEqual(M().pgy, ['假三', '假四']); assert.strictEqual(M().st.r5, 'in'); assert.strictEqual(JSON.stringify(M().fw), fw0, '配對不動') }
   // 跟的人請假 3 天以上 → 提醒找人代理；選了代理人就不再提醒，沒按編輯也看得到
   await p.selectOption('[data-rpc=fw][data-id=v0]', 'r2'); await saved(); { const t = await p.locator('#fwCard').innerText(); assert(/測丙 \d+\/19–\d+\/21 年休，要找人代理/.test(t), t) }
   await p.selectOption('[data-rpc=fwdp][data-id=v0]', 'r3'); await saved(); assert.deepStrictEqual(M().fw.v0, { w: 'r2', lk: 1, dp: { id: 'r3', a: day(19), b: day(21) } });

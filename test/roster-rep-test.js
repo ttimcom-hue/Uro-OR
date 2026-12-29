@@ -71,4 +71,7 @@ assert.deepStrictEqual(RP.fwParse('2026-12\t2026-11\t2026-10\nX\t甲\t\t甲', '2
 { const lv = [{ k: 'a', a: '2026-12-28', b: '2027-01-10', why: '年休' }, { k: 'a', a: '2027-01-20', b: '2027-01-21', why: '公假' }, { k: 'b', a: '2027-01-05', b: '2027-01-05', why: '不可值班' }, { k: 'b', a: '2027-01-06', b: '2027-01-06', why: '不可值班' }, { k: 'b', a: '2027-01-07', b: '2027-01-07', why: '不可值班' }];
   assert.deepStrictEqual(RP.fwGap(lv, 'a', '2027-01'), [{ a: '2027-01-01', b: '2027-01-10', why: '年休' }]); assert.deepStrictEqual(RP.fwGap(lv, 'b', '2027-01'), []); assert.deepStrictEqual(RP.fwGap(lv, 'p:PGY1', '2027-01'), []);
   assert.deepStrictEqual(RP.fwGap(lv, 'a', '2027-01', { id: 'c', a: '2027-01-01', b: '2027-01-10' }), []); assert.deepStrictEqual(RP.fwGap(lv, 'a', '2027-01', null, 2).length, 2) }
+// 貼上：新規則選項、PGY 名單、在科狀況
+{ const r = RP.fwParse(['規則\t主治甲\t只配住院醫師 R3以上 最高R4 不含：乙 只跟他 避開請假', 'PGY\t2027-01\t新一、新二', '在科\t2027-01\t乙', '外run\t2027-01\t丙'].join('\n'), '2026-12-29', n => n === '主治甲' ? 'V' : '', n => ({ 乙: 'b', 丙: 'c' })[n] || '');
+  assert.deepStrictEqual(r.rule, { V: { k: 'r', min: 3, max: 4, one: 1, lv: 1, no: ['b'] } }); assert.deepStrictEqual(r.pgy, { '2027-01': ['新一', '新二'] }); assert.deepStrictEqual(r.st, { '2027-01': { b: 'in', c: 'out' } }); assert.deepStrictEqual(r.m, {}) }
 console.log('排報告測試通過');
