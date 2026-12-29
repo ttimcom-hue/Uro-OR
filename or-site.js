@@ -8,7 +8,7 @@
 var code='';try{code=new URLSearchParams(location.search).get('site')||''}catch(e){}
 if(!code||window.OR_HOST==='gas')return;
 code=code.replace(/[^\w-]/g,'').slice(0,40);
-var API='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+var API=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 var BE=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 var SP=Storage.prototype,G=SP.getItem,S=SP.setItem,R=SP.removeItem,K=SP.key,LEN=Object.getOwnPropertyDescriptor(SP,'length').get,PRE='site:'+code+':';
 try{R.call(sessionStorage,'uroDemo')}catch(e){}

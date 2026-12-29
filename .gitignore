@@ -17,3 +17,6 @@ his-tools/**/out/
 **/or-sync-local.ini
 **/or-sync-key.ini
 **/or-auto.log
+his-tools/train-item/train-item-mine.txt
+his-tools/train-item/train-item-lists.txt
+his-tools/train-item/out/

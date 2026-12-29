@@ -113,7 +113,7 @@ a{color:var(--acc)}
    後端：Research.gs（POST action=rs.load／rs.save／rs.cfg，要登入、科內帳號）；Notion 教學由筆記程式（notes/WebApp.gs 的 research_doc）讀取。
    隱私：這裡只存目錄（題目、負責人、階段、期限、IRB 編號、資料集的期間／人數／變項名稱／檔案放哪裡），不存病人資料、不收檔案；
    每個欄位擋 7–8 位數字（像病歷號或電話）和身分證字號格式，後端也擋一次。 */
-const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 const NOTES_API_URL='https://script.google.com/macros/s/AKfycbz8zc37c62euu6m1AztfIJfLk3UkbVv2r9ob-wZ0zQBw7AOYblBcZ4xTgDEHg5scUIM/exec';
 const NOTION_ROOT='208297bd59bd801fa470f96a86fc1da3',NOTION_SITE='https://shengmin.notion.site/';
 const IRB_SITE='https://www.chimei.org.tw/main/cmh_department/59024/indexInternet.htm';
