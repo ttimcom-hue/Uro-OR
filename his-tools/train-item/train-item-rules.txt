@@ -9,19 +9,23 @@
 # Step1 訓練科別：選單文字含這幾個字的那一項
 Step1 = 泌尿科
 
-# ❓ Robotic 的攝護腺、腎臟手術算術式（9-11）還是算器官（9-5、9-8）待 Tim 決定；目前算 9-11
-9-11 = Robotic | Robot | Laparoscop | \bLap\b | da ?Vinci | \bRALP\b | \bRARP\b | \bLRP\b
+# 對照選單裡的 12 個項目（和 Step2 選單一樣）
+項目 = 9-1 膀胱鏡檢查 | 9-2 輸精管結紮手術 | 9-3 睪丸切除術 | 9-4 陰囊手術 | 9-5 前列腺切除術 | 9-6 尿路截石術 | 9-7 經尿道泌尿手術 | 9-8 腎臟摘除術 | 9-9 腎上腺切除術 | 9-10 膀胱切除手術 | 9-11 腹腔鏡泌尿手術 | 9-12 體外碎石術
+
+# ❓ Robotic 的攝護腺、腎臟手術算術式（9-11）還是算器官（9-5、9-8）還沒定；目前算 9-11，可以在對照選單裡改
+9-11 = Robotic | Robot | Laparoscop | Laparosop | \bLap\b | da ?Vinci | \bRALP\b | \bRARP\b | \bLRP\b | \bLESS\b | Retroperitoneoscop
 9-12 = \bESWL\b | Extracorporeal | shock ?wave
 9-9  = Adrenalectomy
 9-10 = Cystectomy | Cystoprostatectomy
-9-8  = Nephrectomy | Nephroureterectomy
+9-8  = Nephrectomy | Nephroureterectomy | Heminephrectomy
 9-3  = Orchiectomy | Orchidectomy
 9-2  = Vasectomy
-9-4  = Hydrocel | Varicocel | Orchiopexy | Orchidopexy | Scrot | Epididym | Spermatocel | Testicular
-# ❓ TURP 等經尿道的攝護腺手術算 9-5 還是 9-7 待 Tim 決定；目前算 9-5
-9-5  = \bTURP\b | HoLEP | ThuLEP | \bPVP\b | Prostatectomy | Enucleation
-# ❓ URS／RIRS 碎石算 9-6 還是 9-7 待 Tim 決定；目前算 9-6
+9-4  = Hydrocel | Varicocel | Orchiopexy | Orchidopexy | Scrot | Epididym | Spermatocel | Testicular | Testis | \bTESE\b
+# ❓ TURP 等經尿道的攝護腺手術算 9-5 還是 9-7 還沒定；目前算 9-5
+9-5  = \bTRUS\b | Prostate ?biopsy | Prostatic ?biopsy | \bTURP\b | \bTUIP\b | HoLEP | ThuLEP | \bPVP\b | Prostatectomy | Enucleation | Urolift | Rezum
+# ❓ URS／RIRS 碎石算 9-6 還是 9-7 還沒定；目前算 9-6
 9-6  = \bPCNL\b | mini ?PCN | Litho | Stone | Calcul
-9-7  = TUR-?BT | \bTUR\b | \bDJ\b | D-J | Double ?J | \bDVIU\b | Urethrotomy | \bTUI | Ureteroscop | \bURS\b | \bRIRS\b | Bladder ?neck
-9-1  = Cystoscop
-# ❓ TRUS biopsy 清單裡沒有適合的項目，目前不選
+9-7  = TUR-?BT | \bTUR\b | \bDJ\b | D-J | Double ?J | Ureteral ?stent | \bDVIU\b | Urethrotomy | \bTUI | Ureteroscop | \bURS\b | \bRIRS\b | Bladder ?neck | Fulguration | Hydrodist | Botox | Bulking
+9-1  = Cystoscop | Urethroscop
+# TRUS 切片選 9-5（Tim 2026-12-29 決定）
+# 對照選單裡改過的會記在 train-item-mine.txt（這台電腦），優先於這個檔
