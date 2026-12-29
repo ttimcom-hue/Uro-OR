@@ -146,19 +146,35 @@ const server = http.createServer((req, res) => {
   {
     const n0 = new Date(), today = `${n0.getFullYear()}-${String(n0.getMonth() + 1).padStart(2, '0')}-${String(n0.getDate()).padStart(2, '0')}`;
     orLive = { ts: Date.now(), date: today, by: '測試', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '排刀(常規)', ps: '08:30', pe: '10:00', as: '08:40', ae: '09:50' }, { r: 'R5', s: '假主治', op: 'URS', t: '排刀(常規)', ps: '10:10', pe: '23:59', as: '10:20', ae: '' }, { r: 'R6', s: '假乙', op: 'PCNL', t: '急刀', ps: '13:00', pe: '15:00', as: '', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:00', pe: '03:00', as: '09:00', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:30', pe: '04:00', as: '09:30', ae: '' }], er: [{ w: 24, r: '', s: '假乙', ps: '' }], erq: [{ r: 'ER', s: '假丁', op: 'URS', t: '緊急刀', st: '未開始', ps: '15:00', up: true, q: 2, eta: 95, eta2: 130 }, { r: 'ER', s: '假己', op: 'DJ', t: '急刀', st: '未開始', ps: '', up: false, q: -1, eta: -1 }, { r: 'R6', s: '假戊', op: 'DJ', t: '急刀', st: '完成', ps: '' }] };
+    // 調度板上有 R5 假主治兩台 → 進度直接標在刀卡和房名上；頂端只剩一行。急診刀表有假丁 URS
+    const dk0 = db['days/' + today], er0 = db['er/list'];
+    db['days/' + today] = { date: today, ts: Date.now(), cases: [{ id: 'lv1', room: '5', order: 1, surgeon: '假主治', procs: ['TURP'] }, { id: 'lv2', room: '5', order: 2, surgeon: '假主治', procs: ['URS'] }] };
+    db['er/list'] = { items: [{ id: 'lve', s: '假丁', p: 'URS', t: 'urgent', st: 'wait', ad: today }], hosp: {} };
     await p.goto(BASE + 'index.html');
     await p.waitForSelector('nav.tabs', { timeout: 8000 });
     if (await p.$('[data-dtoday]')) await p.click('[data-dtoday]');
     await p.click('[data-act="tab"][data-k="plan"]');
     await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); });
     await p.waitForSelector('#liveCard', { timeout: 5000 });
+    // 調度板上有 R5 假主治兩台 → 進度直接標在刀卡和房名上；頂端只剩一行
     const lt = await p.textContent('#liveCard');
-    assert.ok(/各房即時進度/.test(lt) && /R5/.test(lt) && /R6/.test(lt) && /手術中/.test(lt) && /✓ 08:40–09:50/.test(lt) && /急刀/.test(lt) && /等超過 24 小時/.test(lt) && !/沒更新/.test(lt), '即時進度：' + lt);
-    assert.ok(lt.indexOf('R5') < lt.indexOf('R6'), '房間照順序');
-    assert.ok(/今天的急診刀/.test(lt) && /假丁 · URS · 還沒排房 · 未開始 · 開單 15:00/.test(lt) && !/假戊/.test(lt), '急診刀（還沒排房的列出、完成的不列）：' + lt);
-    assert.ok(/⬆ 已升級緊急刀/.test(lt) && /前面約 2 台急診刀（全院），估計還要 1 小時 35 分～2 小時 10 分（粗估/.test(lt) && /等多久：無法推估/.test(lt), '升級與等候推估：' + lt);
-    assert.strictEqual((lt.match(/手術中/g) || []).length, 2, '同房沒記結束的舊台不算手術中：' + lt);
-    assert.ok(/09:00 開始（沒記結束）/.test(lt) && !/03:00|04:00|23:59/.test(lt), '不顯示不可靠的預計結束：' + lt);
+    assert.ok(/即時進度/.test(lt) && /完成 2\/5 台/.test(lt) && /手術中 R5、R9/.test(lt) && /急診 2 台（1 台等太久）/.test(lt) && /另 3 台調度板上沒有/.test(lt) && !/沒更新/.test(lt), '一行摘要：' + lt);
+    assert.ok(/R6 · ⏳ 預計 13:00 · 假乙 · PCNL/.test(lt) && /R9 · ✓ 09:00 開始 · 假丙/.test(lt) && !/03:00|04:00|23:59/.test(lt) && !/假丁/.test(lt), '對不到的收在點開裡、不顯示不可靠的預計結束、急診不在這裡：' + lt);
+    const b1 = await p.textContent('[data-bar="lv1"]'), b2 = await p.textContent('[data-bar="lv2"]');
+    assert.ok(/✓ 08:40–09:50/.test(b1) && !/手術中/.test(b1), '刀卡標完成：' + b1);
+    assert.ok(/● 手術中 10:20 起/.test(b2), '同房最晚開始沒結束的才算手術中：' + b2);
+    assert.ok(await p.$eval('[data-bar="lv1"]', e => e.classList.contains('lv-done')) && await p.$eval('[data-bar="lv2"]', e => e.classList.contains('lv-run')), '刀卡變色');
+    assert.ok(/🔴 10:20/.test(await p.textContent('main')), '房名旁標手術中');
+    // 急診刀分頁：智慧手術室急診刀、等候粗估；對得到的急診刀卡也標上
+    await p.click('[data-act="tab"][data-k="er"]');
+    await p.waitForSelector('#liveEr', { timeout: 5000 });
+    const et = await p.textContent('#liveEr');
+    assert.ok(/智慧手術室急診刀 2 台/.test(et) && /假丁 · URS · 還沒排房 · 未開始 · 開單 15:00/.test(et) && !/假戊/.test(et), '急診刀（還沒排房的列出、完成的不列）：' + et);
+    assert.ok(/⬆ 已升級緊急刀/.test(et) && /前面約 2 台・約 1 小時 35 分～2 小時 10 分/.test(et) && /等多久無法推估/.test(et) && /等超過 24 小時/.test(et), '升級與等候推估：' + et);
+    assert.ok(/1 台下面沒有/.test(et), '本科急診刀表沒有的要標出：' + et);
+    const mt = await p.textContent('main');
+    assert.ok((mt.match(/🏥 還沒排房 · 未開始 · ⬆ 已升級緊急刀 · 前面約 2 台/g) || []).length === 1, '對得到的急診刀卡標上等候：' + mt.slice(0, 3000));
+    await p.click('[data-act="tab"][data-k="plan"]');
     // 不是今天：不顯示
     await p.click('[data-dstep="1"]');
     await p.waitForTimeout(300);
@@ -186,6 +202,8 @@ const server = http.createServer((req, res) => {
     await p.waitForSelector('#liveCard', { timeout: 5000 });
     assert.ok(/今天還沒有資料/.test(await p.textContent('#liveCard')), '舊資料要提醒');
     orLive = null;
+    if (dk0) db['days/' + today] = dk0; else delete db['days/' + today];
+    if (er0) db['er/list'] = er0; else delete db['er/list'];
   }
   // 4f. 新版 ope1100（2026-12）的寫法：日期 12/08/2026、時 0830、TF1，手動貼上也要認得，結果和舊寫法一樣；舊寫法不變
   {
