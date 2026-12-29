@@ -17,6 +17,7 @@ function ctx(server) {
   const c = { gs: { url: 'https://script.google.com/macros/s/X/exec', token: '' }, AQ: () => '&sess=S', calls,
     LS: { m: {}, get(k) { return this.m[k] ?? null } }, upDays: {}, rendered: 0,
     gsOn: () => true, newer: (a, b) => !a ? b : !b ? a : ((+b.ts || 0) > (+a.ts || 0) ? b : a),
+    newerDay: (a, b) => a && b && !(b.cases || []).length && (a.cases || []).length ? a : (!a ? b : !b ? a : ((+b.ts || 0) > (+a.ts || 0) ? b : a)), rfDays: new Set(),
     newDay: x => ({ date: x, cases: [] }), localISO: () => '2026-12-28', day: { date: '2026-12-28' },
     addDays: (d, n) => { const t = new Date(d + 'T00:00:00Z');t.setUTCDate(t.getUTCDate() + n);return t.toISOString().slice(0, 10) },
     render() { c.rendered++ }, URLSearchParams,
