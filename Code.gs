@@ -936,12 +936,16 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
   if(b.action==='meetingUrl')return run(()=>meetingUrl_(b));
   if(b.action==='meetingText')return run(()=>meetingText_(b));
   if(b.action==='ask')return run(()=>{if(typeof askApi_!=='function')throw new Error('問 AI 的伺服器程式還沒裝好，請管理者在科務入口按「🔄 立即更新」再更新一次');return askApi_(b)});  // 🤖 問 AI（Ask.gs，要登入、核可帳號）
-  if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key))&&!rosterDeny_(String(x.key),x.value,b.sess)&&!testData_(x.value));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
+  if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key))&&!rosterDeny_(String(x.key),x.value,b.sess)&&!testData_(x.value)&&!emptyDay_(String(x.key),x.value));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
   const k=String(b.key||'');if(!k||PRIVATE_KEY.test(k))return out({ok:false,err:'key'});
   if(rosterDeny_(k,b.value,b.sess))return out({ok:false,err:'roster'});
   if(testData_(b.value))return out({ok:false,err:'test'});
+  if(emptyDay_(k,b.value))return out({ok:false,err:'empty'});
   dataSet_(k,JSON.stringify(b.value));return out({ok:true})}
 // 自動測試的假資料（假主治、測甲～測辛）一律不收：舊分支的瀏覽器測試關頁時用 keepalive 存檔，Playwright 攔不到，會寫進正式資料（2026-12-30）
+// 有刀（3 台以上）的日子突然被存成 0 台一律不收，記到私人 key orauto/guard（只記日期、台數、時間）：12/20～12/27 每晚約 22:00 當天刀表被空白的一天蓋掉（2026-12-30 查到）
+function emptyDay_(k,v){try{if(!/^days\/\d{4}-\d\d-\d\d$/.test(k)||!v||!Array.isArray(v.cases)||v.cases.length)return false;const o=JSON.parse(dataGet_(k)||'null'),n=o&&Array.isArray(o.cases)?o.cases.length:0;if(n<3)return false;
+  let L=[];try{L=JSON.parse(dataGet_('orauto/guard')||'[]')}catch(e){}L.push({ts:Date.now(),k:k,n:n});dataSet_('orauto/guard',JSON.stringify(L.slice(-50)));return true}catch(e){return false}}
 function testData_(v){try{return /假主治|"測[甲乙丙丁戊己庚辛]"/.test(JSON.stringify(v))}catch(e){return false}}
 // ===== 刀房調度板自動匯入（院內電腦 his-tools/or-sync → 這裡 → 調度板） =====
 // 上傳金鑰只能上傳刀表（不是登入，讀不到任何資料）；每人一把，重新產生就取代舊的，365 天失效。

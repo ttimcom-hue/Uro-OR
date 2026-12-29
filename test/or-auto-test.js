@@ -92,4 +92,12 @@ assert.strictEqual(post({ key: 'days/2030-01-02', value: { cases: [{ room: '5', 
 post({ action: 'setMany', items: [{ key: 'days/2030-01-03', value: { st: { n: '測甲' } } }] });
 assert.ok(!store['days/2030-01-02'] && !store['days/2030-01-03'], '假資料沒寫進去');
 assert.ok(post({ key: 'days/2030-01-04', value: { cases: [{ room: '5', surgeon: '黃冠華' }] } }).ok && store['days/2030-01-04'], '真的照收');
+// 8. 有刀的日子被存成 0 台不收、留紀錄；本來就少於 3 台的可以清成 0
+post({ key: 'days/2030-01-05', value: { cases: [{ room: '5' }, { room: '6' }, { room: '7' }] } });
+assert.strictEqual(post({ key: 'days/2030-01-05', value: { cases: [] } }).err, 'empty');
+post({ action: 'setMany', items: [{ key: 'days/2030-01-05', value: { cases: [] } }] });
+assert.strictEqual(store['days/2030-01-05'].cases.length, 3, '沒被清空');
+{ const g = store['orauto/guard']; assert.ok(g.length === 2 && g[0].k === 'days/2030-01-05' && g[0].n === 3, JSON.stringify(g)); }
+assert.ok(post({ key: 'days/2030-01-04', value: { cases: [] } }).ok, '1 台清成 0 可以');
+assert.ok(post({ key: 'days/2030-01-05', value: { cases: [{ room: '5' }] } }).ok, '改成 1 台可以');
 console.log('刀表自動上傳測試通過（含遠端馬上更新）');
