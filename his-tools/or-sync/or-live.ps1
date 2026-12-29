@@ -251,14 +251,21 @@ function Mins([string]$op) {   # 依術式粗估一台幾分鐘
 function Pending($x) { $r = Pick $x @('name_room') 12; $st = Pick $x @('status_op') 10; return (($st -match '未') -or $r -eq 'ER' -or -not $r) -and ($st -notmatch '完成|結束|取消') }
 function Er-Of([string]$date, [switch]$Show) {
   $rows = @(); $uro = @()
-  foreach ($x in @(Sche-Raw $date)) {
+  # 前兩天申請、還沒開的急診刀也要列（2026-12-30 Tim：寫一台等太久，下面卻沒有）：術房清單依手術日查，等超過一天的不在今天的清單
+  $seenSid = @{}
+  foreach ($dd in @($date, ([datetime]$date).AddDays(-1).ToString('yyyy-MM-dd'), ([datetime]$date).AddDays(-2).ToString('yyyy-MM-dd'))) {
+  $raw = @(); try { $raw = @(Sche-Raw $dd) } catch { if ($dd -eq $date) { throw }; continue }
+  foreach ($x in $raw) {
     $t = Pick $x @('type_op') 10
     if ($t -notmatch '急|777') { continue }
     $sid = [string](Prop $x 'scheduleid'); $k = $date + '|' + $sid
+    if ($dd -ne $date -and -not (Pending $x)) { continue }
+    if ($sid) { if ($seenSid.ContainsKey($sid)) { continue }; $seenSid[$sid] = 1 }
     if ($sid -and -not $script:ErT.ContainsKey($k)) { $script:ErT[$k] = $t }
     $up = [bool]($sid -and $t -match '緊急' -and $script:ErT[$k] -notmatch '緊急')
     $e = [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); ps = (HM (Prop $x 'time_apply')); ad = (Ymd (Prop $x 'date_apply')); up = $up; q = -1; eta = -1; eta2 = -1 }
     $rows += $e; if (Pending $x) { $uro += [pscustomobject]@{ e = $e; sid = $sid; key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim() } }
+  }
   }
   if ($uro.Count) {
     try {

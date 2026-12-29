@@ -114,4 +114,5 @@ assert.ok(/\(Stamp\) -ne \$stamp0/.test(src2) && /or-sync-local\.ini/.test(src2)
 assert.ok(/ErRooms   = '00:00=2,08:00=2-4,16:00=4'/.test(src2) && /function Eta-Min/.test(src2), '急診刀等候推估依時段房間數（小夜 4、大夜 2）');
 assert.ok(/PastDays  = 3/.test(src2) && /function Past/.test(src2), '過去日期上傳');
 assert.ok(/這次不上傳各房/.test(src2) && /不是今天的刀/.test(src2), '首頁還是昨天的進度時不上傳各房');
+assert.ok(/AddDays\(-2\)/.test(src2) && /seenSid/.test(src2), '前兩天申請還沒開的急診刀也列');
 console.log('各房即時進度測試通過');
