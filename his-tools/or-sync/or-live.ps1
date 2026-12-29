@@ -419,7 +419,22 @@ if ($Loop) {
   # 同時只跑一份（排程、自己重新啟動、手動 or-live-run 不會重複）；重新啟動時等舊的結束
   $mx = New-Object System.Threading.Mutex($false, 'Local\UroORLive')
   $got = $false; try { $got = $mx.WaitOne(60000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+  # 卡住偵測：正在跑的那份每分鐘寫 out\or-live.beat（內容＝它的 PID）。超過 15 分鐘沒寫＝卡住 → 只結束那個 or-live（確認指令列是 or-live.ps1），自己接手
+  $Beat = Join-Path $OutDir 'or-live.beat'
+  if (-not $got -and (Test-Path -LiteralPath $Beat) -and ((Get-Date) - (Get-Item -LiteralPath $Beat).LastWriteTime).TotalMinutes -gt 15) {
+    try {
+      $op = [int]((Get-Content -LiteralPath $Beat -Raw).Trim())
+      $pr = Get-CimInstance Win32_Process -Filter ('ProcessId=' + $op) -ErrorAction Stop
+      if ($pr -and $pr.CommandLine -match 'or-live\.ps1' -and $op -ne $PID) {
+        Stop-Process -Id $op -Force -ErrorAction Stop
+        Log ('上一份 or-live 超過 15 分鐘沒動作（卡住），已結束它、重新開始')
+        try { $got = $mx.WaitOne(60000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+      }
+    } catch { Log ('上一份 or-live 卡住，但結束不了：' + (Clean $_.Exception.Message 80)) }
+  }
   if (-not $got) { Write-Host 'or-live 已經在跑了（背景排程），不用再開。'; exit 0 }
+  function Beat { try { Set-Content -LiteralPath $Beat -Value $PID -Encoding ASCII } catch {} }
+  Beat
   Log ('開始：每 ' + $Cfg.LiveEvery + ' 分鐘讀一次（' + $Cfg.LiveFrom + '–' + $Cfg.LiveTo + '），關掉這個視窗就停')
   # 舊版排程沒有「每 15 分鐘檢查」→ 自己補上（只改這台電腦自己帳號的 UroORLive，不需要系統管理員；意外停了 15 分鐘內會再開）
   try {
@@ -455,6 +470,7 @@ if ($Loop) {
     }
     # 每分鐘問一次有沒有遠端「馬上更新」的要求
     for ($k = 0; $k -lt [Math]::Max(1, $Cfg.LiveEvery); $k++) {
+      Beat
       try { Req-Tick } catch { Log ('遠端更新：' + (Clean $_.Exception.Message 120)) }
       Start-Sleep -Seconds 60
     }
