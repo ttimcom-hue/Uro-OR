@@ -53,10 +53,12 @@ for (const [nm, want] of CASES) ok(suggest(rules, nm) === want, nm + ' 應該是
 const ps = read('train-item.ps1').toString('utf8');
 ok(ps.charCodeAt(0) === 0xFEFF, 'train-item.ps1 要有 BOM（Windows PowerShell 5.1 才讀得懂中文）');
 ok(!/0x00F5|BM_CLICK|BN_CLICKED|InvokePattern|ClickButton|SendKeys|keybd_event|SendInput/i.test(ps), '不能有按按鈕或送鍵盤的程式');
-for (const line of ps.split(/\r?\n/).filter(l => l.includes('批次存檔'))) ok(/自己按|不按/.test(line), '提到「批次存檔」只能是叫你自己按／不按：' + line.trim());
+for (const line of ps.split(/\r?\n/).filter(l => l.includes('批次存檔'))) ok(/自己按|不按|不幫你按|轉檔/.test(line), '提到「批次存檔」只能是叫你自己按／不按：' + line.trim());
 ok(/Sel-Row \(Grid-Lines \$main \$grid\) \$geo\s*if \(\$sel -ne \$p\.Row\)/.test(ps) && /Step2 讀回是/.test(ps), '點列要確認藍色的正是那一列、Step2 要讀回核對');
 ok(!/VirtualAllocEx|WriteProcessMemory|ReadProcessMemory|OpenProcess/.test(ps), '不能讀寫 HIS 程式的記憶體（院內防毒會擋）');
 ok(/Others \$procId \$known/.test(ps), '跳出沒看過的視窗要停');
+ok(!/\(int\)SendMessage/.test(ps) && /unchecked\(\(int\)v\.ToInt64\(\)\)/.test(ps), 'SendMessage 回傳值要用 R() 取低 32 位元（還沒選的 -1 在 64 位元會溢位）');
+ok(/'#32770'/.test(ps) && /請先自己按「確定」/.test(ps), '「匯出資料」的提醒視窗開著要停、不自動按');
 ok(!/Get-Credential|password|密碼/i.test(ps), '不碰帳密');
 
 // ---- 檔案格式與 ZIP 清單 ----

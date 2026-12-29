@@ -190,18 +190,20 @@ public static class TiWin {
   public static bool Locked() { IntPtr d = OpenInputDesktop(0, false, 0x0100); if (d == IntPtr.Zero) return true; CloseDesktop(d); return false; }
   public static bool Responsive(IntPtr h) { IntPtr r; return SendMessageTimeout(h, 0, IntPtr.Zero, IntPtr.Zero, 2, 3000, out r) != IntPtr.Zero; }
 
+  // 回傳值只取低 32 位元：還沒選時是 -1（CB_ERR），32 位元的 HIS 傳回來是 0xFFFFFFFF，直接轉 int 會溢位（2026-12-29 院內實測）
+  public static int R(IntPtr v) { return unchecked((int)v.ToInt64()); }
   // 下拉選單（VB6 ComboBox）：讀選項、目前選哪個；選擇＝CB_SETCURSEL＋通知父視窗 CBN_SELCHANGE（觸發 VB6 的 Click，和用滑鼠選一樣）
   public static string[] ComboItems(IntPtr h) {
-    int cnt = (int)SendMessage(h, 0x146, IntPtr.Zero, IntPtr.Zero);
+    int cnt = R(SendMessage(h, 0x146, IntPtr.Zero, IntPtr.Zero));
     List<string> l = new List<string>();
     for (int k = 0; k < cnt; k++) {
-      int len = (int)SendMessage(h, 0x149, (IntPtr)k, IntPtr.Zero);
+      int len = R(SendMessage(h, 0x149, (IntPtr)k, IntPtr.Zero));
       StringBuilder sb = new StringBuilder(Math.Max(16, len * 2 + 4));
       SendMessage(h, 0x148, (IntPtr)k, sb); l.Add(sb.ToString());
     }
     return l.ToArray();
   }
-  public static int ComboSel(IntPtr h) { return (int)SendMessage(h, 0x147, IntPtr.Zero, IntPtr.Zero); }
+  public static int ComboSel(IntPtr h) { return R(SendMessage(h, 0x147, IntPtr.Zero, IntPtr.Zero)); }
   public static void SelectCombo(IntPtr h, int idx) {
     SendMessage(h, 0x14E, (IntPtr)idx, IntPtr.Zero);
     IntPtr p = GetParent(h); int id = GetDlgCtrlID(h);
@@ -280,7 +282,7 @@ function Find-Main {
     if ([TiWin]::Text($t) -match $rx) { [void]$c.Add($t); continue }
     foreach ($k in [TiWin]::Kids($t)) { if ([TiWin]::IsWindowVisible($k) -and [TiWin]::Text($k) -match $rx -and [TiWin]::Class($k) -match '^ThunderRT6Form') { [void]$c.Add($k) } }
   }
-  $c = @($c | Where-Object { [TiWin]::Class($_) -notmatch '^ThunderRT6Main$' })
+  $c = @($c | Where-Object { [TiWin]::Class($_) -notmatch '^(ThunderRT6Main|#32770)$' })
   $script:mainSeen = $c
   if ($c.Count -le 1) { if ($c.Count) { return $c[0] }; return [IntPtr]::Zero }
   $f = @($c | Where-Object { [TiWin]::Class($_) -match '^ThunderRT6Form' })
@@ -369,6 +371,9 @@ function Grid-Lines([IntPtr]$main, [IntPtr]$grid) {
 # ---------- 找畫面 ----------
 Say ('手術訓練項目小幫手　' + (Get-Date -Format 'yyyy/MM/dd HH:mm') + '　模式：' + $Mode)
 if ([TiWin]::Locked()) { Stop-Run '螢幕鎖定中' }
+# 按「匯出資料」會先跳「請記得先將手術訓練項目批次存檔後再轉檔喔！」（只有確定）；開著就停，不幫你按
+$dlg = @([TiWin]::Tops() | Where-Object { [TiWin]::Class($_) -eq '#32770' -and ([TiWin]::Text($_) -match '(?i)ipo\s*221|手術|病摘' -or @([TiWin]::Kids($_) | Where-Object { [TiWin]::Text($_) -match '批次存檔|轉檔' }).Count) })
+if ($dlg.Count) { Stop-Run '有一個提醒視窗還開著（「請記得先將手術訓練項目批次存檔後再轉檔」之類），請先自己按「確定」再跑' }
 $main = Find-Main
 if ($main -eq [IntPtr]::Zero) {
   if ($script:mainSeen.Count -gt 1) {
