@@ -141,11 +141,12 @@ function Collect([switch]$Show) {
   if ($Show) { Write-Host ('泌尿科代碼：' + $(if ($script:Dept) { $script:Dept } else { '（找不到，先讀全部再用科別名稱挑）' })) }
   $roomsRaw = @(Icc '/FormIccHomeDetail' @{ id_type_med = $script:Dept; stat_room = '' })
   if ($Show) { Write-Host ('房間數：' + $roomsRaw.Count); if ($roomsRaw.Count) { Write-Host ('  房間的欄位：' + (Keys $roomsRaw[0])) } }
-  $rooms = @(); $first = $true
+  $rooms = @(); $first = $true; $old = 0
   foreach ($rm in $roomsRaw) {
     $rn = Clean (Prop $rm 'name_room') 12
     foreach ($it in @(Prop $rm 'detail_sche')) {
       if ($null -eq $it) { continue }
+      $tp = [string](Prop $it 'time_plan_s'); if ($tp -match '(\d{4})[-/](\d{1,2})[-/](\d{1,2})' -and ('{0}-{1:D2}-{2:D2}' -f $Matches[1], [int]$Matches[2], [int]$Matches[3]) -ne $date) { $old++; continue }   # 不是今天的刀
       if ($Show -and $first) { Write-Host ('  每台（時間軸）的欄位：' + (Keys $it)) }
       $sid = Prop $it 'scheduleid'
       $c = $null; if ($sid) { $c = Chart-Of $date $sid -Show:($Show -and $first) }
@@ -174,6 +175,11 @@ function Collect([switch]$Show) {
       }
     } catch { if ($Show) { Write-Host ('急診等待名單讀不到：' + (Clean $_.Exception.Message 120)) } }
   }
+  # 一大早首頁可能還是昨天的進度（2026-12-30 Tim：早就結束的刀還顯示手術中）：有刀的開始／結束比現在晚 → 先不上傳各房，等今天開刀
+  $lim = (Get-Date).AddMinutes(15); $late = @($rooms | Where-Object { ($_.as -and $_.as -gt $lim.ToString('HH:mm')) -or ($_.ae -and $_.ae -gt $lim.ToString('HH:mm')) }).Count
+  if ($lim.Date -ne (Get-Date).Date) { $late = 0 }
+  if ($late -or $old) { $msg = '首頁有 ' + ($late + $old) + ' 台不是今天的進度（開始／結束比現在晚或日期不同），' + $(if ($late) { '這次不上傳各房' } else { '那幾台不上傳' }); if ($Show) { Write-Host $msg } else { Log $msg } }
+  if ($late) { $rooms = @() }
   $erq = @(); try { $erq = Er-Of $date -Show:$Show } catch { if ($Show) { Write-Host (Clean $_.Exception.Message 160) } }
   return [ordered]@{ date = $date; rooms = $rooms; er = $er; erq = $erq }
 }
