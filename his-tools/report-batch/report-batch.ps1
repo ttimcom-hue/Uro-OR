@@ -576,7 +576,7 @@ function Invoke-HisFollow($Src, [string]$purpose, [string]$listPath) {
   $patients = 0; $reports = 0
   try {
     while ($patients -lt $Cfg.MaxCount) {
-      if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true); if ($key.Key -eq 'Q') { break } }
+      if (Test-QKey) { break }
       if (-not [RbHis]::IsWindow($c.Win)) {
         $c = Get-HisControls
         if (-not $c -or (Get-HisMissing $c).Count) { Start-Sleep -Seconds 1; continue }
@@ -672,7 +672,7 @@ function Invoke-HisDrive($Src, [string]$purpose, [string[]]$ids, [string]$listSo
   Write-Host ("全自動（主題 {0}，{1} 位，每位間隔 {2} 秒）：不要動 HIS 視窗；按 Q 停止。" -f $Src.Name, $ids.Count, $Cfg.FixedWaitSec) -ForegroundColor Cyan
   try {
     for ($i = 0; $i -lt $ids.Count; $i++) {
-      if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true); if ($key.Key -eq 'Q') { Write-Host '你按了 Q，停止。' -ForegroundColor Yellow; break } }
+      if (Test-QKey) { Write-Host '你按了 Q，停止。' -ForegroundColor Yellow; break }
       $mrn = $ids[$i]
       if (-not [RbHis]::IsWindow($inh.Win)) { $inh = Get-InhControls; if (-not $inh) { Write-Host '病人清單關掉了，停止。' -ForegroundColor Red; break } }
       Write-Host ("  第 {0}/{1} 位：換病人…（病歷號不顯示）" -f ($i + 1), $ids.Count)
@@ -850,9 +850,11 @@ function Get-SumControls {
   return @{ Docs = $docs; Mrn = $best; Query = $q[0].El }
 }
 function Set-DomValue($e, [string]$v) {
-  [void](Call-ComMethod $e 'setAttribute' @('value', $v))
+  if (Test-Fake $e) { $e.value = $v }
+  else { try { [void][System.__ComObject].InvokeMember('value', [Reflection.BindingFlags]::SetProperty, $null, $e, @($v)) } catch { Note-DomErr $_ 'value='; [void](Call-ComMethod $e 'setAttribute' @('value', $v)) } }
   Start-Sleep -Milliseconds 200
-  return (((Get-DomAttr $e 'value') -replace '\s', '') -eq $v)
+  $now = [string](Get-ComProp $e 'value'); if (-not $now) { $now = Get-DomAttr $e 'value' }
+  return (($now -replace '\s', '') -eq $v)
 }
 # 病歷借閱申請單所在的文件
 function Find-SumForm($docs) { foreach ($d in $docs) { if ((Get-DomText $d).Contains($Sum.FormText)) { return $d } }; return $null }
@@ -881,7 +883,13 @@ function Get-SumPatient($docs) {
   $key = if ($ids.Count -eq 1) { $ids[0] } elseif ($all) { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($all))) } else { '' }
   return @{ Id = $(if ($ids.Count -eq 1) { $ids[0] } else { '' }); Key = $key; Texts = $texts }
 }
-function Find-SumLab($docs) { return @(Find-DomClickable $docs $Sum.LabName) }
+# 「檢驗」：先找上方按鈕列（有病歷號框和查詢的那個 frame），找不到才找全部（下方彙總表裡也可能有「檢驗」字樣）
+function Find-SumLab($docs) {
+  foreach ($d in $docs) {
+    if (@(Find-DomClickable @($d) $Sum.QueryName).Count) { $h = @(Find-DomClickable @($d) $Sum.LabName); if ($h.Count) { return $h } }
+  }
+  return @(Find-DomClickable $docs $Sum.LabName)
+}
 
 # qrylab 左上角的身分證號＋姓名（姓名在同一格，或前後兩格內只有一個像姓名的）
 function Get-QryIdName([IntPtr]$w) {
@@ -1016,7 +1024,6 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   Init-HisApi
   $sc = Get-SumControls
   if ($sc.Err) { Write-Host $sc.Err -ForegroundColor Red; return }
-  if (@(Find-SumLab $sc.Docs).Count -ne 1) { Write-Host '病歷彙總上的「檢驗」不是剛好 1 個。請跑「檢查病歷彙總畫面」貼回來。' -ForegroundColor Red; return }
   $useName = if ($use -eq 'research') { '研究' } else { '臨床' }
   $reasonShow = if ($reason) { $reason } else { '每位自己在網頁上選' }
   Write-Host ''
@@ -1037,7 +1044,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   try {
     if (-not (Close-Qry)) { $stop = 'qrylab 關不掉（請先手動按「結束」）'; return }
     for ($i = 0; $i -lt $ids.Count; $i++) {
-      if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true); if ($key.Key -eq 'Q') { $stop = '你按了 Q'; break } }
+      if (Test-QKey) { $stop = '你按了 Q'; break }
       $mrn = $ids[$i]
       $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $useName; PatientId = $mrn; TimeRange = ''; Row = '' }
       $mark = { param($st) foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $st; $rows.Add([PSCustomObject]$base) }
@@ -1046,28 +1053,35 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
       if ($sc.Err) { $stop = $sc.Err; break }
       if (-not (Set-DomValue $sc.Mrn $mrn)) { & $mark 'FILL_FAIL'; $skip++; Write-Host '  病歷號填不進去，跳過' -ForegroundColor DarkYellow; continue }
       if (-not (Click-Dom $sc.Query)) { $stop = '按不到病歷彙總的「查詢」'; break }
+      Write-Host '    ① 已填病歷號、按「查詢」，等申請單…'
       # 申請單一定會出現；沒出現或和預期不同就整批停
       $form = $null; $deadline = (Get-Date).AddSeconds($Sum.FormWaitSec)
       while (-not $form -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500; $form = Find-SumForm @(Get-SumDocs) }
-      if (-not $form) { $stop = '查詢後沒有出現「病歷借閱申請單」（和預期不同）'; break }
+      if (-not $form) { $stop = ('第 {0} 位：按了查詢，{1} 秒內沒有出現「病歷借閱申請單」（和預期不同）' -f ($i + 1), $Sum.FormWaitSec); break }
       if ($reason) {
         $err = Submit-SumReason $form $reason
         if ($err) { $stop = '申請單和預期不同：' + $err; break }
+        Write-Host ('    ② 申請單已選「{0}」、按「確認」，等彙總表…' -f $reason)
       } else {
         Write-Host '  請在網頁上選調閱理由、按「確認」（工具在等你，不會幫你選）' -ForegroundColor Yellow
       }
       # 等申請單關掉、彙總表換成新的這位（身分證號要和上一位不同）、看得到「檢驗」
       $wait = if ($reason) { $Sum.PageWaitSec } else { $Sum.ReasonWaitSec }
-      $page = $null; $lab = @(); $deadline = (Get-Date).AddSeconds($wait)
+      $page = $null; $lab = @(); $deadline = (Get-Date).AddSeconds($wait); $formOpen = $true; $samePage = $false
       while ((Get-Date) -lt $deadline) {
         Start-Sleep -Milliseconds 600
         $docs = @(Get-SumDocs)
-        if (Find-SumForm $docs) { continue }
-        $p = Get-SumPatient $docs; $lab = Find-SumLab $docs
-        if ($p.Key -and $p.Key -ne $prevPageId -and $lab.Count -eq 1) { $page = $p; break }
+        $formOpen = [bool](Find-SumForm $docs); if ($formOpen) { continue }
+        $p = Get-SumPatient $docs; $lab = @(Find-SumLab $docs)
+        $samePage = (-not $p.Key -or $p.Key -eq $prevPageId)
+        if (-not $samePage -and $lab.Count -eq 1) { $page = $p; break }
       }
-      if (-not $page) { & $mark 'PAGE_FAIL'; $skip++; Write-Host '  彙總表沒有換成這位（或「檢驗」不只一個），跳過' -ForegroundColor DarkYellow; continue }
+      if (-not $page) {
+        $why = if ($formOpen) { '申請單一直沒有關掉' } elseif ($samePage) { '彙總表沒有換成新的一位' } else { ('「檢驗」找到 {0} 個（要剛好 1 個）' -f $lab.Count) }
+        & $mark 'PAGE_FAIL'; $skip++; Write-Host ('  第 {0} 位：送出申請單後等了 {1} 秒，{2}，跳過。請在這個畫面按「檢查病歷彙總畫面」貼回來。' -f ($i + 1), $wait, $why) -ForegroundColor DarkYellow; continue
+      }
       $prevPageId = $page.Key
+      Write-Host '    ③ 彙總表已換成這位，按「檢驗」…'
       if (-not (Click-Dom $lab[0].El)) { & $mark 'LAB_FAIL'; $skip++; Write-Host '  按不到「檢驗」，跳過' -ForegroundColor DarkYellow; continue }
       $c = Wait-QryOpen
       if (-not $c) { & $mark 'QRY_FAIL'; $skip++; Write-Host '  qrylab 沒有打開，跳過' -ForegroundColor DarkYellow; continue }
@@ -1124,7 +1138,7 @@ function Invoke-SumFollow($Src, [string]$use, [string]$purpose, [string]$listPat
   $multiWarned = $false
   try {
     while ($patients -lt $Cfg.MaxCount) {
-      if ([Console]::KeyAvailable) { $key = [Console]::ReadKey($true); if ($key.Key -eq 'Q') { break } }
+      if (Test-QKey) { break }
       $forms = @(Get-QryForms | Where-Object { -not $old.ContainsKey([string]$_) -and $_ -ne $lastWin })
       $alive = @(Get-QryForms)
       if ($alive.Count -gt 1) { if (-not $multiWarned) { Write-Host '  同時開著好幾個 qrylab，分不出是哪一位：請只留一個（其他按「結束」）。' -ForegroundColor Yellow; $multiWarned = $true }; Start-Sleep -Milliseconds 800; continue }
@@ -1182,12 +1196,18 @@ function Note-DomErr($err, [string]$name) {
   if ($script:DomErrs.Count -lt 8) { $script:DomErrs[$k] = 1 }
 }
 # 回傳時加逗號：避免 PowerShell 把 DOM 集合（frames、getElementsByTagName 的結果）拆開
+# 測試用的假網頁（PSCustomObject）走一般屬性和方法；真的網頁是 COM 物件，走 InvokeMember
+function Test-Fake($o) { return ($o -is [System.Management.Automation.PSCustomObject]) }
+# 有沒有按 Q（沒有主控台時當作沒按）
+function Test-QKey { try { if ([Console]::KeyAvailable) { return ([Console]::ReadKey($true).Key -eq 'Q') } } catch { }; return $false }
 function Get-ComProp($o, [string]$name) {
   if ($null -eq $o) { return $null }
+  if (Test-Fake $o) { $r = $o.$name; return , $r }
   try { $r = [System.__ComObject].InvokeMember($name, [Reflection.BindingFlags]::GetProperty, $null, $o, $null); return , $r } catch { Note-DomErr $_ $name; return $null }
 }
 function Call-ComMethod($o, [string]$name, [object[]]$a) {
   if ($null -eq $o) { return $null }
+  if (Test-Fake $o) { if (-not $o.PSObject.Methods[$name]) { return $null }; $r = $o.$name.Invoke([object[]]$a); return , $r }
   try { $r = [System.__ComObject].InvokeMember($name, [Reflection.BindingFlags]::InvokeMethod, $null, $o, $a); return , $r } catch { Note-DomErr $_ $name; return $null }
 }
 function Mask-Id([string]$s) { $m = [regex]::Replace(($s -replace '\s', ''), '[\u4e00-\u9fff]', '○'); $m = $m -replace '\d', '#'; if ($m.Length -gt 20) { $m = $m.Substring(0, 20) }; return $m }
