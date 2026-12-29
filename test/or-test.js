@@ -178,6 +178,8 @@ const server = http.createServer((req, res) => {
     await p.waitForSelector('nav.tabs', { timeout: 8000 });
     if (await p.$('[data-dtoday]')) await p.click('[data-dtoday]');
     await p.click('[data-act="tab"][data-k="plan"]');
+    await p.waitForSelector('#liveCard', { timeout: 5000 });
+    assert.ok(/登入核可帳號後才看得到/.test(await p.textContent('#liveCard')), '沒登入要說為什麼看不到：' + await p.textContent('#liveCard'));
     await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); });
     await p.waitForSelector('#liveCard', { timeout: 5000 });
     // 調度板上有 R5 假主治兩台 → 進度直接標在刀卡和房名上；頂端只剩一行
