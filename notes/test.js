@@ -789,4 +789,20 @@ t('整章重做：標題只是檔名的一部分也找得到原本那頁', () =>
   assert.strictEqual(L.pickPageByFileName_(ps.concat({ id: 'd', title: 'DO BOO DU treatment' }), '3_DO_BOO_DU_treatment'), null, '兩頁一樣就不猜');
 });
 
+t('讀完超過 30 天的原檔才移到垃圾桶：失敗、捷徑、別人的檔案、產出檔不動', () => {
+  const now = Date.parse('2026-12-29T12:00:00+08:00'), day = 86400000, me = 'bot@example.com';
+  const F = [
+    { id: 'a', name: '課程.m4a', kind: 'audio', owner: me, desc: '上傳者：x\n筆記完成：2026-11-01', updated: now },
+    { id: 'b', name: '新課.m4a', kind: 'audio', owner: me, desc: '筆記完成：2026-12-20', updated: now - 90 * day },
+    { id: 'c', name: '[失敗] 壞檔.m4a', kind: 'audio', owner: me, updated: now - 90 * day },
+    { id: 'd', name: 'Chapter 3.pdf', kind: '', shortcut: true, owner: me, updated: now - 90 * day },
+    { id: 'e', name: '別人的.pdf', kind: 'pdf', owner: 'other@example.com', updated: now - 90 * day },
+    { id: 'f', name: '逐字稿_課程.txt', kind: 'pdf', owner: me, updated: now - 90 * day },
+    { id: 'g', name: '舊簡報.pptx', kind: 'slides', owner: 'BOT@example.com', desc: '', updated: now - 31 * day },
+    { id: 'h', name: '說明.txt', kind: '', owner: me, updated: now - 90 * day }
+  ];
+  assert.deepStrictEqual(L.tidyPickOld_(F, now, 30, me), ['a', 'g']);
+  assert.deepStrictEqual(L.tidyPickOld_(F, now, 30, ''), []);
+});
+
 console.log(`\n全部通過（${n} 項）`);
