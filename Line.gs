@@ -89,7 +89,8 @@ function lineWarmAll_() {
   LINE_MEM = null;
   lineWarm_(['common/people', 'calendar/events', 'config/main', 'meeting/plan', 'line/notices', 'line/polls', 'meeting/cal', 'meeting/drive', 'roster/rep', 'days/' + lineToday_()].concat(lineMonths_()), true);
 }
-function lineMonths_() { return [0, 31, 61].map(n => 'roster/' + lineToday_(n).slice(0, 7)); }
+// 今天到 62 天後涵蓋的每個月（原本只取 +0／+31／+61 天那三天的月份，12/30 會漏掉 2 月）
+function lineMonths_() { const a = lineToday_(0).slice(0, 7), z = lineToday_(62).slice(0, 7), out = []; let y = +a.slice(0, 4), m = +a.slice(5, 7); for (let k = 0; k < 4; k++) { const s = y + '-' + String(m).padStart(2, '0'); if (s > z) break; out.push('roster/' + s); if (++m > 12) { m = 1; y++; } } return out; }
 
 // Code.gs 的 doPost 看到 ?line= 就轉來這裡；一律回 200，避免 LINE 一直重送
 function lineHook_(e) {
