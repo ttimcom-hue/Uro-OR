@@ -67,6 +67,27 @@ function tabsFix(){document.querySelectorAll('.tabs').forEach(t=>{const upd=()=>
  upd()})}
 try{new MutationObserver(()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,60)}).observe(document.documentElement,{childList:true,subtree:true});addEventListener('resize',()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,120)})}catch(e){}
 /* 提示訊息與複製（頁面直接呼叫 toast()、copyText()） */
+/* 🔁 AI 功能斷線拿回結果（Code.gs 的 jobKeep_／jobGet_）：AI（Gemini／Claude）要等 20 秒到幾分鐘，手機切 App、醫院網路或 Google 中途斷線時
+   瀏覽器只會說「Failed to fetch」，但伺服器其實還在跑。送出時自動帶隨機代號 job；斷線就每 4 秒用 ?action=job&id= 拿回同一份結果（最多 7 分鐘，不重跑 AI）。 */
+const AI_POST=/^(meetingText|meetingUpload|meetingUrl|rosterDoc|ask|study\.(explain|classify|qgen|oral|oralAnswer|oralEnd|oralFeedback|caseGen|cardGen|cardChs|cardNote|hlCard))$/,AI_GET=/^(meetingScan|meetingCal|confRefresh)$/;
+const GAS_EXEC=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec/;
+SITE.aiJob={post:AI_POST,get:AI_GET,wait:4000,max:42e4};
+if(window.fetch&&!window.fetch.__aiJob){const F=window.fetch.bind(window);
+ const jid=()=>{let t='';for(let i=0;i<24;i++)t+='abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random()*36)];return t};
+ const back=async(u,tok,job,err)=>{const J=SITE.aiJob,t0=Date.now(),q=u.split('?')[0]+'?action=job&id='+job+'&token='+encodeURIComponent(tok||'');
+  try{window.toast&&toast('🔁 連線中斷，正在拿回 AI 結果…')}catch(e){}
+  while(Date.now()-t0<J.max){await new Promise(r=>setTimeout(r,J.wait));
+   try{const r=await F(q),j=await r.clone().json();if(j&&j.ok===false&&j.err==='pending')continue;if(j&&j.ok===false&&j.err==='job')break;return r}catch(e){}}
+  const x=new Error('連線中斷，AI 結果也拿不回來（可能網路不穩或 AI 太忙）：請換個網路或稍後再按一次');x.cause=err;throw x};
+ const W=async function(u,o){const url=typeof u==='string'?u:(u&&u.url)||'';if(!GAS_EXEC.test(url))return F(u,o);
+  if(o&&String(o.method||'').toUpperCase()==='POST'&&typeof o.body==='string'){let b=null;try{b=JSON.parse(o.body)}catch(e){}
+   if(!b||typeof b!=='object'||!SITE.aiJob.post.test(String(b.action||''))||b.job)return F(u,o);
+   b.job=jid();try{return await F(u,Object.assign({},o,{body:JSON.stringify(b)}))}catch(e){if(e&&e.name==='AbortError')throw e;return back(url,b.token,b.job,e)}}
+  if(typeof u==='string'&&(!o||!o.method||String(o.method).toUpperCase()==='GET')){const m=u.match(/[?&]action=([^&#]*)/);
+   if(m&&SITE.aiJob.get.test(decodeURIComponent(m[1]))&&!/[?&]job=/.test(u)){const job=jid(),tk=(u.match(/[?&]token=([^&#]*)/)||[])[1]||'';
+    try{return await F(u+'&job='+job,o)}catch(e){if(e&&e.name==='AbortError')throw e;return back(url,decodeURIComponent(tk),job,e)}}}
+  return F(u,o)};
+ W.__aiJob=1;window.fetch=W}
 window.toast=function(t){const d=document.createElement('div');d.textContent=t;d.setAttribute('role','status');d.style.cssText='position:fixed;left:50%;bottom:'+(matchMedia('(max-width:700px)').matches?'calc(24px + env(safe-area-inset-bottom))':'24px')+';transform:translateX(-50%);background:#0f262b;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;z-index:10000;box-shadow:0 6px 24px rgba(0,0,0,.3);max-width:90vw;text-align:center';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)};
 window.copyText=async function(t){try{await navigator.clipboard.writeText(t);return true}catch(e){const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();let ok=false;try{ok=document.execCommand('copy')}catch(x){}a.remove();return ok}};
 /* 刀房分配的指紋：調度板存刀表時算好每位住院醫師的刀房（days/日期.out={sig,r}），科務入口「我的今天」用同一個算法比對；

@@ -795,11 +795,13 @@ function menuPage_(){const u=ScriptApp.getService().getUrl(),esc=s=>String(s).re
     +b(u+'?page=hub','🏠 科務入口','今日總覽、行事曆、人員名冊、常用連結。')+b(u+'?page=cancer','🎗️ 癌症討論會','')+b(u+'?page=handoff','📝 交班','')+b(u+'?page=meeting','🕣 泌尿科科會','')+b(u+'?page=calendar','📆 行事曆','')+b(u+'?page=roster','🧮 住院醫師排班','')+b(u+'?page=aplus','🧩 A+ 交班小幫手','下載 Chrome 外掛、產生登入碼')
     +b(PAGES_URL,'🌐 刀房調度板（一般版）','手機、個人電腦用這個：'+PAGES_URL)
     +'</div></body></html>').setTitle('泌尿科刀房調度板').addMetaTag('viewport','width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
-function doGet(e){const p=(e&&e.parameter)||{};
+function doGet(e){const p=(e&&e.parameter)||{},r=doGet0_(e);return p.job&&p.action!=='job'?jobKeep_(p.job,p.action,r):r}
+function doGet0_(e){const p=(e&&e.parameter)||{};
   if(p.page==='upload')return gasPage_('board',Object.assign({},p,{h:'import'}));  // 舊的「只上傳刀表」網址：改開 Google 版調度板的匯入
   if(GAS_PAGES[p.page])return gasPage_(p.page,p);
   const tk=()=>TOKEN&&p.token!==TOKEN,run=f=>{try{return out({ok:true,value:f()})}catch(x){return out({ok:false,err:String(x&&x.message||x)})}},deny=()=>out({ok:false,err:'auth'});
   if(p.action||p.key||p.keys){if(tk())return out({ok:false,err:'token'})}
+  if(p.action==='job')return jobGet_(p.id);  // 🔁 斷線後拿回 AI 結果（見 jobKeep_）
   if(p.action==='authcfg')return out({ok:true,value:{on:authOn(),client:GOOGLE_CLIENT_ID}});
   if(p.action==='editors')return run(()=>authEditors_(p.sess));
   if(p.action==='requests')return run(()=>authRequests_(p.sess));
@@ -831,7 +833,16 @@ function doGet(e){const p=(e&&e.parameter)||{};
   if(p.key){const r=readKey_(p.key,p.sess);return r.deny?deny():out({ok:true,value:r.v})}
   // 不再提供 Apps Script 版網頁：HtmlService 網頁可讓任何人呼叫所有伺服器函式（包含讀交班單原文），一律改用 GitHub Pages
   return menuPage_()}
-function doPost(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==='function')return lineHook_(e);  // LINE 機器人 webhook（Line.gs）
+/* 🔁 AI 結果拿回來（site.js 的 aiJob）：AI 功能（Gemini／Claude）常要等 20 秒到幾分鐘，手機切 App、醫院網路或 Google 前端中途斷線時，
+   瀏覽器只看到「Failed to fetch」，其實伺服器還在跑、跑完也做好了。網頁送出時帶一個隨機代號 job，這裡把回應暫存 10 分鐘，
+   斷線後網頁用 ?action=job&id= 拿回同一份結果（不會重跑 AI、不多花額度）。交班、癌症、登入、刀表等含病人資料或金鑰的不暫存。 */
+const JOB_ID=/^[a-z0-9]{16,40}$/,JOB_SKIP=/^(login|claim|hdtok|bmtok|code|ho|cc|cancerImport|ortok|orUp|orGet|orLive|orLiveGet|handoff|line\..*)$/;
+function jobKeep_(job,act,r){if(!JOB_ID.test(String(job||''))||JOB_SKIP.test(String(act||'')))return r;
+  try{const t=r&&r.getContent?r.getContent():'';if(t&&t.length<95000)CacheService.getScriptCache().put('job:'+job,t,600)}catch(x){}return r}
+function jobGet_(id){if(!JOB_ID.test(String(id||'')))return out({ok:false,err:'job'});const t=CacheService.getScriptCache().get('job:'+id);
+  return t?ContentService.createTextOutput(t).setMimeType(ContentService.MimeType.JSON):out({ok:false,err:'pending'})}
+function doPost(e){const r=doPost0_(e);let b=null;try{b=JSON.parse(e.postData.contents)}catch(x){}return b&&b.job?jobKeep_(b.job,b.action,r):r}
+function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_==='function')return lineHook_(e);  // LINE 機器人 webhook（Line.gs）
   if(e&&e.parameter&&e.parameter.state!=null&&(e.parameter.id_token!=null||e.parameter.error!=null))return oauthReturn_(e.parameter);  // Apps Script 版網頁的 Google 登入（跳轉）回來
   const b=JSON.parse(e.postData.contents);if(TOKEN&&b.token!==TOKEN)return out({ok:false,err:'token'});
   const run=f=>{try{return out({ok:true,value:f()})}catch(x){return out({ok:false,err:String(x&&x.message||x)})}};
