@@ -1,5 +1,5 @@
 @echo off
-rem Keep running: read every few minutes during working hours, upload when changed. Close this window to stop.
+rem Start or-live: hand over to the hidden background schedule if installed (closing this window does not stop it).
 title or-live
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0or-live.ps1" -Loop
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0or-live.ps1" -Start
 pause
