@@ -1,5 +1,5 @@
 /* 展示版（給外院看）：網址帶 ?demo=1 打開任何一個網站，或從醫院共用工具站（open.html）的「試用」進來。
-   - 這一個分頁之後都在展示模式（sessionStorage 的 uroDemo），離開按標語上的「離開展示版」。
+   - 這一個分頁之後都在展示模式（sessionStorage 的 uroDemo），離開按標語上的「離開試用」。
    - 不連科內的 Apps Script：所有 script.google.com 的請求由這裡的假伺服器回答，資料是假的，存在這台裝置（localStorage 的 demo: 區）。
    - 本機儲存整個換成 demo: 開頭的另一區，展示時的修改不會混進真正的調度板資料。
    - 有病人資料或院內系統的網站（交班、癌症討論會、院內小工具、研究論文）直接轉到 open.html#board 的說明；讀書（study、surg）對外開放，打開時直接離開展示版。
@@ -63,7 +63,7 @@ function handle(url,o){var u=new URL(url,location.href),p=u.searchParams,post=o&
  var a=post?b.action:p.get('action');
  if(post){if(a==='setMany'){(b.items||[]).forEach(function(x){db[x.key]=x.value});save();return{ok:true}}
   if(!a&&b.key){db[b.key]=b.value;save();return{ok:true}}
-  return{ok:false,err:'展示版不支援這個功能'}}
+  return{ok:false,err:'試用時不支援這個功能'}}
  if(a==='authcfg')return{ok:true,value:{on:false,client:''}};
  if(a==='cancerStatus')return{ok:true,value:{listed:4,cnt:{'待討論':6,'已討論-待手術':3},mtg:nextThu(),newN:1,warn:1,late:0,gid:{}}};
  if(a)return{ok:true,value:null};
@@ -95,9 +95,9 @@ document.title=fix(document.title);
 /* ---- 標語 ---- */
 function banner(){if(document.getElementById('demoBar'))return;var d=document.createElement('div');d.id='demoBar';
  d.style.cssText='position:sticky;top:0;z-index:1000;background:#fff4dc;color:#7a4b00;border-bottom:1px solid #f0d49a;padding:6px 12px;font:13.5px/1.5 system-ui,sans-serif;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap';
- d.innerHTML='<style>@media(max-width:700px){#demoBar .lg{display:none}}@media(min-width:701px){#demoBar .sm{display:none}}</style><b>🧪 展示版</b><span class="lg">資料都是假的，修改只存在這台裝置，不會影響任何醫院</span><span class="sm">假資料</span><a href="open.html#board" style="color:#7a4b00">網站介紹</a><a href="#" data-demoreset style="color:#7a4b00">重設資料</a><a href="open.html?demo=0" style="color:#7a4b00">離開展示版</a>';
+ d.innerHTML='<style>@media(max-width:700px){#demoBar .lg{display:none}}@media(min-width:701px){#demoBar .sm{display:none}}</style><b>🧪 試用</b><span class="lg">資料都是假的，修改只存在這台裝置，不會影響任何醫院</span><span class="sm">假資料</span><a href="open.html?demo=0#board" style="color:#7a4b00">回醫院共用工具站</a><a href="#" data-demoreset style="color:#7a4b00">重設資料</a><a href="open.html?demo=0" style="color:#7a4b00">離開試用</a>';
  document.body.insertBefore(d,document.body.firstChild);
- d.addEventListener('click',function(e){if(e.target.closest('[data-demoreset]')){e.preventDefault();if(confirm('把展示資料重設回一開始的樣子？'))window.URO_DEMO_RESET()}})}
+ d.addEventListener('click',function(e){if(e.target.closest('[data-demoreset]')){e.preventDefault();if(confirm('把試用的假資料重設回一開始的樣子？'))window.URO_DEMO_RESET()}})}
 function start(){banner();walk(document.body);
  try{new MutationObserver(function(ms){ms.forEach(function(m){if(m.type==='characterData')walk(m.target);else m.addedNodes.forEach(walk)})}).observe(document.body,{childList:true,subtree:true,characterData:true})}catch(e){}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start);else start();
