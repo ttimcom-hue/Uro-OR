@@ -261,7 +261,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
 
 <details class="grp" id="beta">
  <summary>🧪 測試中的工具（還在院內試用，一般不用理）</summary>
- <p class="mut">這些還在院內實際測試，步驟比較多，測好會搬到上面：<a href="#report">📄 檢查報告批量匯出</a>、<a href="#train">🎓 手術訓練項目自動選</a>。</p>
+ <p class="mut">這些還在院內實際測試，步驟比較多，測好會搬到上面：<a href="#report">📄 檢查報告批量匯出</a>、<a href="#train">🎓 手術訓練項目自動選</a>、<a href="#jump">⏰ 跳台申請</a>。</p>
 <section id="report">
  <h2>📄 檢查報告批量匯出<span class="where">院內電腦・院外連線</span></h2>
  <p class="lead">貼一份病歷號清單，自動在 HIS 一位一位查檢查報告（CT、骨掃描、病理、超音波…），把判讀段落整理成一份 CSV。不用自己點病人。</p>
@@ -286,6 +286,17 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
   <li>自己檢查後按「批次存檔」。沒有符合的列會留空，請自己選。</li>
  </ol>
  <p class="mut">哪種手術選哪一項寫在 <code>train-item-rules.txt</code>，可以用記事本改（由上往下，用第一個符合的；主刀和助手選一樣的）。不按任何按鈕，只點表格的列和兩個下拉選單；讀回不對或跳出沒看過的視窗就停。畫面和紀錄不顯示姓名、病歷號。</p>
+</section>
+<section id="jump">
+ <h2>⏰ 手術室跳台申請（8:00 自動按）<span class="where">院內電腦</span></h2>
+ <p class="lead">CMedLine 行動入口的「手術室跳台申請」每天 08:00 開放、先搶先贏。目標是時間一到自動替你按。<b>現在只有試跑</b>：08:00 替你點開申請頁，記下頁面上的按鈕和欄位，不按申請、不填欄位。</p>
+ <div class="row"><button class="btn o" id="jpZip">⬇ 下載跳台申請試跑（ZIP）</button><span class="mut" id="jpZipMsg"></span></div>
+ <ol>
+  <li>打開 CMedLine 並登入，只開一個，停在選單頁。</li>
+  <li>解壓縮後雙擊 <code>jump-probe.bat</code>：讀一次畫面，確認紀錄寫「找到 1 個」。</li>
+  <li>08:00 前雙擊 <code>jump-wait-probe.bat</code>，時間到它會點開申請頁，連續 60 秒記錄。把資料夾裡的 <code>jump-probe-….txt</code> 給 Claude（有病人資料先遮掉）。</li>
+ </ol>
+ <p class="mut">資訊室已同意自動按。不碰帳號密碼、不讀程式的加密參數、不自己連線送申請；只用你已登入的 CMedLine 畫面。8:00 沒人開電腦時，之後會放在資訊室提供的專用電腦，由排程自己打開。</p>
 </section>
 </details>
 
@@ -520,6 +531,14 @@ const TI_FILES=['train-item.ps1','train-item-rules.txt','train-item-check.bat','
  catch(e){m.textContent='下載失敗：'+(e.message||e)}
  b.disabled=false};})();
 /* ==/手術訓練項目== */
+/* 手術室跳台申請 or-jump ZIP */
+const JP_FILES=['jump-probe.ps1','jump-probe.bat','jump-wait-probe.bat','README.txt'];
+(function(){const b=$('#jpZip');if(!b)return;b.onclick=async()=>{const m=$('#jpZipMsg');b.disabled=true;m.textContent='準備中…';
+ try{const files=await grabSet('his-tools/or-jump/',JP_FILES,'or-jump/');
+ const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='or-jump.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}
+ catch(e){m.textContent='下載失敗：'+(e.message||e)}
+ b.disabled=false};})();
+/* ==/手術室跳台申請== */
 
 // 外掛的檔案清單由 manifest.json 決定（背景、content scripts、圖示）＋安裝說明；先抓本站，抓不到改抓 jsDelivr
 const BASES=['aplus-ext/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/'];
