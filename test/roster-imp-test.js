@@ -7,6 +7,7 @@ hub(async ({ p, B, db, errs }) => {
   db['meeting/cal'] = { ts: 1, items: [], leaves: [], duty: { [ym]: { ts: 1, ward: {}, sat: { '06': { or: ['測甲'], opd: ['測乙'] } } }, '2027-04': { ts: 1, ward: { '05': { sec: '假測丙', icu: ['別科某'] } } } } };
   await p.goto(B + 'roster.html#t=grid&m=' + ym); await p.waitForSelector('#impNote');
   const n = await p.innerText('#impNote'); assert(/刀房調度板 1 天值班/.test(n) && /人力表 1 個週六/.test(n), n); assert.strictEqual(await cell(2, 0), '值'); assert(/ICU/.test(await cell(2, 1)));
+  await p.evaluate(() => { location.hash = location.hash.replace(/t=\w+/, 't=out') }); await p.waitForTimeout(150); await p.evaluate(() => { for (const e of document.querySelectorAll('details.fd')) e.open = true }); { const t = await p.innerText('#app'); assert(/其他網站已經在用這份/.test(t) && !/草稿還不會同步/.test(t), t.slice(t.indexOf('同步到其他網站'), t.indexOf('同步到其他網站') + 300)) } await p.evaluate(() => { location.hash = location.hash.replace(/t=\w+/, 't=grid') }); await p.waitForTimeout(150);
   await p.click('.sub2 [data-v=sat]'); assert(/全天/.test(await p.innerText('td[data-sat="6|r0"]')) && /半天/.test(await p.innerText('td[data-sat="6|r1"]'))); await saved(); assert(!db['roster/' + ym], '只看不能寫入');
   // 調度板沒有 → 外科部值班表
   await p.click('[data-act=mon][data-n="1"]'); await p.waitForFunction(() => /外科部值班表 1 天/.test((document.querySelector('#impNote') || {}).innerText || '')); 
