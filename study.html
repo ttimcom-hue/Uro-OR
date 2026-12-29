@@ -287,7 +287,7 @@ const stale=x=>!x||!!x._c;
 const saveToday=()=>{if(D&&!topic&&!qCh&&D.items)cSet('today',Object.assign({},D,{items:D.items.filter(x=>!ans[x.id])}))};
 
 /* 外院帳號（伺服器回 inside:false）：不顯示科內網站的連結，帳號鈕改成登出；公用題庫與自己上傳的題庫照常用 */
-const OUT=()=>!!(D&&D.inside===false);
+const OUT=()=>!!(D&&D.inside===false);window.SITE=Object.assign(window.SITE||{},{noNav:()=>OUT()});   // 外院帳號不顯示科內網站的快速切換（site.js）
 // 少用的分頁收進「更多」（按了在分頁列下面多一排；正在看其中一個時自動展開）
 const MORE=['nb','news','bonus','bank'];let moreOpen=false;
 const tabA=([k,n])=>`<a href="#${k}" ${tab===k?'aria-current="page"':''}>${n}</a>`;
