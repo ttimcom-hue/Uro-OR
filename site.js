@@ -65,7 +65,7 @@ function tabsFix(){document.querySelectorAll('.tabs').forEach(t=>{const upd=()=>
  const a=t.querySelector('[aria-current=page],[aria-selected=true]');
  if(a&&t.scrollWidth>t.clientWidth){const L=a.offsetLeft-t.offsetLeft,R=L+a.offsetWidth;if(L<t.scrollLeft||R>t.scrollLeft+t.clientWidth)t.scrollLeft=Math.max(0,L-24)}
  upd()})}
-try{new MutationObserver(()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,60)}).observe(document.documentElement,{childList:true,subtree:true});addEventListener('resize',()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,120)})}catch(e){}
+try{new MutationObserver(()=>{clearTimeout(tabsT);tabsT=setTimeout(()=>{tabsFix();try{navFix()}catch(e){}},60)}).observe(document.documentElement,{childList:true,subtree:true});addEventListener('resize',()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,120)})}catch(e){}
 /* 提示訊息與複製（頁面直接呼叫 toast()、copyText()） */
 /* 🔁 AI 功能斷線拿回結果（Code.gs 的 jobKeep_／jobGet_）：AI（Gemini／Claude）要等 20 秒到幾分鐘，手機切 App、醫院網路或 Google 中途斷線時
    瀏覽器只會說「Failed to fetch」，但伺服器其實還在跑。送出時自動帶隨機代號 job；斷線就每 4 秒用 ?action=job&id= 拿回同一份結果（從送出算起最多 6.5 分鐘，不重跑 AI）。 */
@@ -125,6 +125,44 @@ document.addEventListener('click',async e=>{const a=e.target.closest&&e.target.c
  const url=(SITE.shareLink||defLink)(),text=title()+'（點開後可按「📲 加到主畫面」）';
  if(navigator.share&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)){try{await navigator.share({title:title(),text,url});return}catch(x){if(x&&x.name==='AbortError')return}}
  if(await copyText(text+'\n'+url))toast('✓ 已複製連結，貼到 LINE 或訊息就能分享');else prompt('複製這個連結分享給大家：',url)},true);
+/* ===== ▾ 網站快速切換（2026-12-29 使用者要求：不用每次回科務入口）=====
+   點標題列的網站名稱（後面有 ▾）就跳出所有網站的清單，直接換過去；不另外佔版面。新增網站要加進 NAV（test/site-nav-test.js 會比對科務入口的 TOOLS）。
+   外院版本（?site=）、展示版、Google 網址版、外院帳號（頁面設 SITE.noNav=()=>true）不顯示。 */
+const NAV=[['hub.html','🏠','科務入口'],['./','🗓️','刀房調度板'],['handoff.html','📝','交班'],['cancer.html','🎗️','癌症討論會'],['meeting.html','🕣','科會'],['calendar.html','📆','行事曆'],['roster.html','🧮','住院醫師排班'],['study.html','📚','專科讀書'],['surg.html?exam=surg','🩺','外專讀書'],['surg.html?exam=atls','🚑','ATLS 讀書'],['research.html','📑','研究論文'],['aplus.html','🧰','院內小工具'],['open.html','🏥','醫院共用工具站']];
+SITE.nav=NAV;
+const navOn=()=>{try{if(!/^https?:$/.test(location.protocol)||/google/.test(location.hostname)||window.OR_HOST==='gas'||window.URO_DEMO)return false;
+ if(/[?&]site=/.test(location.search)||/^(portal|demo|open|open-run|gemini-notes|survey)\.html$/.test(location.pathname.split('/').pop()))return false;
+ const n=SITE.noNav;return !(typeof n==='function'?n():n)}catch(e){return false}};
+const navCur=([u])=>{const f=location.pathname.split('/').pop()||'index.html',[p,q]=u.split('?');
+ if(p==='./')return f==='index.html';if(p!==f)return false;return !q||location.search.includes(q)||(q==='exam=surg'&&!/exam=/.test(location.search))};
+function navFix(){const on=navOn();document.documentElement.classList.toggle('hasnav',on);
+ document.querySelectorAll('header h1').forEach(h=>{if(on&&!h.hasAttribute('role')){h.setAttribute('role','button');h.tabIndex=0;h.setAttribute('aria-haspopup','menu');h.title='換到其他網站'}
+  else if(!on&&h.getAttribute('role')==='button'){h.removeAttribute('role');h.removeAttribute('tabindex');h.removeAttribute('aria-haspopup');h.removeAttribute('title')}})}
+function navClose(){const m=document.getElementById('navMenu');if(m)m.remove();document.querySelectorAll('header h1[aria-expanded]').forEach(h=>h.removeAttribute('aria-expanded'))}
+function navOpen(h){if(document.getElementById('navMenu')){navClose();return}
+ const m=document.createElement('nav');m.id='navMenu';m.setAttribute('aria-label','換到其他網站');
+ m.innerHTML=NAV.map(x=>`<a href="${x[0]}"${navCur(x)?' aria-current="page"':''}><span aria-hidden="true">${x[1]}</span>${x[2]}</a>`).join('');
+ document.body.appendChild(m);const r=h.getBoundingClientRect();
+ if(innerWidth>700){m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8))+'px';m.style.top=(r.bottom+6)+'px'}
+ h.setAttribute('aria-expanded','true');const c=m.querySelector('[aria-current]')||m.querySelector('a');if(c)c.focus({preventScroll:true})}
+document.addEventListener('click',e=>{const t=e.target;if(!t.closest)return;
+ const h=t.closest('header h1');if(h&&navOn()&&!t.closest('a,button,input,select')){e.preventDefault();navOpen(h);return}
+ if(!t.closest('#navMenu'))navClose()});
+document.addEventListener('keydown',e=>{const m=document.getElementById('navMenu');
+ if(e.key==='Escape'&&m){const h=document.querySelector('header h1[aria-expanded]');navClose();if(h)h.focus();return}
+ if((e.key==='Enter'||e.key===' ')&&e.target.matches&&e.target.matches('header h1[role=button]')){e.preventDefault();navOpen(e.target);return}
+ if(m&&(e.key==='ArrowDown'||e.key==='ArrowUp')){const L=[...m.querySelectorAll('a')],i=L.indexOf(document.activeElement);e.preventDefault();L[(i+(e.key==='ArrowDown'?1:L.length-1))%L.length].focus()}});
+addEventListener('scroll',()=>{if(innerWidth>700)navClose()},{passive:true});
+try{const st=document.createElement('style');st.textContent=`
+.hasnav header h1[role=button]{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.hasnav header h1[role=button]::after{content:'▾';font-size:.6em;opacity:.75;margin-left:.35em;flex:none}
+.hasnav header h1[role=button]:hover::after{opacity:1}
+#navMenu{position:fixed;z-index:9990;background:var(--card,#fff);color:var(--ink,#0f262b);border:1px solid var(--line,#d5dde0);border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.22);padding:6px;display:grid;grid-template-columns:1fr 1fr;gap:2px;min-width:300px;max-width:calc(100vw - 16px)}
+#navMenu a{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:9px;color:inherit!important;text-decoration:none;font-size:15px;white-space:nowrap}
+#navMenu a span{width:1.4em;text-align:center}
+#navMenu a:hover,#navMenu a:focus-visible{background:var(--soft,rgba(11,85,99,.08))}
+#navMenu a[aria-current]{background:var(--soft,rgba(11,85,99,.1));font-weight:700}
+@media (max-width:700px){#navMenu{left:8px;right:8px;top:calc(8px + env(safe-area-inset-top));min-width:0}#navMenu a{padding:12px 10px;min-height:44px}}`;(document.head||document.documentElement).appendChild(st)}catch(e){}
 /* ===== ❓ 第一次使用的導覽（每個網站各一套）=====
    按右下角「?」才啟動（2026-12-19 起不再第一次打開就自動播放）：畫面變暗，一次圈出一個按鈕並說明，按「下一步」。網址加 ?tour=1 也會播放（科務入口教學頁的「▶ 看導覽」）。
    右下角「❓」隨時再看一次；網址加 ?tour=1 也會直接開始（科務入口「📖 教學」頁的按鈕用這個）。
@@ -248,4 +286,5 @@ function tourInit(){if(!TOURS[page()])return;
  let want=false;try{want=new URLSearchParams(location.search).get('tour')==='1'||false}catch(e){}   // 只有 ?tour=1 才自動播放，其他時候按「?」
  if(want)setTimeout(()=>{if(!TS&&!document.querySelector('.imodal,.authm'))tourStart()},1600)}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',tourInit);else tourInit();
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',navFix);else navFix();
 })();

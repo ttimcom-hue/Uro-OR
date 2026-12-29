@@ -1,0 +1,40 @@
+// 網站快速切換（site.js 的 NAV：點標題列的網站名稱跳出所有網站）測試：清單和科務入口的 TOOLS 一致、手機與電腦打開／關閉、外院版本不顯示。
+// 執行：node test/site-nav-test.js（沒有 playwright 只跑清單比對）
+const assert=require('assert'),fs=require('fs'),path=require('path'),R=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
+const site=R('site.js'),hub=R('hub.html');
+const NAV=eval(site.match(/const NAV=(\[\[.*?\]\]);/)[1]),urls=NAV.map(x=>x[0]);
+const tools=[...hub.slice(hub.indexOf('const TOOLS=['),hub.indexOf('const SOON=')).matchAll(/u:'([^'#][^']*)'/g)].map(m=>m[1]).filter(u=>!/^https?:/.test(u));
+assert(tools.length>=10,'讀得到科務入口的 TOOLS：'+tools);
+tools.forEach(u=>assert(urls.includes(u),'科務入口的「'+u+'」也要加進 site.js 的 NAV（網站快速切換）'));
+assert(urls.includes('hub.html'),'清單有科務入口');
+console.log('✓ 快速切換清單和科務入口的網站一致（'+NAV.length+' 個）');
+let chromium;try{({chromium}=require('playwright'))}catch(e){console.log('沒有 playwright，略過瀏覽器測試');process.exit(0)}
+const page=(extra='')=>`<!DOCTYPE html><meta charset="utf-8"><body><header><div class="hrow"><div><h1>泌尿科 住院醫師排班</h1></div></div></header><main id="app">內容</main><script>${extra}</script><script src="site.js"></script>`;
+(async()=>{const b=await chromium.launch(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{});const errs=[];
+ const open=async(vp,file,qs='',extra='')=>{const p=await b.newPage({viewport:vp});p.on('pageerror',e=>errs.push(e.message));
+  await p.route(/^https?:/,r=>{const u=new URL(r.request().url());if(u.host!=='x.test')return r.abort();
+   if(u.pathname==='/site.js')return r.fulfill({contentType:'text/javascript',body:site});if(/\.html$/.test(u.pathname))return r.fulfill({contentType:'text/html; charset=utf-8',body:page(extra)});return r.fulfill({status:404,body:''})});
+  await p.goto('https://x.test/'+file+qs);await p.waitForTimeout(150);return p};
+ // 電腦
+ let p=await open({width:1200,height:800},'roster.html');
+ assert(await p.evaluate(()=>document.documentElement.classList.contains('hasnav')),'有 ▾');
+ assert.strictEqual(await p.getAttribute('header h1','role'),'button');
+ await p.click('header h1');assert.strictEqual(await p.locator('#navMenu a').count(),NAV.length,'列出全部網站');
+ assert.strictEqual((await p.locator('#navMenu a[aria-current]').innerText()).replace(/\s/g,''),'🧮住院醫師排班','標出現在這個網站');
+ const box=await p.locator('#navMenu').boundingBox(),hb=await p.locator('header h1').boundingBox();assert(box.y>=hb.y+hb.height-1,'選單在標題下面');
+ await p.click('main');assert.strictEqual(await p.locator('#navMenu').count(),0,'點別的地方就關');
+ await p.focus('header h1');await p.keyboard.press('Enter');assert.strictEqual(await p.locator('#navMenu').count(),1,'鍵盤 Enter 打開');
+ await p.keyboard.press('ArrowDown');await p.keyboard.press('Escape');assert.strictEqual(await p.locator('#navMenu').count(),0,'Esc 關閉');
+ await p.click('header h1');await p.click('#navMenu a[href="calendar.html"]');await p.waitForURL(/calendar\.html/);ok('電腦：點標題打開、標出目前網站、點別處或 Esc 關閉、點了直接換網站');
+ // 手機
+ p=await open({width:390,height:800},'surg.html','?exam=atls');await p.tap?.('header h1').catch(()=>{});
+ if(!await p.locator('#navMenu').count())await p.click('header h1');
+ assert.strictEqual((await p.locator('#navMenu a[aria-current]').innerText()).replace(/\s/g,''),'🚑ATLS讀書','同一頁不同考試分得出來');
+ const mb=await p.locator('#navMenu').boundingBox();assert(mb.x>=7&&mb.x+mb.width<=383,'手機選單不超出畫面');ok('手機：選單整排在畫面內、ATLS 與外專分開');
+ // 不顯示
+ for(const [f,q,x,why] of [['meeting.html','?site=abc','','外院版本（?site=）'],['portal.html','','','各院科務入口'],['study.html','','window.SITE={noNav:()=>true}','外院帳號']]){
+  p=await open({width:1200,height:800},f,q,x);assert(!await p.evaluate(()=>document.documentElement.classList.contains('hasnav')),why+'不顯示 ▾');
+  await p.click('header h1');assert.strictEqual(await p.locator('#navMenu').count(),0,why+'點標題不會跳出選單')}
+ ok('外院版本、各院入口、外院帳號不顯示科內網站清單');
+ assert.deepStrictEqual(errs,[],'沒有錯誤：'+errs);await b.close();console.log('全部通過')})().catch(e=>{console.error('✗',e.message);process.exit(1)});
+function ok(m){console.log('✓ '+m)}

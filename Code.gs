@@ -792,10 +792,13 @@ function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().
    +'(function(){var q='+JSON.stringify(q)+',h='+JSON.stringify(String((p&&p.h)||''))+';try{if(q||h)history.replaceState(null,"",location.pathname+(q?"?"+q:"")+(h?"#"+h:""))}catch(e){}'
    // 站內連結（index.html、hub.html…、./）點下去改成對應的 Google 網址；相對路徑的圖片改從 jsDelivr 載入
    +'var M={"":"board","index.html":"board","hub.html":"hub","calendar.html":"calendar","meeting.html":"meeting","handoff.html":"handoff","cancer.html":"cancer","roster.html":"roster","aplus.html":"aplus","study.html":"study","surg.html":"surg","research.html":"research"};'
-   +'document.addEventListener("click",function(ev){var a=ev.target&&ev.target.closest&&ev.target.closest("a[href]");if(!a)return;var s=a.getAttribute("href")||"";if(/^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i.test(s))return;'
+   // 在 iframe 裡相對連結會指到 googleusercontent.com（右鍵／長按「在新分頁開啟」會變成「目前無法開啟這個檔案」），
+   // 所以一開始就把所有站內連結改成 Google 網址，並在按下、右鍵、長按、中鍵時再改一次（之後畫出來的連結）。原本 _blank 的維持開新分頁
+   +'var go=function(a){if(!a)return;var s=a.getAttribute("href")||"";if(/^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i.test(s))return;'
    +'var m=s.match(/^(?:\\.\\/)?([A-Za-z]*\\.html)?(\\?[^#]*)?(#.*)?$/);if(!m)return;var pg=M[(m[1]||"").toLowerCase()];if(!pg)return;'
-   +'var u=window.OR_EXEC+"?page="+pg+(m[2]&&m[2].length>1?"&"+m[2].slice(1):"")+(m[3]&&m[3].length>1?"&h="+encodeURIComponent(m[3].slice(1)):"");a.setAttribute("href",u);a.setAttribute("target","_top")},true);'
-   +'var fix=function(r){var L=(r||document).querySelectorAll?(r||document).querySelectorAll("img[src]"):[];for(var i=0;i<L.length;i++){var s=L[i].getAttribute("src")||"";if(s&&!/^(https?:|data:|blob:|\\/\\/)/i.test(s))L[i].setAttribute("src",'+JSON.stringify(GH_CDN)+'+s.replace(/^\\.\\//,""))}};'
+   +'var u=window.OR_EXEC+"?page="+pg+(m[2]&&m[2].length>1?"&"+m[2].slice(1):"")+(m[3]&&m[3].length>1?"&h="+encodeURIComponent(m[3].slice(1)):"");a.setAttribute("href",u);if((a.getAttribute("target")||"").toLowerCase()!=="_blank")a.setAttribute("target","_top")};'
+   +'window.__gasLink=go;["mousedown","touchstart","contextmenu","auxclick","focusin","click"].forEach(function(t){document.addEventListener(t,function(ev){go(ev.target&&ev.target.closest&&ev.target.closest("a[href]"))},true)});'
+   +'var fix=function(r){var A=document.querySelectorAll("a[href]");for(var j=0;j<A.length;j++)go(A[j]);var L=(r||document).querySelectorAll?(r||document).querySelectorAll("img[src]"):[];for(var i=0;i<L.length;i++){var s=L[i].getAttribute("src")||"";if(s&&!/^(https?:|data:|blob:|\\/\\/)/i.test(s))L[i].setAttribute("src",'+JSON.stringify(GH_CDN)+'+s.replace(/^\\.\\//,""))}};'
    +'document.addEventListener("DOMContentLoaded",function(){fix();try{new MutationObserver(function(){fix()}).observe(document.body,{childList:true,subtree:true})}catch(e){}})})();</script>';
   html=html.replace('<head>','<head>'+head);
   // HtmlService 送出前會刪 JS 註解，但它看不懂 `樣板字串`（曾把字串裡的 image/* 當成註解開頭、刪掉一大段程式）。

@@ -41,4 +41,22 @@ t('抓不到 GitHub 時改從 jsDelivr 載入，順序不變', () => {
   offline = false;
   assert.ok(/<script src="https:\/\/cdn\.jsdelivr\.net\/gh\/ttimcom-hue\/Uro-OR@main\/study-bonus\.js"><\/script>/.test(h), h.slice(0, 300));
 });
+t('站內連結一開始就改成 Google 網址（右鍵、長按「在新分頁開啟」才打得開）', () => {
+  const h = page('hub'), m = h.match(/<head><script>(window\.OR_HOST[\s\S]*?)<\/script>/);
+  assert.ok(m, '要有站內連結改寫程式');
+  const els = [];
+  const mk = (href, target) => { const a = { at: { href }, getAttribute: k => (k in a.at ? a.at[k] : null), setAttribute: (k, v) => { a.at[k] = v; } }; if (target) a.at.target = target; els.push(a); return a; };
+  const a1 = mk('hub.html#people'), a2 = mk('calendar.html?x=1#list', '_blank'), a3 = mk('https://example.com/'), a4 = mk('#fb'), a5 = mk('./');
+  const on = {}, doc = { addEventListener: (t, f) => { on[t] = f; }, querySelectorAll: q => (q === 'a[href]' ? els : []), body: {} };
+  const win = {}; const sb = { window: win, document: doc, history: { replaceState() {} }, location: { pathname: '/' }, MutationObserver: function () { this.observe = () => {}; } };
+  win.window = win; vm.createContext(sb); vm.runInContext(m[1].replace(/window\./g, 'window.'), sb);
+  on.DOMContentLoaded();
+  const E = 'https://script.google.com/macros/s/TEST/exec';
+  assert.strictEqual(a1.at.href, E + '?page=hub&h=people'); assert.strictEqual(a1.at.target, '_top');
+  assert.strictEqual(a2.at.href, E + '?page=calendar&x=1&h=list'); assert.strictEqual(a2.at.target, '_blank', '原本開新分頁的維持');
+  assert.strictEqual(a3.at.href, 'https://example.com/'); assert.strictEqual(a4.at.href, '#fb');
+  assert.strictEqual(a5.at.href, E + '?page=board');
+  const a6 = mk('roster.html'); on.contextmenu({ target: { closest: () => a6 } });
+  assert.strictEqual(a6.at.href, E + '?page=roster', '之後畫出來的連結按右鍵時也改');
+});
 console.log('\n全部通過（' + n + ' 項）');

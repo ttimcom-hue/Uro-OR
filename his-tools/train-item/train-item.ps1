@@ -225,10 +225,14 @@ function Find-Main {
     if ([TiWin]::Text($t) -match $rx) { [void]$c.Add($t); continue }
     foreach ($k in [TiWin]::Kids($t)) { if ([TiWin]::IsWindowVisible($k) -and [TiWin]::Text($k) -match $rx -and [TiWin]::Class($k) -notmatch '(?i)Edit|Static|Label|Button|Combo') { [void]$c.Add($k) } }
   }
-  $script:mainSeen = @($c)
+  # VB6 程式都有一個看不到內容的 ThunderRT6Main（標題一樣），不算（2026-12-29 院內實測）
+  $c = @($c | Where-Object { [TiWin]::Class($_) -notmatch '^ThunderRT6Main$' })
+  $script:mainSeen = $c
   if ($c.Count -le 1) { if ($c.Count) { return $c[0] }; return [IntPtr]::Zero }
   $g = @($c | Where-Object { Has-Grid $_ })
   if ($g.Count -eq 1) { return $g[0] }
+  $f = @($c | Where-Object { [TiWin]::Class($_) -match '^ThunderRT6Form' })
+  if ($f.Count -eq 1) { return $f[0] }
   [IntPtr]::Zero
 }
 # 找不到時列出看起來像 HIS 的視窗（類別＋標題，不含登入者）
@@ -282,8 +286,30 @@ Say ('視窗：' + (Short ([TiWin]::Text($main))) + '（' + [TiWin]::Class($main
 $procId = [TiWin]::Pid($main)
 $grid = Find-Grid $main
 if ($grid -eq [IntPtr]::Zero) {
-  Say '找不到 ListView 表格。畫面上的元件：' 'Yellow'
-  foreach ($k in [TiWin]::Kids($main)) { if ([TiWin]::IsWindowVisible($k)) { $r = [TiWin]::Rect($k); Say ('  ' + [TiWin]::Class($k) + '　' + ($r -join ',')) } }
+  Say '找不到 ListView 表格。畫面上的元件（類別、位置、按鈕和標籤的字）：' 'Yellow'
+  $big = [IntPtr]::Zero; $area = 0
+  foreach ($k in [TiWin]::Kids($main)) {
+    if (-not [TiWin]::IsWindowVisible($k)) { continue }
+    $r = [TiWin]::Rect($k); $cl = [TiWin]::Class($k)
+    $tx = if ($cl -match '(?i)Button|Label|Frame|Command|Static') { '　「' + (Mask ([TiWin]::Text($k))) + '」' } else { '' }
+    Say ('  ' + $cl + '　' + ($r -join ',') + $tx)
+    $a = ($r[2] - $r[0]) * ($r[3] - $r[1])
+    if ($cl -notmatch '(?i)Frame|Form|Picture' -and $a -gt $area) { $area = $a; $big = $k }
+  }
+  # 最大的元件大概就是表格：看無障礙介面讀不讀得到格子（只印格子的種類和數量、欄名，不印內容）
+  if ($big -ne [IntPtr]::Zero) {
+    try {
+      Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+      $ae = [System.Windows.Automation.AutomationElement]::FromHandle($big)
+      $all = $ae.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+      $kinds = @{}; $hd = @()
+      foreach ($e in $all) {
+        $ty = $e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''; $kinds[$ty] = 1 + [int]$kinds[$ty]
+        $nm = Norm $e.Current.Name; if (@('姓名', '病歷號', '手術名稱', '大項', '指導VS', '主刀') -contains $nm) { $hd += $nm }
+      }
+      Say ('  最大的元件 ' + [TiWin]::Class($big) + '：無障礙介面看到 ' + $all.Count + ' 個（' + (($kinds.Keys | ForEach-Object { $_ + ' ' + $kinds[$_] }) -join '、') + '）；認得的欄名：' + $(if ($hd.Count) { $hd -join '、' } else { '沒有' }))
+    } catch { Say ('  無障礙介面讀不到：' + $_.Exception.Message) }
+  }
   Stop-Run '表格不是 ListView，請把上面這段貼給 Claude'
 }
 $heads = @([TiWin]::LvHeaders($grid))
