@@ -81,3 +81,8 @@ console.log('✓ report-batch-drive-test 全部通過');
   assert.ok(/Confirm-QryPatient \$c \$mrn \$page 15 -WaitOther/.test(ps), '剛打開的 qrylab 要等它換成這位');
   assert.ok(/function Same-Mrn[\s\S]*?TrimStart\('0'\)/.test(ps), '病歷號前面補 0 算同一號');
 }
+{ // 整份全文在病歷彙總模式也要查 2 年內＋2 年以上（2026-12-29）
+  const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'report-batch', 'report-batch.ps1'), 'utf8');
+  const m = ps.match(/'report-fulltext' = @\{[\s\S]*?\n  \}/);
+  assert.ok(m && /HisTimeOptions = '所有院區已完成\(2年內\),所有院區已完成\(2年以上\)'/.test(m[0]), '整份全文要有年份範圍');
+}
