@@ -77,26 +77,18 @@ assert.strictEqual(r1.length, 1, '全部活動週二只該 1 筆：' + r1.map(x 
 assert(ctx.T.icsFeed_('r1', true, false, true).out.some(x => x.date === thu && x.title === 'GU 癌症討論會'), '週四沒報告不加 🎤');
 console.log('✓ ics-feed 測試通過');
 
-// 自動略過自己 Google 日曆已有的同一場（gcalSame_）：同一天、名稱相近、時間重疊；不確定就兩筆都留
-vm.runInContext('this.T2={gcalSame_,gcalNear_,gcalKey_,gcalParse_}', ctx);
-const { gcalSame_, gcalNear_, gcalKey_, gcalParse_ } = ctx.T2;
-const own = (title, date, s, e) => ({ title, date, s: s == null ? null : s, e });
-const hm = t => +t.slice(0, 2) * 60 + +t.slice(3);
-assert(gcalNear_('CCC報告', '泌尿科CCC'), 'CCC 報告 ≈ 泌尿科CCC');
-assert(gcalNear_('三院區視訊會議', '三院區報告（與某學長）'), '三院區');
-assert(!gcalNear_('科部晨會', 'GU 癌症討論會'), '不同會議不該相近');
-assert(!gcalNear_('TUA 年會', 'TAU 年會'), '只差一點的英文縮寫不算');
-const ccc = { title: 'CCC報告', date: '2027-01-08', time: '07:30', tend: '08:30' };
-assert(gcalSame_(ccc, own('泌尿科CCC', '2027-01-08', hm('07:00'), hm('08:00'))), '時間重疊＋名稱相近＝同一場');
-assert(!gcalSame_(ccc, own('泌尿科CCC', '2027-01-08', hm('12:00'), hm('13:00'))), '時間沒重疊要保留');
-assert(!gcalSame_(ccc, own('泌尿科CCC', '2027-01-09', hm('07:00'), hm('08:00'))), '不同天要保留');
-assert(!gcalSame_(ccc, own('牙醫', '2027-01-08', hm('07:00'), hm('08:00'))), '名稱不像要保留');
-assert(!gcalSame_(ccc, own('泌尿科CCC', '2027-01-08', null)), '一個整天一個有時間＝不確定，保留');
-assert(gcalSame_({ title: '2027 TUA 半年會', date: '2027-03-20' }, own('TUA半年會', '2027-03-20', null)), '都是整天、同一天');
+// 🙈 這場我有了：自己的日曆不放，別人（共用的全部活動）照放
+vm.runInContext('this.T2={gcalKey_,gcalParse_}', ctx);
+const { gcalKey_, gcalParse_ } = ctx.T2;
+C0.gHide = { r1: { ['r:r_mtg@' + tue]: 1 } };
+assert(!ctx.T.icsFeed_('r1', true, true, true).out.some(x => x.date === tue && /^r:r_mtg/.test(x.uid)), '按了這場我有了，自己的那份不放');
+assert(ctx.T.icsFeed_('', true, true, true).out.some(x => x.date === tue && /^r:r_mtg/.test(x.uid)), '共用的那份照放');
+assert(ctx.T.icsFeed_('r1', true, true, true).out.some(x => x.date === thu && /^r:r_cc/.test(x.uid)), '別場照放');
+C0.gHide = {};
 // 日曆鍵：全部活動的個人版、只有我的＋晨會（以前 me_x_r 被讀成沒有晨會）
 assert.strictEqual(gcalKey_('r1', true, true), 'allme_r1_r');
 assert.strictEqual(gcalKey_('', false, true), 'all');
 assert.deepStrictEqual({ ...gcalParse_('allme_r1_r') }, { all: true, me: 'r1', withR: true });
 assert.deepStrictEqual({ ...gcalParse_('me_r1_r') }, { all: false, me: 'r1', withR: true });
 assert.deepStrictEqual({ ...gcalParse_('all') }, { all: true, me: '', withR: false });
-console.log('✓ 自己日曆已有的同一場測試通過');
+console.log('✓ 這場我有了、日曆鍵測試通過');

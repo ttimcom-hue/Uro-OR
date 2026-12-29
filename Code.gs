@@ -1306,6 +1306,8 @@ function icsFeed_(me,withR,all,raw){
     if(!h)return;if(!near(h.title,o.title))h.title+=(h.title.includes('：')?'、':'：')+o.title;if(!h.place&&o.place)h.place=o.place;
     const n=typeof o.rep==='string'?o.rep:'';if(n&&!String(h.note||'').includes(n))h.note=h.note?h.note+'；'+n:n;h.rep=h.rep||o.rep;out.splice(out.indexOf(o),1)});
   out.forEach(o=>{if(o.rep&&!/^🎤/.test(o.title))o.title='🎤 '+o.title;delete o.rep});
+  /* 🙈 這場我有了：本人在行事曆按過的場次，自己的日曆不放（calendar/events 的 gHide[人員id][場次鍵]；併進晨會的報告跟著那場） */
+  if(me){const H=(C.gHide||{})[me]||{};for(let i=out.length-1;i>=0;i--)if(H[out[i].uid])out.splice(i,1)}
   if(raw)return{out,nm:P?(P.full||P.n):''};
   const tx=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);
   const ymd=s=>s.replace(/-/g,''),hm=t=>t.replace(':','')+'00',p1=t=>String(Math.min(+t.slice(0,2)+1,23)).padStart(2,'0')+t.slice(2);
@@ -1325,14 +1327,13 @@ function icsFeed_(me,withR,all,raw){
    指令碼屬性 GCAL_鍵＝日曆 id；鍵＝all|me_人員id，加 _r＝含每週晨會、癌症討論會。 */
 const GCAL_MAX=80;
 function gcalReady_(){return typeof Calendar!=='undefined'&&Calendar&&Calendar.Events}
-/* 鍵：all＝全科共用；me_人員id＝只有自己參加的；allme_人員id＝全部活動的個人版（自動略過自己日曆已有的，見 gcalOwn_）；加 _r＝含晨會 */
+/* 鍵：all＝全科共用；me_人員id＝只有自己參加的；allme_人員id＝全部活動的個人版（可按「🙈 這場我有了」拿掉，見 icsFeed_ 的 gHide）；加 _r＝含晨會 */
 function gcalKey_(me,withR,all){const id=String(me||'').replace(/[^\w\-]/g,'');return(all?(id?'allme_'+id:'all'):'me_'+id)+(withR?'_r':'')}
 function gcalParse_(k){const m=String(k).match(/^(all|(all)?me_([\w\-]+?))(_r)?$/);return m?{all:m[1]==='all'||!!m[2],me:m[3]||'',withR:!!m[4]}:null}
 /* Calendar 進階服務在 Apps Script 綁的 Cloud 專案沒開 Google Calendar API 時，Google 回英文長訊息；轉成 GCAL_API_OFF 讓網頁顯示設定步驟 */
 function gcalApi_(p){try{return gcalApi0_(p)}catch(e){const m=String(e&&e.message||e);if(/has not been used in project|accessNotConfigured|SERVICE_DISABLED|API has not been enabled|it is disabled/i.test(m))throw new Error('GCAL_API_OFF');throw e}}
 function gcalApi0_(p){if(!gcalReady_())throw new Error('GCAL_SETUP');
   const all=p.all==='1',withR=p.r==='1',me=String(p.me||'');
-  if(p.own==='1'||p.own==='0')return gcalOwnSet_(me,p.own==='1',p.sess);
   if(!all||me){const P=((JSON.parse(dataGet_('common/people')||'null')||{}).people||[]).find(x=>x&&x.id===me);if(!P)throw new Error('名冊沒有這個人');}
   const k=gcalKey_(me,withR,all),SP=PropertiesService.getScriptProperties();let id=SP.getProperty('GCAL_'+k),fresh=false;
   if(id){try{Calendar.Calendars.get(id)}catch(e){id=''}}
@@ -1351,37 +1352,16 @@ function gcalBody_(o){const t=/^\d\d:\d\d/.test(o.time||'')?o.time.slice(0,5):''
   const h=Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5,JSON.stringify(b))).slice(0,12);
   b.extendedProperties={private:{uro:'1',uid:String(o.uid).slice(0,200),h}};return b}
 function gcalSync_(k,id){const q=gcalParse_(k);if(!q)return null;const t0=Date.now();
-  const mine=q.me?gcalOwn_(q.me):null;let skip=0;
-  const want={};icsFeed_(q.me,q.withR,q.all,true).out.forEach(o=>{if(!o||!o.title||!o.date||!o.uid||want[o.uid])return;if(mine&&mine.some(x=>gcalSame_(o,x))){skip++;return}want[o.uid]=gcalBody_(o)});
+  const want={};icsFeed_(q.me,q.withR,q.all,true).out.forEach(o=>{if(o&&o.title&&o.date&&o.uid&&!want[o.uid])want[o.uid]=gcalBody_(o)});
   const have={};let tok;do{const r=Calendar.Events.list(id,{privateExtendedProperty:'uro=1',maxResults:2500,pageToken:tok,showDeleted:false});
     (r.items||[]).forEach(ev=>{const u=((ev.extendedProperties||{}).private||{}).uid;if(!u||have[u])Calendar.Events.remove(id,ev.id);else have[u]=ev});tok=r.nextPageToken}while(tok);
   let add=0,upd=0,del=0;
   Object.keys(have).forEach(u=>{if(Date.now()-t0>200000)return;if(!want[u]){try{Calendar.Events.remove(id,have[u].id);del++}catch(e){console.log(e)}}});
   Object.keys(want).forEach(u=>{if(Date.now()-t0>200000)return;const b=want[u],ev=have[u];
     try{if(!ev){Calendar.Events.insert(b,id);add++}else if(((ev.extendedProperties||{}).private||{}).h!==b.extendedProperties.private.h){Calendar.Events.update(b,id,ev.id);upd++}}catch(e){console.log('gcal',u,e)}});
-  return{n:Object.keys(want).length,add,upd,del,skip}}
-/* 自動略過「自己 Google 日曆已有的同一場」：本人在網站勾選才開（指令碼屬性 GOWN_人員id＝本人登入的 email），
-   本人要先在 Google 日曆把自己的日曆共用給科部帳號（查看所有活動詳細資料）。同步時只在記憶體讀標題和時間比對，不存、不記錄。 */
-function gcalOwnSet_(me,on,sess){const em=sessEmail_(sess);if(!em)throw new Error('請先登入（右上角）');
-  const P=((JSON.parse(dataGet_('common/people')||'null')||{}).people||[]).find(x=>x&&x.id===me);if(!P)throw new Error('名冊沒有這個人');
-  const SP=PropertiesService.getScriptProperties(),k='GOWN_'+String(me).replace(/[^\w\-]/g,'');
-  if(!on){SP.deleteProperty(k);return{own:false}}
-  try{Calendar.Events.list(em,{maxResults:1,timeMin:new Date().toISOString()})}catch(e){throw new Error('GOWN_SHARE:'+Session.getEffectiveUser().getEmail())}
-  SP.setProperty(k,em);let skip=0;SP.getKeys().forEach(x=>{const q=/^GCAL_/.test(x)&&gcalParse_(x.slice(5));if(q&&q.me===me){try{skip+=(gcalSync_(x.slice(5),SP.getProperty(x))||{}).skip||0}catch(e){console.log('gcal',x,e)}}});return{own:true,skip}}
-function gcalOwn_(me){const em=PropertiesService.getScriptProperties().getProperty('GOWN_'+String(me).replace(/[^\w\-]/g,''));if(!em)return null;
-  const L=[],t=s=>new Date(Date.parse(s)+8*3600e3).toISOString();let tok;
-  try{do{const r=Calendar.Events.list(em,{timeMin:new Date(Date.now()-61*864e5).toISOString(),timeMax:new Date(Date.now()+401*864e5).toISOString(),singleEvents:true,maxResults:2500,pageToken:tok,fields:'nextPageToken,items(status,summary,start,end)'});
-    (r.items||[]).forEach(ev=>{if(!ev||ev.status==='cancelled'||!ev.summary||!ev.start)return;
-      if(ev.start.dateTime){const a=t(ev.start.dateTime),b=t((ev.end||{}).dateTime||ev.start.dateTime);L.push({title:ev.summary,date:a.slice(0,10),s:+a.slice(11,13)*60+ +a.slice(14,16),e:b.slice(0,10)>a.slice(0,10)?1440:+b.slice(11,13)*60+ +b.slice(14,16)})}
-      else L.push({title:ev.summary,date:ev.start.date,end:(ev.end||{}).date||''})});tok=r.nextPageToken}while(tok)}catch(e){return null}  // 讀不到（取消共用）就全部照放
-  return L}
-/* 同一場：同一天、名稱相近，而且都有時間就要時間重疊、都是整天就同一天；一個有時間一個整天＝不確定，兩筆都留 */
-function gcalNm_(t){return String(t||'').toLowerCase().replace(/[（(【\[][^）)】\]]*[）)】\]]/g,'').replace(/(^|\D)20\d\d(?=\D|$)/g,'$1').replace(/報告|會議|視訊|討論會|討論|泌尿科|泌尿|科部|科內|meeting|conference/g,'').replace(/[^0-9a-z\u3400-\u9fff]/g,'')}
-function gcalNear_(a,b){const x=gcalNm_(a),y=gcalNm_(b);if(!x||!y)return false;const sh=x.length<=y.length?x:y,lo=sh===x?y:x;if(lo.includes(sh))return sh.length>=2;
-  let n=0;for(let i=0;i<sh.length;i++)for(let j=i+n+1;j<=sh.length;j++){if(lo.includes(sh.slice(i,j)))n=j-i;else break}return n>=3&&n*2>=sh.length}
-function gcalSame_(o,x){if(o.date!==x.date||!gcalNear_(o.title,x.title))return false;const m=t=>{const r=/^(\d\d):(\d\d)/.exec(t||'');return r?+r[1]*60+ +r[2]:null},s=m(o.time);
-  if(s==null)return x.s==null;if(x.s==null)return false;const e=m(o.tend)!=null&&m(o.tend)>s?m(o.tend):s+60;return s<x.e&&x.s<e}
+  return{n:Object.keys(want).length,add,upd,del}}
 function gcalSyncAll_(){if(!gcalReady_())return;const SP=PropertiesService.getScriptProperties(),t0=Date.now();
+  SP.getKeys().filter(x=>/^GOWN_/.test(x)).forEach(x=>SP.deleteProperty(x));  // 舊的「自動略過」（要共用個人日曆）已拿掉，清掉留下的設定
   SP.getKeys().filter(x=>/^GCAL_/.test(x)).forEach(x=>{if(Date.now()-t0>240000)return;try{gcalSync_(x.slice(5),SP.getProperty(x))}catch(e){console.log('gcal',x,e)}})}
 /* 選單「授權 Google 日曆同步」：加了日曆權限後在試算表按一次，跳出授權畫面，順便同步一次 */
 function gcalAuth(){if(!gcalReady_()){SpreadsheetApp.getActive().toast('還沒開啟日曆服務：先按「立即從 GitHub 更新」');return}
