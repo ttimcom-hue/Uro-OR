@@ -55,6 +55,7 @@ param(
   [string]$PickReason = '',  # 視窗介面傳來的調閱理由（使用者自己選的；manual＝每位自己在網頁上選）
   [switch]$Yes,             # 視窗介面已經跳出確認框、使用者按了「是」
   [switch]$ListOnce,        # 清單檔是視窗介面暫存的：讀完就刪   # 這份名單的用途：clinical 臨床／research 研究（不給就問，沒有預設）
+  [string]$Cats = '',       # 病歷彙總：只收這些檢查種類（逗號分隔，例如 病理,CT）；空白＝全部類別
   [int]$Max = 0,            # 這次最多幾位（小測試用 1、2；0＝用設定的 MaxCount）
   [string]$ConfigPath
 )
@@ -69,7 +70,7 @@ $Cfg = @{
   KeyDir        = 'C:\cm_export\deid_keys'       # -Deid 的對照金鑰（只留本機）
   SourcesFile   = 'report-batch-sources.json'    # 外部來源設定檔（可選，放在腳本同資料夾）
   DefaultSource = 'exam-reports'                 # 沒帶 -Source 時用哪個主題
-  MaxCount      = 20                             # 每次上限
+  MaxCount      = 50                             # 每次上限（Tim 2026-12-29 同意從 20 改 50）
   FixedWaitSec  = 6                              # 每筆間固定間隔（不做隨機抖動）
   FileWaitSec   = 12                             # 等報告檔出現的秒數
   MaxRetries    = 2
@@ -717,6 +718,8 @@ $Sum = @{
   TitleMatch = '^病歷彙總'; FormText = '病歷借閱申請單'; QueryName = '查詢'; LabName = '檢驗'; ConfirmName = '確認'
   Reasons    = @('臨床業務', '教學研究', '病歷審查', '統計分析', '電子病歷查閱')
   IdText     = 0          # qrylab 報告全文那一格的控制項 id（0＝自動找：最下面的多行文字框；跑 -SumCheck 看）
+  AllCat     = '全部類別'   # qrylab 檢查種類選單的「全部」；每位病人選單項目不同，按名稱找、不靠順序（Tim 2026-12-29）
+  DefaultTimes = '所有院區已完成(2年內),所有院區已完成(2年以上)'   # 主題沒設年份範圍時用
   FormWaitSec = 20; ReasonWaitSec = 300; PageWaitSec = 30; OpenWaitSec = 20; TextWaitSec = 8; CloseWaitSec = 10
 }
 $TwIdRe = '(?<![A-Za-z0-9])[A-Z][1289A-D]\d{8}(?!\d)'
@@ -910,30 +913,49 @@ function Find-SumLab($docs) {
   return @(Find-DomClickable $docs $Sum.LabName)
 }
 
-# qrylab 左上角的身分證號＋姓名（姓名在同一格，或前後兩格內只有一個像姓名的）
+# 文字裡像姓名的中文詞（2～6 字，不含畫面上的固定標籤）
+function Get-CjkRuns([string]$s) { return @([regex]::Matches($s, '[\u4e00-\u9fff·．]{2,6}') | ForEach-Object { $_.Value } | Where-Object { $SumLabels -notcontains $_ } | Select-Object -Unique) }
+# 身分證號前後 $span 個字內的中文詞
+function Get-RunsNearId([string]$text, [string]$id, [int]$span = 30) {
+  $out = @(); $t = $text -replace '\s', ' '; $k = $t.IndexOf($id)
+  while ($k -ge 0) { $a = [Math]::Max(0, $k - $span); $b = [Math]::Min($t.Length, $k + $id.Length + $span); $out += Get-CjkRuns ($t.Substring($a, $b - $a)); $k = $t.IndexOf($id, $k + 1) }
+  return @($out | Select-Object -Unique)
+}
+# 兩邊有同一個姓名：完全相同，或一邊包含另一邊（qrylab 姓名格可能連著性別、年齡），較短的至少 2 字
+function Test-NameMatch($qa, $pa) {
+  foreach ($x in @($qa)) { foreach ($y in @($pa)) { $sh = [Math]::Min($x.Length, $y.Length); if ($sh -ge 2 -and ($x -eq $y -or $x.Contains($y) -or $y.Contains($x))) { return $true } } }
+  return $false
+}
+# qrylab 左上角的身分證號＋姓名（姓名在同一格，或前後兩格內只有一個像姓名的）；Near＝身分證號那格前後兩格的文字（比姓名用）
 function Get-QryIdName([IntPtr]$w) {
   $hs = [RbHis]::Children($w)
   $tx = @($hs | ForEach-Object { (([RbHis]::GetText($_)) -replace '\s', '') })
   $k = -1; $id = ''
   for ($i = 0; $i -lt $tx.Count; $i++) { $m = [regex]::Matches($tx[$i], $TwIdRe); if ($m.Count) { if ($id -and $m[0].Value -ne $id) { return @{ Id = ''; Name = '' } }; if (-not $id) { $id = $m[0].Value; $k = $i } } }
   if (-not $id) { return @{ Id = ''; Name = '' } }
+  $near = (@($tx[([Math]::Max(0, $k - 2))..([Math]::Min($tx.Count - 1, $k + 2))]) -join ' ')
   $isName = { param($s) ($s -match '^[\u4e00-\u9fff·．]{2,6}$') -and ($SumLabels -notcontains $s) }
   $same = ([regex]::Replace($tx[$k], $TwIdRe, '') -replace '[^\u4e00-\u9fff·．]', '')
-  if (& $isName $same) { return @{ Id = $id; Name = $same } }
+  if (& $isName $same) { return @{ Id = $id; Name = $same; Near = $near } }
   $c = @(); for ($j = [Math]::Max(0, $k - 2); $j -le [Math]::Min($tx.Count - 1, $k + 2); $j++) { if ($j -ne $k -and (& $isName $tx[$j])) { $c += $tx[$j] } }
   $c = @($c | Select-Object -Unique)
-  return @{ Id = $id; Name = $(if ($c.Count -eq 1) { $c[0] } else { '' }) }
+  return @{ Id = $id; Name = $(if ($c.Count -eq 1) { $c[0] } else { '' }); Near = $near }
 }
+# 彙總表上這位身分證號旁邊的中文詞（比姓名用；只在記憶體）
+function Get-PageNameRuns($page) { if (-not $page.Id) { return @() }; return @($page.Texts | ForEach-Object { Get-RunsNearId $_ $page.Id } | Select-Object -Unique) }
 # qrylab 是不是這位：先看病歷號欄（id 103）；讀不到才比身分證號＋姓名（兩樣都要和彙總表一致）。回傳 mrn／id+name／空字串
 # qrylab 病歷號欄（id 103）目前的內容（去空白）
-function Read-QryMrn($c) { if ($c.Mrn -eq [IntPtr]::Zero) { return '' }; return (([RbHis]::GetText($c.Mrn)) -replace '\s', '') }
+# 病歷號欄看不見（qrylab 畫面只顯示身分證號，Tim 2026-12-29）就當作沒有，改比身分證號＋姓名
+function Read-QryMrn($c) { if ($c.Mrn -eq [IntPtr]::Zero -or -not [RbHis]::IsWindowVisible($c.Mrn)) { return '' }; return (([RbHis]::GetText($c.Mrn)) -replace '\s', '') }
 # 同一個病歷號：數字完全相同，或只差前面補的 0（兩邊都要是病歷號格式）
 function Same-Mrn([string]$a, [string]$b) { return ((Is-Mrn $a) -and (Is-Mrn $b) -and ($a.TrimStart('0') -eq $b.TrimStart('0'))) }
 function Test-QryPatient($c, [string]$mrn, $page) {
   $m = Read-QryMrn $c
   if (Is-Mrn $m) { if (Same-Mrn $m $mrn) { return 'mrn' } else { return '' } }
+  # 身分證號要和彙總表這位完全相同，而且兩邊身分證號旁邊有同一個姓名（不能只比姓名）
   $q = Get-QryIdName $c.Win
-  if ($q.Id -and $q.Name -and $page.Id -and $q.Id -eq $page.Id -and @($page.Texts | Where-Object { $_ -eq $q.Name -or $_.Contains($q.Name) }).Count) { return 'id+name' }
+  if (-not $q.Id -or -not $page.Id -or $q.Id -ne $page.Id) { return '' }
+  if (Test-NameMatch (Get-CjkRuns $q.Near) (Get-PageNameRuns $page)) { return 'id+name' }
   return ''
 }
 # 核對 qrylab 的病人（可以等一下）：病歷號欄暫時空白（剛打開或查詢中）就等，最多 $sec 秒。
@@ -952,10 +974,10 @@ function Confirm-QryPatient($c, [string]$mrn, $page, [int]$sec, [switch]$WaitOth
 # 對不上時說明讀到什麼樣的東西（只說格式，不印病歷號、身分證號、姓名）
 function Describe-QryMatch($c, [string]$mrn, $page) {
   $m = Read-QryMrn $c
-  $a = if ($c.Mrn -eq [IntPtr]::Zero) { '找不到病歷號欄(103)' } elseif (-not $m) { '病歷號欄是空白' } elseif (-not (Is-Mrn $m)) { ('病歷號欄不是病歷號格式（{0} 個字，{1}）' -f $m.Length, $(if ($m -match '^\d+$') { '全是數字' } else { '有非數字' })) } else { ('病歷號欄是 {0} 位數的病歷號、和名單這位不同' -f $m.Length) }
+  $a = if ($c.Mrn -eq [IntPtr]::Zero) { '找不到病歷號欄(103)' } elseif (-not $m) { '病歷號欄看不見或空白（改比身分證號＋姓名）' } elseif (-not (Is-Mrn $m)) { ('病歷號欄不是病歷號格式（{0} 個字，{1}）' -f $m.Length, $(if ($m -match '^\d+$') { '全是數字' } else { '有非數字' })) } else { ('病歷號欄是 {0} 位數的病歷號、和名單這位不同' -f $m.Length) }
   $q = Get-QryIdName $c.Win
-  $b = '身分證號' + $(if (-not $q.Id) { '沒讀到' } elseif (-not $page.Id) { '有讀到、但彙總表上沒有剛好 1 個可比' } elseif ($q.Id -eq $page.Id) { '和彙總表相同' } else { '和彙總表不同' })
-  $b += '、姓名' + $(if ($q.Name) { '有讀到' } else { '沒讀到' })
+  $b = 'qrylab 身分證號' + $(if (-not $q.Id) { '沒讀到' } elseif (-not $page.Id) { '有讀到、但彙總表上沒有剛好 1 個可比' } elseif ($q.Id -eq $page.Id) { '和彙總表相同' } else { '和彙總表不同' })
+  if ($q.Id -and $page.Id -and $q.Id -eq $page.Id) { $b += '、姓名' + $(if (Test-NameMatch (Get-CjkRuns $q.Near) (Get-PageNameRuns $page)) { '相同' } else { ('對不上（qrylab 旁邊 {0} 個中文詞、彙總表旁邊 {1} 個）' -f @(Get-CjkRuns $q.Near).Count, @(Get-PageNameRuns $page).Count) }) }
   return ($a + '；' + $b)
 }
 # 等 qrylab 的病歷號欄出現病歷號（剛打開時可能還是空的），最多 $sec 秒；讀不到回傳空字串
@@ -1013,18 +1035,35 @@ function Wait-QryOpen {
 }
 
 # 收一位：選檢查種類 → 每個時間範圍查一次 → 逐列點，等下方報告全文真的換了才存（沒換＝NOT_GOT）
+# 病歷彙總的輸出欄位：一定有整份全文 ReportText（Tim 2026-12-29：內容直接全部複製），主題有分段就另外加分段欄
+function Get-SumFieldNames($Src) { $f = @(Get-FieldNames $Src | Where-Object { $_ -ne 'ReportText' }); return @('ReportText') + $f }
+# 檢查種類選單裡名稱完全相同的那一項（每位病人的選單不一樣，不能靠順序）
+function Find-CatIndex([string[]]$items, [string]$want) { $w = Normalize-Opt $want; for ($k = 0; $k -lt $items.Count; $k++) { if ((Normalize-Opt $items[$k]) -eq $w) { return $k } }; return -1 }
+# 選檢查種類並核對真的選到；選不到回傳 $false
+function Select-Cat($c, [string]$cat) {
+  $items = @([RbHis]::ComboItems($c.Category)); $k = Find-CatIndex $items $cat
+  if ($k -lt 0) { return $null }
+  if ([RbHis]::ComboSel($c.Category) -ne $k) { [RbHis]::SelectCombo($c.Category, $k); Start-Sleep -Milliseconds 400 }
+  return ([RbHis]::ComboSel($c.Category) -eq $k)
+}
 function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [string]$use, $fieldNames, $rows) {
   $got = 0; $script:CollectCut = $false
   $tbs = @(Get-QryTextBoxes $c.Win)
   if (-not $tbs.Count) { Write-Host '  找不到 qrylab 的報告全文格，這位略過（請跑「檢查病歷彙總畫面」）' -ForegroundColor Red; return -1 }
-  if ($Src.HisCategory) {
-    $k = Find-OptionIndex ([RbHis]::ComboItems($c.Category)) $Src.HisCategory
-    if ($k -lt 0) { Write-Host ("  找不到檢查種類『{0}』，這位略過" -f $Src.HisCategory) -ForegroundColor Red; return -1 }
-    if ([RbHis]::ComboSel($c.Category) -ne $k) { [RbHis]::SelectCombo($c.Category, $k); Start-Sleep -Milliseconds 300 }
-  }
+  $cats = @(Split-List $Cats); if (-not $cats.Count) { $cats = @($Sum.AllCat) }
+  $times = @(Split-List $Src.HisTimeOptions); if (-not $times.Count) { $times = @(Split-List $Sum.DefaultTimes) }
   $seenTxt = @{}
   $last = Get-BoxTexts $tbs
-  foreach ($t in (Split-List $Src.HisTimeOptions)) {
+  foreach ($cat in $cats) {
+  $cb = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = $cat; TimeRange = ''; Row = '' }
+  $sel = Select-Cat $c $cat
+  if ($null -eq $sel) {
+    if ($cat -eq $Sum.AllCat) { Write-Host ("  qrylab 的檢查種類選單沒有「{0}」，這位略過（請跑「檢查 qrylab」）" -f $cat) -ForegroundColor Red; return -1 }
+    foreach ($fn in $fieldNames) { $cb[$fn] = '' }; $cb['Status'] = 'NO_CATEGORY'; $rows.Add([PSCustomObject]$cb)   # 這位沒有這類檢查，不算錯
+    Write-Host ("    沒有「{0}」這類檢查" -f $cat) -ForegroundColor DarkGray; continue
+  }
+  if (-not $sel) { $script:CollectCut = $true; Write-Host ("  檢查種類選了「{0}」但沒有選到，停止這位：標成「未收完」" -f $cat) -ForegroundColor DarkYellow; return $got }
+  foreach ($t in $times) {
     $k = Find-OptionIndex ([RbHis]::ComboItems($c.Time)) $t
     if ($k -lt 0) { Write-Host ("  找不到院區時間『{0}』，略過這個範圍" -f $t) -ForegroundColor Red; continue }
     [RbHis]::SelectCombo($c.Time, $k); Start-Sleep -Milliseconds 300
@@ -1035,18 +1074,19 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       $txt = $null
       if (Click-Row $c.List $i $His.RowClickX) { $txt = Wait-TextChange $tbs $last }
       if ($null -eq $txt) { [RbHis]::KeyToRow($c.List, $i); $txt = Wait-TextChange $tbs $last }   # 備案：鍵盤
-      $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; TimeRange = $t; Row = ($i + 1) }
-      if ($null -eq $txt) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = 'NOT_GOT'; $rows.Add([PSCustomObject]$base); continue }
+      $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = $cat; TimeRange = $t; Row = ($i + 1) }
+      if ($null -eq $txt) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = 'NOT_GOT'; $rows.Add([PSCustomObject]$base); continue }   # 讀不到全文：標 NOT_GOT，不留空白當成功
       $last = Get-BoxTexts $tbs
       if (-not (Confirm-QryPatient $c $mrn $page 3)) { $script:CollectCut = $true; Write-Host '  讀完報告後核對病人對不上，這份不存，停止這位：標成「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
       if ($seenTxt.ContainsKey($txt)) { continue }
       $seenTxt[$txt] = $true
       if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { continue }
-      $fields = Extract-Fields $txt $Src
-      foreach ($fn in $fieldNames) { $base[$fn] = if ($fields.Contains($fn)) { $fields[$fn] } else { '' } }
-      $base['Status'] = if ($fields.Count) { 'OK' } else { 'NO_FIELD' }
+      $fields = if ($Src.Mode -eq 'full') { @{} } else { Extract-Fields $txt $Src }
+      foreach ($fn in $fieldNames) { $base[$fn] = if ($fn -eq 'ReportText') { $txt.Trim() } elseif ($fields.Contains($fn)) { $fields[$fn] } else { '' } }
+      $base['Status'] = 'OK'
       $rows.Add([PSCustomObject]$base); $got++
     }
+  }
   }
   return $got
 }
@@ -1058,7 +1098,15 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   $ids = @($ids | Where-Object { Is-Mrn $_ } | Select-Object -Unique)
   if ($bad) { Write-Host ("有 {0} 行不是病歷號格式，略過" -f $bad) -ForegroundColor DarkYellow }
   if (-not $ids.Count) { Write-Host '清單裡沒有病歷號，沒有動作。' -ForegroundColor Yellow; return }
-  if ($ids.Count -gt $limit) { Write-Host ("這次上限 {0} 位，只跑前 {0} 位" -f $limit) -ForegroundColor DarkYellow; $ids = @($ids[0..($limit - 1)]) }
+  $tag = if ($use -eq 'research') { 'research_' + (($purpose -replace '[^A-Za-z0-9-]', '_') -replace '_+', '_').Trim('_') } else { 'clinical' }
+  $outCsv = Join-Path $Cfg.OutDir ("{0}_summary_{1}_with_id.csv" -f ($Src.Name -replace '[^A-Za-z0-9_-]', '_'), $tag)
+  # 已完成的（同一主題、同一用途）記在本機檔，重跑同一份名單會從沒做完的那位接著跑；要全部重跑就刪掉這個檔
+  $doneFile = $outCsv -replace '_with_id\.csv$', '_done.txt'
+  $doneSet = @{}; if (Test-Path -LiteralPath $doneFile) { foreach ($l in (Get-Content -LiteralPath $doneFile -Encoding UTF8)) { if (Is-Mrn $l) { $doneSet[$l.Trim()] = $true } } }
+  $nDone = @($ids | Where-Object { $doneSet.ContainsKey($_) }).Count
+  if ($nDone) { $ids = @($ids | Where-Object { -not $doneSet.ContainsKey($_) }); Write-Host ("這份名單已經完成 {0} 位，略過，從沒做完的接著跑（要全部重跑請刪掉 {1}）" -f $nDone, $doneFile) -ForegroundColor Cyan }
+  if (-not $ids.Count) { Write-Host '這份名單都已經完成了，沒有動作。' -ForegroundColor Green; return }
+  if ($ids.Count -gt $limit) { Write-Host ("這次上限 {0} 位，只跑前 {0} 位（其餘下次接著跑）" -f $limit) -ForegroundColor DarkYellow; $ids = @($ids[0..($limit - 1)]) }
   Init-HisApi
   $sc = Get-SumControls
   if ($sc.Err) { Write-Host $sc.Err -ForegroundColor Red; return }
@@ -1069,22 +1117,21 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   Write-Host ("  用途：{0}（{1}）" -f $useName, $purpose)
   Write-Host ("  調閱理由：{0}（套用到這份名單每一位）" -f $reasonShow)
   Write-Host ("  人數：{0} 位，每位間隔 {1} 秒" -f $ids.Count, $Cfg.FixedWaitSec)
+  Write-Host ("  檢查種類：{0}；內容：整份報告全文" -f $(if ($Cats.Trim()) { $Cats.Trim() } else { $Sum.AllCat }))
   if ($Yes) { Write-Host '（已在視窗介面確認）' }
   elseif ((Read-Host '確認無誤請輸入 Y 開始') -notmatch '^[Yy]$') { Write-Host '沒有開始。' -ForegroundColor Yellow; return }
   $runId = New-RunId
-  $tag = if ($use -eq 'research') { 'research_' + (($purpose -replace '[^A-Za-z0-9-]', '_') -replace '_+', '_').Trim('_') } else { 'clinical' }
-  $outCsv = Join-Path $Cfg.OutDir ("{0}_summary_{1}_with_id.csv" -f ($Src.Name -replace '[^A-Za-z0-9_-]', '_'), $tag)
   Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'summary'; source = $listSource; requested = $ids.Count; use = $useName; reason = $reasonShow; purpose = ('"' + $purpose + '"') }
-  $fieldNames = Get-FieldNames $Src
+  $fieldNames = Get-SumFieldNames $Src
   $rows = New-Object System.Collections.Generic.List[object]
-  $ok = 0; $skip = 0; $reports = 0; $stop = ''; $prevPageId = ''; $how = @{}; $saved = 0; $written = ''
+  $ok = 0; $skip = 0; $reports = 0; $stop = ''; $prevPageId = ''; $how = @{}; $saved = 0; $written = ''; $doneAdd = @()
   Write-Host ("病歷彙總（主題 {0}，{1} 位）：不要動病歷彙總和 qrylab；按 Q 停止。" -f $Src.Name, $ids.Count) -ForegroundColor Cyan
   try {
     if (-not (Close-Qry)) { $stop = 'qrylab 關不掉（請先手動按「結束」）'; return }
     for ($i = 0; $i -lt $ids.Count; $i++) {
       if (Test-QKey) { $stop = '你按了 Q'; break }
       $mrn = $ids[$i]
-      $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $useName; PatientId = $mrn; TimeRange = ''; Row = '' }
+      $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $useName; PatientId = $mrn; Category = ''; TimeRange = ''; Row = '' }
       $mark = { param($st) foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $st; $rows.Add([PSCustomObject]$base) }
       Write-Host ("  第 {0}/{1} 位：查詢…（病歷號不顯示）" -f ($i + 1), $ids.Count)
       $sc = Get-SumControls
@@ -1133,15 +1180,17 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
       if (-not $h) {
         $why = Describe-QryMatch $c $mrn $page   # 只有格式描述，不含病歷號
         & $mark 'MISMATCH'; $skip++; Write-Host ('  第 {0} 位：等了 15 秒，qrylab 的病人和這位對不上，跳過（{1}）' -f ($i + 1), $why) -ForegroundColor DarkYellow
+        if (-not (Read-QryMrn $c) -and -not $page.Id) { $stop = '病歷彙總上找不到剛好 1 個身分證號，qrylab 又沒有病歷號可比，無法核對病人（不放寬，整批停）。請在這個畫面按「檢查病歷彙總畫面」貼回來'; [void](Close-Qry $c.Win); break }
       }
       else {
         $how[$h] = 1 + [int]$how[$h]
         $g = Collect-SumPatient $c $Src $mrn $page $runId $useName $fieldNames $rows
         if ($g -lt 0) { & $mark 'NO_TEXTBOX'; $skip++ }
         elseif ($script:CollectCut) { $reports += $g; $skip++; & $mark 'INCOMPLETE'; Write-Host ("  第 {0} 位未收完（收到 {1} 份，CSV 標 INCOMPLETE），之後可以重跑這位" -f ($i + 1), $g) -ForegroundColor Yellow }
-        else { $reports += $g; $ok++; if (-not $g) { & $mark 'NO_REPORT' }; Write-Host ("  第 {0} 位完成（核對方式 {1}）：收 {2} 份報告" -f ($i + 1), $h, $g) -ForegroundColor Green }
+        else { $reports += $g; $ok++; if (-not $g) { & $mark 'NO_REPORT' }; Write-Host ("  第 {0} 位完成（核對方式 {1}）：收 {2} 份報告" -f ($i + 1), $h, $g) -ForegroundColor Green; $doneAdd += , $mrn }
       }
       if ($rows.Count -gt $saved) { $written = Save-Rows ($rows.GetRange($saved, $rows.Count - $saved)) $outCsv $runId; $saved = $rows.Count }   # 每位收完就存，視窗被關也不會整批遺失
+      if ($doneAdd.Count) { Add-Content -LiteralPath $doneFile -Value $doneAdd -Encoding UTF8; $doneAdd = @() }   # 存好報告才記「已完成」
       if (-not (Close-Qry $c.Win)) { $stop = ('qrylab 關不掉（{0}），無法確保下一位是新的畫面。請看 qrylab 有沒有跳出詢問視窗，回報「有／沒有、上面寫什麼按鈕」' -f $script:CloseWhy); break }
       if ($i -lt $ids.Count - 1) { Start-Sleep -Seconds $Cfg.FixedWaitSec }
     }
@@ -1173,7 +1222,7 @@ function Invoke-SumFollow($Src, [string]$use, [string]$purpose, [string]$listPat
   $outCsv = Join-Path $Cfg.OutDir ("{0}_summary_{1}_with_id.csv" -f ($Src.Name -replace '[^A-Za-z0-9_-]', '_'), $tag)
   $srcLabel = if ($listPath) { $listPath } else { 'sumfollow' }
   Write-Audit @{ time = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId = $runId; topic = $Src.Name; mode = 'sumfollow'; source = $srcLabel; use = $useName; reason = '使用者每位自己選'; purpose = ('"' + $purpose + '"') }
-  $fieldNames = Get-FieldNames $Src
+  $fieldNames = Get-SumFieldNames $Src
   $rows = New-Object System.Collections.Generic.List[object]
   $done = @{}; $patients = 0; $reports = 0; $cut = 0; $lastWin = [IntPtr]::Zero; $saved = 0; $written = ''
   $noPage = @{ Id = ''; Texts = @() }
@@ -1203,7 +1252,7 @@ function Invoke-SumFollow($Src, [string]$use, [string]$purpose, [string]$listPat
       $patients++
       Write-Host ("  第 {0} 位：收報告中…（病歷號不顯示；不要動 qrylab）" -f $patients)
       Start-Sleep -Milliseconds 800
-      $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $useName; PatientId = $mrn; TimeRange = ''; Row = '' }
+      $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $useName; PatientId = $mrn; Category = ''; TimeRange = ''; Row = '' }
       $g = Collect-SumPatient $c $Src $mrn $noPage $runId $useName $fieldNames $rows
       if ($g -gt 0) { $reports += $g }
       if ($g -ge 0 -and $script:CollectCut) {
@@ -1466,6 +1515,13 @@ function Run-Batch([string[]]$ids, [string]$mode, [string]$listSource, [string]$
   Write-Audit @{ time=(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); runId=$runId; topic=$Src.Name; mode=$mode; source=$listSource; captured=$captured; note='done' }
 }
 
+# 去識別化版的文字：身分證號、這位的病歷號遮掉（姓名無法自動辨認，全文裡可能還有，見 README）
+function Mask-Text([string]$v, [string]$mrn) {
+  if (-not $v) { return $v }
+  $v = [regex]::Replace($v, $TwIdRe, '[身分證號]')
+  if ($mrn) { $v = [regex]::Replace($v, ('(?<!\d)0*' + [regex]::Escape($mrn.TrimStart('0')) + '(?!\d)'), '[病歷號]') }
+  return $v
+}
 # -Deid：另存去識別化版（病歷號→StudyId），對照金鑰另存本機，供餵院內 AI
 function Emit-Deid([object[]]$rows, [string]$runId, [string]$topic) {
   if (-not (Test-Path $Cfg.KeyDir)) { New-Item -ItemType Directory -Path $Cfg.KeyDir -Force | Out-Null }
@@ -1473,7 +1529,7 @@ function Emit-Deid([object[]]$rows, [string]$runId, [string]$topic) {
   $map = @{}; $n = 0
   $deidRows = foreach ($r in $rows) {
     if (-not $map.ContainsKey($r.PatientId)) { $n++; $map[$r.PatientId] = ('S{0}-{1:000}' -f $runId.Substring(0,8), $n) }
-    $o = [ordered]@{}; foreach ($p in $r.PSObject.Properties) { if ($p.Name -eq 'PatientId') { $o['StudyId'] = $map[$r.PatientId] } else { $o[$p.Name] = $p.Value } }
+    $o = [ordered]@{}; foreach ($p in $r.PSObject.Properties) { if ($p.Name -eq 'PatientId') { $o['StudyId'] = $map[$r.PatientId] } else { $o[$p.Name] = (Mask-Text ([string]$p.Value) ([string]$r.PatientId)) } }
     [PSCustomObject]$o
   }
   $deidCsv = Join-Path $Cfg.OutDir ("{0}_deid_{1}.csv" -f $safe, $runId)
@@ -1482,6 +1538,7 @@ function Emit-Deid([object[]]$rows, [string]$runId, [string]$topic) {
   ($map.GetEnumerator() | ForEach-Object { [PSCustomObject]@{ StudyId=$_.Value; PatientId=$_.Key } }) |
     Export-Csv -Path $keyFile -NoTypeInformation -Encoding UTF8
   Write-Host ("去識別化版：{0}（金鑰另存 {1}，兩者都只留本機）" -f $deidCsv, $keyFile) -ForegroundColor Green
+  Write-Host '  注意：全文裡的身分證號、病歷號已遮掉，但姓名、地址等無法自動辨認，給別人或餵 AI 前請自己再看過。' -ForegroundColor Yellow
 }
 
 # ================= -SelfTest =================

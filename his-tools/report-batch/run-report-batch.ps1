@@ -24,7 +24,7 @@ function Show-Gui {
   $font = New-Object System.Drawing.Font('Microsoft JhengHei UI', 10)
   $f = New-Object System.Windows.Forms.Form
   $f.Text = '檢查報告批量匯出（輸出只留本機）'; $f.Font = $font; $f.StartPosition = 'CenterScreen'
-  $f.ClientSize = New-Object System.Drawing.Size(640, 640); $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false
+  $f.ClientSize = New-Object System.Drawing.Size(640, 680); $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false
   $y = 10
   function Add-Ctl($c, [int]$x, [int]$yy, [int]$w, [int]$h) { $c.Location = New-Object System.Drawing.Point($x, $yy); $c.Size = New-Object System.Drawing.Size($w, $h); $f.Controls.Add($c); return $c }
 
@@ -55,14 +55,18 @@ function Show-Gui {
   [void]$cbReason.Items.Add('（請選，沒有預設）'); [void]$cbReason.Items.AddRange($Reasons); [void]$cbReason.Items.Add('每位自己在網頁上選'); $cbReason.SelectedIndex = 0
   $l2 = Add-Ctl (New-Object System.Windows.Forms.Label) 440 ($y + 4) 190 24; $l2.Text = '只有「病歷彙總」用'; $l2.ForeColor = [System.Drawing.Color]::Gray
   $y += 38
+  $l = Add-Ctl (New-Object System.Windows.Forms.Label) 10 ($y + 4) 120 24; $l.Text = '   檢查種類'
+  $tbCats = Add-Ctl (New-Object System.Windows.Forms.TextBox) 130 $y 300 28
+  $l3 = Add-Ctl (New-Object System.Windows.Forms.Label) 440 ($y - 2) 195 34; $l3.Text = '空白＝全部類別；只要某幾類用逗號，例如 病理,CT'; $l3.ForeColor = [System.Drawing.Color]::Gray
+  $y += 38
 
   $l = Add-Ctl (New-Object System.Windows.Forms.Label) 10 $y 620 24; $l.Text = '4. 病歷號清單（一行一個，可直接貼上；跟隨模式可不填，填了就只收清單上的人）'
   $y += 26
   $tbList = Add-Ctl (New-Object System.Windows.Forms.TextBox) 10 $y 420 150; $tbList.Multiline = $true; $tbList.ScrollBars = 'Vertical'
   $lc = Add-Ctl (New-Object System.Windows.Forms.Label) 440 $y 190 24; $lc.Text = '有效病歷號：0 個'
   $lm = Add-Ctl (New-Object System.Windows.Forms.Label) 440 ($y + 34) 110 24; $lm.Text = '這次最多'
-  $nMax = Add-Ctl (New-Object System.Windows.Forms.NumericUpDown) 550 ($y + 30) 70 28; $nMax.Minimum = 1; $nMax.Maximum = 20; $nMax.Value = 2
-  $lm2 = Add-Ctl (New-Object System.Windows.Forms.Label) 440 ($y + 64) 190 60; $lm2.Text = '先用 1～2 位試，核對 CSV 正確再加到 20。'; $lm2.ForeColor = [System.Drawing.Color]::Gray
+  $nMax = Add-Ctl (New-Object System.Windows.Forms.NumericUpDown) 550 ($y + 30) 70 28; $nMax.Minimum = 1; $nMax.Maximum = 50; $nMax.Value = 2
+  $lm2 = Add-Ctl (New-Object System.Windows.Forms.Label) 440 ($y + 64) 190 60; $lm2.Text = '先用 1～2 位試，核對 CSV 正確再加到 50。重跑同一份名單會從沒做完的接著跑。'; $lm2.ForeColor = [System.Drawing.Color]::Gray
   $tbList.Add_TextChanged({ $lc.Text = '有效病歷號：' + (Get-Mrns $tbList.Text).Count + ' 個' })
   $y += 160
 
@@ -96,9 +100,10 @@ function Show-Gui {
       if (-not $ids.Count) { & $warn '請貼上病歷號清單。'; return }
       $rs = [string]$cbReason.SelectedItem; $pick = $(if ($Reasons -contains $rs) { $rs } else { 'manual' })
       $n = [Math]::Min($ids.Count, $max)
-      $msg = "用途：{0}（{1}）`n調閱理由：{2}（套用到每一位）`n人數：{3} 位`n`n確定開始？" -f $(if ($rRes.Checked) { '研究' } else { '臨床' }), $(if ($purpose) { $purpose } else { '未填說明' }), $rs, $n
+      $msg = "用途：{0}（{1}）`n調閱理由：{2}（套用到每一位）`n檢查種類：{4}`n人數：{3} 位`n`n確定開始？" -f $(if ($rRes.Checked) { '研究' } else { '臨床' }), $(if ($purpose) { $purpose } else { '未填說明' }), $rs, $n, $(if ($tbCats.Text.Trim()) { $tbCats.Text.Trim() } else { '全部類別' })
       if ([System.Windows.Forms.MessageBox]::Show($f, $msg, '開始前請確認', 'YesNo', 'Question') -ne 'Yes') { return }
       $a = @('-Summary', '-Max', [string]$max, '-PickReason', $pick, '-Yes', '-ListOnce', '-List', (Save-TempList $ids)) + $a
+      $cs = ($tbCats.Text -replace '[，、]', ',').Trim(); if ($cs) { $a += @('-Cats', $cs) }
     } elseif ($mode -eq 'sumfollow') {
       $a = @('-SumFollow') + $a; if ($ids.Count) { $a += @('-ListOnce', '-List', (Save-TempList $ids)) }
     } elseif ($mode -eq 'drive') {
@@ -130,7 +135,7 @@ Write-Host '============================================'
 Write-Host '  先從 HIS 打開 inh8470 病人清單，選一位病人按一次「檢驗檢查」。'
 Write-Host ''
 Write-Host '  1) 全自動小測試（1～2 位，先核對結果）'
-Write-Host '  2) 全自動（貼病歷號清單，每次上限 20 位）'
+Write-Host '  2) 全自動（貼病歷號清單，每次上限 50 位）'
 Write-Host '  3) 全自動（讀清單檔）'
 Write-Host '  4) 跟隨模式（你自己一位一位點病人，它自動收）'
 Write-Host '  5) 檢查 qrylab 視窗（只讀，不點）'
@@ -139,7 +144,7 @@ Write-Host '  7) 列出有哪些研究主題'
 Write-Host ''
 Write-Host '  院內「病歷彙總」（Edge IE 模式打開病歷彙總）：'
 Write-Host '  8) 病歷彙總小測試（1～2 位；開始時選一次用途和調閱理由）'
-Write-Host '  9) 病歷彙總（貼病歷號清單，每次上限 20 位）'
+Write-Host '  9) 病歷彙總（貼病歷號清單，每次上限 50 位）'
 Write-Host '  0) 檢查病歷彙總畫面（只讀，不點）'
 Write-Host '  S) 病歷彙總跟隨（你自己查詢、選理由、按檢驗，它自動收 qrylab）'
 Write-Host ''
