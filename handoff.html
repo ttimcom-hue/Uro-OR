@@ -129,7 +129,7 @@ details>summary{cursor:pointer;min-height:32px}
    - 黃部長住院：讀寫 Google 文件交班單「目前住院中」表格（7 欄），出院＝存一份到出院名單再刪列
    - 其他主治／出院／特殊個案：存在試算表隱藏的「交班資料」工作表（kind: vs／dc／sp）
    公開可讀的資料只用 common/people、config/main（主治名單）。 */
-const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 const DOC_URL='https://docs.google.com/document/d/1MUwbZVat96vpyil2ahjP6lIv-NzW_MHbOC99EXTx7Yk/edit';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('or:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('or:'+k,JSON.stringify(v))}catch(e){}},del(k){try{localStorage.removeItem('or:'+k)}catch(e){}}};
 let gs=LS.get('gsync');if(!gs||!gs.url)gs={url:SYNC_URL,token:'',on:true};

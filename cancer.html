@@ -137,7 +137,7 @@ setTimeout(function(){show('載入逾時（15 秒）')},15000);
    資料只存在 Google 試算表「黃部長癌症討論會追蹤表」（CANCER_ID）。這裡只透過 Apps Script ?action=cancerStatus 讀「人數、日期、分頁編號」，
    不經過網站傳病人資料；名單用 iframe 直接顯示試算表（要登入有權限的 Google 帳號才看得到）。
    登入（auth.js）：啟用時只給黃部長交班單有共用的帳號（AUTH.need() 為真就顯示鎖定卡片）。 */
-const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 const LS={get(k){try{return JSON.parse(localStorage.getItem('or:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('or:'+k,JSON.stringify(v))}catch(e){}}};
 let gs=LS.get('gsync');if(!gs||!gs.url)gs=SYNC_URL?{url:SYNC_URL,token:'',on:true}:{url:'',token:'',on:false};
 const on=()=>gs.on&&gs.url;

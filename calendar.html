@@ -168,7 +168,7 @@ td.cl{cursor:pointer}td.cl:hover .st{outline:2px solid var(--scrub)}
    讀：meeting/cal（Apps Script 用 AI 辨識的每月開會行程 PDF、重要醫學會日期與投稿截止；見 Code.gs meetingCalRead）
    場次鍵＝來源:id@日期（e＝單次、r＝例行、m＝泌尿科科會的重要會議、o＝晨會簡報截圖辨識、a＝開會行程 PDF／學會、g＝晨會議程提到、l＝調度板休假），超過 180 天前的出席紀錄存檔時自動刪掉（試算表單格 5 萬字上限）。
    只放會議名稱、時間、地點與出席，不放病人資料。 */
-const SYNC_URL='https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 const KEY='calendar/events';
 const LS={get(k){try{return JSON.parse(localStorage.getItem('or:'+k))}catch(e){return null}},set(k,v){try{localStorage.setItem('or:'+k,JSON.stringify(v))}catch(e){}}};
 let gs=LS.get('gsync');if(!gs||!gs.url)gs={url:SYNC_URL,token:'',on:true};
