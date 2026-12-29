@@ -1,4 +1,4 @@
-﻿# report-batch 選單（檢查報告批量匯出；院內電腦、院外連線都能用）
+﻿# report-batch 選單（檢查報告批量匯出；院內電腦用）
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ps = Join-Path $root 'report-batch.ps1'
@@ -28,16 +28,15 @@ function Show-Gui {
   $y = 10
   function Add-Ctl($c, [int]$x, [int]$yy, [int]$w, [int]$h) { $c.Location = New-Object System.Drawing.Point($x, $yy); $c.Size = New-Object System.Drawing.Size($w, $h); $f.Controls.Add($c); return $c }
 
-  $g1 = Add-Ctl (New-Object System.Windows.Forms.GroupBox) 10 $y 620 150; $g1.Text = '1. 用哪種方式'
+  $g1 = Add-Ctl (New-Object System.Windows.Forms.GroupBox) 10 $y 620 120; $g1.Text = '1. 用哪種方式'
   $modes = @(
     @('summary', '病歷彙總（院內）：自動查詢、套用你選的調閱理由、按檢驗'),
     @('sumfollow', '病歷彙總跟隨：你自己查詢、選理由、按檢驗，它自動收報告'),
-    @('drive', '病人清單全自動（inh8470；院外連線也可以）'),
     @('follow', '跟隨模式：你在醫囑系統點病人，它自動收'))
   $rb = @{}; $yy = 22
   foreach ($m in $modes) { $r = New-Object System.Windows.Forms.RadioButton; $r.Text = $m[1]; $r.Location = New-Object System.Drawing.Point(12, $yy); $r.Size = New-Object System.Drawing.Size(600, 28); $g1.Controls.Add($r); $rb[$m[0]] = $r; $yy += 30 }
   $rb['summary'].Checked = $true
-  $y += 158
+  $y += 128
 
   $l = Add-Ctl (New-Object System.Windows.Forms.Label) 10 ($y + 4) 120 24; $l.Text = '研究主題'
   $cbSrc = Add-Ctl (New-Object System.Windows.Forms.ComboBox) 130 $y 220 28; [void]$cbSrc.Items.AddRange(@('exam-reports', 'scrotal-us', 'report-fulltext')); $cbSrc.Text = 'exam-reports'
@@ -106,9 +105,6 @@ function Show-Gui {
       $cs = ($tbCats.Text -replace '[，、]', ',').Trim(); if ($cs) { $a += @('-Cats', $cs) }
     } elseif ($mode -eq 'sumfollow') {
       $a = @('-SumFollow') + $a; if ($ids.Count) { $a += @('-ListOnce', '-List', (Save-TempList $ids)) }
-    } elseif ($mode -eq 'drive') {
-      if (-not $ids.Count) { & $warn '請貼上病歷號清單。'; return }
-      $a = @('-Drive', '-Max', [string]$max, '-ListOnce', '-List', (Save-TempList $ids)) + $a
     } else {
       $a = @('-Follow') + $a; if ($ids.Count) { $a += @('-ListOnce', '-List', (Save-TempList $ids)) }
     }
@@ -132,11 +128,7 @@ if ($args -notcontains '-Text') {
 Write-Host '============================================'
 Write-Host '  檢查報告批量匯出（HIS-only，輸出只留本機）'
 Write-Host '============================================'
-Write-Host '  先從 HIS 打開 inh8470 病人清單，選一位病人按一次「檢驗檢查」。'
 Write-Host ''
-Write-Host '  1) 全自動小測試（1～2 位，先核對結果）'
-Write-Host '  2) 全自動（貼病歷號清單，每次上限 50 位）'
-Write-Host '  3) 全自動（讀清單檔）'
 Write-Host '  4) 跟隨模式（你自己一位一位點病人，它自動收）'
 Write-Host '  5) 檢查 qrylab 視窗（只讀，不點）'
 Write-Host '  6) 離線自我測試'
@@ -148,16 +140,13 @@ Write-Host '  9) 病歷彙總（貼病歷號清單，每次上限 50 位）'
 Write-Host '  0) 檢查病歷彙總畫面（只讀，不點）'
 Write-Host '  S) 病歷彙總跟隨（你自己查詢、選理由、按檢驗，它自動收 qrylab）'
 Write-Host ''
-$c = (Read-Host '請選 0-9 或 S').Trim().ToUpper()
+$c = (Read-Host '請選 0、4-9 或 S').Trim().ToUpper()
 if ($c -eq '6') { Run @('-SelfTest'); Read-Host '按 Enter 結束'; return }
 if ($c -eq '0') { Run @('-SumCheck'); Read-Host '按 Enter 結束'; return }
 if ($c -eq '7') { Run @('-ListSources'); Read-Host '按 Enter 結束'; return }
 $src = Read-Host '研究主題（直接 Enter 用預設 exam-reports）'
 $srcArgs = @(); if ($src.Trim()) { $srcArgs = @('-Source', $src.Trim()) }
 switch ($c) {
-  '1' { Run (@('-Drive', '-Max', '2') + $srcArgs) }
-  '2' { Run (@('-Drive') + $srcArgs) }
-  '3' { $l = Read-Host '清單檔路徑（一行一個病歷號）'; Run (@('-Drive', '-List', $l) + $srcArgs) }
   '4' { Run (@('-Follow') + $srcArgs) }
   '5' { Run (@('-HisCheck') + $srcArgs) }
   '8' { Run (@('-Summary', '-Max', '2') + $srcArgs) }
