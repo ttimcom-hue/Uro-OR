@@ -289,8 +289,15 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
  <p class="mut">哪種手術選哪一項寫在 <code>train-item-rules.txt</code>，可以用記事本改（由上往下，用第一個符合的；主刀和助手選一樣的）。不按任何按鈕，只點表格的列和兩個下拉選單；每點一列都看畫面確認藍色的正是那一列；讀回不對或跳出沒看過的視窗就停。不讀 HIS 的記憶體；螢幕縮放要 100%。畫面和紀錄不顯示姓名、病歷號。</p>
 </section>
 <section id="jump">
- <h2>⏰ 手術室跳台申請（8:00 自動按）<span class="where">院內電腦</span></h2>
+ <h2>⏰ 手術室跳台申請（8:00 自動按）<span class="where">備用手機・院內電腦</span></h2>
  <p class="lead">CMedLine 行動入口的「手術室跳台申請」每天 08:00 開放、先搶先贏。目標是時間一到自動替你按。<b>現在只有試跑</b>：08:00 替你點開申請頁，記下頁面上的按鈕和欄位，不按申請、不填欄位。</p>
+ <div class="card" id="jpRemote" style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0">
+  <b>📱 遠端開關（備用手機 MacroDroid）</b>
+  <p class="mut" style="margin:4px 0">前一晚按「明早 8:00 跳台」，網站會打開你備用手機 MacroDroid「明早開」巨集的 Webhook 網址。網址只存在<b>這支手機的這個瀏覽器</b>，不上傳、不同步，換手機或清除瀏覽資料要再貼一次。</p>
+  <div class="row" id="jpSet"><input id="jpUrl" type="url" placeholder="https://trigger.macrodroid.com/…" autocomplete="off" style="font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;flex:1;min-width:220px;background:var(--card);color:var(--ink)"><button class="btn" id="jpSave">儲存</button></div>
+  <div class="row" id="jpGoRow" style="display:none"><button class="btn o" id="jpGo">⏰ 明早 8:00 跳台</button><span class="mut" id="jpUrlShow"></span><button class="btn" id="jpClear" style="background:transparent;color:var(--mut);border:1px solid var(--line)">清除網址</button></div>
+  <div class="mut" id="jpMsg"></div>
+ </div>
  <div class="row"><button class="btn o" id="jpZip">⬇ 下載跳台申請試跑（ZIP）</button><span class="mut" id="jpZipMsg"></span></div>
  <ol>
   <li>打開 CMedLine 並登入，只開一個，停在選單頁。</li>
@@ -541,6 +548,19 @@ const JP_FILES=['jump-probe.ps1','jump-probe.bat','jump-wait-probe.bat','jump-wa
  catch(e){m.textContent='下載失敗：'+(e.message||e)}
  b.disabled=false};})();
 /* ==/手術室跳台申請== */
+/* 跳台遠端開關：MacroDroid Webhook 網址等於鑰匙，只存在這個瀏覽器的 localStorage，不寫進程式、不同步雲端 */
+const JP_KEY='jump:hook';
+function jpOk(u){return /^https:\/\/trigger\.macrodroid\.com\/[\w-]{8,}\/[^\s?#]+/.test(u)}
+(function(){const g=$('#jpRemote');if(!g)return;const st=()=>{let u='';try{u=localStorage.getItem(JP_KEY)||''}catch(e){}return u};
+ const draw=()=>{const u=st();$('#jpSet').style.display=u?'none':'';$('#jpGoRow').style.display=u?'':'none';$('#jpUrlShow').textContent=u?'已存：…'+u.slice(-4):''};
+ $('#jpSave').onclick=()=>{const u=$('#jpUrl').value.trim();if(!jpOk(u)){$('#jpMsg').textContent='網址要是 MacroDroid 的 Webhook（https://trigger.macrodroid.com/裝置ID/識別碼）';return}
+  try{localStorage.setItem(JP_KEY,u)}catch(e){$('#jpMsg').textContent='這個瀏覽器不能存';return}$('#jpUrl').value='';$('#jpMsg').textContent='已存在這支手機';draw()};
+ $('#jpClear').onclick=()=>{if(!confirm('清除這支手機存的網址？'))return;try{localStorage.removeItem(JP_KEY)}catch(e){}$('#jpMsg').textContent='已清除';draw()};
+ $('#jpGo').onclick=async()=>{const u=st();if(!jpOk(u))return;const b=$('#jpGo');b.disabled=true;$('#jpMsg').textContent='送出中…';
+  try{await fetch(u+(u.includes('?')?'&':'?')+'t='+Date.now(),{mode:'no-cors',cache:'no-store',referrerPolicy:'no-referrer'});$('#jpMsg').textContent='已送出（'+new Date().toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'})+'）。等備用手機傳「明早8點會執行」的通知才算開好。'}
+  catch(e){$('#jpMsg').textContent='送不出去：'+(e.message||e)+'。請檢查網路，或直接打開網址。'}
+  b.disabled=false};
+ draw()})();
 
 // 外掛的檔案清單由 manifest.json 決定（背景、content scripts、圖示）＋安裝說明；先抓本站，抓不到改抓 jsDelivr
 const BASES=['aplus-ext/','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/aplus-ext/'];
