@@ -106,6 +106,8 @@ $Sources = [ordered]@{
     FilePattern = 'qrylab_*.txt'
     Mode        = 'full'
     Sections    = ''
+    HisCategory    = ''                                                   # 空白＝不改 qrylab 目前的檢查種類
+    HisTimeOptions = '所有院區已完成(2年內),所有院區已完成(2年以上)'      # 病歷彙總模式用：依序各查一次＝所有年份
   }
   'TEMPLATE' = @{
     Desc        = '新研究主題範本：複製一份改名，填好下面四格，再在院內跑 -Describe -Source 你的主題名'
