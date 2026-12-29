@@ -41,6 +41,9 @@ $A = @{
   ReactSec    = 15           # 按轉檔後幾秒內完全沒反應（沒新視窗、檔案沒動）就改用 BM_CLICK 再按一次（只一次）；補按後同樣秒數還是沒反應就停（手動按一兩秒就會出 Calc）
   CloseCalc   = $true        # 關掉這次新開、標題「無標題」的 OpenOffice Calc 視窗
   Times       = '07:30,12:30,16:30'   # install-or-auto 排程的時間（一天幾次）
+  IdleMin     = 10           # 排程：電腦要幾分鐘沒人動鍵盤滑鼠才開始（共用電腦，有人在用就延後）
+  IdleWaitMin = 40           # 排程：最多等幾分鐘沒人用；等不到這輪就跳過
+  CountSec    = 30           # 排程：開始前倒數幾秒（視窗可按「取消」）；0＝不倒數
 }
 function Load-Ini([string]$p) {
   if (-not (Test-Path -LiteralPath $p)) { return }
@@ -56,9 +59,32 @@ function Load-Ini([string]$p) {
 if ($ConfigPath) { Load-Ini $ConfigPath } else { Load-Ini (Join-Path $Root 'or-sync-config.ini'); Load-Ini (Join-Path $Root 'or-sync-local.ini') }
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-Add-Type @"
+Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @"
 using System;using System.Text;using System.Runtime.InteropServices;
 public class OA {
+ [StructLayout(LayoutKind.Sequential)] struct LII { public uint cb; public uint t; }
+ [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII p);
+ // 最後一次真的鍵盤滑鼠輸入的時間（送給視窗的訊息、UI 自動化都不算）
+ public static uint LastInput() { var p = new LII(); p.cb = 8; GetLastInputInfo(ref p); return p.t; }
+ public static long IdleMs() { return (long)unchecked((uint)Environment.TickCount - LastInput()); }
+ // 倒數視窗：0＝倒數完、沒人動；1＝按了取消（或關掉視窗）；2＝倒數中有人動鍵盤滑鼠
+ public static int Countdown(int sec, string msg) {
+  var f = new System.Windows.Forms.Form(); f.Text = "刀表自動匯入"; f.TopMost = true; f.Width = 460; f.Height = 190;
+  f.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog; f.MinimizeBox = false; f.MaximizeBox = false;
+  f.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
+  var l = new System.Windows.Forms.Label(); l.Left = 16; l.Top = 14; l.Width = 420; l.Height = 80; l.Font = new System.Drawing.Font("Microsoft JhengHei", 11);
+  var b = new System.Windows.Forms.Button(); b.Text = "取消（這次不跑）"; b.Left = 140; b.Top = 100; b.Width = 170; b.Height = 34;
+  f.Controls.Add(l); f.Controls.Add(b); f.CancelButton = b;
+  int left = sec, res = 0; bool done = false; uint t0 = LastInput();
+  l.Text = left + msg;
+  b.Click += (s, e) => { res = 1; f.Close(); };
+  f.FormClosing += (s, e) => { if (!done) res = 1; };
+  var tm = new System.Windows.Forms.Timer(); tm.Interval = 1000;
+  tm.Tick += (s, e) => { left--; l.Text = left + msg; if (left <= 0) { tm.Stop(); done = true; f.Close(); } };
+  tm.Start(); f.ShowDialog(); tm.Stop(); f.Dispose();
+  if (res == 1) return 1;
+  return LastInput() != t0 ? 2 : 0;
+ }
  public delegate bool EnumProc(IntPtr h,IntPtr l);
  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb,IntPtr l);
  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p,EnumProc cb,IntPtr l);
@@ -452,6 +478,25 @@ Log ('or-auto 開始（' + $(if ($DryRun) { '試跑：只偵測，不填不按' 
 $OkFile = Join-Path $Root 'out\or-auto-ok.txt'
 if ($Run -and -not (Test-Path -LiteralPath $OkFile)) { Log '這台電腦還沒有成功跑完一次 or-auto-once（含上傳），排程先不動作。'; exit 0 }
 if (Locked) { Stop-Run '螢幕鎖定中' }
+# 排程（共用電腦）：ope1100 沒開就跳過；要一段時間沒人動鍵盤滑鼠才開始，先倒數（可取消）；有人在用就延後
+if ($Run) {
+  if ((Find-Main) -eq [IntPtr]::Zero) { Log ('ope1100 新版主畫面沒開（' + $script:mainNote + '），這輪跳過；不會自動開、不輸入帳密。'); exit 0 }
+  $go = $false
+  for ($w = 0; $w -lt $A.IdleWaitMin; $w++) {   # 約每分鐘看一次
+    $idle = [OA]::IdleMs() / 60000
+    if ($idle -ge $A.IdleMin) {
+      if ($A.CountSec -le 0) { $go = $true; break }
+      $cr = [OA]::Countdown($A.CountSec, ' 秒後自動查 HIS 刀表（約 10 分鐘），期間請不要操作 ope1100。' + "`n" + '要用電腦請按「取消」；直接開始用也可以，這輪會延後。')
+      if ($cr -eq 1) { Log '倒數時有人按了取消，這輪不跑。'; exit 0 }
+      if ($cr -eq 0) { $go = $true; break }
+      Log '倒數時有人在用電腦，延後。'
+    }
+    Start-Sleep -Seconds 60
+  }
+  if (-not $go) { Log ('等了 ' + $A.IdleMin + '～' + $A.IdleWaitMin + ' 分鐘一直有人在用電腦，這輪跳過。'); exit 0 }
+  if (Locked) { Stop-Run '螢幕鎖定中' }
+}
+$tIn = [OA]::LastInput()   # 開始之後有人動鍵盤滑鼠就在下一個查詢前停下
 $main = Find-Main
 if ($main -eq [IntPtr]::Zero) { Stop-Run ('找不到剛好一個新版 ope1100 手術開單作業主畫面（' + $script:mainNote + '；沒開、沒登入，或開了兩個新版）') }
 Log $script:mainNote
@@ -482,13 +527,16 @@ $days = if ($Once) { @($od.Date) } else { @(-$A.DaysBefore..$A.DaysAfter | ForEa
 $n = 0
 if ($doc -and (Norm (ValueOf $doc)) -ne '') { Set-Combo $doc '^$' '' '手術醫師（清空）' }
 Set-Combo $dept ('^' + $A.Dept) $A.Dept '醫師科別'
+$cut = $false
 foreach ($d in $days) {
   if (++$n -gt $A.MaxQueries) { Log '已達每輪查詢上限'; break }
+  if ($Run -and [OA]::LastInput() -ne $tIn) { Log '有人開始用電腦，這輪先停（已查完的照常上傳，下一輪再補）。'; $cut = $true; break }
   Set-Combo $dateBox (Date-Rx $d) ('{0:000}{1:00}{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day) ('預定手術日 ' + $d.ToString('MM/dd'))
   Query-Export $main '科別查詢' ($d.ToString('MM/dd') + ' 科別')
   Start-Sleep -Seconds $A.GapSec
 }
-if ($Run -and $A.HuangCode -and $doc -and $n -lt $A.MaxQueries) {
+if (-not $cut -and $Run -and $A.HuangCode -and [OA]::LastInput() -ne $tIn) { Log '有人開始用電腦，黃主任這輪不查。'; $cut = $true }
+if (-not $cut -and $Run -and $A.HuangCode -and $doc -and $n -lt $A.MaxQueries) {
   # 黃主任：預定手術日空白＝未來全部
   if (-not (Try-Clear $dateBox)) { Log '預定手術日沒辦法清成空白（未來全部），這輪不查黃主任' }
   else {

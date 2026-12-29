@@ -112,6 +112,10 @@ public class OA {
   public static IntPtr GetAncestor(IntPtr h, uint f) { SimWin w; if (!Sim.W.TryGetValue((long)h, out w)) return IntPtr.Zero; while (w.Parent != null) w = w.Parent; return new IntPtr(w.H); }
   // 假選單列在主視窗左上角，座標＝螢幕座標
   public static IntPtr Deepest(IntPtr top, int sx, int sy, out int cx, out int cy) { cx = sx; cy = sy; return (long)top == Sim.MainH && sy < 24 ? new IntPtr(Sim.MenuH) : top; }
+  // 共用電腦：inuse＝一直有人在用；cancel＝倒數時按取消；comeback＝查完第一天後有人回來用
+  public static uint LastInput() { return Sim.Scenario == "comeback" && Sim.Queries.Count >= 1 ? 2u : 1u; }
+  public static long IdleMs() { return Sim.Scenario == "inuse" ? 5000 : 3600000; }
+  public static int Countdown(int sec, string msg) { Sim.Ev("countdown " + sec); return Sim.Scenario == "cancel" ? 1 : 0; }
   public static object Uno() { return Sim.Scenario == "nouno" ? null : new FakeUnoSm(); }
   public static object ExcelWin(IntPtr h) { FakeXlApp a; if (!Sim.Xl.TryGetValue((long)h, out a) || a.Workbooks.Count == 0) return null; return new FakeXlWin { Application = a }; }
   public static IntPtr OpenInputDesktop(uint f, bool i, uint a) { return Sim.Locked ? IntPtr.Zero : new IntPtr(1); }
@@ -172,7 +176,7 @@ public static class Sim {
   public static void Setup(string outFile, string scenario) {
     OutFile = outFile; Scenario = scenario;
     Win("ThunderRT6FormDC", "ope1100 手術開單作業（舊版）", null).Pid = 40;   // 舊版 VB6 同時開著：不能抓錯
-    var main = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "ope1100 手術開單作業 2.0.42", null); MainH = main.H;
+    var main = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", scenario == "nomain" ? "記事本" : "ope1100 手術開單作業 2.0.42", null); MainH = main.H;
     MenuH = Win("WindowsForms10.Window.8.app.0.2360855_r3_ad1", "menuStrip1", main).H;
     Win("SALFRAME", "我自己的表.ods - OpenOffice Calc", null).Pid = 20;
     if (scenario == "xl") { var ux = Win("XLMAIN", "我的.xlsx - Excel", null); ux.Pid = 51; var ua = new FakeXlApp(); Xl[ux.H] = ua; MakeWb(ua, "我的.xlsx", new[] { new object[] { "不能碰" } }); }   // 使用者自己開的 Calc：不能碰

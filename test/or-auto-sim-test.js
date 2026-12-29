@@ -155,10 +155,25 @@ async function main() {
     assert.strictEqual(ups.length, nz, '不能上傳');
     assert.ok(!r.events.some(e => /^(invoke|click)/.test(e)), '不能按任何東西：' + r.events);
 
+    // 6g. 共用電腦：一直有人在用 → 等過就跳過；倒數按取消 → 不跑；ope1100 沒開 → 不倒數直接跳過；跑到一半有人用 → 停在下一個查詢前，已查的照常上傳
+    r = await run('inuse', 'Run');
+    assert.ok(r.exit === 0 && /一直有人在用電腦，這輪跳過/.test(r.log) && !r.queries.length && !r.events.some(e => /^countdown/.test(e)), r.log);
+    r = await run('cancel', 'Run');
+    assert.ok(r.exit === 0 && /按了取消，這輪不跑/.test(r.log) && !r.queries.length && r.events.includes('countdown 30'), r.log);
+    r = await run('nomain', 'Run');
+    assert.ok(r.exit === 0 && /主畫面沒開.*這輪跳過/.test(r.log) && !r.events.some(e => /^countdown/.test(e)), r.log);
+    const nc = ups.length;
+    r = await run('comeback', 'Run');
+    assert.strictEqual(r.exit, 0, r.log);
+    assert.ok(/有人開始用電腦，這輪先停/.test(r.log) && r.queries.length === 1 && !r.queries.some(q => q.startsWith('醫師查詢')), '停在下一個查詢前：' + r.queries);
+    assert.ok(ups.length > nc, '已查的照常上傳');
+    safe(r, '有人回來用');
+
     // 7. 正式：逐日 −2～+3、再查黃主任（日期清空），最後合併上傳
     const n1 = ups.length;
     r = await run('ok', 'Run');
     assert.strictEqual(r.exit, 0, r.log);
+    assert.ok(r.events.includes('countdown 30'), '排程開始前要倒數');
     const dept = r.queries.filter(q => q.startsWith('科別查詢|7530|'));
     assert.strictEqual(dept.length, 6, '查 6 天：' + r.queries);
     assert.ok(r.queries.includes('醫師查詢|7530||830805'), '黃主任查詢，日期空白：' + r.queries);
@@ -168,7 +183,7 @@ async function main() {
     assert.ok(!/\b\d{8,10}\b/.test(tt), '正式上傳不能有病歷號');
     safe(r, '正式');
 
-    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、UI 自動化沒反應、開 Excel、沒跑成功過排程不動、正式）');
+    console.log('or-auto 模擬測試通過（試跑、跑一次、填日期、查無資料、開單中、UI 自動化沒反應、開 Excel、沒跑成功過排程不動、有人在用延後／取消／中途停、正式）');
   } catch (e) { console.error(e.message || e); process.exitCode = 1; }
   finally { srv.close(); }
 }
