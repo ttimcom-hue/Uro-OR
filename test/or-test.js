@@ -10,13 +10,15 @@ const ROOT = path.join(__dirname, '..');
 
 // 假的 Apps Script：key-value
 const db = {};
-let orAuto = null, orLive = null, cancerN = 0;
+let orAuto = null, orLive = null, cancerN = 0, orReq = null, orReqN = 0;
 function api(method, q, body) {
   if (method === 'POST') {
     const b = JSON.parse(body || '{}');
     if (b.action === 'setMany') { b.items.forEach(x => { db[x.key] = x.value; }); return { ok: true }; }
     if (b.action === 'cancerImport') { cancerN++; return { ok: true, value: { newN: 0 } }; }
     if (b.action === 'orLiveGet') return { ok: true, value: orLive && orLive.ts > (+b.since || 0) ? orLive : orLive && { ts: orLive.ts } };
+    if (b.action === 'orReq') { if (orReq && Date.now() - orReq.ts < 3e5) return { ok: false, err: 'wait' }; orReqN++; orReq = { id: 'r' + orReqN, ts: Date.now(), at: Date.now(), st: 'wait', msg: '' }; return { ok: true, value: orReq }; }
+    if (b.action === 'orReqGet') return { ok: true, value: orReq };
     if (b.action === 'orGet') return { ok: true, value: orAuto && orAuto.ts > (+b.since || 0) ? orAuto : orAuto && { ts: orAuto.ts } };
     if (b.action) return { ok: true, value: null };
     db[b.key] = b.value; return { ok: true };
@@ -117,6 +119,22 @@ const server = http.createServer((req, res) => {
     await p.waitForSelector('#tmrChk', { timeout: 8000 });
     const tx = await p.textContent('#tmrChk');
     assert.ok(/明天刀房檢查/.test(tx) && /2 台/.test(tx) && /不是今天匯入/.test(tx) && /器材|撞機/.test(tx) && /住院醫師/.test(tx), '明天刀房檢查內容：' + tx);
+    // 遠端「🔄 馬上從 HIS 更新」：沒登入看不到；登入後按了送出請求、顯示進度；5 分鐘內再按顯示要等
+    assert.ok(!(await p.$('#tmrChk [data-orreq]')), '沒登入不顯示');
+    await p.evaluate(() => { AUTH.signedIn = () => true; orReqLd = true; render(); });
+    await p.click('#tmrChk [data-orreq]');
+    await p.waitForFunction(() => /已送出，等院內電腦接手/.test(document.querySelector('#tmrChk .orReqSt').textContent), null, { timeout: 5000 });
+    assert.strictEqual(orReqN, 1);
+    orReq = null;
+    await p.evaluate(() => { ORREQ = { id: 'r1', ts: Date.now() - 6e4, at: Date.now(), st: 'skip', msg: '倒數時有人按了取消，這輪不跑。' }; orReqShow(); });
+    { const s = await p.textContent('#tmrChk .orReqSt'); assert.ok(/這輪沒跑：倒數時有人按了取消/.test(s), s); }
+    await p.evaluate(() => { ORREQ = { id: 'r1', ts: Date.now() - 6e5, at: Date.now(), st: 'wait', msg: '' }; orReqShow(); });
+    assert.ok(/院內電腦還沒回應/.test(await p.textContent('#tmrChk .orReqSt')), '5 分鐘沒接要提醒');
+    orReq = { id: 'r9', ts: Date.now(), st: 'done', msg: '' };
+    await p.click('#tmrChk [data-orreq]');
+    await p.waitForFunction(() => /5 分鐘內只能按一次/.test(document.querySelector('#tmrChk .orReqSt').textContent), null, { timeout: 5000 });
+    assert.strictEqual(orReqN, 1, '被擋就不算');
+    await p.evaluate(() => { ORREQ = null; });
   }
   // 4e. 自動匯入：院內電腦 or-sync 上傳的去識別化刀表（病歷號換成 99＋病人代碼、姓名換成「—」），登入的人打開調度板就匯入；不送癌症討論會表
   {
