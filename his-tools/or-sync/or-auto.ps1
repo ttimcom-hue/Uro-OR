@@ -475,6 +475,10 @@ function Query-Export($main, [string]$menu, [string]$tag) {
 if (-not ($DryRun -or $Once -or $Run)) { $DryRun = $true }
 Log ('or-auto 開始（' + $(if ($DryRun) { '試跑：只偵測，不填不按' } elseif ($Once) { '跑一次：一天的科別查詢' } else { '正式' }) + '）')
 # 排程（-Run）要等「跑一次」成功上傳過才動作：還沒在這台電腦實測成功前，排程什麼都不做
+# 同時只跑一輪（排程和遠端要求撞在一起時，後來的跳過）
+$mxA = New-Object System.Threading.Mutex($false, 'Local\UroORAuto'); $gotA = $false
+try { $gotA = $mxA.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $gotA = $true }
+if (-not $gotA) { Log '另一輪 or-auto 正在跑（排程或遠端要求），這次跳過。'; exit 0 }
 $OkFile = Join-Path $Root 'out\or-auto-ok.txt'
 if ($Run -and -not (Test-Path -LiteralPath $OkFile)) { Log '這台電腦還沒有成功跑完一次 or-auto-once（含上傳），排程先不動作。'; exit 0 }
 if (Locked) { Stop-Run '螢幕鎖定中' }

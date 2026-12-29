@@ -41,6 +41,7 @@ $Cfg = @{
   ErTurn    = 20          # 每台之間的銜接（分鐘）
   ErNightSlow = 0.7       # 大夜接得特別慢：大夜的效率（0.7＝同樣房數只做 7 成）
   TmrFrom   = '12:00'     # 幾點開始每 10 分鐘查明天的術房清單（上線時間不固定）
+  RemoteRun = 'true'      # 調度板按「🔄 馬上從 HIS 更新」時，這台電腦跑一輪 or-auto（每分鐘問一次；照共用電腦規則：沒人用才跑、倒數可取消）；要關寫 RemoteRun = false
 }
 function Load-Ini([string]$p) {
   if (-not (Test-Path -LiteralPath $p)) { return }
@@ -367,6 +368,52 @@ function Run-One {
 }
 $script:LastJ = ''; $script:LastAt = $null; $script:UpdAt = $null
 
+# ---------- 遠端「馬上從 HIS 更新」：只拿請求的 id（後端不給任何指令或參數），只會跑固定的 or-auto.ps1 -Run ----------
+$script:Job = $null; $script:ReqSeen = ''
+function Req-Api($o) {
+  $o.token = ''; $o.key = $Cfg.UploadKey
+  $json = $o | ConvertTo-Json -Compress
+  $r = Invoke-RestMethod -Uri $Cfg.UploadUrl -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 30
+  if (-not $r.ok) { throw ('後端拒絕：' + (Clean $r.err 40)) }
+  return $r.value
+}
+function Req-Post([string]$id, [string]$st, [string]$msg) { try { [void](Req-Api ([ordered]@{ action = 'orReqSt'; id = $id; st = $st; msg = (Clean $msg 120) })) } catch { Log ('回報進度失敗：' + (Clean $_.Exception.Message 80)) } }
+function Auto-Lines([long]$from) {   # or-auto 這輪寫的紀錄（不含病歷號、姓名）
+  $f = Join-Path $Root 'out\or-auto.log'
+  if (-not (Test-Path -LiteralPath $f)) { return @() }
+  $fs = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite'); try { if ($from -gt $fs.Length) { $from = 0 }; [void]$fs.Seek($from, 'Begin'); $t = (New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8)).ReadToEnd() } finally { $fs.Close() }
+  return @($t -split "`r?`n" | Where-Object { $_.Trim() } | ForEach-Object { ($_ -replace '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\s+', '').Trim() })
+}
+function Req-Tick {
+  if ($Cfg.RemoteRun -notmatch '^(1|true|yes|on)$' -or -not $Cfg.UploadKey -or -not $Cfg.UploadUrl) { return }
+  if ($script:Job) {
+    $j = $script:Job; $ls = @(Auto-Lines $j.from); $last = if ($ls.Count) { $ls[-1] } else { '' }
+    if ($j.p.HasExited) {
+      $script:Job = $null
+      $why = @($ls | Where-Object { $_ -match '跳過|取消|不跑|不動作|延後' }) | Select-Object -Last 1
+      $stop = @($ls | Where-Object { $_ -match '^停止：' }) | Select-Object -Last 1
+      if ($stop) { Req-Post $j.id 'fail' $stop }
+      elseif ($ls -contains '完成。') { Req-Post $j.id 'done' ((@($ls | Where-Object { $_ -match '合併後' }) | Select-Object -Last 1) + '') }
+      elseif ($why) { Req-Post $j.id 'skip' $why }
+      else { Req-Post $j.id 'fail' ('結束碼 ' + $j.p.ExitCode + '：' + $last) }
+      Log ('遠端更新結束：' + (Clean $last 80))
+    } elseif ($last -and $last -ne $j.sent) { $j.sent = $last; Req-Post $j.id 'run' $last }
+    return
+  }
+  $q = Req-Api ([ordered]@{ action = 'orReqPoll' })
+  if (-not $q -or -not $q.id) { return }
+  $id = [string]$q.id
+  if ($id -notmatch '^[A-Za-z0-9]{6,40}$' -or $id -eq $script:ReqSeen) { return }
+  $script:ReqSeen = $id
+  $f = Join-Path $Root 'out\or-auto.log'; $from = if (Test-Path -LiteralPath $f) { (Get-Item -LiteralPath $f).Length } else { 0 }
+  $a = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $Root 'or-auto.ps1') + '" -Run'
+  if ($ConfigPath) { $a += ' -ConfigPath "' + $ConfigPath + '"' }
+  $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $a -WindowStyle Hidden -PassThru
+  $script:Job = @{ id = $id; p = $p; from = $from; sent = '' }
+  Log '遠端要求馬上更新刀表：開始跑 or-auto（沒人用才跑、倒數可取消）'
+  Req-Post $id 'got' '院內電腦收到，等沒人用時開始（會先倒數，可取消）'
+}
+
 if ($Once) { try { Run-One } catch { Log ('失敗：' + (Clean $_.Exception.Message 160)) }; exit 0 }
 if ($Loop) {
   # 同時只跑一份（排程、自己重新啟動、手動 or-live-run 不會重複）；重新啟動時等舊的結束
@@ -397,7 +444,11 @@ if ($Loop) {
       try { Run-One } catch { Log ('失敗：' + (Clean $_.Exception.Message 160)) }
       if ($script:Chart.Count -gt 500) { $script:Chart = @{} }
     }
-    Start-Sleep -Seconds ([Math]::Max(1, $Cfg.LiveEvery) * 60)
+    # 每分鐘問一次有沒有遠端「馬上更新」的要求
+    for ($k = 0; $k -lt [Math]::Max(1, $Cfg.LiveEvery); $k++) {
+      try { Req-Tick } catch { Log ('遠端更新：' + (Clean $_.Exception.Message 120)) }
+      Start-Sleep -Seconds 60
+    }
   }
 }
 Write-Host '用法：or-live-probe.bat（測試）、or-live-once.bat（上傳一次）、or-live-run.bat（一直跑）'

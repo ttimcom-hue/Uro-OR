@@ -17,7 +17,7 @@ ok((src.match(/'click'/g) || []).length === 1, '只有一個 click（點選單�
 ok(!/'submit'\s*@\(|setAttribute' @\('value'|\.value\s*=/.test(src), '不能送表單或填欄位');
 ok(!/UserPasswd|clsEncryptDecrypt|Get-Credential/i.test(src), '不能碰帳密或加密參數');
 ok(/-split '\\\?'/.test(src), '網址只記 ? 前面（不記登入參數）');
-for (const b of ['jump-probe.bat', 'jump-wait-probe.bat']) {
+for (const b of ['jump-probe.bat', 'jump-wait-probe.bat', 'jump-watch.bat']) {
   const t = fs.readFileSync(path.join(DIR, b), 'latin1');
   ok(/^[\x00-\x7f]*$/.test(t) && t.includes('\r\n'), b + ' 要純英文、CRLF');
 }

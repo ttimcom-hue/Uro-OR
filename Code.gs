@@ -914,7 +914,11 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
   if(b.action==='orUp')return run(()=>orUp_(b));  // or-sync 上傳去識別化刀表（只收、不能讀）
   if(b.action==='orGet')return run(()=>orGet_(b));  // 調度板讀最新自動上傳的刀表（核可帳號）
   if(b.action==='orLive')return run(()=>orLive_(b));  // or-live 上傳智慧手術室的泌尿科各房即時進度（只收、不能讀）
-  if(b.action==='orLiveGet')return run(()=>orLiveGet_(b));  // 調度板讀各房即時進度（核可帳號）
+  if(b.action==='orLiveGet')return run(()=>orLiveGet_(b));
+  if(b.action==='orReq')return run(()=>orReq_(b));  // 調度板「🔄 馬上從 HIS 更新」：請院內電腦跑一次固定的轉檔上傳（核可帳號）
+  if(b.action==='orReqGet')return run(()=>orReqGet_(b));  // 調度板看請求進度（核可帳號）
+  if(b.action==='orReqPoll')return run(()=>orReqPoll_(b));  // 院內 or-live 問有沒有請求（上傳金鑰）
+  if(b.action==='orReqSt')return run(()=>orReqSt_(b));  // 院內 or-live 回報進度（上傳金鑰）  // 調度板讀各房即時進度（核可帳號）
   if(/^line\./.test(String(b.action||'')))return run(()=>{if(typeof lineAdmin_!=='function')throw new Error('LINE 的伺服器程式還沒裝好，請管理者按「🔄 立即更新」再更新一次');return lineAdmin_(b)});  // 🤖 LINE 機器人設定（Line.gs，限管理員）
   if(/^study\./.test(String(b.action||'')))return run(()=>studyApi_(b));  // 專科讀書（Study.gs）
   if(/^surg\./.test(String(b.action||'')))return run(()=>surgApi_(b));
@@ -957,6 +961,21 @@ function orLiveTmr_(t,S,H){if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date||'')
   return{date:t.date,n:R.length,stable:!!t.stable,src:/^(術房清單|排程狀態)$/.test(String(t.src||''))?t.src:'',first:/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(t.first||''))?t.first:'',rows:R.map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps)}))}}
 function orLive_(b){const e=orTokEmail_(b.key);if(!e)throw new Error('auth');const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];dataSet_(OR_LIVE_KEY,JSON.stringify(v));return{ts:v.ts}}
 function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');if(!v)return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts};return v}
+// ===== 遠端請院內電腦「馬上從 HIS 更新刀表」：只能觸發固定的 or-auto 單輪（院內照共用電腦規則：沒人用才跑、倒數可取消），不帶任何指令或參數 =====
+// 5 分鐘內只能按一次、每天最多 OR_REQ_MAX 次；請求 30 分鐘沒人接就作廢（院內不會隔很久才突然跑）。進度訊息遮掉 6 位以上數字。
+const OR_REQ_KEY='orauto/req',OR_REQ_TTL=30*6e4,OR_REQ_GAP=5*6e4,OR_REQ_MAX=10,OR_REQ_ST=/^(got|run|done|skip|fail)$/;
+function orReqAuth_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth')}
+function orReq_(b){orReqAuth_(b);const e=sessEmail_(b.sess)||'',now=Date.now(),v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');
+  if(v&&!/^(done|skip|fail)$/.test(v.st)&&now-v.ts<OR_REQ_TTL)return Object.assign({},v,{dup:true});
+  if(v&&now-v.ts<OR_REQ_GAP)throw new Error('wait');
+  const day=Utilities.formatDate(new Date(now),'Asia/Taipei','yyyy-MM-dd'),n=v&&v.day===day?(+v.n||0):0;if(n>=OR_REQ_MAX)throw new Error('limit');
+  const r={id:Utilities.getUuid().replace(/-/g,'').slice(0,20),ts:now,at:now,st:'wait',msg:'',by:(e&&meFor_(e).name)||e.split('@')[0]||'',day,n:n+1};dataSet_(OR_REQ_KEY,JSON.stringify(r));return r}
+function orReqGet_(b){orReqAuth_(b);return JSON.parse(dataGet_(OR_REQ_KEY)||'null')}
+function orReqPoll_(b){if(!orTokEmail_(b.key))throw new Error('auth');const v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');
+  if(!v||v.st!=='wait'||Date.now()-v.ts>OR_REQ_TTL)return null;return{id:v.id}}
+function orReqSt_(b){if(!orTokEmail_(b.key))throw new Error('auth');const st=String(b.st||'');if(!OR_REQ_ST.test(st))throw new Error('st');
+  const v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');if(!v||v.id!==String(b.id||''))return null;
+  v.st=st;v.msg=String(b.msg==null?'':b.msg).replace(/[\r\n\t]+/g,' ').replace(/\d{6,}/g,'#').trim().slice(0,120);v.at=Date.now();dataSet_(OR_REQ_KEY,JSON.stringify(v));return{ok:1}}
 // ===== 黃部長交班單 → 調度板術前資料（即時讀取，只回傳數值，不回傳姓名、病歷號、床號，也不存進同步資料） =====
 const HO_DOC_ID='1MUwbZVat96vpyil2ahjP6lIv-NzW_MHbOC99EXTx7Yk';
 // A+ 交班小幫手「用我自己的交班單」：這次請求（b.mine）改讀寫那個人設定的交班單（hoApCfgUse_ 設定 HO_ALT）。每次執行都是新的，不會影響別人
