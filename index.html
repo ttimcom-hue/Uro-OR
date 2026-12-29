@@ -697,7 +697,22 @@ async function impMetaCheck(){if(!gsOn())return;try{const mi=await gsGet('meta/i
 /* 自動匯入：院內電腦 his-tools/or-sync 上傳的去識別化刀表（Code.gs orUp_／orGet_，只有登入的核可帳號讀得到）。
    比上次匯入（meta/import）新才匯入；正在打字或開著視窗時先不動；不送癌症討論會表（沒有病歷號）。 */
 async function orApi(o){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token,...o}))});const j=await r.json();if(!j.ok)throw new Error(j.err||'err');return j.value}
-function orAutoCheck(force){return orAutoRun(force)}
+function orAutoCheck(force){orReqLoad();return orAutoRun(force)}
+/* 遠端「🔄 馬上從 HIS 更新」（Code.gs orReq_）：請院內電腦（or-live 每分鐘問一次）跑一輪 or-auto；院內照共用電腦規則：沒人用才跑、倒數可取消。
+   5 分鐘一次、每天 10 次；30 分鐘沒人接作廢。只有登入的核可帳號看得到按鈕。 */
+var ORREQ=null,orReqT=0,orReqLd=false;
+function orReqOn(){return gsOn()&&!window.OR_SITE&&!!window.AUTH&&AUTH.signedIn()}
+function orReqText(v){if(!v||Date.now()-v.ts>12*36e5)return'';const m=v.msg?'：'+v.msg:'',ago=Date.now()-v.ts;
+ if(v.st==='wait')return ago>18e5?'⚠ 院內電腦 30 分鐘都沒接，這次作廢（可能沒開機、沒登入，或 or-live 沒在背景跑）':ago>3e5?'⚠ 院內電腦還沒回應（可能沒開機、沒登入，或 or-live 沒在背景跑）':'⏳ 已送出，等院內電腦接手（約 1–2 分鐘）';
+ if(v.st==='got'||v.st==='run')return'⏳ 院內電腦處理中'+m;if(v.st==='done')return'✓ '+fmtTs(v.at)+' 更新完成'+m;if(v.st==='skip')return'⏸ 這輪沒跑'+m;if(v.st==='fail')return'⚠ 沒成功'+m;return''}
+function orReqBtn(){return orReqOn()?`<span class="row" style="gap:6px"><button class="btn s" data-orreq="1" title="請院內電腦馬上跑一次 HIS 轉檔、上傳（有人在用那台電腦就延後，可被取消）">🔄 馬上從 HIS 更新</button><span class="note orReqSt">${esc(orReqText(ORREQ))}</span></span>`:''}
+function orReqShow(){document.querySelectorAll('.orReqSt').forEach(x=>x.textContent=orReqText(ORREQ))}
+function orReqFinal(v){return !v||/^(done|skip|fail)$/.test(v.st)||Date.now()-v.ts>18e5}
+async function orReqLoad(){if(orReqLd||!orReqOn())return;orReqLd=true;try{ORREQ=await orApi({action:'orReqGet'});orReqShow();if(!orReqFinal(ORREQ))orReqPoll()}catch(e){}}
+function orReqPoll(){clearTimeout(orReqT);orReqT=setTimeout(async()=>{let v;try{v=await orApi({action:'orReqGet'})}catch(e){orReqPoll();return}
+ const was=ORREQ&&ORREQ.st;ORREQ=v;orReqShow();if(v&&v.st==='done'&&was!=='done')orAutoCheck(true);if(!orReqFinal(v))orReqPoll()},20000)}
+document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-orreq]');if(!t)return;e.preventDefault();t.disabled=true;
+ try{ORREQ=await orApi({action:'orReq'});orReqShow();orReqPoll()}catch(x){const m=String(x.message||x);document.querySelectorAll('.orReqSt').forEach(s=>s.textContent=m==='wait'?'5 分鐘內只能按一次，請稍後再試':m==='limit'?'今天已經按了 10 次，明天再用':m==='auth'?'要登入核可帳號才能用':'送不出去：'+m)}finally{t.disabled=false}});
 async function orAutoRun(force){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.signedIn())return;if(!force&&Date.now()-orAutoAt<18e4)return;orAutoAt=Date.now();
  const seen=Math.max(+LS.get('orAutoTs')||0,lastImp&&lastImp.ts||0);let v;try{v=await orApi({action:'orGet',since:seen})}catch(e){return}
  if(!v||!v.txt||!(v.ts>seen))return;const a=document.activeElement;if(document.querySelector('.imodal')||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))){orAutoAt=0;return}
@@ -890,7 +905,7 @@ function tmrCard(D,lab){const cs=(D.cases||[]).filter(c=>!c.del);if(!cs.length)r
  const unf=asg.unfilled.map(d=>`${d.half==='am'?'上午':'下午'} R${esc(d.room)}`);const eq=L.filter(x=>x.g==='eq'||/^(撞機|借)/.test(x.tag||''));const ot=L.filter(x=>/結束（超過|預估超過|可能開不完/.test(x.t));
  const li=(ok,t,b)=>`<li class="${ok?'dn':''}"><span>${ok?'✓':'⚠'} ${t}</span>${b?`<div class="note">${b}</div>`:''}</li>`;
  return `<section class="card" id="tmrChk" style="border-left:4px solid ${st.lv==='r'?'var(--red,#dc2626)':st.lv==='a'?'#d97706':'#16a34a'}"><h2>🌙 ${esc(lab)}刀房檢查 <span class="note" style="font-weight:400">${cs.length} 台・${rooms.length} 間房</span></h2>
- <p class="row" style="gap:8px;margin:0 0 8px"><span class="chip ${st.lv}" id="tmrImp">📥 ${ts?'刀表 '+fmtTs(ts)+' 匯入':'刀表匯入時間不明'}</span><span class="note">${esc(st.t)}</span><button class="btn s edonly" data-imp="1">重新匯入刀表</button></p>${orAutoMsg?`<p class="note" style="margin:-4px 0 8px">🤖 ${esc(orAutoMsg)}</p>`:''}${liveTmr(D.date,cs.length)}
+ <p class="row" style="gap:8px;margin:0 0 8px"><span class="chip ${st.lv}" id="tmrImp">📥 ${ts?'刀表 '+fmtTs(ts)+' 匯入':'刀表匯入時間不明'}</span><span class="note">${esc(st.t)}</span><button class="btn s edonly" data-imp="1">重新匯入刀表</button>${orReqBtn()}</p>${orAutoMsg?`<p class="note" style="margin:-4px 0 8px">🤖 ${esc(orAutoMsg)}</p>`:''}${liveTmr(D.date,cs.length)}
  <ul class="pl">${li(!unf.length,unf.length?`沒排到住院醫師：${unf.join('、')}`:'每間房都排到住院醫師',unf.length?'需要加班人力：自願認領 → 專責加班 → 總醫師分配。':'')}
  ${li(!eq.length,eq.length?`器材：${eq.length} 項要處理`:'器材沒有撞機、不用借',eq.map(x=>esc(x.t)).join('<br>'))}
  ${li(!ot.length,ot.length?`可能超時：${ot.length} 項`:'預估都在下班前結束',ot.map(x=>esc(x.t)).join('<br>'))}</ul>
@@ -1558,7 +1573,7 @@ function impModal(){const m=document.createElement('div');m.className='imodal im
  ${window.OR_SITE?`<p class="inote siteimp"><b>你們醫院的刀表</b>：從 Excel 或網頁表格連<b>標題列</b>一起複製貼上，標題要有「主刀」和「手術名稱」，最好也有日期、時間、房間。認不出來時，到共用工具站的「刀房版」填欄位名稱，或用「刀表轉標準格式」AI 工具先轉一次。</p>`:''}
  <div class="row" style="margin-bottom:6px"><button class="ibtn p" data-impclip="1">📋 從剪貼簿匯入（先在 HIS 複製好）</button><span class="inote" id="impClipMsg"></span></div><div class="row inote" style="gap:6px;margin:0 0 6px">這份刀表是：<select id="impS"><option value="auto">自動判斷</option><option value="day">這幾天的全部刀（沒有的刀＝改期，移除）</option><option value="sur">只有某位主治的刀（其他主治的刀保留）</option></select></div><textarea id="impT" rows="7" style="width:100%" placeholder="點這裡按 Ctrl+V 貼上 HIS 刀表，就會自動匯入"></textarea>
  <div class="inote" style="margin:6px 0">會一起更新：<b>各天刀房排程</b>（保留已排好的順序）、<b>急診刀</b>自動分到急診刀分頁、<b>術前準備</b>、<b>機器調度</b>${cOK?`、<label><input type="checkbox" id="impC" ${cfg.set.cancerAuto!==false?'checked':''}> <b>黃部長癌症討論會表</b></label>`:''}</div>
- <div class="row"><button class="ibtn p" data-impgo="1">匯入</button><button class="ibtn" data-impclose="1">關閉</button></div><div id="impR" style="margin-top:8px"></div>${window.OR_SITE?'':`<details class="inote" style="margin-top:10px"><summary><b>🤖 自動匯入（院內電腦）</b>${orAutoMsg?'　'+esc(orAutoMsg):''}</summary><p style="margin:6px 0">院內電腦裝 <b>or-sync</b>（repo 的 <code>his-tools/or-sync</code>）後，你在 HIS 轉檔出手術工作表，它會拿掉病歷號和姓名、自動上傳；登入的人打開調度板就會自動匯入（約每 3 分鐘檢查一次）。上傳金鑰只能上傳刀表、讀不到任何資料，365 天失效，重新產生會讓舊的失效。</p><div id="orKey">${window.AUTH&&AUTH.signedIn()?'<button class="ibtn" data-ortok="1">產生上傳金鑰</button>':'要先登入（核可帳號）才能產生上傳金鑰。'}</div></details>`}</div>`;
+ <div class="row"><button class="ibtn p" data-impgo="1">匯入</button><button class="ibtn" data-impclose="1">關閉</button></div><div id="impR" style="margin-top:8px"></div>${orReqOn()?`<p class="inote" style="margin-top:10px">${orReqBtn()}</p>`:''}${window.OR_SITE?'':`<details class="inote" style="margin-top:10px"><summary><b>🤖 自動匯入（院內電腦）</b>${orAutoMsg?'　'+esc(orAutoMsg):''}</summary><p style="margin:6px 0">院內電腦裝 <b>or-sync</b>（repo 的 <code>his-tools/or-sync</code>）後，你在 HIS 轉檔出手術工作表，它會拿掉病歷號和姓名、自動上傳；登入的人打開調度板就會自動匯入（約每 3 分鐘檢查一次）。上傳金鑰只能上傳刀表、讀不到任何資料，365 天失效，重新產生會讓舊的失效。</p><div id="orKey">${window.AUTH&&AUTH.signedIn()?'<button class="ibtn" data-ortok="1">產生上傳金鑰</button>':'要先登入（核可帳號）才能產生上傳金鑰。'}</div></details>`}</div>`;
  document.body.appendChild(m);impScope='auto';{const sel=m.querySelector('#impS');if(sel)sel.addEventListener('change',()=>{impScope=sel.value})}setTimeout(()=>{const t=m.querySelector('#impT');if(t)t.focus()},50);
  m.addEventListener('click',async e=>{if(e.target===m||e.target.closest('[data-impclose]')){m.remove();return}
   if(e.target.closest('[data-impgo]')){const txt=m.querySelector('#impT').value;if(!txt.trim())return;const cb=m.querySelector('#impC');if(cb){cfg.set.cancerAuto=cb.checked;saveCfg()}
