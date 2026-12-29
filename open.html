@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<script src="demo.js?v=2"></script>
+<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=2"><\/script>')})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <meta property="og:title" content="醫院共用工具站"><meta property="og:description" content="建你自己專科或國考的讀書網站、你們醫院的科務網站，有刀房調度板、排班、行事曆和科會，還有可以直接用、可以改的小工具"><meta property="og:image" content="og-hub.png?v=2">

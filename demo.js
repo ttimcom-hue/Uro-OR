@@ -4,7 +4,7 @@
    - 本機儲存整個換成 demo: 開頭的另一區，展示時的修改不會混進真正的調度板資料。
    - 有病人資料或院內系統的網站（交班、癌症討論會、院內小工具、研究論文）直接轉回 demo.html 的說明；讀書（study、surg）對外開放，打開時直接離開展示版。
    - 畫面上的真實姓名、醫院名稱換成假的（程式裡的預設值仍有真名，只在畫面上替換）。
-   每個網站 <head> 都要在主程式之前載入這個檔（不在展示模式時什麼都不做）。 */
+   每個網站 <head> 在主程式之前用一小段判斷程式載入這個檔：網址有 ?demo= 或分頁在展示模式時才載入（平常不下載），見 node test/lazy-load-test.js。 */
 (function(){
 var SP=Storage.prototype,G=SP.getItem,S=SP.setItem,R=SP.removeItem,K=SP.key,LEN=Object.getOwnPropertyDescriptor(SP,'length').get,FLAG='uroDemo';
 try{var q=new URLSearchParams(location.search);if(q.get('demo')==='1')S.call(sessionStorage,FLAG,'1');if(q.get('demo')==='0')R.call(sessionStorage,FLAG)}catch(e){}

@@ -13,10 +13,10 @@ else if(!S.getItem('or:pwaSess')){var h=L.getItem(K);if(h&&h!==here){S.setItem('
 S.setItem('or:pwaSess','1');
 var hid=0;document.addEventListener('visibilitychange',function(){if(document.hidden){hid=Date.now();return}var h=L.getItem(K);if(hid&&Date.now()-hid>6e5&&h&&h!==site(location.pathname))go(h);hid=0});
 }catch(e){}})();</script>
-<script src="or-site.js?v=7"></script>
+<script>/* 外院版：網址有 ?site= 才載入 or-site.js，平常不用下載；要在 demo.js 和主程式之前 */if(/[?&]site=/.test(location.search)&&window.OR_HOST!=='gas')document.write('<script src="or-site.js?v=7"><\/script>')</script>
 <script>/* 各醫院的行事曆（?site=代碼）：or-site.js 沒載入成功就不要打開，免得外院看到、改到我們科的行事曆 */
 if(/[?&]site=/.test(location.search)&&!window.OR_SITE&&window.OR_HOST!=='gas'){location.replace('open.html#board');document.write('<plaintext style="display:none">')}</script>
-<script src="demo.js?v=2"></script>
+<script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=2"><\/script>')})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="行事曆"><meta name="robots" content="noindex,nofollow"><link rel="manifest" href="calendar.webmanifest"><link rel="apple-touch-icon" href="calendar-apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="calendar-favicon.png?v=3"><meta name="theme-color" content="#4b3b8f"><meta property="og:title" content="泌尿科 科內行事曆"><meta property="og:description" content="晨會、癌症討論會、Seminar、學會與科內活動・每個人是否參加"><meta property="og:image" content="og-calendar.png?v=3"><meta property="og:type" content="website">
 <title>泌尿科 科內行事曆</title>
