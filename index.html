@@ -712,7 +712,7 @@ async function liveRun(force){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.si
  let v;try{v=await orApi({action:'orLiveGet',since:LIVE&&LIVE.ts||0})}catch(e){return}if(!v||!Array.isArray(v.rooms))return;LIVE=v;
  const a=document.activeElement;if((tab==='prep'||(tab==='plan'||tab==='er')&&day&&day.date===localISO())&&!document.querySelector('.imodal')&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()}
 /* 明天刀房檢查：智慧手術室術房清單的明天台數（只比對、不匯入；上線時間不固定，沒出現時寫「尚未上線」，不當 0 台） */
-function liveTmr(date,n){const t=LIVE&&LIVE.tmr;if(!t||t.date!==date)return'';
+function liveTmr(date,n){const t=LIVE&&LIVE.tmr;if(!t||t.date!==date||t.src==='排程狀態')return'';/* 排程狀態選明天回的是今天的刀（2026-12-29 實測），舊版院內程式還會傳，不顯示 */
  return`<p class="note" id="tmrLive" style="margin:-4px 0 8px">🏥 智慧手術室${esc(t.src||'術房清單')}：${t.n?`${t.n} 台${t.stable?'':'（還在更新）'}${t.first?`，${esc(t.first.slice(5).replace('-','/'))} 第一次出現`:''}${t.n!==n?` <b style="color:#c0392b">和調度板的 ${n} 台不同</b>`:'，和調度板台數相同'}`:'明天刀表尚未上線'}（${esc(fmtTs(LIVE.ts))} 檢查）</p>`}
 const liveHM=m=>(m>=60?Math.floor(m/60)+' 小時 ':'')+(m%60||m<60?m%60+' 分':'');
 /* 各房即時進度（智慧手術室）融入調度板：房名旁 🔴／✅、刀卡上「● 手術中」「✓ 結束」，頂端只留一行；急診刀放在急診刀分頁（2026-12-29 Tim：不要另外占一大塊）。

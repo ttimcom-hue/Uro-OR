@@ -68,8 +68,7 @@ assert.ok(ps[0] === 0xEF && ps[1] === 0xBB && ps[2] === 0xBF, 'or-live.ps1 要�
 const src2 = ps.toString('utf8');
 const calls = [...new Set([...src2.matchAll(/Icc '(\/\w+)'/g)].map(m => m[1]))].sort();
 assert.deepStrictEqual(calls, ['/FormIccHomeDetail', '/ListIccChartPatiDetail', '/ListIccHomeCountDetail', '/ListOpSche', '/SysFormPara01'], '只能呼叫這幾個查詢：' + calls);
-const sche = [...src2.matchAll(/'(\/Lis\w+)'/g)].map(m => m[1]).filter(x => !calls.includes(x));
-assert.deepStrictEqual([...new Set(sche)].sort(), ['/LisOpScheDetail', '/ListOpScheDetail'], '排程狀態只讀 ListOpScheDetail：' + sche);
+assert.ok(!/'\/Lis\w*ScheDetail'/.test(src2), '排程狀態選明天回的是今天的刀（2026-12-29 實測），不讀');
 assert.ok(!/EditRoom|SaveSche|Temp|Swap|互換\w*'/.test(src2.replace(/<#[\s\S]*?#>/, '').replace(/#.*$/gm, '')), '不能呼叫儲存、暫存區、術房互換');
 assert.ok(!/imedtac/.test(src2), '不用 imedtac 的程式');
 assert.strictEqual((src2.match(/UploadString\(/g) || []).length, 1, '只有一個地方送請求到院內系統（Icc）');
