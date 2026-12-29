@@ -123,7 +123,7 @@ let gs=LS.get('gsync');if(!gs||!gs.url)gs={url:SYNC_URL,token:'',on:true};
 const SITE_=!!window.OR_SITE,SLOC=SITE_&&!OR_SITE.be,SNAME=SITE_?(OR_SITE.name+' '+OR_SITE.dept).trim():'';
 let MN='晨會',RN='住院醫師';
 const on=()=>SLOC||gs.on&&gs.url;
-const AQ=()=>window.AUTH?AUTH.q():'',AB=o=>window.AUTH?AUTH.body(o):o,APREF=()=>window.AUTH?AUTH.prefs():{};
+const AQ=()=>window.AUTH?AUTH.q():'',AB=o=>window.AUTH?AUTH.body(o):o;
 const q_=k=>gs.url+(gs.url.includes('?')?'&':'?')+k+'&token='+encodeURIComponent(gs.token||'')+AQ();
 async function getMany(keys){if(SLOC)return keys.map(k=>({status:'fulfilled',value:LS.get(k)}));try{const r=await fetch(q_('keys='+encodeURIComponent(keys.join(','))));const j=await r.json();if(j.ok&&j.value&&typeof j.value==='object'&&!Array.isArray(j.value))return keys.map(k=>({status:'fulfilled',value:j.value[k]??null}))}catch(e){}return Promise.allSettled(keys.map(get))}
 async function get(key){if(SLOC)return LS.get(key);const r=await fetch(q_('key='+encodeURIComponent(key)));const j=await r.json();if(!j.ok)throw new Error(j.err||'fail');return j.value}

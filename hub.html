@@ -270,7 +270,6 @@ const isMe=(p,t)=>{t=String(t||'').replace(/^@/,'').replace(/(醫師|主任|部�
  return t===p.id||t===p.n||t===p.full||(t.length>=2&&!!p.full&&p.full.endsWith(t))||String(p.en||'').split(/[,，、\/]/).some(a=>a.trim()&&a.trim().toLowerCase()===t.toLowerCase())};
 const whoSplit=t=>String(t||'').split(/[、,，\/／&\s()（）:：]+|[-－–—]+/).filter(Boolean);
 const hasMe=(p,t)=>whoSplit(t).some(x=>isMe(p,x));
-const isRole=(p,t)=>whoSplit(t).some(x=>/^(全體|各位|大家)/.test(x)||(p.role==='R'&&(x===p.lv||x==='住院醫師'||(p.lv==='CR'&&x==='總醫師')))||(p.role==='VS'&&/^主治/.test(x)));
 /* 某天的值班：公告的排班優先，沒有就用調度板；急診班表用名字比對 */
 function myDuty(p,ds){const N={sec:'二線',icu:'ICU',w1:'一線',tot:'總值','':'值班'},L=(((S.cfg||{}).duty||{})[ds]||[]).map(String).map(x=>x.split(':')).filter(x=>x[0]===p.id).map(x=>x[1]||''),rd=rosterDay(ds);
  const o=rd?[...(rd.or||[]).includes(p.id)?['刀班']:[],...Object.entries(rd.icu||{}).filter(([,x])=>x===p.id).map(([u])=>'ICU '+u),...rd.er===p.id?['急診']:[],...L.filter(r=>r==='w1'||r==='tot').map(r=>N[r])]:L.map(r=>N[r]||'值班');
@@ -361,7 +360,6 @@ function links(){if(S.err==='nosync')return setupCard();const it=(S.links&&S.lin
  <div class="row" style="margin-top:8px"><button class="btn p" data-act="ladd">新增連結</button><span class="note" id="lmsg"></span></div></section>`}
 
 /* ===== 癌症討論會：獨立網站 cancer.html；入口首頁只放人數卡片（?action=cancerStatus，只有人數、日期） ===== */
-const CANCER_ID='1OaCFv8mcIf8lKyyX__Tj_at4Y8KsX5q50r7F2F6riiI';
 async function ccLoad(){if(!on())return;try{const r=await fetch(gs.url+(gs.url.includes('?')?'&':'?')+'action=cancerStatus&token='+encodeURIComponent(gs.token||''));const j=await r.json();if(!j.ok||!j.value)throw 0;S.cc=j.value;const c=LS.get('hubcache');if(c){c.cc=j.value;LS.set('hubcache',c)}}catch(e){S.cc={err:1}}render()}
 const ccDate=c=>{const d=String((c&&c.mtg)||'').replace(/\//g,'-').slice(0,10);return /^\d{4}-\d\d-\d\d$/.test(d)?d:''};
 const ccN=c=>{const n=(c&&c.cnt)||{};return{pend:n['待討論']||0,todo:(n['已討論-待手術']||0)+(n['暫緩/改期']||0)+(n['待確認']||0)}};
