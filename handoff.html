@@ -222,7 +222,6 @@ function gate(){if(!window.AUTH||!AUTH.known())return '<p class="note">讀取中
 const rowsOf=t=>((S.doc&&S.doc[t])||[]);
 const ckey=(t,c)=>t+':'+key(c);
 const mdOf=s=>{const m=String(s||'').match(/^(\d{1,2})\/(\d{1,2})$/);return m?m[0]:''};
-const nameOnly=n=>String(n||'').replace(/\s*\d{1,3}\s*[MF]\b.*$/i,'').trim();
 function hoForm(c,k){return `<div class="fgrid" data-form="${esc(k)}">${COLS.map((t,j)=>`<label class="f">${t}<textarea name="c${j}" rows="${j===0?3:j===4||j===5||j===2?5:3}">${esc(c[j]||'')}</textarea></label>`).join('')}</div>`}
 /* 癌症討論會（追蹤表的個案追蹤＋達文西術前，以病歷號對應） */
 /* 開病歷：內建的病歷系統網址（院內電腦才連得到），iuser 用自己的人事號（第一次問，存在這台電腦；按住 Shift 再點可以改） */
