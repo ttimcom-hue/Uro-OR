@@ -21,5 +21,13 @@ for (const b of ['jump-probe.bat', 'jump-wait-probe.bat', 'jump-watch.bat']) {
   const t = fs.readFileSync(path.join(DIR, b), 'latin1');
   ok(/^[\x00-\x7f]*$/.test(t) && t.includes('\r\n'), b + ' 要純英文、CRLF');
 }
+// 遠端開關：網址只存 localStorage，只接受 MacroDroid 網址，不寫死在頁面
+const seg = aplus.slice(aplus.indexOf('/* 跳台遠端開關'), aplus.indexOf("draw()})();", aplus.indexOf('/* 跳台遠端開關')));
+ok(seg.includes("localStorage.setItem(JP_KEY") && !/gsSet|gsPost|fetch\([^u]/.test(seg), '跳台網址只存在瀏覽器，不送到雲端');
+ok(!/trigger\.macrodroid\.com\/[0-9a-f]{8}-/.test(aplus), '頁面不能寫死任何人的 Webhook 網址');
+const jpOk = eval('(' + aplus.match(/function jpOk\(u\)\{[^\n]*\}/)[0] + ')');
+ok(jpOk('https://trigger.macrodroid.com/c306bcd7-5f78-4895-bee4-aaaaaaaaaaaa/jump-xyz'), '接受 MacroDroid 網址');
+ok(!jpOk('https://evil.example.com/a/b') && !jpOk('http://trigger.macrodroid.com/abcdefgh/x'), '不接受其他網址');
+ok(seg.includes('已送出') && !seg.includes('已開啟'), '按了只說已送出，不說開好了');
 console.log(fail ? '✗ or-jump 測試失敗 ' + fail + ' 項' : '✓ or-jump 測試通過');
 process.exit(fail ? 1 : 0);
