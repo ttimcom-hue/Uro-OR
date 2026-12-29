@@ -24,3 +24,4 @@ if ($NoStart) { return }
 Start-ScheduledTask -TaskName $tn
 Write-Host '已設定 or-live 背景排程，現在已經開始：登入 Windows 就在背景跑，關機後下次登入會自動接上。'
 Write-Host '紀錄在 out\or-live.log。要停：uninstall-or-live.bat'
+Write-Host '可以關掉這個視窗，or-live 會在背景繼續跑（每 15 分鐘檢查一次，停了會自己再開）。'
