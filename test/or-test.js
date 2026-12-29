@@ -243,6 +243,14 @@ const server = http.createServer((req, res) => {
     await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); });
     await p.waitForSelector('#liveCard', { timeout: 5000 }); await p.waitForTimeout(500);
     assert.strictEqual(db['days/' + today].cases.find(c => c.id === 'lv3').room, '7', '智慧手術室沒變，手動改的不蓋回去');
+    // 別台剛存過（雲端比較新）：這個分頁不拿舊的整份蓋掉，重新載入後再同步
+    await p.waitForFunction(() => !((document.querySelector('#sync') || {}).textContent || '').includes('儲存中'), null, { timeout: 8000 }); await p.waitForTimeout(300);
+    { const dd = JSON.parse(JSON.stringify(db['days/' + today])); dd.cases.find(c => c.id === 'lv4').note = '別台寫的'; dd.ts = Date.now(); db['days/' + today] = dd; }
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 200, rooms: orLive.rooms.map(r => r.op === 'URS' ? Object.assign({}, r, { ae: '11:30' }) : r) });
+    await p.evaluate(async () => { await liveCheck(true); });
+    for (let t = 0; t < 20 && !((db['days/' + today].cases.find(c => c.id === 'lv2') || {}).lv || {}).ae; t++) await p.waitForTimeout(300);
+    assert.strictEqual(db['days/' + today].cases.find(c => c.id === 'lv4').note, '別台寫的', '雲端比較新時不蓋掉');
+    assert.strictEqual(db['days/' + today].cases.find(c => c.id === 'lv2').lv.ae, '11:30', '重新載入後再同步');
     // 急診刀分頁：智慧手術室急診刀、等候粗估；對得到的急診刀卡也標上
     await p.click('[data-act="tab"][data-k="er"]');
     await p.waitForSelector('#liveEr', { timeout: 5000 });

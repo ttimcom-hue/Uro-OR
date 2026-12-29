@@ -758,7 +758,10 @@ function liveSync(){if(!liveOn()||day.demo)return;const key=LIVE.ts+'|'+day.date
   const all=day.cases.filter(c=>!c.eve&&String(c.room)===r).sort((a,b)=>(a.order||0)-(b.order||0)),mine=new Set(A.map(a=>a[1])),seq=all.slice();let n=0;all.forEach((c,j)=>{if(mine.has(c))seq[j]=A[n++][1]});seq.forEach((c,j)=>c.order=j+1)}
  const un=L.filter((x,i)=>!M.has(i)).map(x=>({...x,r:'R'+x.rid}));
  const erc=liveErSync();LIVEX={key:LIVE.ts+'|'+day.date+'|'+(day.cases||[]).map(c=>c.id+'/'+c.room+'/'+c.order+'/'+c.surgeon).join()+'|'+(ERS.items||[]).length,L,un};
- if(ch)saveDay();if(erc)saveER()}
+ if(ch)liveSave();if(erc)saveER()}
+/* 存檔前再讀一次雲端：雲端比較新（別台剛存過、或這個分頁開很久）就放棄這次、重新載入再同步，不拿舊的整份蓋掉新的（2026-12-30 12/30 刀表被蓋掉後加的） */
+let liveSaving=false;
+async function liveSave(){if(liveSaving||!gsOn())return;liveSaving=true;const dt=day.date,t0=+day.ts||0;let re=false;try{if(gsPre&&gsPre.v)delete gsPre.v['days/'+dt];const d=await gsGet('days/'+dt);if(day&&day.date===dt){if(d&&(+d.ts||0)>t0)re=true;else saveDay()}}catch(e){}liveSaving=false;if(re&&day&&day.date===dt){LIVEX=null;await loadDay(dt);render()}}
 function liveIdx(){if(!liveOn())return null;liveSync();return LIVEX}
 const liveDone=v=>!!(v&&(v.ae||(v.as&&!(v.run&&day&&day.date===localISO()))));
 const liveSt=c=>c.ae?`✓ ${esc(c.as||'')}–${esc(c.ae)}`:c.run?`● 手術中 ${esc(c.as)} 起`:c.as?`✓ ${esc(c.as)} 開始`:'';
