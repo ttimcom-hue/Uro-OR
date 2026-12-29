@@ -697,23 +697,28 @@ async function orApi(o){const r=await fetch(gs.url,{method:'POST',headers:{'Cont
 function orAutoCheck(force){orReqLoad();return orAutoRun(force)}
 /* 遠端「🔄 馬上從 HIS 更新」（Code.gs orReq_）：請院內電腦（or-live 每分鐘問一次）跑一輪 or-auto；院內照共用電腦規則：沒人用才跑、倒數可取消。
    5 分鐘一次、每天 10 次；30 分鐘沒人接作廢。只有登入的核可帳號看得到按鈕。 */
-var ORREQ=null,orReqT=0,orReqLd=false;
+var ORREQ=null,orReqT=0,orReqLd=false,impFresh=false;
 function orReqOn(){return gsOn()&&!window.OR_SITE&&!!window.AUTH&&AUTH.signedIn()}
 function orReqText(v){if(!v||Date.now()-v.ts>12*36e5)return'';const m=v.msg?'：'+v.msg:'',ago=Date.now()-v.ts;
  if(v.st==='wait')return ago>18e5?'⚠ 院內電腦 30 分鐘都沒接，這次作廢（可能沒開機、沒登入，或 or-live 沒在背景跑）':ago>3e5?'⚠ 院內電腦還沒回應（可能沒開機、沒登入，或 or-live 沒在背景跑）':'⏳ 已送出，等院內電腦接手（約 1–2 分鐘）';
  if(v.st==='got'||v.st==='run')return'⏳ 院內電腦處理中'+m;if(v.st==='done')return'✓ '+fmtTs(v.at)+' 更新完成'+m;if(v.st==='skip')return'⏸ 這輪沒跑'+m;if(v.st==='fail')return'⚠ 沒成功'+m;return''}
-function orReqBtn(){return orReqOn()?`<span class="row" style="gap:6px"><button class="btn s" data-orreq="1" title="請院內電腦馬上跑一次 HIS 轉檔、上傳（有人在用那台電腦就延後，可被取消）">🔄 馬上從 HIS 更新</button><span class="note orReqSt">${esc(orReqText(ORREQ))}</span></span>`:''}
+function orReqBtn(){return orReqOn()?`<span class="row" style="gap:6px"><button class="btn s" data-orreq="1" title="請院內電腦馬上跑一次 HIS 轉檔、上傳（有人在用那台電腦就延後，可被取消）">🔄 馬上從 HIS 更新</button><span class="note orReqSt">${esc(orReqText(ORREQ))}</span><button class="btn s" data-orre="1" title="刀表被弄亂時用：照院內電腦最近一次上傳的刀表，把今天起的刀重新排一次（今天起手動換房、加的刀、排的人會被重排；過去的日期不動）">↩︎ 重新套用上次上傳</button></span>`:''}
 function orReqShow(){document.querySelectorAll('.orReqSt').forEach(x=>x.textContent=orReqText(ORREQ))}
 function orReqFinal(v){return !v||/^(done|skip|fail)$/.test(v.st)||Date.now()-v.ts>18e5}
 async function orReqLoad(){if(orReqLd||!orReqOn())return;orReqLd=true;try{ORREQ=await orApi({action:'orReqGet'});orReqShow();if(!orReqFinal(ORREQ))orReqPoll()}catch(e){}}
 function orReqPoll(){clearTimeout(orReqT);orReqT=setTimeout(async()=>{let v;try{v=await orApi({action:'orReqGet'})}catch(e){orReqPoll();return}
  const was=ORREQ&&ORREQ.st;ORREQ=v;orReqShow();if(v&&v.st==='done'&&was!=='done')orAutoCheck(true);if(!orReqFinal(v))orReqPoll()},20000)}
+document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-orre]');if(!t)return;e.preventDefault();
+ if(!t.dataset.sure){t.dataset.sure=1;t.textContent='再按一次確定：今天起的刀照上次上傳重排';setTimeout(()=>{if(t.isConnected){delete t.dataset.sure;t.textContent='↩︎ 重新套用上次上傳'}},8000);return}
+ t.disabled=true;const say=m=>document.querySelectorAll('.orReqSt').forEach(s=>s.textContent=m);
+ try{await orAutoRun(true,true);say('已重新套用 '+(lastImp&&lastImp.ts?fmtTs(lastImp.ts):'')+' 上傳的刀表')}catch(x){const m=String(x.message||x);say(m==='none'?'雲端沒有上傳的刀表':m==='nodate'?'上次上傳沒有今天以後的刀':m==='auth'?'要登入核可帳號才能用':'套用失敗：'+m)}finally{t.disabled=false}});
 document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-orreq]');if(!t)return;e.preventDefault();t.disabled=true;
  try{ORREQ=await orApi({action:'orReq'});orReqShow();orReqPoll()}catch(x){const m=String(x.message||x);document.querySelectorAll('.orReqSt').forEach(s=>s.textContent=m==='wait'?'5 分鐘內只能按一次，請稍後再試':m==='limit'?'今天已經按了 10 次，明天再用':m==='auth'?'要登入核可帳號才能用':'送不出去：'+m)}finally{t.disabled=false}});
-async function orAutoRun(force){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.signedIn())return;if(!force&&Date.now()-orAutoAt<18e4)return;orAutoAt=Date.now();
- const seen=Math.max(+LS.get('orAutoTs')||0,lastImp&&lastImp.ts||0);let v;try{v=await orApi({action:'orGet',since:seen})}catch(e){return}
- if(!v||!v.txt||!(v.ts>seen))return;const a=document.activeElement;if(document.querySelector('.imodal')||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))){orAutoAt=0;return}
- impAuto=true;let R;try{R=importAll(v.txt)}finally{impAuto=false}LS.set('orAutoTs',v.ts);
+async function orAutoRun(force,again){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.signedIn())return;if(!force&&Date.now()-orAutoAt<18e4)return;orAutoAt=Date.now();
+ const seen=again?0:Math.max(+LS.get('orAutoTs')||0,lastImp&&lastImp.ts||0);let v;try{v=await orApi({action:'orGet',since:seen})}catch(e){if(again)throw e;return}
+ if(!v||!v.txt||!(v.ts>seen)){if(again)throw new Error('none');return}const a=document.activeElement;if(!again&&(document.querySelector('.imodal')||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))){orAutoAt=0;return}
+ /* again＝「↩︎ 重新套用上次上傳」：今天起的日期照上傳重排（先清空那幾天的刀），過去的日期不動 */
+ impAuto=true;impFresh=again?(window.orFreshFrom||localISO()):false;let R;try{R=importAll(v.txt)}finally{impAuto=false;impFresh=false}if(again&&!(R&&R.dates.length))throw new Error('nodate');LS.set('orAutoTs',v.ts);
  if(R&&R.dates.length){lastImp={ts:v.ts,src:'自動匯入',by:v.by||''};gsSet('meta/import',lastImp).catch(()=>{});orAutoMsg=`已自動匯入 ${fmtTs(v.ts)} 上傳的刀表（${R.dates.map(d=>+d.slice(5,7)+'/'+(+d.slice(8))).join('、')}）`;try{await loadUp()}catch(x){}render()}}
 
 /* 📡 各房即時進度：院內電腦 his-tools/or-sync/or-live.ps1 讀智慧手術室（只取房號、主刀、術式、刀種、預計／實際時間）上傳 Code.gs orLive_，
@@ -1220,7 +1225,7 @@ function mergeCases(target,list,dels){dels=dels||[];const old=target.cases.slice
  target.cases=out;for(const room of new Set(out.map(c=>c.room)))out.filter(c=>c.room===room&&!c.eve).sort((a,b)=>a.order-b.order).forEach((c,j)=>c.order=j+1);
  return{n:out.length,kept,added,changed,removed,keptOld}}
 function addCases(byDate){const dates=Object.keys(byDate);if(!dates.length)return 0;const rep=$('#replace')?$('#replace').checked:true;let n=0;
- for(const d of dates){const target=d===day.date?day:(LS.get('days/'+d)||newDay(d));const others=impSur?target.cases.filter(c=>!impSur.has(c.surgeon)):null;if(others)target.cases=target.cases.filter(c=>impSur.has(c.surgeon));let merged=false;if(rep&&!target._rep&&target.cases.length){const r0=mergeCases(target,byDate[d],lastDelRows.filter(x=>x.date===d));n+=r0.n;mergeMsg=r0;impStats[d]=r0;target._rep=1;merged=true}else{if(rep&&!target._rep){target.cases=[];target._rep=1}const base={};for(const x of target.cases)base[x.room]=Math.max(base[x.room]||0,x.order||0);for(const c of byDate[d]){c.order+=base[c.room]||0;target.cases.push(c);n++}impStats[d]={n:byDate[d].length,fresh:true}}if(!merged)for(const room of new Set(target.cases.map(c=>c.room))){const sp=isSplit(target,room);if(!sp)continue;const cs=target.cases.filter(c=>c.room===room&&!c.eve).sort((a,b)=>(b.fixed?1:0)-(a.fixed?1:0)||((a.surgeon===sp.pm)-(b.surgeon===sp.pm))||a.order-b.order);cs.forEach((c,j)=>{c.order=j+1;if(c.surgeon===sp.pm&&c.add&&T(c.time)>=T(cfg.set.amEnd))c.add=false})}
+ for(const d of dates){const target=d===day.date?day:(LS.get('days/'+d)||newDay(d));if(impFresh)target.cases=[];const others=impSur?target.cases.filter(c=>!impSur.has(c.surgeon)):null;if(others)target.cases=target.cases.filter(c=>impSur.has(c.surgeon));let merged=false;if(rep&&!target._rep&&target.cases.length){const r0=mergeCases(target,byDate[d],lastDelRows.filter(x=>x.date===d));n+=r0.n;mergeMsg=r0;impStats[d]=r0;target._rep=1;merged=true}else{if(rep&&!target._rep){target.cases=[];target._rep=1}const base={};for(const x of target.cases)base[x.room]=Math.max(base[x.room]||0,x.order||0);for(const c of byDate[d]){c.order+=base[c.room]||0;target.cases.push(c);n++}impStats[d]={n:byDate[d].length,fresh:true}}if(!merged)for(const room of new Set(target.cases.map(c=>c.room))){const sp=isSplit(target,room);if(!sp)continue;const cs=target.cases.filter(c=>c.room===room&&!c.eve).sort((a,b)=>(b.fixed?1:0)-(a.fixed?1:0)||((a.surgeon===sp.pm)-(b.surgeon===sp.pm))||a.order-b.order);cs.forEach((c,j)=>{c.order=j+1;if(c.surgeon===sp.pm&&c.add&&T(c.time)>=T(cfg.set.amEnd))c.add=false})}
   if(others){const all=others.concat(target.cases);for(const room of new Set(all.map(c=>c.room)))all.filter(c=>c.room===room&&!c.eve).sort((a,b)=>(a.order||0)-(b.order||0)).forEach((c,j)=>c.order=j+1);target.cases=all;if(impStats[d])impStats[d].sur=[...impSur].join('、')}
   delete target._rep;delete target.demo;target.impAt=Date.now();if(target!==day)persist('days/'+d,target)}
  return n}
@@ -1545,7 +1550,7 @@ document.addEventListener('change',e=>{const t=e.target;if(t.dataset&&t.dataset.
 /* ===== 一處匯入：刀表 → 各天排程、急診刀、術前準備、癌症討論會表 ===== */
 function importAll(txt){mergeMsg=null;impStats={};const rows0=parseText(txt,day.date);const okT=r=>{const mm=String(r.time||'').match(/^\d{1,2}:(\d{2})$/);return !r.del&&!(mm&&+mm[1]%DELM)};
  const emg=rows0.filter(r=>okT(r)&&r.surgeon&&r.name&&isEmgRow(r));const ne=emg.length?erAddRows(emg,true):0;if(emg.length)saveER();
- const by=rowsToCases(rows0.filter(r=>!isEmgRow(r)));impSur=impScopeFor(by);const n=addCases(by);impSur=null;const dates=Object.keys(by).sort();lastRaw=txt;
+ const by=rowsToCases(rows0.filter(r=>!isEmgRow(r)));if(impFresh){for(const d of Object.keys(by))if(d<impFresh)delete by[d]}impSur=impScopeFor(by);const n=addCases(by);impSur=null;const dates=Object.keys(by).sort();lastRaw=txt;
  if(dates.includes(day.date))saveDay();if(dates.length>1&&!impNoFlush)flushDays(dates);const sendC=!impAuto&&cfg.set.cancerAuto!==false&&gsOn()&&/手術工作表|病歷號/.test(txt);
  return{n,ne,emg:emg.length,dates,stats:{...impStats},del:lastDel,sendC}}
 function impModal(){const m=document.createElement('div');m.className='imodal impm';const cOK=gsOn()&&!window.OR_SITE;

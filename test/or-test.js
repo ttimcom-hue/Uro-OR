@@ -149,6 +149,21 @@ const server = http.createServer((req, res) => {
     assert.strictEqual(db['meta/import'].src, '自動匯入');
     assert.strictEqual(cancerN, c0, '自動匯入不送癌症討論會表');
     assert.ok(!JSON.stringify(db).includes('90000001'), '沒有病歷號');
+    // 「↩︎ 重新套用上次上傳」：刀表被弄亂（多了假的刀、房號錯）時，照最近一次上傳把今天起的刀重排；過去的日期不動；要按兩次
+    {
+      const r0 = db['days/2026-12-31'].cases[0].room;
+      await p.evaluate(() => { window.orFreshFrom = '2026-12-30'; const d = JSON.parse(localStorage.getItem('or:days/2026-12-31')); d.cases[0].room = '4'; d.cases.push({ id: 'zz', room: '?', order: 1, surgeon: '亂入', procs: ['TURP'] }); localStorage.setItem('or:days/2026-12-31', JSON.stringify(d)); orReqLd = true; render(); });
+      const n08 = (db['days/2026-12-08'].cases || []).length;
+      await p.click('#tmrChk [data-orre]');
+      assert.ok(/再按一次/.test(await p.textContent('#tmrChk [data-orre]')), '第一次只問確定');
+      await p.click('#tmrChk [data-orre]');
+      await p.waitForFunction(() => /已重新套用/.test(document.querySelector('#tmrChk .orReqSt').textContent), null, { timeout: 5000 });
+      for (let t = 0; t < 20 && db['days/2026-12-31'].cases.length !== 1; t++) await p.waitForTimeout(300);
+      const d31 = db['days/2026-12-31'];
+      assert.ok(d31.cases.length === 1 && d31.cases[0].room === r0, '重排回上傳的樣子：' + JSON.stringify(d31.cases));
+      assert.strictEqual((db['days/2026-12-08'].cases || []).length, n08, '過去的日期不動');
+      await p.evaluate(() => { delete window.orFreshFrom; });
+    }
     // 同一天好幾位病人：病歷號換成代碼後要分得開（全換成同一個佔位字會被合成一台）
     const same = await p.evaluate(() => parseText('病歷號\t姓名\t床號\t手術日\t時\t手術師\t癌\t手術位置\t手術名稱\n992498\t—\t\t1151226\t08:30\t假主治\tN\t3F R5\tTURP\n992095\t—\t\t1151226\tTF:1\t假主治\tN\t3F R5\tURS', '2026-12-26').length);
     assert.strictEqual(same, 2, '同一天兩位病人要分開：' + same);
