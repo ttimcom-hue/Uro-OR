@@ -1194,6 +1194,8 @@ function icsFeed_(me,withR,all,raw){
   const D=s=>new Date(s+'T00:00:00Z'),iso=d=>d.toISOString().slice(0,10),add=(s,n)=>iso(new Date(D(s).getTime()+n*864e5));
   const today=Utilities.formatDate(new Date(),'Asia/Taipei','yyyy-MM-dd'),from=add(today,-60),to=add(today,400);
   const k30=t=>String(t||'').replace(/@/g,'').slice(0,30);
+  const nrm=t=>String(t||'').toLowerCase().replace(/[（(][^）)]*[）)]/g,'').replace(/(^|\D)20\d\d(?=\D|$)/g,'$1').replace(/[\s\-–+＋、,，.()（）🎤]/g,''),near=(a,b)=>{const x=nrm(a),y=nrm(b);return x&&y&&(x.includes(y)||y.includes(x)||(x.length>=4&&y.length>=4&&x.slice(0,4)===y.slice(0,4)))};
+  const mins=t=>{const m=String(t||'').match(/^(\d\d):(\d\d)/);return m?+m[1]*60+ +m[2]:null};
   if(me)Object.keys(att).forEach(k=>{if((att[k]||{})[me]!=='y')return;const at=k.lastIndexOf('@'),c=k.indexOf(':');if(at<0||c<0)return;const d=k.slice(at+1),src=k.slice(0,c),id=k.slice(c+1,at);if(d<from||d>to)return;
     let o=null;
     if(src==='e'){const x=(C.events||[]).find(y=>y&&y.id===id&&!y.del);if(x)o={title:x.title,date:x.date,end:x.end,time:x.time,tend:x.tend,place:x.place,note:x.note}}
@@ -1205,7 +1207,7 @@ function icsFeed_(me,withR,all,raw){
   /* 自己是報告人員的也放進來（行事曆選的 who；匯入的還沒選過，就用 AI 讀到的名字對全名／簡稱／英文名） */
   if(me&&P){const W=C.who||{},nm=[P.full,P.n].filter(Boolean),en=String(P.en||'').split(/[,，、\/]/).map(s=>s.trim().toLowerCase()).filter(Boolean);
     const hit=t=>String(t||'').split(/[、,，\/／\s]+/).map(s=>s.replace(/^@/,'').trim()).some(s=>s&&(nm.includes(s)||en.includes(s.toLowerCase())));
-    const push=(uid,o)=>{if(!out.some(x=>x.uid===uid)&&o.date>=from&&o.date<=to)out.push(Object.assign(o,{uid,title:'🎤 '+o.title}))};
+    const push=(uid,o)=>{if(o.date<from||o.date>to)return;const ex=out.find(x=>x.uid===uid);if(ex){ex.rep=ex.rep||o.note||1;if(o.note&&!String(ex.note||'').includes(o.note))ex.note=ex.note?ex.note+'；'+o.note:o.note;return}out.push(Object.assign(o,{uid,rep:o.note||1}))};
     (C.events||[]).forEach(x=>{if(x&&!x.del&&(x.who||[]).includes(me))push('e:'+x.id+'@'+x.date,{title:x.title,date:x.date,end:x.end,time:x.time,tend:x.tend,place:x.place,note:'報告：'+nm[0]})});
     (MC.items||[]).forEach(x=>{if(!x||!x.d||!x.title)return;const k='a:'+k30(x.title)+'@'+x.d,w=W[k];if(Array.isArray(w)?w.includes(me):hit(x.who))push(k,{title:x.title,date:x.d,end:x.end,time:x.t,tend:x.tend,place:x.place,note:'報告：'+nm[0]})});
     Object.keys(W).forEach(k=>{if(!/^[ogr]:/.test(k)||!(W[k]||[]).includes(me))return;const at=k.lastIndexOf('@'),d=k.slice(at+1),id=k.slice(2,at);
@@ -1219,8 +1221,6 @@ function icsFeed_(me,withR,all,raw){
     (C.rules||ICS_DEF_RULES).filter(r=>r&&!r.del&&r.on!==false&&((r.cat==='mtg'||r.cat==='cc')?withR:all)).forEach(r=>{for(let d=add(today,-14);d<=add(today,120);d=add(d,1))if(hit(r,d)&&!C2[r.id+'@'+d]&&!out.some(o=>o.uid==='r:'+r.id+'@'+d))out.push({title:r.title,date:d,time:r.time,tend:r.tend,place:r.place,uid:'r:'+r.id+'@'+d})})}
   /* all＝全部活動（不只自己參加的）：行事曆單次活動、晨會網站重要會議、開會行程表／學會（不顯示的略過；跟例行會議同一天、時間差 40 分鐘內的併掉；同一天名稱相近的不重複） */
   if(all){const hideO=C.hideO||{},hideM=C.hideM||{},hideA=M.hideAuto||{},inR=(o)=>o.date>=from&&o.date<=to;
-    const nrm=t=>String(t||'').toLowerCase().replace(/[（(][^）)]*[）)]/g,'').replace(/(^|\D)20\d\d(?=\D|$)/g,'$1').replace(/[\s\-–+＋、,，.()（）🎤]/g,''),near=(a,b)=>{const x=nrm(a),y=nrm(b);return x&&y&&(x.includes(y)||y.includes(x)||(x.length>=4&&y.length>=4&&x.slice(0,4)===y.slice(0,4)))};
-    const mins=t=>{const m=String(t||'').match(/^(\d\d):(\d\d)/);return m?+m[1]*60+ +m[2]:null};
     const add1=(uid,o)=>{if(!o.title||!o.date||!inR(o))return;const dup=out.find(x=>x.uid===uid||(x.date===o.date&&!/^r:/.test(x.uid)&&near(x.title,o.title)));if(dup){if(!dup.place&&o.place)dup.place=o.place;if(!dup.end&&o.end)dup.end=o.end;return}out.push(Object.assign(o,{uid}))};
     (C.events||[]).forEach(x=>{if(x&&!x.del&&x.cat!=='leave')add1('e:'+x.id+'@'+x.date,{title:x.title,date:x.date,end:x.end,time:x.time,tend:x.tend,place:x.place,note:x.note})});
     (M.events||[]).forEach(x=>{if(x&&!x.del&&!hideM[x.id])add1('m:'+x.id+'@'+x.date,{title:x.title,date:x.date,end:x.end,time:x.time,place:x.place,note:x.note})});
@@ -1230,6 +1230,11 @@ function icsFeed_(me,withR,all,raw){
       const r=x.t&&!/院際會議|醫學會|課程/.test(x.kind||'')&&out.find(o=>/^r:/.test(o.uid)&&o.date===x.d&&mins(o.time)!=null&&Math.abs(mins(o.time)-mins(x.t))<=40);
       if(r){if(!near(r.title,x.title))r.title+=(r.title.includes('：')?'、':'：')+x.title;if(x.who)r.note=(r.note?r.note+'；':'')+x.title+'：'+x.who;return}
       add1(k,{title:x.title,date:x.d,end:x.end,time:x.t,tend:x.tend,place:x.place,note:[x.who?'報告：'+x.who:'',x.note].filter(Boolean).join('；')})})}
+  /* 自己要報告的（🎤）跟同一場會議只留一筆：同一天名稱相近，或例行會議（晨會、癌症討論會）時間差 40 分鐘內 → 併進那一筆、標題加 🎤（Google 日曆不會一場出現兩次） */
+  out.filter(o=>o.rep&&!/^r:/.test(o.uid)).forEach(o=>{const t=mins(o.time),h=out.find(x=>x!==o&&x.date===o.date&&(near(x.title,o.title)||(/^r:/.test(x.uid)&&t!=null&&mins(x.time)!=null&&Math.abs(mins(x.time)-t)<=40)));
+    if(!h)return;if(!near(h.title,o.title))h.title+=(h.title.includes('：')?'、':'：')+o.title;if(!h.place&&o.place)h.place=o.place;
+    const n=typeof o.rep==='string'?o.rep:'';if(n&&!String(h.note||'').includes(n))h.note=h.note?h.note+'；'+n:n;h.rep=h.rep||o.rep;out.splice(out.indexOf(o),1)});
+  out.forEach(o=>{if(o.rep&&!/^🎤/.test(o.title))o.title='🎤 '+o.title;delete o.rep});
   if(raw)return{out,nm:P?(P.full||P.n):''};
   const tx=s=>String(s||'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);
   const ymd=s=>s.replace(/-/g,''),hm=t=>t.replace(':','')+'00',p1=t=>String(Math.min(+t.slice(0,2)+1,23)).padStart(2,'0')+t.slice(2);
