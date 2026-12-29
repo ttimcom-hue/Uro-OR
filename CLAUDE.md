@@ -37,5 +37,6 @@
 - 手機通知（`Push.gs`、`sw.js` 的 push、科務入口「👤 我的帳號 › 🔔 手機通知」）：說明在 `docs/LINE與手機通知.md`。改完跑 `node test/push-test.js` 與 `node test/sw-push-test.js`；新功能通知（`pushNewFeatures_`，每天傍晚最多一則，讀 `changelog.js`）跑 `node test/push-news-test.js`；通知文字不能含病人資料。
 - LINE 機器人（`Line.gs`、設定頁 `hub.html#line`）：說明在 `docs/LINE與手機通知.md`。改完跑 `node test/line-test.js`、`node test/line-page-test.js` 與 `node test/line-bot-test.js`（`hub.html#bot`）；**LINE 的金鑰不能 commit，也不能回傳給網頁**。**每個功能都要能用按的**（使用者 2026-12-25 要求，大家記不住指令）：新功能先在選單或「全部功能」（`lineMoreCard_`）放按鈕，打字指令只能加在 `LINE_CMDS` 並對應一顆按鈕；`line-test.js` 會從選單按遍所有按鈕，按不到就不過。**群組調查不能洗版**：按了只登記不回覆（`lineQuiet_`），看結果用 `survey.html`（跑 `node test/survey-page-test.js`）。調查結果都要同步到科務入口「📊 調查結果」（`hub.html#poll`，`lineSvAll_`；跑 `node test/hub-poll-test.js`）。「💬 問 AI」（`Ask.gs`、`hub.html#ask`、LINE「🤖 問 AI」）改完跑 `node test/ask-test.js` 與 `node test/hub-ask-test.js`；**只能把非病人資料交給 AI，改資料一定要本人按確認**。
 - 使用教學（每個網站的導覽 `site.js` 的 `TOURS`、科務入口「📖 教學」`hub.html` 的 `GUIDE`）：說明在 `docs/共用架構.md`「使用教學」。改了按鈕或新增網站要同步更新。
+- 網頁在 localhost 打開時同步網址換成 LOCAL-TEST（測試關頁時 keepalive 存檔攔不到，會寫進正式資料）：新網頁寫死正式網址要照同樣寫法，跑 `node test/local-sync-url-test.js`。
 - 這個 repo 是公開的（GitHub Pages）：**不要 commit 病人姓名、病歷號、病情、刀表原始檔或討論會紀錄**，測試只用假資料。
 - 回覆與文件用繁體中文。
