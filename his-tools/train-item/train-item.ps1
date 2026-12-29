@@ -69,6 +69,30 @@ function Suggest($rules, [string]$name) {
 function Norm($s) { ([string]$s -replace '\s', '') }
 $Rules = Load-Rules $RulesPath
 $Mine = Load-Mine $MinePath
+# ---------- 本人帳號的術式對照（科務網站，下載 ZIP 時附的 train-item-key.ini）；連不上就先用這台電腦記的 ----------
+function Cloud-Cfg {
+  $p = Join-Path $Root 'train-item-key.ini'; if (-not (Test-Path -LiteralPath $p)) { return $null }
+  $c = @{}; foreach ($line in Get-Content -LiteralPath $p -Encoding UTF8) { $kv = $line -split '=', 2; if ($kv.Count -eq 2 -and -not $line.TrimStart().StartsWith('#')) { $c[$kv[0].Trim()] = $kv[1].Trim() } }
+  if ($c.Key -and $c.Url -match '^https://script\.google\.com/') { return $c }; $null
+}
+function Cloud-Call($cfg, $body) {
+  [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+  $body.token = ''; $body.key = $cfg.Key
+  $json = $body | ConvertTo-Json -Compress -Depth 5
+  Invoke-RestMethod -Uri $cfg.Url -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 20
+}
+$CloudMsg = ''; $Cloud = $null
+if ($Mode -eq 'Check' -or $Mode -eq 'Fill') {
+  $Cloud = Cloud-Cfg
+  if (-not $Cloud) { $CloudMsg = '沒有對照金鑰（train-item-key.ini），選過的只記在這台電腦' }
+  else {
+    try {
+      $r = Cloud-Call $Cloud @{ action = 'tiGet' }
+      if ($r.ok) { $nc = 0; if ($r.value) { foreach ($pp in $r.value.PSObject.Properties) { $Mine[(Mine-Key $pp.Name)] = $(if ([string]$pp.Value -eq '-') { '' } else { [string]$pp.Value }); $nc++ } }; $CloudMsg = '讀到你帳號裡的術式對照 ' + $nc + ' 筆' }
+      else { $CloudMsg = $(if ($r.err -eq 'auth') { '對照金鑰失效（請到院內小工具重新下載 ZIP），先用這台電腦記的' } else { '讀帳號對照失敗：' + $r.err }); $Cloud = $null }
+    } catch { $CloudMsg = '連不到科務網站，先用這台電腦記的'; $Cloud = $null }
+  }
+}
 
 # ---------- 匯出的表格 → 每一列的手術名稱、大項、細項 ----------
 # $cell＝{ param($r,$c) 回傳文字 }（從 0 算）；找有「手術名稱」的欄名列，往下讀到空白列
@@ -394,6 +418,7 @@ function Grid-Lines([IntPtr]$main, [IntPtr]$grid) {
 
 # ---------- 找畫面 ----------
 Say ('手術訓練項目小幫手　' + (Get-Date -Format 'yyyy/MM/dd HH:mm') + '　模式：' + $Mode)
+if ($CloudMsg) { Say $CloudMsg 'DarkGray' }
 if ([TiWin]::Locked()) { Stop-Run '螢幕鎖定中' }
 # 按「匯出資料」會先跳「請記得先將手術訓練項目批次存檔後再轉檔喔！」（只有確定）；開著就停，不幫你按
 $dlg = @([TiWin]::Tops() | Where-Object { [TiWin]::Class($_) -eq '#32770' -and ([TiWin]::Text($_) -match '(?i)ipo\s*221|手術|病摘' -or @([TiWin]::Kids($_) | Where-Object { [TiWin]::Text($_) -match '批次存檔|轉檔' }).Count) })
@@ -523,6 +548,10 @@ for ($i = 0; $i -lt $plan.Count; $i++) {
   $save[(Mine-Key $plan[$i].Name)] = @{ Name = (($plan[$i].Name -replace "[`t`r`n]", ' ').Trim()); Code = $picked[$i] }
 }
 try { Save-Mine $MinePath $Mine $save; Say ('對照已記在 ' + $MinePath + '（只有手術名稱和項目）') 'DarkGray' } catch { Say ('對照沒記下來：' + $_.Exception.Message) 'Yellow' }
+if ($Cloud -and $save.Count) {
+  $set = @{}; foreach ($k in $save.Keys) { if ($save[$k].Name -notmatch '\d{8,}') { $set[$save[$k].Name] = $(if ($save[$k].Code) { $save[$k].Code } else { '-' }) } }
+  try { $r = Cloud-Call $Cloud @{ action = 'tiSet'; set = $set }; if ($r.ok) { Say ('也存進你的帳號了（' + $set.Count + ' 筆）') 'DarkGray' } else { Say ('存進帳號失敗：' + $r.err + '（這台電腦有記）') 'Yellow' } } catch { Say '連不到科務網站，這次只記在這台電腦' 'Yellow' }
+}
 
 # ---------- Fill：一列一列選 ----------
 $known = @{}; foreach ($t in [TiWin]::Tops()) { $known[[string]$t] = $true }
