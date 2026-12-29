@@ -280,14 +280,53 @@ function First-Seen([string]$date, [int]$n) {
   return $t
 }
 $script:TmrN = @{}   # 日期 → 上次台數（連兩次一樣才算完整）
+# 排程狀態（ListOpScheDetail，2026-12-29 Tim 查到：術房清單明天還空白時，這頁已經有明天的刀）。
+# 帶 type_med 7530 也會回其他科 → 自己用科別欄位挑泌尿科；術式、主刀用每台細節（ListIccChartPatiDetail）補。只讀，不呼叫儲存、移到暫存區、術房互換。
+$script:ScheApi = ''
+function OpSche-Raw([string]$date, [switch]$Show) {
+  if (-not $script:Dept) { $script:Dept = Find-Dept }
+  $body = [ordered]@{ date_op = $date; name_op = ''; type_med = $script:Dept; id_med = ''; type_op = '' }
+  $d = $null; $err = ''
+  foreach ($api in @($(if ($script:ScheApi) { $script:ScheApi }), '/ListOpScheDetail', '/LisOpScheDetail') | Where-Object { $_ } | Select-Object -Unique) {
+    try { $d = @(Icc $api $body); $script:ScheApi = $api; break } catch { $err = Clean $_.Exception.Message 80 }
+  }
+  if ($null -eq $d) { throw ('排程狀態讀不到：' + $err) }
+  $out = @()
+  foreach ($x in $d) {
+    $sub = Prop $x 'detail_sche'
+    if ($null -ne $sub) { $rn = Clean (Prop $x 'name_room') 12; foreach ($it in @($sub)) { if ($null -ne $it) { $out += [pscustomobject]@{ room = $rn; it = $it } } } }
+    else { $out += [pscustomobject]@{ room = (Clean (Prop $x 'name_room') 12); it = $x } }
+  }
+  if ($Show) { Write-Host ('排程狀態 ' + $date + '（' + $script:ScheApi + '）：' + $d.Count + ' 筆、' + $out.Count + ' 台'); if ($d.Count) { Write-Host ('  欄位：' + (Keys $d[0])) }; if ($out.Count) { Write-Host ('  每台的欄位：' + (Keys $out[0].it)) } }
+  return $out
+}
+function Uro-Med($x) { $id = [string](Prop $x 'id_type_med'); $nm = Pick $x @('type_med', 'name_type_med') 20; if ($id -and $script:Dept -and $id -eq $script:Dept) { return $true }; return [bool]($nm -and $nm -like ('*' + $Cfg.LiveDeptName + '*')) }
+function OpSche-Of([string]$date, [switch]$Show) {
+  $rows = @(); $first = $true
+  foreach ($o in @(OpSche-Raw $date -Show:$Show)) {
+    $it = $o.it; $sid = Prop $it 'scheduleid'
+    $c = $null
+    $uro = Uro-Med $it
+    if (-not $uro -and $null -eq (Prop $it 'type_med') -and $null -eq (Prop $it 'id_type_med') -and $sid) { $c = Chart-Of $date $sid -Show:($Show -and $first); $first = $false; $uro = [bool]($c -and $c.med -like ('*' + $Cfg.LiveDeptName + '*')) }
+    if (-not $uro) { continue }
+    if (-not $c -and $sid) { $c = Chart-Of $date $sid -Show:($Show -and $first); $first = $false }
+    $op = Op-Of $it; $s = Pick $it @('name_med', 'name_vs') 12; $t = Pick $it @('type_op') 10
+    if ($c) { if ($c.op) { $op = $c.op }; if ($c.s) { $s = $c.s } elseif (-not $s) { $s = $c.vs }; if (-not $t) { $t = $c.t } }
+    $rows += [ordered]@{ r = $o.room; s = $s; op = $op; t = $t; ps = (HM (Prop $it 'time_plan_s')) }
+  }
+  $rows = @($rows | Sort-Object { $_.r }, { $_.ps })
+  return ,$rows
+}
+
 function Tmr([switch]$Show) {
   $d = (Get-Date).AddDays(1).ToString('yyyy-MM-dd')
-  $rows = Sche-Of $d -Show:$Show
+  $rows = Sche-Of $d -Show:$Show; $src = '術房清單'
+  if (-not $rows.Count) { try { $rows = OpSche-Of $d -Show:$Show; $src = '排程狀態' } catch { if ($Show) { Write-Host (Clean $_.Exception.Message 160) } } }
   $n = $rows.Count
   $stable = ($n -gt 0 -and $script:TmrN.ContainsKey($d) -and $script:TmrN[$d] -eq $n)
   $script:TmrN[$d] = $n
   $first = ''; if (-not $Show) { $first = First-Seen $d $n }
-  return [ordered]@{ date = $d; n = $n; stable = $stable; first = $first; rows = $rows }
+  return [ordered]@{ date = $d; n = $n; stable = $stable; first = $first; src = $src; rows = $rows }
 }
 
 # ---------- 自動更新（AutoUpdate = true 才做；只更新 manifest.json 列的檔，個人設定 or-sync-local.ini／or-sync-key.ini 不動） ----------
@@ -344,7 +383,7 @@ if ($Probe) {
     Write-Host ('泌尿科今天：' + $d.rooms.Count + ' 台、急診等待 ' + $d.er.Count + ' 筆、急診刀 ' + $d.erq.Count + ' 台。會上傳的內容（只有房號、主刀、術式、刀種、時間）：')
     Write-Host ($d | ConvertTo-Json -Compress -Depth 6)
     Write-Host ''
-    try { $t = Tmr -Show; Write-Host ('明天（' + $t.date + '）術房清單泌尿科：' + $t.n + ' 台。會上傳的內容：'); Write-Host ($t | ConvertTo-Json -Compress -Depth 6) } catch { Write-Host ('術房清單讀不到：' + (Clean $_.Exception.Message 160)) }
+    try { $t = Tmr -Show; Write-Host ('明天（' + $t.date + '）泌尿科（' + $t.src + '）：' + $t.n + ' 台。會上傳的內容：'); Write-Host ($t | ConvertTo-Json -Compress -Depth 6) } catch { Write-Host ('術房清單讀不到：' + (Clean $_.Exception.Message 160)) }
   } catch { Write-Host ('失敗：' + (Clean $_.Exception.Message 160)) }
   Write-Host ''
   Write-Host '請把上面這段（從 === 開始）複製貼回對話。裡面不會有病人姓名或病歷號；若看到，請不要貼，直接告訴我。'
