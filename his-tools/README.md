@@ -18,6 +18,11 @@
 （不含病歷號）、手動清單必填用途、`-Deid` 去識別化版＋金鑰另存。
 **輸出含病歷號，只留本機。臨床照護用；研究收案需 IRB。** 全自動 `-Drive`（`drive-test.bat`／`drive.bat`）：在 inh8470 病人清單逐位填病歷號、按查詢，qrylab 換成這位才收（院外連線也能用）。詳見 `report-batch/README.txt`。
 
+## train-item — 手術訓練項目自動選（ipo221）
+在「手術病摘資料查詢（ipo221）」查出自己的刀後，照手術名稱（`train-item-rules.txt` 對照表）一列一列選好
+Step1 訓練科別、Step2 訓練項目；不按任何按鈕，「批次存檔」由使用者自己按。先 `train-item-check.bat`（只看不點）。
+改完跑 `node test/train-item-test.js`。詳見 `train-item/README.txt`。
+
 ## or-jump — 手術室跳台申請（試跑中）
 每天 08:00 開放時自動按 CMedLine 行動入口的「手術室跳台申請」。目前只有試跑：08:00 打開申請頁、列出按鈕和欄位，
 不按申請、不填欄位、不碰帳密與加密參數。詳見 `or-jump/README.txt`。
