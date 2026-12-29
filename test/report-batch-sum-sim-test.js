@@ -19,5 +19,14 @@ assert.ok(/RESULT collected= lab=0 /.test(o) && /「檢驗」找到 2 個/.test(
 o = run('preset');
 assert.ok(/RESULT collected=90000001 lab=1 /.test(o), '申請單預設勾著別的理由時，要改勾 Tim 選的那個再確認\n' + o);
 o = run('nocheck');
-assert.ok(/RESULT collected= lab=0 state=form/.test(o) && /讀不到已勾選/.test(o), '真的沒勾到就整批停、不按確認\n' + o);
+assert.ok(/RESULT collected= lab=0 closed=\d+ state=form/.test(o) && /讀不到已勾選/.test(o), '真的沒勾到就整批停、不按確認\n' + o);
+o = run('stale');
+assert.ok(/RESULT collected=90000001 lab=1 /.test(o), 'qrylab 剛打開還留著上一位的病歷號時要等它換成這位（Tim 2026-12-29）\n' + o);
+o = run('zero');
+assert.ok(/RESULT collected=90000001 lab=1 /.test(o), 'qrylab 病歷號前面補 0 也算同一位\n' + o);
+o = run('other');
+assert.ok(/RESULT collected= lab=1 /.test(o) && /和名單這位不同/.test(o) && /沒有核對成功的/.test(o), '真的是別人要跳過，並說明讀到什麼格式\n' + o);
+assert.ok(!/90000099/.test(o.replace(/RESULT[^\n]*/, '')), '對不上時也不能印出病歷號');
+o = run('oldopen');
+assert.ok(/RESULT collected=90000001 lab=1 closed=[2-9]/.test(o), '已經開著的 qrylab 要先關掉\n' + o);
 console.log('病歷彙總模擬 ✓');

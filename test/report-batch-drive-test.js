@@ -67,10 +67,17 @@ assert.ok(/'INCOMPLETE'/.test(sm) && /\$script:CollectCut = \$true/.test(sm), '�
 assert.ok(/存檔前再核對一次/.test(sm), '讀完報告、存檔前要再核對病人');
 assert.ok(/開始前就開著的 qrylab 不收/.test(sm) && /同時開著好幾個 qrylab/.test(sm), '跟隨模式不收開始前已開的 qrylab，多個 qrylab 時不收');
 assert.ok((sm.match(/每位收完就存/g) || []).length >= 2, '每位收完就存檔');
-assert.ok(/if \(Is-Mrn \$m\) \{ if \(\$m -eq \$mrn\) \{ return 'mrn' \} else \{ return '' \} \}/.test(sm), '讀到別人的病歷號要立刻停');
+assert.ok(/if \(Is-Mrn \$m\) \{ if \(Same-Mrn \$m \$mrn\) \{ return 'mrn' \} elseif \(-not \$WaitOther\) \{ return '' \} \}/.test(sm), '收報告途中讀到別人的病歷號要立刻停（只有剛打開時等它換）');
+assert.ok(!/Confirm-QryPatient \$c \$mrn \$page [36] -WaitOther/.test(sm), '收報告途中的核對不能等');
 console.log('✓ report-batch-drive-test 全部通過');
 { // 申請單勾選要讀 checked 屬性，getAttribute 讀到的是原始 HTML（Tim 2026-12-29 實測勾了卻說沒勾到）
   const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'report-batch', 'report-batch.ps1'), 'utf8');
   assert.ok(/function Test-DomChecked[\s\S]*?Get-ComProp \$e 'checked'/.test(ps), '勾選狀態要讀 checked 屬性');
   assert.ok(!/Get-DomAttr \$opt\[0\] 'checked'/.test(ps), '不能用 getAttribute 讀勾選狀態');
+}
+{ // qrylab 關閉：VB6 的「結束」可能只是藏起來，看不見也算關了；核對要 WaitOther 等上一位的畫面換掉
+  const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'report-batch', 'report-batch.ps1'), 'utf8');
+  assert.ok(/-not \[RbHis\]::IsWindowVisible\(\$c\.Win\)/.test(ps), 'qrylab 看不見要算已關');
+  assert.ok(/Confirm-QryPatient \$c \$mrn \$page 15 -WaitOther/.test(ps), '剛打開的 qrylab 要等它換成這位');
+  assert.ok(/function Same-Mrn[\s\S]*?TrimStart\('0'\)/.test(ps), '病歷號前面補 0 算同一號');
 }
