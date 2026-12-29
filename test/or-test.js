@@ -205,10 +205,10 @@ const server = http.createServer((req, res) => {
   // 4g. 📡 各房即時進度（院內 or-live 讀智慧手術室上傳）：只在今天的「今日排程」顯示；手術中、完成、急診、急診等太久
   {
     const n0 = new Date(), today = `${n0.getFullYear()}-${String(n0.getMonth() + 1).padStart(2, '0')}-${String(n0.getDate()).padStart(2, '0')}`;
-    orLive = { ts: Date.now(), date: today, by: '測試', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '排刀(常規)', ps: '08:30', pe: '10:00', as: '08:40', ae: '09:50' }, { r: 'R5', s: '假主治', op: 'URS', t: '排刀(常規)', ps: '10:10', pe: '23:59', as: '10:20', ae: '' }, { r: 'R6', s: '假乙', op: 'PCNL', t: '急刀', ps: '13:00', pe: '15:00', as: '', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:00', pe: '03:00', as: '09:00', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:30', pe: '04:00', as: '09:30', ae: '' }], er: [{ w: 24, r: '', s: '假乙', ps: '' }], erq: [{ r: 'ER', s: '假丁', op: 'URS', t: '緊急刀', st: '未開始', ps: '15:00', up: true, q: 2, eta: 95, eta2: 130 }, { r: 'ER', s: '假己', op: 'DJ', t: '急刀', st: '未開始', ps: '', up: false, q: -1, eta: -1 }, { r: 'R6', s: '假戊', op: 'DJ', t: '急刀', st: '完成', ps: '' }] };
+    orLive = { ts: Date.now(), date: today, by: '測試', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '排刀(常規)', ps: '08:30', pe: '10:00', as: '08:40', ae: '09:50' }, { r: 'R5', s: '假主治', op: 'URS', t: '排刀(常規)', ps: '10:10', pe: '23:59', as: '10:20', ae: '' }, { r: 'R6', s: '假乙', op: 'PCNL', t: '急刀', ps: '13:00', pe: '15:00', as: '', ae: '' }, { r: 'R8', s: '假庚', op: 'RIRS', t: '常規刀', ps: '11:00', pe: '', as: '', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:00', pe: '03:00', as: '09:00', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:30', pe: '04:00', as: '09:30', ae: '' }], er: [{ w: 24, r: '', s: '假乙', ps: '' }], erq: [{ r: 'ER', s: '假丁', op: 'URS', t: '緊急刀', st: '未開始', ps: '15:00', up: true, q: 2, eta: 95, eta2: 130 }, { r: 'ER', s: '假己', op: 'DJ', t: '急刀', st: '未開始', ps: '', up: false, q: -1, eta: -1 }, { r: 'R6', s: '假戊', op: 'DJ', t: '急刀', st: '完成', ps: '' }] };
     // 調度板上有 R5 假主治兩台 → 進度直接標在刀卡和房名上；頂端只剩一行。急診刀表有假丁 URS
     const dk0 = db['days/' + today], er0 = db['er/list'];
-    db['days/' + today] = { date: today, ts: Date.now(), cases: [{ id: 'lv1', room: '5', order: 1, surgeon: '假主治', procs: ['TURP'] }, { id: 'lv2', room: '5', order: 2, surgeon: '假主治', procs: ['URS'] }] };
+    db['days/' + today] = { date: today, ts: Date.now(), cases: [{ id: 'lv1', room: '5', order: 2, surgeon: '假主治', procs: ['TURP'], note: '人工備註' }, { id: 'lv2', room: '5', order: 1, surgeon: '假主治', procs: ['URS'] }, { id: 'lv3', room: '7', order: 1, surgeon: '假庚', procs: ['RIRS'] }, { id: 'lv4', room: '7', order: 2, surgeon: '假辛', procs: ['Cysto'] }] };
     db['er/list'] = { items: [{ id: 'lve', s: '假丁', p: 'URS', t: 'urgent', st: 'wait', ad: today }], hosp: {} };
     await p.goto(BASE + 'index.html');
     await p.waitForSelector('nav.tabs', { timeout: 8000 });
@@ -220,20 +220,39 @@ const server = http.createServer((req, res) => {
     await p.waitForSelector('#liveCard', { timeout: 5000 });
     // 調度板上有 R5 假主治兩台 → 進度直接標在刀卡和房名上；頂端只剩一行
     const lt = await p.textContent('#liveCard');
-    assert.ok(/即時進度/.test(lt) && /完成 2\/5 台/.test(lt) && /手術中 R5、R9/.test(lt) && /急診 2 台（1 台等太久）/.test(lt) && /另 3 台調度板上沒有/.test(lt) && !/沒更新/.test(lt), '一行摘要：' + lt);
+    assert.ok(/即時進度/.test(lt) && /完成 2\/6 台/.test(lt) && /手術中 R5、R9/.test(lt) && /急診 2 台（1 台等太久）/.test(lt) && /另 3 台調度板上沒有/.test(lt) && !/沒更新/.test(lt), '一行摘要：' + lt);
     assert.ok(/R6 · ⏳ 預計 13:00 · 假乙 · PCNL/.test(lt) && /R9 · ✓ 09:00 開始 · 假丙/.test(lt) && !/03:00|04:00|23:59/.test(lt) && !/假丁/.test(lt), '對不到的收在點開裡、不顯示不可靠的預計結束、急診不在這裡：' + lt);
     const b1 = await p.textContent('[data-bar="lv1"]'), b2 = await p.textContent('[data-bar="lv2"]');
     assert.ok(/✓ 08:40–09:50/.test(b1) && !/手術中/.test(b1), '刀卡標完成：' + b1);
     assert.ok(/● 手術中 10:20 起/.test(b2), '同房最晚開始沒結束的才算手術中：' + b2);
     assert.ok(await p.$eval('[data-bar="lv1"]', e => e.classList.contains('lv-done')) && await p.$eval('[data-bar="lv2"]', e => e.classList.contains('lv-run')), '刀卡變色');
     assert.ok(/🔴 10:20/.test(await p.textContent('main')), '房名旁標手術中');
+    // 寫進刀表：順序照智慧手術室（TURP 先開）、換房（假庚 R7 → R8）、實際時間；人工備註不動；對不到的（假辛）不動
+    for (let t = 0; t < 20 && !(db['days/' + today].cases.find(c => c.id === 'lv1') || {}).lv; t++) await p.waitForTimeout(300);
+    const dc = Object.fromEntries(db['days/' + today].cases.map(c => [c.id, c]));
+    assert.ok(dc.lv1.order < dc.lv2.order, '順序跟著智慧手術室：' + JSON.stringify(dc));
+    assert.strictEqual(dc.lv3.room, '8', '換房跟著智慧手術室');
+    assert.strictEqual(dc.lv4.room, '7', '對不到的不動');
+    assert.strictEqual(dc.lv1.note, '人工備註', '人工欄位不動');
+    assert.deepStrictEqual(dc.lv1.lv, { as: '08:40', ae: '09:50', run: false });
+    assert.ok(/08:40–09:50/.test(await p.$eval('[data-bar="lv1"]', e => e.title || '')), '時間軸用實際時間：' + await p.$eval('[data-bar="lv1"]', e => e.title || ''));
+    // 之後在調度板手動換回 R7：智慧手術室沒變就不會被蓋回去
+    db['days/' + today].cases.find(c => c.id === 'lv3').room = '7'; db['days/' + today].ts = Date.now() + 5000;
+    await p.reload(); await p.waitForSelector('nav.tabs', { timeout: 8000 });
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 100 });
+    await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); });
+    await p.waitForSelector('#liveCard', { timeout: 5000 }); await p.waitForTimeout(500);
+    assert.strictEqual(db['days/' + today].cases.find(c => c.id === 'lv3').room, '7', '智慧手術室沒變，手動改的不蓋回去');
     // 急診刀分頁：智慧手術室急診刀、等候粗估；對得到的急診刀卡也標上
     await p.click('[data-act="tab"][data-k="er"]');
     await p.waitForSelector('#liveEr', { timeout: 5000 });
     const et = await p.textContent('#liveEr');
     assert.ok(/智慧手術室急診刀 2 台/.test(et) && /假丁 · URS · 還沒排房 · 未開始 · 開單 15:00/.test(et) && !/假戊/.test(et), '急診刀（還沒排房的列出、完成的不列）：' + et);
     assert.ok(/⬆ 已升級緊急刀/.test(et) && /前面約 2 台・約 1 小時 35 分～2 小時 10 分/.test(et) && /等多久無法推估/.test(et) && /等超過 24 小時/.test(et), '升級與等候推估：' + et);
-    assert.ok(/1 台下面沒有/.test(et), '本科急診刀表沒有的要標出：' + et);
+    assert.ok(!/下面沒有/.test(et), '本科急診刀表沒有的自動加進去：' + et);
+    const ers = db['er/list'].items;
+    assert.ok(ers.some(e => e.s === '假己' && e.p === 'DJ' && e.n === '智慧手術室') && !ers.some(e => e.s === '假戊'), '沒對到、還沒完成的急診刀自動加進急診刀表：' + JSON.stringify(ers));
+    assert.strictEqual(ers.filter(e => e.s === '假丁').length, 1, '對到的不重複加');
     const mt = await p.textContent('main');
     assert.ok((mt.match(/🏥 還沒排房 · 未開始 · ⬆ 已升級緊急刀 · 前面約 2 台/g) || []).length === 1, '對得到的急診刀卡標上等候：' + mt.slice(0, 3000));
     await p.click('[data-act="tab"][data-k="plan"]');
