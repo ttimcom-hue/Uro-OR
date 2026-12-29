@@ -289,6 +289,14 @@ const server = http.createServer((req, res) => {
     await p.click('[data-dstep="1"]');
     await p.waitForTimeout(300);
     assert.ok(!(await p.$('#liveCard')), '別天不顯示即時進度');
+    // 調度板看別天時，急診刀分頁一樣同步今天的急診刀（2026-12-30 Tim：急診刀空白）
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 450, erq: orLive.erq.concat([{ r: 'ER', s: '假癸', op: 'PCN', t: '急診(一般)', st: '未開始', ps: '06:10', ad: orLive.date, up: false, q: -1 }]) });
+    await p.click('[data-act="tab"][data-k="er"]');
+    await p.evaluate(async () => { await liveCheck(true); });
+    for (let t = 0; t < 20 && !db['er/list'].items.some(e => e.s === '假癸'); t++) await p.waitForTimeout(300);
+    assert.ok(db['er/list'].items.some(e => e.s === '假癸' && e.n === '智慧手術室'), '看別天時急診刀也同步');
+    assert.ok(/智慧手術室急診刀 3 台/.test(await p.textContent('#liveEr')), '看別天時急診刀分頁也有智慧手術室那行');
+    await p.click('[data-act="tab"][data-k="plan"]');
     // 明天刀房檢查：智慧手術室明天名單還沒出現 → 尚未上線；出現後比對台數
     {
       const n1 = new Date(); let t = new Date(n1.getFullYear(), n1.getMonth(), n1.getDate() + 1); if (t.getDay() === 0) t = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
