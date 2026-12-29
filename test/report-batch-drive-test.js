@@ -86,3 +86,8 @@ console.log('✓ report-batch-drive-test 全部通過');
   const m = ps.match(/'report-fulltext' = @\{[\s\S]*?\n  \}/);
   assert.ok(m && /HisTimeOptions = '所有院區已完成\(2年內\),所有院區已完成\(2年以上\)'/.test(m[0]), '整份全文要有年份範圍');
 }
+{ // 去識別化版要遮掉全文裡的身分證號與病歷號（2026-12-29）
+  const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'report-batch', 'report-batch.ps1'), 'utf8');
+  assert.ok(/function Mask-Text[\s\S]*?\$TwIdRe, '\[身分證號\]'/.test(ps) && /Mask-Text \(\[string\]\$p\.Value\)/.test(ps), '去識別化版要遮身分證號與病歷號');
+  assert.ok(/function Get-SumFieldNames[\s\S]*?'ReportText'/.test(ps), '病歷彙總一定存整份全文');
+}

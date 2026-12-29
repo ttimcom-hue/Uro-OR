@@ -1,5 +1,5 @@
 # 病歷彙總（-Summary）模擬：假網頁從起始畫面走一遍（填病歷號 → 查詢 → 申請單選理由 → 確認 → 彙總表 → 檢驗），全部假資料
-# 由 test/report-batch-sum-sim-test.js 呼叫（要 pwsh）。qrylab 那段用假的（另有測試），這裡只驗網頁流程。
+# 由 test/report-batch-sum-sim-test.js 呼叫（要 pwsh）。qrylab 用假的 RbHis 類別（種類選單、年份、列表、全文、病歷號欄、身分證號格）。
 param([string]$Scenario = 'ok')
 $ErrorActionPreference = 'Stop'
 $src = Join-Path $PSScriptRoot '..\his-tools\report-batch\report-batch.ps1'
@@ -9,29 +9,60 @@ foreach ($st in $ast.EndBlock.Statements) {
   if ($st -is [System.Management.Automation.Language.FunctionDefinitionAst]) { . ([ScriptBlock]::Create($st.Extent.Text)) }
   elseif ($st -is [System.Management.Automation.Language.AssignmentStatementAst] -and $st.Left.Extent.Text -match '^\$(Cfg|Sources|His|Inh|Sum|TwIdRe|SumLabels|script:DomErr)') { . ([ScriptBlock]::Create($st.Extent.Text)) }
 }
-$Cfg.OutDir = [IO.Path]::GetTempPath(); $Max = 0; $Deid = $false; $Yes = $true; $ListOnce = $false
+$Cfg.OutDir = Join-Path ([IO.Path]::GetTempPath()) ('rbsim_' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $Cfg.OutDir | Out-Null; $Cats = ''; $Max = 0; $Deid = $false; $Yes = $true; $ListOnce = $false
 function Start-Sleep { }
 function Write-Audit($f) { $script:Audit += , $f }
 function Save-Rows($rows, $outCsv, $runId) { $script:Saved += @($rows); return $outCsv }
-# 假 qrylab：已開著的視窗（oldopen）、剛打開時還留上一位的病歷號（stale）、別人（other）、前面補 0（zero）
-$script:OldOpen = ($Scenario -eq 'oldopen'); $script:Reads = 0; $script:Closed = 0
+# 假 qrylab（RbHis 換成假的 C# 類別，報告種類、年份、列表、全文、病歷號欄、身分證號格都是假資料）
+Add-Type -TypeDefinition @"
+using System; using System.Collections.Generic;
+public static class RbHis {
+  public static string[] Cats = new string[0]; public static int CatSel = 0; public static string[] Times = new string[0]; public static int TimeSel = 0;
+  public static Dictionary<string,int> Counts = new Dictionary<string,int>(); public static int Listed = 0; public static string Text = "";
+  public static string Mrn = ""; public static bool MrnVisible = true; public static int StaleReads = 0; public static string OldMrn = "";
+  public static string IdCell = ""; public static string NameCell = ""; public static bool Visible = true; public static bool NoSelect = false;
+  public static string[] ComboItems(IntPtr h) { return h.ToInt32() == 64 ? Cats : Times; }
+  public static int ComboSel(IntPtr h) { return h.ToInt32() == 64 ? CatSel : TimeSel; }
+  public static void SelectCombo(IntPtr h, int k) { if (NoSelect) return; if (h.ToInt32() == 64) CatSel = k; else TimeSel = k; }
+  public static void ClickButton(IntPtr h) { if (h.ToInt32() == 68) { int n; Listed = Counts.TryGetValue(Cats[CatSel] + "|" + Times[TimeSel], out n) ? n : 0; } }
+  public static int ListCount(IntPtr h) { return Listed; }
+  public static void KeyToRow(IntPtr h, int i) { Text = "假報告 " + Cats[CatSel] + " " + Times[TimeSel] + " 第" + i + "份 Impression: normal"; }
+  public static string GetText(IntPtr h) { int v = h.ToInt32(); if (v == 50) return Text; if (v == 103) { if (StaleReads > 0) { StaleReads--; return OldMrn; } return Mrn; } if (v == 200) return IdCell; if (v == 201) return NameCell; return ""; }
+  public static bool IsWindowVisible(IntPtr h) { return h.ToInt32() == 103 ? MrnVisible : Visible; }
+  public static bool IsWindow(IntPtr h) { return true; }
+  public static IntPtr[] Children(IntPtr h) { return new IntPtr[] { new IntPtr(200), new IntPtr(201) }; }
+  public static IntPtr FindByText(IntPtr h, string t) { return IntPtr.Zero; }
+  public static bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l) { return true; }
+}
+"@
+$script:OldOpen = ($Scenario -eq 'oldopen'); $script:Closed = 0
 function Get-QryForms { if ($script:OldOpen) { return @([IntPtr]7) }; return @() }
 function Close-Qry([IntPtr]$w = [IntPtr]::Zero) { $script:Closed++; $script:OldOpen = $false; return $true }
-function Wait-QryOpen { if ($script:LabClicks -gt 0) { return @{ Win = [IntPtr]1; Mrn = [IntPtr]2 } }; return $null }
-function Read-QryMrn($c) {
-  $script:Reads++
+function Get-QryTextBoxes([IntPtr]$w) { return @([IntPtr]50) }
+function Click-Row([IntPtr]$lv, [int]$i, [int]$x) { [RbHis]::KeyToRow($lv, $i); return $true }
+function Wait-ListStable([IntPtr]$lv) { return [RbHis]::ListCount($lv) }
+function Wait-QryOpen {
+  if ($script:LabClicks -le 0) { return $null }
+  $id = if ($script:PageMrn -eq '90000001') { 'A123456789' } else { 'B234567890' }
+  [RbHis]::Cats = @('全部類別', '病理', 'X光', 'ECHO'); if ($Scenario -eq 'noall') { [RbHis]::Cats = @('病理', 'X光') }
+  [RbHis]::CatSel = 1; [RbHis]::Times = @('本院區已完成', '所有院區已完成(2年內)', '所有院區已完成(2年以上)'); [RbHis]::TimeSel = 0
+  [RbHis]::Counts.Clear(); [RbHis]::Counts['全部類別|所有院區已完成(2年內)'] = 2; [RbHis]::Counts['全部類別|所有院區已完成(2年以上)'] = 1; [RbHis]::Counts['病理|所有院區已完成(2年內)'] = 1
+  [RbHis]::Text = '上一位的假報告'; [RbHis]::Mrn = $script:PageMrn; [RbHis]::MrnVisible = $true; [RbHis]::IdCell = ''; [RbHis]::NameCell = ''; [RbHis]::NoSelect = ($Scenario -eq 'nosel')
   switch ($Scenario) {
-    'stale' { if ($script:Reads -le 3) { return '90000099' }; return $script:PageMrn }
-    'other' { return '90000099' }
-    'zero'  { return '00' + $script:PageMrn }
-    default { return $script:PageMrn }
+    'stale' { [RbHis]::StaleReads = 3; [RbHis]::OldMrn = '90000099' }
+    'other' { [RbHis]::Mrn = '90000099' }
+    'zero'  { [RbHis]::Mrn = '00' + $script:PageMrn }
+    'idname'    { [RbHis]::MrnVisible = $false; [RbHis]::IdCell = $id; [RbHis]::NameCell = '王小明 男 65歲' }
+    'idwrong'   { [RbHis]::MrnVisible = $false; [RbHis]::IdCell = 'C187654321'; [RbHis]::NameCell = '王小明' }
+    'namewrong' { [RbHis]::MrnVisible = $false; [RbHis]::IdCell = $id; [RbHis]::NameCell = '李大華' }
+    'noid'      { [RbHis]::MrnVisible = $false; [RbHis]::IdCell = $id; [RbHis]::NameCell = '王小明' }
   }
+  return @{ Win = [IntPtr]1; Mrn = [IntPtr]103; Category = [IntPtr]64; Time = [IntPtr]63; Query = [IntPtr]68; List = [IntPtr]70 }
 }
-function Get-QryIdName($w) { return @{ Id = ''; Name = '' } }
-function Collect-SumPatient($c, $Src, $mrn, $page, $runId, $use, $fieldNames, $rows) { $script:CollectCut = $false; $script:Collected += , $mrn; return 2 }
+if ($Scenario -eq 'cats') { $Cats = '病理,CT' }
 function Read-Host { throw 'Read-Host 不應該被叫到（-Yes）' }
 function Init-HisApi { }
-$script:Audit = @(); $script:Saved = @(); $script:Collected = @(); $script:LabClicks = 0; $script:PageMrn = ''
+$script:Audit = @(); $script:Saved = @(); $script:LabClicks = 0; $script:PageMrn = ''
 
 # ---- 假網頁 ----
 function New-Coll($items) { $o = [pscustomobject]@{ length = @($items).Count; _i = @($items) }; $o | Add-Member ScriptMethod item { param($i) $this._i[$i] }; return $o }
@@ -67,7 +98,8 @@ function Build-Docs {
     $main = New-Doc 'https://x/EPR/reasons.asp' $els '病歷借閱申請單 請選擇調閱理由'
   } elseif ($script:State -eq 'summary') {
     $fakeId = if ($script:Asked -eq '90000001') { 'A123456789' } else { 'B234567890' }
-    $main = New-Doc 'https://x/EPR/main.asp' @((New-El 'TD' @{} '檢驗' $null)) ("病歷彙總表 王小明 $fakeId 檢驗 藥")
+    $pageTxt = if ($Scenario -eq 'noid') { '病歷彙總表 王小明 檢驗 藥' } else { "病歷彙總表 王小明 $fakeId 檢驗 藥" }
+    $main = New-Doc 'https://x/EPR/main.asp' @((New-El 'TD' @{} '檢驗' $null)) $pageTxt
   } else { $main = New-Doc 'https://x/EPR/main.asp' @() '' }
   return @($top, $main)
 }
@@ -76,6 +108,13 @@ function Get-SumDocs { return (Build-Docs) }
 $script:Want = '教學研究'
 
 $S = $Sources['exam-reports']; $S.Name = 'exam-reports'
-$ids = if ($Scenario -eq 'two') { @('90000001', '90000002') } else { @('90000001') }
+if ($Scenario -eq 'resume') { Set-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done.txt') -Value '90000001' -Encoding UTF8 }
+$ids = if ($Scenario -eq 'two' -or $Scenario -eq 'resume') { @('90000001', '90000002') } else { @('90000001') }
 Invoke-HisSummary $S 'research' 'IRB-TEST-1' '教學研究' $ids 'sim' *>&1 | ForEach-Object { "$_" }
-"RESULT collected=$($script:Collected -join ',') lab=$($script:LabClicks) closed=$($script:Closed) state=$($script:State) audit=$($script:Audit.Count)"
+$okRows = @($script:Saved | Where-Object { $_.Status -eq 'OK' })
+$collected = @($okRows | ForEach-Object { $_.PatientId } | Select-Object -Unique) -join ','
+"ROWS ok=$($okRows.Count) full=$(@($okRows | Where-Object { $_.ReportText -like '假報告*' }).Count) nocat=$(@($script:Saved | Where-Object { $_.Status -eq 'NO_CATEGORY' }).Count) cats=$((@($okRows | ForEach-Object { $_.Category } | Select-Object -Unique)) -join '/')"
+$doneNow = @(Get-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done.txt') -ErrorAction SilentlyContinue) -join ','
+Remove-Item -LiteralPath $Cfg.OutDir -Recurse -Force
+"DONE $doneNow"
+"RESULT collected=$collected lab=$($script:LabClicks) closed=$($script:Closed) state=$($script:State) audit=$($script:Audit.Count)"
