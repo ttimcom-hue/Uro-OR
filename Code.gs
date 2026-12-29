@@ -461,8 +461,30 @@ function meetingCalRead(){const R=calRead_(),items=[],duty={},lv={};let ts=0;
   confItems_(R.conf).forEach(x=>items.push({...x,sk:'conf'}));
   /* 上傳與 Drive 讀到的檔案清單（入口、行事曆列出來可刪除；只有班表、沒有會議的檔案也列） */
   const files=Object.keys(R).filter(k=>/^[ufwlt]:/.test(k)).map(k=>{const o=R[k],D=dutyFix_(o.duty,o.src,o.ts);
-    return{k,src:o.src||k,ts:o.ts||0,n:(o.items||[]).length,err:o.err||'',retry:o.v===0&&(o.tries||0)<3,duty:D&&D.year?D.year+'-'+String(D.month).padStart(2,'0'):'',how:D?D.how||'':'',dn:D?dutyMax_(D):0,lv:(o.leaves||[]).length}}).sort((a,b)=>b.ts-a.ts);
+    return{k,src:o.src||k,ts:o.ts||0,old:calOld_(k,o,Date.now())?1:0,gone:o.gone?1:0,n:(o.items||[]).length,err:o.err||'',retry:o.v===0&&(o.tries||0)<3,duty:D&&D.year?D.year+'-'+String(D.month).padStart(2,'0'):'',how:D?D.how||'':'',dn:D?dutyMax_(D):0,lv:(o.leaves||[]).length}}).sort((a,b)=>b.ts-a.ts);
   return{ts,ai:!!aiKey_(),files,confTs:(R.conf&&R.conf.ts)||0,tuaTs:(R.tua&&R.tua.ts)||0,acc,items,duty,leaves:Object.values(lv).sort((a,b)=>a.from<b.from?-1:1)}}
+/* 讀完很久的上傳檔案（Tim 2026-12-29：避免雲端太滿）：
+   calOld_＝讀成功（沒有 err；Drive 檔要兩次 AI 都成功 v5）、讀完超過 CAL_TRASH_DAYS 天 → 入口、行事曆的檔案清單收起來。
+   calTidy_（每天一次，meetingCal 排程）：其中檔案裡最晚的日期（會議、值班月份、休假）也過了 CAL_TRASH_DAYS 天的，原檔移到雲端硬碟垃圾桶（30 天內可救回）；
+   只動「科務收件匣」裡的檔案與程式自己存的會議附件，晨會資料夾不動。讀到的會議、值班、休假留在 meeting_cal，只拿掉檔案連結。 */
+const CAL_TRASH_DAYS=30;
+function calOld_(k,o,now){if(!o||o.err||!/^[ufwlt]:/.test(k))return false;if(/^f:/.test(k)&&(o.v||0)<5)return false;return(o.ts||0)>0&&o.ts<now-CAL_TRASH_DAYS*864e5}
+function calLastDay_(o){let m='';const up=d=>{d=String(d||'').slice(0,10);if(/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>m)m=d};
+  (o.items||[]).forEach(x=>{up(x.d);up(x.end)});(o.leaves||[]).forEach(l=>{up(l.from);up(l.to);(l.subs||[]).forEach(x=>{up(x.from);up(x.to)})});
+  const D=o.duty;if(D&&D.year&&D.month){const e=new Date(D.year,D.month,0);up(D.year+'-'+String(D.month).padStart(2,'0')+'-'+String(e.getDate()).padStart(2,'0'))}return m}
+function calTrashable_(k,o,now){if(!calOld_(k,o,now)||!o.file||!o.file.id||o.gone||o.tidy)return'';if(/^f:/.test(k))return'drive';if(!/^u:/.test(k)||!o.file.own)return'';
+  const cut=new Date(now-CAL_TRASH_DAYS*864e5).toISOString().slice(0,10),last=calLastDay_(o);return last&&last<cut?'att':''}
+function calTidy_(force){const P=PropertiesService.getScriptProperties(),day=new Date().toISOString().slice(0,10);if(!force&&P.getProperty('CAL_TIDY_DAY')===day)return 0;P.setProperty('CAL_TIDY_DAY',day);
+  const R=calRead_(),now=Date.now(),inbox=inboxFolder_(),cut=new Date(now-CAL_TRASH_DAYS*864e5).toISOString().slice(0,10);let n=0;
+  Object.keys(R).forEach(k=>{const o=R[k],how=calTrashable_(k,o,now);if(!how)return;
+    if(how==='drive'){const last=calLastDay_(o);if(last&&last>=cut)return}
+    try{if(how==='drive'){const f=DriveApp.getFileById(o.file.id),ps=f.getParents();let inIn=false;while(ps.hasNext())if(ps.next().getId()===inbox)inIn=true;
+        if(!inIn){calWrite_(k,{...o,tidy:'skip'});return}f.setTrashed(true)}
+      else{const r=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+o.file.id,{method:'patch',contentType:'application/json',payload:JSON.stringify({trashed:true}),headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true});
+        if(r.getResponseCode()>=300&&r.getResponseCode()!==404)throw new Error('附件移到垃圾桶失敗 '+r.getResponseCode())}
+      calWrite_(k,{...o,file:null,gone:now});n++;console.log('讀完超過 '+CAL_TRASH_DAYS+' 天，移到垃圾桶：'+(o.file.name||o.src))}
+    catch(e){console.log('移到垃圾桶失敗',o.src,e);calWrite_(k,{...o,tidy:'fail'})}});
+  return n}
 const MTG_PDF_RE=/開會行程|會議行程|行程表|人力表|行事曆|值班|班表/;
 /* Drive 檔案要不要再讀：
    v5＝兩次 AI 都成功；有一次失敗（err）存 v0，下次排程重讀，最多 3 次。
@@ -486,6 +508,7 @@ function meetingCal(){if(!aiKey_())return meetingCalRead();const t0=Date.now(),R
   // 2) 學會日期：每 7 天用網路搜尋更新一次
   // 2) 醫學會、TUA 行事曆、錄取名單：每 CONF_DAYS 天（預設 3 天）上網更新一次
   if(Date.now()-t0<200000){try{confRefresh_(false)}catch(e){console.log('學會',e)}}
+  if(Date.now()-t0<260000){try{calTidy_()}catch(e){console.log('清理舊檔',e)}}
   return meetingCalRead()}
 /* 網站上傳（行事曆「匯入活動」）：要登入；只存辨識出的會議，不存檔案 */
 function meetingUpload_(b){if(authOn()&&!sessEmail_(b.sess))throw new Error('請先登入');if(!aiKey_())throw new Error('Apps Script 還沒設定 CLAUDE_API_KEY 或 GEMINI_KEY');

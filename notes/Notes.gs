@@ -195,6 +195,7 @@ function processFilesToNotes() {
     return;
   }
   const sp = PropertiesService.getScriptProperties();
+  try { tidyProcessed_(sp); } catch (e) { Logger.log('清理已處理資料夾失敗：' + e); }
   let label = '系統初始化';
   try {
     const br = loadJson_(sp, BREAKER_KEY, {});
@@ -423,6 +424,38 @@ function collectBookFolder_(folder, depth, keep, out, done, seen) {
 
 function doneIds_() {
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(DONE_IDS_KEY) || '[]'); } catch (e) { return []; }
+}
+
+// 讀完超過 CONFIG.TRASH_DONE_DAYS 天的原檔移到垃圾桶（避免雲端硬碟太滿；一天最多做一次）
+function tidyProcessed_(sp) {
+  const days = +CONFIG.TRASH_DONE_DAYS || 0;
+  if (days <= 0) return 0;
+  const today = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
+  if (sp.getProperty('NOTE_TIDY_DAY') === today) return 0;
+  sp.setProperty('NOTE_TIDY_DAY', today);
+  const me = Session.getEffectiveUser().getEmail();
+  const list = [], byId = {};
+  const it = DriveApp.getFolderById(secret_('PROCESSED_FOLDER_ID')).getFiles();
+  while (it.hasNext()) {
+    const f = it.next();
+    const sc = f.getMimeType() === 'application/vnd.google-apps.shortcut';
+    let owner = '';
+    try { owner = f.getOwner() ? f.getOwner().getEmail() : ''; } catch (e) {}
+    const x = { id: f.getId(), name: f.getName(), kind: sc ? '' : browseKind_(f), shortcut: sc, owner: owner, desc: f.getDescription() || '', updated: f.getLastUpdated().getTime() };
+    list.push(x); byId[x.id] = f;
+  }
+  const ids = tidyPickOld_(list, Date.now(), days, me);
+  ids.forEach(id => { try { byId[id].setTrashed(true); Logger.log('讀完超過 ' + days + ' 天，移到垃圾桶：' + byId[id].getName()); } catch (e) { Logger.log('移到垃圾桶失敗：' + e); } });
+  return ids.length;
+}
+
+// 完成時在原檔說明記下日期，之後依這天判斷要不要移到垃圾桶
+function markFinished_(id) {
+  try {
+    const f = DriveApp.getFileById(id);
+    const d = String(f.getDescription() || '').replace(/\n?筆記完成：\d{4}-\d{2}-\d{2}/g, '');
+    f.setDescription((d ? d + '\n' : '') + '筆記完成：' + Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd'));
+  } catch (e) {}
 }
 
 // 做完但沒辦法移走的檔案記下來，下次不再處理（指令碼屬性上限約 9 KB：太多就丟掉最舊的）
@@ -1278,12 +1311,12 @@ function finishJob_(job, sp, ctxs) {
   // 主檔：一般檔案移到已處理；捷徑只移捷徑；資料夾捷徑裡的原檔不動、記在已處理清單；移不動（沒有權限）也記下來，避免一直重做
   if (job.keep) markDone_(job.fileId);
   else {
-    try { DriveApp.getFileById(job.handleId || job.fileId).moveTo(processed); } catch (e) { Logger.log('歸檔失敗，記在已處理清單：' + e); markDone_(job.fileId); }
+    try { DriveApp.getFileById(job.handleId || job.fileId).moveTo(processed); markFinished_(job.handleId || job.fileId); } catch (e) { Logger.log('歸檔失敗，記在已處理清單：' + e); markDone_(job.fileId); }
   }
   sp.deleteProperty(FORM_META_PREFIX + job.fileId);
   if (job.handleId) sp.deleteProperty(FORM_META_PREFIX + job.handleId);
   (job.slidesIds || []).forEach(id => {
-    try { DriveApp.getFileById(id).moveTo(processed); } catch (e) { Logger.log('歸檔失敗：' + e); }
+    try { DriveApp.getFileById(id).moveTo(processed); markFinished_(id); } catch (e) { Logger.log('歸檔失敗：' + e); }
     sp.deleteProperty(FORM_META_PREFIX + id);
   });
   sp.deleteProperty(JOB_KEY);

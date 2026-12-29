@@ -2573,3 +2573,20 @@ function mergeNotes_(rows, hist, o) {
   // 沒有看得到的連結就不列（自己上傳的照列，才知道做完了）
   return { items: out.filter(x => x.mine || Object.keys(x.links).length), failed: failed };
 }
+
+// ---------- 讀完很久的原檔移到垃圾桶（Notes.gs 的 tidyProcessed_）----------
+// 只挑「已處理」資料夾裡程式帳號自己的錄音、影片、投影片、PDF；失敗的、捷徑、逐字稿等產出檔不動。
+// 完成時間：finishJob_ 寫在檔案說明的「筆記完成：YYYY-MM-DD」；舊檔沒有這行就用最後修改時間。
+function tidyPickOld_(files, now, days, me) {
+  const cut = now - days * 86400000;
+  const owner = String(me || '').toLowerCase();
+  return (files || []).filter(f => {
+    if (!f || !f.id || !f.kind || f.shortcut || !owner) return false;
+    if (String(f.owner || '').toLowerCase() !== owner) return false;
+    if (/^\[失敗\]/.test(f.name || '')) return false;
+    if (/^(逐字稿_|圖片索引_|補強分析_|轉檔暫存_|畫面投影片_)/.test(f.name || '')) return false;
+    const m = String(f.desc || '').match(/筆記完成：(\d{4}-\d{2}-\d{2})/);
+    const done = m ? Date.parse(m[1] + 'T00:00:00+08:00') : +f.updated || 0;
+    return done > 0 && done < cut;
+  }).map(f => f.id);
+}
