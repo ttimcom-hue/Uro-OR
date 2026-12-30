@@ -36,6 +36,7 @@ const key = post({ action: 'ortok', sess: sOk }).value.key;
 const data = { date: '2026-12-28', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '急刀', ps: '08:30', pe: '10:00', as: '08:41', ae: '', name_patient: '測試甲', no_rec_patient: '90000001' }], er: [{ w: 48, r: 'R6', s: '假乙', ps: '13:00', diagnosis: '假診斷' }] };
 assert.strictEqual(post({ action: 'orLive', key: 'or-fake', data }).err, 'auth');
 assert.strictEqual(post({ action: 'orLive', key: sOk, data }).err, 'auth', '登入 sess 不能當上傳金鑰');
+assert.ok(/function Mrn-Code[\s\S]*% 4096/.test(require('fs').readFileSync(require('path').join(__dirname,'..','his-tools/or-sync/or-live.ps1'),'utf8')), 'or-live 病歷號在院內換成 4 位代碼');
 // 2. 白名單：多的欄位（姓名、病歷號、診斷）丟掉；6 位以上數字拒收；日期格式不對拒收
 const up = post({ action: 'orLive', key, data });
 assert.ok(up.ok && up.value.ts, JSON.stringify(up));
@@ -55,8 +56,8 @@ assert.ok(!/測試甲|90000001/.test(JSON.stringify(store)));
 assert.strictEqual(post({ action: 'orLive', key, data: Object.assign({}, data, { tmr: { date: '2026-12-29', rows: [{ op: 'x 1234567' }] } }) }).err, 'mrn');
 post({ action: 'orLive', key, data });
 // 2c. 過去日期（術房清單）：只收房號、主刀、術式、刀種、狀態；姓名病歷號丟掉、6 位以上數字拒收
-post({ action: 'orLive', key, data: Object.assign({}, data, { past: [{ date: '2026-12-27', rows: [{ r: 'R16', s: '假主治', op: 'TURP', t: '常規刀', st: '完成', name_patient: '測試甲', no_rec_patient: '90000001' }] }, { date: 'bad', rows: [] }] }) });
-assert.deepStrictEqual(store['orauto/live'].past, [{ date: '2026-12-27', rows: [{ r: 'R16', s: '假主治', op: 'TURP', t: '常規刀', st: '完成' }] }]);
+post({ action: 'orLive', key, data: Object.assign({}, data, { past: [{ date: '2026-12-27', rows: [{ r: 'R16', s: '假主治', op: 'TURP', t: '常規刀', st: '完成', name_patient: '測試甲', no_rec_patient: '90000001' }, { r: 'R7', p: '990123', s: '假主治', op: 'URS', t: '常規刀', st: '完成' }, { r: 'R8', p: '90000001', s: '假主治', op: 'PCNL', t: '常規刀', st: '完成' }] }, { date: 'bad', rows: [] }] }) });
+assert.deepStrictEqual(store['orauto/live'].past, [{ date: '2026-12-27', rows: [{ r: 'R16', s: '假主治', op: 'TURP', t: '常規刀', st: '完成' }, { r: 'R7', p: '990123', s: '假主治', op: 'URS', t: '常規刀', st: '完成' }, { r: 'R8', s: '假主治', op: 'PCNL', t: '常規刀', st: '完成' }] }], '病人代碼只收 99＋4 位，原始病歷號丟掉');
 assert.ok(!/測試甲|90000001/.test(JSON.stringify(store)));
 assert.strictEqual(post({ action: 'orLive', key, data: Object.assign({}, data, { past: [{ date: '2026-12-27', rows: [{ op: 'x 1234567' }] }] }) }).err, 'mrn');
 post({ action: 'orLive', key, data });

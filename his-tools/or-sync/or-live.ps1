@@ -9,7 +9,7 @@
   or-live.ps1 — 智慧手術室 → 刀房調度板「📡 各房即時進度」（泌尿科當天）
   ------------------------------------------------------------------
   資訊室 2026-12-28 同意的範圍：唯讀、只取本科當天（和隔天）的房號、主刀、術式、預計／實際時間，
-  不取病人姓名和病歷號，結果顯示在要登入的科內調度網站。
+  不取病人姓名；病歷號只在這台電腦換成 4 位病人代碼（推不回病歷號，2026-12-30 資訊室同意）再上傳，用來和 HIS 刀表對同一台。結果顯示在要登入的科內調度網站。
   做的事：
     ① POST 院內智慧手術室 API（只用「查詢」：SysFormPara01、FormIccHomeDetail、ListIccChartPatiDetail、ListIccHomeCountDetail、ListOpSche 術房清單）
     ② 在這台電腦上「只挑」房號、主刀、術式、刀種、預計／實際起訖時間（白名單），其他欄位（姓名、病歷號、床號、生日、診斷…）直接丟掉，
@@ -93,6 +93,20 @@ function HM($s) {
 # 申請日期 → yyyy-MM-dd（民國 1151229、2026/12/29、2026-12-29 都收；看不懂就空白）。急診刀表用「送單日＋送單時＋主治」辨識同一台
 function Ymd($v) { $t = [string]$v; if ($t -match '^(\d{3})(\d{2})(\d{2})$') { return ('{0}-{1}-{2}' -f ([int]$Matches[1] + 1911), $Matches[2], $Matches[3]) }; if ($t -match '^(\d{4})[-/](\d{1,2})[-/](\d{1,2})') { return ('{0}-{1:D2}-{2:D2}' -f $Matches[1], [int]$Matches[2], [int]$Matches[3]) }; return '' }
 function Prop($o, [string]$k) { if ($null -eq $o) { return $null }; $p = $o.PSObject.Properties[$k]; if ($p) { return $p.Value }; return $null }
+# 病人代碼（2026-12-30 Tim：資訊室同意）：病歷號只在這台電腦換成 99＋4 位代碼（和 or-sync／調度板 ptag 同一套 FNV-1a 12 bits，約 4 千種、推不回病歷號），只上傳代碼，病歷號本身不存、不上傳、不印
+function Mrn-Code([string]$mrn) {
+  [uint64]$h = 2166136261
+  foreach ($ch in $mrn.Trim().ToCharArray()) { $h = $h -bxor [uint64][int]$ch; $h = ($h * 16777619) % 4294967296 }
+  return ('99{0:D4}' -f [int]($h % 4096))
+}
+$script:PKey = $null
+function Ptag-Of($x) {
+  if ($null -eq $x) { return '' }
+  $ks = @(); if ($script:PKey) { $ks += $script:PKey }
+  $ks += @($x.PSObject.Properties | ForEach-Object { $_.Name } | Where-Object { $_ -match '^(no_?rec_?pati(ent)?|rec_?no|no_?rec|chart_?no|no_?chart|chartno|id_?chart|chr_?no|no_?chr|pati_?no|no_?pati|id_?pati|pati_?id|patient_?id|mrn|patino|chno)$' })
+  foreach ($k in $ks) { $v = ([string](Prop $x $k)).Trim(); if ($v -match '^[A-Za-z]?\d{6,10}$') { $script:PKey = $k; return (Mrn-Code $v) } }
+  return ''
+}
 function Keys($o) { if ($null -eq $o) { return '(無)' }; return (($o.PSObject.Properties | ForEach-Object { $_.Name }) -join ', ') }
 
 # 只讀的 POST（院內直連，不走 proxy）；回傳 Data。失敗丟出例外（訊息不含資料內容）
@@ -127,9 +141,9 @@ function Chart-Of([string]$date, $sid, [switch]$Show) {
     $d = @(Icc '/ListIccChartPatiDetail' @{ date_op = $date; scheduleid = $sid })
     if ($d.Count) {
       $x = $d[0]
-      if ($Show) { Write-Host ('  每台細節的欄位：' + (Keys $x)) }
+      if ($Show) { Write-Host ('  每台細節的欄位：' + (Keys $x)); $null = Ptag-Of $x; Write-Host ('  病人代碼來源欄位：' + $(if ($script:PKey) { $script:PKey + '（只上傳 4 位代碼）' } else { '找不到' })) }
       $ops = @(); foreach ($on in @('operationName1', 'operationName2', 'operationName3', 'operation')) { $v = Clean (Prop $x $on) 60; if ($v -and $ops -notcontains $v) { $ops += $v } }
-      $c = @{ op = Clean ($ops -join ' + ') 80; s = Clean (Prop $x 'name_med') 12; vs = Clean (Prop $x 'name_vs') 12; t = Clean (Prop $x 'type_op') 10; med = Clean (Prop $x 'type_med') 20 }
+      $c = @{ p = (Ptag-Of $x); op = Clean ($ops -join ' + ') 80; s = Clean (Prop $x 'name_med') 12; vs = Clean (Prop $x 'name_vs') 12; t = Clean (Prop $x 'type_op') 10; med = Clean (Prop $x 'type_med') 20 }
     }
   } catch { if ($Show) { Write-Host ('  每台細節讀不到：' + (Clean $_.Exception.Message 120)) } }
   $script:Chart[$k] = $c
@@ -159,7 +173,8 @@ function Collect([switch]$Show) {
       if ($c) { $s = $c.s; if (-not $s) { $s = $c.vs }; $op = $c.op; $t = $c.t }
       if (-not $s) { $s = Clean (Prop $it 'name_vs') 12 }
       if (-not $t) { $t = Clean (Prop $it 'type_op') 10 }
-      $rooms += [ordered]@{ r = $rn; s = $s; op = $op; t = $t; ps = (HM (Prop $it 'time_plan_s')); pe = (HM (Prop $it 'time_plan_e')); as = (HM (Prop $it 'time_act_s')); ae = (HM (Prop $it 'time_act_e')) }
+      $p = ''; if ($c) { $p = $c.p }; if (-not $p) { $p = Ptag-Of $it }
+      $rooms += [ordered]@{ r = $rn; p = $p; s = $s; op = $op; t = $t; ps = (HM (Prop $it 'time_plan_s')); pe = (HM (Prop $it 'time_plan_e')); as = (HM (Prop $it 'time_act_s')); ae = (HM (Prop $it 'time_act_e')) }
     }
   }
   # 急診刀等待超過 24／48 小時（全院名單 → 只留本科，只取房號、主刀、預計時間）
@@ -311,7 +326,7 @@ function Past([switch]$Show) {
   $out = @()
   for ($k = 1; $k -le [Math]::Min(7, $n); $k++) {
     $d = (Get-Date).AddDays(-$k).ToString('yyyy-MM-dd'); $rows = @()
-    foreach ($x in @(Sche-Raw $d -Show:$Show)) { $rows += [ordered]@{ r = (Pick $x @('name_room', 'room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = (Pick $x @('type_op') 10); st = (Pick $x @('status_op') 10) } }
+    foreach ($x in @(Sche-Raw $d -Show:$Show)) { $rows += [ordered]@{ r = (Pick $x @('name_room', 'room') 12); p = (Ptag-Of $x); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = (Pick $x @('type_op') 10); st = (Pick $x @('status_op') 10) } }
     $out += [ordered]@{ date = $d; rows = $rows }
   }
   return $out
