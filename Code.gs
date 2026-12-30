@@ -1006,7 +1006,11 @@ function orTmap_(){try{const m=JSON.parse(dataGet_(OR_TMAP_KEY)||'{}');return m&
 function orTmapSet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const m=orTmap_(),t=String(b.t||'').replace(/[\r\n\t]+/g,' ').replace(/\d{6,}/g,'#').trim().slice(0,20),c=String(b.c||'');if(!t)throw new Error('t');if(c==='')delete m[t];else if(/^[ugre]$/.test(c))m[t]=c;else throw new Error('c');if(Object.keys(m).length>200)throw new Error('max');dataSet_(OR_TMAP_KEY,JSON.stringify(m));return m}
 // 院內電腦有送、但金鑰不對（rep＝已換新的舊金鑰、bad＝不認得）：只記時間與原因，5 分鐘寫一次
 function orLiveRej_(key){try{const P=PropertiesService.getScriptProperties(),now=Date.now(),o=JSON.parse(P.getProperty('orliveRej')||'null');let m={};try{m=JSON.parse(P.getProperty('orupRep')||'{}')||{}}catch(x){}const h=key?sessHash_(String(key)):'',why=h&&m[h]?'rep':'bad';if(o&&o.why===why&&now-o.ts<5*6e4)return;P.setProperty('orliveRej',JSON.stringify({ts:now,why,rep:h&&m[h]||0}))}catch(x){}}
-function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');let rj=null;try{rj=JSON.parse(PropertiesService.getScriptProperties().getProperty('orliveRej')||'null')}catch(x){}if(rj&&v&&rj.ts<v.ts)rj=null;
+// 不登入（2026-12-30 Tim 卡片「資訊室同意，開放完整版」）：只給今天泌尿科各房的房號、主治、術式、刀種、預計／實際時間；
+// 伺服器端就拿掉病人代碼 p、核對旗標、急診刀、全院台數、過去／明天、刀種對照與拒收紀錄。只能看：網頁不登入不同步、不存檔。
+function orLivePub_(v,b){if(!v||!Array.isArray(v.rooms))return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts,pub:true};const H=x=>/^\d{2}:\d{2}$/.test(String(x||''))?String(x):'',S=(x,n)=>String(x==null?'':x).slice(0,n);
+  return{pub:true,ts:v.ts,date:v.date,tdv:v.tdv===true,rooms:v.rooms.filter(x=>!v.tdv||x.td).map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps),pe:H(x.pe),as:H(x.as),ae:H(x.ae),...(v.tdv?{td:true}:{})}))}}
+function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))return orLivePub_(JSON.parse(dataGet_(OR_LIVE_KEY)||'null'),b);const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');let rj=null;try{rj=JSON.parse(PropertiesService.getScriptProperties().getProperty('orliveRej')||'null')}catch(x){}if(rj&&v&&rj.ts<v.ts)rj=null;
   if(!v)return rj?{ts:0,rej:rj}:null;if(+b.since&&v.ts<=+b.since)return rj?{ts:v.ts,rej:rj}:{ts:v.ts};return Object.assign({},v,rj?{rej:rj}:{},{tmap:orTmap_()})}
 // ===== 遠端請院內電腦「馬上從 HIS 更新刀表」：只能觸發固定的 or-auto 單輪（院內照共用電腦規則：沒人用才跑、倒數可取消），不帶任何指令或參數 =====
 // 5 分鐘內只能按一次、每天最多 OR_REQ_MAX 次；請求 30 分鐘沒人接就作廢（院內不會隔很久才突然跑）。進度訊息遮掉 6 位以上數字。
