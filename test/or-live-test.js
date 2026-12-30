@@ -114,6 +114,7 @@ assert.ok(/install-or-live\.ps1/.test(src2) && /Repetition\.Interval/.test(src2)
 assert.ok(/意外錯誤（1 分鐘後繼續）/.test(src2), '迴圈裡的錯誤不能讓程式停掉');
 { const rb = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'or-live-run.bat'), 'utf8'); assert.ok(/-Start/.test(rb) && !/-Loop/.test(rb), 'or-live-run.bat 交給背景排程（視窗關掉不會停）'); }
 assert.ok(/Start-ScheduledTask -TaskName 'UroORLive'/.test(src2) && /可以關掉這個視窗/.test(inst), '背景跑時說明視窗可以關');
+assert.ok(/script:HQ = \[ordered\]@\{ u = /.test(src2), '全院急診刀台數');
 assert.ok(/or-live\.beat/.test(src2) && /TotalMinutes -gt 15/.test(src2) && /CommandLine -match 'or-live\\\.ps1'/.test(src2), '卡住超過 15 分鐘：只結束 or-live 自己、接手');
 assert.ok(/\(Stamp\) -ne \$stamp0/.test(src2) && /or-sync-local\.ini/.test(src2), '程式或設定更新後自己重新啟動');
 assert.ok(/ErRooms   = '00:00=2,08:00=2-4,16:00=4'/.test(src2) && /function Eta-Min/.test(src2), '急診刀等候推估依時段房間數（小夜 4、大夜 2）');
@@ -157,5 +158,6 @@ console.log('各房即時進度測試通過');
   assert.ok(post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW' }) }).ok);
   assert.strictEqual(post({ action: 'orLive', key: k, data: d0 }).value.skip, 'oldver');
   assert.strictEqual(store['orauto/live'].pc, 'NEW');
+  assert.deepStrictEqual(post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW', hq: { u: 2, g: 7, x: 'y' } }) }).ok && store['orauto/live'].hq, { u: 2, g: 7 }, '全院急診刀只收兩個台數');
   console.log('舊版不蓋新版測試通過');
 }

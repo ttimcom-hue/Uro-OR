@@ -181,7 +181,7 @@ function Collect([switch]$Show) {
   if ($late -or $old) { $msg = '首頁有 ' + ($late + $old) + ' 台不是今天的進度（開始／結束比現在晚或日期不同），' + $(if ($late) { '這次不上傳各房' } else { '那幾台不上傳' }); if ($Show) { Write-Host $msg } else { Log $msg } }
   if ($late) { $rooms = @() }
   $erq = @(); try { $erq = Er-Of $date -Show:$Show } catch { if ($Show) { Write-Host (Clean $_.Exception.Message 160) } }
-  return [ordered]@{ date = $date; rooms = $rooms; er = $er; erq = $erq }
+  return [ordered]@{ date = $date; rooms = $rooms; er = $er; erq = $erq; hq = $script:HQ }
 }
 
 # 術房清單（ListOpSche，可選日期）：明天的泌尿科名單。欄位名稱還沒實測，各欄位依序試幾個可能的名稱（-Probe 會列出真正的欄位名稱）
@@ -267,7 +267,8 @@ function Er-Of([string]$date, [switch]$Show) {
     $rows += $e; if (Pending $x) { $uro += [pscustomobject]@{ e = $e; sid = $sid; key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim() } }
   }
   }
-  if ($uro.Count) {
+  $script:HQ = $null
+  if ($true) {   # 全院等候台數每次都算（2026-12-30 Tim：急診刀分頁自動帶全院台數，不用手動填）；只上傳兩個數字
     try {
       $all = @(Icc '/ListOpSche' ([ordered]@{ date_op = $date; name_op = ''; name_op_firm = ''; id_type_med = ''; id_med = ''; type_op = ''; id_emergency_wait_24 = ''; id_emergency_wait_48 = '' }))
       if ((Get-Date).ToString('HH:mm') -ge '16:00') { Eve-Free }
@@ -279,7 +280,8 @@ function Er-Of([string]$date, [switch]$Show) {
         foreach ($w in $wait) { if ($w.sid -eq $u.sid -or -not $w.key) { continue }; if ($w.p -lt $p -or ($w.p -eq $p -and $w.key -lt $u.key)) { $n++; $m += $w.m + [int]$Cfg.ErTurn } }
         $u.e.q = $n; $u.e.eta = Eta-Min $m (Get-Date) -Hi; $u.e.eta2 = Eta-Min $m (Get-Date)
       }
-      if ($Show) { Write-Host ('  全院等候中的急診刀（只算台數，不上傳）：' + $wait.Count) }
+      $script:HQ = [ordered]@{ u = @($wait | Where-Object { $_.p -eq 0 }).Count; g = @($wait | Where-Object { $_.p -ne 0 }).Count }
+      if ($Show) { Write-Host ('  全院等候中的急診刀：緊急 ' + $script:HQ.u + '、一般急 ' + $script:HQ.g + ' 台（只上傳台數）') }
       $wait = $null
     } catch { if ($Show) { Write-Host ('  全院急診刀讀不到，無法推估：' + (Clean $_.Exception.Message 120)) } }
   }
