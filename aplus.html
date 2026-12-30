@@ -329,7 +329,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
   <li>雙擊 <code>or-live-probe.bat</code>：只讀不傳，畫面會列出欄位名稱和要上傳的內容，把結果貼回給 Claude。</li>
   <li>內容正確再雙擊 <code>or-live-once.bat</code> 上傳一次，打開調度板看「📡 各房即時進度」。</li>
   <li>要一直更新就雙擊 <code>install-or-live.bat</code>（背景跑、沒有視窗，每 15 分鐘檢查一次，停了會自己再開）；已經裝過的話雙擊 <code>or-live-run.bat</code> 也一樣是交給背景跑，視窗可以關。紀錄在 <code>out\or-live.log</code>，只記台數和錯誤。</li>
-  <li>可以裝在好幾台電腦（避免有人用或被關機）：每台各自下載一次 ZIP（一人最多 4 台同時有效，第 5 台會停用最舊那台）。同時上傳時只收比較完整的，「馬上從 HIS 更新」也只會有一台接。調度板會寫最後是哪台傳的。</li>
+  <li>可以裝在好幾台電腦（避免有人用或被關機）：每台各自下載一次 ZIP（一人最多 4 台同時有效，第 5 台會先停用院內程式還是舊版的、再來是最久沒上傳的那台）。同時上傳時只收比較完整的，「馬上從 HIS 更新」也只會有一台接。調度板會寫最後是哪台傳的。</li>
   <li>想在背景自動跑（不用開視窗）：先確認這台電腦可以設自動排程，再雙擊 <code>install-or-live.bat</code>。登入 Windows 就在背景跑，電腦定時關機也沒關係，下次開機登入會自動接上；要停雙擊 <code>uninstall-or-live.bat</code>。不會改電腦的自動關機設定。</li>
   <li>裝好後會自動更新：每 3 小時檢查一次新版，檔案核對無誤才換，失敗就繼續用舊版；金鑰和個人設定不會動到。不要自動更新就在 <code>or-sync-local.ini</code> 寫 <code>AutoUpdate = false</code>。</li>
  </ol>

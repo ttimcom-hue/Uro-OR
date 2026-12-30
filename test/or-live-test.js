@@ -138,3 +138,14 @@ console.log('各房即時進度測試通過');
   assert.ok(!/\d{6,}/.test(store['orauto/live'].pc), store['orauto/live'].pc);
   console.log('多台院內電腦上傳測試通過');
 }
+
+// 超過 4 台：先停用院內程式舊版的那台，不是最早安裝的
+{
+  const ks = [1, 2, 3, 4].map(() => post({ action: 'ortok', sess: sOk }).value.key);
+  const d0 = { date: '2026-12-30', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', ps: '08:30' }] };
+  ks.forEach((k, i) => assert.ok(post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: i === 2 ? '12/28 07:00' : '12/30 07:44', pc: 'PC' + i }) }).ok));
+  post({ action: 'ortok', sess: sOk });
+  assert.strictEqual(post({ action: 'orLive', key: ks[2], data: d0 }).err, 'auth', '舊版那台被停用');
+  assert.ok(post({ action: 'orLive', key: ks[0], data: Object.assign({}, d0, { pc: 'PC0' }) }).ok, '最早安裝但新版的那台還能用');
+  console.log('超過 4 台先停舊版測試通過');
+}
