@@ -50,7 +50,7 @@ $Cfg = @{
   AutoSched = 'true'      # 傍晚 HIS 匯入（AutoTimes～AutoUntil，預設 16:30～21:00）：這台刀房程式開著、AutoIdleMin 分鐘沒人用，而且今天還沒有任何院內電腦成功，就跑一輪 or-auto（多台只跑一台）；要關寫 AutoSched = false
   AutoTimes = '16:30'
   AutoUntil = '21:00'
-  AutoIdleMin = 10
+  AutoIdleMin = 3         # 幾分鐘沒人用才算「沒人用」（和 or-auto 一樣；HIS 放著 10～20 分鐘就會登出）
   RemoteRun = 'true'      # 調度板按「🔄 馬上從 HIS 更新」時，這台電腦跑一輪 or-auto（每分鐘問一次；照共用電腦規則：沒人用才跑、倒數可取消）；要關寫 RemoteRun = false
 }
 function Load-Ini([string]$p) {
@@ -740,7 +740,7 @@ function His-Ready {
   $d = [OLv]::OpenInputDesktop(0, $false, 0x0100); if ($d -eq [IntPtr]::Zero) { return @{ r = 0; w = '螢幕鎖定' } }; [void][OLv]::CloseDesktop($d)
   $w = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match '^ope1100' -and $_.MainWindowTitle -match '手術開單' })
   if (-not $w.Count) { return @{ r = 0; w = '刀房程式（ope1100）沒開' } }
-  $im = 10; try { $im = [Math]::Max(0, [int]$Cfg.AutoIdleMin) } catch {}
+  $im = 3; try { $im = [Math]::Max(0, [int]$Cfg.AutoIdleMin) } catch {}
   if ([OLv]::IdleMs() / 60000 -lt $im) { return @{ r = 1; w = '有人在用' } }
   return @{ r = 2; w = '' }
 }

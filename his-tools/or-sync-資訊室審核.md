@@ -10,7 +10,7 @@
 ## 會做的事
 - `or-auto.ps1`：在使用者自己已登入、已開著的 ope1100 新版主畫面，填「醫師科別」「預定手術日」「手術醫師」，按選單「科別查詢／醫師查詢」、名單的「轉檔」、以及文字含「Have write the file」訊息框的「確定」。查今天～後天與一位主任的刀表。
   轉檔開出的 OpenOffice Calc／Excel：只讀這次新開、沒存過檔的那一本，不存檔關閉；使用者自己開的檔不碰。
-- 共用電腦保護：ope1100 沒開就不動；10 分鐘沒人動鍵盤滑鼠才開始，先跳 30 秒倒數（可取消）；開始後有人動就在下一次查詢前停下。
+- 共用電腦保護：ope1100 沒開就不動；3 分鐘沒人動鍵盤滑鼠才開始，先跳 30 秒倒數（可取消）；開始後有人動就在下一次查詢前停下。
 - `or-sync.ps1`：讀轉檔檔，病歷號換成 99＋4 位無法回推的代碼、姓名換成「—」，再上傳。原始檔只留本機。
 - `or-live.ps1`：每 5 分鐘讀智慧手術室的查詢 API（只取房號、主刀、術式、刀種、預計／實際時間，病歷號只在本機換成同樣的 4 位代碼）並上傳；每分鐘問網站有沒有「馬上更新」的請求（後端只給請求編號，不能下指令）；傍晚 16:30～21:00 在刀房程式開著又沒人用時跑一次 or-auto（多台電腦只跑一台）。
 - 自動更新（2026-12-28 資訊室同意）：每 10 分鐘下載 `manifest.json`，只更新清單內、SHA-256 相符的檔；個人設定檔（`or-sync-local.ini`、`or-sync-key.ini`）不動。
@@ -47,14 +47,14 @@
 <!-- min -->
 | 檔案 | SHA-256 |
 |---|---|
-| `or-auto.ps1` | `8f41f521fe8784ae72b08f28d5549c025b559fdf59c0a6e4e0111665d0c63ab0` |
+| `or-auto.ps1` | `2089e26e2920b7fb6312396e6fab774ce1975c2da10d4c77804d6126e38faa34` |
 | `or-sync.ps1` | `982b555c8190a27a66e6e5fd0b204cd348d186060add13dee9f8958d2d0f79b7` |
-| `or-sync-config.ini` | `ba57588847b6c6edddc5759e0bd2fb5818b5f5b73a14adf9969043d665417b33` |
+| `or-sync-config.ini` | `9df324efc6ab65c63a2a03ef325f499ce0dc515f1230c47e3b39dd369e2f8f93` |
 | `or-auto-dryrun.bat` | `86c1d0aff71e30fd7fae7ea8ec7e84231aa7ff0a3bbd126cea0a0b51fa1a3b94` |
 | `or-auto-once.bat` | `360b5976e0c35c670d62be30e925fed616263b317d3b9496cfee947818032061` |
 | `or-auto-run.bat` | `74c719691b59da35f79e456bbf61466ce3cf49a6b8dbab1c17614a0657034f05` |
 | `or-auto-wait.bat` | `90cdc1f5f9e3d52266a7ab8a0f0c6a7ae937ba6fc200a0dcbf2fe21918eb9354` |
-| `README.txt` | `828a81122f3f7e638f9c31c35dda85f3964da3ebbaa0919f00de7893d9e539f2` |
+| `README.txt` | `d2bfcd19b711b211ea9e1d9ee6a8445b490cbf4c4655857cc28b2f61e655add6` |
 <!-- /min -->
 
 ## 完整版檔案清單與 SHA-256（院內電腦用，含 or-live 與自動更新）
@@ -65,7 +65,7 @@
 | 檔案 | SHA-256 |
 |---|---|
 | `or-sync.ps1` | `982b555c8190a27a66e6e5fd0b204cd348d186060add13dee9f8958d2d0f79b7` |
-| `or-sync-config.ini` | `ba57588847b6c6edddc5759e0bd2fb5818b5f5b73a14adf9969043d665417b33` |
+| `or-sync-config.ini` | `9df324efc6ab65c63a2a03ef325f499ce0dc515f1230c47e3b39dd369e2f8f93` |
 | `setup.ps1` | `d75ad02dd33008e00c700748b932e1433b3f1bb3bb0dfd9b6506258ea5fee3e2` |
 | `setup.bat` | `35d1e782c6583a980d7d1f2c4bf927825ab1cf898a7a5b1cb804c7c2517ea13c` |
 | `copy-or.ps1` | `9c2d09572f116fb89a6d55df77c350ff62f892c776612cef5db40a983a07f94e` |
@@ -73,8 +73,8 @@
 | `install-or-sync.bat` | `5be0c27316dcfcea7fdfe3ae0cc9693ec7bce98f3c647f010c20a0ffa75e541a` |
 | `uninstall-or-sync.bat` | `7346366fc6ebffdb41d8e62e68998e5dd8e9991ab49f59d8934b2b5c5277372b` |
 | `watch-hidden.vbs` | `ef66d549d65d19f3603c9b5e2d3f7c50ac35d3f883110e8010cc2dec0589b804` |
-| `README.txt` | `828a81122f3f7e638f9c31c35dda85f3964da3ebbaa0919f00de7893d9e539f2` |
-| `or-auto.ps1` | `8f41f521fe8784ae72b08f28d5549c025b559fdf59c0a6e4e0111665d0c63ab0` |
+| `README.txt` | `d2bfcd19b711b211ea9e1d9ee6a8445b490cbf4c4655857cc28b2f61e655add6` |
+| `or-auto.ps1` | `2089e26e2920b7fb6312396e6fab774ce1975c2da10d4c77804d6126e38faa34` |
 | `or-auto-dryrun.bat` | `86c1d0aff71e30fd7fae7ea8ec7e84231aa7ff0a3bbd126cea0a0b51fa1a3b94` |
 | `or-auto-once.bat` | `360b5976e0c35c670d62be30e925fed616263b317d3b9496cfee947818032061` |
 | `or-auto-run.bat` | `74c719691b59da35f79e456bbf61466ce3cf49a6b8dbab1c17614a0657034f05` |
@@ -82,7 +82,7 @@
 | `install-or-auto.ps1` | `957bef53ed2302fcb48fe0b0b24ba36ffd3d6fa81fe7f731765cbb662ec6d04d` |
 | `install-or-auto.bat` | `dfb40e5fa005cae01547aeb79c8c02f1f47d4ce9e9dd34b6886052f40551674e` |
 | `uninstall-or-auto.bat` | `a3c0b3ca48470f63424078891f89c8eae8917e71b8cfca7bc3086a25cdd0037e` |
-| `or-live.ps1` | `e2ae7df7b063d7126cdff50f6fdf5334a35b024837f08a7abd43f82f9c6fdf26` |
+| `or-live.ps1` | `bc3446f20329c5d82e1ea84d2b567fb61446748cfe93b49690c40c7f22b3d460` |
 | `or-live-probe.bat` | `2b2d0b36bd287b0ef19a66c2b550d178fc23775da0699657803b06eae955aab0` |
 | `or-live-once.bat` | `4faed4afb02f5ae8f88835e8491cfaf2962149029c15e788732c25681913b87e` |
 | `or-live-run.bat` | `436487f25dc05c85d235ca04bf4563a8ceb09500d91ae8700f2e02940719512f` |
