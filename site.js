@@ -126,14 +126,17 @@ document.addEventListener('click',async e=>{const a=e.target.closest&&e.target.c
  if(navigator.share&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)){try{await navigator.share({title:title(),text,url});return}catch(x){if(x&&x.name==='AbortError')return}}
  if(await copyText(text+'\n'+url))toast('✓ 已複製連結，貼到 LINE 或訊息就能分享');else prompt('複製這個連結分享給大家：',url)},true);
 /* ===== ▾ 網站快速切換（2026-12-29 使用者要求：不用每次回科務入口）=====
-   點標題列的網站名稱（後面有 ▾）就跳出所有網站的清單，直接換過去；不另外佔版面。新增網站要加進 NAV（test/site-nav-test.js 會比對科務入口的 TOOLS）。
-   外院版本（?site=）、展示版、Google 網址版、外院帳號（頁面設 SITE.noNav=()=>true）不顯示。 */
+   點標題列的網站名稱（後面有「⇄ 切換」，手機只有 ⇄）就跳出所有網站的清單，直接換過去；不另外佔版面。新增網站要加進 NAV（test/site-nav-test.js 會比對科務入口的 TOOLS）。
+   外院版本（?site=）、展示版、外院帳號（頁面設 SITE.noNav=()=>true）不顯示。Google 網址版（院內電腦常用）也有：Code.gs 的 gasPage_ 會把站內連結改成 Google 網址，它不認得的頁（open.html）連到 GitHub Pages。 */
 const NAV=[['hub.html','🏠','科務入口'],['./','🗓️','刀房調度板'],['handoff.html','📝','交班'],['cancer.html','🎗️','癌症討論會'],['meeting.html','🕣','科會'],['calendar.html','📆','行事曆'],['roster.html','🧮','住院醫師排班'],['study.html','📚','專科讀書'],['surg.html?exam=surg','🩺','外專讀書'],['surg.html?exam=atls','🚑','ATLS 讀書'],['research.html','📑','研究論文'],['aplus.html','🧰','院內小工具'],['open.html','🏥','醫院共用工具站']];
 SITE.nav=NAV;
-const navOn=()=>{try{if(!/^https?:$/.test(location.protocol)||/google/.test(location.hostname)||window.OR_HOST==='gas'||window.URO_DEMO)return false;
+const GAS=()=>window.OR_HOST==='gas'&&!!window.OR_EXEC;
+const navOn=()=>{try{if(!/^https?:$/.test(location.protocol)||(/google/.test(location.hostname)&&!GAS())||window.URO_DEMO)return false;
  if(/[?&]site=/.test(location.search)||/^(portal|demo|open|open-run|gemini-notes|survey)\.html$/.test(location.pathname.split('/').pop()))return false;
  const n=SITE.noNav;return !(typeof n==='function'?n():n)}catch(e){return false}};
-const navCur=([u])=>{const f=location.pathname.split('/').pop()||'index.html',[p,q]=u.split('?');
+const GPG={board:'index.html',hub:'hub.html',calendar:'calendar.html',meeting:'meeting.html',handoff:'handoff.html',cancer:'cancer.html',roster:'roster.html',aplus:'aplus.html',study:'study.html',surg:'surg.html',research:'research.html'};
+const GPG_HAS=u=>{const p=u.split('?')[0];return p==='./'||Object.values(GPG).includes(p)};
+const navCur=([u])=>{const f=(GAS()?GPG[window.OR_PAGE]:location.pathname.split('/').pop())||'index.html',[p,q]=u.split('?');
  if(p==='./')return f==='index.html';if(p!==f)return false;return !q||location.search.includes(q)||(q==='exam=surg'&&!/exam=/.test(location.search))};
 function navFix(){const on=navOn();document.documentElement.classList.toggle('hasnav',on);
  document.querySelectorAll('header h1').forEach(h=>{if(on&&!h.hasAttribute('role')){h.setAttribute('role','button');h.tabIndex=0;h.setAttribute('aria-haspopup','menu');h.title='換到其他網站'}
@@ -141,7 +144,8 @@ function navFix(){const on=navOn();document.documentElement.classList.toggle('ha
 function navClose(){const m=document.getElementById('navMenu');if(m)m.remove();document.querySelectorAll('header h1[aria-expanded]').forEach(h=>h.removeAttribute('aria-expanded'))}
 function navOpen(h){if(document.getElementById('navMenu')){navClose();return}
  const m=document.createElement('nav');m.id='navMenu';m.setAttribute('aria-label','換到其他網站');
- m.innerHTML=NAV.map(x=>`<a href="${x[0]}"${navCur(x)?' aria-current="page"':''}><span aria-hidden="true">${x[1]}</span>${x[2]}</a>`).join('');
+ const gh=x=>GAS()&&!GPG_HAS(x[0])?' href="https://ttimcom-hue.github.io/Uro-OR/'+x[0]+'" target="_top"':' href="'+x[0]+'"';
+ m.innerHTML=NAV.map(x=>`<a${gh(x)}${navCur(x)?' aria-current="page"':''}><span aria-hidden="true">${x[1]}</span>${x[2]}</a>`).join('');
  document.body.appendChild(m);const r=h.getBoundingClientRect();
  if(innerWidth>700){m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8))+'px';m.style.top=(r.bottom+6)+'px'}
  h.setAttribute('aria-expanded','true');const c=m.querySelector('[aria-current]')||m.querySelector('a');if(c)c.focus({preventScroll:true})}
@@ -155,8 +159,9 @@ document.addEventListener('keydown',e=>{const m=document.getElementById('navMenu
 addEventListener('scroll',()=>{if(innerWidth>700)navClose()},{passive:true});
 try{const st=document.createElement('style');st.textContent=`
 .hasnav header h1[role=button]{cursor:pointer;-webkit-tap-highlight-color:transparent}
-.hasnav header h1[role=button]::after{content:'▾';font-size:.6em;opacity:.75;margin-left:.35em;flex:none}
-.hasnav header h1[role=button]:hover::after{opacity:1}
+.hasnav header h1[role=button]::after{content:'⇄ 切換';display:inline-block;vertical-align:middle;flex:none;margin-left:10px;padding:3px 10px;border-radius:99px;border:1px solid rgba(255,255,255,.55);background:rgba(255,255,255,.16);color:#fff;font:600 13px/1.3 system-ui,sans-serif;letter-spacing:0;white-space:nowrap;transition:background-color .15s}
+.hasnav header h1[role=button]:hover::after,.hasnav header h1[aria-expanded]::after{background:rgba(255,255,255,.32)}
+@media (max-width:700px){.hasnav header h1[role=button]::after{content:'⇄';margin-left:7px;padding:1px 8px;font-size:14px}}
 #navMenu{position:fixed;z-index:9990;background:var(--card,#fff);color:var(--ink,#0f262b);border:1px solid var(--line,#d5dde0);border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.22);padding:6px;display:grid;grid-template-columns:1fr 1fr;gap:2px;min-width:300px;max-width:calc(100vw - 16px)}
 #navMenu a{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:9px;color:inherit!important;text-decoration:none;font-size:15px;white-space:nowrap}
 #navMenu a span{width:1.4em;text-align:center}
