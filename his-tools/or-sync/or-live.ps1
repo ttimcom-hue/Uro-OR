@@ -45,7 +45,7 @@ $Cfg = @{
   ErNightSlow = 0.7       # 大夜接得特別慢：大夜的效率（0.7＝同樣房數只做 7 成）
   PastDays  = 3           # 過去幾天的術房清單也上傳（房號、主刀、術式、刀種、狀態；Tim 2026-12-29 同意讀過去日期），調度板拿來更新過去的刀表
   PastHours = 3           # 過去日期幾小時重讀一次
-  ErDays    = 3           # 急診刀往前查幾天還沒開的（術房清單依手術日分開放，前幾天開單的要去那天查）
+  ErDays    = 7           # 急診刀往前查幾天還沒開的（術房清單依手術日分開放，前幾天開單的要去那天查；2026-12-30 Tim：等兩三天以上是常態 → 3 改 7，最多 14）
   TmrFrom   = '12:00'     # 幾點開始每 10 分鐘查明天的術房清單（上線時間不固定）
   RemoteRun = 'true'      # 調度板按「🔄 馬上從 HIS 更新」時，這台電腦跑一輪 or-auto（每分鐘問一次；照共用電腦規則：沒人用才跑、倒數可取消）；要關寫 RemoteRun = false
 }
@@ -341,13 +341,17 @@ function Er-Of([string]$date, [switch]$Show) {
   # 2026-12-30 院內比較：術房清單（ListOpSche）依手術日分開放，前幾天開單還沒開的急診刀要去那天查 → 今天～前 ErDays 天一起排；
   # 術房清單的刀種只寫「急刀」，首頁細節（ListIccChartPatiDetail）才寫得出「緊急刀」→ 還沒開的急診刀每 10 分鐘問一次細節的刀種（看得出升級）
   $rows = @(); $uro = @(); $wait = @(); $seen = @{}; $tk = @{}; $state = @{}
-  $nd = 3; try { $nd = [Math]::Max(0, [Math]::Min(6, [int]$Cfg.ErDays)) } catch {}
+  $nd = 7; try { $nd = [Math]::Max(0, [Math]::Min(14, [int]$Cfg.ErDays)) } catch {}
+  if (-not $script:ErDay) { $script:ErDay = @{} }   # 前 2 天以前的清單 10 分鐘才重查一次（很少變，少打幾次）
   $script:HQ = $null; $script:TK = @()
   if ((Get-Date).ToString('HH:mm') -ge '16:00') { Eve-Free }
   $ok = $false
   for ($i = 0; $i -le $nd; $i++) {
     $dd = ([datetime]$date).AddDays(-$i).ToString('yyyy-MM-dd')
-    $all = @(); try { $all = @(Icc '/ListOpSche' ([ordered]@{ date_op = $dd; name_op = ''; name_op_firm = ''; id_type_med = ''; id_med = ''; type_op = ''; id_emergency_wait_24 = ''; id_emergency_wait_48 = '' })); if ($i -eq 0) { $ok = $true } } catch { if ($Show) { Write-Host ('  術房清單 ' + $dd + ' 讀不到：' + (Clean $_.Exception.Message 120)) }; continue }
+    $all = @(); $cc = $script:ErDay[$dd]
+    if ($i -ge 2 -and $cc -and ((Get-Date) - $cc.at).TotalMinutes -lt 10) { $all = $cc.v } else {
+    try { $all = @(Icc '/ListOpSche' ([ordered]@{ date_op = $dd; name_op = ''; name_op_firm = ''; id_type_med = ''; id_med = ''; type_op = ''; id_emergency_wait_24 = ''; id_emergency_wait_48 = '' })); if ($i -eq 0) { $ok = $true } } catch { if ($Show) { Write-Host ('  術房清單 ' + $dd + ' 讀不到：' + (Clean $_.Exception.Message 120)) }; continue }
+    if ($i -ge 2) { $script:ErDay[$dd] = @{ at = (Get-Date); v = $all } } }
     foreach ($x in $all) {
       $t = Clean ([string](Prop $x 'type_op')) 20; $pend = Pending $x
       if (-not (IsEr $t)) { if ($i -eq 0) { $t0 = $(if ($t) { $t } else { '（空白）' }); if ($tk.ContainsKey($t0)) { $tk[$t0]++ } else { $tk[$t0] = 1 } }; continue }

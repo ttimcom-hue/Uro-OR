@@ -939,7 +939,7 @@ const liveClk=m=>{const d=new Date((LIVE&&LIVE.ts||Date.now())+m*6e4);return Str
 const liveWait=e=>(liveErDone(e.st)||liveErCx(e.st)||(e.r&&e.r!=='ER'&&!/未/.test(e.st||'')))?'':(e.q>=0&&e.eta>=0?`前面約 <b>${e.q}</b> 台・預估 <b>${liveClk(e.eta)}${e.eta2>e.eta?'～'+liveClk(e.eta2):''}</b> 接（估計）`:`等多久無法推估（${e.ps&&e.ps!=='00:00'?'院內程式還沒更新，或全院急診刀讀不到':'智慧手術室沒有申請時間'}）`);
 function liveErOf(e){if(e.lvK){const q=liveErq().find(q=>liveErK(q)===e.lvK);if(q)return q}const w=(String(e.p||'').match(/[A-Za-z]{2,}/)||[''])[0].toUpperCase();const L=liveErq().filter(q=>liveSur(q.s,e.by||e.s)||liveSur(q.s,e.s));return L.find(q=>w&&String(q.op||'').toUpperCase().includes(w))||(L.length===1?L[0]:null)}
 function liveErTag(e){const q=liveErOf(e);if(!q)return'';const A=[q.r&&q.r!=='ER'?esc(q.r):'',q.st&&!/^未(開始|完成)?$/.test(q.st)?esc(q.st):'',q.up?'<b style="color:var(--red)">⬆ 已升級緊急刀</b>':'',q.k?'<b>📣 已叫刀</b>':'',q.ps&&q.ps!=='00:00'?`開單 ${q.ad&&q.ad!==localISO()?esc(q.ad.slice(5).replace('-','/'))+' ':''}${esc(q.ps)}`:''].filter(Boolean);
- return`<div class="note lver">${A.join(' · ')}${q.ck?'<div><span class="chip a" style="white-space:normal">放超過一天，請確認還要開嗎（不用就刪，不會再加回來）</span></div>':''}</div>`}
+ return`<div class="note lver">${A.join(' · ')}</div>`}
 /* 刀種對照（2026-12-30 Tim：刀種要都認對，認不出來的我選，改程式到都認得出來）：全院今天各刀種原文＋台數（不含病人資料），選了存雲端、院內電腦下次上傳時拿去用 */
 const LIVE_TC={s:'777',i:'插刀',u:'緊急',g:'一般急',r:'常規',e:'小夜','?':'認不出來'};
 /* 刀種對照（2026-12-30 Tim：不用放在調度板，直接問我）：調度板不給選，只在有認不出來的刀種時給一顆「複製給 Claude」，內容只有刀種字樣、台數和之前選過的對照（沒有病人資料），貼到對話後寫進院內程式 Op-Kind */
