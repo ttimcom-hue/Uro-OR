@@ -72,7 +72,7 @@ for (const ss of [sNo, key, '']) { const P = post({ action: 'orLiveGet', sess: s
 { const t0 = post({ action: 'orLiveGet', sess: sNo }).value.ts; assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sNo, since: t0 }).value, { ts: t0, pub: true }); }
 const g = post({ action: 'orLiveGet', sess: sOk }).value;
 assert.ok(g.rooms.length === 1 && g.date === '2026-12-28' && g.by, JSON.stringify(g));
-assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sOk, since: g.ts }).value, { ts: g.ts });
+{ const v = post({ action: 'orLiveGet', sess: sOk, since: g.ts }).value; assert.ok(v.ts === g.ts && !v.rooms && Array.isArray(v.pcs), JSON.stringify(v)); }
 // 3b. 換新金鑰後院內電腦還拿舊的來傳：拒收，但記下「舊金鑰」時間，調度板讀得到原因（不記內容）
 {
   const g0 = post({ action: 'orLiveGet', sess: sOk }).value;
@@ -185,5 +185,16 @@ console.log('各房即時進度測試通過');
   assert.strictEqual(store['orauto/live'].tmr.at, '23:40');
   post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW' }) });
   assert.strictEqual(store['orauto/live'].fs.length, 1, '這次沒帶就沿用上一份');
-  console.log('舊版不蓋新版測試通過');
+  // 每台院內電腦的上傳狀態：成功、被拒（舊金鑰／金鑰不對）、沒採用，只給核可帳號；不記金鑰
+{ const k2 = post({ action: 'ortok', sess: sOk }).value.key, d1 = { date: '2026-12-30', pc: 'PC-NEW', ver: '12/30 18:00', rooms: ['R5', 'R6', 'R7', 'R8', 'R9'].map(r => ({ r, s: '假主治', op: 'TURP', ps: '08:30' })) };
+  assert.ok(post({ action: 'orLive', key: k2, data: d1 }).ok);
+  post({ action: 'orLive', key: 'or-nope', data: Object.assign({}, d1, { pc: 'PC-BAD' }) });
+  post({ action: 'orLive', key: k2, data: Object.assign({}, d1, { pc: 'PC-MRN', rooms: [{ r: 'R5', s: '假主治', op: 'x 1234567' }] }) });
+  const P = post({ action: 'orLiveGet', sess: sOk }).value.pcs, by = Object.fromEntries(P.map(x => [x.pc, x]));
+  assert.ok(by['PC-NEW'].ok && !by['PC-NEW'].why && by['PC-NEW'].ver === '12/30 18:00', JSON.stringify(P));
+  assert.strictEqual(by['PC-BAD'].why, 'bad'); assert.strictEqual(by['PC-MRN'].why, 'mrn');
+  assert.ok(!JSON.stringify(P).includes(k2) && !JSON.stringify(P).includes('or-nope'), '不記金鑰');
+  assert.ok(!('pcs' in (post({ action: 'orLiveGet', sess: sNo }).value || {})), '不登入看不到電腦狀態');
+  const t0 = post({ action: 'orLiveGet', sess: sOk }).value.ts; assert.ok(post({ action: 'orLiveGet', sess: sOk, since: t0 }).value.pcs.length >= 3, '沒新資料也拿得到電腦狀態'); }
+console.log('舊版不蓋新版測試通過');
 }

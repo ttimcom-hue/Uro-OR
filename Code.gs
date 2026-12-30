@@ -1002,7 +1002,15 @@ function orLiveClean_(d){const S=(v,n)=>{const t=String(v==null?'':v).replace(/[
 function orLiveTmr_(t,S,H){if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date||'')))return null;const R=(Array.isArray(t.rows)?t.rows:[]).slice(0,200);
   return{date:t.date,n:R.length,stable:!!t.stable,src:/^(術房清單|排程狀態)$/.test(String(t.src||''))?t.src:'',first:/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(t.first||''))?t.first:'',...(/^\d{2}:\d{2}$/.test(String(t.at||''))?{at:t.at}:{}),rows:R.map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps)}))}}
 // 多台院內電腦同時上傳（2026-12-30）：日期比較舊的不收；別台 5 分鐘內傳過、這台各房比較少（讀失敗或首頁還是昨天）就不蓋；這台沒帶過去日期／明天就沿用上一份的
-function orLive_(b){const e=orTokEmail_(b.key);if(!e){orLiveRej_(b.key);throw new Error('auth')}const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];v.pc=orPc_(b.data&&b.data.pc);orTokSeen_(b.key,v.ver);
+// 每台院內電腦最近的上傳狀態（2026-12-30 Tim：新電腦裝了怎麼還是舊版資料）：電腦名稱、版本、最後成功、最後沒收的原因與時間；只給核可帳號看，不記金鑰
+const OR_PCS='orlivePcs';
+function orPcNote_(b,f){try{const pc=orPc_(b&&b.data&&b.data.pc)||'（沒給名稱）',P=PropertiesService.getScriptProperties();let m={};try{m=JSON.parse(P.getProperty(OR_PCS)||'{}')||{}}catch(x){}
+  const x=m[pc]||{},vr=String(b&&b.data&&b.data.ver||'');x.ver=/^\d{2}\/\d{2} \d{2}:\d{2}$/.test(vr)?vr:'';x.at=Date.now();f(x);m[pc]=x;const ks=Object.keys(m).filter(k=>k!==pc).sort((a,c)=>(m[c].at||0)-(m[a].at||0));ks.slice(7).forEach(k=>delete m[k]);P.setProperty(OR_PCS,JSON.stringify(m))}catch(x){}}
+function orPcs_(){try{const m=JSON.parse(PropertiesService.getScriptProperties().getProperty(OR_PCS)||'{}')||{};return Object.keys(m).map(pc=>Object.assign({pc},m[pc])).sort((a,c)=>(c.at||0)-(a.at||0))}catch(x){return[]}}
+function orLive_(b){let r;try{r=orLive0_(b)}catch(x){const w=String(x&&x.message||x);orPcNote_(b,o=>{o.why=w==='auth'?(orRepOf_(b.key)?'rep':'bad'):w.slice(0,20);o.rj=Date.now()});throw x}
+  orPcNote_(b,o=>{if(r&&r.skip){o.why='skip:'+r.skip;o.rj=Date.now()}else{o.ok=Date.now();o.why='';o.rj=0}});return r}
+function orRepOf_(key){try{const m=JSON.parse(PropertiesService.getScriptProperties().getProperty('orupRep')||'{}')||{};return !!(key&&m[sessHash_(String(key))])}catch(x){return false}}
+function orLive0_(b){const e=orTokEmail_(b.key);if(!e){orLiveRej_(b.key);throw new Error('auth')}const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];v.pc=orPc_(b.data&&b.data.pc);orTokSeen_(b.key,v.ver);
   const lk=LockService.getScriptLock();lk.waitLock(10000);try{let o=null;try{o=JSON.parse(dataGet_(OR_LIVE_KEY)||'null')}catch(x){}
   if(o&&o.date&&o.date>v.date)return{ts:o.ts,skip:'old'};
   if(o&&o.ver&&!v.ver&&v.ts-o.ts<15*6e4)return{ts:o.ts,skip:'oldver'};   // 新版電腦 15 分鐘內傳過，舊版那台（還沒自動更新）不蓋，畫面不會在新舊版之間跳
@@ -1020,7 +1028,7 @@ function orLiveRej_(key){try{const P=PropertiesService.getScriptProperties(),now
 function orLivePub_(v,b){if(!v||!Array.isArray(v.rooms))return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts,pub:true};const H=x=>/^\d{2}:\d{2}$/.test(String(x||''))?String(x):'',S=(x,n)=>String(x==null?'':x).slice(0,n);
   return{pub:true,ts:v.ts,date:v.date,tdv:v.tdv===true,rooms:v.rooms.filter(x=>!v.tdv||x.td).map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps),pe:H(x.pe),as:H(x.as),ae:H(x.ae),...(v.tdv?{td:true}:{})}))}}
 function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))return orLivePub_(JSON.parse(dataGet_(OR_LIVE_KEY)||'null'),b);const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');let rj=null;try{rj=JSON.parse(PropertiesService.getScriptProperties().getProperty('orliveRej')||'null')}catch(x){}if(rj&&v&&rj.ts<v.ts)rj=null;
-  if(!v)return rj?{ts:0,rej:rj}:null;if(+b.since&&v.ts<=+b.since)return rj?{ts:v.ts,rej:rj}:{ts:v.ts};return Object.assign({},v,rj?{rej:rj}:{},{tmap:orTmap_()})}
+  if(!v)return rj?{ts:0,rej:rj}:null;if(+b.since&&v.ts<=+b.since){const pc=orPcs_(),r={ts:v.ts};if(rj)r.rej=rj;if(pc.length)r.pcs=pc;return r}return Object.assign({},v,rj?{rej:rj}:{},{tmap:orTmap_(),pcs:orPcs_()})}
 // ===== 遠端請院內電腦「馬上從 HIS 更新刀表」：只能觸發固定的 or-auto 單輪（院內照共用電腦規則：沒人用才跑、倒數可取消），不帶任何指令或參數 =====
 // 5 分鐘內只能按一次、每天最多 OR_REQ_MAX 次；請求 30 分鐘沒人接就作廢（院內不會隔很久才突然跑）。進度訊息遮掉 6 位以上數字。
 const OR_REQ_KEY='orauto/req',OR_REQ_TTL=30*6e4,OR_REQ_GAP=5*6e4,OR_REQ_MAX=10,OR_REQ_ST=/^(got|run|done|skip|fail)$/;
