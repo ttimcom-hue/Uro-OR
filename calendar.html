@@ -455,7 +455,7 @@ function aiSection(){const M=S.mc||{},L=M.items||[],src={};L.forEach(x=>{if(/^[u
  const conf=L.filter(x=>x.sk==='conf'&&x.kind==='醫學會'),dl=L.filter(x=>x.sk==='conf'&&x.kind==='投稿截止'&&x.d>=today);
  return `<section class="card"><h2>🤖 每月開會行程與重要醫學會 <small>上傳每月的開會行程 PDF（或照片），AI 讀出每一場會議放進行事曆；醫學會日期與投稿截止每週自動上網更新</small></h2>
   ${M.ai===false?'<p class="note" style="color:var(--red)">Apps Script 還沒設定 CLAUDE_API_KEY，上傳與自動更新暫時不能用（見開發說明）。</p>':''}
-  <div class="row"><label class="btn s p" style="cursor:pointer">⬆ 上傳開會行程 PDF／圖片<input type="file" id="aipdf" accept="application/pdf,image/*" style="display:none"></label><span class="note" id="aimsg">也可以把檔名含「開會行程／人力表」的 PDF 放進 Drive「W2 科部晨會」資料夾，每小時自動讀取。</span></div>
+  <div class="row"><label class="btn s p" style="cursor:pointer">⬆ 上傳開會行程 PDF／圖片（可多選）<input type="file" id="aipdf" accept="application/pdf,image/*" multiple style="display:none"></label><span class="note" id="aimsg">也可以把檔名含「開會行程／人力表」的 PDF 放進 Drive「W2 科部晨會」資料夾，每小時自動讀取。</span></div>${aiQ().html()}
   <details style="margin-top:8px" ${aiTxtMsg?'open':''}><summary>📋 貼上 LINE 公告文字</summary><p class="note" style="margin:4px 0">例如半年會預報、CCC 時間、繳交期限：整段貼上，AI 讀出日期、名稱與負責的人放進行事曆（不要貼病人資料）。</p><textarea id="aitxt" rows="6" style="width:100%" placeholder="@某某 12/29 …"></textarea><div class="row" style="margin-top:4px"><button class="btn s p" data-act="aitxt">辨識並加入行事曆</button><span class="note" id="aitxtmsg">${esc(aiTxtMsg)}</span></div></details>
   ${(()=>{const E=Object.entries(src),row=([k,v])=>`<div class="row" style="padding:4px 0;border-bottom:1px solid var(--line)"><span style="flex:1">${esc(v.label)} <span class="note">${v.n} 場${v.extra?'、'+esc(v.extra):''}${v.gone?'、原檔已移到雲端硬碟垃圾桶':''}</span></span>${edit?`<button class="btn s d" data-act="aidel" data-k="${esc(k)}">刪除</button>`:''}</div>`,N=E.filter(([,v])=>!v.old),O=E.filter(([,v])=>v.old);
   /* 讀完超過 30 天的收進「較舊的」（Code.gs 的 calOld_）；讀到的會議與值班照常顯示 */
@@ -671,8 +671,10 @@ async function aiPost(o){const r=await fetch(gs.url,{method:'POST',headers:{'Con
 /* 上傳結果的說明（科務入口 hub.html 有同一段） */
 const upResult=(name,v)=>{const p=[],er=v.err?`（有一部分沒讀成功：${v.err}）`:'';if(v.duty)p.push(`值班 ${v.duty} 天（${v.dutyMo||'?'}）`);if(v.lv)p.push(`休假代理 ${v.lv} 筆`);if(v.n)p.push(`會議 ${v.n} 場`);
  return p.length?`✓ ${name}：${p.join('、')}${er}。讀錯的話，在下方「已匯入的行程」刪除這份後重傳。`:`✗ ${name}：沒有讀到會議、班表或休假${er}。請確認是清楚的班表／行程表（照片要拍正、整張入鏡），或換 PDF 再試。`};
-function aiUpload(f){const m=()=>$('#aimsg');if(f.size>20*1024*1024)return alert('檔案太大（上限 20 MB）');if(m())m().textContent='AI 辨識中…（約 30 秒～1 分鐘）';
- const fr=new FileReader();fr.onload=async()=>{try{const v=await aiPost({action:'meetingUpload',name:f.name,mime:f.type,data:String(fr.result).split(',')[1]});S.mc=v.cal;render();const msg=upResult(f.name,v);if(m())m().textContent=msg;toast(msg.slice(0,60))}catch(e){if(m())m().textContent='失敗：'+e.message}};fr.readAsDataURL(f)}
+/* 一次選好幾個檔：排隊一個一個讀，失敗的可以重跑（排隊與畫面在 site.js 的 SITE.upQueue，科務入口上傳班表也用） */
+async function aiUpload(f){const data=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]);fr.onerror=no;fr.readAsDataURL(f)});
+ const v=await aiPost({action:'meetingUpload',name:f.name,mime:f.type,data});if(v&&v.cal)S.mc=v.cal;return v}
+var aiQ_=null;function aiQ(){return aiQ_||(window.SITE&&SITE.upQueue?(aiQ_=SITE.upQueue({send:f=>aiUpload(f),result:(n,v)=>upResult(n,v),draw:()=>render()})):{html:()=>'',add(){alert('網頁還沒載入完成，請重新整理再試')}})}
 const setAtt=(k,pid,s)=>saveCal(C=>{const A=C.att[k]=C.att[k]||{};if(s)A[pid]=s;else delete A[pid]});
 const upsert=(arr,x)=>{const i=arr.findIndex(y=>y.id===x.id);if(i>=0)arr[i]={...arr[i],...x};else arr.push(x)};
 
@@ -731,7 +733,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
  else if(k==='conn'){gs={url:$('#u').value.trim(),token:$('#tk').value.trim(),on:true};LS.set('gsync',gs);load()}
 });
 document.addEventListener('change',e=>{const el=e.target,c=el.dataset&&el.dataset.ch;
- if(el.id==='aipdf'&&el.files&&el.files[0]){aiUpload(el.files[0]);return}
+ if(el.id==='aipdf'&&el.files&&el.files.length){const F=[].slice.call(el.files);el.value='';aiQ().add(F,'');return}
  if(el.id==='icsf'&&el.files&&el.files[0]){const fr=new FileReader();fr.onload=()=>{imp=markDup(parseIcs(fr.result));render()};fr.readAsText(el.files[0]);return}
  if(el.id==='faud'){$('#fppl').hidden=el.value!=='pick';return}
  if(el.name==='cat'&&el.closest('#evf')){$('#faudw').hidden=!ATT_CATS.includes(el.value);return}
