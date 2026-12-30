@@ -433,9 +433,11 @@ function Upload($data) {
   if (-not $Cfg.UploadKey -or -not $Cfg.UploadUrl) { Log '沒有 UploadKey／UploadUrl，不上傳（在調度板「📥 匯入刀表 › 🤖 自動匯入」產生金鑰，貼到 or-sync-local.ini）'; return $false }
   $json = [ordered]@{ token = ''; action = 'orLive'; key = $Cfg.UploadKey; data = $data } | ConvertTo-Json -Compress -Depth 6
   $r = Invoke-RestMethod -Uri $Cfg.UploadUrl -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60
+  # 伺服器忙（別人在存檔佔住鎖）：20 秒後重傳一次；再不行下一輪自動補
+  if (($r.ok -and $r.value -and $r.value.skip -eq 'busy') -or (-not $r.ok -and [string]$r.err -match '鎖定|(?i)lock')) { Log '伺服器忙，20 秒後重傳'; Start-Sleep -Seconds 20; $r = Invoke-RestMethod -Uri $Cfg.UploadUrl -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60 }
   if (-not $r.ok) { Log ('上傳被拒：' + (Clean $r.err 60)); return $false }
-  if ($r.value -and $r.value.tmap) { $m = @{}; foreach ($p in $r.value.tmap.PSObject.Properties) { if ([string]$p.Value -match '^[ugre]$') { $m[(Clean $p.Name 20)] = [string]$p.Value } }; $script:TMap = $m }   # Tim 在調度板選的刀種對照
-  if ($r.value -and $r.value.skip) { Log ('別台剛傳過比較完整的資料，這次沒蓋掉（' + $r.value.skip + '）') }
+  if ($r.value -and $r.value.tmap) { $m = @{}; foreach ($p in $r.value.tmap.PSObject.Properties) { if ([string]$p.Value -match '^[siugre]$') { $m[(Clean $p.Name 20)] = [string]$p.Value } }; $script:TMap = $m }   # Tim 在調度板選的刀種對照
+  if ($r.value -and $r.value.skip -eq 'busy') { Log '伺服器還是忙，下一輪自動補傳' } elseif ($r.value -and $r.value.skip) { Log ('別台剛傳過比較完整的資料，這次沒蓋掉（' + $r.value.skip + '）') }
   return $true
 }
 

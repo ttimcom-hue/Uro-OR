@@ -2,12 +2,12 @@
 // 和院內程式 his-tools/or-sync/or-live.ps1 的安全規則（只呼叫查詢 API、白名單、不碰寫入功能）。全部假資料、不連網。
 // 用法：node test/or-live-test.js
 const fs = require('fs'), vm = require('vm'), path = require('path'), assert = require('assert');
-const props = {}, cache = {}, store = {}, sent = [];let mailFail = false;
+const props = {}, cache = {}, store = {}, sent = [];let mailFail = false, lockBusy = false;
 const ctx = {
   console, JSON,
   PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: k => { delete props[k]; }, getProperties: () => Object.assign({}, props) }) },
   CacheService: { getScriptCache: () => ({ get: k => cache[k] || null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
-  LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }), getUserLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
+  LockService: { getScriptLock: () => ({ waitLock() { if (lockBusy) throw new Error('鎖定逾時：其他處理程序佔用鎖定的時間過長'); }, tryLock: () => !lockBusy, releaseLock() {} }), getUserLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
   ContentService: { createTextOutput: t => ({ t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
   Session: { getEffectiveUser: () => ({ getEmail: () => 'script.owner@example.com' }) },
   MailApp: { sendEmail: o => { if (mailFail) throw new Error('no scope'); sent.push(o); } },
@@ -225,5 +225,12 @@ console.log('各房即時進度測試通過');
   const k3 = post({ action: 'ortok', sess: sOk }).value.key, rooms = ['R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11'].map(r => ({ r, s: '假主治', op: 'TURP', ps: '08:30' }));
   assert.ok(post({ action: 'orLive', key: k3, data: { date: '2026-12-30', pc: 'PC-777', ver: '12/30 20:00', rooms, hq: { u: 2, g: 5, s: 1, i: 3 }, erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '777', c: 's' }, { r: 'ER', s: '假主治', op: 'PCN', t: '插刀', c: 'i' }], tk: [{ t: '777', n: 1, c: 's' }] } }).ok);
   const L = store['orauto/live']; assert.deepStrictEqual(L.hq, { u: 2, g: 5, s: 1, i: 3 }); assert.deepStrictEqual(L.erq.map(e => e.c), ['s', 'i']); assert.strictEqual(L.tk[0].c, 's'); }
+// 全站的鎖被別人佔住（2026-12-30 Tim：鎖定逾時）：上傳回 busy 不算失敗、院內會重傳；輪詢沒待辦不拿鎖
+{ const k4 = post({ action: 'ortok', sess: sOk }).value.key, rooms = ['R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11', 'R12'].map(r => ({ r, s: '假主治', op: 'TURP', ps: '08:30' })), d = { date: '2026-12-30', pc: 'PC-LOCK', ver: '12/30 21:31', rooms };
+  lockBusy = true; const r = post({ action: 'orLive', key: k4, data: d }); assert.ok(r.ok && r.value.skip === 'busy', JSON.stringify(r));
+  assert.strictEqual(post({ action: 'orReqPoll', key: k4 }).value, null, '沒有待辦不拿鎖'); lockBusy = false;
+  const P = Object.fromEntries(post({ action: 'orLiveGet', sess: sOk }).value.pcs.map(x => [x.pc, x])); assert.strictEqual(P['PC-LOCK'].why, 'skip:busy');
+  assert.ok(post({ action: 'orLive', key: k4, data: d }).ok); assert.ok(!Object.fromEntries(post({ action: 'orLiveGet', sess: sOk }).value.pcs.map(x => [x.pc, x]))['PC-LOCK'].why, '補傳成功後訊息消失');
+  assert.ok(src2.includes("$r.value.skip -eq 'busy'") && src2.includes('Start-Sleep -Seconds 20'), '院內忙碌時 20 秒後重傳'); assert.ok(src2.includes("'^[siugre]$'"), '院內拿回的刀種對照認得 777、插刀'); }
 console.log('舊版不蓋新版測試通過');
 }
