@@ -41,6 +41,7 @@ $Cfg = @{
   ErRooms   = '00:00=2,08:00=2-4,16:00=4'   # 推估急診刀等候：各時段同時開急刀的房間數，可寫範圍（Tim 12/28：白天 2～4、小夜約 4、大夜約 2；白班 08、小夜 16、大夜 00 點起）
   ErEveTotal = 7          # 小夜總房數：當下小夜時用「7 − 正在開常規／小夜刀的房」當可接急刀的房數（讀不到就用上面的 4）
   ErTurn    = 20          # 每台之間的銜接（分鐘）
+  ErCalPrior = 600        # 預估接刀校正：資料少時不大幅修正（相當於先假設有 600 分鐘「預估剛好準」的紀錄）
   ErNightSlow = 0.7       # 大夜接得特別慢：大夜的效率（0.7＝同樣房數只做 7 成）
   PastDays  = 3           # 過去幾天的術房清單也上傳（房號、主刀、術式、刀種、狀態；Tim 2026-12-29 同意讀過去日期），調度板拿來更新過去的刀表
   PastHours = 3           # 過去日期幾小時重讀一次
@@ -218,7 +219,7 @@ function Collect([switch]$Show) {
     }
     if ($Show) { Write-Host ('今天術房清單核對：' + $T.Count + ' 筆；確認是今天的 ' + @($rooms | Where-Object { $_['td'] }).Count + '／' + $rooms.Count + ' 台') }
   } catch { if ($Show) { Write-Host ('今天術房清單核對失敗：' + (Clean $_.Exception.Message 120)) } }
-  return [ordered]@{ date = $date; tdv = $tdv; rooms = $rooms; er = $er; erq = $erq; hq = $script:HQ; tk = $script:TK }
+  return [ordered]@{ date = $date; tdv = $tdv; rooms = $rooms; er = $er; erq = $erq; hq = $script:HQ; tk = $script:TK; cal = $script:CalO }
 }
 
 # 術房清單（ListOpSche，可選日期）：明天的泌尿科名單。欄位名稱還沒實測，各欄位依序試幾個可能的名稱（-Probe 會列出真正的欄位名稱）
@@ -303,10 +304,43 @@ function Mins([string]$op) {   # 依術式粗估一台幾分鐘
   return 75
 }
 function Pending($x) { $r = Pick $x @('name_room') 12; $st = Pick $x @('status_op') 10; $fin = ($st -match '完成|結束|取消|刪除|停刀|作廢|退單|退回|改期|撤') -and ($st -notmatch '未'); return (($st -match '未') -or $r -eq 'ER' -or -not $r) -and -not $fin }   # 「未完成」不算完成（2026-12-30）
+# 預估接刀校正（2026-12-30 Tim：預估接刀太樂觀，依實際接刀時間慢慢調整）：全院每台等候中的急診刀每小時記一次「當時估要等幾分」（只在記憶體），
+# 接刀（叫刀、排進房開始或完成）時算實際等了幾分。out\er-cal.json 只存日期、時段（d 白班、e 小夜、n 大夜）和兩個分鐘數，不存哪一台、哪一科；只上傳各時段的倍數與台數。
+# 倍數＝(實際總分 + ErCalPrior) ÷ (預估總分 + ErCalPrior)：台數少時接近 1，不會一兩台就大幅修正；限制在 0.5～4 倍。
+$script:CalSnap = @{}
+$CalFile = Join-Path $OutDir 'er-cal.json'
+$script:Cal = @()
+try { if (Test-Path -LiteralPath $CalFile) { $j = Get-Content -LiteralPath $CalFile -Raw -Encoding UTF8 | ConvertFrom-Json; $script:Cal = @($j | ForEach-Object { $_ } | Where-Object { $null -ne $_ -and $_.b }) } } catch {}
+function Shift-Of([datetime]$t) { if ($t.Hour -lt 8) { return 'n' }; if ($t.Hour -lt 16) { return 'd' }; return 'e' }
+function Cal-Ratio([string]$b) {
+  $p = 0.0; $a = 0.0; $n = 0
+  foreach ($r in $script:Cal) { if ($r.b -eq $b) { $p += [double]$r.p; $a += [double]$r.a; $n++ } }
+  $K = 600.0; try { $K = [Math]::Max(0, [double]$Cfg.ErCalPrior) } catch {}
+  if ($p + $K -le 0) { return @{ r = 1.0; n = 0 } }
+  return @{ r = [Math]::Round([Math]::Max(0.5, [Math]::Min(4.0, ($a + $K) / ($p + $K))), 2); n = $n }
+}
+function Cal-Out {
+  $o = [ordered]@{ c = @($script:Cal).Count; r = [ordered]@{}; k = [ordered]@{} }
+  foreach ($b in 'd', 'e', 'n') { $x = Cal-Ratio $b; $o.r[$b] = [double]$x.r; $o.k[$b] = [int]$x.n }
+  return $o
+}
+function Cal-Done($state, [datetime]$now) {
+  $add = $false
+  foreach ($sid in @($script:CalSnap.Keys)) {
+    $st = $state[$sid]; $sn = @($script:CalSnap[$sid])
+    if ($st -eq 'wait') { continue }
+    if ($st -eq 'start') { foreach ($q in $sn) { $a = [int]($now - $q.at).TotalMinutes; if ($q.p -ge 10 -and $a -ge 0 -and $a -lt 4320) { $script:Cal += [pscustomobject]@{ d = $now.ToString('yyyy-MM-dd'); b = $q.b; p = [int]$q.p; a = $a }; $add = $true } } }
+    if ($st -or ($sn.Count -and ($now - $sn[0].at).TotalHours -gt 48)) { $script:CalSnap.Remove($sid) }   # 接了、取消了，或兩天都沒消息就丟掉
+  }
+  if ($add) {
+    $cut = $now.AddDays(-30).ToString('yyyy-MM-dd'); $script:Cal = @($script:Cal | Where-Object { $_.d -ge $cut } | Select-Object -Last 400)
+    try { (ConvertTo-Json -InputObject @($script:Cal) -Compress) | Set-Content -LiteralPath $CalFile -Encoding UTF8 } catch {}
+  }
+}
 function Er-Of([string]$date, [switch]$Show) {
   # 2026-12-30 院內比較：術房清單（ListOpSche）依手術日分開放，前幾天開單還沒開的急診刀要去那天查 → 今天～前 ErDays 天一起排；
   # 術房清單的刀種只寫「急刀」，首頁細節（ListIccChartPatiDetail）才寫得出「緊急刀」→ 還沒開的急診刀每 10 分鐘問一次細節的刀種（看得出升級）
-  $rows = @(); $uro = @(); $wait = @(); $seen = @{}; $tk = @{}
+  $rows = @(); $uro = @(); $wait = @(); $seen = @{}; $tk = @{}; $state = @{}
   $nd = 3; try { $nd = [Math]::Max(0, [Math]::Min(6, [int]$Cfg.ErDays)) } catch {}
   $script:HQ = $null; $script:TK = @()
   if ((Get-Date).ToString('HH:mm') -ge '16:00') { Eve-Free }
@@ -317,8 +351,10 @@ function Er-Of([string]$date, [switch]$Show) {
     foreach ($x in $all) {
       $t = Clean ([string](Prop $x 'type_op')) 20; $pend = Pending $x
       if (-not (IsEr $t)) { if ($i -eq 0) { $t0 = $(if ($t) { $t } else { '（空白）' }); if ($tk.ContainsKey($t0)) { $tk[$t0]++ } else { $tk[$t0] = 1 } }; continue }
+      $sid = [string](Prop $x 'scheduleid')
+      if ($sid -and -not $state.ContainsKey($sid)) { $st0 = Pick $x @('status_op') 10; $state[$sid] = $(if ($pend) { if ($st0 -match '叫刀') { 'start' } else { 'wait' } } elseif ($st0 -match '取消|刪除|停刀|作廢|退單|退回|改期|撤') { 'cx' } else { 'start' }) }   # 給預估接刀校正
       if ($i -gt 0 -and -not $pend) { continue }
-      $sid = [string](Prop $x 'scheduleid'); if ($sid) { if ($seen.ContainsKey($sid)) { continue }; $seen[$sid] = 1 }
+      if ($sid) { if ($seen.ContainsKey($sid)) { continue }; $seen[$sid] = 1 }
       $c2 = $null; if ($pend -and $sid) { $c2 = Chart-Of $dd $sid -MaxAge 10; if ($c2 -and $c2.t -and (IsEr $c2.t)) { $t = $c2.t } }
       if ($tk.ContainsKey($t)) { $tk[$t]++ } else { $tk[$t] = 1 }
       $key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim()
@@ -331,18 +367,35 @@ function Er-Of([string]$date, [switch]$Show) {
       $e = [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); ps = (HM (Prop $x 'time_apply')); ad = (Ymd (Prop $x 'date_apply')); c = (Op-Kind $t); up = $up; q = -1; eta = -1; eta2 = -1 }
       if ($called) { $e.k = $true }
       if ($pend -and $i -ge 1 -and -not $called -and ($i -ge 2 -or -not $c2)) { $e.ck = $true }   # 放超過一天、細節也查不到 → 可能取消或開完沒改狀態，請人確認
-      $rows += $e; if ($pend -and -not $called) { $uro += [pscustomobject]@{ e = $e; sid = $sid; key = $key } }
+      $rows += $e; if ($pend -and -not $called) { $uro += [pscustomobject]@{ e = $e; sid = $sid; key = $key; mid = $null } }
     }
     $all = $null
   }
   if (-not $ok) { throw '今天的術房清單讀不到' }
   $script:TK = @($tk.Keys | Sort-Object | Select-Object -First 40 | ForEach-Object { [ordered]@{ t = $_; n = [int]$tk[$_]; c = (Op-Kind $_) } })   # 全院刀種原文＋台數（只有刀種文字，不含病人資料），給調度板「刀種對照」
+  $now = Get-Date; $cr = Cal-Ratio (Shift-Of $now)
   foreach ($u in $uro) {
     if (-not $u.key) { continue }   # 沒有申請時間 → 無法推估
     $p = Pri $u.e.t; $n = 0; $m = 0
     foreach ($w in $wait) { if ($w.sid -eq $u.sid -or -not $w.key -or $w.k) { continue }; if ($w.p -lt $p -or ($w.p -eq $p -and $w.key -lt $u.key)) { $n++; $m += $w.m + [int]$Cfg.ErTurn } }
-    $u.e.q = $n; $u.e.eta = Eta-Min $m (Get-Date) -Hi; $u.e.eta2 = Eta-Min $m (Get-Date)
+    $u.e.q = $n; $hi = Eta-Min $m $now -Hi; $lo = Eta-Min $m $now
+    $u.e.eta = [int][Math]::Round($hi * $cr.r); $u.e.eta2 = [int][Math]::Round($lo * $cr.r)   # 已乘上這個時段的校正倍數
+    if ($u.sid) { $u.mid = [int](($hi + $lo) / 2) }
   }
+  # 校正用：全院每台等候中的急診刀每小時記一次當時估要等幾分（未校正的中間值；其他科也只在記憶體，不上傳）
+  $um = @{}; foreach ($u in $uro) { if ($u.sid -and $u.mid -ne $null) { $um[$u.sid] = $u.mid } }
+  foreach ($w in $wait) {
+    if (-not $w.sid -or -not $w.key -or $w.k) { continue }
+    $sn = @(); if ($script:CalSnap.ContainsKey($w.sid)) { $sn = @($script:CalSnap[$w.sid]) }
+    if ($sn.Count -and ($now - $sn[-1].at).TotalMinutes -lt 60) { continue }
+    if ($sn.Count -ge 24) { continue }
+    $mid = $null
+    if ($um.ContainsKey($w.sid)) { $mid = $um[$w.sid] }
+    else { $m = 0; foreach ($v in $wait) { if ($v.sid -eq $w.sid -or -not $v.key -or $v.k) { continue }; if ($v.p -lt $w.p -or ($v.p -eq $w.p -and $v.key -lt $w.key)) { $m += $v.m + [int]$Cfg.ErTurn } }; $mid = [int]((Eta-Min $m $now -Hi) + (Eta-Min $m $now)) / 2 }
+    $script:CalSnap[$w.sid] = @($sn + @([pscustomobject]@{ at = $now; p = [int]$mid; b = (Shift-Of $now) }))
+  }
+  Cal-Done $state $now
+  $script:CalO = Cal-Out
   $script:HQ = [ordered]@{ u = @($wait | Where-Object { $_.p -eq 2 }).Count; g = @($wait | Where-Object { $_.p -eq 3 }).Count; x = @($wait | Where-Object { $_.c -eq '?' }).Count; s = @($wait | Where-Object { $_.p -eq 0 }).Count; i = @($wait | Where-Object { $_.p -eq 1 }).Count }
   if ($Show) { Write-Host ('  全院等候中的急診刀（今天～前 ' + $nd + ' 天）：緊急 ' + $script:HQ.u + '、一般急 ' + $script:HQ.g + ' 台（只上傳台數）') }
   $wait = $null

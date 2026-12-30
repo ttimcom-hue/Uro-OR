@@ -110,6 +110,7 @@ const outKeys = [...src2.replace(/Icc '\/ListOpBooking' \(\[ordered\]@\{[^}]*\}/
 { const fn = [...src2.matchAll(/^function ([\w-]+)/gm)].map(m => m[1].toLowerCase()); for (const a of ['cls', 'clear', 'sort', 'select', 'where', 'gc', 'gi', 'echo', 'kill', 'sleep', 'start', 'set', 'type', 'del', 'rm', 'mv', 'cp', 'ls', 'dir', 'cat', 'man', 'h', 'r', 'ft', 'fl']) assert.ok(!fn.includes(a), 'PowerShell 函式不能和內建別名同名（別名優先）：' + a); }
 for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'no_bed', 'age_patient', 'remark_equit', 'remark_op']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
 assert.ok(/-replace '\\d\{6,\}'/.test(src2), '要遮 6 位以上數字');
+{ const m = src2.match(/\$script:Cal \+= \[pscustomobject\]@\{([^}]*)\}/); assert.ok(m && m[1].split(';').map(x => x.trim().split(' ')[0]).join(',') === 'd,b,p,a', '校正紀錄 er-cal.json 只存日期、時段、預估與實際分鐘，不存哪一台：' + (m && m[1])); }
 const inst = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'install-or-live.ps1'), 'utf8');
 assert.ok(/-AtLogOn/.test(inst) && /IgnoreNew/.test(inst) && /RunLevel Limited/.test(inst), '背景排程：登入就跑、不重複開、不用系統管理員');
 assert.ok(!/shutdown|powercfg|Highest/i.test(inst), '不能改關機或電源設定、不能要系統管理員');
@@ -166,6 +167,7 @@ console.log('各房即時進度測試通過');
   assert.strictEqual(post({ action: 'orLive', key: k, data: d0 }).value.skip, 'oldver');
   assert.strictEqual(store['orauto/live'].pc, 'NEW');
   assert.deepStrictEqual(post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW', hq: { u: 2, g: 7, x: 'y' } }) }).ok && store['orauto/live'].hq, { u: 2, g: 7 }, '全院急診刀只收兩個台數');
+  assert.deepStrictEqual(post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW', cal: { c: 12, r: { d: 1.4, e: 9, n: 'x' }, k: { d: 10, e: 2 }, sid: '123' } }) }).ok && store['orauto/live'].cal, { c: 12, r: { d: 1.4, e: 1, n: 1 }, k: { d: 10, e: 2, n: 0 } }, '預估接刀校正只收台數與倍數（0.5–4）');
   { const r = post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW', hq: { u: 0, g: 7, x: 3 }, tk: [{ t: '急刀', n: 7, c: 'g' }, { t: '假刀種Z', n: 3, c: '?', pt: '甲' }, { t: '假刀種Y', n: 1, c: 'zz' }], erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '假刀種Z', c: 'u', st: '未開始' }] }) });
     assert.ok(r.ok, JSON.stringify(r)); const L = store['orauto/live'];
     assert.deepStrictEqual(L.hq, { u: 0, g: 7, x: 3 }, '認不出來的台數');
