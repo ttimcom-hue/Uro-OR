@@ -1156,6 +1156,7 @@ function hoDocRead_(){const id=hoDocId(),doc=DocumentApp.openById(id),T=hoTabsOf
   const cur=hoCurTab_(T),up=hoUpTab_(T,cur);const R=t=>{const tb=hoTbl_(t&&t.body),hm=hoHlMap_(tb);return hoRowsOf_(tb).map(c=>{const o={c,f:hoF(c),ops:hoOps(c)},h=hm[JSON.stringify(c)];if(h)o.hl=h;return o})};
   const d={url:'https://docs.google.com/document/d/'+id+'/edit',cur:R(cur),notes:hoParas_(cur.body),up:up?R(up):[],upNotes:up?hoParas_(up.body):[],
     months:T.filter(hoIsMonth_).map(t=>t.title.trim()).sort().reverse(),at:Date.now()};
+  hoMemUp_(d.up);
   d.cancer=hoCancer_([...d.cur,...d.up].map(r=>hoMrn_(r.c[0])));return d}
 // 已出院名單（所有月份子分頁）→ [{m:'2026-11', c:[7 格]}]，新的月份在前、同月新的在前
 function hoDcDoc_(force){const C=CacheService.getScriptCache();if(!force){const h=C.get(hoCk_('hoDc'));if(h)try{return JSON.parse(h)}catch(e){}}
@@ -1222,12 +1223,22 @@ const hoMemPfx_=()=>HO_ALT?HO_ALT.slice(0,12)+':':'';
 const hoMemKey_=k=>{k=String(k||'').replace(/^'/,'');const i=k.indexOf(':');return{p:i<0?'':k.slice(0,i+1),m:(i<0?k:k.slice(i+1)).replace(/\D/g,'')}};
 function hoMemGet_(){const s=hoMemSheet_(),n=s.getLastRow(),o={},pf=hoMemPfx_();if(n<2)return o;
   s.getRange(2,1,n-1,2).getValues().forEach(r=>{const k=hoMemKey_(r[0]);if(!k.m||k.p!==pf)return;try{o[k.m]=JSON.parse(r[1])}catch(e){}});return o}
+// 即將入院名單（預住院，事先做功課）上的病歷號在 A+ 記憶記 up：交班網站每次讀交班單就記，不必等 A+ 小幫手開著；
+// 之後不管按「🛏 入院」還是複製貼上到目前住院中，小幫手都會自動勾「新入院：寫完整交班」。只記病歷號與時間；出錯不影響讀交班單
+function hoMemUp_(up){try{const ms={};(up||[]).forEach(r=>{const m=(String((r.c||[])[0]||'').match(/(?:^|\D)(\d{8})(?!\d)/)||[])[1];if(m)ms[m]=1});
+  if(!Object.keys(ms).length)return 0;const L=LockService.getUserLock();if(!L.tryLock(3000))return 0;let k=0;try{
+  const s=hoMemSheet_(),pf=hoMemPfx_(),now=Date.now();let n=s.getLastRow();const rows=n>1?s.getRange(2,1,n-1,2).getValues():[],at={};
+  rows.forEach((r,i)=>{const q=hoMemKey_(r[0]);if(q.p===pf&&ms[q.m])at[q.m]=i});
+  Object.keys(ms).forEach(m=>{const i=at[m];let o=null;if(i!=null)try{o=JSON.parse(rows[i][1])}catch(e){}if(!o||typeof o!=='object')o={snap:{},gone:[]};if(+o.up>0)return;
+    o.up=now;const v=[["'"+pf+m,JSON.stringify(o),new Date(now)]];if(i!=null)s.getRange(i+2,1,1,3).setValues(v);else{s.getRange(n+1,1,1,3).setValues(v);n++}k++})
+  }finally{L.releaseLock()}return k}catch(e){return 0}}
 function hoMemPut_(mem){if(!mem||typeof mem!=='object')throw new Error('bad mem');const L=hoLock_(15000);let k=0;try{
   const s=hoMemSheet_(),n=s.getLastRow(),now=Date.now();let rows=n>1?s.getRange(2,1,n-1,3).getValues():[];
   rows=rows.filter(r=>r[0]&&now-new Date(r[2]).getTime()<HO_MEM_DAYS*864e5);
   Object.keys(mem).forEach(m0=>{const m=String(m0).replace(/\D/g,'');if(!/^\d{6,10}$/.test(m))return;const v=mem[m0];if(!v||typeof v!=='object')return;
-    const o={snap:v.snap||{},gone:Array.isArray(v.gone)?v.gone.slice(-80):[]};['ok','up','full'].forEach(f=>{if(+v[f]>0)o[f]=+v[f]});const j=JSON.stringify(o);if(j.length>45000)return;
-    const pf=hoMemPfx_(),i=rows.findIndex(r=>{const k=hoMemKey_(r[0]);return k.m===m&&k.p===pf}),row=["'"+pf+m,j,new Date(now)];if(i<0)rows.push(row);else rows[i]=row;k++});
+    const o={snap:v.snap||{},gone:Array.isArray(v.gone)?v.gone.slice(-80):[]};const pf=hoMemPfx_(),i=rows.findIndex(r=>{const k=hoMemKey_(r[0]);return k.m===m&&k.p===pf});let old={};if(i>=0)try{old=JSON.parse(rows[i][1])||{}}catch(e){}
+    ['ok','up','full'].forEach(f=>{const x=Math.max(+v[f]||0,+old[f]||0);if(x>0)o[f]=x});const j=JSON.stringify(o);if(j.length>45000)return;   // 伺服器先記的 up 不會被舊的外掛資料蓋掉
+    const row=["'"+pf+m,j,new Date(now)];if(i<0)rows.push(row);else rows[i]=row;k++});
   if(n>1)s.getRange(2,1,n-1,3).clearContent();if(rows.length)s.getRange(2,1,rows.length,3).setValues(rows)}finally{L.releaseLock()}return k}
 // 遙控 A+ 交班小幫手（院內電腦的 Chrome 外掛）：交班網站按「▶ 叫 A+ 現在整理」存 cmd → 外掛每分鐘 apoll（順便記 seen＝最後連線）
 // → 拿到新指令就整理全部住院病人、黃底寫進交班單 → astat 回報 run／done／err。只存指令、時間、人數，沒有病人資料

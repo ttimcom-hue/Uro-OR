@@ -75,7 +75,7 @@
       S.rows = (v.doc.cur || []).map(r => mk(r, 'cur')).concat((v.doc.up || []).map(r => mk(r, 'up')))
         .filter(r => r.mrn && !seen[r.mrn] && (seen[r.mrn] = 1));
       S.extra = S.extra.filter(e => !seen[e.mrn]);   // 手動加的新病人已經在交班單上了
-      await remember(v.mem);
+      await remember(v.mem, (v.doc.up || []).map(r => H.mrnOf(r.c[0])));
       if (v.me && v.me.who) S.who = v.me.who;
     } catch (e) {
       if (/^auth$/.test(e.message)) { const bk = BM || (S.auth && S.auth.tmp); S.auth = null; await store.del('auth'); S.msg = bk ? '書籤的登入已失效（超過 30 天、被作廢）或沒有交班單權限。請在交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」重新做一個，刪掉舊的' : '設定已失效（超過 30 天沒用）或沒有交班單權限，請重新輸入登入碼'; }
@@ -86,13 +86,14 @@
 
   // 記住刪掉／拒絕過的內容：和上次讀到的比，整列都找不到的行記進 gone，下一輪 A+ 再寫到就不提。
   // 記憶存在交班網站伺服器（和交班單同一個 Google 帳號），不存在這台電腦。伺服器還沒更新（load 沒回 mem）就不記
-  async function remember(mem) {
+  async function remember(mem, upM) {
     if (!mem || typeof mem !== 'object') { S.mem = null; return; }
     S.mem = {};
     const put = {};
     S.rows.forEach(r => {
       const m = H.remember(mem[r.mrn], r.c);
-      if (r.tab === 'up' && !(+m.mem.up > 0)) { m.mem.up = Date.now(); m.changed = true; }   // 預住院（事先做功課）記下來
+      // 預住院（事先做功課）記下來；複製貼上到目前住院中、即將入院那列還沒刪時兩邊都有（畫面只算住院中那列）也算
+      if ((r.tab === 'up' || (upM || []).indexOf(r.mrn) >= 0) && !(+m.mem.up > 0)) { m.mem.up = Date.now(); m.changed = true; }
       S.mem[r.mrn] = m.mem;
       if (m.changed) put[r.mrn] = m.mem;
     });
