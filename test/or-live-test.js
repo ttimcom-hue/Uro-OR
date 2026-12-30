@@ -65,8 +65,11 @@ post({ action: 'orLive', key, data });
 // 3. 公開讀不到、蓋不掉；核可帳號讀得到；陌生人、上傳金鑰讀不到；since 之後沒新的只回 ts
 assert.ok(!get({ key: 'orauto/live' }).value, '公開 ?key= 讀不到');
 assert.strictEqual(post({ key: 'orauto/live', value: 1 }).err, 'key');
-assert.strictEqual(post({ action: 'orLiveGet', sess: sNo }).err, 'auth');
-assert.strictEqual(post({ action: 'orLiveGet', sess: key }).err, 'auth', '上傳金鑰不能讀');
+// 不登入（2026-12-30 Tim 開放完整版）：只有房號、主治、術式、刀種、時間，沒有病人代碼、急診、全院台數、過去、明天
+for (const ss of [sNo, key, '']) { const P = post({ action: 'orLiveGet', sess: ss }).value; assert.ok(P && P.pub && Array.isArray(P.rooms), '不登入看得到各房：' + JSON.stringify(P));
+  const J = JSON.stringify(P); assert.ok(!/"p"|erq|"er"|hq|past|tmr|"tk"|tmap|"by"|"pc"|"ver"|99\d{4}/.test(J), '不登入沒有病人代碼與其他資料：' + J);
+  P.rooms.forEach(x => assert.deepStrictEqual(Object.keys(x).filter(k => !['r', 's', 'op', 't', 'ps', 'pe', 'as', 'ae', 'td'].includes(k)), [])); }
+{ const t0 = post({ action: 'orLiveGet', sess: sNo }).value.ts; assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sNo, since: t0 }).value, { ts: t0, pub: true }); }
 const g = post({ action: 'orLiveGet', sess: sOk }).value;
 assert.ok(g.rooms.length === 1 && g.date === '2026-12-28' && g.by, JSON.stringify(g));
 assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sOk, since: g.ts }).value, { ts: g.ts });

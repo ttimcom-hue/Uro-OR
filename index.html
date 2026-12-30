@@ -742,11 +742,11 @@ async function orAutoRun(force,again){if(!gsOn()||window.OR_SITE||!window.AUTH||
  if(R&&R.dates.length){lastImp={ts:v.ts,src:'自動匯入',by:v.by||''};gsSet('meta/import',lastImp).catch(()=>{});orAutoMsg=`已自動匯入 ${fmtTs(v.ts)} 上傳的刀表（${R.dates.map(d=>+d.slice(5,7)+'/'+(+d.slice(8))).join('、')}）`+(lastGuess?`；⚠ ${lastGuess} 台 HIS 還沒給房號，先照門診房／星期範本排，請確認房間`:'');try{await loadUp()}catch(x){}render()}}
 
 /* 📡 各房即時進度：院內電腦 his-tools/or-sync/or-live.ps1 讀智慧手術室（只取房號、主刀、術式、刀種、預計／實際時間）上傳 Code.gs orLive_，
-   核可帳號約每分鐘 orLiveGet；只在「今日排程」選今天時顯示，不改刀表。外院版不啟用。 */
+   約每分鐘 orLiveGet（不登入只拿各房公開欄位 LIVE.pub，只顯示不同步）；只在「今日排程」選今天時顯示，不改刀表。外院版不啟用。 */
 var LIVE=null,liveAt=0,liveErr='';
 function liveCheck(force){return liveRun(force)}
-async function liveRun(force){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.signedIn())return;if(!force&&Date.now()-liveAt<6e4)return;liveAt=Date.now();
- let v;try{v=await orApi({action:'orLiveGet',since:LIVE&&LIVE.ts||0});liveErr=''}catch(e){const m=String(e&&e.message||e);if(m!==liveErr){liveErr=m;if(tab==='plan')render()}return}if(!v){if(liveErr!=='none'){liveErr='none';if(tab==='plan')render()}return}if(!Array.isArray(v.rooms)){const r=JSON.stringify(v.rej||null);if(!LIVE||r===JSON.stringify(LIVE.rej||null))return;LIVE=Object.assign({},LIVE,{rej:v.rej})}else LIVE=v;
+async function liveRun(force){if(!gsOn()||window.OR_SITE)return;   // 不登入也讀（2026-12-30 Tim 開放）：伺服器只回各房房號、主治、術式、時間（pub），網頁只顯示不同步if(!force&&Date.now()-liveAt<6e4)return;liveAt=Date.now();
+ let v;try{v=await orApi({action:'orLiveGet',since:LIVE&&!LIVE.pub===!!(window.AUTH&&AUTH.signedIn())&&LIVE.ts||0});liveErr=''}catch(e){const m=String(e&&e.message||e);if(m!==liveErr){liveErr=m;if(tab==='plan')render()}return}if(!v){if(liveErr!=='none'){liveErr='none';if(tab==='plan')render()}return}if(!Array.isArray(v.rooms)){const r=JSON.stringify(v.rej||null);if(!LIVE||r===JSON.stringify(LIVE.rej||null))return;LIVE=Object.assign({},LIVE,{rej:v.rej})}else LIVE=v;
  const a=document.activeElement;if((tab==='prep'||tab==='er'||tab==='plan'&&day&&day.date===localISO())&&!document.querySelector('.imodal')&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()}
 /* 明天刀房檢查：智慧手術室術房清單的明天台數（只比對、不匯入；上線時間不固定，沒出現時寫「尚未上線」，不當 0 台） */
 /* 最近幾天的刀表幾點出現在智慧手術室（2026-12-30 Tim：看得到幾點更新明天刀表嗎）：院內 or-live 12:00 起每 10 分鐘查明天、半夜後查今天，第一次查到的時間；院內電腦關機時會比實際晚 */
@@ -783,7 +783,8 @@ const LIVE_NO=new Set(['29']);
 /* 院內有核對今天的術房清單（LIVE.tdv）就只用確認是今天的刀（td），首頁混進的昨天常規、小夜刀不用（2026-12-30 Tim） */
 function liveRows(){const R={};for(const c of LIVE.rooms||[])if(!LIVE_NO.has(liveRid(c.r))&&(!LIVE.tdv||c.td))(R[liveRid(c.r)||'?']=R[liveRid(c.r)||'?']||[]).push({...c});const out=[];
  for(const [r,L] of Object.entries(R)){L.sort((a,b)=>(a.as||a.ps||'99').localeCompare(b.as||b.ps||'99'));const lastAs=L.filter(c=>c.as).map(c=>c.as).sort().pop()||'';for(const c of L){c.run=!!(c.as&&!c.ae&&c.as===lastAs);c.rid=r;out.push(c)}}return out}
-function liveSync(){if(!liveOn()||day.demo){if(liveErSync())saveER();return}const key=LIVE.ts+'|'+day.date+'|'+(day.cases||[]).map(c=>c.id+'/'+c.room+'/'+c.order+'/'+c.surgeon).join()+'|'+(ERS.items||[]).length+'|'+JSON.stringify(day.lvLk||{});if(LIVEX&&LIVEX.key===key)return;
+function liveSync(){if(LIVE&&LIVE.pub){livePubSync();return}if(day)for(const c of day.cases||[])if('lv' in c&&!Object.prototype.propertyIsEnumerable.call(c,'lv'))delete c.lv;   // 登入後：拿掉不登入時只顯示的進度，重新同步並存檔
+ if(!liveOn()||day.demo){if(liveErSync())saveER();return}const key=LIVE.ts+'|'+day.date+'|'+(day.cases||[]).map(c=>c.id+'/'+c.room+'/'+c.order+'/'+c.surgeon).join()+'|'+(ERS.items||[]).length+'|'+JSON.stringify(day.lvLk||{});if(LIVEX&&LIVEX.key===key)return;
  const L=liveRows(),cs=(day.cases||[]).filter(c=>!c.del&&!c.eve&&c.room!=='ESWL'&&!LIVE_NO.has(String(c.room))),isEv=x=>/小夜/.test(x.t||''),M=liveMatchLk(L.map(x=>isEv(x)?{...x,s:''}:x),cs);
  /* 小夜刀（2026-12-30 Tim：接刀前不會寫幾房）：只跟刀表的小夜刀比，不靠房號；接刀後有房號才更新到那台 */
  {const ce=(day.cases||[]).filter(c=>!c.del&&c.eve&&!LIVE_NO.has(String(c.room)));if(ce.length&&L.some(isEv)){const M2=liveMatchLk(L.map(x=>isEv(x)?x:{...x,s:''}),ce);for(const [i,c] of M2)if(!M.has(i))M.set(i,c)}}let ch=liveRoomFix(day.cases||[]);if(liveAutoClean(L))ch=true;if(liveDupFix(L,M))ch=true;if(liveAutoAdd(L,M))ch=true;for(const c of day.cases||[])if(c.lv&&(!L.length||LIVE_NO.has(String(c.room)))){delete c.lv;ch=true}if(LIVE.tdv){const mv=new Set(M.values());for(const c of cs)if(!mv.has(c)){if(c.lv){delete c.lv;ch=true}if(c.lvR!=null&&String(c.room)===String(c.lvR)&&c.hisRoom&&String(c.hisRoom)!==String(c.room)){c.room=String(c.hisRoom);delete c.lvR;ch=true}}}/* 確認今天名單後沒對到的刀：之前被昨天的刀套上的實際時間、換房拿掉 *//* 院內電腦一大早上傳的是昨天的進度時不送各房（空的）→ 清掉先前標錯的手術中 */const okR=r=>/^[\w-]{1,6}$/.test(r)&&r!=='ER'&&r!=='?';
@@ -795,6 +796,11 @@ function liveSync(){if(!liveOn()||day.demo){if(liveErSync())saveER();return}cons
  const un=L.filter((x,i)=>!M.has(i)).map(x=>({...x,r:x.rid&&x.rid!=='?'?'R'+x.rid:isEv(x)?'小夜・房號待定':'房號待定'}));
  const erc=liveErSync();LIVEX={key:LIVE.ts+'|'+day.date+'|'+(day.cases||[]).map(c=>c.id+'/'+c.room+'/'+c.order+'/'+c.surgeon).join()+'|'+(ERS.items||[]).length+'|'+JSON.stringify(day.lvLk||{}),L,un,M};
  if(ch)liveSave();if(erc)saveER()}
+/* 不登入（LIVE.pub）：只在畫面上標手術中／結束（c.lv 設成不會被存檔的屬性），不換房、不排順序、不自動加、不碰急診刀、不存檔 */
+function livePubSync(){if(!liveOn()||day.demo)return;const key='pub|'+LIVE.ts+'|'+day.date+'|'+(day.cases||[]).map(c=>c.id+'/'+c.room+'/'+c.order+'/'+c.surgeon).join();if(LIVEX&&LIVEX.key===key)return;
+ const L=liveRows(),cs=(day.cases||[]).filter(c=>!c.del&&!c.eve&&c.room!=='ESWL'&&!LIVE_NO.has(String(c.room))),isEv=x=>/小夜/.test(x.t||''),M=liveMatchLk(L.map(x=>isEv(x)?{...x,s:''}:x),cs);
+ for(const [i,c] of M){const x=L[i],lv={as:x.as||'',ae:x.ae||'',run:!!x.run};if(JSON.stringify(c.lv||{})!==JSON.stringify(lv)){if(Object.prototype.propertyIsEnumerable.call(c,'lv'))c.lv=lv;else Object.defineProperty(c,'lv',{value:lv,writable:true,configurable:true,enumerable:false})}}
+ const un=L.filter((x,i)=>!M.has(i)).map(x=>({...x,r:x.rid&&x.rid!=='?'?'R'+x.rid:isEv(x)?'小夜・房號待定':'房號待定'}));LIVEX={key,L,un,M}}
 /* 存檔前再讀一次雲端：雲端比較新（別台剛存過、或這個分頁開很久）就放棄這次、重新載入再同步，不拿舊的整份蓋掉新的（2026-12-30 12/30 刀表被蓋掉後加的） */
 let liveSaving=false;
 async function liveSave(){if(liveSaving||!gsOn())return;liveSaving=true;const dt=day.date,t0=+day.ts||0;let re=false;try{if(gsPre&&gsPre.v)delete gsPre.v['days/'+dt];const d=await gsGet('days/'+dt);if(day&&day.date===dt){if(d&&(+d.ts||0)>t0)re=true;else saveDay()}}catch(e){}liveSaving=false;if(re&&day&&day.date===dt){LIVEX=null;await loadDay(dt);render()}}
@@ -827,6 +833,7 @@ function liveMatchLk(L,cs){const lk=day.lvLk||{},M=new Map(),used=new Set();L.fo
 /* 對不到的那台：急診刀、主治今天有別台（術式對不上，給「是這台」）、或刀表沒有這位主治（給「加進調度板」） */
 function liveUnRow(c){const er=/急|777/.test(c.t||'');const head=`${esc(c.r)} · ${liveSt(c)||'⏳ 預計 '+esc(c.ps||'—')} · ${esc(c.s||'')}${c.op?' · '+esc(c.op):''}`;
  if(er)return`<div>${head} <i class="tag r">${esc(c.t)}</i> <span class="note">急診刀，看急診刀分頁</span></div>`;
+ if(LIVE&&LIVE.pub)return`<div>${head} <span class="note">調度板上沒有（登入後會自動帶入）</span></div>`;
  const used=new Set([...(LIVEX&&LIVEX.M||new Map()).values()]),cand=(day.cases||[]).filter(y=>!y.del&&!y.eve&&!LIVE_NO.has(String(y.room))&&!used.has(y)&&liveSur(y.surgeon,c.s)),k=esc(liveRowK(c));
  if(cand.length)return`<div>${head} <span class="note">主治今天還有別台、術式寫法對不上（智慧手術室寫「${esc(c.op||'—')}」）：</span>${cand.map(y=>`<button class="btn s" data-act="liveLink" data-k="${k}" data-id="${esc(y.id)}">是 R${esc(y.room)} ${esc((y.procs||[]).join('＋').slice(0,24))}</button>`).join(' ')}</div>`;
  return`<div>${head} <span class="note">今天刀表沒有這位主治的刀（可能 HIS 匯出後才加）</span> <button class="btn s" data-act="liveAdd" data-k="${k}">＋加進調度板</button></div>`}
@@ -881,13 +888,12 @@ function liveWhy(){const r=LIVE&&LIVE.rej;if(r&&r.ts>(LIVE.ts||0))return r.why==
  const h=new Date().getHours();if(h<7)return'or-live 只在 07:00–23:59 讀取。';return'院內電腦沒有送資料：可能關機、登出，或 or-live 停了。登入那台電腦就會自動開始（背景排程），或雙擊 or-live-run.bat。「馬上從 HIS 更新」也要等它恢復才會動。'}
 /* 看不到即時進度時直接說為什麼（2026-12-29 Tim：GitHub 版看不到）：沒登入、帳號沒權限、讀不到、還沒有任何資料 */
 function liveNone(){if(!day||day.date!==localISO()||window.OR_SITE||!gsOn())return'';const p=t=>`<p class="card note" id="liveCard" style="padding:6px 12px">📡 各房即時進度：${t}</p>`;
- if(!window.AUTH||!AUTH.signedIn())return p('<b>登入核可帳號後才看得到</b>（右上角登入；資料含刀表，只給核可帳號）。');
  if(liveErr==='auth')return p('這個帳號沒有看刀表的權限，請用核可帳號登入。');if(liveErr==='none')return p('還沒有任何資料：院內電腦的 or-live 還沒上傳過。');if(liveErr)return p('讀不到（'+esc(liveErr.slice(0,40))+'），稍後會自動再試。');return p('讀取中…')}
 function liveCard(){if(!LIVE)return liveNone();if(day&&day.date<localISO())return livePastCard();if(!day||day.date!==localISO())return'';if(LIVE.date!==day.date)return LIVE.date<day.date?`<p class="card note" id="liveCard" style="padding:6px 12px">📡 各房即時進度：今天還沒有資料（最後一次是 ${esc(fmtTs(LIVE.ts))}）。${liveWhy()}</p>`:'';
  const X=liveIdx(),age=(Date.now()-LIVE.ts)/6e4,run=[...new Set(X.L.filter(c=>c.run).map(c=>'R'+c.rid))].sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
  const tot=X.L.length,dn=X.L.filter(c=>c.ae||(c.as&&!c.run)).length,eq=(LIVE.erq||[]).filter(e=>!liveErDone(e.st)&&!liveErCx(e.st)).length,er=(LIVE.er||[]).length;
  const U=X.un.filter(c=>!/急|777/.test(c.t||'')),un=U.map(liveUnRow).join('');
- const head=`📡 <b>即時進度</b> ${esc(fmtTs(LIVE.ts))}${LIVE.pc?` <span class="note">${esc(LIVE.pc)}</span>`:''}${age>20?` <b style="color:#c0392b">超過 ${Math.round(age)} 分鐘沒更新</b>`:''} · ${tot?`完成 ${dn}/${tot} 台${run.length?` · 手術中 ${esc(run.join('、'))}`:''}`:'還沒有今天的開刀進度'}${eq||er?` · <a href="#" data-act="tab" data-k="er">🚑 急診 ${eq} 台${er?`（${er} 台等太久）`:''}</a>`:''}${age>20?`<span style="display:block;color:#c0392b">${liveWhy()}</span>`:''}`;
+ const head=`📡 <b>即時進度</b> ${esc(fmtTs(LIVE.ts))}${LIVE.pub?' <span class="note">（沒登入只能看；急診刀、寫回刀表要登入）</span>':''}${LIVE.pc?` <span class="note">${esc(LIVE.pc)}</span>`:''}${age>20?` <b style="color:#c0392b">超過 ${Math.round(age)} 分鐘沒更新</b>`:''} · ${tot?`完成 ${dn}/${tot} 台${run.length?` · 手術中 ${esc(run.join('、'))}`:''}`:'還沒有今天的開刀進度'}${eq||er?` · <a href="#" data-act="tab" data-k="er">🚑 急診 ${eq} 台${er?`（${er} 台等太久）`:''}</a>`:''}${age>20?`<span style="display:block;color:#c0392b">${liveWhy()}</span>`:''}`;
  return un?`<details class="card note" id="liveCard" style="padding:6px 12px"><summary>${head} · 另 ${U.length} 台調度板上沒有，點開看原因 ▸</summary><div style="padding-left:12px">${un}</div></details>`:`<p class="card note" id="liveCard" style="padding:6px 12px">${head}</p>`}
 /* 急診刀分頁：智慧手術室的急診刀（排隊、升級、粗估等候），對得到的急診刀卡也標上 */
 function liveErq(){return liveToday()?(LIVE.erq||[]).filter(e=>!liveErDone(e.st)&&!liveErCx(e.st)):[]}

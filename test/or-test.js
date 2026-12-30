@@ -10,13 +10,14 @@ const ROOT = path.join(__dirname, '..');
 
 // 假的 Apps Script：key-value
 const db = {};
-let orAuto = null, orLive = null, cancerN = 0, orReq = null, orReqN = 0, failGet = false;
+let orAuto = null, orLive = null, cancerN = 0, orReq = null, orReqN = 0, failGet = false, livePub = false;
 function api(method, q, body) {
   if (method === 'POST') {
     const b = JSON.parse(body || '{}');
     if (b.action === 'setMany') { b.items.forEach(x => { db[x.key] = x.value; }); return { ok: true }; }
     if (b.action === 'cancerImport') { cancerN++; return { ok: true, value: { newN: 0 } }; }
-    if (b.action === 'orLiveGet') { const lv = orLive && orLive.rooms && !orLive.noTd ? Object.assign({ tdv: true }, orLive, { rooms: orLive.rooms.map(x => x.yd ? x : Object.assign({ td: true }, x)) }) : orLive; return { ok: true, value: lv && lv.ts > (+b.since || 0) ? lv : lv && { ts: lv.ts } }; }
+    if (b.action === 'orLiveGet') { if (livePub && orLive && orLive.rooms) { const pv = { pub: true, ts: orLive.ts, date: orLive.date, tdv: true, rooms: orLive.rooms.filter(x => !x.yd).map(x => ({ r: x.r, s: x.s, op: x.op, t: x.t, ps: x.ps, as: x.as, ae: x.ae, td: true })) }; return { ok: true, value: pv.ts > (+b.since || 0) ? pv : { ts: pv.ts, pub: true } }; }
+      const lv = orLive && orLive.rooms && !orLive.noTd ? Object.assign({ tdv: true }, orLive, { rooms: orLive.rooms.map(x => x.yd ? x : Object.assign({ td: true }, x)) }) : orLive; return { ok: true, value: lv && lv.ts > (+b.since || 0) ? lv : lv && { ts: lv.ts } }; }
     if (b.action === 'orReq') { if (orReq && Date.now() - orReq.ts < 3e5) return { ok: false, err: 'wait' }; orReqN++; orReq = { id: 'r' + orReqN, ts: Date.now(), at: Date.now(), st: 'wait', msg: '' }; return { ok: true, value: orReq }; }
     if (b.action === 'orReqGet') return { ok: true, value: orReq };
     if (b.action === 'orGet') return { ok: true, value: orAuto && orAuto.ts > (+b.since || 0) ? orAuto : orAuto && { ts: orAuto.ts } };
@@ -219,12 +220,21 @@ const server = http.createServer((req, res) => {
     const dk0 = db['days/' + today], er0 = db['er/list'];
     db['days/' + today] = { date: today, ts: Date.now(), cases: [{ id: 'lv1', room: '5', order: 2, surgeon: '假主治', procs: ['TURP'], note: '人工備註' }, { id: 'lv2', room: '5', order: 1, surgeon: '假主治', procs: ['URS'] }, { id: 'lv3', room: '7', order: 1, surgeon: '假庚', procs: ['RIRS'] }, { id: 'lv4', room: '7', order: 2, surgeon: '假辛', procs: ['Cysto'] }] };
     db['er/list'] = { items: [{ id: 'lve', s: '假丁', p: 'URS', t: 'urgent', st: 'wait', ad: today }], hosp: {} };
+    livePub = true;   // 不登入時開頁就會讀（只拿公開欄位）
     await p.goto(BASE + 'index.html');
     await p.waitForSelector('nav.tabs', { timeout: 8000 });
     if (await p.$('[data-dtoday]')) await p.click('[data-dtoday]');
     await p.click('[data-act="tab"][data-k="plan"]');
     await p.waitForSelector('#liveCard', { timeout: 5000 });
-    assert.ok(/登入核可帳號後才看得到/.test(await p.textContent('#liveCard')), '沒登入要說為什麼看不到：' + await p.textContent('#liveCard'));
+    // 不登入（2026-12-30 Tim 開放）：看得到各房進度，但不寫回刀表、不自動加、不碰急診刀
+    const before = JSON.stringify(db['days/' + today]), erb = JSON.stringify(db['er/list']);
+    await p.evaluate(async () => { await liveCheck(true); }); await p.waitForTimeout(800);
+    { const t = await p.textContent('#liveCard'); assert.ok(/即時進度/.test(t) && /沒登入只能看/.test(t) && /手術中 R5/.test(t) && !/🚑/.test(t), '不登入看得到進度：' + t);
+      assert.ok(/● 手術中 10:20 起/.test(await p.textContent('[data-bar="lv2"]')), '不登入刀卡也標手術中');
+      assert.ok(!/＋加進調度板|data-act="liveLink"/.test(await p.innerHTML('#liveCard')), '不登入沒有寫回的按鈕');
+      assert.strictEqual(JSON.stringify(db['days/' + today]), before, '不登入不存刀表：' + before + ' → ' + JSON.stringify(db['days/' + today])); assert.strictEqual(JSON.stringify(db['er/list']), erb, '不登入不碰急診刀');
+    }
+    livePub = false;
     await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); });
     await p.waitForSelector('#liveCard', { timeout: 5000 });
     // 調度板上有 R5 假主治兩台 → 進度直接標在刀卡和房名上；頂端只剩一行
