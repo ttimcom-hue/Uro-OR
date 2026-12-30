@@ -97,13 +97,14 @@ const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'o
 assert.ok(ps[0] === 0xEF && ps[1] === 0xBB && ps[2] === 0xBF, 'or-live.ps1 要有 UTF-8 BOM');
 const src2 = ps.toString('utf8');
 const calls = [...new Set([...src2.matchAll(/Icc '(\/\w+)'/g)].map(m => m[1]))].sort();
-assert.deepStrictEqual(calls, ['/FormIccHomeDetail', '/ListIccChartPatiDetail', '/ListIccHomeCountDetail', '/ListOpSche', '/SysFormPara01'], '只能呼叫這幾個查詢：' + calls);
+assert.deepStrictEqual(calls, ['/FormIccHomeDetail', '/ListIccChartPatiDetail', '/ListIccHomeCountDetail', '/ListOpBooking', '/ListOpSche', '/SysFormPara01'], '只能呼叫這幾個查詢：' + calls);
 assert.ok(!/'\/Lis\w*ScheDetail'/.test(src2), '排程狀態選明天回的是今天的刀（2026-12-29 實測），不讀');
 assert.ok(!/EditRoom|SaveSche|Temp|Swap|互換\w*'/.test(src2.replace(/<#[\s\S]*?#>/, '').replace(/#.*$/gm, '')), '不能呼叫儲存、暫存區、術房互換');
 { const code = src2.replace(/<#[\s\S]*?#>/, '').split('\n').filter(l => !/^\s*#/.test(l)); const it = code.filter(l => /imedtac/.test(l)); assert.ok(it.every(l => /notmatch|Idb-Try|IDB\/patientFindByParams'\)/.test(l)), '病患手術資訊只在允許清單和 Idb-Try：' + it.join(' | ')); const calls2 = code.filter(l => /Idb-Try \$/.test(l)); assert.ok(calls2.length === 1, 'Idb-Try 只在 -Probe 的來源比較用'); }
 assert.strictEqual((src2.match(/UploadString\(/g) || []).length, 1, '只有一個地方送請求到院內系統（Icc）');
 for (const bad of ['EditRoomOpen', 'dragAndDrop', 'scheduleid_move', 'time_plan_change', 'Edit', 'Save', 'Update', 'Del'].map(x => "'/" + x)) assert.ok(!src2.includes(bad), '不能呼叫寫入功能 ' + bad);
-const outKeys = [...src2.matchAll(/\[ordered\]@\{([^}]*)\}/g)].map(m => m[1]).join(' ');
+const outKeys = [...src2.replace(/Icc '\/ListOpBooking' \(\[ordered\]@\{[^}]*\}/g, '').matchAll(/\[ordered\]@\{([^}]*)\}/g)].map(m => m[1]).join(' ');   // ListOpBooking 的 no_rec_patient 是查詢條件（空白），不是讀
+{ const fn = [...src2.matchAll(/^function ([\w-]+)/gm)].map(m => m[1].toLowerCase()); for (const a of ['cls', 'clear', 'sort', 'select', 'where', 'gc', 'gi', 'echo', 'kill', 'sleep', 'start', 'set', 'type', 'del', 'rm', 'mv', 'cp', 'ls', 'dir', 'cat', 'man', 'h', 'r', 'ft', 'fl']) assert.ok(!fn.includes(a), 'PowerShell 函式不能和內建別名同名（別名優先）：' + a); }
 for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'no_bed', 'age_patient', 'remark_equit', 'remark_op']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
 assert.ok(/-replace '\\d\{6,\}'/.test(src2), '要遮 6 位以上數字');
 const inst = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'install-or-live.ps1'), 'utf8');
@@ -172,7 +173,7 @@ console.log('各房即時進度測試通過');
   assert.ok(!post({ action: 'orTmapSet', sess: sOk, t: '假刀種Z', c: 'x' }).ok, '分類只能 u/g/r/e');
   assert.deepStrictEqual(post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW' }) }).value.tmap, { '假刀種Z': 'u' }, '院內上傳時拿回刀種對照');
   assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sOk }).value.tmap, { '假刀種Z': 'u' });
-  { const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools/or-sync/or-live.ps1'), 'utf8'); assert.ok(ps.includes('$script:TMap = $m') && ps.includes('function Cls('), 'or-live 用刀種對照分類'); }
+  { const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools/or-sync/or-live.ps1'), 'utf8'); assert.ok(ps.includes('$script:TMap = $m') && ps.includes('function Op-Kind('), 'or-live 用刀種對照分類'); }
   post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW', fs: [{ d: '2026-12-31', t: '2026-12-31 00:20', n: 20, x: 'y' }, { d: 'bad', t: '', n: 1 }], tmr: { date: '2026-12-31', rows: [], at: '23:40' } }) });
   assert.deepStrictEqual(store['orauto/live'].fs, [{ d: '2026-12-31', t: '2026-12-31 00:20', n: 20 }], '刀表第一次出現時間只收日期、時間、台數');
   assert.strictEqual(store['orauto/live'].tmr.at, '23:40');
