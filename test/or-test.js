@@ -358,6 +358,11 @@ const server = http.createServer((req, res) => {
     await p.evaluate(async () => { await liveCheck(true); });
     await p.waitForFunction(() => /3全院緊急（約）5全院一般急（約）/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
     assert.ok(/手動填（智慧手術室讀不到時備用）/.test(await p.textContent('#erq')));
+    // 院內電腦一陣子沒傳：台數照樣顯示、寫出多久沒更新，不退回手動版面
+    orLive = Object.assign({}, orLive, { ts: Date.now() - 50 * 6e4 });
+    await p.evaluate(async () => { LIVE = null; await liveCheck(true); });
+    await p.waitForFunction(() => /沒更新（院內電腦可能關機/.test((document.querySelector('main') || {}).textContent || ''), null, { timeout: 5000 });
+    assert.ok(/3全院緊急（約）/.test(await p.textContent('.ersum')), '舊資料台數照樣顯示');
     // 刀種認不出來：緊急刀寫「無法判斷」、列刀種對照（只有刀種原文＋台數）可選、可複製
     orLive = Object.assign({}, orLive, { ts: Date.now() + 350, hq: { u: 0, g: 5, x: 4 }, tk: [{ t: '急刀', n: 5, c: 'g' }, { t: '假刀種Z', n: 4, c: '?' }] });
     await p.evaluate(async () => { await liveCheck(true); });
