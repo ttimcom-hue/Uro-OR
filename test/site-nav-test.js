@@ -36,5 +36,13 @@ const page=(extra='')=>`<!DOCTYPE html><meta charset="utf-8"><body><header><div 
   p=await open({width:1200,height:800},f,q,x);assert(!await p.evaluate(()=>document.documentElement.classList.contains('hasnav')),why+'不顯示 ▾');
   await p.click('header h1');assert.strictEqual(await p.locator('#navMenu').count(),0,why+'點標題不會跳出選單')}
  ok('外院版本、各院入口、外院帳號不顯示科內網站清單');
+ // Google 網址版（院內電腦）：iframe 在 googleusercontent.com，OR_HOST='gas'
+ p=await open({width:1280,height:800},'roster.html','','window.OR_HOST="gas";window.OR_PAGE="roster";window.OR_EXEC="https://script.google.com/macros/s/x/exec"');
+ assert(await p.evaluate(()=>document.documentElement.classList.contains('hasnav')),'Google 網址版也顯示');
+ assert(/切換/.test(await p.evaluate(()=>getComputedStyle(document.querySelector('header h1'),'::after').content)),'電腦版標題旁有「切換」按鈕');
+ await p.click('header h1');assert.strictEqual((await p.locator('#navMenu a[aria-current]').innerText()).replace(/\s/g,''),'🧮住院醫師排班','Google 網址版也標出目前網站');
+ assert.strictEqual(await p.getAttribute('#navMenu a:has-text("醫院共用工具站")','href'),'https://ttimcom-hue.github.io/Uro-OR/open.html','Google 網址版不認得的頁連到 GitHub Pages');
+ assert.strictEqual(await p.getAttribute('#navMenu a:has-text("交班")','href'),'handoff.html','站內頁用相對連結（gasPage_ 會改成 Google 網址）');
+ ok('Google 網址版也能用，電腦版有「⇄ 切換」按鈕');
  assert.deepStrictEqual(errs,[],'沒有錯誤：'+errs);await b.close();console.log('全部通過')})().catch(e=>{console.error('✗',e.message);process.exit(1)});
 function ok(m){console.log('✓ '+m)}
