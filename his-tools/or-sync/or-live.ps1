@@ -212,7 +212,7 @@ function Collect([switch]$Show) {
     }
     if ($Show) { Write-Host ('今天術房清單核對：' + $T.Count + ' 筆；確認是今天的 ' + @($rooms | Where-Object { $_['td'] }).Count + '／' + $rooms.Count + ' 台') }
   } catch { if ($Show) { Write-Host ('今天術房清單核對失敗：' + (Clean $_.Exception.Message 120)) } }
-  return [ordered]@{ date = $date; tdv = $tdv; rooms = $rooms; er = $er; erq = $erq; hq = $script:HQ }
+  return [ordered]@{ date = $date; tdv = $tdv; rooms = $rooms; er = $er; erq = $erq; hq = $script:HQ; tk = $script:TK }
 }
 
 # 術房清單（ListOpSche，可選日期）：明天的泌尿科名單。欄位名稱還沒實測，各欄位依序試幾個可能的名稱（-Probe 會列出真正的欄位名稱）
@@ -272,14 +272,28 @@ function Eve-Free {
     $script:EveFree = [Math]::Max(2, [int]$Cfg.ErEveTotal - $busy); $script:EveDay = $now.Date
   } catch {}
 }
-function Pri([string]$t) { if ($t -match '緊急') { return 0 }; return 1 }
+# 刀種分類（2026-12-30 Tim：全院緊急 10 台卻顯示 0，刀種要都認對）：先看 Tim 在調度板選的對照（上傳時伺服器回傳 tmap），再用內建規則；認不出來回 '?'
+# u＝緊急、g＝一般急、r＝常規、e＝小夜（r、e 不算急診刀）
+$script:TMap = @{}
+function Cls([string]$t) {
+  $t = Clean $t 20
+  if ($script:TMap.ContainsKey($t)) { return [string]$script:TMap[$t] }
+  if ($t -match '(?i)緊急|特急|超急|STAT|emergent') { return 'u' }
+  if ($t -match '^(急刀|急診刀?|急診手術|一般急(刀|診)?|急)$') { return 'g' }
+  if ($t -match '小夜') { return 'e' }
+  if ($t -match '常規|排刀|門診|自費') { return 'r' }
+  if ($t -match '急|777') { return '?' }
+  return 'r'
+}
+function IsEr([string]$t) { $c = Cls $t; return ($c -eq 'u' -or $c -eq 'g' -or $c -eq '?') }
+function Pri([string]$t) { if ((Cls $t) -eq 'u') { return 0 }; return 1 }
 function Mins([string]$op) {   # 依術式粗估一台幾分鐘
   if ($op -match '(?i)transplant|移植|liver|aort|dissection') { return 360 }
   if ($op -match '(?i)davinci|robot|PCNL|craniotomy|laparotomy|whipple|nephrectomy|cystectomy|CABG') { return 150 }
   if ($op -match '(?i)cysto|double|DJ\b|I&D|debrid|incision|drain|removal|biopsy|reduction') { return 40 }
   return 75
 }
-function Pending($x) { $r = Pick $x @('name_room') 12; $st = Pick $x @('status_op') 10; $fin = ($st -match '完成|結束|取消') -and ($st -notmatch '未'); return (($st -match '未') -or $r -eq 'ER' -or -not $r) -and -not $fin }   # 「未完成」不算完成（2026-12-30）
+function Pending($x) { $r = Pick $x @('name_room') 12; $st = Pick $x @('status_op') 10; $fin = ($st -match '完成|結束|取消|刪除|停刀|作廢|退單|退回|改期|撤') -and ($st -notmatch '未'); return (($st -match '未') -or $r -eq 'ER' -or -not $r) -and -not $fin }   # 「未完成」不算完成（2026-12-30）
 function Er-Of([string]$date, [switch]$Show) {
   $rows = @(); $uro = @()
   # 前兩天申請、還沒開的急診刀也要列（2026-12-30 Tim：寫一台等太久，下面卻沒有）：術房清單依手術日查，等超過一天的不在今天的清單
@@ -288,22 +302,24 @@ function Er-Of([string]$date, [switch]$Show) {
   $raw = @(); try { $raw = @(Sche-Raw $dd) } catch { if ($dd -eq $date) { throw }; continue }
   foreach ($x in $raw) {
     $t = Pick $x @('type_op') 10
-    if ($t -notmatch '急|777') { continue }
+    if (-not (IsEr $t)) { continue }
     $sid = [string](Prop $x 'scheduleid'); $k = $date + '|' + $sid
     if ($dd -ne $date -and -not (Pending $x)) { continue }
     if ($sid) { if ($seenSid.ContainsKey($sid)) { continue }; $seenSid[$sid] = 1 }
     if ($sid -and -not $script:ErT.ContainsKey($k)) { $script:ErT[$k] = $t }
-    $up = [bool]($sid -and $t -match '緊急' -and $script:ErT[$k] -notmatch '緊急')
-    $e = [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); ps = (HM (Prop $x 'time_apply')); ad = (Ymd (Prop $x 'date_apply')); up = $up; q = -1; eta = -1; eta2 = -1 }
+    $up = [bool]($sid -and (Cls $t) -eq 'u' -and (Cls $script:ErT[$k]) -ne 'u')
+    $e = [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); ps = (HM (Prop $x 'time_apply')); ad = (Ymd (Prop $x 'date_apply')); c = (Cls $t); up = $up; q = -1; eta = -1; eta2 = -1 }
     $rows += $e; if (Pending $x) { $uro += [pscustomobject]@{ e = $e; sid = $sid; key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim() } }
   }
   }
-  $script:HQ = $null
+  $script:HQ = $null; $script:TK = @()
   if ($true) {   # 全院等候台數每次都算（2026-12-30 Tim：急診刀分頁自動帶全院台數，不用手動填）；只上傳兩個數字
     try {
       $all = @(Icc '/ListOpSche' ([ordered]@{ date_op = $date; name_op = ''; name_op_firm = ''; id_type_med = ''; id_med = ''; type_op = ''; id_emergency_wait_24 = ''; id_emergency_wait_48 = '' }))
       if ((Get-Date).ToString('HH:mm') -ge '16:00') { Eve-Free }
-      $wait = @(); foreach ($x in $all) { $t = [string](Prop $x 'type_op'); if ($t -match '急|777' -and (Pending $x)) { $wait += [pscustomobject]@{ sid = [string](Prop $x 'scheduleid'); p = (Pri $t); key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim(); m = (Mins ([string](Prop $x 'operationName'))) } } }
+      $tk = @{}; foreach ($x in $all) { $t0 = Clean ([string](Prop $x 'type_op')) 20; if (-not $t0) { $t0 = '（空白）' }; if ($tk.ContainsKey($t0)) { $tk[$t0]++ } else { $tk[$t0] = 1 } }
+      $script:TK = @($tk.Keys | Sort-Object | Select-Object -First 40 | ForEach-Object { [ordered]@{ t = $_; n = [int]$tk[$_]; c = (Cls $_) } })   # 全院刀種原文＋台數（只有刀種文字，不含病人資料），給調度板「刀種對照」
+      $wait = @(); foreach ($x in $all) { $t = [string](Prop $x 'type_op'); if ((IsEr $t) -and (Pending $x)) { $wait += [pscustomobject]@{ sid = [string](Prop $x 'scheduleid'); p = (Pri $t); c = (Cls $t); key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim(); m = (Mins ([string](Prop $x 'operationName'))) } } }
       $all = $null
       foreach ($u in $uro) {
         if (-not $u.key) { continue }   # 沒有申請時間 → 無法推估
@@ -311,7 +327,7 @@ function Er-Of([string]$date, [switch]$Show) {
         foreach ($w in $wait) { if ($w.sid -eq $u.sid -or -not $w.key) { continue }; if ($w.p -lt $p -or ($w.p -eq $p -and $w.key -lt $u.key)) { $n++; $m += $w.m + [int]$Cfg.ErTurn } }
         $u.e.q = $n; $u.e.eta = Eta-Min $m (Get-Date) -Hi; $u.e.eta2 = Eta-Min $m (Get-Date)
       }
-      $script:HQ = [ordered]@{ u = @($wait | Where-Object { $_.p -eq 0 }).Count; g = @($wait | Where-Object { $_.p -ne 0 }).Count }
+      $script:HQ = [ordered]@{ u = @($wait | Where-Object { $_.p -eq 0 }).Count; g = @($wait | Where-Object { $_.p -ne 0 }).Count; x = @($wait | Where-Object { $_.c -eq '?' }).Count }
       if ($Show) { Write-Host ('  全院等候中的急診刀：緊急 ' + $script:HQ.u + '、一般急 ' + $script:HQ.g + ' 台（只上傳台數）') }
       $wait = $null
     } catch { if ($Show) { Write-Host ('  全院急診刀讀不到，無法推估：' + (Clean $_.Exception.Message 120)) } }
@@ -404,6 +420,7 @@ function Upload($data) {
   $json = [ordered]@{ token = ''; action = 'orLive'; key = $Cfg.UploadKey; data = $data } | ConvertTo-Json -Compress -Depth 6
   $r = Invoke-RestMethod -Uri $Cfg.UploadUrl -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60
   if (-not $r.ok) { Log ('上傳被拒：' + (Clean $r.err 60)); return $false }
+  if ($r.value -and $r.value.tmap) { $m = @{}; foreach ($p in $r.value.tmap.PSObject.Properties) { if ([string]$p.Value -match '^[ugre]$') { $m[(Clean $p.Name 20)] = [string]$p.Value } }; $script:TMap = $m }   # Tim 在調度板選的刀種對照
   if ($r.value -and $r.value.skip) { Log ('別台剛傳過比較完整的資料，這次沒蓋掉（' + $r.value.skip + '）') }
   return $true
 }
