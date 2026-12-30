@@ -248,7 +248,7 @@ function Mins([string]$op) {   # 依術式粗估一台幾分鐘
   if ($op -match '(?i)cysto|double|DJ\b|I&D|debrid|incision|drain|removal|biopsy|reduction') { return 40 }
   return 75
 }
-function Pending($x) { $r = Pick $x @('name_room') 12; $st = Pick $x @('status_op') 10; return (($st -match '未') -or $r -eq 'ER' -or -not $r) -and ($st -notmatch '完成|結束|取消') }
+function Pending($x) { $r = Pick $x @('name_room') 12; $st = Pick $x @('status_op') 10; $fin = ($st -match '完成|結束|取消') -and ($st -notmatch '未'); return (($st -match '未') -or $r -eq 'ER' -or -not $r) -and -not $fin }   # 「未完成」不算完成（2026-12-30）
 function Er-Of([string]$date, [switch]$Show) {
   $rows = @(); $uro = @()
   # 前兩天申請、還沒開的急診刀也要列（2026-12-30 Tim：寫一台等太久，下面卻沒有）：術房清單依手術日查，等超過一天的不在今天的清單
