@@ -954,9 +954,11 @@ const OR_AUTO_KEY='orauto/latest',OR_TOK_DAYS=365,OR_TOK_N=4;
 function orTok_(sess){const e=sessEmail_(sess);if(!e||!canPHI_(sess))throw new Error('auth');const P=PropertiesService.getScriptProperties();
   // 每人最多 OR_TOK_N 把同時有效（2026-12-30 Tim：多裝幾台院內電腦，避免有人用或被關機）；超過才停用最舊的
   const raw=P.getProperty('orupE:'+e)||'';let hs=[];try{hs=raw.charAt(0)==='['?JSON.parse(raw):raw?[raw]:[]}catch(x){hs=raw?[raw]:[]}
-  while(hs.length>=OR_TOK_N){const old=hs.shift();P.deleteProperty('orup:'+old);orRepAdd_(P,old)}
+  // 超過時先停用裝舊版的（ver 比別台舊），再來是最久沒上傳的（2026-12-30 Tim：把舊版或常更新失敗的電腦移除，正常在跑的不要停）
+  while(hs.length>=OR_TOK_N){const I=hs.map(x=>{let v=null;try{v=JSON.parse(P.getProperty('orup:'+x)||'null')}catch(y){}return{x,lu:v&&(v.lu||v.c)||0,ver:v&&v.ver||''}}),top=I.reduce((m,o)=>o.ver>m?o.ver:m,'');
+    I.sort((a,b)=>((a.ver<top?0:1)-(b.ver<top?0:1))||(a.lu-b.lu));const old=I[0].x;hs=hs.filter(x=>x!==old);P.deleteProperty('orup:'+old);orRepAdd_(P,old)}
   const tok='or'+Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),h=sessHash_(tok),exp=Date.now()+OR_TOK_DAYS*864e5;
-  hs.push(h);P.setProperty('orup:'+h,JSON.stringify({e,exp}));P.setProperty('orupE:'+e,JSON.stringify(hs));return{key:tok,exp}}
+  hs.push(h);P.setProperty('orup:'+h,JSON.stringify({e,exp,c:Date.now()}));P.setProperty('orupE:'+e,JSON.stringify(hs));return{key:tok,exp}}
 // 換新金鑰時記下舊金鑰的雜湊（最近 8 把、只有雜湊和時間），院內電腦還拿舊的來傳時調度板能說「金鑰已換新」而不是只說沒更新
 // ===== 手術訓練項目小幫手（his-tools/train-item）：每人的術式對照（手術名稱→訓練項目代碼）存在自己的 user/<email> 的 ti =====
 // 院內電腦用個人金鑰（下載 ZIP 時產生、只能讀寫自己的對照）；只收手術名稱和代碼（'-'＝選了不選），8 位以上數字（疑似病歷號）拒收。
@@ -973,6 +975,8 @@ function tiSet_(b){const e=tiEmail_(b.key);if(!e)throw new Error('auth');const s
     if(c==='')delete m[n];else m[n]=c});
   if(Object.keys(m).length>3000)throw new Error('size');u.ti=m;userPut_(e,u);return{n:Object.keys(m).length}}
 function orRepAdd_(P,h){let m={};try{m=JSON.parse(P.getProperty('orupRep')||'{}')||{}}catch(x){}m[h]=Date.now();const ks=Object.keys(m).sort((a,b)=>m[b]-m[a]).slice(0,8),o={};ks.forEach(k=>o[k]=m[k]);P.setProperty('orupRep',JSON.stringify(o))}
+// 院內電腦上傳時記下這把金鑰最後一次上傳時間與院內程式版本（10 分鐘或版本變了才寫），換金鑰時決定先停哪台
+function orTokSeen_(key,ver){try{const P=PropertiesService.getScriptProperties(),k='orup:'+sessHash_(String(key)),v=JSON.parse(P.getProperty(k)||'null');if(!v)return;ver=/^\d{2}\/\d{2} \d{2}:\d{2}$/.test(String(ver||''))?(()=>{const d=new Date(),m=+String(ver).slice(0,2);return String(d.getFullYear()-(m>d.getMonth()+2?1:0))})()+'/'+ver:(v.ver||'');const now=Date.now();if(now-(v.lu||0)<10*6e4&&ver===(v.ver||''))return;v.lu=now;v.ver=ver;P.setProperty(k,JSON.stringify(v))}catch(x){}}
 function orTokEmail_(key){if(!key)return'';try{const v=JSON.parse(PropertiesService.getScriptProperties().getProperty('orup:'+sessHash_(key))||'null');if(!v||v.exp<Date.now())return'';if(authOn()&&!approved_(v.e))return'';return v.e}catch(x){return''}}
 function orHasMrn_(t){return String(t).split(/[\t\r\n]+/).some(x=>/^\s*\d{8,10}\s*$/.test(x))}
 function orUp_(b){const e=orTokEmail_(b.key);if(!e)throw new Error('auth');const t=String(b.text||'');if(!t.trim()||t.length>400000)throw new Error('size');if(orHasMrn_(t))throw new Error('mrn');
@@ -988,7 +992,7 @@ function orLiveClean_(d){const S=(v,n)=>{const t=String(v==null?'':v).replace(/[
 function orLiveTmr_(t,S,H){if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date||'')))return null;const R=(Array.isArray(t.rows)?t.rows:[]).slice(0,200);
   return{date:t.date,n:R.length,stable:!!t.stable,src:/^(術房清單|排程狀態)$/.test(String(t.src||''))?t.src:'',first:/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(t.first||''))?t.first:'',rows:R.map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps)}))}}
 // 多台院內電腦同時上傳（2026-12-30）：日期比較舊的不收；別台 5 分鐘內傳過、這台各房比較少（讀失敗或首頁還是昨天）就不蓋；這台沒帶過去日期／明天就沿用上一份的
-function orLive_(b){const e=orTokEmail_(b.key);if(!e){orLiveRej_(b.key);throw new Error('auth')}const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];v.pc=orPc_(b.data&&b.data.pc);
+function orLive_(b){const e=orTokEmail_(b.key);if(!e){orLiveRej_(b.key);throw new Error('auth')}const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];v.pc=orPc_(b.data&&b.data.pc);orTokSeen_(b.key,v.ver);
   const lk=LockService.getScriptLock();lk.waitLock(10000);try{let o=null;try{o=JSON.parse(dataGet_(OR_LIVE_KEY)||'null')}catch(x){}
   if(o&&o.date&&o.date>v.date)return{ts:o.ts,skip:'old'};
   if(o&&o.date===v.date&&o.pc&&v.pc&&o.pc!==v.pc&&v.ts-o.ts<5*6e4&&(o.rooms||[]).length>v.rooms.length)return{ts:o.ts,skip:'less'};
