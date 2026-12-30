@@ -175,7 +175,7 @@ console.log('各房即時進度測試通過');
     assert.strictEqual(L.erq[0].c, 'u'); }
   { post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW', erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '已叫刀', k: true }, { r: 'ER', s: '假主治', op: 'PCN', t: '急刀', st: '未開始', ck: true, ck2: 1 }, { r: 'ER', s: '假主治', op: 'DJ', t: '急刀', k: 'yes' }] }) });
     const E = store['orauto/live'].erq; assert.ok(E[0].k && !E[0].ck && E[1].ck && !E[1].k && !('k' in E[2]) && !('ck2' in E[1]), '已叫刀／請確認只收 true'); }
-  { const p2 = src2; assert.ok(/ErDays\s*=\s*3/.test(p2) && /for \(\$i = 0; \$i -le \$nd/.test(p2), '急診刀查今天～前 3 天'); assert.ok(p2.includes('Chart-Of $dd $sid -MaxAge 10'), '刀種每 10 分鐘問細節（看得出升級緊急）'); assert.ok(p2.includes('-or $w.k) { continue }'), '已叫刀不算前面排隊'); }
+  { const p2 = src2; assert.ok(/ErDays\s*=\s*7/.test(p2) && /for \(\$i = 0; \$i -le \$nd/.test(p2), '急診刀查今天～前 7 天（等兩三天是常態）'); assert.ok(p2.includes('Chart-Of $dd $sid -MaxAge 10'), '刀種每 10 分鐘問細節（看得出升級緊急）'); assert.ok(p2.includes('-or $w.k) { continue }'), '已叫刀不算前面排隊'); }
   assert.ok(post({ action: 'orTmapSet', sess: sOk, t: '假刀種Z', c: 'u' }).ok, '核可帳號可以選刀種');
   assert.ok(!post({ action: 'orTmapSet', sess: sNo, t: '假刀種Z', c: 'u' }).ok, '沒權限不能改');
   assert.ok(!post({ action: 'orTmapSet', sess: sOk, t: '假刀種Z', c: 'x' }).ok, '分類只能 u/g/r/e');
