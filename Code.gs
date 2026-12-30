@@ -758,7 +758,15 @@ function authMine_(sess,b){const e=sessEmail_(sess);if(!e)throw new Error('auth'
   return m}
 const MINE_OK_={hai:/^https:\/\/([a-z0-9-]+\.)*chimei\.org\.tw\/aoaigenir\/[^\s"'<>]*$/i};
 // 讀取：私密鍵一律不給，其他都開放（排班 roster/ 沒有核可帳號時只給班表欄位，見 rosterPub_）
-function readKey_(k,sess){if(PRIVATE_KEY.test(k))return{deny:1};const v=dataGet_(k);let o=v?JSON.parse(v):null;if(ROSTER_KEY.test(k)&&!rosterOk_(sess))o=rosterPub_(k,o);return{v:o}}
+// ===== 刀表的病人代碼（pt＝99＋4 位，HIS 匯入時由病歷號換算，用來判斷同一台）只給核可帳號（2026-12-30 各房即時進度開放不登入時決定）=====
+//   讀：沒登入／沒核可讀 days/日期、er/list 時拿掉 pt（ptStrip_）。寫：存回來的刀沒有 pt 就用「刀的 id」從雲端舊資料補回（ptKeep_；不分登入與否，因為不登入開頁後才登入的人手上也是沒有 pt 的版本），對不到 id 就留空，不配到別台。pt 只會在匯入時換新，不會被人刻意拿掉。
+const PT_KEY=/^(days\/\d{4}-\d\d-\d\d|er\/list)$/;
+function ptOk_(sess){try{return canPHI_(sess)&&(!authOn()||!!sessEmail_(sess))}catch(e){return false}}
+function ptArr_(o,k){return !o||typeof o!=='object'?[]:k==='er/list'?[o.items]:[o.cases,o.er]}
+function ptStrip_(k,o){if(PT_KEY.test(k))ptArr_(o,k).forEach(A=>{if(Array.isArray(A))A.forEach(x=>{if(x&&typeof x==='object')delete x.pt})});return o}
+function ptKeep_(k,v){if(!PT_KEY.test(k)||!v||typeof v!=='object')return v;let o=null;try{o=JSON.parse(dataGet_(k)||'null')}catch(e){}if(!o)return v;const O=ptArr_(o,k);
+  ptArr_(v,k).forEach((A,i)=>{const B=O[i];if(!Array.isArray(A)||!Array.isArray(B))return;const m={};B.forEach(x=>{if(x&&x.id&&x.pt)m[x.id]=x.pt});A.forEach(x=>{if(x&&typeof x==='object'&&x.id&&!x.pt&&m[x.id])x.pt=m[x.id]})});return v}
+function readKey_(k,sess){if(PRIVATE_KEY.test(k))return{deny:1};const v=dataGet_(k);let o=v?JSON.parse(v):null;if(PT_KEY.test(k)&&!ptOk_(sess))o=ptStrip_(k,o);if(ROSTER_KEY.test(k)&&!rosterOk_(sess))o=rosterPub_(k,o);return{v:o}}
 // ===== 住院醫師排班（roster.html）：沒登入（或不是核可帳號）只能看班表、不能改（2026-12-29 Tim 決定，不另外做分享連結） =====
 //   讀：只回傳畫班表需要的欄位（rosterPub_），加 _ro:1；預班、換班申請、版本、請假／不可值班、偏好、個人例外規則都不回傳。
 //   寫：roster/ 的鍵要核可帳號（canPHI_）；內容帶 _ro（唯讀版本）一律拒收，免得把刪過欄位的版本存回去。
@@ -874,6 +882,7 @@ function doGet0_(e){const p=(e&&e.parameter)||{};
   // ?keys=a,b,c：一次讀多個鍵（入口網頁載入用，只讀一次 data 工作表）；沒權限的鍵回 null 並列在 denied
   if(p.keys){const ks=String(p.keys).split(',').slice(0,40),denied=ks.filter(k=>PRIVATE_KEY.test(k));
     const v=dataGetMany_(ks.filter(k=>denied.indexOf(k)<0));denied.forEach(k=>v[k]=null);
+    if(ks.some(k=>PT_KEY.test(k))&&!ptOk_(p.sess))ks.forEach(k=>{if(PT_KEY.test(k))v[k]=ptStrip_(k,v[k])});
     if(ks.some(k=>ROSTER_KEY.test(k))&&!rosterOk_(p.sess))ks.forEach(k=>{if(ROSTER_KEY.test(k))v[k]=rosterPub_(k,v[k])});return out({ok:true,value:v,denied})}
   if(p.key){const r=readKey_(p.key,p.sess);return r.deny?deny():out({ok:true,value:r.v})}
   // 不再提供 Apps Script 版網頁：HtmlService 網頁可讓任何人呼叫所有伺服器函式（包含讀交班單原文），一律改用 GitHub Pages
@@ -937,12 +946,12 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
   if(b.action==='meetingUrl')return run(()=>meetingUrl_(b));
   if(b.action==='meetingText')return run(()=>meetingText_(b));
   if(b.action==='ask')return run(()=>{if(typeof askApi_!=='function')throw new Error('問 AI 的伺服器程式還沒裝好，請管理者在科務入口按「🔄 立即更新」再更新一次');return askApi_(b)});  // 🤖 問 AI（Ask.gs，要登入、核可帳號）
-  if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key))&&!rosterDeny_(String(x.key),x.value,b.sess)&&!testData_(x.value)&&!emptyDay_(String(x.key),x.value,b));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(x.value)]));return it.length})}
+  if(b.action==='setMany'){const it=(b.items||[]).slice(0,30).filter(x=>x&&x.key&&!PRIVATE_KEY.test(String(x.key))&&!rosterDeny_(String(x.key),x.value,b.sess)&&!testData_(x.value)&&!emptyDay_(String(x.key),x.value,b));return run(()=>{dataSetMany_(it.map(x=>[String(x.key),JSON.stringify(ptKeep_(String(x.key),x.value))]));return it.length})}
   const k=String(b.key||'');if(!k||PRIVATE_KEY.test(k))return out({ok:false,err:'key'});
   if(rosterDeny_(k,b.value,b.sess))return out({ok:false,err:'roster'});
   if(testData_(b.value))return out({ok:false,err:'test'});
   if(emptyDay_(k,b.value,b))return out({ok:false,err:'empty'});
-  dataSet_(k,JSON.stringify(b.value));return out({ok:true})}
+  dataSet_(k,JSON.stringify(ptKeep_(k,b.value)));return out({ok:true})}
 // 自動測試的假資料（假主治、測甲～測辛）一律不收：舊分支的瀏覽器測試關頁時用 keepalive 存檔，Playwright 攔不到，會寫進正式資料（2026-12-30）
 // 有刀（3 台以上）的日子突然被存成 0 台一律不收，記到私人 key orauto/guard（只記日期、台數、時間）：12/20～12/27 每晚約 22:00 當天刀表被空白的一天蓋掉（2026-12-30 查到）
 function emptyDay_(k,v,b){try{if(!/^days\/\d{4}-\d\d-\d\d$/.test(k)||!v||!Array.isArray(v.cases)||v.cases.length)return false;const o=JSON.parse(dataGet_(k)||'null'),n=o&&Array.isArray(o.cases)?o.cases.length:0;if(n<3)return false;
