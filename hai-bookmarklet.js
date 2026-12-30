@@ -148,10 +148,10 @@
     const N = window.HAI_NOTES;
     if (!N) return '<p class="m">' + esc(S.nmsg || '載入筆記程式中…') + '</p>';
     const conn = N.load();
-    let h = '<p class="m">課程筆記開了「🏥 院內 AI 模式」時，在這裡領取等院內 AI 的教科書／論文／指引章節：下載 PDF 取出文字，一段一段交給院內 AI 整理再送回，筆記系統每 10 分鐘寫進 Notion（核心重點、考點卡由 Gemini 做）。</p>';
+    let h = '<p class="m">課程筆記改「用院內 AI」時，在這裡領取等院內 AI 的教科書／論文／指引章節：下載 PDF 取出文字，一段一段交給院內 AI 整理再送回，筆記系統每 10 分鐘寫進 Notion（核心重點、考點卡由 Gemini 做）。</p>';
     h += conn
       ? '<div class="r"><span class="ok">✔ 已設定連線碼</span><button class="o" data-a="nforget" ' + (S.running ? 'disabled' : '') + '>清除連線碼</button></div>'
-      : '<p class="w"><b>第一次用：</b>到科務入口「📝 筆記」控制台按「📋 院內 AI 連線碼」，貼到這裡。</p><textarea rows="2" data-f="ncode" placeholder="HAN1:…"></textarea>'
+      : '<p class="w"><b>第一次用：</b>到科務入口「📝 筆記」→「管理」按「複製連線碼」，貼到這裡。</p><textarea rows="2" data-f="ncode" placeholder="HAN1:…"></textarea>'
         + '<div class="r"><label class="m"><input type="checkbox" data-f="nrem"> 記在這台電腦（公用電腦不要勾）</label><button class="o" data-a="nsave">儲存連線碼</button></div>';
     if (!ok) h += '<p class="w">請先照上面「第一次用」設定你的院內 AI 代號。</p>';
     h += '<div class="r"><span class="m">每次送給 AI 最多</span><input data-f="nmax" type="number" min="2000" max="60000" step="1000" value="' + (S.nmax || '') + '" placeholder="預設" style="width:90px"><span class="m">字（院內 AI 回「太長」或寫得太短就調小）</span></div>'

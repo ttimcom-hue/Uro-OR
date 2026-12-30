@@ -57,7 +57,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
  <a href="#open"><b>🔎 開病歷</b><span>選自己的名字，一鍵打開病歷系統</span></a>
  <a href="#epr"><b>📋 病歷匯出</b><span>病歷整理成文字檔、Excel 或交班單</span></a>
  <a href="#note"><b>📝 A+ 寫病歷</b><span>A+ 幫你寫 Progress／Discharge note</span></a>
- <a href="#aplus"><b>🧩 A+ 交班小幫手</b><span>A+ 整理新資料，你按確認才寫進交班單</span></a>
+ <a href="#aplus"><b>🧩 A+ 交班小幫手</b><span>A+ 找出新資料，你接受才算數</span></a>
  <a href="#hai"><b>🤖 院內 AI</b><span>一鍵打開醫院自己的 AI，資料不出院</span></a>
 </nav>
 <p class="tip">📌 <b>藍色按鈕是「書籤」</b>：Chrome 按 <code>Ctrl+Shift+B</code> 叫出書籤列，用滑鼠把按鈕<b>拖到書籤列放開</b>（不要用點的）。拖一次就好，之後自動用最新版。</p>
@@ -131,7 +131,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
 
 <section id="aplus">
  <h2>🧩 A+ 交班小幫手</h2>
- <p class="lead">A+ 幫你整理住院病人，只列出交班單還沒有的新資料，<b>你按確認才會寫進去</b>。</p>
+ <p class="lead">A+ 幫你找出交班單還沒有的新資料，先用<b>黃底</b>寫上去，<b>你按接受才算數</b>。</p>
 
  <h3><span class="n">1</span>安裝（每台電腦一次）</h3>
  <div class="row"><button class="btn" id="dl">⬇ 下載外掛</button><span class="mut" id="dlmsg"></span></div>
@@ -143,10 +143,11 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
 
  <h3><span class="n">2</span>每天怎麼用</h3>
  <ol>
-  <li>A+巡房大聯盟右下角按「🔄 交班」，第一次按「🔑 快速登入」。</li>
-  <li>勾病人 →「▶ 逐一整理」（一位約 1 分鐘，跑的時候不要動 A+）。</li>
-  <li>看過建議，按「✅ 寫入交班單」。</li>
+  <li>在 A+巡房大聯盟右下角按「🔄 交班」。第一次要按「🔑 快速登入」。</li>
+  <li>勾病人，按「▶ 整理並黃底寫進交班單」。一位約 1 分鐘，跑的時候不要動 A+。</li>
+  <li>打開<a href="handoff.html">交班網站</a>，在「🟨 A+ 建議待確認」按 ✅ 接受或 ✕ 拒絕。用手機也可以。</li>
  </ol>
+ <p class="mut">黃底的字別人也看得到，請盡快確認。想先看過再寫，就取消勾選面板上的「整理完直接全部黃底寫進交班單」。</p>
 
  <details>
   <summary>快速登入不行：用登入碼</summary>
@@ -251,7 +252,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
  <details>
   <summary>📚 教科書筆記：院內 AI 幫忙整理（省 Gemini 額度）</summary>
   <ol>
-   <li>管理員在科務入口「📝 筆記」控制台按「🏥 院內 AI 模式」，再按「📋 院內 AI 連線碼」複製。</li>
+   <li>管理員打開科務入口「📝 筆記」→「管理」，在「PDF 用哪個 AI 整理」按「用院內 AI」，再按「複製連線碼」。</li>
    <li>院內 AI 網頁點書籤 →「📚 筆記」，第一次貼上連線碼 →「▶ 領取並開始」，自動下載 PDF、逐段交給院內 AI 再送回筆記系統。勾「做完每 5 分鐘自動再領」可整批跑（分頁要開著）。</li>
   </ol>
   <p class="mut">送出去的是教科書、論文的文字，沒有病人資料。院內 AI 超過 3 天沒來領，筆記系統自動改回 Gemini。</p>
@@ -313,26 +314,45 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
  <summary>🛠 管理者用（只要一台電腦裝好，大家都不用動）</summary>
 <section id="or-sync">
  <h2>🔄 刀表自動匯入<span class="where">院內電腦</span></h2>
- <p class="mut">在院內電腦自動查 HIS 刀表（ope1100 手術開單作業：泌尿外科今天前 2 天～後 3 天，加黃主任）、按「轉檔」，拿掉病歷號和姓名後上傳，<a href="index.html">刀房調度板</a>打開就自動匯入。也可以只用「你按轉檔、它自動上傳」的半自動。只按查詢和轉檔，不碰開單、存檔，不存帳密；主畫面有資料（正在開單）就跳過。</p>
+ <p class="mut">每天 16:30 在院內電腦自動查 HIS 刀表（ope1100），拿掉病歷號和姓名後上傳，<a href="index.html">刀房調度板</a>就會自動匯入。它只按查詢和轉檔，不開單、不存檔、不存帳密；有人正在開單就跳過。</p>
  <div class="row"><button class="btn o" id="orSync">⬇ 下載刀表自動匯入（ZIP）</button><label class="mut"><input type="checkbox" id="orSyncKey" checked> 附上我的上傳金鑰（要登入核可帳號；每人同時 4 把有效，超過時停用最舊的那台）</label><span class="mut" id="orSyncMsg"></span></div>
  <ol>
-  <li>解壓縮到固定資料夾（例如 <code>D:\tools\or-sync</code>，重新下載時解壓覆蓋同一個資料夾），雙擊 <code>setup.bat</code>：自我測試（看到 PASS）、開機自動監看匯出檔。</li>
-  <li>上傳金鑰：登入後下載，勾「附上我的上傳金鑰」就會放在 ZIP 裡（<code>or-sync-key.ini</code>），不用自己貼。每次附金鑰下載都會產生一把新的，每人同時 4 把有效，超過時先停用裝舊版或最久沒上傳的那台；被停用的電腦可以在調度板「🖥 院內電腦」按「重新啟用這台」，不用到現場。有在用的金鑰快到期會自動續期。也可以照舊在調度板「📥 匯入刀表 › 🤖 自動匯入」產生後貼到 <code>or-sync-local.ini</code>；兩個檔都有時以較新的為準。</li>
-  <li>先打開 ope1100 主畫面（不要開單），雙擊 <code>or-auto-dryrun.bat</code>：只看畫面、什麼都不填不按，把結果貼回給 Claude。</li>
-  <li>沒問題後雙擊 <code>or-auto-once.bat</code>，在旁邊看它查明天、轉檔一次並上傳。</li>
-  <li>都正常再雙擊 <code>install-or-auto.bat</code>，每天 16:30 自動跑一次，查今天到後天和黃主任的刀表（時間可在 <code>or-sync-local.ini</code> 寫 <code>AutoTimes = 16:30</code>）。其他時間用調度板的「🔄 馬上從 HIS 更新」。以前裝過三個時間的不用重裝，07:30、12:30 到時間會自己跳過。要停：<code>uninstall-or-auto.bat</code>。</li>
+  <li>登入後按上面下載（勾著「附上我的上傳金鑰」），解壓縮到固定資料夾，例如 <code>D:\tools\or-sync</code>。</li>
+  <li>雙擊 <code>setup.bat</code>，看到 PASS 就好。從這時起，你在 HIS 按「轉檔」它就會自動上傳。</li>
+  <li>打開 ope1100 主畫面（不要開單），雙擊 <code>or-auto-dryrun.bat</code>。它只看、不按，把結果貼給 Claude 確認。</li>
+  <li>沒問題就雙擊 <code>or-auto-once.bat</code>，在旁邊看它跑一次。</li>
+  <li>最後雙擊 <code>install-or-auto.bat</code>，以後每天 16:30 自己跑。</li>
  </ol>
- <p class="mut">只在你登入 Windows、ope1100 開著時有效；螢幕鎖定、被登出、主畫面不是空的那一輪會自動跳過。紀錄在 <code>out\or-auto.log</code>（沒有病歷號姓名）。不想自動監看了，雙擊 <code>uninstall-or-sync.bat</code>。</p>
+ <p class="mut">要登入 Windows、開著 ope1100 才會跑；螢幕鎖定、被登出或畫面不是空的，那一次會跳過。平常想馬上更新，用調度板的「🔄 馬上從 HIS 更新」。</p>
+ <details>
+  <summary>金鑰、換電腦、停用</summary>
+  <ul>
+   <li><b>金鑰</b>：放在 ZIP 裡，不用自己貼。每下載一次就多一把，每人最多 4 把同時有效；第 5 把會先停用裝舊版或最久沒上傳的那台。快到期會自動續期。</li>
+   <li><b>被停用的電腦</b>：在調度板「🖥 院內電腦」按「重新啟用這台」，不用到現場。</li>
+   <li><b>手動貼金鑰</b>：調度板「📥 匯入刀表 › 🤖 自動匯入」產生後，貼到 <code>or-sync-local.ini</code>。</li>
+   <li><b>改時間</b>：在 <code>or-sync-local.ini</code> 寫 <code>AutoTimes = 16:30</code>。以前裝過三個時間的不用重裝。</li>
+   <li><b>停用</b>：<code>uninstall-or-auto.bat</code> 停每天自動跑；<code>uninstall-or-sync.bat</code> 停自動監看。</li>
+   <li><b>紀錄</b>：<code>out\or-auto.log</code>，沒有病歷號和姓名。</li>
+  </ul>
+ </details>
  <h3 style="margin:12px 0 4px">📡 各房即時進度（智慧手術室）</h3>
- <p class="mut">同一個 ZIP 裡的 <code>or-live</code>：讀院內智慧手術室，只取泌尿科當天的房號、主刀、術式、刀種、預計／實際時間（不取姓名、病歷號），上傳後調度板「今日排程」上面就會出現各房進度和急診刀等太久的提醒。只讀、不碰系統的任何修改功能；用上面同一把上傳金鑰。</p>
+ <p class="mut">用同一個 ZIP、同一把金鑰。它讀智慧手術室今天的房號、主刀、術式、刀種和時間（不取姓名、病歷號），讓調度板顯示各房進度和急診刀。只讀，不改任何東西。</p>
  <ol>
-  <li>雙擊 <code>or-live-probe.bat</code>：只讀不傳，畫面會列出欄位名稱和要上傳的內容，把結果貼回給 Claude。</li>
-  <li>內容正確再雙擊 <code>or-live-once.bat</code> 上傳一次，打開調度板看「📡 各房即時進度」。</li>
-  <li>要一直更新就雙擊 <code>install-or-live.bat</code>（背景跑、沒有視窗，每 15 分鐘檢查一次，停了會自己再開）；已經裝過的話雙擊 <code>or-live-run.bat</code> 也一樣是交給背景跑，視窗可以關。紀錄在 <code>out\or-live.log</code>，只記台數和錯誤。</li>
-  <li>可以裝在好幾台電腦（避免有人用或被關機）：每台各自下載一次 ZIP（一人最多 4 台同時有效，第 5 台會先停用院內程式還是舊版的、再來是最久沒上傳的那台）。同時上傳時只收比較完整的，「馬上從 HIS 更新」也只會有一台接。調度板會寫最後是哪台傳的。</li>
-  <li>想在背景自動跑（不用開視窗）：先確認這台電腦可以設自動排程，再雙擊 <code>install-or-live.bat</code>。登入 Windows 就在背景跑，電腦定時關機也沒關係，下次開機登入會自動接上；要停雙擊 <code>uninstall-or-live.bat</code>。不會改電腦的自動關機設定。</li>
-  <li>裝好後會自動更新：每 3 小時檢查一次新版，檔案核對無誤才換，失敗就繼續用舊版；金鑰和個人設定不會動到。不要自動更新就在 <code>or-sync-local.ini</code> 寫 <code>AutoUpdate = false</code>。</li>
+  <li>雙擊 <code>or-live-probe.bat</code>。它只讀不傳，把結果貼給 Claude 確認。</li>
+  <li>雙擊 <code>or-live-once.bat</code> 上傳一次，打開調度板看「📡 即時進度」有沒有出來。</li>
+  <li>先確認這台電腦可以設自動排程，再雙擊 <code>install-or-live.bat</code>。以後登入 Windows 就在背景自己跑，沒有視窗。</li>
  </ol>
+ <p class="mut">裝好後會自己更新：約每 10 分鐘看一次有沒有新版，更新失敗就繼續用舊版。</p>
+ <details>
+  <summary>裝好幾台、關機、停用</summary>
+  <ul>
+   <li><b>裝好幾台</b>：可以，一台關機還有別台。每台各自下載一次 ZIP；調度板會寫最後是哪台傳的。</li>
+   <li><b>電腦關機</b>：下次開機登入會自動接上，不會改電腦的關機設定。</li>
+   <li><b>停用</b>：<code>uninstall-or-live.bat</code>。</li>
+   <li><b>不要自動更新</b>：在 <code>or-sync-local.ini</code> 寫 <code>AutoUpdate = false</code>。</li>
+   <li><b>紀錄</b>：<code>out\or-live.log</code>，只有台數和錯誤。</li>
+  </ul>
+ </details>
  <details>
   <summary>醫院下載不了？</summary>
   <p>醫院擋 github.io（放網站的主機）時，上面的下載鈕會失敗。改下載 <a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">整個 repo 的 ZIP</a>（從 github.com，通常不會被擋），解壓後裡面的 <code>his-tools/or-sync</code> 資料夾就是這個工具，一樣雙擊 <code>setup.bat</code>。</p>
