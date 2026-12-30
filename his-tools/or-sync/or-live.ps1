@@ -169,7 +169,7 @@ function Collect([switch]$Show) {
       if ($Show) { Write-Host ('急診等待 ' + $(if ($ct -eq 'C') { '48' } else { '24' }) + ' 小時名單（全院）：' + $L.Count + ' 筆'); if ($L.Count) { Write-Host ('  欄位：' + (Keys $L[0])) } }
       foreach ($x in $L) {
         if ([string](Prop $x 'type_med') -notlike ('*' + $Cfg.LiveDeptName + '*')) { continue }
-        $e = [ordered]@{ w = $(if ($ct -eq 'C') { 48 } else { 24 }); r = Clean (Prop $x 'name_room') 12; s = Clean (Prop $x 'name_med') 12; ps = HM (Prop $x 'time_plan_s') }
+        $e = [ordered]@{ w = $(if ($ct -eq 'C') { 48 } else { 24 }); r = Clean (Prop $x 'name_room') 12; s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = (Pick $x @('type_op') 10); ad = (Ymd (Pick $x @('date_apply', 'date_op') 20)); ps = HM (Prop $x 'time_plan_s') }   # 主治、術式、刀種、申請日：讓調度板寫出是哪一台（2026-12-30 Tim：等太久找不到是哪台）
         $key = $e.r + '|' + $e.s + '|' + $e.ps
         if ($seen.ContainsKey($key)) { continue }; $seen[$key] = 1; $er += $e
       }
@@ -397,6 +397,7 @@ function Run-One {
   $ph = 3; try { $ph = [Math]::Max(1, [double]$Cfg.PastHours) } catch {}
   if (-not $script:PastAt -or ($now0 - $script:PastAt).TotalHours -ge $ph) { try { $script:Past = @(Past); $script:PastAt = $now0 } catch { Log ('過去日期的術房清單讀不到：' + (Clean $_.Exception.Message 120)) } }
   if ($script:Past.Count) { $d.past = $script:Past }
+  try { $d.ver = (Get-Item -LiteralPath $PSCommandPath).LastWriteTime.ToString('MM/dd HH:mm') } catch {}   # 院內程式最後更新時間（自動更新後會變）
   $j = $d | ConvertTo-Json -Compress -Depth 6
   $now = Get-Date
   # 沒變也照傳（約 5 分鐘一次），調度板才分得出「沒變化」和「院內電腦停了」
