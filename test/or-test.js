@@ -229,8 +229,8 @@ const server = http.createServer((req, res) => {
     await p.waitForSelector('#liveCard', { timeout: 5000 });
     // 調度板上有 R5 假主治兩台 → 進度直接標在刀卡和房名上；頂端只剩一行
     const lt = await p.textContent('#liveCard');
-    assert.ok(/即時進度/.test(lt) && /完成 2\/6 台/.test(lt) && /手術中 R5、R9/.test(lt) && /急診 2 台（1 台等太久）/.test(lt) && /另 3 台調度板上沒有/.test(lt) && !/沒更新/.test(lt), '一行摘要：' + lt);
-    assert.ok(/R6 · ⏳ 預計 13:00 · 假乙 · PCNL/.test(lt) && /R9 · ✓ 09:00 開始 · 假丙/.test(lt) && !/03:00|04:00|23:59/.test(lt) && !/假丁/.test(lt), '對不到的收在點開裡、不顯示不可靠的預計結束、急診不在這裡：' + lt);
+    assert.ok(/即時進度/.test(lt) && /完成 2\/6 台/.test(lt) && /手術中 R5、R9/.test(lt) && /急診 2 台（1 台等太久）/.test(lt) && /另 2 台調度板上沒有/.test(lt) && !/沒更新/.test(lt), '一行摘要：' + lt);
+    assert.ok(!/假乙 · PCNL/.test(lt) && /R9 · ✓ 09:00 開始 · 假丙/.test(lt) && !/03:00|04:00|23:59/.test(lt) && !/假丁/.test(lt), '對不到的收在點開裡、不顯示不可靠的預計結束、急診不在這裡：' + lt);
     const b1 = await p.textContent('[data-bar="lv1"]'), b2 = await p.textContent('[data-bar="lv2"]');
     assert.ok(/✓ 08:40–09:50/.test(b1) && !/手術中/.test(b1), '刀卡標完成：' + b1);
     assert.ok(/● 手術中 10:20 起/.test(b2), '同房最晚開始沒結束的才算手術中：' + b2);

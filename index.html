@@ -767,7 +767,9 @@ const liveSur=(a,b)=>{a=String(a||'').replace(/\s/g,'');b=String(b||'').replace(
 /* 智慧手術室同步進刀表（2026-12-29 Tim：順序、時間、換房跟著更新，看得到開到哪一台、跳到哪一房；急診刀直接同步進急診刀分頁）。
    只改房號 room、順序 order、實際時間 lv（{as,ae,run}）；人員、器材、備註、術式不動。對不到的刀不硬配：同主治＋術式有共同英文字，或同主治在同房只剩這一台才算同一台。
    只在智慧手術室那邊變了才套用（c.lvR 記上次套的房、day.lvO 記上次套的順序），之後有人在調度板手動調整不會被蓋回去。 */
-const liveOpW=s=>new Set((String(s||'').toUpperCase().match(/[A-Z]{2,}/g)||[]).filter(w=>!/^(AND|OR|THE|OF|WITH|BIL|LT|RT|LEFT|RIGHT|UNDER)$/.test(w)));
+const liveOpW=s=>{const t=String(s||'').toUpperCase(),W=new Set((t.match(/[A-Z]{2,}/g)||[]).filter(w=>!/^(AND|OR|THE|OF|WITH|BIL|LT|RT|LEFT|RIGHT|UNDER|OP|SURGERY|REMOVAL|INSERTION)$/.test(w)));for(const [k,re] of LIVE_OPS)if(re.test(t))W.add('#'+k);return W};
+/* 術式同義（2026-12-30 Tim：術式對不上）：全名、中文、縮寫都換成同一個代號再比 */
+const LIVE_OPS=[['TURP',/TURP|TUR-?P\b|TRANSURETHRAL\s+RESECTION\s+OF\s+(THE\s+)?PROSTATE|經尿道.*攝護腺|攝護腺.*刮除|HOLEP|THULEP|ENUCLEATION|PVP/],['TURBT',/TURBT|TUR-?BT|BLADDER\s+TUMOR|膀胱腫瘤/],['URS',/\bURS\b|URSL|URETERO(RENO)?SCOP|輸尿管鏡|LITHOTRIPSY|碎石/],['RIRS',/RIRS|RETROGRADE\s+INTRARENAL|FURS|FLEXIBLE\s+URETERO/],['PCNL',/PCNL|PCN?L\b|PERCUTANEOUS\s+NEPHRO(LITHO|LITHOTOMY)|經皮腎/],['PCN',/\bPCN\b|NEPHROSTOMY|腎造廔/],['DJ',/\bDJ\b|D-?J\s*(STENT)?|DOUBLE[\s-]*J|URETERAL\s+STENT|雙J|輸尿管支架/],['CYSTO',/CYSTO(SCOP|\b)|膀胱鏡/],['NEPH',/NEPHRECTOMY|腎(臟)?切除/],['PROST',/PROSTATECTOMY|RARP|攝護腺切除/],['CYSTEC',/CYSTECTOMY|膀胱切除/],['BX',/BIOPSY|切片|\bBX\b/],['ORCH',/ORCHI|睪丸/],['CIRC',/CIRCUMCISION|包皮/],['SLING',/SLING|TVT|TOT\b|尿失禁/]];
 function liveMatch(L,cs,keyOf){const M=new Map(),used=new Set(),P=[];
  L.forEach((x,i)=>{const a=liveOpW(x.op);cs.forEach(c=>{if(!liveSur(keyOf(c),x.s))return;let ov=0;const b=liveOpW((c.procs||[c.p||'']).join(' '));for(const w of a)if(b.has(w))ov++;P.push([(ov?3+ov:0)+(String(c.room||'')===liveRid(x.r)?2:0),i,c])})});
  P.sort((a,b)=>b[0]-a[0]);
@@ -806,12 +808,16 @@ function livePastCard(){const P=(LIVE&&LIVE.past||[]).find(p=>p&&p.date===day.da
 /* 「調度板上沒有」的手動對應（2026-12-30 Tim：6 台調度板沒有的是什麼）：day.lvLk[智慧手術室那台的鍵]=刀的 id，先套手動指定的，剩下的再自動對 */
 const liveRowK=x=>[liveRid(x.r),x.s||'',x.op||'',x.ps||''].join('|');
 function liveMatchLk(L,cs){const lk=day.lvLk||{},M=new Map(),used=new Set();L.forEach((x,i)=>{const c=lk[liveRowK(x)]&&cs.find(y=>y.id===lk[liveRowK(x)]);if(c&&!used.has(c)){M.set(i,c);used.add(c)}});
- const rest=L.map((x,i)=>M.has(i)?null:{...x,_i:i}).filter(Boolean),M2=liveMatch(rest,cs.filter(c=>!used.has(c)),c=>c.surgeon);for(const [j,c] of M2)M.set(rest[j]._i,c);return M}
+ const rest=L.map((x,i)=>M.has(i)?null:{...x,_i:i}).filter(Boolean),M2=liveMatch(rest,cs.filter(c=>!used.has(c)),c=>c.surgeon);for(const [j,c] of M2){M.set(rest[j]._i,c);used.add(c)}
+ /* 同一位主治剩下各只有一台（智慧手術室一台、刀表一台）：術式寫法不同也當同一台；急診刀不算 */
+ const uL=L.map((x,i)=>i).filter(i=>!M.has(i)&&!/急|777/.test(L[i].t||'')),uC=cs.filter(c=>!used.has(c));
+ for(const i of uL){const a=uL.filter(j=>!M.has(j)&&liveSur(L[j].s,L[i].s)),b=uC.filter(c=>!used.has(c)&&liveSur(c.surgeon,L[i].s));if(a.length===1&&b.length===1){M.set(i,b[0]);used.add(b[0])}}
+ return M}
 /* 對不到的那台：急診刀、主治今天有別台（術式對不上，給「是這台」）、或刀表沒有這位主治（給「加進調度板」） */
 function liveUnRow(c){const er=/急|777/.test(c.t||'');const head=`${esc(c.r)} · ${liveSt(c)||'⏳ 預計 '+esc(c.ps||'—')} · ${esc(c.s||'')}${c.op?' · '+esc(c.op):''}`;
  if(er)return`<div>${head} <i class="tag r">${esc(c.t)}</i> <span class="note">急診刀，看急診刀分頁</span></div>`;
  const used=new Set([...(LIVEX&&LIVEX.M||new Map()).values()]),cand=(day.cases||[]).filter(y=>!y.del&&!y.eve&&!LIVE_NO.has(String(y.room))&&!used.has(y)&&liveSur(y.surgeon,c.s)),k=esc(liveRowK(c));
- if(cand.length)return`<div>${head} <span class="note">主治今天還有別台、術式對不上：</span>${cand.map(y=>`<button class="btn s" data-act="liveLink" data-k="${k}" data-id="${esc(y.id)}">是 R${esc(y.room)} ${esc((y.procs||[]).join('＋').slice(0,24))}</button>`).join(' ')}</div>`;
+ if(cand.length)return`<div>${head} <span class="note">主治今天還有別台、術式寫法對不上（智慧手術室寫「${esc(c.op||'—')}」）：</span>${cand.map(y=>`<button class="btn s" data-act="liveLink" data-k="${k}" data-id="${esc(y.id)}">是 R${esc(y.room)} ${esc((y.procs||[]).join('＋').slice(0,24))}</button>`).join(' ')}</div>`;
  return`<div>${head} <span class="note">今天刀表沒有這位主治的刀（可能 HIS 匯出後才加）</span> <button class="btn s" data-act="liveAdd" data-k="${k}">＋加進調度板</button></div>`}
 function liveIdx(){if(!liveOn())return null;liveSync();return LIVEX}
 const liveDone=v=>!!(v&&(v.ae||(v.as&&!(v.run&&day&&day.date===localISO()))));
@@ -850,9 +856,9 @@ function liveNone(){if(!day||day.date!==localISO()||window.OR_SITE||!gsOn())retu
 function liveCard(){if(!LIVE)return liveNone();if(day&&day.date<localISO())return livePastCard();if(!day||day.date!==localISO())return'';if(LIVE.date!==day.date)return LIVE.date<day.date?`<p class="card note" id="liveCard" style="padding:6px 12px">📡 各房即時進度：今天還沒有資料（最後一次是 ${esc(fmtTs(LIVE.ts))}）。${liveWhy()}</p>`:'';
  const X=liveIdx(),age=(Date.now()-LIVE.ts)/6e4,run=[...new Set(X.L.filter(c=>c.run).map(c=>'R'+c.rid))].sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
  const tot=X.L.length,dn=X.L.filter(c=>c.ae||(c.as&&!c.run)).length,eq=(LIVE.erq||[]).filter(e=>!liveErDone(e.st)&&!liveErCx(e.st)).length,er=(LIVE.er||[]).length;
- const un=X.un.map(liveUnRow).join(''),unE=X.un.filter(c=>/急|777/.test(c.t||'')).length;
+ const U=X.un.filter(c=>!/急|777/.test(c.t||'')),un=U.map(liveUnRow).join('');
  const head=`📡 <b>即時進度</b> ${esc(fmtTs(LIVE.ts))}${LIVE.pc?` <span class="note">${esc(LIVE.pc)}</span>`:''}${age>20?` <b style="color:#c0392b">超過 ${Math.round(age)} 分鐘沒更新</b>`:''} · ${tot?`完成 ${dn}/${tot} 台${run.length?` · 手術中 ${esc(run.join('、'))}`:''}`:'還沒有今天的開刀進度'}${eq||er?` · <a href="#" data-act="tab" data-k="er">🚑 急診 ${eq} 台${er?`（${er} 台等太久）`:''}</a>`:''}${age>20?`<span style="display:block;color:#c0392b">${liveWhy()}</span>`:''}`;
- return un?`<details class="card note" id="liveCard" style="padding:6px 12px"><summary>${head} · 另 ${X.un.length} 台調度板上沒有${unE?`（${unE} 台是急診刀）`:''}，點開看原因 ▸</summary><div style="padding-left:12px">${un}</div></details>`:`<p class="card note" id="liveCard" style="padding:6px 12px">${head}</p>`}
+ return un?`<details class="card note" id="liveCard" style="padding:6px 12px"><summary>${head} · 另 ${U.length} 台調度板上沒有，點開看原因 ▸</summary><div style="padding-left:12px">${un}</div></details>`:`<p class="card note" id="liveCard" style="padding:6px 12px">${head}</p>`}
 /* 急診刀分頁：智慧手術室的急診刀（排隊、升級、粗估等候），對得到的急診刀卡也標上 */
 function liveErq(){return liveToday()?(LIVE.erq||[]).filter(e=>!liveErDone(e.st)&&!liveErCx(e.st)):[]}
 /* 等候推估（院內算好的 q 前面幾台、eta 分鐘）：寫成「預估幾點接」，從上傳時間起算（2026-12-30 Tim：看不到什麼時候 on 刀） */
