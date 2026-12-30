@@ -506,14 +506,26 @@ if ($Probe) {
   exit 0
 }
 
-$script:TmrAt = $null; $script:TmrLast = $null
+$script:TmrAt = $null; $script:TmrLast = $null; $script:TodAt = $null
+# 最近幾天的術房清單第一次出現時間（or-live-first.txt 最後 7 筆，只有日期、時間、台數），調度板「明天刀房檢查」顯示，不用去翻檔案
+function First-List {
+  $o = @(); if (-not (Test-Path -LiteralPath $FirstFile)) { return ,$o }
+  foreach ($l in @(Get-Content -LiteralPath $FirstFile -Encoding UTF8 | Select-Object -Last 7)) { $p = $l -split '\s+'; if ($p.Count -ge 3 -and $p[0] -match '^\d{4}-\d{2}-\d{2}$') { $o += [ordered]@{ d = $p[0]; t = ($p[1] + ' ' + $p[2]); n = $(if ($p.Count -ge 4 -and $p[3] -match '^(\d+)') { [int]$Matches[1] } else { 0 }) } } }
+  return ,$o
+}
 function Run-One {
   $d = Collect
   $now0 = Get-Date
   if ($now0.ToString('HH:mm') -ge $Cfg.TmrFrom -and (-not $script:TmrAt -or ($now0 - $script:TmrAt).TotalMinutes -ge 9)) {
     try { $script:TmrLast = Tmr; $script:TmrAt = $now0 } catch { Log ('明天術房清單讀不到：' + (Clean $_.Exception.Message 120)) }
   }
-  if ($script:TmrLast) { $d.tmr = $script:TmrLast }
+  # 半夜後（TmrFrom 之前）明天變成今天：今天的名單還沒記過第一次出現就每 10 分鐘查一次（2026-12-30 Tim：明天刀表幾點更新；可能半夜才上線）
+  if ($now0.ToString('HH:mm') -lt $Cfg.TmrFrom -and (-not $script:TodAt -or ($now0 - $script:TodAt).TotalMinutes -ge 9)) {
+    $script:TodAt = $now0
+    try { $td = $now0.ToString('yyyy-MM-dd'); $null = First-Seen $td (@(Sche-Raw $td).Count) } catch { Log ('今天術房清單讀不到：' + (Clean $_.Exception.Message 120)) }
+  }
+  if ($script:TmrLast) { $d.tmr = $script:TmrLast; if ($script:TmrAt) { $d.tmr['at'] = $script:TmrAt.ToString('HH:mm') } }
+  try { $d.fs = First-List } catch {}
   $ph = 3; try { $ph = [Math]::Max(1, [double]$Cfg.PastHours) } catch {}
   if (-not $script:PastAt -or ($now0 - $script:PastAt).TotalHours -ge $ph) { try { $script:Past = @(Past); $script:PastAt = $now0 } catch { Log ('過去日期的術房清單讀不到：' + (Clean $_.Exception.Message 120)) } }
   if ($script:Past.Count) { $d.past = $script:Past }

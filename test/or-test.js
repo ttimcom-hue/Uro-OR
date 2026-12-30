@@ -397,11 +397,13 @@ const server = http.createServer((req, res) => {
       await p.evaluate(async () => { await liveCheck(true); });
       await p.waitForSelector('#tmrLive', { timeout: 5000 });
       assert.ok(/明天刀表尚未上線/.test(await p.textContent('#tmrLive')), await p.textContent('#tmrLive'));
-      orLive = Object.assign({}, orLive, { ts: Date.now() + 800, tmr: { date: tk, n: 3, stable: true, first: '2026-12-28 23:10', rows: [] } });
+      orLive = Object.assign({}, orLive, { ts: Date.now() + 800, tmr: { date: tk, n: 3, stable: true, first: '2026-12-28 23:10', at: '23:40', rows: [] }, fs: [{ d: '2026-12-29', t: '2026-12-28 23:10', n: 22 }, { d: '2026-12-30', t: '2026-12-30 00:20', n: 20 }] });
       await p.evaluate(async () => { await liveCheck(true); });
       await p.waitForFunction(() => /3 台/.test((document.querySelector('#tmrLive') || {}).textContent || ''), null, { timeout: 5000 });
       const tt = await p.textContent('#tmrLive');
       assert.ok(/12\/28 23:10 第一次出現/.test(tt) && /和調度板的 2 台不同/.test(tt), tt);
+      assert.ok(/最後查 23:40/.test(tt), '最後查詢時間：' + tt);
+      { const f = await p.textContent('#tmrFs'); assert.ok(/12\/29 的刀表 12\/28 23:10（22 台）/.test(f) && /12\/30 的刀表 當天 12\/30 00:20/.test(f), '最近幾天的上線時間：' + f); }
       await p.click('[data-act="tab"][data-k="plan"]');
     }
     // 資料停在昨天：今天顯示「還沒有資料」

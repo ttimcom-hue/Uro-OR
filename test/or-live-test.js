@@ -173,5 +173,10 @@ console.log('各房即時進度測試通過');
   assert.deepStrictEqual(post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW' }) }).value.tmap, { '假刀種Z': 'u' }, '院內上傳時拿回刀種對照');
   assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sOk }).value.tmap, { '假刀種Z': 'u' });
   { const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools/or-sync/or-live.ps1'), 'utf8'); assert.ok(ps.includes('$script:TMap = $m') && ps.includes('function Cls('), 'or-live 用刀種對照分類'); }
+  post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW', fs: [{ d: '2026-12-31', t: '2026-12-31 00:20', n: 20, x: 'y' }, { d: 'bad', t: '', n: 1 }], tmr: { date: '2026-12-31', rows: [], at: '23:40' } }) });
+  assert.deepStrictEqual(store['orauto/live'].fs, [{ d: '2026-12-31', t: '2026-12-31 00:20', n: 20 }], '刀表第一次出現時間只收日期、時間、台數');
+  assert.strictEqual(store['orauto/live'].tmr.at, '23:40');
+  post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW' }) });
+  assert.strictEqual(store['orauto/live'].fs.length, 1, '這次沒帶就沿用上一份');
   console.log('舊版不蓋新版測試通過');
 }
