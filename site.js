@@ -126,9 +126,11 @@ document.addEventListener('click',async e=>{const a=e.target.closest&&e.target.c
  if(navigator.share&&/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)){try{await navigator.share({title:title(),text,url});return}catch(x){if(x&&x.name==='AbortError')return}}
  if(await copyText(text+'\n'+url))toast('✓ 已複製連結，貼到 LINE 或訊息就能分享');else prompt('複製這個連結分享給大家：',url)},true);
 /* ===== ▾ 網站快速切換（2026-12-29 使用者要求：不用每次回科務入口）=====
-   點標題列的網站名稱（後面有「⇄ 切換」，手機只有 ⇄）就跳出所有網站的清單，直接換過去；不另外佔版面。新增網站要加進 NAV（test/site-nav-test.js 會比對科務入口的 TOOLS）。
+   點標題列的網站名稱（旁邊有「所有網站」按鈕，手機只有九宮格圖示）就跳出所有網站的清單，下面「其他」是人員名冊、常用連結、意見回饋、分享、加到主畫面（標題列原本那幾顆收起來），直接換過去；不另外佔版面。新增網站要加進 NAV（test/site-nav-test.js 會比對科務入口的 TOOLS）。
    外院版本（?site=）、展示版、外院帳號（頁面設 SITE.noNav=()=>true）不顯示。Google 網址版（院內電腦常用）也有：Code.gs 的 gasPage_ 會把站內連結改成 Google 網址，它不認得的頁（open.html）連到 GitHub Pages。 */
 const NAV=[['hub.html','🏠','科務入口'],['./','🗓️','刀房調度板'],['handoff.html','📝','交班'],['cancer.html','🎗️','癌症討論會'],['meeting.html','🕣','科會'],['calendar.html','📆','行事曆'],['roster.html','🧮','住院醫師排班'],['study.html','📚','專科讀書'],['surg.html?exam=surg','🩺','外專讀書'],['surg.html?exam=atls','🚑','ATLS 讀書'],['research.html','📑','研究論文'],['aplus.html','🧰','院內小工具'],['open.html','🏥','醫院共用工具站']];
+/* 選單下面的「其他」：原本調度板標題下那排連結和各頁的分享、加到主畫面（2026-12-30 使用者要求收進來，頁首更簡潔） */
+const NAV_MORE=[['hub.html#people','👥','人員名冊'],['hub.html#links','🔖','常用連結'],['hub.html#fb','💬','意見回饋'],['','🔗','分享這一頁','share'],['','📲','加到主畫面','inst']];
 SITE.nav=NAV;
 const GAS=()=>window.OR_HOST==='gas'&&!!window.OR_EXEC;
 const navOn=()=>{try{if(!/^https?:$/.test(location.protocol)||(/google/.test(location.hostname)&&!GAS())||window.URO_DEMO)return false;
@@ -145,10 +147,13 @@ function navClose(){const m=document.getElementById('navMenu');if(m)m.remove();d
 function navOpen(h){if(document.getElementById('navMenu')){navClose();return}
  const m=document.createElement('nav');m.id='navMenu';m.setAttribute('aria-label','換到其他網站');
  const gh=x=>GAS()&&!GPG_HAS(x[0])?' href="https://ttimcom-hue.github.io/Uro-OR/'+x[0]+'" target="_top"':' href="'+x[0]+'"';
- m.innerHTML=NAV.map(x=>`<a${gh(x)}${navCur(x)?' aria-current="page"':''}><span aria-hidden="true">${x[1]}</span>${x[2]}</a>`).join('');
+ const stand=(()=>{try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}})();
+ m.innerHTML='<div class="nvh">所有網站</div><div class="nvg">'+NAV.map(x=>`<a${gh(x)}${navCur(x)?' aria-current="page"':''}><span aria-hidden="true">${x[1]}</span>${x[2]}</a>`).join('')+'</div>'
+  +'<div class="nvh">其他</div><div class="nvo">'+NAV_MORE.filter(x=>!(x[3]==='inst'&&stand)).map(x=>x[3]?`<a href="#" data-${x[3]}><span aria-hidden="true">${x[1]}</span>${x[2]}</a>`:`<a href="${x[0]}"><span aria-hidden="true">${x[1]}</span>${x[2]}</a>`).join('')+'</div>';
  document.body.appendChild(m);const r=h.getBoundingClientRect();
  if(innerWidth>700){m.style.left=Math.max(8,Math.min(r.left,innerWidth-m.offsetWidth-8))+'px';m.style.top=(r.bottom+6)+'px'}
  h.setAttribute('aria-expanded','true');const c=m.querySelector('[aria-current]')||m.querySelector('a');if(c)c.focus({preventScroll:true})}
+document.addEventListener('click',e=>{const t=e.target;if(t.closest&&t.closest('#navMenu [data-share],#navMenu [data-inst]'))setTimeout(navClose,0)},true);
 document.addEventListener('click',e=>{const t=e.target;if(!t.closest)return;
  const h=t.closest('header h1');if(h&&navOn()&&!t.closest('a,button,input,select')){e.preventDefault();navOpen(h);return}
  if(!t.closest('#navMenu'))navClose()});
@@ -159,10 +164,17 @@ document.addEventListener('keydown',e=>{const m=document.getElementById('navMenu
 addEventListener('scroll',()=>{if(innerWidth>700)navClose()},{passive:true});
 try{const st=document.createElement('style');st.textContent=`
 .hasnav header h1[role=button]{cursor:pointer;-webkit-tap-highlight-color:transparent}
-.hasnav header h1[role=button]::after{content:'⇄ 切換';display:inline-block;vertical-align:middle;flex:none;margin-left:10px;padding:3px 10px;border-radius:99px;border:1px solid rgba(255,255,255,.55);background:rgba(255,255,255,.16);color:#fff;font:600 13px/1.3 system-ui,sans-serif;letter-spacing:0;white-space:nowrap;transition:background-color .15s}
-.hasnav header h1[role=button]:hover::after,.hasnav header h1[aria-expanded]::after{background:rgba(255,255,255,.32)}
-@media (max-width:700px){.hasnav header h1[role=button]::after{content:'⇄';margin-left:7px;padding:1px 8px;font-size:14px}}
-#navMenu{position:fixed;z-index:9990;background:var(--card,#fff);color:var(--ink,#0f262b);border:1px solid var(--line,#d5dde0);border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.22);padding:6px;display:grid;grid-template-columns:1fr 1fr;gap:2px;min-width:300px;max-width:calc(100vw - 16px)}
+.hasnav header h1[role=button]::after{content:'所有網站';display:inline-flex;align-items:center;vertical-align:middle;flex:none;margin-left:12px;padding:4px 12px 4px 30px;border-radius:99px;border:1px solid rgba(255,255,255,.45);background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='%23fff'%3E%3Ccircle cx='2' cy='2' r='1.3'/%3E%3Ccircle cx='6' cy='2' r='1.3'/%3E%3Ccircle cx='10' cy='2' r='1.3'/%3E%3Ccircle cx='2' cy='6' r='1.3'/%3E%3Ccircle cx='6' cy='6' r='1.3'/%3E%3Ccircle cx='10' cy='6' r='1.3'/%3E%3Ccircle cx='2' cy='10' r='1.3'/%3E%3Ccircle cx='6' cy='10' r='1.3'/%3E%3Ccircle cx='10' cy='10' r='1.3'/%3E%3C/svg%3E") 11px center/12px no-repeat,rgba(255,255,255,.14);color:#fff;font:600 13px/1.3 system-ui,sans-serif;letter-spacing:.02em;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.12);transition:background-color .15s,border-color .15s}
+.hasnav header h1[role=button]:hover::after,.hasnav header h1[aria-expanded]::after{background-color:rgba(255,255,255,.28);border-color:rgba(255,255,255,.7)}
+/* 標題下那排連結（調度板）和標題列的分享、加到主畫面都收進選單 */
+.hasnav header .hub.row,.hasnav header [data-share],.hasnav header [data-inst]{display:none!important}
+@media (max-width:700px){.hasnav header h1[role=button]::after{content:'';width:32px;height:28px;padding:0;margin-left:8px;background-position:center;background-size:13px}}
+#navMenu{position:fixed;z-index:9990;background:var(--card,#fff);color:var(--ink,#0f262b);border:1px solid var(--line,#d5dde0);border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.22);padding:8px;min-width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto}
+#navMenu .nvh{font-size:12px;font-weight:700;color:var(--mut,#587076);padding:4px 10px 2px;letter-spacing:.05em}
+#navMenu .nvg{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+#navMenu .nvo{display:flex;flex-wrap:wrap;gap:4px;padding:4px 6px 2px;margin-top:2px}
+#navMenu .nvh+.nvo{border-top:0}#navMenu .nvg+.nvh{border-top:1px solid var(--line,#e3e8ea);margin-top:6px;padding-top:8px}
+#navMenu .nvo a{font-size:13px;padding:6px 10px;border:1px solid var(--line,#d5dde0);border-radius:99px;gap:5px}#navMenu .nvo a span{width:auto}
 #navMenu a{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:9px;color:inherit!important;text-decoration:none;font-size:15px;white-space:nowrap}
 #navMenu a span{width:1.4em;text-align:center}
 #navMenu a:hover,#navMenu a:focus-visible{background:var(--soft,rgba(11,85,99,.08))}
