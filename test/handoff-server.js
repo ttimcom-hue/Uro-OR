@@ -93,13 +93,16 @@ assert.strictEqual(ctx.hoParse([['1\n測\n10000001','','9/1 PSA 3','','11/24 RaR
  assert.strictEqual(r3r.c[2],'# 第二輪','整格只有舊黃底：清空後填新的，不留空行');
  assert.throws(()=>api({op:'row',row:{tab:'cur',op:'aplus',orig:['不存在'],add:{}}}),/conflict/);}
 /* ---- A+ 記憶：刪掉／拒絕過的內容（load mem、memput） ---- */
+const hoMemOf=m=>JSON.parse(JSON.stringify(api({op:'load',mem:true}).mem[m]||null));
 {let v=api({op:'load'});assert.strictEqual(v.mem,undefined,'沒要就不回');
- v=api({op:'load',mem:true});assert.deepStrictEqual(JSON.parse(JSON.stringify(v.mem)),{});
+ v=api({op:'load',mem:true});{const g=JSON.parse(JSON.stringify(v.mem));assert.deepStrictEqual(Object.keys(g).sort(),['10000002','10000003'],'讀交班單時記下即將入院名單上的病人');assert.ok(g['10000002'].up>0&&!g['10000002'].snap[1])}
+ const up1=v.mem['10000002'].up;api({op:'load',force:true,mem:true});assert.strictEqual(hoMemOf('10000002').up,up1,'已經記過就不重寫');
+ api({op:'memput',mem:{'10000002':{snap:{1:['x']},gone:[]}}});assert.strictEqual(hoMemOf('10000002').up,up1,'外掛存的舊資料沒有 up 也不會蓋掉');assert.deepStrictEqual(hoMemOf('10000002').snap,{1:['x']});
  const m1={snap:{5:['12/17 CXR: no active lesion']},gone:[{j:5,t:'12/16 KUB: no stone',at:Date.now()}]};
  assert.strictEqual(api({op:'memput',mem:{'00001234':m1,'abc':m1,'99999999':{snap:{},gone:[]}}}).n,2,'病歷號不對的略過');
  v=api({op:'load',mem:true});assert.deepStrictEqual(JSON.parse(JSON.stringify(v.mem['00001234'])),m1,'病歷號開頭的 0 留著');
  api({op:'memput',mem:{'00001234':{snap:{},gone:[]}}});v=api({op:'load',mem:true});assert.strictEqual(v.mem['00001234'].gone.length,0,'同一位覆蓋，不會多一列');
- assert.strictEqual(sheets['A+記憶'].v.length,3);
+ assert.strictEqual(sheets['A+記憶'].v.length,5);
  sheets['A+記憶'].v.find(x=>/99999999/.test(x[0]))[2]=new Date(Date.now()-31*864e5);api({op:'memput',mem:{'00001234':m1}});
  assert.ok(!api({op:'load',mem:true}).mem['99999999'],'30 天沒更新的刪掉');
  api({op:'memput',mem:{'00001234':Object.assign({ok:123,up:4,full:5,x:6},m1)}});{const g=api({op:'load',mem:true}).mem['00001234'];assert.deepStrictEqual([g.ok,g.up,g.full,g.x],[123,4,5,undefined],'讀成功過、預住院過、寫過完整交班的時間留著')}

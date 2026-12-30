@@ -125,6 +125,13 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   assert.deepStrictEqual(await p.evaluate(() => window.__probes), [], '沒有要搬的就不用確認');
   assert.ok(MEM['10000002'].ok, '後面的病人照常讀完');
   doc.cur.pop();
+  // 從即將入院複製貼上到目前住院中、原本那列還沒刪（兩邊都有，畫面只算住院中）：也記成預住院，預設寫完整交班
+  doc.cur.push(['6012\n測試癸 45M\n10000012', 'HTN', '# 事先寫好的診斷', '', '', '', '']); doc.up.push(doc.cur[doc.cur.length - 1].slice());
+  await sh('[data-load]').first().click(); await p.waitForFunction(() => !/讀取中/.test(document.getElementById('hox-root').shadowRoot.textContent));
+  for (let i = 0; i < 30 && !(MEM['10000012'] || {}).up; i++) await p.waitForTimeout(100);
+  assert.ok(MEM['10000012'] && MEM['10000012'].up, '兩邊都有也記下 up');
+  assert.ok(await sh('[data-full="10000012"]').isChecked(), '預設勾「新入院：寫完整交班」');
+  doc.cur.pop(); doc.up.pop();
   // 回應傳一半斷掉（Unexpected end of JSON input）：讀取自動再試；寫入其實已寫進去 → 重讀後比對，不寫兩次、不跳英文錯誤
   JUNK = 1; reqs.length = 0; await sh('[data-load]').first().click();
   await p.waitForFunction(() => { const x = document.getElementById('hox-root').shadowRoot.querySelector('[data-load]'); return x && !x.disabled; }, null, { timeout: 8000 });
