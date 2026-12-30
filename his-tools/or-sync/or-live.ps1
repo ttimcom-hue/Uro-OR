@@ -156,7 +156,7 @@ function Collect([switch]$Show) {
   if ($Show) { Write-Host ('泌尿科代碼：' + $(if ($script:Dept) { $script:Dept } else { '（找不到，先讀全部再用科別名稱挑）' })) }
   $roomsRaw = @(Icc '/FormIccHomeDetail' @{ id_type_med = $script:Dept; stat_room = '' })
   if ($Show) { Write-Host ('房間數：' + $roomsRaw.Count); if ($roomsRaw.Count) { Write-Host ('  房間的欄位：' + (Keys $roomsRaw[0])) } }
-  $rooms = @(); $first = $true; $old = 0
+  $rooms = @(); $sids = @(); $first = $true; $old = 0
   foreach ($rm in $roomsRaw) {
     $rn = Clean (Prop $rm 'name_room') 12
     foreach ($it in @(Prop $rm 'detail_sche')) {
@@ -174,6 +174,7 @@ function Collect([switch]$Show) {
       if (-not $s) { $s = Clean (Prop $it 'name_vs') 12 }
       if (-not $t) { $t = Clean (Prop $it 'type_op') 10 }
       $p = ''; if ($c) { $p = $c.p }; if (-not $p) { $p = Ptag-Of $it }
+      $sids += [string]$sid
       $rooms += [ordered]@{ r = $rn; p = $p; s = $s; op = $op; t = $t; ps = (HM (Prop $it 'time_plan_s')); pe = (HM (Prop $it 'time_plan_e')); as = (HM (Prop $it 'time_act_s')); ae = (HM (Prop $it 'time_act_e')) }
     }
   }
@@ -197,7 +198,21 @@ function Collect([switch]$Show) {
   if ($late -or $old) { $msg = '首頁有 ' + ($late + $old) + ' 台不是今天的進度（開始／結束比現在晚或日期不同），' + $(if ($late) { '這次不上傳各房' } else { '那幾台不上傳' }); if ($Show) { Write-Host $msg } else { Log $msg } }
   if ($late) { $rooms = @() }
   $erq = @(); try { $erq = Er-Of $date -Show:$Show } catch { if ($Show) { Write-Host (Clean $_.Exception.Message 160) } }
-  return [ordered]@{ date = $date; rooms = $rooms; er = $er; erq = $erq; hq = $script:HQ }
+  # 確認是今天的刀（2026-12-30 Tim：自動加的刀是昨天的常規和小夜刀）：首頁沒有日期參數，用今天的術房清單（依日期查）核對 scheduleid 或病人代碼＋主治，對到才標 td；核對不了整批不標，調度板就不自動加
+  $tdv = $false
+  try {
+    $T = @(Sche-Raw $date); $ks = @{}
+    foreach ($x in $T) {
+      foreach ($pn in @($x.PSObject.Properties | Where-Object { $_.Name -match '^(scheduleid|id_?sche(dule)?|sche(dule)?_?id)$' })) { if ($pn.Value) { $ks['s|' + [string]$pn.Value] = 1 } }
+      $pp = Ptag-Of $x; $ss = Pick $x @('name_med', 'name_vs') 12; if ($pp -and $ss) { $ks['p|' + $pp + '|' + $ss] = 1 }
+    }
+    for ($i = 0; $i -lt $rooms.Count; $i++) {
+      $rw = $rooms[$i]
+      if (($sids[$i] -and $ks.ContainsKey('s|' + $sids[$i])) -or ($rw.p -and $ks.ContainsKey('p|' + $rw.p + '|' + $rw.s))) { $rw['td'] = $true; $tdv = $true }
+    }
+    if ($Show) { Write-Host ('今天術房清單核對：' + $T.Count + ' 筆；確認是今天的 ' + @($rooms | Where-Object { $_['td'] }).Count + '／' + $rooms.Count + ' 台') }
+  } catch { if ($Show) { Write-Host ('今天術房清單核對失敗：' + (Clean $_.Exception.Message 120)) } }
+  return [ordered]@{ date = $date; tdv = $tdv; rooms = $rooms; er = $er; erq = $erq; hq = $script:HQ }
 }
 
 # 術房清單（ListOpSche，可選日期）：明天的泌尿科名單。欄位名稱還沒實測，各欄位依序試幾個可能的名稱（-Probe 會列出真正的欄位名稱）
