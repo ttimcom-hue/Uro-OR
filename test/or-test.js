@@ -422,6 +422,18 @@ const server = http.createServer((req, res) => {
       const it = db['er/list'].items;
       assert.strictEqual(it.find(e => e.id === 'lvw1').st, 'wait', '同主治同術式另一台完成，不把還在等的標成完成');
       assert.strictEqual(it.find(e => e.id === 'lvw2').st, 'wait', '未完成不算完成'); assert.ok(it.find(e => e.id === 'lvw2').lvK, '有對到智慧手術室那台：' + JSON.stringify(it.find(e => e.id === 'lvw2'))); }
+    // 急診刀順序跟全院刀序一致；以前留下的手動順序（沒有 om）不算，新版手動 12 小時內才算（2026-12-30 Tim：排第一的全院刀序比第二還後面）
+    { const L0 = db['er/list']; L0.items.push({ id: 'oq1', s: '假丑', p: 'TURP', t: 'general', st: 'wait', ad: orLive.date, at: '01:00', ord: 0, ts: Date.now() + 9e3 }, { id: 'oq2', s: '假寅', p: 'PCNL', t: 'general', st: 'wait', ad: orLive.date, at: '02:00', ord: 1, ts: Date.now() + 9e3 }); db['er/list'] = L0;
+      orLive = Object.assign({}, orLive, { ts: Date.now() + 480, erq: orLive.erq.concat([{ r: 'ER', s: '假丑', op: 'TURP', t: '急診(一般)', st: '未開始', ps: '01:00', ad: orLive.date, q: 6, eta: 300, eta2: 360 }, { r: 'ER', s: '假寅', op: 'PCNL', t: '急診(一般)', st: '未開始', ps: '02:00', ad: orLive.date, q: 2, eta: 100, eta2: 160 }]) });
+      await p.click('[data-act="tab"][data-k="plan"]'); await p.click('[data-act="tab"][data-k="er"]'); await p.waitForTimeout(800);
+      await p.evaluate(async () => { await liveCheck(true); }); await p.waitForTimeout(1200);
+      const ord = () => p.evaluate(() => erSorted().map(e => e.s).filter(s => s === '假丑' || s === '假寅').join());
+      assert.strictEqual(await ord(), '假寅,假丑', '依全院刀序，舊的手動順序不算');
+      assert.ok(!/手動順序/.test(await p.textContent('main')), '舊手動順序不顯示手動');
+      await p.evaluate(() => { const L = erSorted().filter(e => e.st !== 'done'); const a = L.findIndex(e => e.s === '假丑'), b = L.findIndex(e => e.s === '假寅'); [L[a], L[b]] = [L[b], L[a]]; L.forEach((x, n) => { x.ord = n; x.om = Date.now() }); render(); });
+      assert.strictEqual(await ord(), '假丑,假寅', '新的手動順序算');
+      assert.ok(/手動順序/.test(await p.textContent('main')) && await p.$('[data-act="erAuto"]'), '手動時標出來、可回到自動');
+      await p.click('[data-act="erAuto"]'); assert.strictEqual(await ord(), '假寅,假丑', '回到自動'); }
     await p.click('[data-act="tab"][data-k="plan"]');
     // 明天刀房檢查：智慧手術室明天名單還沒出現 → 尚未上線；出現後比對台數
     {
