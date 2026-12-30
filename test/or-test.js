@@ -274,7 +274,7 @@ const server = http.createServer((req, res) => {
     await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); }); await p.waitForTimeout(1500);
     assert.ok(!db['days/' + today].cases.some(c => c.surgeon === '假寅'), '刪掉後不會再自動加回來');
     // 同主治但術式對不上 → 也自動加、標可能重複、按合併
-    { const d = JSON.parse(JSON.stringify(db['days/' + today])); d.cases.push({ id: 'hx1', date: today, room: '7', surgeon: '假主治', procs: ['URS'], spec: [], order: 1 }, { id: 'hx2', date: today, room: '7', surgeon: '假主治', procs: ['DJ change'], spec: [], order: 2 }); d.ts = Date.now() + 2000; db['days/' + today] = d; }
+    { const d = JSON.parse(JSON.stringify(db['days/' + today])); d.cases.push({ id: 'hx1', date: today, room: '7', surgeon: '假主治', procs: ['URS'], spec: [], order: 1 }, { id: 'hx2', date: today, room: '7', surgeon: '假主治', procs: ['DJ change'], spec: [], order: 2, pt: '990777' }, { id: 'hx3', date: today, room: '7', surgeon: '假主治', procs: ['Cystolitholapaxy'], spec: [], order: 3, pt: '990555' }); d.ts = Date.now() + 2000; db['days/' + today] = d; }
     await p.reload(); await p.waitForSelector('nav.tabs', { timeout: 8000 }); await p.evaluate(() => { AUTH.signedIn = () => true; });
     orLive = Object.assign({}, orLive, { ts: Date.now() + 400, rooms: orLive.rooms.concat([{ r: 'R5', s: '假主治', op: 'Orchiectomy', t: '排刀(常規)', ps: '15:00', pe: '', as: '15:05', ae: '' }]) });
     await p.evaluate(async () => { await liveCheck(true); });
@@ -291,6 +291,18 @@ const server = http.createServer((req, res) => {
     assert.ok(!dupOf(), '合併後自動加的那台拿掉');
     await p.evaluate(async () => { await liveCheck(true); }); await p.waitForTimeout(1200);
     assert.ok(!dupOf(), '合併後不會再自動加回來');
+    // 病人代碼：先沒代碼 → 自動加、可能重複；院內帶代碼後 → 自動合併到同代碼那台
+    const hyd = { r: 'R7', s: '假主治', op: 'Hydrocelectomy', t: '排刀(常規)', ps: '16:00', pe: '', as: '16:02', ae: '' };
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 500, rooms: orLive.rooms.concat([hyd]) });
+    await p.evaluate(async () => { await liveCheck(true); });
+    const hydA = () => db['days/' + today].cases.find(c => c.src === '智慧手術室' && c.procs[0] === 'Hydrocelectomy');
+    for (let t = 0; t < 20 && !hydA(); t++) await p.waitForTimeout(300);
+    assert.ok(hydA() && hydA().dup, '沒代碼：自動加、標可能重複');
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 600, rooms: orLive.rooms.map(x => x === hyd ? Object.assign({}, hyd, { p: '990777' }) : x) });
+    await p.evaluate(async () => { await liveCheck(true); });
+    for (let t = 0; t < 20 && hydA(); t++) await p.waitForTimeout(300);
+    const hx2 = db['days/' + today].cases.find(c => c.id === 'hx2');
+    assert.ok(!hydA() && hx2 && hx2.lv && hx2.lv.as === '16:02', '病人代碼對上：自動合併、實際時間帶過去：' + JSON.stringify(hx2));
     // 過去日期（LIVE.past，只有房號）：昨天的刀改成實際開的房，對不到的不動
     { const y0 = new Date(Date.now() - 864e5), yd = `${y0.getFullYear()}-${String(y0.getMonth() + 1).padStart(2, '0')}-${String(y0.getDate()).padStart(2, '0')}`;
       db['days/' + yd] = { date: yd, ts: Date.now(), cases: [{ id: 'lp1', room: '5', order: 1, surgeon: '假主治', procs: ['PCNL'], note: '昨天備註' }, { id: 'lp2', room: '6', order: 1, surgeon: '假庚', procs: ['RIRS'] }] };
