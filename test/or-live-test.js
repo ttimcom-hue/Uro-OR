@@ -41,7 +41,7 @@ const up = post({ action: 'orLive', key, data });
 assert.ok(up.ok && up.value.ts, JSON.stringify(up));
 const v = store['orauto/live'];
 assert.deepStrictEqual(v.rooms, [{ r: 'R5', s: '假主治', op: 'TURP', t: '急刀', ps: '08:30', pe: '10:00', as: '08:41', ae: '' }]);
-assert.deepStrictEqual(v.er, [{ w: 48, r: 'R6', s: '假乙', ps: '13:00' }]);
+assert.deepStrictEqual(v.er, [{ w: 48, r: 'R6', s: '假乙', op: '', t: '', ad: '', ps: '13:00' }]);
 assert.ok(!/測試甲|90000001|假診斷/.test(JSON.stringify(store)), '病人欄位不能存');
 assert.strictEqual(post({ action: 'orLive', key, data: { date: '2026-12-28', rooms: [{ r: 'R5', op: 'TURP 90000001' }] } }).err, 'mrn');
 assert.strictEqual(post({ action: 'orLive', key, data: { date: '12/28', rooms: [] } }).err, 'date');
