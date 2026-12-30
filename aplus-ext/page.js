@@ -39,9 +39,29 @@
     if (b) b.click();
     return t || '頁面顯示錯誤';
   }
+  // A+（院內伺服器）回應是空的或傳一半斷掉：頁面會丟出「SyntaxError: Unexpected end of JSON input」
+  const BAD = /Unexpected end of (JSON )?input|Unexpected token|Unterminated string|is not valid JSON|JSON\.parse|parsererror/i;
+  // 頁面有時用瀏覽器原生的 alert 跳這個錯誤：會擋住整頁、要人按「確定」，按掉後也只會等到逾時、不會重試。
+  // 只在我們跑的時候攔下「資料不完整」這類 alert，記下來交給 waitFor 轉成重試；其他 alert 照原樣跳。跑完一定還原
+  let badAlert = '', alertHook = null, alertOrig = null;
+  function hookAlert() {
+    if (alertHook) return;
+    badAlert = ''; alertOrig = window.alert;
+    alertHook = function (m) {
+      const t = String(m == null ? '' : m);
+      if (BAD.test(t)) { badAlert = t; return; }
+      return alertOrig.apply(this, arguments);
+    };
+    window.alert = alertHook;
+  }
+  function unhookAlert() {
+    if (alertHook && window.alert === alertHook) window.alert = alertOrig;
+    alertHook = null; alertOrig = null; badAlert = '';
+  }
   async function waitFor(fn, ms, what) {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) {
+      if (badAlert) { const a = badAlert; badAlert = ''; throw new Error(a); }
       const e = swalErr();
       if (e) throw new Error(e);
       const v = fn();
@@ -50,13 +70,32 @@
     }
     throw new Error('等太久：' + what);
   }
+  // 前一位出錯時頁面可能沒收掉「載入中」的灰幕（沒有任何請求還在跑），之後每一位都會卡在等頁面載入：
+  // 灰幕連續 8 秒都沒有請求在跑就收掉
+  let staleT = 0;
+  function unstick() {
+    const j = $();
+    if (!document.querySelector('.blockUI.blockOverlay') || (j && j.active > 0)) { staleT = 0; return; }
+    if (!staleT) { staleT = Date.now(); return; }
+    if (Date.now() - staleT < 8000) return;
+    staleT = 0;
+    try { if (j && j.unblockUI) j.unblockUI({ fadeOut: 0 }); } catch (e) { /* 改用直接移除 */ }
+    document.querySelectorAll('.blockUI').forEach(n => n.remove());
+  }
   async function settle(ms) { // 連續 ms 毫秒都沒有載入中
     let ok = 0;
-    await waitFor(() => { ok = busy() ? 0 : ok + 300; return ok >= ms; }, 90000, '頁面載入');
+    await waitFor(() => { unstick(); ok = busy() ? 0 : ok + 300; return ok >= ms; }, 90000, '頁面載入');
+  }
+  // 換下一位前把上一位留下的東西清掉：錯誤視窗、提問視窗
+  function clean(j) {
+    swalErr(); badAlert = '';
+    try { j('#dialog').dialog('close'); } catch (e) { /* 沒開就算了 */ }
   }
   const send = (id, o) => window.postMessage(Object.assign({ src: 'hox-p', id }, o), location.origin);
 
   async function loadPt(j, mrn) {
+    clean(j);
+    await settle(300);   // 上一位的請求還沒結束就先等它，免得晚到的資料蓋過這一位
     if (String(window.m_ipatient || '') !== mrn) j('#txt_輸入病歷號').val(mrn).trigger('keyup');
     await waitFor(() => j('#div_基本資料').text().indexOf(mrn) >= 0, 60000, '病人資料（已出院或病歷號不對？）');
     await settle(1500);
@@ -70,14 +109,17 @@
     await waitFor(() => j('#div_基本資料').text().indexOf(mrn) >= 0, 60000, '病人資料（A+ 被登出？）');
     await settle(1500);
   }
+  let stage = '';
   async function run(id, mrn, q) {
     const j = $();
+    stage = 'load';
     if (!j || typeof window.S_處理AOAI資料_1 !== 'function') throw new Error('這個頁面不是 A+巡房大聯盟，或還沒載入完');
     if (!j('#btn_A_plus我要問').length) throw new Error('找不到「A+我要問」按鈕（帳號沒有開放？）');
     // 1. 換病人
     send(id, { step: '載入病人資料' });
     await loadPt(j, mrn);
     // 2. A+我要問：頁面會展開所有「more..」並整理資料，最後打開提問視窗
+    stage = 'ask';
     send(id, { step: '整理病歷給 A+' });
     j('#dlg_我要問').empty();
     window.S_處理AOAI資料_1('QQ_0');
@@ -94,22 +136,27 @@
       return '';
     }, 240000, 'A+ 回覆');
     await settle(600);
+    // 回覆完成時畫面上必須還是這位病人，否則可能是前一位晚到的回覆：不採用，重新問一次
+    if (String(window.m_ipatient || '') !== mrn || j('#div_基本資料').text().indexOf(mrn) < 0) throw new Error(MIX);
     try { j('#dialog').dialog('close'); } catch (e) { /* 沒開就算了 */ }
     return text;
   }
 
-  // A+（院內伺服器）回應是空的或傳一半斷掉：頁面會丟出「SyntaxError: Unexpected end of JSON input」。
-  // 問 A+ 不會改到任何資料，所以關掉視窗、等一下同一位再問一次；還是不行才回報看得懂的訊息
-  const BAD = /Unexpected end of (JSON )?input|Unexpected token|Unterminated string|is not valid JSON|JSON\.parse|parsererror/i;
+  // A+ 資料傳一半斷掉（BAD，不管是 SweetAlert 還是原生 alert）：問 A+ 不會改到任何資料，
+  // 所以關掉視窗、等一下同一位再問一次；還是不行才回報看得懂的訊息
+  const MIX = 'A+ 回覆時畫面已換成別的病人';
   async function runRetry(id, mrn, q) {
     for (let n = 0; ; n++) {
       try { return await run(id, mrn, q); } catch (x) {
         const m = String(x && x.message || x);
-        if (!BAD.test(m)) throw x;
+        if (!BAD.test(m) && m !== MIX) throw x;
+        // 讀病人這一步就壞掉：多半是病歷號查不到（打錯或已出院），A+ 回空白；重試一次就停，不拖住整批
+        if (n && stage === 'load') throw new Error('A+ 讀不到病歷號 ' + mrn + ' 的資料（A+ 回應空白，已重試一次）');
+        if (n && m === MIX) throw new Error(MIX + '，已重試一次還是對不上，這次的回覆不採用，請再跑這位');
         if (n) throw new Error('A+ 傳回的資料不完整（A+ 忙碌或連線中斷），已自動重試一次還是不行，請稍後再跑這位');
         try { window.jQuery('#dialog').dialog('close'); } catch (e) { /* 沒開就算了 */ }
-        send(id, { step: 'A+ 資料傳一半斷掉，重試一次' });
-        await sleep(3000);
+        send(id, { step: m === MIX ? '回覆對不上這位病人，重試一次' : 'A+ 資料傳一半斷掉，重試一次' });
+        await sleep(3000); badAlert = '';   // 等待中又跳的同一種錯誤不算到下一次
         // 病人資料可能只讀到一半：清掉，下一次從頭重新載入，不拿半套資料去問
         window.m_ipatient = ''; try { window.jQuery('#div_基本資料').empty(); } catch (e) { /* 頁面還沒好，run 會回報 */ }
       }
@@ -123,13 +170,13 @@
     if (d.cmd === 'ping') { send(d.id, { ok: true, mrn: String(window.m_ipatient || '') }); return; }
     if (d.cmd !== 'run' && d.cmd !== 'probe') return;
     if (running) { send(d.id, { done: true, err: '上一位還在跑' }); return; }
-    running = true;
+    running = true; hookAlert();
     try {
       const text = d.cmd === 'probe' ? (await probe(String(d.mrn || '')), 'ok') : await runRetry(d.id, String(d.mrn || ''), String(d.q || ''));
       send(d.id, { done: true, text });
     } catch (x) {
       try { window.jQuery('#dialog').dialog('close'); } catch (e2) { /* ignore */ }
       send(d.id, { done: true, err: String(x && x.message || x) });
-    } finally { running = false; }
+    } finally { running = false; unhookAlert(); }
   });
 })();

@@ -22,7 +22,8 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   const href = c.f({ token: 'TOK', exp: Date.now() + 3600e3, me: { name: '測試醫師' } });
   const doc = { cur: [['6001\n測試甲 70M\n10000001', 'HTN, DM', '# BPH s/p TURP 12/1', '', '', '', ''], ['6004\n測試丁 60M\n10000004', '', '', '', '', '', '']], up: [['12/3\n測試乙 65M\n10000002', 'DM', '', '', '', '', ''], ['12/5\n測試戊 55M\n10000005', 'HTN, DM, CAD s/p PCI on Plavix', '# R\'t renal tumor 4cm, for RANP 12/6', '', '', '', '']] };
   const ops = [];
-  const MEM = {};   // 假伺服器的 A+ 記憶
+  // 假伺服器的 A+ 記憶；ok＝以前 A+ 讀成功過（病歷號是對的），之後讀不到才能自動搬到出院
+  const MEM = {}; ['10000004', '10000007', '10000009'].forEach(m => { MEM[m] = { snap: {}, gone: [], ok: Date.now() - 864e5 }; });
   const b = await chromium.launch(), ctx = await b.newContext(), errs = [];
   await ctx.route('https://raw.githubusercontent.com/**', r => { const f = new URL(r.request().url()).pathname.replace('/ttimcom-hue/Uro-OR/main/', '');
     r.fulfill({ body: f === 'aplus-ext/page.js' ? FAKE_PAGE : fs.readFileSync(R + f), headers: { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain; charset=utf-8' } }); });
@@ -66,6 +67,8 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   const today = await p.evaluate(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
   assert.deepStrictEqual(await p.evaluate(() => window.__probes), ['10000001', '10000004'], '先確認 A+ 還能讀病人，再單獨確認讀不到的那位');
   assert.deepStrictEqual(ops, ['dc:cur:' + today, 'aplus:cur:hl'], '讀不到的自動出院；自動黃底只寫目前住院中');
+  assert.ok(MEM['10000001'].ok > Date.now() - 60e3, '讀成功的記下 ok');
+  assert.strictEqual(MEM['10000004'].ok < Date.now() - 3600e3, true, 'ok 一週內不重寫');
   ops.length = 0;
   // 新入院寫完整交班：新病人、目前住院中只有病歷號（急診新病人）預設打勾；已經有內容的、即將入院的不用
   const full = await p.evaluate(() => Object.fromEntries(Object.entries(window.__qs).map(([k, q]) => [k, q.includes('完整的初次交班')])));
@@ -104,6 +107,19 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   assert.ok(!ops.some(o => /^dc:/.test(o)), '一時讀不到的不能自動出院：' + ops);
   assert.ok(!/A\+ 讀不到，已/.test(await T()), '不能顯示讀不到已搬到出院');
   assert.strictEqual(await p.evaluate(() => window.__flaky['10000009']), -1, '重跑了這位');
+  doc.cur.pop();
+  // 第一次出現的病人讀不到（病歷號打錯）：不自動出院、不單獨確認，標出可能打錯；後面的病人照常
+  doc.cur.push(['6011\n測試庚 40M\n10000011', '', '', '', '', '', '']);
+  ops.length = 0; await p.evaluate(() => { window.__probes = []; });
+  await sh('[data-load]').first().click(); await p.waitForFunction(() => !/讀取中/.test(document.getElementById('hox-root').shadowRoot.textContent));
+  { const all = sh('[data-all]'); await all.check(); await all.uncheck(); }
+  await sh('[data-sel="10000011"]').check(); await sh('[data-sel="10000002"]').check(); await sh('[data-run]').click();
+  await p.waitForFunction(() => /跑完了|整理完：/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 15000 });
+  t = await T();
+  assert.ok(has('病歷號 10000011 可能打錯，請核對'), t); assert.ok(has('如果已經出院'), '留出院按鈕');
+  assert.ok(!ops.some(o => /^dc:/.test(o)), '打錯的不能自動出院：' + ops);
+  assert.deepStrictEqual(await p.evaluate(() => window.__probes), [], '沒有要搬的就不用確認');
+  assert.ok(MEM['10000002'].ok, '後面的病人照常讀完');
   doc.cur.pop();
   // 回應傳一半斷掉（Unexpected end of JSON input）：讀取自動再試；寫入其實已寫進去 → 重讀後比對，不寫兩次、不跳英文錯誤
   JUNK = 1; reqs.length = 0; await sh('[data-load]').first().click();

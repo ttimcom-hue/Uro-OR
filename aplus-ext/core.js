@@ -244,6 +244,7 @@ var HOX = (function () {
     }));
     gone = gone.filter(g => !all[norm(g.t)]).slice(-GONE_MAX);   // 又寫回去的就不算刪掉
     const next = { snap, gone };
+    if (mem && +mem.ok > 0) next.ok = +mem.ok;   // A+ 讀成功過（病歷號是對的）
     return { mem: next, n, changed: JSON.stringify(next) !== JSON.stringify(mem || null) };
   }
   // 外掛自己換掉的舊黃底（plan 的 drop）：從 snap 拿掉，下次讀不到它不算「被刪」
@@ -255,7 +256,9 @@ var HOX = (function () {
       (drop || []).forEach(d => { if (+d.j !== +j) return; const i = L.indexOf(String(d.text).trim()); if (i >= 0) L.splice(i, 1); });
       if (L.length) snap[j] = L;
     });
-    return { snap, gone: mem.gone || [] };
+    const o = { snap, gone: mem.gone || [] };
+    if (+mem.ok > 0) o.ok = +mem.ok;
+    return o;
   }
   // 這一行是不是之前被刪掉的：同一欄照一般比對；別欄的要夠長（4 個詞以上）；抗生素天數沒比刪掉的新也算
   function wasGone(l, j, gone) {
