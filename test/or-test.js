@@ -273,6 +273,24 @@ const server = http.createServer((req, res) => {
     await p.reload(); await p.waitForSelector('nav.tabs', { timeout: 8000 });
     await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); }); await p.waitForTimeout(1500);
     assert.ok(!db['days/' + today].cases.some(c => c.surgeon === '假寅'), '刪掉後不會再自動加回來');
+    // 同主治但術式對不上 → 也自動加、標可能重複、按合併
+    { const d = JSON.parse(JSON.stringify(db['days/' + today])); d.cases.push({ id: 'hx1', date: today, room: '7', surgeon: '假主治', procs: ['URS'], spec: [], order: 1 }, { id: 'hx2', date: today, room: '7', surgeon: '假主治', procs: ['DJ change'], spec: [], order: 2 }); d.ts = Date.now() + 2000; db['days/' + today] = d; }
+    await p.reload(); await p.waitForSelector('nav.tabs', { timeout: 8000 }); await p.evaluate(() => { AUTH.signedIn = () => true; });
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 400, rooms: orLive.rooms.concat([{ r: 'R5', s: '假主治', op: 'Orchiectomy', t: '排刀(常規)', ps: '15:00', pe: '', as: '15:05', ae: '' }]) });
+    await p.evaluate(async () => { await liveCheck(true); });
+    const dupOf = () => db['days/' + today].cases.find(c => c.surgeon === '假主治' && c.src === '智慧手術室');
+    for (let t = 0; t < 20 && !dupOf(); t++) await p.waitForTimeout(300);
+    const dq = dupOf();
+    assert.ok(dq && dq.dup && dq.dup.length >= 1, '同主治對不上也自動加，記可能重複：' + JSON.stringify(dq));
+    await p.click('#tabs [data-k="today"], nav.tabs [data-k="today"]').catch(() => {});
+    const mb = p.locator(`[data-act="liveMerge"][data-id="${dq.id}"]`).first();
+    await mb.waitFor({ state: 'attached', timeout: 5000 });
+    assert.ok(/可能重複/.test(await p.textContent('main')), '標可能重複');
+    await mb.evaluate(b => b.click());
+    for (let t = 0; t < 20 && dupOf(); t++) await p.waitForTimeout(300);
+    assert.ok(!dupOf(), '合併後自動加的那台拿掉');
+    await p.evaluate(async () => { await liveCheck(true); }); await p.waitForTimeout(1200);
+    assert.ok(!dupOf(), '合併後不會再自動加回來');
     // 過去日期（LIVE.past，只有房號）：昨天的刀改成實際開的房，對不到的不動
     { const y0 = new Date(Date.now() - 864e5), yd = `${y0.getFullYear()}-${String(y0.getMonth() + 1).padStart(2, '0')}-${String(y0.getDate()).padStart(2, '0')}`;
       db['days/' + yd] = { date: yd, ts: Date.now(), cases: [{ id: 'lp1', room: '5', order: 1, surgeon: '假主治', procs: ['PCNL'], note: '昨天備註' }, { id: 'lp2', room: '6', order: 1, surgeon: '假庚', procs: ['RIRS'] }] };
