@@ -763,7 +763,7 @@ const liveRid=r=>{let t=String(r||'').normalize('NFKC').trim().replace(/^(OR|R)\
 function live29Fix(d){let ch=false;for(const r of LIVE_NO){if(d.lvO&&d.lvO[r]!=null){delete d.lvO[r];const cs=(d.cases||[]).filter(c=>!c.eve&&String(c.room)===r).sort((a,b)=>((a.slot??60)-(b.slot??60))||((a.seq??0)-(b.seq??0)));cs.forEach((c,j)=>c.order=j+1);ch=true}
  for(const c of d.cases||[])if(c.lvR===r&&String(c.room)===r&&c.hisRoom&&liveRid(c.hisRoom)!==r){c.room=String(c.hisRoom);delete c.lvR;ch=true}}return ch}
 function liveRoomFix(cs){let ch=live29Fix(day);for(const c of cs){if(c.lvR==null)continue;const a=liveRid(c.lvR),b=liveRid(c.room);if(a!==c.lvR){c.lvR=a;ch=true}if(b!==String(c.room)&&/^\d+$/.test(b)){c.room=b;ch=true}}return ch}
-const liveSur=(a,b)=>{a=String(a||'').replace(/\s/g,'');b=String(b||'').replace(/\s/g,'');return!!a&&!!b&&(a.includes(b)||b.includes(a))};
+const liveSur=(a,b)=>{const n=x=>String(x||'').replace(/[\s.·．()（）]|醫師|主任|\d{5,}/g,'').replace(/臺/g,'台').toUpperCase();a=n(a);b=n(b);return!!a&&!!b&&(a.includes(b)||b.includes(a))};
 /* 智慧手術室同步進刀表（2026-12-29 Tim：順序、時間、換房跟著更新，看得到開到哪一台、跳到哪一房；急診刀直接同步進急診刀分頁）。
    只改房號 room、順序 order、實際時間 lv（{as,ae,run}）；人員、器材、備註、術式不動。對不到的刀不硬配：同主治＋術式有共同英文字，或同主治在同房只剩這一台才算同一台。
    只在智慧手術室那邊變了才套用（c.lvR 記上次套的房、day.lvO 記上次套的順序），之後有人在調度板手動調整不會被蓋回去。 */
@@ -780,7 +780,7 @@ const LIVE_NO=new Set(['29']);
 function liveRows(){const R={};for(const c of LIVE.rooms||[])if(!LIVE_NO.has(liveRid(c.r)))(R[liveRid(c.r)||'?']=R[liveRid(c.r)||'?']||[]).push({...c});const out=[];
  for(const [r,L] of Object.entries(R)){L.sort((a,b)=>(a.as||a.ps||'99').localeCompare(b.as||b.ps||'99'));const lastAs=L.filter(c=>c.as).map(c=>c.as).sort().pop()||'';for(const c of L){c.run=!!(c.as&&!c.ae&&c.as===lastAs);c.rid=r;out.push(c)}}return out}
 function liveSync(){if(!liveOn()||day.demo){if(liveErSync())saveER();return}const key=LIVE.ts+'|'+day.date+'|'+(day.cases||[]).map(c=>c.id+'/'+c.room+'/'+c.order+'/'+c.surgeon).join()+'|'+(ERS.items||[]).length+'|'+JSON.stringify(day.lvLk||{});if(LIVEX&&LIVEX.key===key)return;
- const L=liveRows(),cs=(day.cases||[]).filter(c=>!c.del&&!c.eve&&c.room!=='ESWL'&&!LIVE_NO.has(String(c.room))),M=liveMatchLk(L,cs);let ch=liveRoomFix(day.cases||[]);for(const c of day.cases||[])if(c.lv&&(!L.length||LIVE_NO.has(String(c.room)))){delete c.lv;ch=true}/* 院內電腦一大早上傳的是昨天的進度時不送各房（空的）→ 清掉先前標錯的手術中 */const okR=r=>/^[\w-]{1,6}$/.test(r)&&r!=='ER'&&r!=='?';
+ const L=liveRows(),cs=(day.cases||[]).filter(c=>!c.del&&!c.eve&&c.room!=='ESWL'&&!LIVE_NO.has(String(c.room))),M=liveMatchLk(L,cs);let ch=liveRoomFix(day.cases||[]);if(liveAutoAdd(L,M))ch=true;for(const c of day.cases||[])if(c.lv&&(!L.length||LIVE_NO.has(String(c.room)))){delete c.lv;ch=true}/* 院內電腦一大早上傳的是昨天的進度時不送各房（空的）→ 清掉先前標錯的手術中 */const okR=r=>/^[\w-]{1,6}$/.test(r)&&r!=='ER'&&r!=='?';
  for(const [i,c] of M){const x=L[i],lv={as:x.as||'',ae:x.ae||'',run:!!x.run};if(JSON.stringify(c.lv||{})!==JSON.stringify(lv)){c.lv=lv;ch=true}
   if(okR(x.rid)&&c.lvR!==x.rid){c.lvR=x.rid;ch=true;if(String(c.room)!==x.rid)c.room=x.rid}}
  const byR={};for(const [i,c] of M)(byR[c.room]=byR[c.room]||[]).push([L[i],c]);day.lvO=day.lvO||{};
@@ -819,11 +819,17 @@ function liveUnRow(c){const er=/急|777/.test(c.t||'');const head=`${esc(c.r)} �
  const used=new Set([...(LIVEX&&LIVEX.M||new Map()).values()]),cand=(day.cases||[]).filter(y=>!y.del&&!y.eve&&!LIVE_NO.has(String(y.room))&&!used.has(y)&&liveSur(y.surgeon,c.s)),k=esc(liveRowK(c));
  if(cand.length)return`<div>${head} <span class="note">主治今天還有別台、術式寫法對不上（智慧手術室寫「${esc(c.op||'—')}」）：</span>${cand.map(y=>`<button class="btn s" data-act="liveLink" data-k="${k}" data-id="${esc(y.id)}">是 R${esc(y.room)} ${esc((y.procs||[]).join('＋').slice(0,24))}</button>`).join(' ')}</div>`;
  return`<div>${head} <span class="note">今天刀表沒有這位主治的刀（可能 HIS 匯出後才加）</span> <button class="btn s" data-act="liveAdd" data-k="${k}">＋加進調度板</button></div>`}
+/* 刀表沒有這位主治的刀自動加進調度板（2026-12-30 Tim：可以自動帶入嗎）：標「自動加」，可以刪；刪了不會再加回來（day.lvAuto 記過）。急診刀、R29 不加。之後 HIS 匯入同一台會合併（mergeCases 認 src） */
+function liveAutoAdd(L,M){let ch=false;day.lvAuto=day.lvAuto||{};day.lvLk=day.lvLk||{};
+ L.forEach((x,i)=>{if(M.has(i)||/急|777/.test(x.t||'')||!x.s)return;const r=liveRid(x.r);if(!/^[\w-]{1,6}$/.test(r)||r==='ER'||LIVE_NO.has(r))return;const k=liveRowK(x);if(day.lvAuto[k])return;
+  if((day.cases||[]).some(c=>!c.del&&c.src!=='智慧手術室'&&liveSur(c.surgeon,x.s)))return;   // 刀表有這位主治（HIS 的刀）就不自動加，給按鈕對應
+  const c={id:nid(),date:day.date,room:r,hisRoom:r,surgeon:x.s,procs:[x.op||'（智慧手術室）'],spec:[],md:null,order:Math.max(0,...day.cases.filter(y=>String(y.room)===r).map(y=>y.order||0))+1,src:'智慧手術室'};
+  day.cases.push(c);day.lvAuto[k]=c.id;day.lvLk[k]=c.id;M.set(i,c);ch=true});return ch}
 function liveIdx(){if(!liveOn())return null;liveSync();return LIVEX}
 const liveDone=v=>!!(v&&(v.ae||(v.as&&!(v.run&&day&&day.date===localISO()))));
 const liveSt=c=>c.ae?`✓ ${esc(c.as||'')}–${esc(c.ae)}`:c.run?`● 手術中 ${esc(c.as)} 起`:c.as?`✓ ${esc(c.as)} 開始`:'';
 const liveV=id=>{const c=(day&&day.cases||[]).find(x=>x.id===id);const v=c&&c.lv;if(!v||!v.as||LIVE_NO.has(String(c.room)))return null;return day.date===localISO()?v:{...v,run:false}};
-function liveTag(id){const v=liveV(id);if(!v)return'';return`<i class="tag ${v.run?'lrun':'ldone'}" title="智慧手術室">${liveSt(v)}</i>`}
+function liveTag(id){const c=(day&&day.cases||[]).find(x=>x.id===id),a=c&&c.src==='智慧手術室'?'<i class="tag" title="HIS 刀表沒有、從智慧手術室自動加的；不要可以刪掉，不會再加回來">🤖 自動加</i>':'';const v=liveV(id);if(!v)return a;return a+`<i class="tag ${v.run?'lrun':'ldone'}" title="智慧手術室">${liveSt(v)}</i>`}
 function liveCls(id){const v=liveV(id);return!v?'':v.run?' lv-run':' lv-done'}
 function liveRm(id){if(LIVE_NO.has(String(id)))return'';const cs=(day&&day.cases||[]).filter(c=>!c.eve&&!c.del&&String(c.room)===String(id));if(!cs.some(c=>c.lv&&c.lv.as))return'';const vs=cs.map(c=>liveV(c.id)),run=vs.find(v=>v&&v.run),d=vs.filter(v=>v&&!v.run).length;
  return`<span class="lvr${run?' run':''}" title="智慧手術室：${d}/${cs.length} 台完成">${run?'🔴 '+esc(run.as):d===cs.length?'✅':`⏳ ${d}/${cs.length}`}</span>`}
@@ -1327,10 +1333,10 @@ function impScopeFor(by){const cs=Object.values(by).flat(),S=new Set(cs.map(c=>c
  if(S.size!==1)return null;const ds=Object.keys(by);if(ds.length>1)return S;const tg=ds[0]===day.date?day:LS.get('days/'+ds[0]);return tg&&(tg.cases||[]).some(c=>c.surgeon&&!S.has(c.surgeon))?S:null}
 /* 重新匯入同一天刀表：保留已排好的順序、房間、手動時間與備註，只更新 HIS 上的術式等資料 */
 function mergeCases(target,list,dels){dels=dels||[];const old=target.cases.slice(),used=new Set(),out=[];let kept=0,added=0,changed=0;const pk=c=>c.procs.map(p=>p.replace(/\(.*?\)|（.*?）/g,'').trim().toLowerCase()).sort().join('+');
- const passes=[[(o,nc)=>o.pt&&nc.pt&&o.pt===nc.pt&&o.surgeon===nc.surgeon],[(o,nc)=>o.surgeon===nc.surgeon&&(o.hisRoom||o.room)===nc.room&&pk(o)===pk(nc),(o,nc)=>o.surgeon===nc.surgeon&&pk(o)===pk(nc)],[(o,nc)=>o.hk&&o.hk===nc.hk,(o,nc)=>!o.hk&&o.surgeon===nc.surgeon&&(o.hisRoom||o.room)===nc.room&&(o.time||'')===(nc.time||'')&&!!o.eve===!!nc.eve]];
+ const passes=[[(o,nc)=>o.pt&&nc.pt&&o.pt===nc.pt&&o.surgeon===nc.surgeon],[(o,nc)=>o.surgeon===nc.surgeon&&(o.hisRoom||o.room)===nc.room&&pk(o)===pk(nc),(o,nc)=>o.surgeon===nc.surgeon&&pk(o)===pk(nc)],[(o,nc)=>o.hk&&o.hk===nc.hk,(o,nc)=>!o.hk&&o.surgeon===nc.surgeon&&(o.hisRoom||o.room)===nc.room&&(o.time||'')===(nc.time||'')&&!!o.eve===!!nc.eve],[(o,nc)=>o.src==='智慧手術室'&&o.surgeon===nc.surgeon&&(o.hisRoom||o.room)===nc.room,(o,nc)=>o.src==='智慧手術室'&&o.surgeon===nc.surgeon]];/* 智慧手術室自動加的刀：HIS 之後有了就合併成 HIS 那台（人員、器材、備註保留） */
  const L0=list.slice().sort((a,b)=>a.order-b.order),match=new Map();for(const P of passes)for(const nc of L0){if(match.has(nc))continue;for(const t of P){const o=old.find(x=>!used.has(x)&&t(x,nc));if(o){used.add(o);match.set(nc,o);break}}}
  const mx={};for(const o of old)mx[o.room]=Math.max(mx[o.room]||0,o.order||0);
- for(const nc of L0){const o=match.get(nc);if(o){const m={...o,procs:nc.procs,spec:nc.spec,hk:nc.hk||o.hk,hisRoom:o.hisRoom||nc.hisRoom,pt:nc.pt||o.pt,er:nc.er||o.er,erK:nc.erK||o.erK};{const hr=String(o.hisRoom||o.room||'?'),orr=String(o.room||'?'),nr=String(nc.room||'');if(nr&&!/^\?/.test(nr)&&orr!==nr&&(/^\?/.test(orr)||(orr===hr&&hr!==nr))){m.room=nr;m.hisRoom=nr;m.order=(mx[nr]=(mx[nr]||0)+1)}}/* 上次沒有房號、或 HIS 改了房（不是在調度板手動換的）：換上 HIS 的房號，排在那間最後；手動換過房的保留 */if(pk(o)!==pk(nc)){changed++;m.md=null}kept++;out.push(m)}
+ for(const nc of L0){const o=match.get(nc);if(o){const m={...o,src:undefined,procs:nc.procs,spec:nc.spec,hk:nc.hk||o.hk,hisRoom:o.hisRoom||nc.hisRoom,pt:nc.pt||o.pt,er:nc.er||o.er,erK:nc.erK||o.erK};{const hr=String(o.hisRoom||o.room||'?'),orr=String(o.room||'?'),nr=String(nc.room||'');if(nr&&!/^\?/.test(nr)&&orr!==nr&&(/^\?/.test(orr)||(orr===hr&&hr!==nr))){m.room=nr;m.hisRoom=nr;m.order=(mx[nr]=(mx[nr]||0)+1)}}/* 上次沒有房號、或 HIS 改了房（不是在調度板手動換的）：換上 HIS 的房號，排在那間最後；手動換過房的保留 */if(pk(o)!==pk(nc)){changed++;m.md=null}kept++;out.push(m)}
   else{const had=old.some(x=>x.room===nc.room&&!x.eve);nc.order=(mx[nc.room]=(mx[nc.room]||0)+1);/* 新增的刀：08:30 首台排第一、門診刀插到它的時間，TF 才排最後 */if(had){if(nc.fixed&&!nc.eve)nc.order=0;else if(nc.clock&&nc.time&&!nc.eve)nc._ins=1;else{nc.fixed=false;nc.wait=false}}out.push(nc);added++}}
  /* 規定匯入時一定要整頁全選：這幾天的刀表上沒有的刀＝改期或刪除，移除（改期的刀 HIS 不會標刪除，只是不在當天名單上） */
  let removed=0;const keptOld=0;for(const o of old)if(!used.has(o))removed++;
@@ -1345,7 +1351,7 @@ function addCases(byDate){const dates=Object.keys(byDate);if(!dates.length)retur
 function act(k,b){const id=b.dataset.id,i=+b.dataset.i;
  if(k==='tab'){tab=b.dataset.k;try{history.replaceState(null,'','#'+tab)}catch(e){}if(tab==='er')loadER();render();try{window.scrollTo(0,0)}catch(e){}return}
  if(k==='pick'){$('#file').click();return}
- if(k==='liveLink'||k==='liveAdd'){const key=b.dataset.k;if(!key||!day)return;day.lvLk=day.lvLk||{};if(k==='liveAdd'){const [r,s,op]=key.split('|');const c={id:nid(),date:day.date,room:r,hisRoom:r,surgeon:s||'未定',procs:[op||'（智慧手術室）'],spec:[],md:null,order:Math.max(0,...day.cases.filter(x=>String(x.room)===r).map(x=>x.order||0))+1,src:'智慧手術室'};day.cases.push(c);day.lvLk[key]=c.id}else day.lvLk[key]=id;LIVEX=null;saveDay();render();return}
+ if(k==='liveLink'||k==='liveAdd'){const key=b.dataset.k;if(!key||!day)return;day.lvLk=day.lvLk||{};if(k==='liveAdd'){const [r,s,op]=key.split('|');const c={id:nid(),date:day.date,room:r,hisRoom:r,surgeon:s||'未定',procs:[op||'（智慧手術室）'],spec:[],md:null,order:Math.max(0,...day.cases.filter(x=>String(x.room)===r).map(x=>x.order||0))+1,src:'智慧手術室'};day.cases.push(c);day.lvLk[key]=c.id;(day.lvAuto=day.lvAuto||{})[key]=c.id}else day.lvLk[key]=id;LIVEX=null;saveDay();render();return}
  if(k==='copy'){const t=$('#line');const done=()=>{const p=$('#copied');if(p)p.textContent='已複製，可貼到 LINE 群組。'};try{navigator.clipboard.writeText(t.value).then(done,()=>{t.select();document.execCommand('copy');done()})}catch(e){t.select();document.execCommand('copy');done()}return}
  if(k==='cfgCopy'){const t=$('#cfgjson');try{navigator.clipboard.writeText(t.value).then(()=>{$('#cfgmsg').textContent='已複製'},()=>{t.select()})}catch(e){t.select()}return}
  if(k==='cfgLoad'){try{cfg=fixCfg(JSON.parse($('#cfgjson').value));saveCfg();render()}catch(e){$('#cfgmsg').textContent='JSON 格式錯誤'}return}
