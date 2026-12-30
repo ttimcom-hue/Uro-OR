@@ -100,7 +100,7 @@ const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'o
 assert.ok(ps[0] === 0xEF && ps[1] === 0xBB && ps[2] === 0xBF, 'or-live.ps1 要有 UTF-8 BOM');
 const src2 = ps.toString('utf8');
 const calls = [...new Set([...src2.matchAll(/Icc '(\/\w+)'/g)].map(m => m[1]))].sort();
-assert.deepStrictEqual(calls, ['/FormIccHomeDetail', '/ListIccChartPatiDetail', '/ListIccHomeCountDetail', '/ListOpBooking', '/ListOpSche', '/SysFormPara01'], '只能呼叫這幾個查詢：' + calls);
+assert.deepStrictEqual(calls, ['/FormIccHomeDetail', '/ListIccChartPatiDetail', '/ListIccHomeCountDetail', '/ListOpBooking', '/ListOpSche', '/SysFormPara01', '/moreOpEquip'], '只能呼叫這幾個查詢：' + calls);
 assert.ok(!/'\/Lis\w*ScheDetail'/.test(src2), '排程狀態選明天回的是今天的刀（2026-12-29 實測），不讀');
 assert.ok(!/EditRoom|SaveSche|Temp|Swap|互換\w*'/.test(src2.replace(/<#[\s\S]*?#>/, '').replace(/#.*$/gm, '')), '不能呼叫儲存、暫存區、術房互換');
 { const code = src2.replace(/<#[\s\S]*?#>/, '').split('\n').filter(l => !/^\s*#/.test(l)); const it = code.filter(l => /imedtac/.test(l)); assert.ok(it.every(l => /notmatch|Idb-Try|IDB\/patientFindByParams'\)/.test(l)), '病患手術資訊只在允許清單和 Idb-Try：' + it.join(' | ')); const calls2 = code.filter(l => /Idb-Try \$/.test(l)); assert.ok(calls2.length === 1, 'Idb-Try 只在 -Probe 的來源比較用'); }
