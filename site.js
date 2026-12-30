@@ -66,6 +66,32 @@ function tabsFix(){document.querySelectorAll('.tabs').forEach(t=>{const upd=()=>
  if(a&&t.scrollWidth>t.clientWidth){const L=a.offsetLeft-t.offsetLeft,R=L+a.offsetWidth;if(L<t.scrollLeft||R>t.scrollLeft+t.clientWidth)t.scrollLeft=Math.max(0,L-24)}
  upd()})}
 try{new MutationObserver(()=>{clearTimeout(tabsT);tabsT=setTimeout(()=>{tabsFix();try{navFix()}catch(e){}},60)}).observe(document.documentElement,{childList:true,subtree:true});addEventListener('resize',()=>{clearTimeout(tabsT);tabsT=setTimeout(tabsFix,120)})}catch(e){}
+/* 📥 上傳排隊（科務入口 upCard、行事曆「每月開會行程」）：一次選好幾個檔，照選的順序一個一個讀；讀的時候還可以再加。
+   每個檔記住加入當時選的「班表月份」。失敗、只讀到一部分或沒讀到的旁邊有「重跑」，不用重選；也可以「重跑全部」。
+   班表不存檔，檔案只留在這一頁的記憶體，關掉就要重選（還沒讀完離開會提醒）。同一個檔重跑，伺服器用檔案內容 MD5 當代號蓋過，不會重複。
+   AI 額度用完、太忙、沒登入：這個標失敗並說明原因，後面的先不送，不自動重試。o.send(f,mo)→回傳值、o.result(name,v)→說明、o.draw() 重畫 */
+SITE.upQueue=function(o){const Q=[];let run=false,n=0;
+ const STOP=/429|額度|quota|RESOURCE_EXHAUSTED|overload|529|太忙|rate.?limit|請先登入|API_KEY|GEMINI_KEY/i;
+ const E=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),bad=x=>x.st==='fail'||x.st==='part'||x.st==='none';
+ const draw=()=>{try{o.draw()}catch(e){}};
+ async function go(){if(run)return;run=true;try{for(;;){const it=Q.find(x=>x.st==='wait');if(!it)break;it.st='run';it.msg='';draw();
+   try{const v=(await o.send(it.f,it.mo))||{};it.st=v.err?'part':(v.n||v.duty||v.lv)?'ok':'none';it.msg=o.result(it.f.name,v)}
+   catch(e){const m=String(e&&e.message||e).slice(0,160);it.st='fail';
+    if(STOP.test(m)){it.msg=(/登入/.test(m)?'':'AI 額度用完或太忙：')+m+'。後面的先不送，過一段時間再按「重跑全部」。';Q.forEach(x=>{if(x.st==='wait'){x.st='fail';x.msg='還沒送出（前一個檔失敗，先暫停）'}})}
+    else it.msg='失敗：'+m}
+   draw()}}finally{run=false;draw()}}
+ const api={
+  add(files,mo){[].slice.call(files||[]).forEach(f=>{const it={id:++n,f,mo:mo||'',st:'wait',msg:''};if(f.size>20*1024*1024){it.st='big';it.msg='檔案太大（上限 20 MB），請壓縮或拆開後再選'}Q.push(it)});draw();go()},
+  redo(id){Q.forEach(x=>{if((id==null?bad(x):x.id===+id)&&x.st!=='run'&&x.st!=='big'){x.st='wait';x.msg=''}});draw();go()},
+  del(id){const i=Q.findIndex(x=>x.id===+id&&x.st!=='run');if(i>=0)Q.splice(i,1);draw()},
+  clear(){for(let i=Q.length-1;i>=0;i--)if(Q[i].st==='ok')Q.splice(i,1);draw()},
+  pending:()=>Q.some(x=>x.st==='wait'||x.st==='run'),items:()=>Q.slice(),
+  html(){if(!Q.length)return'';const L={wait:'⏳ 等待中',run:'🔄 讀取中…',ok:'✓ 完成',part:'⚠ 讀到一部分',none:'✗ 沒讀到',fail:'✗ 失敗',big:'✗ 太大'},nb=Q.filter(bad).length,mo=m=>m?`（班表 ${+m.slice(0,4)}/${+m.slice(5)}）`:'';
+   return `<div class="upq" style="margin-top:6px;border:1px solid var(--line,#ddd);border-radius:8px;padding:4px 8px">${Q.map(x=>`<div class="row" data-uqid="${x.id}" style="gap:6px;padding:4px 0;border-bottom:1px solid var(--line,#eee);align-items:flex-start"><span style="flex:1;min-width:0"><b>${L[x.st]}</b> ${E(x.f.name)}<span class="note">${mo(x.mo)}</span>${x.msg?`<br><span class="note">${E(x.msg)}</span>`:''}</span>${bad(x)?`<button class="btn s" data-uq="redo" data-id="${x.id}">🔁 重跑</button>`:''}${x.st!=='run'&&x.st!=='wait'?`<button class="btn s" data-uq="del" data-id="${x.id}" aria-label="從清單移除">✕</button>`:''}</div>`).join('')}
+    <div class="row" style="gap:6px;padding-top:4px;flex-wrap:wrap"><span class="note" style="flex:1">${api.pending()?'正在一個一個讀，可以先做別的事，但先不要關掉這一頁。':'檔案只留在這一頁（班表不存檔），關掉或重新整理後要重跑就得重選。'}</span>${nb>1?`<button class="btn s" data-uq="redo">🔁 重跑全部（${nb}）</button>`:''}${Q.some(x=>x.st==='ok')?'<button class="btn s" data-uq="clear">清掉完成的</button>':''}</div></div>`}};
+ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-uq]');if(!b)return;const a=b.dataset.uq;if(a==='redo')api.redo(b.dataset.id);else if(a==='del')api.del(b.dataset.id);else if(a==='clear')api.clear()});
+ addEventListener('beforeunload',e=>{if(api.pending()){e.preventDefault();e.returnValue='還有檔案沒讀完'}});
+ return api};
 /* 提示訊息與複製（頁面直接呼叫 toast()、copyText()） */
 /* 🔁 AI 功能斷線拿回結果（Code.gs 的 jobKeep_／jobGet_）：AI（Gemini／Claude）要等 20 秒到幾分鐘，手機切 App、醫院網路或 Google 中途斷線時
    瀏覽器只會說「Failed to fetch」，但伺服器其實還在跑。送出時自動帶隨機代號 job；斷線就每 4 秒用 ?action=job&id= 拿回同一份結果（從送出算起最多 6.5 分鐘，不重跑 AI）。 */
