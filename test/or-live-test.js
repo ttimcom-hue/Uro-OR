@@ -100,7 +100,7 @@ const calls = [...new Set([...src2.matchAll(/Icc '(\/\w+)'/g)].map(m => m[1]))].
 assert.deepStrictEqual(calls, ['/FormIccHomeDetail', '/ListIccChartPatiDetail', '/ListIccHomeCountDetail', '/ListOpSche', '/SysFormPara01'], '只能呼叫這幾個查詢：' + calls);
 assert.ok(!/'\/Lis\w*ScheDetail'/.test(src2), '排程狀態選明天回的是今天的刀（2026-12-29 實測），不讀');
 assert.ok(!/EditRoom|SaveSche|Temp|Swap|互換\w*'/.test(src2.replace(/<#[\s\S]*?#>/, '').replace(/#.*$/gm, '')), '不能呼叫儲存、暫存區、術房互換');
-assert.ok(!/imedtac/.test(src2), '不用 imedtac 的程式');
+{ const code = src2.replace(/<#[\s\S]*?#>/, '').split('\n').filter(l => !/^\s*#/.test(l)); const it = code.filter(l => /imedtac/.test(l)); assert.ok(it.every(l => /notmatch|Idb-Try|IDB\/patientFindByParams'\)/.test(l)), '病患手術資訊只在允許清單和 Idb-Try：' + it.join(' | ')); const calls2 = code.filter(l => /Idb-Try \$/.test(l)); assert.ok(calls2.length === 1, 'Idb-Try 只在 -Probe 的來源比較用'); }
 assert.strictEqual((src2.match(/UploadString\(/g) || []).length, 1, '只有一個地方送請求到院內系統（Icc）');
 for (const bad of ['EditRoomOpen', 'dragAndDrop', 'scheduleid_move', 'time_plan_change', 'Edit', 'Save', 'Update', 'Del'].map(x => "'/" + x)) assert.ok(!src2.includes(bad), '不能呼叫寫入功能 ' + bad);
 const outKeys = [...src2.matchAll(/\[ordered\]@\{([^}]*)\}/g)].map(m => m[1]).join(' ');
