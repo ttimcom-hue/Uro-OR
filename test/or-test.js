@@ -229,8 +229,11 @@ const server = http.createServer((req, res) => {
     await p.waitForSelector('#liveCard', { timeout: 5000 });
     // 調度板上有 R5 假主治兩台 → 進度直接標在刀卡和房名上；頂端只剩一行
     const lt = await p.textContent('#liveCard');
-    assert.ok(/即時進度/.test(lt) && /完成 2\/6 台/.test(lt) && /手術中 R5、R9/.test(lt) && /急診 2 台（1 台等太久）/.test(lt) && /另 2 台調度板上沒有/.test(lt) && !/沒更新/.test(lt), '一行摘要：' + lt);
-    assert.ok(!/假乙 · PCNL/.test(lt) && /R9 · ✓ 09:00 開始 · 假丙/.test(lt) && !/03:00|04:00|23:59/.test(lt) && !/假丁/.test(lt), '對不到的收在點開裡、不顯示不可靠的預計結束、急診不在這裡：' + lt);
+    assert.ok(/即時進度/.test(lt) && /完成 2\/6 台/.test(lt) && /手術中 R5、R9/.test(lt) && /急診 2 台（1 台等太久）/.test(lt) && !/調度板上沒有/.test(lt) && !/沒更新/.test(lt), '一行摘要（刀表沒有的主治自動加了，沒有對不上的）：' + lt);
+    assert.ok(!/假乙 · PCNL/.test(lt) && !/03:00|04:00|23:59/.test(lt) && !/假丁/.test(lt), '不顯示不可靠的預計結束、急診不在這裡：' + lt);
+    for (let t = 0; t < 20 && db['days/' + today].cases.filter(c => c.surgeon === '假丙').length < 2; t++) await p.waitForTimeout(300);
+    assert.strictEqual(db['days/' + today].cases.filter(c => c.surgeon === '假丙' && c.src === '智慧手術室' && c.room === '9').length, 2, '刀表沒有的主治自動加進調度板（兩台都加）');
+    assert.ok(/🤖 自動加/.test(await p.textContent('main')), '標自動加');
     const b1 = await p.textContent('[data-bar="lv1"]'), b2 = await p.textContent('[data-bar="lv2"]');
     assert.ok(/✓ 08:40–09:50/.test(b1) && !/手術中/.test(b1), '刀卡標完成：' + b1);
     assert.ok(/● 手術中 10:20 起/.test(b2), '同房最晚開始沒結束的才算手術中：' + b2);
@@ -260,18 +263,16 @@ const server = http.createServer((req, res) => {
     for (let t = 0; t < 20 && !((db['days/' + today].cases.find(c => c.id === 'lv2') || {}).lv || {}).ae; t++) await p.waitForTimeout(300);
     assert.strictEqual(db['days/' + today].cases.find(c => c.id === 'lv4').note, '別台寫的', '雲端比較新時不蓋掉');
     assert.strictEqual(db['days/' + today].cases.find(c => c.id === 'lv2').lv.ae, '11:30', '重新載入後再同步');
-    // 調度板上沒有的：寫原因；刀表沒有這位主治 → 一鍵加進調度板，加了就對上、不重複
+    // 刀表沒有這位主治 → 自動加；刪掉後不會再加回來
     orLive = Object.assign({}, orLive, { ts: Date.now() + 300, rooms: orLive.rooms.concat([{ r: 'R8', s: '假寅', op: 'TURBT', t: '排刀(常規)', ps: '13:00', pe: '', as: '', ae: '' }]) });
     await p.evaluate(async () => { await liveCheck(true); });
-    await p.waitForSelector('[data-act="liveAdd"]', { timeout: 5000, state: 'attached' });
-    assert.ok(/今天刀表沒有這位主治的刀/.test(await p.textContent('#liveCard')));
-    await p.evaluate(() => { document.querySelector('#liveCard').open = true; });
-    await p.click('[data-act="liveAdd"][data-k^="8|"]');
     for (let t = 0; t < 20 && !db['days/' + today].cases.some(c => c.surgeon === '假寅'); t++) await p.waitForTimeout(300);
-    assert.ok(db['days/' + today].cases.some(c => c.surgeon === '假寅' && c.room === '8' && c.procs[0] === 'TURBT'), '加進調度板');
-    await p.waitForTimeout(500);
-    assert.ok(!(await p.$('[data-act="liveAdd"][data-k^="8|"]')), '加了就對上');
-    assert.strictEqual(db['days/' + today].cases.filter(c => c.surgeon === '假寅').length, 1, '不重複');
+    assert.ok(db['days/' + today].cases.some(c => c.surgeon === '假寅' && c.room === '8' && c.procs[0] === 'TURBT' && c.src === '智慧手術室'), '自動加進調度板');
+    assert.ok(Object.keys(db['days/' + today].lvAuto || {}).some(k => /^8\|假寅/.test(k)), '記下自動加過');
+    { const d = JSON.parse(JSON.stringify(db['days/' + today])); d.cases = d.cases.filter(c => c.surgeon !== '假寅'); d.ts = Date.now() + 1000; db['days/' + today] = d; }
+    await p.reload(); await p.waitForSelector('nav.tabs', { timeout: 8000 });
+    await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); }); await p.waitForTimeout(1500);
+    assert.ok(!db['days/' + today].cases.some(c => c.surgeon === '假寅'), '刪掉後不會再自動加回來');
     // 過去日期（LIVE.past，只有房號）：昨天的刀改成實際開的房，對不到的不動
     { const y0 = new Date(Date.now() - 864e5), yd = `${y0.getFullYear()}-${String(y0.getMonth() + 1).padStart(2, '0')}-${String(y0.getDate()).padStart(2, '0')}`;
       db['days/' + yd] = { date: yd, ts: Date.now(), cases: [{ id: 'lp1', room: '5', order: 1, surgeon: '假主治', procs: ['PCNL'], note: '昨天備註' }, { id: 'lp2', room: '6', order: 1, surgeon: '假庚', procs: ['RIRS'] }] };
