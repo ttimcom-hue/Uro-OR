@@ -1,5 +1,5 @@
 // 測試院內 or-live 的遠端「馬上從 HIS 更新」（his-tools/or-sync/or-live.ps1 的 Req-Tick）：
-// 後端只給請求 id → 跑固定的 or-auto.ps1 -Run（不帶其他參數）→ 依 or-auto 紀錄回報 got／run／done／skip／fail；同一個 id 不跑兩次；RemoteRun=false 不問。
+// 後端只給請求 id → 跑固定的 or-auto.ps1 -Run -Now（不帶其他參數）→ 依 or-auto 紀錄回報 got／run／done／skip／fail；同一個 id 不跑兩次；RemoteRun=false 不問。
 // 假的後端與假的 or-auto（不連網、不開 HIS）。要 pwsh，沒有就略過。用法：node test/or-live-req-test.js
 const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert'), { spawnSync } = require('child_process');
 const pwsh = ['pwsh', '/tmp/pwsh/pwsh'].find(p => spawnSync(p, ['-NoProfile', '-c', '1'], { encoding: 'utf8' }).status === 0);
@@ -59,7 +59,7 @@ assert.deepStrictEqual(st(o.a.sent), ['got', 'run', 'run', 'done'], JSON.stringi
 assert.ok(/等沒人用時開始/.test(o.a.sent[0]) && /延後/.test(o.a.sent[1]) && /約 22 台/.test(o.a.sent[3]), JSON.stringify(o.a.sent));
 assert.ok(!o.a.sent.some(x => /舊紀錄/.test(x)), '不能拿上一輪的紀錄');
 assert.strictEqual(o.a.starts.length, 1);
-assert.ok(/^powershell\.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ".*or-auto\.ps1" -Run$/.test(o.a.starts[0]), '只跑固定的 or-auto -Run：' + o.a.starts[0]);
+assert.ok(/^powershell\.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ".*or-auto\.ps1" -Run -Now$/.test(o.a.starts[0]), '只跑固定的 or-auto -Run -Now（手動，不看排程時間）：' + o.a.starts[0]);
 assert.deepStrictEqual(o.b.sent, [], '同一個 id 不再跑'); assert.strictEqual(o.b.starts.length, 1);
 assert.deepStrictEqual(st(o.c.sent).slice(-1), ['skip'], JSON.stringify(o.c.sent)); assert.ok(/按了取消/.test(o.c.sent.slice(-1)[0]));
 assert.deepStrictEqual(st(o.d.sent), ['got', 'fail'], JSON.stringify(o.d.sent)); assert.ok(/螢幕鎖定/.test(o.d.sent[1]));
