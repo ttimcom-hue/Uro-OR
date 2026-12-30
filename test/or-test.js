@@ -348,6 +348,13 @@ const server = http.createServer((req, res) => {
     await p.evaluate(async () => { await liveCheck(true); });
     await p.waitForFunction(() => /緊急刀 3 台・一般急 5 台/.test((document.querySelector('#erq') || {}).textContent || ''), null, { timeout: 5000 });
     assert.ok(/手動填（智慧手術室讀不到時備用）/.test(await p.textContent('#erq')));
+    // 刀種認不出來：緊急刀寫「無法判斷」、列刀種對照（只有刀種原文＋台數）可選、可複製
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 350, hq: { u: 0, g: 5, x: 4 }, tk: [{ t: '急刀', n: 5, c: 'g' }, { t: '假刀種Z', n: 4, c: '?' }] });
+    await p.evaluate(async () => { await liveCheck(true); });
+    await p.waitForFunction(() => /緊急刀 無法判斷/.test((document.querySelector('#erq') || {}).textContent || ''), null, { timeout: 5000 });
+    { const t = await p.textContent('#erq'); assert.ok(/約/.test(t) && /4 台刀種認不出來/.test(t) && /1 種認不出來/.test(t) && /假刀種Z/.test(t), '刀種對照：' + t); }
+    assert.ok(await p.$('select[data-tk="假刀種Z"]') && await p.$('[data-act="tkCopy"]'), '可以選、可以複製');
+    assert.ok(/假刀種Z\t4 台\t認不出來/.test(await p.evaluate(() => liveTkText())), '複製的內容');
     await p.click('[data-act="tab"][data-k="plan"]');
     // 不是今天：不顯示
     await p.click('[data-dstep="1"]');

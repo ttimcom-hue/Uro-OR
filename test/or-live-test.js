@@ -162,5 +162,16 @@ console.log('各房即時進度測試通過');
   assert.strictEqual(post({ action: 'orLive', key: k, data: d0 }).value.skip, 'oldver');
   assert.strictEqual(store['orauto/live'].pc, 'NEW');
   assert.deepStrictEqual(post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW', hq: { u: 2, g: 7, x: 'y' } }) }).ok && store['orauto/live'].hq, { u: 2, g: 7 }, '全院急診刀只收兩個台數');
+  { const r = post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW', hq: { u: 0, g: 7, x: 3 }, tk: [{ t: '急刀', n: 7, c: 'g' }, { t: '假刀種Z', n: 3, c: '?', pt: '甲' }, { t: '假刀種Y', n: 1, c: 'zz' }], erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '假刀種Z', c: 'u', st: '未開始' }] }) });
+    assert.ok(r.ok, JSON.stringify(r)); const L = store['orauto/live'];
+    assert.deepStrictEqual(L.hq, { u: 0, g: 7, x: 3 }, '認不出來的台數');
+    assert.deepStrictEqual(L.tk.slice(0, 2), [{ t: '急刀', n: 7, c: 'g' }, { t: '假刀種Z', n: 3, c: '?' }], '刀種只收原文、台數、分類');
+    assert.strictEqual(L.erq[0].c, 'u'); }
+  assert.ok(post({ action: 'orTmapSet', sess: sOk, t: '假刀種Z', c: 'u' }).ok, '核可帳號可以選刀種');
+  assert.ok(!post({ action: 'orTmapSet', sess: sNo, t: '假刀種Z', c: 'u' }).ok, '沒權限不能改');
+  assert.ok(!post({ action: 'orTmapSet', sess: sOk, t: '假刀種Z', c: 'x' }).ok, '分類只能 u/g/r/e');
+  assert.deepStrictEqual(post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW' }) }).value.tmap, { '假刀種Z': 'u' }, '院內上傳時拿回刀種對照');
+  assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sOk }).value.tmap, { '假刀種Z': 'u' });
+  { const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools/or-sync/or-live.ps1'), 'utf8'); assert.ok(ps.includes('$script:TMap = $m') && ps.includes('function Cls('), 'or-live 用刀種對照分類'); }
   console.log('舊版不蓋新版測試通過');
 }
