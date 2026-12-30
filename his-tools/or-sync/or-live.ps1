@@ -279,21 +279,23 @@ function Eve-Free {
   } catch {}
 }
 # 刀種分類（2026-12-30 Tim：全院緊急 10 台卻顯示 0，刀種要都認對）：先看 Tim 在調度板選的對照（上傳時伺服器回傳 tmap），再用內建規則；認不出來回 '?'
-# u＝緊急、g＝一般急、r＝常規、e＝小夜（r、e 不算急診刀）
+# s＝777（比插刀更緊急的最優先刀，2026-12-30 Tim）、i＝插刀、u＝緊急、g＝一般急、r＝常規、e＝小夜（r、e 不算急診刀）
 $script:TMap = @{}
 # 不能叫 Cls：PowerShell 內建 cls＝清除畫面（別名比函式優先），2026-12-30 probe 跑到一半整個畫面清空、刀種全部認不出來就是這個
 function Op-Kind([string]$t) {
   $t = Clean $t 20
   if ($script:TMap.ContainsKey($t)) { return [string]$script:TMap[$t] }
+  if ($t -match '777') { return 's' }
+  if ($t -match '插刀') { return 'i' }
   if ($t -match '(?i)緊急|特急|超急|STAT|emergent') { return 'u' }
   if ($t -match '^(急刀|急診刀?|急診手術|一般急(刀|診)?|急)$') { return 'g' }
   if ($t -match '小夜') { return 'e' }
   if ($t -match '常規|排刀|門診|自費') { return 'r' }
-  if ($t -match '急|777') { return '?' }
+  if ($t -match '急') { return '?' }
   return 'r'
 }
-function IsEr([string]$t) { $c = Op-Kind $t; return ($c -eq 'u' -or $c -eq 'g' -or $c -eq '?') }
-function Pri([string]$t) { if ((Op-Kind $t) -eq 'u') { return 0 }; return 1 }
+function IsEr([string]$t) { $c = Op-Kind $t; return ($c -eq 's' -or $c -eq 'i' -or $c -eq 'u' -or $c -eq 'g' -or $c -eq '?') }
+function Pri([string]$t) { switch (Op-Kind $t) { 's' { return 0 } 'i' { return 1 } 'u' { return 2 } default { return 3 } } }   # 排隊順序：777 → 插刀 → 緊急 → 一般急
 function Mins([string]$op) {   # 依術式粗估一台幾分鐘
   if ($op -match '(?i)transplant|移植|liver|aort|dissection') { return 360 }
   if ($op -match '(?i)davinci|robot|PCNL|craniotomy|laparotomy|whipple|nephrectomy|cystectomy|CABG') { return 150 }
@@ -341,7 +343,7 @@ function Er-Of([string]$date, [switch]$Show) {
     foreach ($w in $wait) { if ($w.sid -eq $u.sid -or -not $w.key -or $w.k) { continue }; if ($w.p -lt $p -or ($w.p -eq $p -and $w.key -lt $u.key)) { $n++; $m += $w.m + [int]$Cfg.ErTurn } }
     $u.e.q = $n; $u.e.eta = Eta-Min $m (Get-Date) -Hi; $u.e.eta2 = Eta-Min $m (Get-Date)
   }
-  $script:HQ = [ordered]@{ u = @($wait | Where-Object { $_.p -eq 0 }).Count; g = @($wait | Where-Object { $_.p -ne 0 }).Count; x = @($wait | Where-Object { $_.c -eq '?' }).Count }
+  $script:HQ = [ordered]@{ u = @($wait | Where-Object { $_.p -eq 2 }).Count; g = @($wait | Where-Object { $_.p -eq 3 }).Count; x = @($wait | Where-Object { $_.c -eq '?' }).Count; s = @($wait | Where-Object { $_.p -eq 0 }).Count; i = @($wait | Where-Object { $_.p -eq 1 }).Count }
   if ($Show) { Write-Host ('  全院等候中的急診刀（今天～前 ' + $nd + ' 天）：緊急 ' + $script:HQ.u + '、一般急 ' + $script:HQ.g + ' 台（只上傳台數）') }
   $wait = $null
   if ($Show) { Write-Host ('今天泌尿科急診刀（術房清單，含前 ' + $nd + ' 天還沒開的）：' + $rows.Count + ' 台') }
