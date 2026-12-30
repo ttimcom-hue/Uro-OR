@@ -262,7 +262,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
 
 <details class="grp" id="beta">
  <summary>🧪 測試中的工具（還在院內試用，一般不用理）</summary>
- <p class="mut">這些還在院內實際測試，步驟比較多，測好會搬到上面：<a href="#report">📄 檢查報告批量匯出</a>、<a href="#train">🎓 手術訓練項目自動選</a>、<a href="#jump">⏰ 跳台申請</a>。</p>
+ <p class="mut">這些還在院內實際測試，步驟比較多，測好會搬到上面：<a href="#report">📄 檢查報告批量匯出</a>、<a href="#train">🎓 手術訓練項目自動選</a>、<a href="#jump">⏰ 跳台申請</a>、<a href="#droid">📱 專用手機自動登入</a>。</p>
 <section id="report">
  <h2>📄 檢查報告批量匯出<span class="where">院內電腦</span></h2>
  <p class="lead">貼一份病歷號清單，自動在院內「病歷彙總」一位一位查檢查報告（CT、骨掃描、病理、超音波…），把報告全文整理成一份 CSV。不用自己點病人。</p>
@@ -307,6 +307,16 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
   <li>Horizon 斷線測試：雙擊 <code>jump-watch.bat</code> 後把 Horizon 斷線 3～5 分鐘再接回來，15 分鐘後把紀錄給 Claude。只讀，不按任何東西。</li>
  </ol>
  <p class="mut">資訊室已同意自動按。不碰帳號密碼、不讀程式的加密參數、不自己連線送申請；只用你已登入的 CMedLine 畫面。8:00 沒人開電腦時，之後會放在資訊室提供的專用電腦，由排程自己打開。</p>
+</section>
+<section id="droid">
+ <h2>📱 專用手機每天自動登入（A+ 交班）<span class="where">專用 Android</span></h2>
+ <p class="lead">資訊室同意的專用 Android 手機用 MacroDroid 每天 06:30、16:00 自動登入 Horizon 和 HIS，開「醫囑住院系統 › A+巡房」，讓 A+ 交班小幫手的 ⏰ 定時整理並黃底寫進交班單；你再到交班單側邊欄逐條接受或刪掉。HIS 刀表（16:30）等 ZIP 放行後再接。<b>現在只做第一次測試。</b></p>
+ <ol>
+  <li>用比較新的那台手機，裝 Horizon 和 MacroDroid，打開 MacroDroid 的無障礙權限。手機插電、開「充電時螢幕不休眠」、設螢幕鎖，放在上鎖的地方。</li>
+  <li>自己手動登入 Horizon，停在 HIS 登入畫面。在 MacroDroid 做一個巨集：「UI 互動 › 點擊」按 HIS 帳號欄，再「UI 互動 › 輸入文字」打 <code>test123</code>（<b>不要用真的密碼</b>）。手動執行，看帳號欄有沒有出現 test123。</li>
+  <li>手動登入 HIS、開 A+巡房，在外掛按 ▶ 整理全部，之後手機完全不要碰，看整理完之前會不會被登出。把兩步的結果告訴 Claude。</li>
+ </ol>
+ <p class="mut">密碼只由本人輸入在那台手機。MacroDroid 存密碼可能沒有加密：請關掉 Google／Samsung 備份，巨集不要匯出、不要上傳成範本。每次只試登入一次，失敗就停，不重試（避免帳號被鎖）；被 Horizon、HIS 或防毒擋下就停，不繞過；不用模擬操作去避開閒置登出；HIS 不按任何送出。通知不含病人資料。</p>
 </section>
 </details>
 
