@@ -57,9 +57,17 @@ const TXT = '*** 財 團 法 人 奇 美 醫 院 ***(測試用假資料)\n\n查�
   await p.waitForTimeout(200);
   r = await p.evaluate(() => ({ o1: [...document.querySelectorAll('.mcard')].some(c => /R29/.test((c.querySelector('.mhead .rn') || {}).textContent || '')), row: !!document.querySelector('button.mopd'), close: !!document.querySelector('.mopdc') }));
   assert(r.o1 && !r.row && r.close, '點開後要看到每台和收起按鈕');
-  await p.click('.mopdc');
+  assert.strictEqual(await p.locator('.mopdc').count(), 2, '展開後上面和最下面都有收起');
+  await p.locator('.mopdc').first().click();
   await p.waitForTimeout(200);
   assert(await p.evaluate(() => !!document.querySelector('button.mopd')), '收起後回到一行');
+  // 展開後點了其中一台（選取）還是收得回去（2026-12-30 Tim：展開後關不回去）
+  await p.click('button.mopd'); await p.waitForTimeout(200);
+  await p.evaluate(() => { const c = [...document.querySelectorAll('.mcard')].find(c => /R29/.test(c.querySelector('.mhead .rn').textContent)); c.querySelector('.mrow').click(); });
+  await p.waitForTimeout(300);
+  assert.strictEqual(await p.locator('.mopdc').count(), 2, '選了一台後收起按鈕還在');
+  await p.locator('.mopdc').last().click(); await p.waitForTimeout(300);
+  assert(await p.evaluate(() => !!document.querySelector('button.mopd')), '選了一台後也收得回去');
   // 有需要注意的事：沒有 OPD 人力那一行要看得出來（假資料沒排人，本來就會有）
   const warn = await p.evaluate(() => document.querySelector('button.mopd').className);
   console.log('  手機一行 class：' + warn);
@@ -67,6 +75,8 @@ const TXT = '*** 財 團 法 人 奇 美 醫 院 ***(測試用假資料)\n\n查�
   await p.click('[data-act="mroom"][data-r="29"]');
   await p.waitForTimeout(200);
   assert(await p.evaluate(() => !document.querySelector('button.mopd') && document.querySelectorAll('.mrow').length === 3), '選 R29 篩選時展開');
+  await p.locator('.mopdc').first().click(); await p.waitForTimeout(200);
+  assert(await p.evaluate(() => !!document.querySelector('button.mopd') && document.querySelectorAll('.mcard').length >= 2), '選 R29 時按收起回到全部、29 房一行');
   await ctx.close();
   // 直式（電腦版）：29 房依序排下來，每台至少 46px、看得到主治和術式；滑鼠移上去短的刀會展開
   ({ p, ctx } = await open({ width: 1280, height: 900 }, 'v'));
