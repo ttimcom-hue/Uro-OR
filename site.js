@@ -107,7 +107,7 @@ if(window.fetch&&!window.fetch.__aiJob){const F=window.fetch.bind(window);
   /* Apps Script 一次最多跑 6 分鐘：從送出算起 J.max（6.5 分鐘）還沒有結果，就是伺服器那邊也中斷了 */
   try{while(Date.now()-ts0<J.max){bar('🔁 連線中斷，AI 還在處理，正在拿回結果…（已等 '+Math.round((Date.now()-ts0)/1000)+' 秒，最多約 6 分鐘）');await new Promise(r=>setTimeout(r,J.wait));
    try{const r=await F(q),j=await r.clone().json();if(j&&j.ok===false&&j.err==='pending')continue;if(j&&j.ok===false&&j.err==='job')break;return r}catch(e){}}}finally{bar(null)}
-  const x=new Error('連線中斷，AI 結果也拿不回來（可能網路不穩、AI 太忙或檔案太大）：上傳的檔案請重新整理頁面，看「已上傳的檔案」有沒有讀到；沒有再傳一次');x.cause=err;throw x};
+  const x=new Error('連線中斷，AI 結果也拿不回來（可能網路不穩、AI 太忙或檔案太大）：上傳的檔案請重新整理頁面，看「已上傳／讀到的檔案」有沒有讀到；沒有再傳一次');x.cause=err;throw x};
  const W=async function(u,o){const url=typeof u==='string'?u:(u&&u.url)||'';if(!GAS_EXEC.test(url))return F(u,o);
   if(o&&String(o.method||'').toUpperCase()==='POST'&&typeof o.body==='string'){let b=null;try{b=JSON.parse(o.body)}catch(e){}
    if(!b||typeof b!=='object'||!SITE.aiJob.post.test(String(b.action||''))||b.job)return F(u,o);
