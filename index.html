@@ -816,15 +816,19 @@ const liveErK=q=>[q.s,q.op,q.ad||'',q.ps||''].join('|');
 const liveErT=t=>/緊急/.test(t||'')?'urgent':/插/.test(t||'')?'insert':'general';
 /* 急診刀不看調度板正在看哪一天：智慧手術室有今天的資料就同步（2026-12-30 Tim：急診刀還是空白） */
 const liveToday=()=>!!(LIVE&&Array.isArray(LIVE.rooms)&&LIVE.date===localISO()&&!window.OR_SITE);
-function liveErSync(){if(!liveToday()||!gsOn())return false;const Q=(LIVE.erq||[]).filter(q=>!/取消/.test(q.st||''));if(!Q.length)return false;const I=(ERS.items||[]).filter(e=>!e.del);let ch=false;const M=new Map();
- Q.forEach((q,i)=>{const e=I.find(e=>e.lvK===liveErK(q));if(e)M.set(i,e)});
- const rest=Q.map((q,i)=>M.has(i)?null:{...q,i}).filter(Boolean),M2=liveMatch(rest,I.filter(e=>!e.lvK&&![...M.values()].includes(e)),e=>e.by||e.s);for(const [j,e] of M2)M.set(rest[j].i,e);
- Q.forEach((q,i)=>{const done=/完成|結束/.test(q.st||''),room=q.r&&q.r!=='ER'?q.r:'';let e=M.get(i);
+/* 急診刀同步（2026-12-30 Tim：兩台在等，急診刀頁閃一下就變 0 台）：「未完成」不算完成；已完成的那台只能用上次記的 lvK 對（不靠主治＋術式猜，免得把同主治同術式還在等的標成完成）；申請日不同就不算同一台；之前被同步標成完成、現在智慧手術室說還沒完成的改回來 */
+const liveErDone=st=>/完成|結束/.test(st||'')&&!/未/.test(st||''),liveErCx=st=>/取消/.test(st||'')&&!/未/.test(st||'');
+function liveErSync(){if(!liveToday()||!gsOn())return false;const Q=(LIVE.erq||[]).filter(q=>!liveErCx(q.st));if(!Q.length)return false;const I=(ERS.items||[]).filter(e=>!e.del);let ch=false;const M=new Map(),adOk=(e,q)=>!(e.ad&&q.ad&&e.ad!==q.ad);
+ Q.forEach((q,i)=>{const e=I.find(e=>e.lvK===liveErK(q));if(e&&adOk(e,q))M.set(i,e)});
+ const rest=Q.map((q,i)=>M.has(i)||liveErDone(q.st)?null:{...q,i}).filter(Boolean),M2=liveMatch(rest,I.filter(e=>!e.lvK&&e.st!=='done'&&![...M.values()].includes(e)),e=>e.by||e.s);for(const [j,e] of M2)if(adOk(e,rest[j]))M.set(rest[j].i,e);
+ Q.forEach((q,i)=>{const done=liveErDone(q.st),room=q.r&&q.r!=='ER'?q.r:'';let e=M.get(i);
   if(!e){if(done)return;e={id:'e'+Date.now().toString(36)+i,t:liveErT(q.t),s:q.s||'',p:q.op||'',bed:'',ad:q.ad||localISO(),at:q.ps&&q.ps!=='00:00'?q.ps:'',npo:'',st:room?'room':'wait',n:'智慧手術室',lvK:liveErK(q),lvR:room,lvD:false};ERS.items.push(e);ch=true;return}
   if(e.lvK!==liveErK(q)){e.lvK=liveErK(q);ch=true}
   if((e.lvR||'')!==room){e.lvR=room;ch=true;if(room&&e.st==='wait')e.st='room'}
-  if(!!e.lvD!==done){e.lvD=done;ch=true;if(done&&e.st!=='done'){e.st='done';e.doneAt=e.doneAt||new Date().toTimeString().slice(0,5)}}
+  if(!!e.lvD!==done){const was=!!e.lvD;e.lvD=done;ch=true;if(done&&e.st!=='done'){e.st='done';e.doneAt=e.doneAt||new Date().toTimeString().slice(0,5)}else if(!done&&was&&e.st==='done'){e.st=room?'room':'wait';delete e.doneAt}}
   if(q.up&&e.t==='general'&&!e.lvU){e.lvU=true;e.t='urgent';ch=true}});
+ /* 之前被同步標成完成、但對到的其實是別台（申請日不同、或現在對不到任何一台）：改回等候 */
+ const used=new Set(M.values());for(const e of I)if(e.lvD&&e.st==='done'&&!used.has(e)&&e.lvK&&!Q.some(q=>liveErK(q)===e.lvK&&adOk(e,q))){e.lvD=false;e.lvK='';e.st=e.lvR?'room':'wait';delete e.doneAt;ch=true}
  return ch}
 /* 為什麼沒更新：院內電腦有送但金鑰被換掉（重新下載 ZIP 或按「🤖 自動匯入」會換新金鑰、舊的失效）／完全沒送（關機、登出、程式停了）。or-live 約 5 分鐘傳一次、07:00–23:59 */
 function liveWhy(){const r=LIVE&&LIVE.rej;if(r&&r.ts>(LIVE.ts||0))return r.why==='rep'?`院內電腦還在送，但用的是舊金鑰（${r.rep?esc(fmtTs(r.rep))+' ':''}重新下載過 ZIP 或按過「🤖 自動匯入」，舊金鑰就失效）。請把最新下載的 ZIP 解壓到院內電腦<b>原本的 or-sync 資料夾</b>覆蓋，或只把新的 or-sync-key.ini 放進去，or-live 會自己重新啟動。`:'院內電腦還在送，但金鑰不對或過期。請在院內小工具重新下載 ZIP，解壓到原本的 or-sync 資料夾覆蓋。';
@@ -835,12 +839,12 @@ function liveNone(){if(!day||day.date!==localISO()||window.OR_SITE||!gsOn())retu
  if(liveErr==='auth')return p('這個帳號沒有看刀表的權限，請用核可帳號登入。');if(liveErr==='none')return p('還沒有任何資料：院內電腦的 or-live 還沒上傳過。');if(liveErr)return p('讀不到（'+esc(liveErr.slice(0,40))+'），稍後會自動再試。');return p('讀取中…')}
 function liveCard(){if(!LIVE)return liveNone();if(day&&day.date<localISO())return livePastCard();if(!day||day.date!==localISO())return'';if(LIVE.date!==day.date)return LIVE.date<day.date?`<p class="card note" id="liveCard" style="padding:6px 12px">📡 各房即時進度：今天還沒有資料（最後一次是 ${esc(fmtTs(LIVE.ts))}）。${liveWhy()}</p>`:'';
  const X=liveIdx(),age=(Date.now()-LIVE.ts)/6e4,run=[...new Set(X.L.filter(c=>c.run).map(c=>'R'+c.rid))].sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
- const tot=X.L.length,dn=X.L.filter(c=>c.ae||(c.as&&!c.run)).length,eq=(LIVE.erq||[]).filter(e=>!/完成|結束|取消/.test(e.st||'')).length,er=(LIVE.er||[]).length;
+ const tot=X.L.length,dn=X.L.filter(c=>c.ae||(c.as&&!c.run)).length,eq=(LIVE.erq||[]).filter(e=>!liveErDone(e.st)&&!liveErCx(e.st)).length,er=(LIVE.er||[]).length;
  const un=X.un.map(c=>`<div>${esc(c.r)} · ${liveSt(c)||'⏳ 預計 '+esc(c.ps||'—')} · ${esc(c.s||'')}${c.op?' · '+esc(c.op):''}${/急|777/.test(c.t||'')?` <i class="tag r">${esc(c.t)}</i>`:''}</div>`).join('');
  const head=`📡 <b>即時進度</b> ${esc(fmtTs(LIVE.ts))}${LIVE.pc?` <span class="note">${esc(LIVE.pc)}</span>`:''}${age>20?` <b style="color:#c0392b">超過 ${Math.round(age)} 分鐘沒更新</b>`:''} · ${tot?`完成 ${dn}/${tot} 台${run.length?` · 手術中 ${esc(run.join('、'))}`:''}`:'還沒有今天的開刀進度'}${eq||er?` · <a href="#" data-act="tab" data-k="er">🚑 急診 ${eq} 台${er?`（${er} 台等太久）`:''}</a>`:''}${age>20?`<span style="display:block;color:#c0392b">${liveWhy()}</span>`:''}`;
  return un?`<details class="card note" id="liveCard" style="padding:6px 12px"><summary>${head} · 另 ${X.un.length} 台調度板上沒有 ▸</summary><div style="padding-left:12px">${un}</div></details>`:`<p class="card note" id="liveCard" style="padding:6px 12px">${head}</p>`}
 /* 急診刀分頁：智慧手術室的急診刀（排隊、升級、粗估等候），對得到的急診刀卡也標上 */
-function liveErq(){return liveToday()?(LIVE.erq||[]).filter(e=>!/完成|結束|取消/.test(e.st||'')):[]}
+function liveErq(){return liveToday()?(LIVE.erq||[]).filter(e=>!liveErDone(e.st)&&!liveErCx(e.st)):[]}
 const liveWait=e=>(!e.st||/未/.test(e.st)||e.r==='ER')?(e.q>=0&&e.eta>=0?`前面約 ${e.q} 台・約 ${liveHM(e.eta)}${e.eta2>e.eta?'～'+liveHM(e.eta2):''}`:'等多久無法推估'):'';
 function liveErOf(e){if(e.lvK){const q=liveErq().find(q=>liveErK(q)===e.lvK);if(q)return q}const w=(String(e.p||'').match(/[A-Za-z]{2,}/)||[''])[0].toUpperCase();const L=liveErq().filter(q=>liveSur(q.s,e.by||e.s)||liveSur(q.s,e.s));return L.find(q=>w&&String(q.op||'').toUpperCase().includes(w))||(L.length===1?L[0]:null)}
 function liveErTag(e){const q=liveErOf(e);if(!q)return'';return`<div class="note lver">🏥 ${q.r&&q.r!=='ER'?esc(q.r):'還沒排房'}${q.st?' · '+esc(q.st):''}${q.up?' · <b style="color:#c0392b">⬆ 已升級緊急刀</b>':''}${liveWait(q)?' · '+liveWait(q):''}</div>`}
