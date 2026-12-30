@@ -142,7 +142,11 @@ const navCur=([u])=>{const f=(GAS()?GPG[window.OR_PAGE]:location.pathname.split(
  if(p==='./')return f==='index.html';if(p!==f)return false;return !q||location.search.includes(q)||(q==='exam=surg'&&!/exam=/.test(location.search))};
 function navFix(){const on=navOn();document.documentElement.classList.toggle('hasnav',on);
  document.querySelectorAll('header h1').forEach(h=>{if(on&&!h.hasAttribute('role')){h.setAttribute('role','button');h.tabIndex=0;h.setAttribute('aria-haspopup','menu');h.title='換到其他網站'}
-  else if(!on&&h.getAttribute('role')==='button'){h.removeAttribute('role');h.removeAttribute('tabindex');h.removeAttribute('aria-haspopup');h.removeAttribute('title')}})}
+  else if(!on&&h.getAttribute('role')==='button'){h.removeAttribute('role');h.removeAttribute('tabindex');h.removeAttribute('aria-haspopup');h.removeAttribute('title')}
+  /* 🏠 首頁（科務入口）：放在「所有網站」前面，一點就回去（2026-12-30 使用者要求保留）；科務入口本身不放 */
+  const home=h.querySelector('.navHome'),want=on&&!navCur(NAV[0]);
+  if(want&&!home){const a=document.createElement('a');a.className='navHome';a.href=NAV[0][0];a.title='回科務入口';a.innerHTML='<span aria-hidden="true">🏠</span><b>首頁</b>';h.appendChild(a)}
+  else if(!want&&home)home.remove()})}
 function navClose(){const m=document.getElementById('navMenu');if(m)m.remove();document.querySelectorAll('header h1[aria-expanded]').forEach(h=>h.removeAttribute('aria-expanded'))}
 function navOpen(h){if(document.getElementById('navMenu')){navClose();return}
  const m=document.createElement('nav');m.id='navMenu';m.setAttribute('aria-label','換到其他網站');
@@ -166,8 +170,13 @@ try{const st=document.createElement('style');st.textContent=`
 .hasnav header h1[role=button]{cursor:pointer;-webkit-tap-highlight-color:transparent}
 .hasnav header h1[role=button]::after{content:'所有網站';display:inline-flex;align-items:center;vertical-align:middle;flex:none;margin-left:12px;padding:4px 12px 4px 30px;border-radius:99px;border:1px solid rgba(255,255,255,.45);background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='%23fff'%3E%3Ccircle cx='2' cy='2' r='1.3'/%3E%3Ccircle cx='6' cy='2' r='1.3'/%3E%3Ccircle cx='10' cy='2' r='1.3'/%3E%3Ccircle cx='2' cy='6' r='1.3'/%3E%3Ccircle cx='6' cy='6' r='1.3'/%3E%3Ccircle cx='10' cy='6' r='1.3'/%3E%3Ccircle cx='2' cy='10' r='1.3'/%3E%3Ccircle cx='6' cy='10' r='1.3'/%3E%3Ccircle cx='10' cy='10' r='1.3'/%3E%3C/svg%3E") 11px center/12px no-repeat,rgba(255,255,255,.14);color:#fff;font:600 13px/1.3 system-ui,sans-serif;letter-spacing:.02em;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.12);transition:background-color .15s,border-color .15s}
 .hasnav header h1[role=button]:hover::after,.hasnav header h1[aria-expanded]::after{background-color:rgba(255,255,255,.28);border-color:rgba(255,255,255,.7)}
+.hasnav header h1 .navHome{display:inline-flex;align-items:center;gap:4px;vertical-align:middle;flex:none;margin-left:12px;padding:4px 12px;border-radius:99px;border:1px solid rgba(255,255,255,.45);background:rgba(255,255,255,.14);color:#fff!important;text-decoration:none;font:600 13px/1.3 system-ui,sans-serif;letter-spacing:.02em;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.12);transition:background-color .15s,border-color .15s}
+.hasnav header h1 .navHome span{font-size:13px}.hasnav header h1 .navHome b{font-weight:600}
+.hasnav header h1 .navHome:hover{background-color:rgba(255,255,255,.28);border-color:rgba(255,255,255,.7)}
+.hasnav header h1 .navHome+*,.hasnav header h1:has(.navHome)::after{margin-left:6px}
 /* 標題下那排連結（調度板）和標題列的分享、加到主畫面都收進選單 */
 .hasnav header .hub.row,.hasnav header [data-share],.hasnav header [data-inst]{display:none!important}
+@media (max-width:700px){.hasnav header h1 .navHome{margin-left:8px;padding:0;width:32px;height:28px;justify-content:center}.hasnav header h1 .navHome b{display:none}.hasnav header h1 .navHome span{font-size:14px}}
 @media (max-width:700px){.hasnav header h1[role=button]::after{content:'';width:32px;height:28px;padding:0;margin-left:8px;background-position:center;background-size:13px}}
 #navMenu{position:fixed;z-index:9990;background:var(--card,#fff);color:var(--ink,#0f262b);border:1px solid var(--line,#d5dde0);border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.22);padding:8px;min-width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto}
 #navMenu .nvh{font-size:12px;font-weight:700;color:var(--mut,#587076);padding:4px 10px 2px;letter-spacing:.05em}
