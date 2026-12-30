@@ -5,7 +5,8 @@ self.addEventListener('install',e=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
 const isImg=r=>r.destination==='image'||/\.(png|jpe?g|webp|gif|svg|ico)$/i.test(new URL(r.url).pathname);
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET'||new URL(r.url).origin!==location.origin)return;
- const net=()=>fetch(r).then(res=>{if(res.ok){const cp=res.clone();caches.open(C).then(c=>c.put(r,cp))}return res});
+ // 網頁和程式要跟伺服器確認有沒有新版（no-cache），不然瀏覽器自己的快取可能給 10 分鐘前的舊版（2026-12-30 急診刀分頁看起來變回舊的）
+ const net=()=>(isImg(r)?fetch(r):r.mode==='navigate'?fetch(r.url,{cache:'no-cache',credentials:'same-origin'}):fetch(r,{cache:'no-cache'})).then(res=>{if(res.ok){const cp=res.clone();caches.open(C).then(c=>c.put(r,cp))}return res});
  if(isImg(r)){e.respondWith(caches.match(r).then(m=>{const n=net();if(m){e.waitUntil(n.catch(()=>{}));return m}return n}));return}
  // 開刀房、電梯訊號差時不用一直等白畫面：等超過 WAIT 就先給上次的；沒存過就只能等網路
  const n=net(),old=()=>caches.match(r);e.waitUntil(n.catch(()=>{}));
