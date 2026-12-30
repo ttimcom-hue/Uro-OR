@@ -8,7 +8,10 @@ const pwsh = [process.env.PWSH, '/tmp/pwsh/pwsh', 'pwsh'].filter(Boolean).find(p
 if (!pwsh) { console.log('略過 or-auto 模擬測試（沒有 pwsh）'); process.exit(0); }
 
 const ups = [];
-const srv = http.createServer((req, res) => { let b = ''; req.on('data', c => b += c); req.on('end', () => { ups.push(JSON.parse(b)); res.setHeader('Content-Type', 'application/json'); res.end('{"ok":true}'); }); });
+const srv = http.createServer((req, res) => { let b = ''; req.on('data', c => b += c); req.on('end', () => { const j = JSON.parse(b); res.setHeader('Content-Type', 'application/json'); if (j.action === 'orClaim') { claims.push(j.op + (j.st ? ':' + j.st : '')); return res.end(JSON.stringify({ ok: true, value: claimAns(j) })); } ups.push(j); res.end('{"ok":true}'); }); });
+// 多台院內電腦認領（Code.gs orClaim_）：預設這台拿得到；claimDone＝別台今天已經成功
+const claims = []; let claimDone = false;
+const claimAns = j => j.op === 'peek' || j.op === 'take' ? (claimDone ? { done: 'PC-OTHER' } : j.op === 'take' ? { go: 1 } : { free: 1 }) : { ok: 1 };
 srv.listen(0, '127.0.0.1', main);
 
 const hm = ms => { const d = new Date(Date.now() + ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
@@ -172,6 +175,13 @@ async function main() {
     assert.ok(/有人開始用電腦，這輪先停/.test(r.log) && r.queries.length === 1 && !r.queries.some(q => q.startsWith('醫師查詢')), '停在下一個查詢前：' + r.queries);
     assert.ok(ups.length > nc, '已查的照常上傳');
     safe(r, '有人回來用');
+
+    // 6h. 多台院內電腦：排程先認領（take）、跑完回報 done；別台今天已經成功 → 不倒數、不查、不上傳
+    claims.length = 0; r = await run('ok', 'Run');
+    assert.ok(r.exit === 0 && claims.includes('take') && claims.includes('end:done') && r.queries.length >= 3, '認領後跑完要回報：' + claims + '\n' + r.log.slice(-400));
+    claimDone = true; const nd = ups.length; claims.length = 0; r = await run('ok', 'Run');
+    assert.ok(r.exit === 0 && /已經從 HIS 更新好了，這台不用跑/.test(r.log) && !r.queries.length && !r.events.some(e => /^countdown/.test(e)) && ups.length === nd && !claims.includes('take'), '別台成功過就不動：' + r.log.slice(-300));
+    claimDone = false;
 
     // 7. 正式：逐日今天～後天、再查黃主任（日期清空），最後合併上傳
     const n1 = ups.length;

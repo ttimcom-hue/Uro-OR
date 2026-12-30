@@ -932,7 +932,8 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
   if(b.action==='orReq')return run(()=>orReq_(b));  // 調度板「🔄 馬上從 HIS 更新」：請院內電腦跑一次固定的轉檔上傳（核可帳號）
   if(b.action==='orReqGet')return run(()=>orReqGet_(b));  // 調度板看請求進度（核可帳號）
   if(b.action==='orReqPoll')return run(()=>orReqPoll_(b));  // 院內 or-live 問有沒有請求（上傳金鑰）
-  if(b.action==='orReqSt')return run(()=>orReqSt_(b));  // 院內 or-live 回報進度（上傳金鑰）  // 調度板讀各房即時進度（核可帳號）
+  if(b.action==='orReqSt')return run(()=>orReqSt_(b));
+  if(b.action==='orClaim')return run(()=>orClaim_(b));  // 院內 or-auto 16:30 排程認領（上傳金鑰），多台只跑一台  // 院內 or-live 回報進度（上傳金鑰）  // 調度板讀各房即時進度（核可帳號）
   if(/^line\./.test(String(b.action||'')))return run(()=>{if(typeof lineAdmin_!=='function')throw new Error('LINE 的伺服器程式還沒裝好，請管理者按「🔄 立即更新」再更新一次');return lineAdmin_(b)});  // 🤖 LINE 機器人設定（Line.gs，限管理員）
   if(/^study\./.test(String(b.action||'')))return run(()=>studyApi_(b));  // 專科讀書（Study.gs）
   if(/^surg\./.test(String(b.action||'')))return run(()=>surgApi_(b));
@@ -1025,7 +1026,8 @@ function orLiveTmr_(t,S,H){if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date||'')
 // 每台院內電腦最近的上傳狀態（2026-12-30 Tim：新電腦裝了怎麼還是舊版資料）：電腦名稱、版本、最後成功、最後沒收的原因與時間；只給核可帳號看，不記金鑰
 const OR_PCS='orlivePcs';
 function orPcNote_(b,f){try{const pc=orPc_(b&&b.data&&b.data.pc)||'（沒給名稱）',P=PropertiesService.getScriptProperties();let m={};try{m=JSON.parse(P.getProperty(OR_PCS)||'{}')||{}}catch(x){}
-  const x=m[pc]||{},vr=String(b&&b.data&&b.data.ver||'');x.ver=/^\d{2}\/\d{2} \d{2}:\d{2}$/.test(vr)?vr:'';x.at=Date.now();f(x);m[pc]=x;const ks=Object.keys(m).filter(k=>k!==pc).sort((a,c)=>(m[c].at||0)-(m[a].at||0));ks.slice(7).forEach(k=>delete m[k]);P.setProperty(OR_PCS,JSON.stringify(m))}catch(x){}}
+  const x=m[pc]||{},vr=String(b&&b.data&&b.data.ver||'');x.ver=/^\d{2}\/\d{2} \d{2}:\d{2}$/.test(vr)?vr:'';x.at=Date.now();const hs=b&&b.data&&b.data.his;if(hs&&/^[012]$/.test(String(hs.r)))x.his={r:+hs.r,w:String(hs.w||'').replace(/[\r\n\t]+/g,' ').replace(/\d{6,}/g,'#').slice(0,40)};   // 這台能不能跑 HIS 匯入（0 不能、1 有人在用、2 可以）
+  f(x);m[pc]=x;const ks=Object.keys(m).filter(k=>k!==pc).sort((a,c)=>(m[c].at||0)-(m[a].at||0));ks.slice(7).forEach(k=>delete m[k]);P.setProperty(OR_PCS,JSON.stringify(m))}catch(x){}}
 function orPcs_(em){try{const P=PropertiesService.getScriptProperties(),m=JSON.parse(P.getProperty(OR_PCS)||'{}')||{};let rp={};try{rp=JSON.parse(P.getProperty('orupRep')||'{}')||{}}catch(x){}
   return Object.keys(m).map(pc=>{const o=Object.assign({pc},m[pc]),h=o.rh;delete o.rh;delete o.re;if(o.why==='rep'&&h&&em&&orTokReOk_(P,em,rp[h]))o.can=1;return o}).sort((a,c)=>(c.at||0)-(a.at||0))}catch(x){return[]}}
 function orLive_(b){let r;try{r=orLive0_(b)}catch(x){const w=String(x&&x.message||x);orPcNote_(b,o=>{o.why=w==='auth'?(orRepOf_(b.key)?'rep':'bad'):w.slice(0,20);o.rj=Date.now();if(o.why==='rep')o.rh=sessHash_(String(b.key));else delete o.rh});throw x}
@@ -1050,7 +1052,8 @@ function orLiveRej_(key){try{const P=PropertiesService.getScriptProperties(),now
 function orLivePub_(v,b){if(!v||!Array.isArray(v.rooms))return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts,pub:true};const H=x=>/^\d{2}:\d{2}$/.test(String(x||''))?String(x):'',S=(x,n)=>String(x==null?'':x).slice(0,n);
   return{pub:true,ts:v.ts,date:v.date,tdv:v.tdv===true,rooms:v.rooms.filter(x=>!v.tdv||x.td).map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps),pe:H(x.pe),as:H(x.as),ae:H(x.ae),...(v.tdv?{td:true}:{})}))}}
 function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))return orLivePub_(JSON.parse(dataGet_(OR_LIVE_KEY)||'null'),b);const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');let rj=null;try{rj=JSON.parse(PropertiesService.getScriptProperties().getProperty('orliveRej')||'null')}catch(x){}if(rj&&v&&rj.ts<v.ts)rj=null;
-  if(!v)return rj?{ts:0,rej:rj}:null;if(+b.since&&v.ts<=+b.since){const pc=orPcs_(sessEmail_(b.sess)),r={ts:v.ts};if(rj)r.rej=rj;if(pc.length)r.pcs=pc;return r}return Object.assign({},v,rj?{rej:rj}:{},{tmap:orTmap_(),pcs:orPcs_(sessEmail_(b.sess))})}
+  if(!v)return rj?{ts:0,rej:rj}:null;if(+b.since&&v.ts<=+b.since){const pc=orPcs_(sessEmail_(b.sess)),r={ts:v.ts};if(rj)r.rej=rj;if(pc.length)r.pcs=pc;const cl=orClaimGet_();if(cl)r.claim=orClaimPub_(cl);return r}return Object.assign({},v,rj?{rej:rj}:{},{tmap:orTmap_(),pcs:orPcs_(sessEmail_(b.sess)),claim:orClaimPub_(orClaimGet_())})}
+const orClaimPub_=c=>c?{day:c.day,pc:c.pc,st:c.st,at:c.at,msg:c.msg||''}:null;
 // ===== 遠端請院內電腦「馬上從 HIS 更新刀表」：只能觸發固定的 or-auto 單輪（院內照共用電腦規則：沒人用才跑、倒數可取消），不帶任何指令或參數 =====
 // 5 分鐘內只能按一次、每天最多 OR_REQ_MAX 次；請求 30 分鐘沒人接就作廢（院內不會隔很久才突然跑）。進度訊息遮掉 6 位以上數字。
 const OR_REQ_KEY='orauto/req',OR_REQ_TTL=30*6e4,OR_REQ_GAP=5*6e4,OR_REQ_MAX=10,OR_REQ_ST=/^(got|run|done|skip|fail)$/;
@@ -1062,13 +1065,51 @@ function orReq_(b){orReqAuth_(b);const e=sessEmail_(b.sess)||'',now=Date.now(),v
   const r={id:Utilities.getUuid().replace(/-/g,'').slice(0,20),ts:now,at:now,st:'wait',msg:'',by:(e&&meFor_(e).name)||e.split('@')[0]||'',day,n:n+1};dataSet_(OR_REQ_KEY,JSON.stringify(r));return r}
 function orReqGet_(b){orReqAuth_(b);return JSON.parse(dataGet_(OR_REQ_KEY)||'null')}
 // 多台院內電腦同時在等：先拿到的那台把狀態改成 got，其他台拿不到（不會兩台一起跑 HIS 匯入）
-function orReqPoll_(b){if(!orTokEmail_(b.key))throw new Error('auth');{let v0=null;try{v0=JSON.parse(dataGet_(OR_REQ_KEY)||'null')}catch(x){}if(!v0||v0.st!=='wait'||Date.now()-v0.ts>OR_REQ_TTL)return null}   // 沒有待辦就不拿鎖
+// 2026-12-30 Tim：可以裝在多台，要挑真的能跑 HIS 的那台：or-live 帶 rdy（0＝這台不能跑：沒成功跑過 or-auto-once／ope1100 沒開／螢幕鎖定；1＝能跑但有人在用；2＝能跑且沒人用；舊版沒帶＝1）。
+//   rdy 2 馬上給；rdy 1 要等請求（或換手）2 分鐘都沒有 rdy 2 的電腦來拿才給；rdy 0 不給，只記原因給調度板看。
+//   接走的那台沒跑成（skip／fail）或太久沒回報（等人 45 分、跑到一半 20 分），還有別台在線就換下一台（no 記已試過的），沒有就照原結果。
+const OR_REQ_HOLD=2*6e4,OR_REQ_GOT=45*6e4,OR_REQ_RUN=20*6e4;
+function orPcOn_(){try{const m=JSON.parse(PropertiesService.getScriptProperties().getProperty(OR_PCS)||'{}')||{},now=Date.now();return Object.keys(m).filter(k=>now-(m[k].at||0)<10*6e4&&!(m[k].his&&m[k].his.r===0))}catch(x){return[]}}
+function orReqNext_(v,pc,why){const no=(Array.isArray(v.no)?v.no:[]).concat(pc?[pc]:[]).slice(-8),left=orPcOn_().filter(k=>no.indexOf(k)<0);
+  if(!left.length)return false;const now=Date.now();Object.assign(v,{no,st:'wait',ts:now,at:now,pc:'',msg:(pc||'院內電腦')+' 沒跑成（'+String(why||'').slice(0,60)+'），換別台'});return true}
+function orReqStale_(v){return v&&((v.st==='got'&&Date.now()-v.at>OR_REQ_GOT)||(v.st==='run'&&Date.now()-v.at>OR_REQ_RUN))}
+function orReqPoll_(b){if(!orTokEmail_(b.key))throw new Error('auth');const pc=orPc_(b.pc),rd=b.rdy===undefined||b.rdy===null||b.rdy===''?1:+b.rdy;
+  {let v0=null;try{v0=JSON.parse(dataGet_(OR_REQ_KEY)||'null')}catch(x){}if(!v0||!(v0.st==='wait'||orReqStale_(v0))||Date.now()-v0.ts>OR_REQ_TTL&&v0.st==='wait')return null;   // 沒有待辦就不拿鎖
+    if(v0.st==='wait'&&(Array.isArray(v0.no)&&v0.no.indexOf(pc)>=0||rd===1&&Date.now()-v0.at<OR_REQ_HOLD||rd===0&&v0.why0===pc+String(b.why||'')))return null}
   const lk=LockService.getScriptLock();if(!lk.tryLock(10000))return null;try{const v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');
-  if(!v||v.st!=='wait'||Date.now()-v.ts>OR_REQ_TTL)return null;v.st='got';v.at=Date.now();v.pc=orPc_(b.pc);dataSet_(OR_REQ_KEY,JSON.stringify(v));return{id:v.id}}finally{lk.releaseLock()}}
+  if(orReqStale_(v)){if(!orReqNext_(v,v.pc,'太久沒回報')){v.st='fail';v.msg=(v.pc||'院內電腦')+' 太久沒回報';v.at=Date.now()}dataSet_(OR_REQ_KEY,JSON.stringify(v));return null}
+  if(!v||v.st!=='wait'||Date.now()-v.ts>OR_REQ_TTL)return null;if(Array.isArray(v.no)&&v.no.indexOf(pc)>=0)return null;
+  if(rd===0){const w=String(b.why||'').replace(/[\r\n\t]+/g,' ').replace(/\d{6,}/g,'#').slice(0,40);if(v.why0!==pc+w){v.why0=pc+w;v.msg=(pc||'院內電腦')+' 不能跑：'+w;dataSet_(OR_REQ_KEY,JSON.stringify(v))}return null}
+  if(rd===1&&Date.now()-v.at<OR_REQ_HOLD)return null;
+  v.st='got';v.at=Date.now();v.pc=pc;dataSet_(OR_REQ_KEY,JSON.stringify(v));return{id:v.id}}finally{lk.releaseLock()}}
 const orPc_=v=>String(v||'').replace(/[^\w-]/g,'').replace(/\d{6,}/g,m=>m.slice(-4)).slice(0,20);
 function orReqSt_(b){if(!orTokEmail_(b.key))throw new Error('auth');const st=String(b.st||'');if(!OR_REQ_ST.test(st))throw new Error('st');
-  const v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');if(!v||v.id!==String(b.id||''))return null;
-  v.st=st;v.msg=String(b.msg==null?'':b.msg).replace(/[\r\n\t]+/g,' ').replace(/\d{6,}/g,'#').trim().slice(0,120);v.at=Date.now();dataSet_(OR_REQ_KEY,JSON.stringify(v));return{ok:1}}
+  const lk=LockService.getScriptLock();lk.waitLock(10000);try{
+  const v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');if(!v||v.id!==String(b.id||''))return null;const pc=orPc_(b.pc);if(pc&&v.pc&&pc!==v.pc)return{stop:1};   // 已經換給別台了：這台別再跑
+  const msg=String(b.msg==null?'':b.msg).replace(/[\r\n\t]+/g,' ').replace(/\d{6,}/g,'#').trim().slice(0,120);
+  if(/^(skip|fail)$/.test(st)&&orReqNext_(v,v.pc||pc,msg)){dataSet_(OR_REQ_KEY,JSON.stringify(v));return{ok:1}}
+  v.st=st;v.msg=msg;v.at=Date.now();if(st==='done'){orPcHis_(v.pc||pc);orClaimDone_(v.pc||pc)}dataSet_(OR_REQ_KEY,JSON.stringify(v));return{ok:1}}finally{lk.releaseLock()}}
+// 每台最後一次 HIS 匯入成功的時間（hok），調度板「院內電腦」清單寫出最後是哪台成功
+function orPcHis_(pc){if(!pc)return;try{const P=PropertiesService.getScriptProperties();let m={};try{m=JSON.parse(P.getProperty(OR_PCS)||'{}')||{}}catch(x){}const x=m[pc]||{at:Date.now()};x.hok=Date.now();m[pc]=x;P.setProperty(OR_PCS,JSON.stringify(m))}catch(x){}}
+// ===== 每天傍晚的 HIS 匯入只由一台跑（2026-12-30 Tim：裝在多台平常有人開著刀房程式的電腦，哪台剛好閒下來就由它跑）：
+//   16:30 起，刀房程式開著、10 分鐘沒人動的那台先認領（orauto/claim，一天一份），別台看到已認領就等、當天成功過就完全不動；
+//   認領的那台沒跑成、被人取消或 15 分鐘沒回報，才換下一台。只有日期、電腦名稱和狀態，不帶指令。手動「馬上從 HIS 更新」在 16:30 後成功也算今天成功。
+const OR_CLAIM_KEY='orauto/claim',OR_CLAIM_TTL=15*6e4,OR_CLAIM_ST=/^(run|done|skip|fail)$/;
+const orTpe_=(t,f)=>Utilities.formatDate(new Date(t),'Asia/Taipei',f);
+function orClaimGet_(){try{return JSON.parse(dataGet_(OR_CLAIM_KEY)||'null')}catch(x){return null}}
+function orClaimDone_(pc){try{const now=Date.now();if(orTpe_(now,'HH:mm')<'16:30')return;const day=orTpe_(now,'yyyy-MM-dd'),v=orClaimGet_();if(v&&v.day===day&&v.st==='done')return;
+  dataSet_(OR_CLAIM_KEY,JSON.stringify({day,pc:pc||'',st:'done',at:now,no:v&&v.day===day?v.no||[]:[],msg:'手動更新'}))}catch(x){}}
+function orClaim_(b){if(!orTokEmail_(b.key))throw new Error('auth');const day=String(b.day||''),pc=orPc_(b.pc),op=String(b.op||'take');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!pc)throw new Error('day');
+  const st0=v=>!v||v.day!==day?{free:1}:v.st==='done'?{done:v.pc,at:v.at}:v.st==='run'&&v.pc!==pc&&Date.now()-v.at<OR_CLAIM_TTL?{busy:v.pc}:{free:1};
+  if(op==='peek')return st0(orClaimGet_());
+  if(op==='done'){const lk=LockService.getScriptLock();lk.waitLock(10000);try{orClaimDone_(pc);orPcHis_(pc)}finally{lk.releaseLock()}return{ok:1}}   // 手動 or-auto-run（例如 Horizon 遠端桌面）跑成功   // or-live 每幾分鐘問一次：已成功／別台在跑就不開 or-auto（不拿鎖）
+  const lk=LockService.getScriptLock();lk.waitLock(10000);try{const v=orClaimGet_(),now=Date.now(),same=v&&v.day===day;
+  if(op==='take'){const r=st0(v);if(!r.free)return r;
+    const no=same?(v.no||[]).concat(v.st==='run'&&v.pc!==pc?[v.pc]:[]).slice(-8):[];dataSet_(OR_CLAIM_KEY,JSON.stringify({day,pc,st:'run',at:now,no}));return{go:1}}
+  const st=String(b.st||'');if(!OR_CLAIM_ST.test(st))throw new Error('st');if(!same||v.pc!==pc)return{stop:1};
+  v.st=st;v.at=now;v.msg=String(b.msg==null?'':b.msg).replace(/[\r\n\t]+/g,' ').replace(/\d{6,}/g,'#').trim().slice(0,80);if(st!=='run'&&st!=='done')v.no=(v.no||[]).concat([pc]).slice(-8);
+  if(st==='done')orPcHis_(pc);dataSet_(OR_CLAIM_KEY,JSON.stringify(v));return{ok:1}}finally{lk.releaseLock()}}
 // ===== 黃部長交班單 → 調度板術前資料（即時讀取，只回傳數值，不回傳姓名、病歷號、床號，也不存進同步資料） =====
 const HO_DOC_ID='1MUwbZVat96vpyil2ahjP6lIv-NzW_MHbOC99EXTx7Yk';
 // A+ 交班小幫手「用我自己的交班單」：這次請求（b.mine）改讀寫那個人設定的交班單（hoApCfgUse_ 設定 HO_ALT）。每次執行都是新的，不會影響別人

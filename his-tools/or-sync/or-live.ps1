@@ -47,6 +47,10 @@ $Cfg = @{
   PastHours = 3           # 過去日期幾小時重讀一次
   ErDays    = 3           # 急診刀往前查幾天還沒開的（術房清單依手術日分開放，前幾天開單的要去那天查）
   TmrFrom   = '12:00'     # 幾點開始每 10 分鐘查明天的術房清單（上線時間不固定）
+  AutoSched = 'true'      # 傍晚 HIS 匯入（AutoTimes～AutoUntil，預設 16:30～21:00）：這台刀房程式開著、AutoIdleMin 分鐘沒人用，而且今天還沒有任何院內電腦成功，就跑一輪 or-auto（多台只跑一台）；要關寫 AutoSched = false
+  AutoTimes = '16:30'
+  AutoUntil = '21:00'
+  AutoIdleMin = 10
   RemoteRun = 'true'      # 調度板按「🔄 馬上從 HIS 更新」時，這台電腦跑一輪 or-auto（每分鐘問一次；照共用電腦規則：沒人用才跑、倒數可取消）；要關寫 RemoteRun = false
 }
 function Load-Ini([string]$p) {
@@ -703,6 +707,7 @@ function Run-One {
   $ph = 3; try { $ph = [Math]::Max(1, [double]$Cfg.PastHours) } catch {}
   if (-not $script:PastAt -or ($now0 - $script:PastAt).TotalHours -ge $ph) { try { $script:Past = @(Past); $script:PastAt = $now0 } catch { Log ('過去日期的術房清單讀不到：' + (Clean $_.Exception.Message 120)) } }
   if ($script:Past.Count) { $d.past = $script:Past }
+  try { $d.his = His-Ready } catch {}
   $d.pc = [string]$env:COMPUTERNAME   # 哪台電腦傳的（可以多台同時裝，調度板寫出最後是哪台）
   try { $d.ver = (Get-Item -LiteralPath $PSCommandPath).LastWriteTime.ToString('MM/dd HH:mm') } catch {}   # 院內程式最後更新時間（自動更新後會變）
   $j = $d | ConvertTo-Json -Compress -Depth 6
@@ -713,7 +718,34 @@ function Run-One {
 $script:LastJ = ''; $script:LastAt = $null; $script:UpdAt = $null
 
 # ---------- 遠端「馬上從 HIS 更新」：只拿請求的 id（後端不給任何指令或參數），只會跑固定的 or-auto.ps1 -Run ----------
-$script:Job = $null; $script:ReqSeen = ''
+$script:Job = $null; $script:ReqSeen = ''; $script:SchedAt = $null
+# 這台能不能跑 HIS 匯入（給後端挑電腦、調度板「院內電腦」清單）：0＝不能（沒成功跑過 or-auto-once／ope1100 沒開／螢幕鎖定）、1＝能跑但有人在用、2＝能跑且沒人用
+#   只看視窗標題和鍵盤滑鼠閒置時間，不讀 HIS 畫面內容、不動任何東西
+if (-not ('OLv' -as [type])) { Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class OLv {
+ [StructLayout(LayoutKind.Sequential)] struct LII { public uint cbSize; public uint dwTime; }
+ [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LII p);
+ [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint f, bool i, uint a);
+ [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr h);
+ public static long IdleMs() { LII l = new LII(); l.cbSize = (uint)Marshal.SizeOf(l); if (!GetLastInputInfo(ref l)) return 0; return (long)unchecked((uint)Environment.TickCount - l.dwTime); }
+}
+'@ }
+function His-Ready {
+  if (-not (Test-Path -LiteralPath (Join-Path $Root 'out\or-auto-ok.txt'))) { return @{ r = 0; w = '還沒成功跑過 or-auto-once' } }
+  $d = [OLv]::OpenInputDesktop(0, $false, 0x0100); if ($d -eq [IntPtr]::Zero) { return @{ r = 0; w = '螢幕鎖定' } }; [void][OLv]::CloseDesktop($d)
+  $w = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match '^ope1100' -and $_.MainWindowTitle -match '手術開單' })
+  if (-not $w.Count) { return @{ r = 0; w = '刀房程式（ope1100）沒開' } }
+  $im = 10; try { $im = [Math]::Max(0, [int]$Cfg.AutoIdleMin) } catch {}
+  if ([OLv]::IdleMs() / 60000 -lt $im) { return @{ r = 1; w = '有人在用' } }
+  return @{ r = 2; w = '' }
+}
+function In-Sched {
+  $n = (Get-Date).Hour * 60 + (Get-Date).Minute; $a = 16 * 60 + 30; $b = 21 * 60
+  if ([string]$Cfg.AutoTimes -match '^(\d{1,2}):(\d{2})') { $a = [int]$Matches[1] * 60 + [int]$Matches[2] }
+  if ([string]$Cfg.AutoUntil -match '^(\d{1,2}):(\d{2})$') { $b = [int]$Matches[1] * 60 + [int]$Matches[2] }
+  return ($n -ge $a -and $n -le $b)
+}
 function Req-Api($o) {
   $o.token = ''; $o.key = $Cfg.UploadKey
   $json = $o | ConvertTo-Json -Compress
@@ -721,7 +753,7 @@ function Req-Api($o) {
   if (-not $r.ok) { throw ('後端拒絕：' + (Clean $r.err 40)) }
   return $r.value
 }
-function Req-Post([string]$id, [string]$st, [string]$msg) { try { [void](Req-Api ([ordered]@{ action = 'orReqSt'; id = $id; st = $st; msg = (Clean $msg 120) })) } catch { Log ('回報進度失敗：' + (Clean $_.Exception.Message 80)) } }
+function Req-Post([string]$id, [string]$st, [string]$msg) { if (-not $id) { return }; try { [void](Req-Api ([ordered]@{ action = 'orReqSt'; id = $id; st = $st; msg = (Clean $msg 120); pc = [string]$env:COMPUTERNAME })) } catch { Log ('回報進度失敗：' + (Clean $_.Exception.Message 80)) } }
 function Auto-Lines([long]$from) {   # or-auto 這輪寫的紀錄（不含病歷號、姓名）
   $f = Join-Path $Root 'out\or-auto.log'
   if (-not (Test-Path -LiteralPath $f)) { return @() }
@@ -729,7 +761,7 @@ function Auto-Lines([long]$from) {   # or-auto 這輪寫的紀錄（不含病歷
   return @($t -split "`r?`n" | Where-Object { $_.Trim() } | ForEach-Object { ($_ -replace '^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\s+', '').Trim() })
 }
 function Req-Tick {
-  if ($Cfg.RemoteRun -notmatch '^(1|true|yes|on)$' -or -not $Cfg.UploadKey -or -not $Cfg.UploadUrl) { return }
+  if (-not $Cfg.UploadKey -or -not $Cfg.UploadUrl) { return }
   if ($script:Job) {
     $j = $script:Job; $ls = @(Auto-Lines $j.from); $last = if ($ls.Count) { $ls[-1] } else { '' }
     if ($j.p.HasExited) {
@@ -740,12 +772,14 @@ function Req-Tick {
       elseif ($ls -contains '完成。') { Req-Post $j.id 'done' ((@($ls | Where-Object { $_ -match '合併後' }) | Select-Object -Last 1) + '') }
       elseif ($why) { Req-Post $j.id 'skip' $why }
       else { Req-Post $j.id 'fail' ('結束碼 ' + $j.p.ExitCode + '：' + $last) }
-      Log ('遠端更新結束：' + (Clean $last 80))
+      Log ($(if ($j.id) { '遠端更新結束：' } else { '傍晚 HIS 匯入結束：' }) + (Clean $last 80))
     } elseif ($last -and $last -ne $j.sent) { $j.sent = $last; Req-Post $j.id 'run' $last }
     return
   }
-  $q = Req-Api ([ordered]@{ action = 'orReqPoll'; pc = [string]$env:COMPUTERNAME })
-  if (-not $q -or -not $q.id) { return }
+  $hr = try { His-Ready } catch { @{ r = 1; w = '' } }   # 讀不到狀態就照舊（先等 2 分鐘讓沒人用的電腦先拿）
+  if ($Cfg.RemoteRun -notmatch '^(1|true|yes|on)$') { Sched-Tick $hr; return }
+  $q = Req-Api ([ordered]@{ action = 'orReqPoll'; pc = [string]$env:COMPUTERNAME; rdy = $hr.r; why = $hr.w })
+  if (-not $q -or -not $q.id) { Sched-Tick $hr; return }
   $id = [string]$q.id
   if ($id -notmatch '^[A-Za-z0-9]{6,40}$' -or $id -eq $script:ReqSeen) { return }
   $script:ReqSeen = $id
@@ -756,6 +790,20 @@ function Req-Tick {
   $script:Job = @{ id = $id; p = $p; from = $from; sent = '' }
   Log '遠端要求馬上更新刀表：開始跑 or-auto（沒人用才跑、倒數可取消）'
   Req-Post $id 'got' '院內電腦收到，等沒人用時開始（會先倒數，可取消）'
+}
+# 傍晚的 HIS 匯入：時段內、這台能跑且沒人用、今天還沒有任何院內電腦成功（後端 peek，5 分鐘問一次）才開 or-auto -Run；
+#   or-auto 自己再認領一次（兩台同時開也只有一台跑），不是這台的就安靜結束。刀房程式沒開的電腦完全不動、不跳視窗。
+function Sched-Tick($hr) {
+  if ($Cfg.AutoSched -notmatch '^(1|true|yes|on)$' -or $script:Job -or $hr.r -ne 2 -or -not (In-Sched)) { return }
+  $now = Get-Date; if ($script:SchedAt -and ($now - $script:SchedAt).TotalMinutes -lt 5) { return }; $script:SchedAt = $now
+  $c = Req-Api ([ordered]@{ action = 'orClaim'; op = 'peek'; day = $now.ToString('yyyy-MM-dd'); pc = [string]$env:COMPUTERNAME })
+  if (-not $c -or -not $c.free) { return }
+  $f = Join-Path $Root 'out\or-auto.log'; $from = if (Test-Path -LiteralPath $f) { (Get-Item -LiteralPath $f).Length } else { 0 }
+  $a = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $Root 'or-auto.ps1') + '" -Run'
+  if ($ConfigPath) { $a += ' -ConfigPath "' + $ConfigPath + '"' }
+  $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $a -WindowStyle Hidden -PassThru
+  $script:Job = @{ id = ''; p = $p; from = $from; sent = '' }
+  Log '傍晚 HIS 匯入：今天還沒有院內電腦成功，這台沒人用，開始跑 or-auto（會先倒數，可取消）'
 }
 
 if ($Once) { try { Run-One } catch { Log ('失敗：' + (Clean $_.Exception.Message 160)) }; exit 0 }
