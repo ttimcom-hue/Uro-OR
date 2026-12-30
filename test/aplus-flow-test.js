@@ -11,10 +11,12 @@ const ANS = {
   '10000003': '【Exam, lab】\n12/3 W 9.1 Hb 12 Cr 1.0\n【Status】\n住院中 6003 測試丙 80F\n【Pathology】\n無',
 };
 // 假的 page.js：收到 run 就回固定的 A+ 回覆；沒有回覆的病歷號模擬讀不到（已出院）；probe 確認 A+ 還能讀病人（window.__probeFail 模擬被登出）
+// window.__flaky[病歷號]＝前幾次讀不到、之後讀得到（A+ 一時忙碌，其實還住院中）
 const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.source!==window||!d||d.src!=='hox-c')return;const P=m=>window.postMessage(Object.assign({src:'hox-p',id:d.id},m),location.origin);
-  if(d.cmd==='probe'){(window.__probes=window.__probes||[]).push(d.mrn);setTimeout(()=>P(window.__probeFail?{done:true,err:'等太久：病人資料（A+ 被登出？）'}:{done:true,text:'ok'}),30);return;}
+  const A=${JSON.stringify(ANS)},F=window.__flaky=window.__flaky||{};
+  if(d.cmd==='probe'){(window.__probes=window.__probes||[]).push(d.mrn);setTimeout(()=>P(window.__probeFail||!(A[d.mrn]||d.mrn in F)?{done:true,err:'等太久：病人資料（A+ 被登出？）'}:{done:true,text:'ok'}),30);return;}
   if(d.cmd!=='run')return;(window.__qs=window.__qs||{})[d.mrn]=d.q;P({step:'載入病人資料'});
-  const A=${JSON.stringify(ANS)};setTimeout(()=>P(A[d.mrn]?{done:true,text:A[d.mrn]}:{done:true,err:'等太久：病人資料（已出院或病歷號不對？）'}),50)});`;
+  const ok=d.mrn in F?!(F[d.mrn]-->0):!!A[d.mrn];setTimeout(()=>P(ok?{done:true,text:A[d.mrn]||'【Status】\\n住院中 6009 測試壬 60M'}:{done:true,err:'等太久：病人資料（已出院或病歷號不對？）'}),50)});`;
 (async () => {
   const c = {}; vm.createContext(c); vm.runInContext(fs.readFileSync(R + 'HandoffDoc.gs', 'utf8') + ';this.f=hdBmHref_;', c);
   const href = c.f({ token: 'TOK', exp: Date.now() + 3600e3, me: { name: '測試醫師' } });
@@ -62,7 +64,7 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   ['⚠ Urine cx E. coli 對 Cefazolin R', 'A+ 顯示已出院（12/3）', '1 位 A+ 讀不到，已搬到出院名單', 'A+ 顯示已入院', 'A+ 顯示住院中', '惡性病理：12/2 Prostate bx'].forEach(k => assert.ok(has(k), '畫面要有：' + k));
   // 🏠 10000004 A+ 讀不到：確認 A+ 還讀得到別的病人後，自動搬到出院名單（出院日今天），其他人照常
   const today = await p.evaluate(() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); });
-  assert.deepStrictEqual(await p.evaluate(() => window.__probes), ['10000001'], '先確認 A+ 還能讀病人');
+  assert.deepStrictEqual(await p.evaluate(() => window.__probes), ['10000001', '10000004'], '先確認 A+ 還能讀病人，再單獨確認讀不到的那位');
   assert.deepStrictEqual(ops, ['dc:cur:' + today, 'aplus:cur:hl'], '讀不到的自動出院；自動黃底只寫目前住院中');
   ops.length = 0;
   // 新入院寫完整交班：新病人、目前住院中只有病歷號（急診新病人）預設打勾；已經有內容的、即將入院的不用
@@ -93,6 +95,16 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   doc.cur.push(['6007\n測試己 50M\n10000007', '', '', '', '', '', '']);
   await again(['10000002', '10000007'], true, 'A+ 現在讀不到病人，可能被登出');
   await again(['10000007'], false, '這輪沒有任何病人讀得到');
+  // A+ 一時讀不到（其實還住院中）：單獨再載入一次讀得到 → 重跑這位，不搬到出院
+  doc.cur.push(['6009\n測試壬 60M\n10000009', '', '', '', '', '', '']); await p.evaluate(() => { window.__flaky['10000009'] = 1; });
+  ops.length = 0; await sh('[data-load]').first().click(); await p.waitForFunction(() => !/讀取中/.test(document.getElementById('hox-root').shadowRoot.textContent));
+  { const all = sh('[data-all]'); await all.check(); await all.uncheck(); }
+  await sh('[data-sel="10000002"]').check(); await sh('[data-sel="10000009"]').check(); await sh('[data-run]').click();
+  await p.waitForFunction(() => /跑完了|整理完：/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 15000 });
+  assert.ok(!ops.some(o => /^dc:/.test(o)), '一時讀不到的不能自動出院：' + ops);
+  assert.ok(!/A\+ 讀不到，已/.test(await T()), '不能顯示讀不到已搬到出院');
+  assert.strictEqual(await p.evaluate(() => window.__flaky['10000009']), -1, '重跑了這位');
+  doc.cur.pop();
   // 回應傳一半斷掉（Unexpected end of JSON input）：讀取自動再試；寫入其實已寫進去 → 重讀後比對，不寫兩次、不跳英文錯誤
   JUNK = 1; reqs.length = 0; await sh('[data-load]').first().click();
   await p.waitForFunction(() => { const x = document.getElementById('hox-root').shadowRoot.querySelector('[data-load]'); return x && !x.disabled; }, null, { timeout: 8000 });
