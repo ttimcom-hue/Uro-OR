@@ -172,7 +172,7 @@ input.man{border-color:var(--scrub);border-width:2px}
 tr.fel td{background:var(--soft)}
 .prep li.dn{opacity:.55}.prep li.p2{border-left:5px solid var(--red)}.ck{font-size:13px;background:var(--soft);border-radius:8px;padding:2px 8px}.ck.must{background:var(--redbg);color:var(--red);font-weight:700}.ck input{width:18px;height:18px}
 .mchips{display:flex;gap:6px;padding-bottom:6px;margin-bottom:6px}.mchips .btn{flex:none}.mchips .ca{color:var(--amb)}.mchips .cr,.cr{color:var(--red)}
-.mcard{border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow:hidden}.mopd{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px dashed var(--line);border-radius:10px;margin-bottom:12px;padding:6px 10px;background:none;color:inherit;font:inherit;font-size:13.5px;cursor:pointer}.mopd .rn{font:700 15px Figtree,sans-serif;color:var(--mut,#667)}.mopd .mopdt{flex:1;min-width:0}.mopd.mopdw{border-color:var(--red)}.mopdc{float:right;margin:8px 10px 0 0}
+.mcard{border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow:hidden}.mopd{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:1px dashed var(--line);border-radius:10px;margin-bottom:12px;padding:6px 10px;background:none;color:inherit;font:inherit;font-size:13.5px;cursor:pointer}.mopd .rn{font:700 15px Figtree,sans-serif;color:var(--mut,#667)}.mopd .mopdt{flex:1;min-width:0}.mopd.mopdw{border-color:var(--red)}.mopdc{float:right;margin:8px 10px 0 0}.mopdb{padding:6px 10px;text-align:center;border-top:1px solid var(--line)}.mopdb .mopdc{float:none;margin:0}
 .vb .vbi{font-weight:400;color:var(--mut)}.vb.tiny .vbh{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 電腦滑鼠移到短的刀上：整塊展開看完整主治、術式（直式、橫式都一樣） */
 @media (hover:hover){.vb:hover{height:auto!important;min-height:var(--h);z-index:6;box-shadow:0 4px 14px rgba(0,0,0,.22)}.vb.tiny:hover{padding:3px 6px;font-size:13px}.vb.tiny:hover .vbh{white-space:normal}.vb.tiny:hover .vbp{display:block}.vb.tiny:hover .vbt{display:flex}.vb:hover .vbh{white-space:normal}.vb.tiny:hover .vbi{display:none}.bar:hover{min-width:max-content;z-index:6;overflow:visible}}.mhead{display:flex;justify-content:space-between;gap:8px;padding:10px 12px;background:var(--soft)}.mhead .rn{font:800 22px Figtree,sans-serif}
@@ -1184,8 +1184,9 @@ function mlist(tl,asg,L){const S=cfg.set,dl=T(S.deadline),ot=T(S.nurseOT),top=to
  const eve=tl.eve.length&&!mroom?`<div class="mcard"><div class="mhead"><b>小夜</b></div>${tl.eve.map(c=>`<div class="mrow${c.id===selId?' sel':''}" data-bar="${c.id}"><div class="mt"><b class="t">小夜</b></div><div class="mb"><b>${esc(c.surgeon)}</b> R${esc(c.room)}<div class="mp">${esc(c.procs.join(' ＋ '))}</div></div></div>`).join('')}</div>`:'';
  /* 門診刀房（R29）平常收成一行，點開才看每台（2026-12-30 Tim：重要度比較低，不要佔版面） */
  const opdRow=r=>{const ss=[...new Set(r.cases.map(x=>x.c.surgeon))],fb=r.cases.filter(x=>flag[x.c.id]&&flag[x.c.id].lv!=='info').length,sb=(L||[]).some(l=>l.lv==='bad'&&!(l.ids||[]).length&&l.t.includes('R'+r.id+' '));return `<button class="mopd${fb||sb?' mopdw':''}" data-act="opdT"><b class="rn">R${esc(r.id)}</b><span class="mopdt">門診刀 ${r.cases.length} 台・${esc(ss.join('、'))}・<span class="t">${HM(r.cases[0].s)}–${HM(r.end)}</span>${fb?`<b class="cr">・⚠ ${fb} 台待處理</b>`:''}${sb?'<b class="cr">・⚠ 沒有 OPD 人力</b>':''}</span><span class="note">展開 ▸</span></button>`};
- const opdC=r=>roomCfg(r.id).opd&&r.cases.length&&mroom!==r.id&&!r.cases.some(x=>x.c.id===selId);
- const card2=r=>opdC(r)?(opdOpen?card(r).replace('<div class="mcard">','<div class="mcard"><button class="btn s mopdc" data-act="opdT">收起 R'+esc(r.id)+' ▴</button>'):opdRow(r)):card(r);
+ /* 展開時上下都放「收起」；點了一台刀（selId）或上面選 R29 也收得回去（2026-12-30 Tim：展開後關不回去） */
+ const opdUp=r=>`<button class="btn s mopdc" data-act="opdC" data-r="${esc(r.id)}">收起 R${esc(r.id)} ▴</button>`;
+ const card2=r=>{if(!roomCfg(r.id).opd||!r.cases.length)return card(r);if(!(opdOpen||mroom===r.id||r.cases.some(x=>x.c.id===selId)))return opdRow(r);return card(r).replace('<div class="mcard">','<div class="mcard mopdx">'+opdUp(r)).replace(/<\/div>$/,`<div class="mopdb">${opdUp(r)}</div></div>`)};
  return `${chips}${rooms.length?rooms.map(card2).join(''):'<p class="note">尚無刀單</p>'}${eve}<p class="note edonly">點一台刀可在下方編輯（改時間、往前／往後、移房）。</p>`}
 const opdLast=rs=>[...rs.filter(r=>!roomCfg(r.id).opd),...rs.filter(r=>roomCfg(r.id).opd)];
 let opdOpen=false;
@@ -1432,6 +1433,7 @@ function act(k,b){const id=b.dataset.id,i=+b.dataset.i;
  if(k==='examAdd'){const w=b.dataset.d,D=w===day.date?day:upDays[w];const id=$('#exC').value,t=$('#exT').value.trim();if(!t||!D)return;D.chk=D.chk||{};D.chk[id]={...(D.chk[id]||{}),exam:t,examDone:false};if(D===day)saveDay();else persist('days/'+D.date,D);render();return}
  if(k==='mroom'){mroom=b.dataset.r;render();return}
  if(k==='opdT'){opdOpen=!opdOpen;render();return}
+ if(k==='opdC'){opdOpen=false;const r=b.dataset.r;if(mroom===r)mroom='';const c=selId&&(day.cases||[]).find(x=>x.id===selId);if(c&&String(c.room)===r)selId=null;render();return}
  if(k==='sel'){selId=b.dataset.id||null;render();return}
  if(k==='advF'){advF=b.dataset.g;render();return}
  if(k==='hl'){const ids=(b.dataset.ids||'').split(',').filter(Boolean);flash(ids);return}
