@@ -92,6 +92,7 @@
     const put = {};
     S.rows.forEach(r => {
       const m = H.remember(mem[r.mrn], r.c);
+      if (r.tab === 'up' && !(+m.mem.up > 0)) { m.mem.up = Date.now(); m.changed = true; }   // 預住院（事先做功課）記下來
       S.mem[r.mrn] = m.mem;
       if (m.changed) put[r.mrn] = m.mem;
     });
@@ -99,10 +100,11 @@
   }
   // A+ 讀成功過的病歷號（記在伺服器的 A+ 記憶，ok＝時間）：之後讀不到才當作出院。一週更新一次，記憶 30 天沒動會過期
   const knownOf = mrn => !!(S.mem && S.mem[mrn] && +S.mem[mrn].ok > 0);
-  function markOk(mrn) {
+  function markOk(mrn) { markMem(mrn, 'ok', 7 * 864e5); }
+  function markMem(mrn, f, age) {
     const m = S.mem && S.mem[mrn];
-    if (!m || (+m.ok > 0 && Date.now() - m.ok < 7 * 864e5)) return;
-    m.ok = Date.now();
+    if (!m || (+m[f] > 0 && (!age || Date.now() - m[f] < age))) return;
+    m[f] = Date.now();
     ho('memput', { mem: { [mrn]: m } }).catch(() => {});
   }
   const goneOf = mrn => (S.mem && S.mem[mrn] && S.mem[mrn].gone) || [];
@@ -139,20 +141,22 @@
 
   const allRows = () => S.rows.concat(S.extra);
   // 新入院寫完整交班：自己勾過就照勾的；否則新病人、目前住院中只有病歷號後面空白的（急診新病人）預設打勾
-  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab === 'new' || (r.tab === 'cur' && H.isBlank(H.strip(r.c, r.hl))));
+  // 從即將入院（預住院）搬到目前住院中、還沒寫過完整交班的也預設打勾；寫過一次（mem.full）就不再自動勾
+  const preAdm = mrn => { const m = S.mem && S.mem[mrn]; return !!(m && +m.up > 0 && !(+m.full > 0)); };
+  const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab === 'new' || (r.tab === 'cur' && (H.isBlank(H.strip(r.c, r.hl)) || preAdm(r.mrn))));
   // 全選／定時自動整理只跑已經住院的（目前住院中＋手動加的新病人）；即將入院還沒住院 A+ 讀不到，要的話自己勾
   const autoRows = () => allRows().filter(r => r.tab !== 'up');
   const rowOf = mrn => allRows().find(r => r.mrn === mrn);
   // 跑一位病人：載入 A+、問 A+、整理成建議
   async function one(r) {
-    const x = S.res[r.mrn] = { st: 'run', step: '準備中' };
+    const x = S.res[r.mrn] = { st: 'run', step: '準備中', full: r.tab === 'cur' && fullOf(r) };
     render();
     try {
       const text = await runPage(r.mrn, H.question(S.prompt, H.strip(r.c, r.hl), new Date(), fullOf(r), goneOf(r.mrn)), s => { x.step = s; render(); });
       markOk(r.mrn);
       x.text = text; x.sug = H.suggest(r.c, text, r.hl, goneOf(r.mrn)); x.st = 'ok';
       x.pick = {}; x.sug.cols.forEach(c => { x.pick[c.j] = { on: true, v: c.add.join('\n') }; });
-      if (!x.sug.cols.length) x.st = 'none';
+      if (!x.sug.cols.length) { x.st = 'none'; if (x.full) markMem(r.mrn, 'full'); }   // 完整交班要的都已經在交班單上
       const s = x.sug.status;
       if (s && s.dc && r.tab === 'cur') x.dcd = H.ymdOf(s.dc);                 // 🏠 A+ 顯示已出院
       if (s && s.adm && r.tab !== 'cur') { x.adm = s.adm; x.bed = s.adm.bed; }  // 🛏 即將入院／新病人已經住進來
@@ -271,7 +275,8 @@
       if (!r) { x.st = 'ok'; x.note = rowOf(mrn) ? '先按「➕ 加到交班單」' : '交班單上找不到這位病人了（出院或被改掉？）'; render(); return; }
       // 同一欄還沒處理的舊黃底建議換成這次的（伺服器確認仍是黃底才刪），不會一輪一輪疊上去
       const p = H.plan(r.c, r.hl, picked);
-      if (!p.n && !p.drop.length) { x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
+      const fullDone = () => { if (x.full && r.tab === 'cur') markMem(mrn, 'full'); };   // 寫過一次完整交班，之後不再自動勾
+      if (!p.n && !p.drop.length) { fullDone(); x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
       try {
         try {
           await ho('row', { row: { tab: r.tab, op: 'aplus', orig: r.c, drop: p.drop, add: p.add, hl: !!hl } });
@@ -284,7 +289,7 @@
           if (next.every((v, i) => v === String(r.c[i] || ''))) { x.st = 'done'; x.note = '交班單已經有這些內容'; render(); return; }
           await ho('row', { row: { tab: r.tab, op: 'edit', orig: r.c, next, hl: !!hl } });
         }
-        x.st = 'done'; x.note = hl ? '已用黃底寫進交班單，到交班網站（手機可用）或 Google 文件側邊欄「A+ 建議」接受或拒絕' : '已寫入'; await load(true); return;
+        fullDone(); x.st = 'done'; x.note = hl ? '已用黃底寫進交班單，到交班網站（手機可用）或 Google 文件側邊欄「A+ 建議」接受或拒絕' : '已寫入'; await load(true); return;
       } catch (e) {
         // 別人剛改過（conflict）或回應不完整、不知道有沒有寫進去（broken）：重讀後再比對一次。
         // 已經寫進去的會比對為重複或換掉同一批黃底，不會寫兩次

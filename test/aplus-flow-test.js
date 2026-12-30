@@ -97,6 +97,9 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   };
   doc.cur.push(['6007\n測試己 50M\n10000007', '', '', '', '', '', '']);
   await again(['10000002', '10000007'], true, 'A+ 現在讀不到病人，可能被登出');
+  // 從即將入院搬到目前住院中的（事先做過功課）：第一次自動寫完整交班
+  assert.ok(MEM['10000002'].up, '記下出現在即將入院過'); assert.ok(await p.evaluate(() => window.__qs['10000002'].includes('完整的初次交班')), '預住院搬過來的預設寫完整交班');
+  assert.ok(MEM['10000002'].full, '完整交班要的都已經在交班單上＝寫過了');
   await again(['10000007'], false, '這輪沒有任何病人讀得到');
   // A+ 一時讀不到（其實還住院中）：單獨再載入一次讀得到 → 重跑這位，不搬到出院
   doc.cur.push(['6009\n測試壬 60M\n10000009', '', '', '', '', '', '']); await p.evaluate(() => { window.__flaky['10000009'] = 1; });
@@ -107,6 +110,7 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   assert.ok(!ops.some(o => /^dc:/.test(o)), '一時讀不到的不能自動出院：' + ops);
   assert.ok(!/A\+ 讀不到，已/.test(await T()), '不能顯示讀不到已搬到出院');
   assert.strictEqual(await p.evaluate(() => window.__flaky['10000009']), -1, '重跑了這位');
+  assert.ok(!(await p.evaluate(() => window.__qs['10000002'].includes('完整的初次交班'))), '寫過一次完整交班就不再自動勾');
   doc.cur.pop();
   // 第一次出現的病人讀不到（病歷號打錯）：不自動出院、不單獨確認，標出可能打錯；後面的病人照常
   doc.cur.push(['6011\n測試庚 40M\n10000011', '', '', '', '', '', '']);

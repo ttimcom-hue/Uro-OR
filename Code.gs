@@ -1226,7 +1226,7 @@ function hoMemPut_(mem){if(!mem||typeof mem!=='object')throw new Error('bad mem'
   const s=hoMemSheet_(),n=s.getLastRow(),now=Date.now();let rows=n>1?s.getRange(2,1,n-1,3).getValues():[];
   rows=rows.filter(r=>r[0]&&now-new Date(r[2]).getTime()<HO_MEM_DAYS*864e5);
   Object.keys(mem).forEach(m0=>{const m=String(m0).replace(/\D/g,'');if(!/^\d{6,10}$/.test(m))return;const v=mem[m0];if(!v||typeof v!=='object')return;
-    const o={snap:v.snap||{},gone:Array.isArray(v.gone)?v.gone.slice(-80):[]};if(+v.ok>0)o.ok=+v.ok;const j=JSON.stringify(o);if(j.length>45000)return;
+    const o={snap:v.snap||{},gone:Array.isArray(v.gone)?v.gone.slice(-80):[]};['ok','up','full'].forEach(f=>{if(+v[f]>0)o[f]=+v[f]});const j=JSON.stringify(o);if(j.length>45000)return;
     const pf=hoMemPfx_(),i=rows.findIndex(r=>{const k=hoMemKey_(r[0]);return k.m===m&&k.p===pf}),row=["'"+pf+m,j,new Date(now)];if(i<0)rows.push(row);else rows[i]=row;k++});
   if(n>1)s.getRange(2,1,n-1,3).clearContent();if(rows.length)s.getRange(2,1,rows.length,3).setValues(rows)}finally{L.releaseLock()}return k}
 // 遙控 A+ 交班小幫手（院內電腦的 Chrome 外掛）：交班網站按「▶ 叫 A+ 現在整理」存 cmd → 外掛每分鐘 apoll（順便記 seen＝最後連線）

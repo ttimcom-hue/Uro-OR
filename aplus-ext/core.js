@@ -39,7 +39,7 @@ var HOX = (function () {
 
   // 新入院（急診直接住院、交班單還沒寫）：寫完整的初次交班，不只新資料。question(…, full=true) 時附在最後，優先於「只寫新資料」
   const FULL = [
-    '【這位病人是新入院，交班單幾乎空白：請寫完整的初次交班】以下優先於上面「只寫新資料」「Present illness 沒有改變寫無」等規則。交班單上已經有內容的欄位（可能是事先準備好的）不要重寫、不要換句話說再寫一次，只補交班單沒有的新資料；空白的欄位才照下面寫完整：',
+    '【這位病人是新入院，交班單可能空白或只有事先準備的內容：請寫完整的初次交班】以下優先於上面「只寫新資料」「Present illness 沒有改變寫無」等規則。交班單上已經有內容的欄位（可能是事先準備好的）不要重寫、不要換句話說再寫一次，只補交班單沒有的新資料；空白的欄位才照下面寫完整：',
     '- Past history：重要共病一項一行（如 HTN、DM、CAD s/p PCI、CKD stage 3、ESRD under HD (W135)）；抗凝血／抗血小板藥寫藥名；過去重要手術（泌尿相關寫年份與術式）；藥物過敏。',
     '- Present illness：第一行 # 主診斷（如 # R\'t obstructive ureteral stone with hydronephrosis, sepsis）；接著一到三行本次住院經過：主要症狀與天數、急診的重要發現與處置（如 Fever and R\'t flank pain for 3 days; ER: CT showed R\'t UVJ stone 8mm with hydronephrosis）；攝護腺問題有體積加 TPV=XXcc。',
     '- Drain：目前所有管路（含急診或外院放的），格式同上。',
@@ -231,6 +231,7 @@ var HOX = (function () {
     for (let j = 1; j <= 6; j++) { const L = lineList((row || [])[j]); if (L.length) o[j] = L; }
     return o;
   }
+  const MEMF = ['ok', 'up', 'full'];
   function remember(mem, row, now) {
     now = now || Date.now();
     const snap = snapOf(row), had = mem && mem.snap, all = {};
@@ -244,7 +245,8 @@ var HOX = (function () {
     }));
     gone = gone.filter(g => !all[norm(g.t)]).slice(-GONE_MAX);   // 又寫回去的就不算刪掉
     const next = { snap, gone };
-    if (mem && +mem.ok > 0) next.ok = +mem.ok;   // A+ 讀成功過（病歷號是對的）
+    // ok＝A+ 讀成功過（病歷號是對的）；up＝出現在即將入院過；full＝住院中寫過完整交班
+    if (mem) MEMF.forEach(f => { if (+mem[f] > 0) next[f] = +mem[f]; });
     return { mem: next, n, changed: JSON.stringify(next) !== JSON.stringify(mem || null) };
   }
   // 外掛自己換掉的舊黃底（plan 的 drop）：從 snap 拿掉，下次讀不到它不算「被刪」
@@ -257,7 +259,7 @@ var HOX = (function () {
       if (L.length) snap[j] = L;
     });
     const o = { snap, gone: mem.gone || [] };
-    if (+mem.ok > 0) o.ok = +mem.ok;
+    MEMF.forEach(f => { if (+mem[f] > 0) o[f] = +mem[f]; });
     return o;
   }
   // 這一行是不是之前被刪掉的：同一欄照一般比對；別欄的要夠長（4 個詞以上）；抗生素天數沒比刪掉的新也算
