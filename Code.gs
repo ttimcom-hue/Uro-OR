@@ -995,6 +995,7 @@ function orLiveTmr_(t,S,H){if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date||'')
 function orLive_(b){const e=orTokEmail_(b.key);if(!e){orLiveRej_(b.key);throw new Error('auth')}const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];v.pc=orPc_(b.data&&b.data.pc);orTokSeen_(b.key,v.ver);
   const lk=LockService.getScriptLock();lk.waitLock(10000);try{let o=null;try{o=JSON.parse(dataGet_(OR_LIVE_KEY)||'null')}catch(x){}
   if(o&&o.date&&o.date>v.date)return{ts:o.ts,skip:'old'};
+  if(o&&o.ver&&!v.ver&&v.ts-o.ts<15*6e4)return{ts:o.ts,skip:'oldver'};   // 新版電腦 15 分鐘內傳過，舊版那台（還沒自動更新）不蓋，畫面不會在新舊版之間跳
   if(o&&o.date===v.date&&o.pc&&v.pc&&o.pc!==v.pc&&v.ts-o.ts<5*6e4&&(o.rooms||[]).length>v.rooms.length)return{ts:o.ts,skip:'less'};
   if(o){if(!v.past.length&&Array.isArray(o.past))v.past=o.past;if(!v.tmr&&o.tmr)v.tmr=o.tmr}
   dataSet_(OR_LIVE_KEY,JSON.stringify(v));return{ts:v.ts}}finally{lk.releaseLock()}}
