@@ -114,6 +114,7 @@ assert.ok(/install-or-live\.ps1/.test(src2) && /Repetition\.Interval/.test(src2)
 assert.ok(/意外錯誤（1 分鐘後繼續）/.test(src2), '迴圈裡的錯誤不能讓程式停掉');
 { const rb = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'or-live-run.bat'), 'utf8'); assert.ok(/-Start/.test(rb) && !/-Loop/.test(rb), 'or-live-run.bat 交給背景排程（視窗關掉不會停）'); }
 assert.ok(/Start-ScheduledTask -TaskName 'UroORLive'/.test(src2) && /可以關掉這個視窗/.test(inst), '背景跑時說明視窗可以關');
+assert.ok(/UpdateMin = 10/.test(src2) && /function Auto-Busy/.test(src2), '10 分鐘檢查新版、HIS 匯入中不更新');
 assert.ok(/script:HQ = \[ordered\]@\{ u = /.test(src2), '全院急診刀台數');
 assert.ok(/or-live\.beat/.test(src2) && /TotalMinutes -gt 15/.test(src2) && /CommandLine -match 'or-live\\\.ps1'/.test(src2), '卡住超過 15 分鐘：只結束 or-live 自己、接手');
 assert.ok(/\(Stamp\) -ne \$stamp0/.test(src2) && /or-sync-local\.ini/.test(src2), '程式或設定更新後自己重新啟動');

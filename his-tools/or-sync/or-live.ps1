@@ -36,7 +36,8 @@ $Cfg = @{
   LiveTo    = '23:59'     # 幾點停（醫院電腦半夜會自動關機）
   AutoUpdate = 'true'     # 自動更新刀表同步程式（資訊室 2026-12-28 同意；要關寫 AutoUpdate = false）
   UpdateUrl = 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/his-tools/or-sync/'
-  UpdateHours = 3         # 幾小時檢查一次新版
+  UpdateHours = 3         # （舊設定，留著相容；現在看 UpdateMin）
+  UpdateMin = 10          # 幾分鐘檢查一次新版（2026-12-30 Tim：網站更新後院內電腦很快就跟上；只下載很小的 manifest.json 比對）
   ErRooms   = '00:00=2,08:00=2-4,16:00=4'   # 推估急診刀等候：各時段同時開急刀的房間數，可寫範圍（Tim 12/28：白天 2～4、小夜約 4、大夜約 2；白班 08、小夜 16、大夜 00 點起）
   ErEveTotal = 7          # 小夜總房數：當下小夜時用「7 − 正在開常規／小夜刀的房」當可接急刀的房數（讀不到就用上面的 4）
   ErTurn    = 20          # 每台之間的銜接（分鐘）
@@ -334,8 +335,14 @@ function Get-Bytes([string]$u) {
   $wc = New-Object System.Net.WebClient; $wc.Headers['Cache-Control'] = 'no-cache'
   return $wc.DownloadData($u + '?t=' + [DateTime]::UtcNow.Ticks)
 }
+# HIS 匯入（or-auto）正在跑就先不更新、不重新啟動，等它跑完
+function Auto-Busy {
+  if ($script:Job -and $script:Job.p -and -not $script:Job.p.HasExited) { return $true }
+  try { return [bool](@(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -like '*or-auto.ps1*' }).Count) } catch { return $false }
+}
 function Self-Update {
   if (@('1', 'true', 'yes', 'on') -notcontains ([string]$Cfg.AutoUpdate).ToLower()) { return }
+  if (Auto-Busy) { $script:UpdAt = (Get-Date).AddMinutes(-[Math]::Max(5, [int]$Cfg.UpdateMin) + 2); return }
   $base = $Cfg.UpdateUrl.TrimEnd('/') + '/'
   $man = [Text.Encoding]::UTF8.GetString((Get-Bytes ($base + 'manifest.json'))) | ConvertFrom-Json
   $todo = @()
@@ -506,7 +513,8 @@ if ($Loop) {
       Start-Process -FilePath 'powershell.exe' -ArgumentList $args2 -WindowStyle Hidden
       exit 0
     }
-    if (-not $script:UpdAt -or ((Get-Date) - $script:UpdAt).TotalHours -ge [Math]::Max(1, $Cfg.UpdateHours)) {
+    $um = 10; try { $um = [Math]::Max(5, [int]$Cfg.UpdateMin) } catch {}
+    if (-not $script:UpdAt -or ((Get-Date) - $script:UpdAt).TotalMinutes -ge $um) {
       $script:UpdAt = Get-Date
       try { Self-Update } catch { Log ('自動更新失敗（保留舊版）：' + (Clean $_.Exception.Message 120)) }
       if ((Stamp) -ne $stamp0) { continue }   # 有更新 → 回到上面重新啟動
