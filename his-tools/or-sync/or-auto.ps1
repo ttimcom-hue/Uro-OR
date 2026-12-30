@@ -2,7 +2,8 @@
   [switch]$DryRun,        # 試跑：只找畫面上的選單、欄位，列出目前的值和下拉選項，不填、不按
   [switch]$Once,          # 跑一次：只查下一個上班日（週一到五）的科別刀表、轉檔一次（給你在旁邊看）
   [string]$Date = '',     # 配合 -Once 指定日期：1151228 或 2026-12-28
-  [switch]$Run,           # 正式：逐日查今天 −DaysBefore ～ +DaysAfter，再查黃主任，最後合併上傳
+  [switch]$Run,           # 正式：逐日查今天 −DaysBefore ～ +DaysAfter，再查黃主任，最後合併上傳（沒加 -Now＝排程，只在 Times 的時間動作）
+  [switch]$Now,           # 配合 -Run：手動或遠端「馬上從 HIS 更新」，不看排程時間
   [string]$ConfigPath
 )
 <#
@@ -31,8 +32,8 @@ $A = @{
   OutFile     = 'C:\cm\bin\手術工作表.ods'
   Dept        = '7530'       # 醫師科別（泌尿外科）
   HuangCode   = '830805'     # 黃主任的醫師代碼（醫師查詢）；空白＝不查
-  DaysBefore  = 2
-  DaysAfter   = 3
+  DaysBefore  = 0            # 2026-12-30 Tim：今天、過去和急診刀改由智慧手術室提供；HIS 只查今天～未來兩天（今天留著給手動更新 R29 門診刀）
+  DaysAfter   = 2
   MaxQueries  = 8            # 每輪最多查幾次
   GapSec      = 8            # 每次查詢之間固定等幾秒
   WaitList    = 180          # 等「瀏覽」名單最多幾秒（2026-12-26 實測約 60 秒）
@@ -40,7 +41,7 @@ $A = @{
   SheetSec    = 60           # 轉檔開了 Excel 後最多等幾秒的完成訊息或匯出檔
   ReactSec    = 15           # 按轉檔後幾秒內完全沒反應（沒新視窗、檔案沒動）就改用 BM_CLICK 再按一次（只一次）；補按後同樣秒數還是沒反應就停（手動按一兩秒就會出 Calc）
   CloseCalc   = $true        # 關掉這次新開、標題「無標題」的 OpenOffice Calc 視窗
-  Times       = '07:30,12:30,16:30'   # install-or-auto 排程的時間（一天幾次）
+  Times       = '16:30'      # 排程只在這些時間動作（2026-12-30 Tim：每天只留 16:30，其他時間用調度板「馬上從 HIS 更新」）；舊排程 07:30、12:30 照樣觸發，但到時間會自己跳過
   IdleMin     = 10           # 排程：電腦要幾分鐘沒人動鍵盤滑鼠才開始（共用電腦，有人在用就延後）
   IdleWaitMin = 40           # 排程：最多等幾分鐘沒人用；等不到這輪就跳過
   CountSec    = 30           # 排程：開始前倒數幾秒（視窗可按「取消」）；0＝不倒數
@@ -480,6 +481,12 @@ $mxA = New-Object System.Threading.Mutex($false, 'Local\UroORAuto'); $gotA = $fa
 try { $gotA = $mxA.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $gotA = $true }
 if (-not $gotA) { Log '另一輪 or-auto 正在跑（排程或遠端要求），這次跳過。'; exit 0 }
 $OkFile = Join-Path $Root 'out\or-auto-ok.txt'
+if ($Run -and -not $Now) {
+  # 排程（沒加 -Now）只在 Times 的時間前 5 分～後 50 分動作：已裝的舊排程（07:30、12:30）不用重裝，到時間會自己跳過
+  $nowM = (Get-Date).Hour * 60 + (Get-Date).Minute; $hit = $false
+  foreach ($t in ($A.Times -split ',')) { if ($t.Trim() -match '^(\d{1,2}):(\d{2})$') { $m = [int]$Matches[1] * 60 + [int]$Matches[2]; if ($nowM -ge $m - 5 -and $nowM -le $m + 50) { $hit = $true } } }
+  if (-not $hit) { Log ('現在不在排程時間（' + $A.Times + '），這輪跳過；要馬上更新請用調度板「馬上從 HIS 更新」或 or-auto-run.bat。'); exit 0 }
+}
 if ($Run -and -not (Test-Path -LiteralPath $OkFile)) { Log '這台電腦還沒有成功跑完一次 or-auto-once（含上傳），排程先不動作。'; exit 0 }
 if (Locked) { Stop-Run '螢幕鎖定中' }
 # 排程（共用電腦）：ope1100 沒開就跳過；要一段時間沒人動鍵盤滑鼠才開始，先倒數（可取消）；有人在用就延後

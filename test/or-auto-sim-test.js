@@ -11,7 +11,8 @@ const ups = [];
 const srv = http.createServer((req, res) => { let b = ''; req.on('data', c => b += c); req.on('end', () => { ups.push(JSON.parse(b)); res.setHeader('Content-Type', 'application/json'); res.end('{"ok":true}'); }); });
 srv.listen(0, '127.0.0.1', main);
 
-function setup(okFile) {
+const hm = ms => { const d = new Date(Date.now() + ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+function setup(okFile, times) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orauto-'));
   // 排程（Run）要先有「跑一次成功」的紀錄才會動作
   if (okFile) { fs.mkdirSync(path.join(dir, 'out'), { recursive: true }); fs.writeFileSync(path.join(dir, 'out', 'or-auto-ok.txt'), 'test'); }
@@ -19,11 +20,11 @@ function setup(okFile) {
   const out = path.join(dir, '手術工作表.txt');
   fs.writeFileSync(path.join(dir, 'or-sync-local.ini'), [
     'AutoOutFile = ' + out, 'TempFile = ' + out, 'OutDir = ' + path.join(dir, 'out'),
-    'UploadUrl = http://127.0.0.1:' + srv.address().port + '/exec', 'UploadKey = fakekey', 'AutoReactSec = 2', 'AutoSheetSec = 2', 'Clipboard = false', ''].join('\n'), 'utf8');
+    'UploadUrl = http://127.0.0.1:' + srv.address().port + '/exec', 'UploadKey = fakekey', 'AutoReactSec = 2', 'AutoSheetSec = 2', 'Clipboard = false', 'AutoTimes = ' + (times || hm(0)), ''].join('\n'), 'utf8');
   return dir;
 }
-function run(scenario, mode, day, okFile) {
-  const dir = setup(okFile === undefined ? mode === 'Run' : okFile);
+function run(scenario, mode, day, okFile, times) {
+  const dir = setup(okFile === undefined ? mode === 'Run' : okFile, times);
   const a = ['-NoProfile', '-File', path.join(__dirname, 'or-auto-sim.ps1'), '-Dir', dir, '-Scenario', scenario, '-Mode', mode, '-Pwsh', pwsh];
   if (day) a.push('-Day', day);
   const env = Object.assign({}, process.env, { NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', POWERSHELL_TELEMETRY_OPTOUT: '1' });
@@ -137,7 +138,7 @@ async function main() {
     r = await run('xl', 'Run');
     assert.strictEqual(r.exit, 0, r.log);
     assert.ok(/從 Excel 讀到工作表「工作表1」2 列/.test(r.log), r.log);
-    assert.strictEqual(r.events.filter(e => /^xl close 活頁簿/.test(e)).length, 7, '每次查詢關掉自己那本：' + r.events);
+    assert.strictEqual(r.events.filter(e => /^xl close 活頁簿/.test(e)).length, 4, '每次查詢關掉自己那本（今天～後天 3 天＋黃主任）：' + r.events);
     assert.ok(!r.events.some(e => /xl close 我的/.test(e)) && r.tops.includes('XLMAIN:我的.xlsx - Excel'), '使用者自己的 Excel 不能碰');
     assert.ok(!/BM_CLICK/.test(r.log), 'Excel 有反應就不補按');
     assert.ok(ups.length > n2, '要上傳：\n' + r.log);
@@ -148,6 +149,9 @@ async function main() {
 
     // 6f. 還沒成功跑過一次：排程什麼都不做（不查詢、不上傳）
     const nz = ups.length;
+    // 排程只在 AutoTimes 的時間動作（2026-12-30 只留 16:30）：舊排程 07:30、12:30 觸發時自己跳過，不查 HIS
+    r = await run('ok', 'Run', '', undefined, hm(3 * 3600e3));
+    assert.ok(r.exit === 0 && r.queries.length === 0 && /不在排程時間/.test(r.log), '不在排程時間要跳過：' + r.log.slice(-400));
     r = await run('ok', 'Run', '', false);
     assert.strictEqual(r.exit, 0, r.log);
     assert.ok(/還沒有成功跑完一次 or-auto-once/.test(r.log), r.log);
@@ -169,13 +173,13 @@ async function main() {
     assert.ok(ups.length > nc, '已查的照常上傳');
     safe(r, '有人回來用');
 
-    // 7. 正式：逐日 −2～+3、再查黃主任（日期清空），最後合併上傳
+    // 7. 正式：逐日今天～後天、再查黃主任（日期清空），最後合併上傳
     const n1 = ups.length;
     r = await run('ok', 'Run');
     assert.strictEqual(r.exit, 0, r.log);
     assert.ok(r.events.includes('countdown 30'), '排程開始前要倒數');
     const dept = r.queries.filter(q => q.startsWith('科別查詢|7530|'));
-    assert.strictEqual(dept.length, 6, '查 6 天：' + r.queries);
+    assert.strictEqual(dept.length, 3, '查今天～後天 3 天：' + r.queries);
     assert.ok(r.queries.includes('醫師查詢|7530||830805'), '黃主任查詢，日期空白：' + r.queries);
     assert.strictEqual(r.doc, '', '查完把手術醫師清空');
     assert.ok(ups.length > n1, '要上傳');

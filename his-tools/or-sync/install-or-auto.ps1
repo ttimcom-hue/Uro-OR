@@ -8,7 +8,7 @@ if ($Remove) {
   try { Unregister-ScheduledTask -TaskName $tn -Confirm:$false; Write-Host '已移除 or-auto 排程。' } catch { Write-Host '沒有 or-auto 排程（或已移除）。' }
   return
 }
-$times = '07:30,12:30,16:30'
+$times = '16:30'
 foreach ($ini in @((Join-Path $root 'or-sync-config.ini'), (Join-Path $root 'or-sync-local.ini'))) {
   if (Test-Path -LiteralPath $ini) { foreach ($l in Get-Content -LiteralPath $ini -Encoding UTF8) { if ($l -match '^\s*AutoTimes\s*=\s*(.+)$') { $times = $Matches[1].Trim() } } }
 }
