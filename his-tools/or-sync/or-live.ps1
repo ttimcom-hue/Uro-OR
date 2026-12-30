@@ -445,7 +445,7 @@ function Req-Tick {
   if ($id -notmatch '^[A-Za-z0-9]{6,40}$' -or $id -eq $script:ReqSeen) { return }
   $script:ReqSeen = $id
   $f = Join-Path $Root 'out\or-auto.log'; $from = if (Test-Path -LiteralPath $f) { (Get-Item -LiteralPath $f).Length } else { 0 }
-  $a = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $Root 'or-auto.ps1') + '" -Run'
+  $a = '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $Root 'or-auto.ps1') + '" -Run -Now'
   if ($ConfigPath) { $a += ' -ConfigPath "' + $ConfigPath + '"' }
   $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $a -WindowStyle Hidden -PassThru
   $script:Job = @{ id = $id; p = $p; from = $from; sent = '' }
