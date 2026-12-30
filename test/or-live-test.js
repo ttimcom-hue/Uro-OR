@@ -218,5 +218,12 @@ console.log('各房即時進度測試通過');
   const hk = 'orup:' + Object.keys(props).filter(k => /^orup:/.test(k)).map(k => k.slice(5)).find(x => JSON.parse(props['orup:' + x]).e === 'ok.doctor@example.com');
   const v0 = JSON.parse(props[hk]); v0.exp = Date.now() + 864e5; props[hk] = JSON.stringify(v0);
   ks.concat([k5]).forEach(k => up(k, 'PC-Z')); assert.ok(JSON.parse(props[hk]).exp > Date.now() + 300 * 864e5, '有在用的金鑰快到期自動續期'); }
+// 777＝比插刀更緊急的最優先刀（2026-12-30 Tim）：院內分類、排隊順序、全院台數
+{ const ps = src2; const ok = ps.indexOf("'777') { return 's' }"), ins = ps.indexOf("'插刀') { return 'i' }"), u = ps.indexOf("return 'u' }");
+  assert.ok(ok > 0 && ins > ok && u > ins, 'Op-Kind 先認 777，再插刀，再緊急');
+  assert.ok(/'s' \{ return 0 \} 'i' \{ return 1 \} 'u' \{ return 2 \}/.test(ps), '排隊順序 777 → 插刀 → 緊急 → 一般急');
+  const k3 = post({ action: 'ortok', sess: sOk }).value.key, rooms = ['R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11'].map(r => ({ r, s: '假主治', op: 'TURP', ps: '08:30' }));
+  assert.ok(post({ action: 'orLive', key: k3, data: { date: '2026-12-30', pc: 'PC-777', ver: '12/30 20:00', rooms, hq: { u: 2, g: 5, s: 1, i: 3 }, erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '777', c: 's' }, { r: 'ER', s: '假主治', op: 'PCN', t: '插刀', c: 'i' }], tk: [{ t: '777', n: 1, c: 's' }] } }).ok);
+  const L = store['orauto/live']; assert.deepStrictEqual(L.hq, { u: 2, g: 5, s: 1, i: 3 }); assert.deepStrictEqual(L.erq.map(e => e.c), ['s', 'i']); assert.strictEqual(L.tk[0].c, 's'); }
 console.log('舊版不蓋新版測試通過');
 }

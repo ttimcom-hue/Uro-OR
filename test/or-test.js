@@ -394,6 +394,8 @@ const server = http.createServer((req, res) => {
     await p.evaluate(async () => { await liveCheck(true); });
     await p.waitForFunction(() => /\?全院緊急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
     { const t = await p.textContent('main'); assert.ok(/4 台刀種認不出來/.test(t) && !/刀種對照/.test(t), '刀種對照不放在調度板：' + t.slice(0, 2000)); }
+    { const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); assert.ok(/const ER_T=\[\['s777','777'\],\['insert','插刀'\]/.test(html), '排序 777 在插刀前面');
+      assert.ok(/const pos=n777\+\(\+\+cnt\.insert\)/.test(html), '插刀的全院順位排在 777 後面'); }
     { const h = await p.evaluate(() => erPredCell({ t: null, hold: 1, how: '先不接：病人還在吃' }, 0, { hold: '病人還在吃' }) + '|' + erPredCell({ t: 600, pos: 7, how: 'x' }, 1, {}));
       assert.ok(/先不接/.test(h) && /先不接原因/.test(h) && /全院約第 <b>7<\/b> 台/.test(h), '預估欄：全院第幾台、先不接原因：' + h); }
     { const h = await p.evaluate(() => { LIVE.pcs = [{ pc: 'PC-NEW', ver: '12/30 18:00', ok: 0, why: 'rep', rj: Date.now(), can: 1 }, { pc: 'PC-OLD', ver: '', ok: Date.now(), why: '' }]; return livePcs(); });
