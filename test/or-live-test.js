@@ -196,5 +196,27 @@ console.log('各房即時進度測試通過');
   assert.ok(!JSON.stringify(P).includes(k2) && !JSON.stringify(P).includes('or-nope'), '不記金鑰');
   assert.ok(!('pcs' in (post({ action: 'orLiveGet', sess: sNo }).value || {})), '不登入看不到電腦狀態');
   const t0 = post({ action: 'orLiveGet', sess: sOk }).value.ts; assert.ok(post({ action: 'orLiveGet', sess: sOk, since: t0 }).value.pcs.length >= 3, '沒新資料也拿得到電腦狀態'); }
+// 舊金鑰的電腦「重新啟用這台」：只有擁有者能按、恢復同一把、仍受每人 4 把上限；金鑰快到期自動續期
+{ const sAd = T.sessNew_('admin@example.com').token, rooms = ['R5', 'R6', 'R7', 'R8', 'R9', 'R10'].map(r => ({ r, s: '假主治', op: 'TURP', ps: '08:30' }));
+  const up = (key, pc) => post({ action: 'orLive', key, data: { date: '2026-12-30', pc, ver: '12/30 19:00', rooms } });
+  const ks = []; for (let n = 0; n < 4; n++) ks.push(post({ action: 'ortok', sess: sOk }).value.key);
+  ks.forEach((k, n) => up(k, 'PC-K' + n));
+  const k5 = post({ action: 'ortok', sess: sOk }).value.key, dead = ks.find(k => up(k, 'PC-X').err === 'auth');
+  assert.ok(dead, '超過 4 把會停用一把'); const pcN = 'PC-K' + ks.indexOf(dead); up(dead, pcN);
+  const pc = by => Object.fromEntries(post({ action: 'orLiveGet', sess: by }).value.pcs.map(x => [x.pc, x]));
+  assert.ok(pc(sOk)[pcN].why === 'rep' && pc(sOk)[pcN].can === 1, '擁有者看得到重新啟用'); assert.ok(!pc(sAd)[pcN].can, '別人沒有按鈕');
+  assert.ok(!JSON.stringify(post({ action: 'orLiveGet', sess: sOk }).value.pcs).match(/rh|[A-Za-z0-9_-]{40,}/), '網頁拿不到金鑰雜湊');
+  assert.strictEqual(post({ action: 'orTokRe', sess: sAd, pc: pcN }).err, 'owner'); assert.strictEqual(post({ action: 'orTokRe', sess: sNo, pc: pcN }).err, 'auth');
+  assert.ok(post({ action: 'orTokRe', sess: sOk, pc: pcN }).ok); assert.ok(up(dead, pcN).ok, '同一把金鑰恢復有效');
+  assert.strictEqual(JSON.parse(props['orupE:ok.doctor@example.com']).length, 4, '仍只有 4 把有效');
+  assert.strictEqual(post({ action: 'orTokRe', sess: sOk, pc: pcN }).err, 'none', '已恢復就不能再按');
+  up('or-nope', 'PC-BAD2'); assert.ok(!pc(sOk)['PC-BAD2'].can, '不認得的金鑰沒有按鈕');
+  // 舊紀錄沒記擁有者：只有自己有上傳金鑰的核可帳號能按
+  const off = ks.concat([k5]).find(k => up(k, 'PC-Y').err === 'auth'); const h = Object.keys(JSON.parse(props.orupRep))[0]; const R = JSON.parse(props.orupRep); R[h] = Date.now(); props.orupRep = JSON.stringify(R);
+  const pcO = 'PC-OLD9'; up(off, pcO); if (pc(sOk)[pcO].why === 'rep') { assert.strictEqual(post({ action: 'orTokRe', sess: sAd, pc: pcO }).err, 'owner', '沒金鑰的帳號不能按'); }
+  // 快到期自動續期
+  const hk = 'orup:' + Object.keys(props).filter(k => /^orup:/.test(k)).map(k => k.slice(5)).find(x => JSON.parse(props['orup:' + x]).e === 'ok.doctor@example.com');
+  const v0 = JSON.parse(props[hk]); v0.exp = Date.now() + 864e5; props[hk] = JSON.stringify(v0);
+  ks.concat([k5]).forEach(k => up(k, 'PC-Z')); assert.ok(JSON.parse(props[hk]).exp > Date.now() + 300 * 864e5, '有在用的金鑰快到期自動續期'); }
 console.log('舊版不蓋新版測試通過');
 }
