@@ -803,10 +803,10 @@ function livePastCard(){const P=(LIVE&&LIVE.past||[]).find(p=>p&&p.date===day.da
 function liveIdx(){if(!liveOn())return null;liveSync();return LIVEX}
 const liveDone=v=>!!(v&&(v.ae||(v.as&&!(v.run&&day&&day.date===localISO()))));
 const liveSt=c=>c.ae?`✓ ${esc(c.as||'')}–${esc(c.ae)}`:c.run?`● 手術中 ${esc(c.as)} 起`:c.as?`✓ ${esc(c.as)} 開始`:'';
-const liveV=id=>{const c=(day&&day.cases||[]).find(x=>x.id===id);const v=c&&c.lv;if(!v||!v.as)return null;return day.date===localISO()?v:{...v,run:false}};
+const liveV=id=>{const c=(day&&day.cases||[]).find(x=>x.id===id);const v=c&&c.lv;if(!v||!v.as||LIVE_NO.has(String(c.room)))return null;return day.date===localISO()?v:{...v,run:false}};
 function liveTag(id){const v=liveV(id);if(!v)return'';return`<i class="tag ${v.run?'lrun':'ldone'}" title="智慧手術室">${liveSt(v)}</i>`}
 function liveCls(id){const v=liveV(id);return!v?'':v.run?' lv-run':' lv-done'}
-function liveRm(id){const cs=(day&&day.cases||[]).filter(c=>!c.eve&&!c.del&&String(c.room)===String(id));if(!cs.some(c=>c.lv&&c.lv.as))return'';const vs=cs.map(c=>liveV(c.id)),run=vs.find(v=>v&&v.run),d=vs.filter(v=>v&&!v.run).length;
+function liveRm(id){if(LIVE_NO.has(String(id)))return'';const cs=(day&&day.cases||[]).filter(c=>!c.eve&&!c.del&&String(c.room)===String(id));if(!cs.some(c=>c.lv&&c.lv.as))return'';const vs=cs.map(c=>liveV(c.id)),run=vs.find(v=>v&&v.run),d=vs.filter(v=>v&&!v.run).length;
  return`<span class="lvr${run?' run':''}" title="智慧手術室：${d}/${cs.length} 台完成">${run?'🔴 '+esc(run.as):d===cs.length?'✅':`⏳ ${d}/${cs.length}`}</span>`}
 /* 急診刀分頁同步：智慧手術室的本科急診刀對到急診刀表（先認 e.lvK，再認同主治＋術式）；排了房 → 已排房、完成 → 完成（只在智慧手術室那邊變了才改）；對不到、還沒完成的自動加一筆（送單日＋送單時＋主治和 HIS 匯入同一套辨識，之後貼 HIS 不會重複） */
 const liveErK=q=>[q.s,q.op,q.ad||'',q.ps||''].join('|');
