@@ -749,8 +749,11 @@ async function liveRun(force){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.si
  let v;try{v=await orApi({action:'orLiveGet',since:LIVE&&LIVE.ts||0});liveErr=''}catch(e){const m=String(e&&e.message||e);if(m!==liveErr){liveErr=m;if(tab==='plan')render()}return}if(!v){if(liveErr!=='none'){liveErr='none';if(tab==='plan')render()}return}if(!Array.isArray(v.rooms)){const r=JSON.stringify(v.rej||null);if(!LIVE||r===JSON.stringify(LIVE.rej||null))return;LIVE=Object.assign({},LIVE,{rej:v.rej})}else LIVE=v;
  const a=document.activeElement;if((tab==='prep'||tab==='er'||tab==='plan'&&day&&day.date===localISO())&&!document.querySelector('.imodal')&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()}
 /* 明天刀房檢查：智慧手術室術房清單的明天台數（只比對、不匯入；上線時間不固定，沒出現時寫「尚未上線」，不當 0 台） */
-function liveTmr(date,n){const t=LIVE&&LIVE.tmr;if(!t||t.date!==date||t.src==='排程狀態')return'';/* 排程狀態選明天回的是今天的刀（2026-12-29 實測），舊版院內程式還會傳，不顯示 */
- return`<p class="note" id="tmrLive" style="margin:-4px 0 8px">🏥 智慧手術室${esc(t.src||'術房清單')}：${t.n?`${t.n} 台${t.stable?'':'（還在更新）'}${t.first?`，${esc(t.first.slice(5).replace('-','/'))} 第一次出現`:''}${t.n!==n?` <b style="color:#c0392b">和調度板的 ${n} 台不同</b>`:'，和調度板台數相同'}`:'明天刀表尚未上線'}（${esc(fmtTs(LIVE.ts))} 檢查）</p>`}
+/* 最近幾天的刀表幾點出現在智慧手術室（2026-12-30 Tim：看得到幾點更新明天刀表嗎）：院內 or-live 12:00 起每 10 分鐘查明天、半夜後查今天，第一次查到的時間；院內電腦關機時會比實際晚 */
+const md=x=>String(x||'').slice(5).replace('-','/');
+function liveFs(){const F=LIVE&&LIVE.fs||[];if(!F.length)return'';return`<p class="note" id="tmrFs" style="margin:-4px 0 8px">🕘 智慧手術室刀表第一次出現：${F.slice(-5).map(f=>`${esc(md(f.d))} 的刀表 ${f.t.slice(0,10)===f.d?'當天 ':''}${esc(md(f.t.slice(0,10)))} ${esc(f.t.slice(11))}${f.n?`（${f.n} 台）`:''}`).join('、')}<span>（院內電腦每 10 分鐘查一次，關機時會比實際晚）</span></p>`}
+function liveTmr(date,n){const t=LIVE&&LIVE.tmr;if(!t||t.date!==date||t.src==='排程狀態')return liveFs();/* 排程狀態選明天回的是今天的刀（2026-12-29 實測），舊版院內程式還會傳，不顯示 */
+ return`<p class="note" id="tmrLive" style="margin:-4px 0 8px">🏥 智慧手術室${esc(t.src||'術房清單')}：${t.n?`${t.n} 台${t.stable?'':'（還在更新）'}${t.first?`，${esc(t.first.slice(5).replace('-','/'))} 第一次出現`:''}${t.n!==n?` <b style="color:#c0392b">和調度板的 ${n} 台不同</b>`:'，和調度板台數相同'}`:'明天刀表尚未上線'}（${t.at?'最後查 '+esc(t.at):esc(fmtTs(LIVE.ts))+' 檢查'}）</p>${liveFs()}`}
 const liveHM=m=>(m>=60?Math.floor(m/60)+' 小時 ':'')+(m%60||m<60?m%60+' 分':'');
 /* 各房即時進度（智慧手術室）融入調度板：房名旁 🔴／✅、刀卡上「● 手術中」「✓ 結束」，頂端只留一行；急診刀放在急診刀分頁（2026-12-29 Tim：不要另外占一大塊）。
    智慧手術室的預計結束不可靠（2026-12-28 實測常比開始晚 6 小時以上或跨日），不顯示；有些房沒記實際結束，所以同房只有最晚開始、還沒結束的那台算手術中 */
