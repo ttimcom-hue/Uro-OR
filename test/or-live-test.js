@@ -124,7 +124,7 @@ assert.ok(/\(Stamp\) -ne \$stamp0/.test(src2) && /or-sync-local\.ini/.test(src2)
 assert.ok(/ErRooms   = '00:00=2,08:00=2-4,16:00=4'/.test(src2) && /function Eta-Min/.test(src2), '急診刀等候推估依時段房間數（小夜 4、大夜 2）');
 assert.ok(/PastDays  = 3/.test(src2) && /function Past/.test(src2), '過去日期上傳');
 assert.ok(/這次不上傳各房/.test(src2) && /不是今天的刀/.test(src2), '首頁還是昨天的進度時不上傳各房');
-assert.ok(/AddDays\(-2\)/.test(src2) && /seenSid/.test(src2), '前兩天申請還沒開的急診刀也列');
+assert.ok(/AddDays\(-\$i\)/.test(src2) && /\$seen\[\$sid\]/.test(src2), '前幾天申請還沒開的急診刀也列（依 scheduleid 去重）');
 console.log('各房即時進度測試通過');
 
 // 多台院內電腦同時上傳：日期舊的不收；別台 5 分鐘內傳過、這台各房比較少就不蓋；沒帶過去日期就沿用
@@ -168,6 +168,9 @@ console.log('各房即時進度測試通過');
     assert.deepStrictEqual(L.hq, { u: 0, g: 7, x: 3 }, '認不出來的台數');
     assert.deepStrictEqual(L.tk.slice(0, 2), [{ t: '急刀', n: 7, c: 'g' }, { t: '假刀種Z', n: 3, c: '?' }], '刀種只收原文、台數、分類');
     assert.strictEqual(L.erq[0].c, 'u'); }
+  { post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW', erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '已叫刀', k: true }, { r: 'ER', s: '假主治', op: 'PCN', t: '急刀', st: '未開始', ck: true, ck2: 1 }, { r: 'ER', s: '假主治', op: 'DJ', t: '急刀', k: 'yes' }] }) });
+    const E = store['orauto/live'].erq; assert.ok(E[0].k && !E[0].ck && E[1].ck && !E[1].k && !('k' in E[2]) && !('ck2' in E[1]), '已叫刀／請確認只收 true'); }
+  { const p2 = src2; assert.ok(/ErDays\s*=\s*3/.test(p2) && /for \(\$i = 0; \$i -le \$nd/.test(p2), '急診刀查今天～前 3 天'); assert.ok(p2.includes('Chart-Of $dd $sid -MaxAge 10'), '刀種每 10 分鐘問細節（看得出升級緊急）'); assert.ok(p2.includes('-or $w.k) { continue }'), '已叫刀不算前面排隊'); }
   assert.ok(post({ action: 'orTmapSet', sess: sOk, t: '假刀種Z', c: 'u' }).ok, '核可帳號可以選刀種');
   assert.ok(!post({ action: 'orTmapSet', sess: sNo, t: '假刀種Z', c: 'u' }).ok, '沒權限不能改');
   assert.ok(!post({ action: 'orTmapSet', sess: sOk, t: '假刀種Z', c: 'x' }).ok, '分類只能 u/g/r/e');
