@@ -110,14 +110,18 @@ function Ptag-Of($x) {
 function Keys($o) { if ($null -eq $o) { return '(無)' }; return (($o.PSObject.Properties | ForEach-Object { $_.Name }) -join ', ') }
 
 # 只讀的 POST（院內直連，不走 proxy）；回傳 Data。失敗丟出例外（訊息不含資料內容）
-function Icc([string]$path, $body) {
+# 唯一送請求到院內系統的地方（只 POST 查詢）；病患手術資訊（imedtac IDB patientFindByParams）只在 -Probe 的來源比較用
+function IccRaw([string]$url, [string]$qs, $body) {
+  if ($url -notmatch '/(SysFormPara01|FormIccHomeDetail|ListIccChartPatiDetail|ListIccHomeCountDetail|ListOpSche|imedtac/IDB/patientFindByParams)$') { throw '不在允許的查詢清單' }
   $wc = New-Object System.Net.WebClient
   $wc.Proxy = $null
   $wc.Encoding = [Text.Encoding]::UTF8
   $wc.Headers['Content-Type'] = 'application/json;charset=UTF-8'
   $json = $body | ConvertTo-Json -Compress
-  $raw = $wc.UploadString(($Cfg.LiveApi.TrimEnd('/') + $path), 'POST', $json)
-  $r = $raw | ConvertFrom-Json
+  return $wc.UploadString($(if ($qs) { $url + '?' + $qs } else { $url }), 'POST', $json)
+}
+function Icc([string]$path, $body) {
+  $r = (IccRaw ($Cfg.LiveApi.TrimEnd('/') + $path) '' $body) | ConvertFrom-Json
   if ((Prop $r 'Result') -ne 'T') { throw ($path + ' 回傳失敗：' + (Clean (Prop $r 'Message') 80)) }
   return (Prop $r 'Data')
 }
@@ -425,6 +429,63 @@ function Upload($data) {
   return $true
 }
 
+# 急診刀來源比較（2026-12-30 Tim：術房清單只寫急刀、病患手術資訊才有緊急刀、未排刀也有 ER，昨天開單的可能要查昨天）：只在 -Probe 跑，只讀。
+# 每個來源今天～前 6 天各查一次，只印欄位名稱、筆數、刀種／狀態文字的台數、彼此重疊台數；不印姓名、病歷號、床號等任何病人資料的值，其他科只有台數。
+function Kinds($L, [string]$ind) {
+  $h = @{}
+  foreach ($x in @($L)) {
+    foreach ($o in @($x, (Prop $x 'operationInfo'))) {
+      if ($null -eq $o -or -not ($o -is [pscustomobject])) { continue }
+      foreach ($p in $o.PSObject.Properties) { if ($p.Name -match '(?i)type_op|operationType|kind|level|emerg|urgen|status|grade|prio' -and $p.Name -notmatch '(?i)pat|chart|rec|bed|birth|sex|name' -and ($p.Value -is [string] -or $p.Value -is [int] -or $p.Value -is [bool])) { $v = Clean ([string]$p.Value) 20; $k = $p.Name + '＝' + $v; if ($h.ContainsKey($k)) { $h[$k]++ } else { $h[$k] = 1 } } }
+    }
+  }
+  $out = @(); foreach ($k in ($h.Keys | Sort-Object)) { $out += ($k + ' ' + $h[$k]) }; if ($out.Count) { Write-Host ($ind + ($out -join '、')) }
+}
+function Sid($x) { foreach ($o in @($x, (Prop $x 'operationInfo'))) { foreach ($n in @('scheduleid', 'scheduleId', 'id_schedule', 'schedule_id')) { $v = [string](Prop $o $n); if ($v) { return $v } } }; return '' }
+function Idb-Try([string]$date) {   # 病患手術資訊（imedtac IDB），格式還沒確定：幾種網址和日期寫法都試，回傳 @{ list; how }
+  $base = $Cfg.LiveApi.TrimEnd('/'); $root = $base -replace '/api$', ''
+  foreach ($u in @(($base + '/imedtac/IDB/patientFindByParams'), ($root + '/imedtac/IDB/patientFindByParams'))) {
+    foreach ($body in @(@{ date = $date }, @{ date = ($date -replace '-', '/') }, @{ date_op = $date })) {
+      try {
+        $r = (IccRaw $u ('pageNum=1&pageSize=200') $body) | ConvertFrom-Json
+        foreach ($path in @('data.result.list', 'data.list', 'Data', 'data', 'result.list', 'list')) { $o = $r; foreach ($seg in $path -split '\.') { $o = Prop $o $seg }; if ($o -is [array]) { return @{ list = $o; how = (($u -replace '^https?://[^/]+', '') + ' ' + ($body | ConvertTo-Json -Compress) + ' → ' + $path); top = (Keys $r) } } }
+        return @{ list = @(); how = (($u -replace '^https?://[^/]+', '') + ' ' + ($body | ConvertTo-Json -Compress) + '：找不到名單，回傳欄位 ' + (Keys $r)); top = '' }
+      } catch {}
+    }
+  }
+  return $null
+}
+function Probe-Er {
+  Write-Host '--- 急診刀來源比較（只有欄位名稱、刀種文字、台數）---'
+  $today = Get-Date; $S = @{}   # 來源 → scheduleid 集合（等候中）
+  foreach ($k in 'list', 'idb', 'wait') { $S[$k] = @{} }
+  for ($i = 0; $i -le 6; $i++) {
+    $d = $today.AddDays(-$i).ToString('yyyy-MM-dd')
+    try {
+      $all = @(Icc '/ListOpSche' ([ordered]@{ date_op = $d; name_op = ''; name_op_firm = ''; id_type_med = ''; id_med = ''; type_op = ''; id_emergency_wait_24 = ''; id_emergency_wait_48 = '' }))
+      $er = @($all | Where-Object { IsEr ([string](Prop $_ 'type_op')) }); $pd = @($er | Where-Object { Pending $_ })
+      Write-Host ('術房清單 ' + $d + '：全院 ' + $all.Count + ' 筆、急診類 ' + $er.Count + '、還沒開 ' + $pd.Count + '（泌尿 ' + @($pd | Where-Object { [string](Prop $_ 'type_med') -like ('*' + $Cfg.LiveDeptName + '*') }).Count + '）')
+      if ($i -eq 0 -and $all.Count) { Write-Host ('  欄位：' + (Keys $all[0])) }
+      Kinds $er '  急診類：'
+      foreach ($x in $pd) { $v = Sid $x; if ($v) { $S['list'][$v] = (Cls ([string](Prop $x 'type_op'))) } }
+    } catch { Write-Host ('術房清單 ' + $d + '：讀不到 ' + (Clean $_.Exception.Message 80)) }
+    $g = Idb-Try $d
+    if ($null -eq $g) { Write-Host ('病患手術資訊 ' + $d + '：讀不到') }
+    else {
+      $L = @($g.list); Write-Host ('病患手術資訊 ' + $d + '：' + $L.Count + ' 筆（' + $g.how + '）')
+      if ($i -eq 0 -and $L.Count) { Write-Host ('  回傳：' + $g.top); Write-Host ('  每筆欄位：' + (Keys $L[0])); $oi = Prop $L[0] 'operationInfo'; if ($oi) { Write-Host ('  operationInfo 欄位：' + (Keys $oi)) } }
+      Kinds $L '  '
+      foreach ($x in $L) { $v = Sid $x; $oi = Prop $x 'operationInfo'; if (-not $oi) { $oi = $x }; $t = Pick $oi @('operationType', 'operation_type', 'type_op', 'operationTypeName') 20; if ($v -and (IsEr $t)) { $S['idb'][$v] = (Cls $t) } }
+    }
+  }
+  foreach ($ct in @('C', 'B')) {
+    try { $L = @(Icc '/ListIccHomeCountDetail' @{ date_op = $today.ToString('yyyy-MM-dd'); code_type = $ct }); Write-Host ('首頁等待 ' + $(if ($ct -eq 'C') { '48' } else { '24' }) + ' 小時：' + $L.Count + ' 筆'); Kinds $L '  '; foreach ($x in $L) { $v = Sid $x; if ($v) { $S['wait'][$v] = (Cls ([string](Prop $x 'type_op'))) } } } catch { Write-Host ('首頁等待名單讀不到：' + (Clean $_.Exception.Message 80)) }
+  }
+  $u = @{}; foreach ($k in $S.Keys) { foreach ($v in $S[$k].Keys) { if (-not $u.ContainsKey($v) -or $S[$k][$v] -eq 'u') { $u[$v] = $S[$k][$v] } } }
+  Write-Host ('有 scheduleid 的等候中：術房清單 ' + $S['list'].Count + '、病患手術資訊 ' + $S['idb'].Count + '、首頁等待 ' + $S['wait'].Count + '；兩邊都有：術房∩病患 ' + @($S['list'].Keys | Where-Object { $S['idb'].ContainsKey($_) }).Count + '、只在病患手術資訊 ' + @($S['idb'].Keys | Where-Object { -not $S['list'].ContainsKey($_) }).Count)
+  Write-Host ('合併去重後：緊急 ' + @($u.Values | Where-Object { $_ -eq 'u' }).Count + '、一般急 ' + @($u.Values | Where-Object { $_ -eq 'g' }).Count + '、認不出來 ' + @($u.Values | Where-Object { $_ -eq '?' }).Count)
+}
+
 if ($Probe) {
   Write-Host '=== 智慧手術室測試（只讀、不上傳）==='
   Write-Host ('API：' + $Cfg.LiveApi)
@@ -438,6 +499,8 @@ if ($Probe) {
     Write-Host ''
     try { $t = Tmr -Show; Write-Host ('明天（' + $t.date + '）泌尿科（' + $t.src + '）：' + $t.n + ' 台。會上傳的內容：'); Write-Host ($t | ConvertTo-Json -Compress -Depth 6) } catch { Write-Host ('術房清單讀不到：' + (Clean $_.Exception.Message 160)) }
   } catch { Write-Host ('失敗：' + (Clean $_.Exception.Message 160)) }
+  Write-Host ''
+  Probe-Er
   Write-Host ''
   Write-Host '請把上面這段（從 === 開始）複製貼回對話。裡面不會有病人姓名或病歷號；若看到，請不要貼，直接告訴我。'
   exit 0
