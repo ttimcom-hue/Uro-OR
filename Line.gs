@@ -1016,7 +1016,7 @@ function lineResult_(n, dutyN, mo, lv, label) {
   if (dutyN) p.push(`值班 ${dutyN} 天（${mo}）`);
   if (lv) p.push(`休假代理 ${lv} 筆`);
   if (n) p.push(`會議 ${n} 場`);
-  return p.length ? `✓ ${label ? label + '：' : ''}${p.join('、')}，已更新科務入口與行事曆。讀錯的話到科務入口「已上傳的檔案」刪除。` : '沒有讀到會議、班表或休假。';
+  return p.length ? `✓ ${label ? label + '：' : ''}${p.join('、')}，已更新科務入口與行事曆。讀錯的話到科務入口「已上傳／讀到的檔案」刪除。` : '沒有讀到會議、班表或休假。';
 }
 
 // ---------- 傳送 ----------

@@ -1329,7 +1329,7 @@ function bookHaiPrompt_(job, s, task) {
 // 書籤用的 API（不用科務入口登入，用連線碼）：hai_next／hai_pdf／hai_put
 function haiNotesApi_(b) {
   const key = secretOrEmpty_('HAI_NOTES_KEY');
-  if (!key || String(b.key || '') !== key) throw new Error('連線碼不對或已更換：請到科務入口「📝 筆記」控制台按「📋 院內 AI 連線碼」重新複製');
+  if (!key || String(b.key || '') !== key) throw new Error('連線碼不對或已更換：請到科務入口「📝 筆記」→「管理」按「複製連線碼」重新複製');
   const sp = PropertiesService.getScriptProperties();
   const job = loadJson_(sp, JOB_KEY, null);
   const s = job && job.sessions && job.sessions[job.cur];

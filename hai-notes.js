@@ -11,7 +11,7 @@
   // ---------- 連線碼 ----------
   function parseCode(code) {
     const s = String(code || '').trim();
-    if (!/^HAN1:/.test(s)) throw new Error('不是院內 AI 連線碼（要 HAN1: 開頭，在科務入口「📝 筆記」控制台按「📋 院內 AI 連線碼」複製）');
+    if (!/^HAN1:/.test(s)) throw new Error('不是院內 AI 連線碼（要 HAN1: 開頭，在科務入口「📝 筆記」→「管理」按「複製連線碼」）');
     let j;
     try { j = JSON.parse(typeof atob === 'function' ? decodeURIComponent(escape(atob(s.slice(5)))) : Buffer.from(s.slice(5), 'base64').toString('utf8')); }
     catch (e) { throw new Error('連線碼看不懂，請重新複製'); }
