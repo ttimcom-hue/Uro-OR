@@ -102,6 +102,7 @@ assert.strictEqual(ctx.hoParse([['1\n測\n10000001','','9/1 PSA 3','','11/24 RaR
  assert.strictEqual(sheets['A+記憶'].v.length,3);
  sheets['A+記憶'].v.find(x=>/99999999/.test(x[0]))[2]=new Date(Date.now()-31*864e5);api({op:'memput',mem:{'00001234':m1}});
  assert.ok(!api({op:'load',mem:true}).mem['99999999'],'30 天沒更新的刪掉');
+ api({op:'memput',mem:{'00001234':Object.assign({ok:123},m1)}});assert.strictEqual(api({op:'load',mem:true}).mem['00001234'].ok,123,'A+ 讀成功過的時間留著');
  assert.throws(()=>api({op:'memput',mem:null}),/bad mem/);}
 /* ---- 手機遙控 A+ 交班小幫手 ---- */
 {let v=api({op:'load'});assert.deepStrictEqual(JSON.parse(JSON.stringify(v.agent)),{},'還沒連線過');

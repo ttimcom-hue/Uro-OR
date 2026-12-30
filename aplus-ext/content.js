@@ -97,6 +97,14 @@
     });
     if (Object.keys(put).length) await ho('memput', { mem: put }).catch(() => {});
   }
+  // A+ 讀成功過的病歷號（記在伺服器的 A+ 記憶，ok＝時間）：之後讀不到才當作出院。一週更新一次，記憶 30 天沒動會過期
+  const knownOf = mrn => !!(S.mem && S.mem[mrn] && +S.mem[mrn].ok > 0);
+  function markOk(mrn) {
+    const m = S.mem && S.mem[mrn];
+    if (!m || (+m.ok > 0 && Date.now() - m.ok < 7 * 864e5)) return;
+    m.ok = Date.now();
+    ho('memput', { mem: { [mrn]: m } }).catch(() => {});
+  }
   const goneOf = mrn => (S.mem && S.mem[mrn] && S.mem[mrn].gone) || [];
 
   // 自動續期：剩不到 25 天就用目前的憑證換一組新的 30 天憑證（伺服器的登入碼 code → claim），使用者不用再登入
@@ -141,6 +149,7 @@
     render();
     try {
       const text = await runPage(r.mrn, H.question(S.prompt, H.strip(r.c, r.hl), new Date(), fullOf(r), goneOf(r.mrn)), s => { x.step = s; render(); });
+      markOk(r.mrn);
       x.text = text; x.sug = H.suggest(r.c, text, r.hl, goneOf(r.mrn)); x.st = 'ok';
       x.pick = {}; x.sug.cols.forEach(c => { x.pick[c.j] = { on: true, v: c.add.join('\n') }; });
       if (!x.sug.cols.length) x.st = 'none';
@@ -149,10 +158,17 @@
       if (s && s.adm && r.tab !== 'cur') { x.adm = s.adm; x.bed = s.adm.bed; }  // 🛏 即將入院／新病人已經住進來
     } catch (e) {
       x.st = 'err'; x.err = e.message;
-      // 卡在讀病人：A+ 只能讀住院病人，多半已出院。A+ 資料傳一半斷掉（page.js 的 BAD）不算，不能當成出院
-      const gone = x.step === '載入病人資料' && !/A\+ 傳回的資料不完整/.test(x.err);
-      if (r.tab === 'cur' && gone) { x.dcd = H.ymdOf(''); x.gone = true; }
-      if (r.tab !== 'cur' && gone) x.err += '（還沒入院？）';
+      // 卡在讀病人：A+ 只能讀住院病人。以前讀成功過（mem.ok）的才當作已出院、自動搬（autoDc 還會先確認 A+ 沒被登出）；
+      // 第一次出現就讀不到，多半是病歷號打錯，留在原處請你核對。A+ 回空白（page.js 的 BAD）也不自動搬
+      const atLoad = x.step === '載入病人資料' || /A\+ 讀不到病歷號/.test(x.err);
+      const broken = /A\+ 傳回的資料不完整|A\+ 讀不到病歷號|畫面已換成別的病人/.test(x.err);
+      if (r.tab === 'cur' && atLoad && !/畫面已換成別的病人/.test(x.err)) {
+        x.dcd = H.ymdOf('');
+        if (knownOf(r.mrn) && !broken) x.gone = true;
+        else if (knownOf(r.mrn)) x.err += '（已出院？確認後按下面的「出院」）';
+        else { x.err += '（第一次整理這位就讀不到：病歷號 ' + r.mrn + ' 可能打錯，請核對；確定已出院再按下面的「出院」）'; }
+      }
+      if (r.tab !== 'cur' && atLoad) x.err += '（還沒入院，或病歷號打錯？）';
     }
     render();
   }
