@@ -378,7 +378,7 @@ const server = http.createServer((req, res) => {
     assert.ok(ers.some(e => e.s === '假己' && e.p === 'DJ' && e.n === '智慧手術室') && !ers.some(e => e.s === '假戊'), '沒對到、還沒完成的急診刀自動加進急診刀表：' + JSON.stringify(ers));
     assert.strictEqual(ers.filter(e => e.s === '假丁').length, 1, '對到的不重複加');
     const mt = await p.textContent('main');
-    assert.ok((mt.match(/⬆ 已升級緊急刀 · 開單 15:00/g) || []).length === 1 && /最晚約 \d\d:\d\d/.test(mt) && !/還沒排房 · 未開始/.test(mt), '對得到的急診刀卡標上等候、開單時間：' + mt.slice(0, 3000));
+    assert.ok((mt.match(/⬆ 已升級緊急刀 · 開單 15:00/g) || []).length === 1 && /約 \d\d:\d\d～\d\d:\d\d/.test(mt) && !/還沒排房 · 未開始/.test(mt), '對得到的急診刀卡標上等候、開單時間：' + mt.slice(0, 3000));
     // 全院急診刀台數自動帶入（只有兩個數字），手動欄位收進備用
     orLive = Object.assign({}, orLive, { ts: Date.now() + 300, hq: { u: 3, g: 5 } });
     await p.evaluate(async () => { await liveCheck(true); });
