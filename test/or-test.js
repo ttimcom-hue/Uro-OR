@@ -260,6 +260,18 @@ const server = http.createServer((req, res) => {
     for (let t = 0; t < 20 && !((db['days/' + today].cases.find(c => c.id === 'lv2') || {}).lv || {}).ae; t++) await p.waitForTimeout(300);
     assert.strictEqual(db['days/' + today].cases.find(c => c.id === 'lv4').note, '別台寫的', '雲端比較新時不蓋掉');
     assert.strictEqual(db['days/' + today].cases.find(c => c.id === 'lv2').lv.ae, '11:30', '重新載入後再同步');
+    // 調度板上沒有的：寫原因；刀表沒有這位主治 → 一鍵加進調度板，加了就對上、不重複
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 300, rooms: orLive.rooms.concat([{ r: 'R8', s: '假寅', op: 'TURBT', t: '排刀(常規)', ps: '13:00', pe: '', as: '', ae: '' }]) });
+    await p.evaluate(async () => { await liveCheck(true); });
+    await p.waitForSelector('[data-act="liveAdd"]', { timeout: 5000, state: 'attached' });
+    assert.ok(/今天刀表沒有這位主治的刀/.test(await p.textContent('#liveCard')));
+    await p.evaluate(() => { document.querySelector('#liveCard').open = true; });
+    await p.click('[data-act="liveAdd"][data-k^="8|"]');
+    for (let t = 0; t < 20 && !db['days/' + today].cases.some(c => c.surgeon === '假寅'); t++) await p.waitForTimeout(300);
+    assert.ok(db['days/' + today].cases.some(c => c.surgeon === '假寅' && c.room === '8' && c.procs[0] === 'TURBT'), '加進調度板');
+    await p.waitForTimeout(500);
+    assert.ok(!(await p.$('[data-act="liveAdd"][data-k^="8|"]')), '加了就對上');
+    assert.strictEqual(db['days/' + today].cases.filter(c => c.surgeon === '假寅').length, 1, '不重複');
     // 過去日期（LIVE.past，只有房號）：昨天的刀改成實際開的房，對不到的不動
     { const y0 = new Date(Date.now() - 864e5), yd = `${y0.getFullYear()}-${String(y0.getMonth() + 1).padStart(2, '0')}-${String(y0.getDate()).padStart(2, '0')}`;
       db['days/' + yd] = { date: yd, ts: Date.now(), cases: [{ id: 'lp1', room: '5', order: 1, surgeon: '假主治', procs: ['PCNL'], note: '昨天備註' }, { id: 'lp2', room: '6', order: 1, surgeon: '假庚', procs: ['RIRS'] }] };
