@@ -336,7 +336,7 @@ function erDedupe(){const by=new Map();for(const e of ERS.items){if(e.del)contin
 /* 我們科的刀表：分鐘不是 10 的倍數＝已刪除；各醫院的刀房版沒有這個規則 */
 const DELM=window.OR_SITE?1:10;
 function rowsToCases(rows){const st=T(cfg.set.start),G=new Map();lastDel=0;lastDelRows=[];lastGuess=0;rows.forEach((r,i)=>{roomGuess(r,st);if(r.room==='?'&&r.surgeon)r.room='?'+r.surgeon;/* 刀表沒有房號：不猜，但不同主刀分開放，不要擠成一間 */const t=String(r.time||'').trim();{const mm=t.match(/^\d{1,2}:(\d{2})$/);if(mm&&+mm[1]%DELM!==0)r.del=true}if(r.del){lastDel++;lastDelRows.push({date:r.date,surgeon:r.surgeon,room:r.room,pt:ptag(r.pid),proc:r.name||''});return}let slot,kind='';
- if(/夜/.test(t)){slot=999;kind='eve'}else if(/TF/i.test(t)){slot=+((t.match(/\d+/)||[1])[0])}else if(/\d{1,2}:\d{2}/.test(t)){if(T(t)<=st)slot=0;else{slot=T(t)/10000;kind='clock'}}else slot=60;
+ if(/夜/.test(t)||/小夜/.test(r.kind||'')){slot=999;kind='eve'}else if(/TF/i.test(t)){slot=+((t.match(/\d+/)||[1])[0])}else if(/\d{1,2}:\d{2}/.test(t)){if(T(t)<=st)slot=0;else{slot=T(t)/10000;kind='clock'}}else slot=60;
  const key=[r.date,r.room,r.surgeon,slot,kind==='clock'?t:'',r.pid||''].join('|');let g=G.get(key);if(!g){g={id:nid(),date:r.date,room:r.room,hisRoom:r.hisRoom||r.room,pt:ptag(r.pid),hk:[r.room,r.surgeon,t].join('|'),surgeon:r.surgeon,slot,seq:i,procs:[],spec:[],time:kind==='clock'?t:'',eve:kind==='eve',clock:kind==='clock',opd:kind==='clock',fixed:slot===0&&!kind,sq:r.sq||undefined,raw:r.raw||undefined,md:null};G.set(key,g)}
  if(r.anes&&!g.anes)g.anes=r.anes;if(r.ca==='Y')g.cancer=true;if(r.src){g.src=r.src;if(r.src==='徑')g.sd=true;if(r.src==='門')g.opd=true;if(/急/.test(r.src))g.er=true}if(isEmgRow(r)){g.er=true;g.erK=/插/.test(r.kind||'')?'插刀':/緊急/.test(r.kind||'')?'緊急':'急'}const hr=String(r.special||'').match(/>\s*(\d+(?:\.\d+)?)\s*hr/i);if(hr)g.minDur=Math.max(g.minDur||0,Math.round(+hr[1]*60));g.procs.push(r.name);if(r.special&&!/^[\/\s]*$/.test(r.special))g.spec.push(r.special);if(/(^|[\/\s])ER\b|急/.test(r.special||''))g.er=true});
  const out={};for(const g of G.values())(out[g.date]=out[g.date]||[]).push(g);
@@ -850,10 +850,15 @@ function liveAutoClean(L){if(!LIVE||!LIVE.tdv||!day.lvAuto)return false;const ks
 function liveDupFix(L,M){let ch=false;for(const [i,t] of M){const k=liveRowK(L[i]),aid=day.lvAuto&&day.lvAuto[k],a=aid&&aid!==t.id&&(day.cases||[]).find(c=>c.id===aid&&c.src==='智慧手術室');if(!a)continue;
  if(a.lv&&!t.lv)t.lv=a.lv;day.cases=day.cases.filter(c=>c!==a);day.lvLk[k]=t.id;ch=true}return ch}
 function liveAutoAdd(L,M){let ch=false;day.lvAuto=day.lvAuto||{};day.lvLk=day.lvLk||{};
- L.forEach((x,i)=>{if(M.has(i)||/急|777/.test(x.t||'')||!x.s||!x.td)return;const r=liveRid(x.r);   // 確認是今天的刀才自動加（td），確認不了就不加
+ const isEv=x=>/小夜/.test(x.t||'');
+ /* 小夜刀是獨立的、不算白天各房和加班（2026-12-30 Tim）：之前自動加成白天刀的小夜刀改回小夜 */
+ L.forEach((x,i)=>{const c=M.get(i);if(c&&isEv(x)&&!c.eve&&c.src==='智慧手術室'&&day.lvAuto[liveRowK(x)]===c.id){const r0=c.room;c.eve=true;c.order=0;delete c.lv;renum(r0);ch=true}});
+ L.forEach((x,i)=>{if(M.has(i)||/急|777/.test(x.t||'')||!x.s||!x.td)return;const r=liveRid(x.r)||'',ev=isEv(x);
+ if(ev&&(day.cases||[]).some(c=>c.eve&&!c.del&&liveSur(c.surgeon,x.s)))return;   // 刀表已有這位主治的小夜刀：不重複加
+ if(ev&&!(/^[\w-]{1,6}$/.test(r)&&r!=='ER'&&!LIVE_NO.has(r))){const k=liveRowK(x);if(day.lvAuto[k])return;const c={id:nid(),date:day.date,room:'',hisRoom:'',surgeon:x.s,procs:[x.op||'（智慧手術室）'],spec:[],md:null,order:0,eve:true,src:'智慧手術室'};day.cases.push(c);day.lvAuto[k]=c.id;day.lvLk[k]=c.id;M.set(i,c);ch=true;return}   // 小夜刀接刀前沒有房號：照樣加成小夜   // 確認是今天的刀才自動加（td），確認不了就不加
  if(!/^[\w-]{1,6}$/.test(r)||r==='ER'||LIVE_NO.has(r))return;const k=liveRowK(x);if(day.lvAuto[k])return;
   const used=new Set(M.values()),dup=(day.cases||[]).filter(c=>!c.del&&!c.eve&&c.src!=='智慧手術室'&&!LIVE_NO.has(String(c.room))&&!used.has(c)&&liveSur(c.surgeon,x.s)).map(c=>c.id);   // 2026-12-30 Tim「都自動匯入」：同主治但術式對不上也加，標可能重複、留一鍵合併，不硬配
-  const c={id:nid(),date:day.date,room:r,hisRoom:r,surgeon:x.s,procs:[x.op||'（智慧手術室）'],spec:[],md:null,order:Math.max(0,...day.cases.filter(y=>String(y.room)===r).map(y=>y.order||0))+1,src:'智慧手術室'};if(dup.length)c.dup=dup;
+  const c={id:nid(),date:day.date,room:r,hisRoom:r,surgeon:x.s,procs:[x.op||'（智慧手術室）'],spec:[],md:null,order:ev?0:Math.max(0,...day.cases.filter(y=>String(y.room)===r&&!y.eve).map(y=>y.order||0))+1,src:'智慧手術室'};if(ev)c.eve=true;if(dup.length&&!ev)c.dup=dup;
   day.cases.push(c);day.lvAuto[k]=c.id;day.lvLk[k]=c.id;M.set(i,c);ch=true});return ch}
 function liveIdx(){if(!liveOn())return null;liveSync();return LIVEX}
 const liveDone=v=>!!(v&&(v.ae||(v.as&&!(v.run&&day&&day.date===localISO()))));

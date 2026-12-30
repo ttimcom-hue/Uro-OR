@@ -283,6 +283,13 @@ const server = http.createServer((req, res) => {
     await p.reload(); await p.waitForSelector('nav.tabs', { timeout: 8000 });
     await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); }); await p.waitForTimeout(1500);
     assert.ok(!db['days/' + today].cases.some(c => c.surgeon === '假寅'), '刪掉後不會再自動加回來');
+    // 小夜刀（2026-12-30 Tim：獨立的，不算加班）：自動加成小夜，不進白天各房；接刀前沒房號也加
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 350, rooms: orLive.rooms.concat([{ r: 'R8', s: '假卯', op: 'URS', t: '排刀(小夜)', ps: '17:00', pe: '', as: '17:05', ae: '' }, { r: '', s: '假辰', op: 'TURP', t: '小夜', ps: '', pe: '', as: '', ae: '' }]) });
+    await p.evaluate(async () => { await liveCheck(true); });
+    for (let t = 0; t < 20 && !db['days/' + today].cases.some(c => c.surgeon === '假辰'); t++) await p.waitForTimeout(300);
+    { const cs = db['days/' + today].cases, m = cs.find(c => c.surgeon === '假卯'), n = cs.find(c => c.surgeon === '假辰');
+      assert.ok(m && m.eve && n && n.eve, '小夜刀自動加成小夜：' + JSON.stringify([m, n]));
+      assert.ok(await p.evaluate(() => !document.querySelector('[data-room="8"] [data-bar]')), '小夜刀不畫在白天 R8'); }
     // 同主治但術式對不上 → 也自動加、標可能重複、按合併
     { const d = JSON.parse(JSON.stringify(db['days/' + today])); d.cases.push({ id: 'hx1', date: today, room: '7', surgeon: '假主治', procs: ['URS'], spec: [], order: 1 }, { id: 'hx2', date: today, room: '7', surgeon: '假主治', procs: ['DJ change'], spec: [], order: 2, pt: '990777' }, { id: 'hx3', date: today, room: '7', surgeon: '假主治', procs: ['Cystolitholapaxy'], spec: [], order: 3, pt: '990555' }, { id: 'ev1', date: today, room: '?', surgeon: '假夜', procs: ['URS'], spec: [], order: 1, eve: true }); d.ts = Date.now() + 2000; db['days/' + today] = d; }
     await p.reload(); await p.waitForSelector('nav.tabs', { timeout: 8000 }); await p.evaluate(() => { AUTH.signedIn = () => true; });
