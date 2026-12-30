@@ -280,13 +280,13 @@ const server = http.createServer((req, res) => {
     await p.waitForSelector('#liveEr', { timeout: 5000 });
     const et = await p.textContent('#liveEr');
     assert.ok(/智慧手術室急診刀 2 台/.test(et) && /假丁 · URS · 還沒排房 · 未開始 · 開單 15:00/.test(et) && !/假戊/.test(et), '急診刀（還沒排房的列出、完成的不列）：' + et);
-    assert.ok(/⬆ 已升級緊急刀/.test(et) && /前面約 2 台・約 1 小時 35 分～2 小時 10 分/.test(et) && /等多久無法推估/.test(et) && /等超過 24 小時/.test(et), '升級與等候推估：' + et);
+    assert.ok(/⬆ 已升級緊急刀/.test(et) && /前面約 2 台・預估 \d\d:\d\d～\d\d:\d\d 接（估計）/.test(et) && /等多久無法推估/.test(et) && /等超過 24 小時/.test(et), '升級與等候推估：' + et);
     assert.ok(!/下面沒有/.test(et), '本科急診刀表沒有的自動加進去：' + et);
     const ers = db['er/list'].items;
     assert.ok(ers.some(e => e.s === '假己' && e.p === 'DJ' && e.n === '智慧手術室') && !ers.some(e => e.s === '假戊'), '沒對到、還沒完成的急診刀自動加進急診刀表：' + JSON.stringify(ers));
     assert.strictEqual(ers.filter(e => e.s === '假丁').length, 1, '對到的不重複加');
     const mt = await p.textContent('main');
-    assert.ok((mt.match(/🏥 還沒排房 · 未開始 · ⬆ 已升級緊急刀 · 前面約 2 台/g) || []).length === 1, '對得到的急診刀卡標上等候：' + mt.slice(0, 3000));
+    assert.ok((mt.match(/🏥 還沒排房 · 未開始 · ⬆ 已升級緊急刀 · 前面約 2 台・預估/g) || []).length === 1, '對得到的急診刀卡標上等候：' + mt.slice(0, 3000));
     await p.click('[data-act="tab"][data-k="plan"]');
     // 不是今天：不顯示
     await p.click('[data-dstep="1"]');

@@ -149,3 +149,13 @@ console.log('各房即時進度測試通過');
   assert.ok(post({ action: 'orLive', key: ks[0], data: Object.assign({}, d0, { pc: 'PC0' }) }).ok, '最早安裝但新版的那台還能用');
   console.log('超過 4 台先停舊版測試通過');
 }
+
+// 新版電腦 15 分鐘內傳過，舊版（沒有 ver）不蓋
+{
+  const k = post({ action: 'ortok', sess: sOk }).value.key;
+  const d0 = { date: '2026-12-30', rooms: ['R5', 'R6', 'R7'].map(r => ({ r, s: '假主治', op: 'TURP', ps: '08:30' })) };
+  assert.ok(post({ action: 'orLive', key: k, data: Object.assign({}, d0, { ver: '12/30 07:44', pc: 'NEW' }) }).ok);
+  assert.strictEqual(post({ action: 'orLive', key: k, data: d0 }).value.skip, 'oldver');
+  assert.strictEqual(store['orauto/live'].pc, 'NEW');
+  console.log('舊版不蓋新版測試通過');
+}
