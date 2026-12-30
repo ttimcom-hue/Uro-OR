@@ -356,13 +356,15 @@ const server = http.createServer((req, res) => {
     // 全院急診刀台數自動帶入（只有兩個數字），手動欄位收進備用
     orLive = Object.assign({}, orLive, { ts: Date.now() + 300, hq: { u: 3, g: 5 } });
     await p.evaluate(async () => { await liveCheck(true); });
-    await p.waitForFunction(() => /緊急刀 3 台・一般急 5 台/.test((document.querySelector('#erq') || {}).textContent || ''), null, { timeout: 5000 });
+    await p.waitForFunction(() => /3全院緊急（約）5全院一般急（約）/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
     assert.ok(/手動填（智慧手術室讀不到時備用）/.test(await p.textContent('#erq')));
     // 刀種認不出來：緊急刀寫「無法判斷」、列刀種對照（只有刀種原文＋台數）可選、可複製
     orLive = Object.assign({}, orLive, { ts: Date.now() + 350, hq: { u: 0, g: 5, x: 4 }, tk: [{ t: '急刀', n: 5, c: 'g' }, { t: '假刀種Z', n: 4, c: '?' }] });
     await p.evaluate(async () => { await liveCheck(true); });
-    await p.waitForFunction(() => /緊急刀 無法判斷/.test((document.querySelector('#erq') || {}).textContent || ''), null, { timeout: 5000 });
-    { const t = await p.textContent('#erq'); assert.ok(/約/.test(t) && /4 台刀種認不出來/.test(t) && /1 種認不出來/.test(t) && /假刀種Z/.test(t), '刀種對照：' + t); }
+    await p.waitForFunction(() => /\?全院緊急（約）/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
+    { const t = await p.textContent('main'); assert.ok(/4 台刀種認不出來，緊急刀無法判斷/.test(t) && /1 種認不出來/.test(t) && /假刀種Z/.test(t), '刀種對照：' + t.slice(0, 2000)); }
+    { const h = await p.evaluate(() => erPredCell({ t: null, hold: 1, how: '先不接：病人還在吃' }, 0, { hold: '病人還在吃' }) + '|' + erPredCell({ t: 600, pos: 7, how: 'x' }, 1, {}));
+      assert.ok(/先不接/.test(h) && /先不接原因/.test(h) && /全院約第 <b>7<\/b> 台/.test(h), '預估欄：全院第幾台、先不接原因：' + h); }
     assert.ok(await p.$('select[data-tk="假刀種Z"]') && await p.$('[data-act="tkCopy"]'), '可以選、可以複製');
     assert.ok(/假刀種Z\t4 台\t認不出來/.test(await p.evaluate(() => liveTkText())), '複製的內容');
     await p.click('[data-act="tab"][data-k="plan"]');
