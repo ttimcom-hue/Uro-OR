@@ -527,13 +527,14 @@ $script:FieldFlag = '(?i)^is_|_yn$|flag|sign|consent|agree|icu|cancer|type|stat|
 $script:FieldStaff = '(?i)nurse|scrub|circ|wash|anae|anes|staff|emp|doc|med|vs'
 function H4([string]$t) { [uint32]$h = 2166136261; foreach ($ch in $t.ToCharArray()) { $h = [uint32]((([uint64]($h -bxor [uint32][int]$ch)) * 16777619) % 4294967296) }; return ('{0:x4}' -f ($h -band 0xffff)) }
 $script:FieldPii = '(?i)pati|^pt|_pt|mrn|ident|card|chart|rec|bed|birth|sex|gender|age|diag|idno|ssn|tel|phone|mobile|addr|^name|\.name|_name|name_|memo|remark|note|text|desc'
-function Field-Stats($rows, [string]$label) {
+function Field-Stats($rows, [string]$label, [string]$Only = '') {
   $L = @($rows | Where-Object { $null -ne $_ }); Write-Host ($label + '：' + $L.Count + ' 筆')
   if (-not $L.Count) { return }
   $G = [ordered]@{}
   foreach ($x in $L) {
     $acc = @{}; Flat-Into $x '' $acc
     foreach ($k in $acc.Keys) {
+      if ($Only -and $k -notmatch $Only) { continue }   # 全院：只看人員、房號、時間欄位，其他科病人資料連樣式都不印
       if (-not $G.Contains($k)) { $G[$k] = @{ n = 0; sh = @{}; cat = @{}; all = @{} } }
       $vs = @($acc[$k] | Where-Object { $_ -ne $null -and $_.Trim() -ne '' -and $_ -ne 'null' })
       if ($k.EndsWith('[#]')) { $vs = @($vs | Where-Object { $_ -ne '0' }) }
@@ -560,7 +561,7 @@ function Field-Stats($rows, [string]$label) {
   if ($cold.Count) { Write-Host ('  其他欄位：' + ($cold -join '；')) }
 }
 function Probe-Fields {
-  Write-Host '--- 新欄位盤點 v1（只看泌尿科；只有有值台數、樣式與短代碼，沒有內容）---'
+  Write-Host '--- 新欄位盤點 v2（只看泌尿科；只有有值台數、樣式與短代碼，沒有內容）---'
   $today = (Get-Date).ToString('yyyy-MM-dd')
   try {
     $S = @(Sche-Raw $today)
@@ -582,6 +583,14 @@ function Probe-Fields {
     Field-Stats $it '首頁各房時間軸（detail_sche）'
     Field-Stats @($R | ForEach-Object { $o = $_ | Select-Object * -ExcludeProperty detail_sche; $o }) '首頁各房（房間本身）'
   } catch { Write-Host ('首頁讀不到：' + (Clean $_.Exception.Message 120)) }
+  # 加班可以問誰（2026-12-30 Tim：資訊室同意全院各房的刷手、流動護理師、麻護姓名、房號、預估結束；其他科病人資料不讀）：只統計人員／房號／時間欄位
+  try {
+    $only = '(?i)nurse|scrub|circ|wash|anae|anes|staff|emp|room|time|plan|act_|stat|shift|duty|班'
+    $A = @(Icc '/FormIccHomeDetail' @{ id_type_med = ''; stat_room = '' }); $ai = @()
+    foreach ($rm in $A) { $ai += @(Prop $rm 'detail_sche' | Where-Object { $null -ne $_ }) }
+    Field-Stats @($A | ForEach-Object { $_ | Select-Object * -ExcludeProperty detail_sche }) ('全院各房（房間本身，只看人員／房號／時間欄位）') $only
+    Field-Stats $ai '全院各房時間軸（只看人員／房號／時間欄位）' $only
+  } catch { Write-Host ('全院首頁讀不到：' + (Clean $_.Exception.Message 120)) }
 }
 
 if ($Probe) {
@@ -590,7 +599,7 @@ if ($Probe) {
   try { if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null } } catch {}
   try { Start-Transcript -LiteralPath $ProbeFile -Force | Out-Null; $tr = $true } catch {}
   $pv = ''; try { $pv = (Get-Item -LiteralPath $PSCommandPath).LastWriteTime.ToString('MM/dd HH:mm') } catch {}
-  Write-Host ('=== 智慧手術室測試（只讀、不上傳）=== 程式版本 ' + $pv + '（含新欄位盤點 v1）')
+  Write-Host ('=== 智慧手術室測試（只讀、不上傳）=== 程式版本 ' + $pv + '（含新欄位盤點 v2）')
   Write-Host ('API：' + $Cfg.LiveApi)
   try {
     $d = Collect -Show
