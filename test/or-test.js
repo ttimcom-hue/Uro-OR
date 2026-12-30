@@ -380,6 +380,8 @@ const server = http.createServer((req, res) => {
     { const t = await p.textContent('main'); assert.ok(/4 台刀種認不出來/.test(t) && /1 種認不出來/.test(t) && /假刀種Z/.test(t), '刀種對照：' + t.slice(0, 2000)); }
     { const h = await p.evaluate(() => erPredCell({ t: null, hold: 1, how: '先不接：病人還在吃' }, 0, { hold: '病人還在吃' }) + '|' + erPredCell({ t: 600, pos: 7, how: 'x' }, 1, {}));
       assert.ok(/先不接/.test(h) && /先不接原因/.test(h) && /全院約第 <b>7<\/b> 台/.test(h), '預估欄：全院第幾台、先不接原因：' + h); }
+    { const h = await p.evaluate(() => { LIVE.pcs = [{ pc: 'PC-NEW', ver: '12/30 18:00', ok: 0, why: 'rep', rj: Date.now() }, { pc: 'PC-OLD', ver: '', ok: Date.now(), why: '' }]; return livePcs(); });
+      assert.ok(/PC-NEW/.test(h) && /舊金鑰/.test(h) && /有電腦沒傳成/.test(h) && /PC-OLD<\/b> · <b>舊版<\/b>/.test(h), '列出每台院內電腦：' + h); }
     assert.ok(await p.$('select[data-tk="假刀種Z"]') && await p.$('[data-act="tkCopy"]'), '可以選、可以複製');
     assert.ok(/假刀種Z\t4 台\t認不出來/.test(await p.evaluate(() => liveTkText())), '複製的內容');
     await p.click('[data-act="tab"][data-k="plan"]');
