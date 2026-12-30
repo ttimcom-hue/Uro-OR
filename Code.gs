@@ -1032,7 +1032,8 @@ function orLive_(b){let r;try{r=orLive0_(b)}catch(x){const w=String(x&&x.message
   orPcNote_(b,o=>{delete o.rh;if(r&&r.skip){o.why='skip:'+r.skip;o.rj=Date.now()}else{o.ok=Date.now();o.why='';o.rj=0}});return r}
 function orRepOf_(key){try{const m=JSON.parse(PropertiesService.getScriptProperties().getProperty('orupRep')||'{}')||{};return !!(key&&m[sessHash_(String(key))])}catch(x){return false}}
 function orLive0_(b){const e=orTokEmail_(b.key);if(!e){orLiveRej_(b.key);throw new Error('auth')}const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];v.pc=orPc_(b.data&&b.data.pc);orTokSeen_(b.key,v.ver);
-  const lk=LockService.getScriptLock();lk.waitLock(10000);try{let o=null;try{o=JSON.parse(dataGet_(OR_LIVE_KEY)||'null')}catch(x){}
+  // 全站共用一把鎖（別人存刀表、行事曆時會佔住）：等不到 25 秒就回 busy，院內電腦 20 秒後重傳一次，再不行下一輪（約 5 分鐘）自動補（2026-12-30 Tim：鎖定逾時）
+  const lk=LockService.getScriptLock();if(!lk.tryLock(25000))return{skip:'busy'};try{let o=null;try{o=JSON.parse(dataGet_(OR_LIVE_KEY)||'null')}catch(x){}
   if(o&&o.date&&o.date>v.date)return{ts:o.ts,skip:'old'};
   if(o&&o.ver&&!v.ver&&v.ts-o.ts<15*6e4)return{ts:o.ts,skip:'oldver'};   // 新版電腦 15 分鐘內傳過，舊版那台（還沒自動更新）不蓋，畫面不會在新舊版之間跳
   if(o&&o.date===v.date&&o.pc&&v.pc&&o.pc!==v.pc&&v.ts-o.ts<5*6e4&&(o.rooms||[]).length>v.rooms.length)return{ts:o.ts,skip:'less'};
@@ -1061,7 +1062,8 @@ function orReq_(b){orReqAuth_(b);const e=sessEmail_(b.sess)||'',now=Date.now(),v
   const r={id:Utilities.getUuid().replace(/-/g,'').slice(0,20),ts:now,at:now,st:'wait',msg:'',by:(e&&meFor_(e).name)||e.split('@')[0]||'',day,n:n+1};dataSet_(OR_REQ_KEY,JSON.stringify(r));return r}
 function orReqGet_(b){orReqAuth_(b);return JSON.parse(dataGet_(OR_REQ_KEY)||'null')}
 // 多台院內電腦同時在等：先拿到的那台把狀態改成 got，其他台拿不到（不會兩台一起跑 HIS 匯入）
-function orReqPoll_(b){if(!orTokEmail_(b.key))throw new Error('auth');const lk=LockService.getScriptLock();lk.waitLock(10000);try{const v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');
+function orReqPoll_(b){if(!orTokEmail_(b.key))throw new Error('auth');{let v0=null;try{v0=JSON.parse(dataGet_(OR_REQ_KEY)||'null')}catch(x){}if(!v0||v0.st!=='wait'||Date.now()-v0.ts>OR_REQ_TTL)return null}   // 沒有待辦就不拿鎖
+  const lk=LockService.getScriptLock();if(!lk.tryLock(10000))return null;try{const v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');
   if(!v||v.st!=='wait'||Date.now()-v.ts>OR_REQ_TTL)return null;v.st='got';v.at=Date.now();v.pc=orPc_(b.pc);dataSet_(OR_REQ_KEY,JSON.stringify(v));return{id:v.id}}finally{lk.releaseLock()}}
 const orPc_=v=>String(v||'').replace(/[^\w-]/g,'').replace(/\d{6,}/g,m=>m.slice(-4)).slice(0,20);
 function orReqSt_(b){if(!orTokEmail_(b.key))throw new Error('auth');const st=String(b.st||'');if(!OR_REQ_ST.test(st))throw new Error('st');
