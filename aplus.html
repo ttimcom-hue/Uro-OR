@@ -316,12 +316,14 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
  <h2>🔄 刀表自動匯入<span class="where">院內電腦</span></h2>
  <p class="mut">每天 16:30 在院內電腦自動查 HIS 刀表（ope1100），拿掉病歷號和姓名後上傳，<a href="index.html">刀房調度板</a>就會自動匯入。它只按查詢和轉檔，不開單、不存檔、不存帳密；有人正在開單就跳過。</p>
  <div class="row"><button class="btn o" id="orSync">⬇ 下載刀表自動匯入（ZIP）</button><label class="mut"><input type="checkbox" id="orSyncKey" checked> 附上我的上傳金鑰（要登入核可帳號；每人同時 4 把有效，超過時停用最舊的那台）</label><span class="mut" id="orSyncMsg"></span></div>
+ <div class="row" style="margin-top:6px"><button class="btn" id="orSyncMin">⬇ 只有 HIS 匯入的精簡版（ZIP）</button><span class="mut" id="orSyncMinMsg"></span></div>
+ <p class="mut">精簡版只有 HIS 刀表匯入（沒有智慧手術室、不自動更新、不裝排程），解壓到 <code>or-sync-his</code> 資料夾，先雙擊 <code>or-auto-once.bat</code>。檔案清單與 SHA-256 見 <a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/his-tools/or-sync-%E8%B3%87%E8%A8%8A%E5%AE%A4%E5%AF%A9%E6%A0%B8.md" target="_blank" rel="noopener">資訊室審核說明</a>。<b>Horizon 遠端桌面曾經擋過這個 ZIP：資訊室放行前請只在辦公室電腦測，不要在 Horizon 下載。</b>附金鑰的勾選和上面同一個。</p>
  <ol>
   <li>登入後按上面下載（勾著「附上我的上傳金鑰」），解壓縮到固定資料夾，例如 <code>D:\tools\or-sync</code>。</li>
   <li>雙擊 <code>setup.bat</code>，看到 PASS 就好。從這時起，你在 HIS 按「轉檔」它就會自動上傳。</li>
   <li>打開 ope1100 主畫面（不要開單），雙擊 <code>or-auto-dryrun.bat</code>。它只看、不按，把結果貼給 Claude 確認。</li>
   <li>沒問題就雙擊 <code>or-auto-once.bat</code>，在旁邊看它跑一次。</li>
-  <li>最後雙擊 <code>install-or-auto.bat</code>，以後每天 16:30 自己跑。</li>
+  <li>這樣就好，不用再裝排程。以後每天 16:30～21:00，這台刀房程式開著又 3 分鐘沒人用，就會自己跑一次。裝好幾台也只會有一台跑。</li>
  </ol>
  <p class="mut">要登入 Windows、開著 ope1100 才會跑；螢幕鎖定、被登出或畫面不是空的，那一次會跳過。平常想馬上更新，用調度板的「🔄 馬上從 HIS 更新」。</p>
  <details>
@@ -536,14 +538,16 @@ $('#haiAhk').onclick=async()=>{const b=$('#haiAhk'),m=$('#haiAhkMsg');b.disabled
  b.disabled=false};
 /* ==/院內 AI== */
 /* ==刀表同步 or-sync ZIP（從 his-tools/or-sync 即時打包）== */
-const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.ps1','setup.bat','copy-or.ps1','copy-or.bat','install-or-sync.bat','uninstall-or-sync.bat','watch-hidden.vbs','README.txt','or-auto.ps1','or-auto-dryrun.bat','or-auto-once.bat','or-auto-run.bat','install-or-auto.ps1','install-or-auto.bat','uninstall-or-auto.bat','or-live.ps1','or-live-probe.bat','or-live-once.bat','or-live-run.bat','install-or-live.ps1','install-or-live.bat','uninstall-or-live.bat'];
-(function(){const _b=$('#orSync');if(!_b)return;_b.onclick=async()=>{const b=$('#orSync'),m=$('#orSyncMsg');b.disabled=true;m.textContent='準備中…';
- try{const files=await grabSet('his-tools/or-sync/',OR_SYNC,'or-sync/');let kmsg='';
+const OR_SYNC=['or-sync.ps1','or-sync-config.ini','setup.ps1','setup.bat','copy-or.ps1','copy-or.bat','install-or-sync.bat','uninstall-or-sync.bat','watch-hidden.vbs','README.txt','or-auto.ps1','or-auto-dryrun.bat','or-auto-once.bat','or-auto-run.bat','or-auto-wait.bat','install-or-auto.ps1','install-or-auto.bat','uninstall-or-auto.bat','or-live.ps1','or-live-probe.bat','or-live-once.bat','or-live-run.bat','install-or-live.ps1','install-or-live.bat','uninstall-or-live.bat'];
+/* Horizon 精簡版（2026-12-30）：只有 HIS 匯入，清單和 his-tools/or-sync-資訊室審核.md 一致（test/or-sync-files-test.js 比對） */
+const OR_SYNC_MIN=['or-auto.ps1','or-sync.ps1','or-sync-config.ini','or-auto-dryrun.bat','or-auto-once.bat','or-auto-run.bat','or-auto-wait.bat','README.txt'];
+[['#orSync','#orSyncMsg',OR_SYNC,'or-sync'],['#orSyncMin','#orSyncMinMsg',OR_SYNC_MIN,'or-sync-his']].forEach(([bid,mid,LIST,dir])=>{const _b=$(bid);if(!_b)return;_b.onclick=async()=>{const b=$(bid),m=$(mid);b.disabled=true;m.textContent='準備中…';
+ try{const files=await grabSet('his-tools/or-sync/',LIST,dir+'/');let kmsg='';
  /* 上傳金鑰：登入的核可帳號下載時才向後端產生（action ortok，只能上傳、讀不到資料），放進 ZIP 的 or-sync-key.ini；不寫進網頁或 repo */
- if($('#orSyncKey')&&$('#orSyncKey').checked){if(!(window.AUTH&&AUTH.signedIn&&AUTH.signedIn()))kmsg='，沒有附金鑰（要先登入）';else{try{const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:'',action:'ortok'}))});const j=await r.json();if(!j.ok)throw new Error(j.err==='auth'?'不是核可帳號或登入過期':j.err);files.push({name:'or-sync/or-sync-key.ini',data:new TextEncoder().encode('\uFEFF# 院內小工具下載時產生的上傳金鑰（只能上傳刀表與各房進度、讀不到資料）。不要貼到 LINE 或公開的地方。\r\nUploadKey = '+j.value.key+'\r\n')});kmsg='，已附上傳金鑰'}catch(x){kmsg='，沒有附金鑰（'+(x.message||x)+'）'}}}
- const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='or-sync.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案'+kmsg+'）'}
+ if($('#orSyncKey')&&$('#orSyncKey').checked){if(!(window.AUTH&&AUTH.signedIn&&AUTH.signedIn()))kmsg='，沒有附金鑰（要先登入）';else{try{const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body({token:'',action:'ortok'}))});const j=await r.json();if(!j.ok)throw new Error(j.err==='auth'?'不是核可帳號或登入過期':j.err);files.push({name:dir+'/or-sync-key.ini',data:new TextEncoder().encode('\uFEFF# 院內小工具下載時產生的上傳金鑰（只能上傳刀表與各房進度、讀不到資料）。不要貼到 LINE 或公開的地方。\r\nUploadKey = '+j.value.key+'\r\n')});kmsg='，已附上傳金鑰'}catch(x){kmsg='，沒有附金鑰（'+(x.message||x)+'）'}}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download=dir+'.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案'+kmsg+'）'}
  catch(e){m.textContent='下載失敗：'+(e.message||e)}
- b.disabled=false};})();
+ b.disabled=false}});
 /* ==/刀表同步== */
 /* 檢查報告匯出 report-batch ZIP */
 const RB_FILES=['report-batch.ps1','run-report-batch.ps1','run-report-batch.bat','report-batch-config.ini','report-batch-sources.example.json','README.txt'];

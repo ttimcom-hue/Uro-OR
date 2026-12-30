@@ -20,7 +20,7 @@ assert.ok(!list.some(f => /local|\.log$|out\//.test(f)), 'ZIP 不能包含個人
 const ini = fs.readFileSync(path.join(DIR, 'or-sync-config.ini'), 'utf8');
 assert.ok(/^UploadKey\s*=\s*$/m.test(ini), '設定檔範本的 UploadKey 要是空的');
 assert.ok(!list.includes('or-sync-key.ini'), '金鑰檔不能放 repo，只在下載時由後端產生');
-assert.ok(/action:'ortok'/.test(html) && /or-sync\/or-sync-key\.ini/.test(html) && /AUTH\.signedIn\(\)/.test(html), '登入的人下載時才向後端要金鑰、放進 ZIP');
+assert.ok(/action:'ortok'/.test(html) && /dir\+'\/or-sync-key\.ini'/.test(html) && /AUTH\.signedIn\(\)/.test(html), '登入的人下載時才向後端要金鑰、放進 ZIP');
 for (const f of ['or-live.ps1', 'or-sync.ps1']) assert.ok(/or-sync-key\.ini/.test(fs.readFileSync(path.join(DIR, f), 'utf8')) && /LastWriteTimeUtc/.test(fs.readFileSync(path.join(DIR, f), 'utf8')), f + ' 要讀 or-sync-key.ini（和 local 比較新的為準）');
 const gi = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
 assert.ok(/or-sync-local\.ini/.test(gi) && /or-sync-key\.ini/.test(gi), 'or-sync-local.ini、or-sync-key.ini 要在 .gitignore');
@@ -40,6 +40,20 @@ for (const bad of ['禁食存檔', '升級緊急刀', '清畫面']) assert.ok(!n
   const txt = JSON.stringify(want, null, 1) + '\n';
   if (process.argv.includes('--update')) fs.writeFileSync(mf, txt);
   assert.ok(fs.existsSync(mf) && fs.readFileSync(mf, 'utf8') === txt, 'his-tools/or-sync/manifest.json 和檔案不一致：跑 node test/or-sync-files-test.js --update');
+  // 給資訊室的審核說明（his-tools/or-sync-資訊室審核.md，不在 ZIP 裡）：檔案清單與 SHA-256 要和 manifest 一致
+  const rv = path.join(DIR, '..', 'or-sync-資訊室審核.md'), rt = fs.readFileSync(rv, 'utf8');
+  const tb = '<!-- hashes -->\n| 檔案 | SHA-256 |\n|---|---|\n' + list.map(f => '| `' + f + '` | `' + want.files[f] + '` |').join('\n') + '\n<!-- /hashes -->';
+  // Horizon 精簡版：只有 HIS 匯入（沒有 or-live、自動更新、排程）
+  const mm = html.match(/const OR_SYNC_MIN=\[([^\]]+)\]/); assert.ok(mm, 'aplus.html 要有精簡版清單 OR_SYNC_MIN');
+  const MIN = mm[1].split(',').map(x => x.trim().replace(/^'|'$/g, ''));
+  assert.ok(!MIN.some(f => /live|install|setup|watch/.test(f)), '精簡版不能有 or-live、排程、自動更新');
+  assert.ok(/or-auto\.ps1" -Run -Wait/.test(fs.readFileSync(path.join(DIR, 'or-auto-wait.bat'), 'utf8')), 'or-auto-wait.bat 只跑 -Run -Wait');
+  MIN.forEach(f => assert.ok(want.files[f], '精簡版的檔要在 ZIP 裡：' + f));
+  const tm = '<!-- min -->\n| 檔案 | SHA-256 |\n|---|---|\n' + MIN.map(f => '| `' + f + '` | `' + want.files[f] + '` |').join('\n') + '\n<!-- /min -->';
+  const rt2 = rt.replace(/<!-- hashes -->[\s\S]*<!-- \/hashes -->/, tb).replace(/<!-- min -->[\s\S]*<!-- \/min -->/, tm);
+  if (process.argv.includes('--update')) fs.writeFileSync(rv, rt2);
+  assert.ok(fs.readFileSync(rv, 'utf8') === rt2, 'or-sync-資訊室審核.md 的 SHA-256 和檔案不一致：跑 node test/or-sync-files-test.js --update');
+  assert.ok(!/or[0-9a-f]{40,}|UploadKey\s*=\s*\S/.test(rt), '審核說明不能有金鑰');
   assert.ok(!list.some(f => /local|key/.test(f)), '自動更新不能包含個人設定');
   const live = fs.readFileSync(path.join(DIR, 'or-live.ps1'), 'utf8');
   assert.ok(/-notmatch '\^\[\\w\.-\]\+\$' -or \$n -match 'local\|key'/.test(live), '自動更新只收一般檔名、不碰個人設定');

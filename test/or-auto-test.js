@@ -73,7 +73,7 @@ assert.strictEqual(post({ action: 'orReqPoll', key: k2 }).value, null, '沒有�
 const q1 = post({ action: 'orReq', sess: sOk, cmd: 'del C:\\', args: ['-x'] }).value;
 assert.ok(q1.id && q1.st === 'wait' && q1.by, JSON.stringify(q1));
 assert.ok(post({ action: 'orReq', sess: sOk }).value.dup, '還在等就不重複送');
-const pl = post({ action: 'orReqPoll', key: k2 }).value;
+const pl = post({ action: 'orReqPoll', key: k2, rdy: 2 }).value;
 assert.deepStrictEqual(pl, { id: q1.id }, '院內只拿到 id，不帶任何指令或參數：' + JSON.stringify(pl));
 assert.strictEqual(post({ action: 'orReqPoll', key: k1b }).value, null, '多台電腦：先拿到的那台接走，別台拿不到（不會兩台一起跑）');
 assert.strictEqual(post({ action: 'orReqSt', key: k2, id: q1.id, st: 'rm' }).err, 'st', '狀態只能是固定幾種');
@@ -104,4 +104,51 @@ assert.strictEqual(store['days/2030-01-05'].cases.length, 3, '沒被清空');
 { const g = store['orauto/guard']; assert.ok(g.length === 2 && g[0].k === 'days/2030-01-05' && g[0].n === 3 && g[0].by && g[0].pg === '（舊版網頁）', JSON.stringify(g)); }
 assert.ok(post({ key: 'days/2030-01-04', value: { cases: [] } }).ok, '1 台清成 0 可以');
 assert.ok(post({ key: 'days/2030-01-05', value: { cases: [{ room: '5' }] } }).ok, '改成 1 台可以');
-console.log('刀表自動上傳測試通過（含遠端馬上更新）');
+// 9. 多台院內電腦（2026-12-30）：馬上更新優先給刀房程式開著又沒人用的那台，沒跑成換下一台；傍晚匯入一天只由一台認領
+ctx.Utilities.formatDate = (d, tz, f) => { const t = new Date(d.getTime() + 8 * 36e5).toISOString(); return f === 'HH:mm' ? t.slice(11, 16) : f === 'yyyy-MM-dd HH:mm' ? t.slice(0, 10) + ' ' + t.slice(11, 16) : t.slice(0, 10); };
+at(864e5);
+props.orlivePcs = JSON.stringify({ 'PC-A': { at: now, his: { r: 2 } }, 'PC-B': { at: now, his: { r: 1 } }, 'PC-C': { at: now, his: { r: 0 } } });
+{ const q = post({ action: 'orReq', sess: sOk }).value; assert.ok(q.id && q.st === 'wait', JSON.stringify(q));
+  const poll = (pc, rdy, why) => post({ action: 'orReqPoll', key: k2, pc, rdy, why }).value;
+  assert.strictEqual(poll('PC-C', 0, '刀房程式（ope1100）沒開'), null, '刀房程式沒開的不給'); assert.ok(/PC-C 不能跑：刀房程式/.test(store['orauto/req'].msg), store['orauto/req'].msg);
+  assert.strictEqual(poll('PC-B', 1), null, '有人在用的先等 2 分鐘，讓沒人用的先拿');
+  assert.deepStrictEqual(poll('PC-A', 2), { id: q.id }, '沒人用的那台馬上拿到');
+  post({ action: 'orReqSt', key: k2, id: q.id, st: 'skip', msg: '倒數時有人按了取消', pc: 'PC-A' });
+  let v = store['orauto/req']; assert.ok(v.st === 'wait' && v.no.includes('PC-A') && /PC-A 沒跑成.*換別台/.test(v.msg), '取消了換下一台：' + JSON.stringify(v));
+  assert.strictEqual(poll('PC-A', 2), null, '試過的那台不再給'); assert.strictEqual(poll('PC-B', 1), null, '換手後一樣先等 2 分鐘');
+  at(2.5 * 6e4); assert.deepStrictEqual(poll('PC-B', 1), { id: q.id }, '沒有沒人用的電腦就給有人在用的那台（照樣等沒人用、倒數）');
+  assert.deepStrictEqual(post({ action: 'orReqSt', key: k2, id: q.id, st: 'run', pc: 'PC-A' }).value, { stop: 1 }, '已經換給別台，舊的那台不能再回報');
+  post({ action: 'orReqSt', key: k2, id: q.id, st: 'done', msg: '合併後 30 列', pc: 'PC-B' });
+  v = store['orauto/req']; assert.ok(v.st === 'done' && v.pc === 'PC-B', JSON.stringify(v));
+  assert.ok(JSON.parse(props.orlivePcs)['PC-B'].hok > 0, '記下最後成功是哪台');
+  // 接走後太久沒回報（跑到一半 20 分鐘）：換下一台
+  at(6 * 6e4); const q2 = post({ action: 'orReq', sess: sOk }).value; poll('PC-A', 2); post({ action: 'orReqSt', key: k2, id: q2.id, st: 'run', msg: '查 12/31', pc: 'PC-A' });
+  props.orlivePcs = JSON.stringify(Object.assign(JSON.parse(props.orlivePcs), { 'PC-B': { at: now + 21 * 6e4, his: { r: 2 } } }));
+  at(21 * 6e4); assert.strictEqual(poll('PC-B', 2), null); v = store['orauto/req']; assert.ok(v.st === 'wait' && v.no.includes('PC-A') && /太久沒回報/.test(v.msg), JSON.stringify(v));
+  assert.deepStrictEqual(poll('PC-B', 2), { id: q2.id }, '換手後別台接得到');
+  post({ action: 'orReqSt', key: k2, id: q2.id, st: 'fail', msg: '停止：找不到主畫面', pc: 'PC-B' });
+  assert.strictEqual(store['orauto/req'].st, 'fail', '沒有別台在線就照原結果（不會一直等）'); }
+// 傍晚匯入認領（orClaim_）：一天一份；別台在跑就等、成功了都不動；沒跑成或 15 分鐘沒回報才換手
+{ const cl = (pc, op, x) => post(Object.assign({ action: 'orClaim', key: k2, pc, op, day: '2027-01-05' }, x || {}));
+  now = Date.UTC(2027, 0, 5, 8, 40); ctx.NOW = now;   // 台北 16:40
+  assert.strictEqual(post({ action: 'orClaim', key: 'or-fake', pc: 'PC-A', day: '2027-01-05' }).err, 'auth');
+  assert.strictEqual(cl('PC-A', 'take', { day: '明天' }).err, 'day');
+  assert.deepStrictEqual(cl('PC-A', 'peek').value, { free: 1 });
+  assert.deepStrictEqual(cl('PC-A', 'take').value, { go: 1 });
+  assert.deepStrictEqual(cl('PC-B', 'take').value, { busy: 'PC-A' }, '別台在跑就等'); assert.deepStrictEqual(cl('PC-B', 'peek').value, { busy: 'PC-A' });
+  assert.deepStrictEqual(cl('PC-B', 'end', { st: 'done' }).value, { stop: 1 }, '不是自己認領的不能回報');
+  assert.deepStrictEqual(cl('PC-A', 'take').value, { go: 1 }, '自己再拿一次照樣可以');
+  cl('PC-A', 'end', { st: 'skip', msg: '倒數時有人按了取消 90000001' }); assert.ok(!/\d{6,}/.test(store['orauto/claim'].msg));
+  assert.deepStrictEqual(cl('PC-B', 'take').value, { go: 1 }, '取消了換下一台');
+  cl('PC-B', 'end', { st: 'run', msg: '查 01/05' }); cl('PC-B', 'end', { st: 'done', msg: '完成' });
+  assert.deepStrictEqual(cl('PC-C', 'take').value.done, 'PC-B', '今天成功過就都不動'); assert.strictEqual(cl('PC-C', 'peek').value.done, 'PC-B');
+  assert.ok(JSON.parse(props.orlivePcs)['PC-B'].hok > 0);
+  const d2 = (pc, op) => cl(pc, op, { day: '2027-01-06' });
+  at(864e5); d2('PC-A', 'take'); at(16 * 6e4); assert.deepStrictEqual(d2('PC-B', 'take').value, { go: 1 }, '15 分鐘沒回報就換手'); assert.ok(store['orauto/claim'].no.includes('PC-A'));
+  // 手動 or-auto-run（例如 Horizon 遠端桌面）16:30 後成功也算今天；16:30 前不算
+  now = Date.UTC(2027, 0, 7, 2, 0); ctx.NOW = now; cl('PC-H', 'done', { day: '2027-01-07' }); assert.notStrictEqual(store['orauto/claim'].day, '2027-01-07', '早上手動不算傍晚那次');
+  now = Date.UTC(2027, 0, 7, 9, 0); ctx.NOW = now; cl('PC-H', 'done', { day: '2027-01-07' });
+  assert.ok(store['orauto/claim'].day === '2027-01-07' && store['orauto/claim'].st === 'done' && store['orauto/claim'].pc === 'PC-H', JSON.stringify(store['orauto/claim']));
+  assert.strictEqual(cl('PC-A', 'take', { day: '2027-01-07' }).value.done, 'PC-H');
+  assert.ok(!get({ key: 'orauto/claim' }).value, '公開讀不到'); }
+console.log('刀表自動上傳測試通過（含遠端馬上更新、多台院內電腦）');

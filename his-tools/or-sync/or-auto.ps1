@@ -3,6 +3,7 @@
   [switch]$Once,          # 跑一次：只查下一個上班日（週一到五）的科別刀表、轉檔一次（給你在旁邊看）
   [string]$Date = '',     # 配合 -Once 指定日期：1151228 或 2026-12-28
   [switch]$Run,           # 正式：逐日查今天 −DaysBefore ～ +DaysAfter，再查黃主任，最後合併上傳（沒加 -Now＝排程，只在 Times 的時間動作）
+  [switch]$Wait,          # 配合 -Run：開著等（Horizon 遠端桌面登入後雙擊 or-auto-wait.bat）：等到 AutoTimes、刀房程式開著才照排程規則跑，最晚等到 AutoUntil
   [switch]$Now,           # 配合 -Run：手動或遠端「馬上從 HIS 更新」，不看排程時間
   [string]$ConfigPath
 )
@@ -41,8 +42,9 @@ $A = @{
   SheetSec    = 60           # 轉檔開了 Excel 後最多等幾秒的完成訊息或匯出檔
   ReactSec    = 15           # 按轉檔後幾秒內完全沒反應（沒新視窗、檔案沒動）就改用 BM_CLICK 再按一次（只一次）；補按後同樣秒數還是沒反應就停（手動按一兩秒就會出 Calc）
   CloseCalc   = $true        # 關掉這次新開、標題「無標題」的 OpenOffice Calc 視窗
-  Times       = '16:30'      # 排程只在這些時間動作（2026-12-30 Tim：每天只留 16:30，其他時間用調度板「馬上從 HIS 更新」）；舊排程 07:30、12:30 照樣觸發，但到時間會自己跳過
-  IdleMin     = 10           # 排程：電腦要幾分鐘沒人動鍵盤滑鼠才開始（共用電腦，有人在用就延後）
+  Times       = '16:30'      # 排程從這個時間開始（2026-12-30 Tim：每天傍晚一次，其他時間用調度板「馬上從 HIS 更新」）；舊排程 07:30、12:30 照樣觸發，但到時間會自己跳過
+  Until       = '21:00'      # 排程到這個時間為止：16:30 起哪台院內電腦刀房程式開著、剛好沒人用就由它跑（多台只跑一台，當天成功過就都不跑）
+  IdleMin     = 3            # 排程（2026-12-30 改 3：HIS 放著 10～20 分鐘就會登出）：電腦要幾分鐘沒人動鍵盤滑鼠才開始（共用電腦，有人在用就延後）
   IdleWaitMin = 40           # 排程：最多等幾分鐘沒人用；等不到這輪就跳過
   CountSec    = 30           # 排程：開始前倒數幾秒（視窗可按「取消」）；0＝不倒數
 }
@@ -178,7 +180,29 @@ function Xl-Tsv($wb) {
   $null
 }
 function Responsive([IntPtr]$h) { $res = [IntPtr]::Zero; [OA]::SendMessageTimeout($h, 0, [IntPtr]::Zero, [IntPtr]::Zero, 2, 2000, [ref]$res) -ne [IntPtr]::Zero }
-function Stop-Run([string]$why) { Log ('停止：' + $why); exit 3 }
+function Stop-Run([string]$why) { Log ('停止：' + $why); Claim-End 'fail' $why; exit 3 }
+# ---------- 多台院內電腦：每天傍晚只由一台跑（Code.gs orClaim_；只送日期、電腦名稱、狀態，不收指令） ----------
+# 變數名不能和下面的 $up 撞名（PowerShell 不分大小寫）
+$script:Claim = ''; $script:UpCfg = @{ UploadUrl = ''; UploadKey = '' }
+function Read-Up {
+  $fs = @((Join-Path $Root 'or-sync-config.ini'))
+  $fs += @(@((Join-Path $Root 'or-sync-local.ini'), (Join-Path $Root 'or-sync-key.ini')) | Where-Object { Test-Path -LiteralPath $_ } | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc })
+  if ($ConfigPath) { $fs = @($ConfigPath) }
+  foreach ($f in $fs) { if (-not (Test-Path -LiteralPath $f)) { continue }; foreach ($l in Get-Content -LiteralPath $f -Encoding UTF8) { if ($l -match '^\s*(UploadUrl|UploadKey)\s*=\s*(\S+)\s*$') { $script:UpCfg[$Matches[1]] = $Matches[2] } } }
+}
+function Claim-Api([string]$op, [string]$st, [string]$msg) {
+  if (-not $script:UpCfg.UploadKey -or -not $script:UpCfg.UploadUrl) { return $null }
+  $o = [ordered]@{ action = 'orClaim'; token = ''; key = $script:UpCfg.UploadKey; op = $op; day = (Get-Date).ToString('yyyy-MM-dd'); pc = [string]$env:COMPUTERNAME }
+  if ($st) { $o.st = $st; $o.msg = (([string]$msg) -replace '\d{6,}', '#') }
+  $r = Invoke-RestMethod -Uri $script:UpCfg.UploadUrl -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($o | ConvertTo-Json -Compress))) -TimeoutSec 30
+  if (-not $r.ok) { throw ('後端拒絕：' + [string]$r.err) }
+  return $r.value
+}
+function Claim-End([string]$st, [string]$msg) {
+  if (-not $script:Claim) { return }
+  if ($st -ne 'run') { $script:Claim = '' }
+  try { [void](Claim-Api 'end' $st $msg) } catch { Log ('回報給其他院內電腦失敗：' + $_.Exception.Message) }
+}
 function Locked { $d = [OA]::OpenInputDesktop(0, $false, 0x0100); if ($d -eq [IntPtr]::Zero) { return $true }; [void][OA]::CloseDesktop($d); $false }
 
 # 背景工作按 UI 自動化 Invoke（按鈕或選單可能開出對話框，會卡住呼叫的程式，所以另開一個工作來按）
@@ -481,26 +505,53 @@ $mxA = New-Object System.Threading.Mutex($false, 'Local\UroORAuto'); $gotA = $fa
 try { $gotA = $mxA.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $gotA = $true }
 if (-not $gotA) { Log '另一輪 or-auto 正在跑（排程或遠端要求），這次跳過。'; exit 0 }
 $OkFile = Join-Path $Root 'out\or-auto-ok.txt'
+if ($Run -and $Wait -and -not $Now) {
+  # 開著等：每分鐘看一次時間和刀房程式，不動任何東西；到 Until 還等不到就結束
+  $said = ''
+  while ($true) {
+    $nm = (Get-Date).Hour * 60 + (Get-Date).Minute; $st0 = 16 * 60 + 30; $en0 = 21 * 60
+    if (($A.Times -split ',')[0].Trim() -match '^(\d{1,2}):(\d{2})$') { $st0 = [int]$Matches[1] * 60 + [int]$Matches[2] }
+    if ($A.Until -match '^(\d{1,2}):(\d{2})$') { $en0 = [int]$Matches[1] * 60 + [int]$Matches[2] }
+    if ($nm -gt $en0) { Log ('已經過了 ' + $A.Until + '，今天不等了。'); exit 0 }
+    $w0 = if ($nm -lt $st0 - 5) { '等到 ' + $A.Times + ' 再跑' } elseif ((Find-Main) -eq [IntPtr]::Zero) { '等刀房程式（ope1100 新版主畫面）開好' } else { '' }
+    if (-not $w0) { break }
+    if ($w0 -ne $said) { $said = $w0; Log ('開著等：' + $w0 + '（這段時間什麼都不按；關掉這個視窗就停）') }
+    Start-Sleep -Seconds 60
+  }
+}
 if ($Run -and -not $Now) {
-  # 排程（沒加 -Now）只在 Times 的時間前 5 分～後 50 分動作：已裝的舊排程（07:30、12:30）不用重裝，到時間會自己跳過
-  $nowM = (Get-Date).Hour * 60 + (Get-Date).Minute; $hit = $false
-  foreach ($t in ($A.Times -split ',')) { if ($t.Trim() -match '^(\d{1,2}):(\d{2})$') { $m = [int]$Matches[1] * 60 + [int]$Matches[2]; if ($nowM -ge $m - 5 -and $nowM -le $m + 50) { $hit = $true } } }
-  if (-not $hit) { Log ('現在不在排程時間（' + $A.Times + '），這輪跳過；要馬上更新請用調度板「馬上從 HIS 更新」或 or-auto-run.bat。'); exit 0 }
+  # 排程（沒加 -Now）只在 Times ～ Until 之間動作（前 5 分鐘起算）：已裝的舊排程（07:30、12:30）不用重裝，到時間會自己跳過
+  $nowM = (Get-Date).Hour * 60 + (Get-Date).Minute; $hit = $false; $endM = 21 * 60
+  if ($A.Until -match '^(\d{1,2}):(\d{2})$') { $endM = [int]$Matches[1] * 60 + [int]$Matches[2] }
+  foreach ($t in ($A.Times -split ',')) { if ($t.Trim() -match '^(\d{1,2}):(\d{2})$') { $m = [int]$Matches[1] * 60 + [int]$Matches[2]; if ($nowM -ge $m - 5 -and $nowM -le [Math]::Max($endM, $m + 50)) { $hit = $true } } }
+  if (-not $hit) { Log ('現在不在排程時間（' + $A.Times + '～' + $A.Until + '），這輪跳過；要馬上更新請用調度板「馬上從 HIS 更新」或 or-auto-run.bat。'); exit 0 }
 }
 if ($Run -and -not (Test-Path -LiteralPath $OkFile)) { Log '這台電腦還沒有成功跑完一次 or-auto-once（含上傳），排程先不動作。'; exit 0 }
 if (Locked) { Stop-Run '螢幕鎖定中' }
 # 排程（共用電腦）：ope1100 沒開就跳過；要一段時間沒人動鍵盤滑鼠才開始，先倒數（可取消）；有人在用就延後
 if ($Run) {
   if ((Find-Main) -eq [IntPtr]::Zero) { Log ('ope1100 新版主畫面沒開（' + $script:mainNote + '），這輪跳過；不會自動開、不輸入帳密。'); exit 0 }
-  $go = $false
+  if (-not $Now) { Read-Up }
+  $go = $false; $saidBusy = ''
   for ($w = 0; $w -lt $A.IdleWaitMin; $w++) {   # 約每分鐘看一次
+    if (-not $Now -and $script:UpCfg.UploadKey) {   # 排程：別台今天已經成功就不動（也不跳倒數）
+      $c = $null; try { $c = Claim-Api 'peek' } catch { Log ('問不到其他院內電腦的狀態（' + $_.Exception.Message + '），照這台自己的判斷跑') }
+      if ($c -and $c.done) { Log ('今天 ' + $c.done + ' 已經從 HIS 更新好了，這台不用跑。'); exit 0 }
+      if ($c -and $c.busy -and $saidBusy -ne $c.busy) { $saidBusy = [string]$c.busy; Log ($c.busy + ' 正在跑，這台先等（它沒跑成才換這台）。') }
+    }
     $idle = [OA]::IdleMs() / 60000
-    if ($idle -ge $A.IdleMin) {
+    if ($idle -ge $A.IdleMin -and -not ($c -and $c.busy)) {
+      if (-not $Now -and $script:UpCfg.UploadKey) {
+        $c = $null; try { $c = Claim-Api 'take' } catch { Log ('認領失敗（' + $_.Exception.Message + '），照這台自己的判斷跑'); $c = [pscustomobject]@{ go = 1 } }
+        if ($c -and $c.done) { Log ('今天 ' + $c.done + ' 已經從 HIS 更新好了，這台不用跑。'); exit 0 }
+        if ($c -and -not $c.go) { Start-Sleep -Seconds 60; continue }   # 沒回值＝後端還是舊版：照這台自己的判斷跑
+        $script:Claim = 'x'; Log '這台認領今天的 HIS 匯入（其他院內電腦不會再跑）。'
+      }
       if ($A.CountSec -le 0) { $go = $true; break }
       $cr = [OA]::Countdown($A.CountSec, ' 秒後自動查 HIS 刀表（約 10 分鐘），期間請不要操作 ope1100。' + "`n" + '要用電腦請按「取消」；直接開始用也可以，這輪會延後。')
-      if ($cr -eq 1) { Log '倒數時有人按了取消，這輪不跑。'; exit 0 }
+      if ($cr -eq 1) { Log '倒數時有人按了取消，這輪不跑。'; Claim-End 'skip' '倒數時有人按了取消'; exit 0 }
       if ($cr -eq 0) { $go = $true; break }
-      Log '倒數時有人在用電腦，延後。'
+      Log '倒數時有人在用電腦，延後。'; Claim-End 'skip' '倒數時有人在用電腦'
     }
     Start-Sleep -Seconds 60
   }
@@ -526,8 +577,8 @@ foreach ($mn in @('科別查詢', '醫師查詢')) { $mt = Menu-Target $main $mn
 $fe = Form-Empty $main
 Log ('主畫面是否空白：' + $(if ($fe) { '否，' + $fe } else { '是' }))
 if ($DryRun) { Log '試跑結束，什麼都沒填、沒按。請把這段貼回給 Claude。'; exit 0 }
-if ($fe) { Log ('主畫面不是空的（' + $fe + '），你可能正在開單，這輪跳過、不清畫面。'); exit 0 }
-if ($open.Count) { Log '已經開著「瀏覽」名單視窗，分不出哪個是這次查的，這輪跳過。請先關掉名單視窗。'; exit 0 }
+if ($fe) { Log ('主畫面不是空的（' + $fe + '），你可能正在開單，這輪跳過、不清畫面。'); Claim-End 'skip' '主畫面不是空的'; exit 0 }
+if ($open.Count) { Log '已經開著「瀏覽」名單視窗，分不出哪個是這次查的，這輪跳過。請先關掉名單視窗。'; Claim-End 'skip' '開著瀏覽名單視窗'; exit 0 }
 if (-not $dept -or -not $dateBox) { Stop-Run '找不到醫師科別或預定手術日欄位' }
 
 $today = (Get-Date).Date
@@ -542,6 +593,7 @@ $cut = $false
 foreach ($d in $days) {
   if (++$n -gt $A.MaxQueries) { Log '已達每輪查詢上限'; break }
   if ($Run -and [OA]::LastInput() -ne $tIn) { Log '有人開始用電腦，這輪先停（已查完的照常上傳，下一輪再補）。'; $cut = $true; break }
+  Claim-End 'run' ('查 ' + $d.ToString('MM/dd'))
   Set-Combo $dateBox (Date-Rx $d) ('{0:000}{1:00}{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day) ('預定手術日 ' + $d.ToString('MM/dd'))
   Query-Export $main '科別查詢' ($d.ToString('MM/dd') + ' 科別')
   Start-Sleep -Seconds $A.GapSec
@@ -564,5 +616,7 @@ if ($up -and $Once -and -not (Test-Path -LiteralPath $OkFile)) {
   [IO.File]::WriteAllText($OkFile, (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' or-auto-once 成功上傳', (New-Object Text.UTF8Encoding($false)))
   Log '第一次成功上傳：之後排程（install-or-auto）才會自動跑。'
 }
+if ($Now -and $up -and -not $cut) { Read-Up; try { [void](Claim-Api 'done') } catch {} }   # 手動／遠端在 16:30 後成功也算今天成功，別台傍晚就不再跑
+if ($up -and -not $cut) { Claim-End 'done' '完成' } elseif ($up) { Claim-End 'skip' '有人開始用電腦，查到一半' } else { Claim-End 'fail' '沒有上傳成功' }
 Log '完成。'
 exit 0
