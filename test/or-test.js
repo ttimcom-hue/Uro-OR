@@ -16,7 +16,7 @@ function api(method, q, body) {
     const b = JSON.parse(body || '{}');
     if (b.action === 'setMany') { b.items.forEach(x => { db[x.key] = x.value; }); return { ok: true }; }
     if (b.action === 'cancerImport') { cancerN++; return { ok: true, value: { newN: 0 } }; }
-    if (b.action === 'orLiveGet') return { ok: true, value: orLive && orLive.ts > (+b.since || 0) ? orLive : orLive && { ts: orLive.ts } };
+    if (b.action === 'orLiveGet') { const lv = orLive && orLive.rooms && !orLive.noTd ? Object.assign({ tdv: true }, orLive, { rooms: orLive.rooms.map(x => x.yd ? x : Object.assign({ td: true }, x)) }) : orLive; return { ok: true, value: lv && lv.ts > (+b.since || 0) ? lv : lv && { ts: lv.ts } }; }
     if (b.action === 'orReq') { if (orReq && Date.now() - orReq.ts < 3e5) return { ok: false, err: 'wait' }; orReqN++; orReq = { id: 'r' + orReqN, ts: Date.now(), at: Date.now(), st: 'wait', msg: '' }; return { ok: true, value: orReq }; }
     if (b.action === 'orReqGet') return { ok: true, value: orReq };
     if (b.action === 'orGet') return { ok: true, value: orAuto && orAuto.ts > (+b.since || 0) ? orAuto : orAuto && { ts: orAuto.ts } };
@@ -303,6 +303,19 @@ const server = http.createServer((req, res) => {
     for (let t = 0; t < 20 && hydA(); t++) await p.waitForTimeout(300);
     const hx2 = db['days/' + today].cases.find(c => c.id === 'hx2');
     assert.ok(!hydA() && hx2 && hx2.lv && hx2.lv.as === '16:02', '病人代碼對上：自動合併、實際時間帶過去：' + JSON.stringify(hx2));
+    // 昨天的刀混進首頁（院內核對今天名單沒對到 → 沒 td）：不自動加；之前誤加、沒人動過的自動拿掉
+    const yd = { r: 'R3', s: '假昨天', op: 'TURP', t: '排刀(常規)', ps: '17:30', pe: '', as: '17:40', ae: '19:00' };
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 700, rooms: orLive.rooms.concat([Object.assign({ yd: 1 }, yd)]) });
+    await p.evaluate(async () => { await liveCheck(true); }); await p.waitForTimeout(1500);
+    assert.ok(!db['days/' + today].cases.some(c => c.surgeon === '假昨天'), '確認不是今天的刀不自動加');
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 800, rooms: orLive.rooms.map(x => x.yd ? Object.assign({}, yd) : x) });
+    await p.evaluate(async () => { await liveCheck(true); });
+    for (let t = 0; t < 20 && !db['days/' + today].cases.some(c => c.surgeon === '假昨天'); t++) await p.waitForTimeout(300);
+    assert.ok(db['days/' + today].cases.some(c => c.surgeon === '假昨天'), '（模擬舊版誤加）');
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 900, rooms: orLive.rooms.map(x => x.s === '假昨天' ? Object.assign({ yd: 1 }, yd) : x) });
+    await p.evaluate(async () => { await liveCheck(true); });
+    for (let t = 0; t < 20 && db['days/' + today].cases.some(c => c.surgeon === '假昨天'); t++) await p.waitForTimeout(300);
+    assert.ok(!db['days/' + today].cases.some(c => c.surgeon === '假昨天'), '誤加的昨天的刀、沒人動過 → 自動拿掉');
     // 過去日期（LIVE.past，只有房號）：昨天的刀改成實際開的房，對不到的不動
     { const y0 = new Date(Date.now() - 864e5), yd = `${y0.getFullYear()}-${String(y0.getMonth() + 1).padStart(2, '0')}-${String(y0.getDate()).padStart(2, '0')}`;
       db['days/' + yd] = { date: yd, ts: Date.now(), cases: [{ id: 'lp1', room: '5', order: 1, surgeon: '假主治', procs: ['PCNL'], note: '昨天備註' }, { id: 'lp2', room: '6', order: 1, surgeon: '假庚', procs: ['RIRS'] }] };

@@ -37,6 +37,7 @@ const data = { date: '2026-12-28', rooms: [{ r: 'R5', s: '假主治', op: 'TURP'
 assert.strictEqual(post({ action: 'orLive', key: 'or-fake', data }).err, 'auth');
 assert.strictEqual(post({ action: 'orLive', key: sOk, data }).err, 'auth', '登入 sess 不能當上傳金鑰');
 assert.ok(/function Mrn-Code[\s\S]*% 4096/.test(require('fs').readFileSync(require('path').join(__dirname,'..','his-tools/or-sync/or-live.ps1'),'utf8')), 'or-live 病歷號在院內換成 4 位代碼');
+{ const ps = require('fs').readFileSync(require('path').join(__dirname, '..', 'his-tools/or-sync/or-live.ps1'), 'utf8'); assert.ok(ps.includes('今天術房清單核對') && ps.includes("$rw['td'] = $true"), 'or-live 用今天的術房清單確認是今天的刀'); }
 // 2. 白名單：多的欄位（姓名、病歷號、診斷）丟掉；6 位以上數字拒收；日期格式不對拒收
 const up = post({ action: 'orLive', key, data });
 assert.ok(up.ok && up.value.ts, JSON.stringify(up));
