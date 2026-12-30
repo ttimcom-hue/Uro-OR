@@ -113,7 +113,7 @@ function Keys($o) { if ($null -eq $o) { return '(無)' }; return (($o.PSObject.P
 # 只讀的 POST（院內直連，不走 proxy）；回傳 Data。失敗丟出例外（訊息不含資料內容）
 # 唯一送請求到院內系統的地方（只 POST 查詢）；病患手術資訊（imedtac IDB patientFindByParams）只在 -Probe 的來源比較用
 function IccRaw([string]$url, [string]$qs, $body) {
-  if ($url -notmatch '/(SysFormPara01|FormIccHomeDetail|ListIccChartPatiDetail|ListIccHomeCountDetail|ListOpSche|ListOpBooking|imedtac/IDB/patientFindByParams)$') { throw '不在允許的查詢清單' }
+  if ($url -notmatch '/(SysFormPara01|FormIccHomeDetail|ListIccChartPatiDetail|ListIccHomeCountDetail|ListOpSche|ListOpBooking|moreOpEquip|imedtac/IDB/patientFindByParams)$') { throw '不在允許的查詢清單' }
   $wc = New-Object System.Net.WebClient
   $wc.Proxy = $null
   $wc.Encoding = [Text.Encoding]::UTF8
@@ -509,13 +509,99 @@ function Probe-Er {
   Write-Host ('合併去重後：緊急 ' + @($u.Values | Where-Object { $_ -eq 'u' }).Count + '、一般急 ' + @($u.Values | Where-Object { $_ -eq 'g' }).Count + '、認不出來 ' + @($u.Values | Where-Object { $_ -eq '?' }).Count)
 }
 
+# 新欄位盤點（2026-12-30 Tim：資訊室同意六項都做＝器材、預估／清房時間、麻醉與刷手流動人員、ICU 訂床、癌症註記、同意書簽署）：只在 -Probe 跑，只讀、不上傳。
+# 只印各欄位「有值幾台」與去識別化樣式（數字→9、中文字→字、英文字母→a），不印內容；只有六項相關或旗標類欄位的短代碼（Y/N、GA、已簽這種）才印原值與台數，人員欄位只印樣式和指紋。只看泌尿科。
+function Shape([string]$v) {
+  $s = $v.Trim(); if ($s.Length -gt 40) { $s = $s.Substring(0, 40) + '…' }
+  $s = [regex]::Replace($s, '\d', '9'); $s = [regex]::Replace($s, '[\u3400-\u9fff\uf900-\ufaff]', '字'); $s = [regex]::Replace($s, '[A-Za-z]', 'a')
+  return [regex]::Replace($s, '(.)\1{2,}', [System.Text.RegularExpressions.MatchEvaluator] { param($m) $m.Groups[1].Value + '{' + $m.Length + '}' })
+}
+function Flat-Into($o, [string]$pre, $acc) {
+  foreach ($p in $o.PSObject.Properties) {
+    $n = $pre + $p.Name; $v = $p.Value
+    if ($v -is [pscustomobject]) { Flat-Into $v ($n + '.') $acc }
+    elseif ($v -is [array]) { $acc[$n + '[#]'] = @([string]$v.Count); foreach ($e in $v) { if ($e -is [pscustomobject]) { Flat-Into $e ($n + '[].') $acc } elseif ($null -ne $e) { if (-not $acc.ContainsKey($n + '[]')) { $acc[$n + '[]'] = @() }; $acc[$n + '[]'] += [string]$e } } }
+    elseif ($null -ne $v) { if (-not $acc.ContainsKey($n)) { $acc[$n] = @() }; $acc[$n] += [string]$v }
+  }
+}
+$script:FieldHot = '(?i)equi|instr|device|remark|memo|note|mins|plan|clean|turn|anae|anes|nurse|scrub|circ|wash|icu|cancer|sign|consent|agree|book|special|shift|duty|class|staff|emp|doc|班'
+$script:FieldFlag = '(?i)^is_|_yn$|flag|sign|consent|agree|icu|cancer|type|stat|kind|level|class|shift'   # 只有這類旗標欄位才印中文短值（例：已簽、全麻）；人員欄位一律不印值
+$script:FieldStaff = '(?i)nurse|scrub|circ|wash|anae|anes|staff|emp|doc|med|vs'
+function H4([string]$t) { [uint32]$h = 2166136261; foreach ($ch in $t.ToCharArray()) { $h = [uint32]((([uint64]($h -bxor [uint32][int]$ch)) * 16777619) % 4294967296) }; return ('{0:x4}' -f ($h -band 0xffff)) }
+$script:FieldPii = '(?i)pati|^pt|_pt|mrn|ident|card|chart|rec|bed|birth|sex|gender|age|diag|idno|ssn|tel|phone|mobile|addr|^name|\.name|_name|name_|memo|remark|note|text|desc'
+function Field-Stats($rows, [string]$label, [string]$Only = '') {
+  $L = @($rows | Where-Object { $null -ne $_ }); Write-Host ($label + '：' + $L.Count + ' 筆')
+  if (-not $L.Count) { return }
+  $G = [ordered]@{}
+  foreach ($x in $L) {
+    $acc = @{}; Flat-Into $x '' $acc
+    foreach ($k in $acc.Keys) {
+      if ($Only -and $k -notmatch $Only) { continue }   # 全院：只看人員、房號、時間欄位，其他科病人資料連樣式都不印
+      if (-not $G.Contains($k)) { $G[$k] = @{ n = 0; sh = @{}; cat = @{}; all = @{} } }
+      $vs = @($acc[$k] | Where-Object { $_ -ne $null -and $_.Trim() -ne '' -and $_ -ne 'null' })
+      if ($k.EndsWith('[#]')) { $vs = @($vs | Where-Object { $_ -ne '0' }) }
+      if (-not $vs.Count) { continue }
+      $G[$k].n++
+      foreach ($v in $vs) {
+        $G[$k].all[$v.Trim()] = 1
+        $sh = Shape $v; if ($G[$k].sh.Count -lt 4 -or $G[$k].sh.ContainsKey($sh)) { $G[$k].sh[$sh] = 1 + [int]$G[$k].sh[$sh] }
+        $c = $v.Trim(); if (($k -match $script:FieldHot -or $k -match $script:FieldFlag) -and $k -notmatch $script:FieldPii -and ($k -notmatch $script:FieldStaff -or $k -match '(?i)type|kind|method|mode') -and $c.Length -le 6 -and $c -notmatch '\d{4}' -and ($c -match '^[A-Za-z0-9 ._:/+-]*$' -or $k -match $script:FieldFlag)) { $G[$k].cat[$c] = 1 + [int]$G[$k].cat[$c] } else { $G[$k].cat['…'] = 99 }
+      }
+    }
+  }
+  $hot = @(); $cold = @()
+  foreach ($k in $G.Keys) {
+    $fs = $G[$k]; $line = $k + ' 有值 ' + $fs.n + '/' + $L.Count
+    if ($fs.n) {
+      if ($fs.cat.Count -le 8 -and -not $fs.cat.ContainsKey('…')) { $line += ' 值：' + (($fs.cat.Keys | Sort-Object | ForEach-Object { $_ + '×' + $fs.cat[$_] }) -join '、') }
+      else { $line += ' 樣式：' + (($fs.sh.Keys | Sort-Object { -$fs.sh[$_] } | Select-Object -First 4 | ForEach-Object { $_ + '×' + $fs.sh[$_] }) -join '、') }
+    }
+    if ($fs.n -and $k -match $script:FieldStaff -and $k -match $script:FieldPii) { $line += '（' + $fs.all.Count + ' 種不同的值，指紋 ' + (H4 ((@($fs.all.Keys) | Sort-Object) -join '|')) + '：隔幾小時再跑一次，指紋變了＝有隨換班更新）' }
+    if ($k -match $script:FieldHot) { $hot += ('  ★ ' + $line) } else { $cold += $line }
+  }
+  foreach ($h in ($hot | Sort-Object)) { Write-Host $h }
+  if ($cold.Count) { Write-Host ('  其他欄位：' + ($cold -join '；')) }
+}
+function Probe-Fields {
+  Write-Host '--- 新欄位盤點 v2（只看泌尿科；只有有值台數、樣式與短代碼，沒有內容）---'
+  $today = (Get-Date).ToString('yyyy-MM-dd')
+  try {
+    $S = @(Sche-Raw $today)
+    Field-Stats $S ('術房清單 ' + $today)
+    $T = @(Sche-Raw ((Get-Date).AddDays(1).ToString('yyyy-MM-dd'))); if ($T.Count) { Field-Stats $T '術房清單 明天' } else { Write-Host '術房清單 明天：0 筆' }
+    $sids = @($S | ForEach-Object { [string](Prop $_ 'scheduleid') } | Where-Object { $_ } | Select-Object -First 30)
+    $D = @(); $E = @(); $eqErr = ''
+    foreach ($sid in $sids) {
+      try { $D += @(Icc '/ListIccChartPatiDetail' @{ date_op = $today; scheduleid = $sid }) } catch {}
+      if (-not $eqErr) { try { $E += @(Icc '/moreOpEquip' @{ date_op = $today; scheduleid = $sid }) } catch { $eqErr = Clean $_.Exception.Message 100 } }
+    }
+    Field-Stats $D ('每台細節（ListIccChartPatiDetail）今天')
+    if ($eqErr) { Write-Host ('器材清單（moreOpEquip）：讀不到 ' + $eqErr) } else { Field-Stats $E '器材清單（moreOpEquip）今天，每筆＝一項器材' }
+  } catch { Write-Host ('術房清單讀不到：' + (Clean $_.Exception.Message 120)) }
+  try {
+    if (-not $script:Dept) { $script:Dept = Find-Dept }
+    $R = @(Icc '/FormIccHomeDetail' @{ id_type_med = $script:Dept; stat_room = '' }); $it = @()
+    foreach ($rm in $R) { $it += @(Prop $rm 'detail_sche' | Where-Object { $null -ne $_ }) }
+    Field-Stats $it '首頁各房時間軸（detail_sche）'
+    Field-Stats @($R | ForEach-Object { $o = $_ | Select-Object * -ExcludeProperty detail_sche; $o }) '首頁各房（房間本身）'
+  } catch { Write-Host ('首頁讀不到：' + (Clean $_.Exception.Message 120)) }
+  # 加班可以問誰（2026-12-30 Tim：資訊室同意全院各房的刷手、流動護理師、麻護姓名、房號、預估結束；其他科病人資料不讀）：只統計人員／房號／時間欄位
+  try {
+    $only = '(?i)nurse|scrub|circ|wash|anae|anes|staff|emp|room|time|plan|act_|stat|shift|duty|班'
+    $A = @(Icc '/FormIccHomeDetail' @{ id_type_med = ''; stat_room = '' }); $ai = @()
+    foreach ($rm in $A) { $ai += @(Prop $rm 'detail_sche' | Where-Object { $null -ne $_ }) }
+    Field-Stats @($A | ForEach-Object { $_ | Select-Object * -ExcludeProperty detail_sche }) ('全院各房（房間本身，只看人員／房號／時間欄位）') $only
+    Field-Stats $ai '全院各房時間軸（只看人員／房號／時間欄位）' $only
+  } catch { Write-Host ('全院首頁讀不到：' + (Clean $_.Exception.Message 120)) }
+}
+
 if ($Probe) {
   # 邊跑邊存到 out\or-live-probe.txt（中途斷掉也留得住；內容和畫面一樣，沒有姓名、病歷號），跑完用記事本打開方便複製
   $ProbeFile = Join-Path $OutDir 'or-live-probe.txt'; $tr = $false
   try { if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null } } catch {}
   try { Start-Transcript -LiteralPath $ProbeFile -Force | Out-Null; $tr = $true } catch {}
   $pv = ''; try { $pv = (Get-Item -LiteralPath $PSCommandPath).LastWriteTime.ToString('MM/dd HH:mm') } catch {}
-  Write-Host ('=== 智慧手術室測試（只讀、不上傳）=== 程式版本 ' + $pv)
+  Write-Host ('=== 智慧手術室測試（只讀、不上傳）=== 程式版本 ' + $pv + '（含新欄位盤點 v2）')
   Write-Host ('API：' + $Cfg.LiveApi)
   try {
     $d = Collect -Show
@@ -529,6 +615,8 @@ if ($Probe) {
   } catch { Write-Host ('失敗：' + (Clean $_.Exception.Message 160)) }
   Write-Host ''
   try { Probe-Er } catch { Write-Host ('急診刀來源比較失敗：' + (Clean $_.Exception.Message 160)) }
+  Write-Host ''
+  try { Probe-Fields } catch { Write-Host ('新欄位盤點失敗：' + (Clean $_.Exception.Message 160)) }
   Write-Host ''
   Write-Host ('=== 測試完成（程式版本 ' + $pv + '）===')
   if ($tr) { try { Stop-Transcript | Out-Null } catch {}; try { Start-Process notepad.exe -ArgumentList ('"' + $ProbeFile + '"') } catch {} }
