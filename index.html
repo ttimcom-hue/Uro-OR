@@ -822,16 +822,16 @@ function liveUnRow(c){const er=/急|777/.test(c.t||'');const head=`${esc(c.r)} �
 /* 刀表沒有這位主治的刀自動加進調度板（2026-12-30 Tim：可以自動帶入嗎）：標「自動加」，可以刪；刪了不會再加回來（day.lvAuto 記過）。急診刀、R29 不加。之後 HIS 匯入同一台會合併（mergeCases 認 src） */
 function liveAutoAdd(L,M){let ch=false;day.lvAuto=day.lvAuto||{};day.lvLk=day.lvLk||{};
  L.forEach((x,i)=>{if(M.has(i)||/急|777/.test(x.t||'')||!x.s)return;const r=liveRid(x.r);if(!/^[\w-]{1,6}$/.test(r)||r==='ER'||LIVE_NO.has(r))return;const k=liveRowK(x);if(day.lvAuto[k])return;
-  if((day.cases||[]).some(c=>!c.del&&c.src!=='智慧手術室'&&liveSur(c.surgeon,x.s)))return;   // 刀表有這位主治（HIS 的刀）就不自動加，給按鈕對應
-  const c={id:nid(),date:day.date,room:r,hisRoom:r,surgeon:x.s,procs:[x.op||'（智慧手術室）'],spec:[],md:null,order:Math.max(0,...day.cases.filter(y=>String(y.room)===r).map(y=>y.order||0))+1,src:'智慧手術室'};
+  const used=new Set(M.values()),dup=(day.cases||[]).filter(c=>!c.del&&!c.eve&&c.src!=='智慧手術室'&&!LIVE_NO.has(String(c.room))&&!used.has(c)&&liveSur(c.surgeon,x.s)).map(c=>c.id);   // 2026-12-30 Tim「都自動匯入」：同主治但術式對不上也加，標可能重複、留一鍵合併，不硬配
+  const c={id:nid(),date:day.date,room:r,hisRoom:r,surgeon:x.s,procs:[x.op||'（智慧手術室）'],spec:[],md:null,order:Math.max(0,...day.cases.filter(y=>String(y.room)===r).map(y=>y.order||0))+1,src:'智慧手術室'};if(dup.length)c.dup=dup;
   day.cases.push(c);day.lvAuto[k]=c.id;day.lvLk[k]=c.id;M.set(i,c);ch=true});return ch}
 function liveIdx(){if(!liveOn())return null;liveSync();return LIVEX}
 const liveDone=v=>!!(v&&(v.ae||(v.as&&!(v.run&&day&&day.date===localISO()))));
 const liveSt=c=>c.ae?`✓ ${esc(c.as||'')}–${esc(c.ae)}`:c.run?`● 手術中 ${esc(c.as)} 起`:c.as?`✓ ${esc(c.as)} 開始`:'';
 const liveV=id=>{const c=(day&&day.cases||[]).find(x=>x.id===id);const v=c&&c.lv;if(!v||!v.as||LIVE_NO.has(String(c.room)))return null;return day.date===localISO()?v:{...v,run:false}};
-function liveTag(id){const c=(day&&day.cases||[]).find(x=>x.id===id),a=c&&c.src==='智慧手術室'?'<i class="tag" title="HIS 刀表沒有、從智慧手術室自動加的；不要可以刪掉，不會再加回來">🤖 自動加</i>':'';const v=liveV(id);if(!v)return a;return a+`<i class="tag ${v.run?'lrun':'ldone'}" title="智慧手術室">${liveSt(v)}</i>`}
+function liveTag(id){const c=(day&&day.cases||[]).find(x=>x.id===id),dp=c&&c.dup?(day.cases||[]).filter(y=>c.dup.includes(y.id)&&!y.del):[];const a=c&&c.src==='智慧手術室'?(dp.length?`<i class="tag r" title="智慧手術室有、刀表同主治的刀術式寫法對不上；確定是同一台就按合併">🤖 自動加・可能重複</i>${dp.map(y=>`<button class="btn s" data-act="liveMerge" data-id="${esc(c.id)}" data-to="${esc(y.id)}">＝R${esc(y.room)} ${esc((y.procs||[]).join('＋').slice(0,20))}，合併</button>`).join(' ')}`:'<i class="tag" title="HIS 刀表沒有、從智慧手術室自動加的；不要可以刪掉，不會再加回來">🤖 自動加</i>'):'';const v=liveV(id);if(!v)return a;return a+`<i class="tag ${v.run?'lrun':'ldone'}" title="智慧手術室">${liveSt(v)}</i>`}
 function liveCls(id){const v=liveV(id);return!v?'':v.run?' lv-run':' lv-done'}
-function liveRm(id){if(LIVE_NO.has(String(id)))return'';const cs=(day&&day.cases||[]).filter(c=>!c.eve&&!c.del&&String(c.room)===String(id));if(!cs.some(c=>c.lv&&c.lv.as))return'';const vs=cs.map(c=>liveV(c.id)),run=vs.find(v=>v&&v.run),d=vs.filter(v=>v&&!v.run).length;
+function liveRm(id){if(LIVE_NO.has(String(id)))return'';const cs=(day&&day.cases||[]).filter(c=>!c.eve&&!c.del&&!(c.dup&&c.dup.length)&&String(c.room)===String(id));if(!cs.some(c=>c.lv&&c.lv.as))return'';const vs=cs.map(c=>liveV(c.id)),run=vs.find(v=>v&&v.run),d=vs.filter(v=>v&&!v.run).length;
  return`<span class="lvr${run?' run':''}" title="智慧手術室：${d}/${cs.length} 台完成">${run?'🔴 '+esc(run.as):d===cs.length?'✅':`⏳ ${d}/${cs.length}`}</span>`}
 /* 急診刀分頁同步：智慧手術室的本科急診刀對到急診刀表（先認 e.lvK，再認同主治＋術式）；排了房 → 已排房、完成 → 完成（只在智慧手術室那邊變了才改）；對不到、還沒完成的自動加一筆（送單日＋送單時＋主治和 HIS 匯入同一套辨識，之後貼 HIS 不會重複） */
 const liveErK=q=>[q.s,q.op,q.ad||'',q.ps||''].join('|');
@@ -1351,6 +1351,7 @@ function addCases(byDate){const dates=Object.keys(byDate);if(!dates.length)retur
 function act(k,b){const id=b.dataset.id,i=+b.dataset.i;
  if(k==='tab'){tab=b.dataset.k;try{history.replaceState(null,'','#'+tab)}catch(e){}if(tab==='er')loadER();render();try{window.scrollTo(0,0)}catch(e){}return}
  if(k==='pick'){$('#file').click();return}
+ if(k==='liveMerge'){const a=byId(id),t=byId(b.dataset.to);if(!a||!t)return;day.lvLk=day.lvLk||{};for(const [kk,v] of Object.entries(day.lvAuto||{}))if(v===a.id)day.lvLk[kk]=t.id;if(a.lv&&!t.lv)t.lv=a.lv;day.cases=day.cases.filter(x=>x!==a);renum(a.room);LIVEX=null;saveDay();render();return}
  if(k==='liveLink'||k==='liveAdd'){const key=b.dataset.k;if(!key||!day)return;day.lvLk=day.lvLk||{};if(k==='liveAdd'){const [r,s,op]=key.split('|');const c={id:nid(),date:day.date,room:r,hisRoom:r,surgeon:s||'未定',procs:[op||'（智慧手術室）'],spec:[],md:null,order:Math.max(0,...day.cases.filter(x=>String(x.room)===r).map(x=>x.order||0))+1,src:'智慧手術室'};day.cases.push(c);day.lvLk[key]=c.id;(day.lvAuto=day.lvAuto||{})[key]=c.id}else day.lvLk[key]=id;LIVEX=null;saveDay();render();return}
  if(k==='copy'){const t=$('#line');const done=()=>{const p=$('#copied');if(p)p.textContent='已複製，可貼到 LINE 群組。'};try{navigator.clipboard.writeText(t.value).then(done,()=>{t.select();document.execCommand('copy');done()})}catch(e){t.select();document.execCommand('copy');done()}return}
  if(k==='cfgCopy'){const t=$('#cfgjson');try{navigator.clipboard.writeText(t.value).then(()=>{$('#cfgmsg').textContent='已複製'},()=>{t.select()})}catch(e){t.select()}return}
