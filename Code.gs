@@ -950,11 +950,13 @@ function testData_(v){try{return /假主治|"測[甲乙丙丁戊己庚辛]"/.tes
 // ===== 刀房調度板自動匯入（院內電腦 his-tools/or-sync → 這裡 → 調度板） =====
 // 上傳金鑰只能上傳刀表（不是登入，讀不到任何資料）；每人一把，重新產生就取代舊的，365 天失效。
 // 刀表只收去識別化的文字（病歷號、姓名已換成「—」）：裡面還有 8–10 位數字（疑似病歷號）就拒收。存在私人 key orauto/latest，只有核可帳號讀得到。
-const OR_AUTO_KEY='orauto/latest',OR_TOK_DAYS=365;
+const OR_AUTO_KEY='orauto/latest',OR_TOK_DAYS=365,OR_TOK_N=4;
 function orTok_(sess){const e=sessEmail_(sess);if(!e||!canPHI_(sess))throw new Error('auth');const P=PropertiesService.getScriptProperties();
-  const old=P.getProperty('orupE:'+e);if(old){P.deleteProperty('orup:'+old);orRepAdd_(P,old)}
+  // 每人最多 OR_TOK_N 把同時有效（2026-12-30 Tim：多裝幾台院內電腦，避免有人用或被關機）；超過才停用最舊的
+  const raw=P.getProperty('orupE:'+e)||'';let hs=[];try{hs=raw.charAt(0)==='['?JSON.parse(raw):raw?[raw]:[]}catch(x){hs=raw?[raw]:[]}
+  while(hs.length>=OR_TOK_N){const old=hs.shift();P.deleteProperty('orup:'+old);orRepAdd_(P,old)}
   const tok='or'+Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),h=sessHash_(tok),exp=Date.now()+OR_TOK_DAYS*864e5;
-  P.setProperty('orup:'+h,JSON.stringify({e,exp}));P.setProperty('orupE:'+e,h);return{key:tok,exp}}
+  hs.push(h);P.setProperty('orup:'+h,JSON.stringify({e,exp}));P.setProperty('orupE:'+e,JSON.stringify(hs));return{key:tok,exp}}
 // 換新金鑰時記下舊金鑰的雜湊（最近 8 把、只有雜湊和時間），院內電腦還拿舊的來傳時調度板能說「金鑰已換新」而不是只說沒更新
 // ===== 手術訓練項目小幫手（his-tools/train-item）：每人的術式對照（手術名稱→訓練項目代碼）存在自己的 user/<email> 的 ti =====
 // 院內電腦用個人金鑰（下載 ZIP 時產生、只能讀寫自己的對照）；只收手術名稱和代碼（'-'＝選了不選），8 位以上數字（疑似病歷號）拒收。
@@ -985,7 +987,13 @@ function orLiveClean_(d){const S=(v,n)=>{const t=String(v==null?'':v).replace(/[
 // 明天的術房清單（ListOpSche）：台數、是否連兩次一樣（stable）、第一次出現的時間（yyyy-MM-dd HH:mm），每台只有房號、主刀、術式、刀種、時間
 function orLiveTmr_(t,S,H){if(!t||!/^\d{4}-\d{2}-\d{2}$/.test(String(t.date||'')))return null;const R=(Array.isArray(t.rows)?t.rows:[]).slice(0,200);
   return{date:t.date,n:R.length,stable:!!t.stable,src:/^(術房清單|排程狀態)$/.test(String(t.src||''))?t.src:'',first:/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(t.first||''))?t.first:'',rows:R.map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps)}))}}
-function orLive_(b){const e=orTokEmail_(b.key);if(!e){orLiveRej_(b.key);throw new Error('auth')}const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];dataSet_(OR_LIVE_KEY,JSON.stringify(v));return{ts:v.ts}}
+// 多台院內電腦同時上傳（2026-12-30）：日期比較舊的不收；別台 5 分鐘內傳過、這台各房比較少（讀失敗或首頁還是昨天）就不蓋；這台沒帶過去日期／明天就沿用上一份的
+function orLive_(b){const e=orTokEmail_(b.key);if(!e){orLiveRej_(b.key);throw new Error('auth')}const v=orLiveClean_(b.data);v.ts=Date.now();v.by=meFor_(e).name||e.split('@')[0];v.pc=orPc_(b.data&&b.data.pc);
+  const lk=LockService.getScriptLock();lk.waitLock(10000);try{let o=null;try{o=JSON.parse(dataGet_(OR_LIVE_KEY)||'null')}catch(x){}
+  if(o&&o.date&&o.date>v.date)return{ts:o.ts,skip:'old'};
+  if(o&&o.date===v.date&&o.pc&&v.pc&&o.pc!==v.pc&&v.ts-o.ts<5*6e4&&(o.rooms||[]).length>v.rooms.length)return{ts:o.ts,skip:'less'};
+  if(o){if(!v.past.length&&Array.isArray(o.past))v.past=o.past;if(!v.tmr&&o.tmr)v.tmr=o.tmr}
+  dataSet_(OR_LIVE_KEY,JSON.stringify(v));return{ts:v.ts}}finally{lk.releaseLock()}}
 // 院內電腦有送、但金鑰不對（rep＝已換新的舊金鑰、bad＝不認得）：只記時間與原因，5 分鐘寫一次
 function orLiveRej_(key){try{const P=PropertiesService.getScriptProperties(),now=Date.now(),o=JSON.parse(P.getProperty('orliveRej')||'null');let m={};try{m=JSON.parse(P.getProperty('orupRep')||'{}')||{}}catch(x){}const h=key?sessHash_(String(key)):'',why=h&&m[h]?'rep':'bad';if(o&&o.why===why&&now-o.ts<5*6e4)return;P.setProperty('orliveRej',JSON.stringify({ts:now,why,rep:h&&m[h]||0}))}catch(x){}}
 function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');let rj=null;try{rj=JSON.parse(PropertiesService.getScriptProperties().getProperty('orliveRej')||'null')}catch(x){}if(rj&&v&&rj.ts<v.ts)rj=null;
@@ -1000,8 +1008,10 @@ function orReq_(b){orReqAuth_(b);const e=sessEmail_(b.sess)||'',now=Date.now(),v
   const day=Utilities.formatDate(new Date(now),'Asia/Taipei','yyyy-MM-dd'),n=v&&v.day===day?(+v.n||0):0;if(n>=OR_REQ_MAX)throw new Error('limit');
   const r={id:Utilities.getUuid().replace(/-/g,'').slice(0,20),ts:now,at:now,st:'wait',msg:'',by:(e&&meFor_(e).name)||e.split('@')[0]||'',day,n:n+1};dataSet_(OR_REQ_KEY,JSON.stringify(r));return r}
 function orReqGet_(b){orReqAuth_(b);return JSON.parse(dataGet_(OR_REQ_KEY)||'null')}
-function orReqPoll_(b){if(!orTokEmail_(b.key))throw new Error('auth');const v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');
-  if(!v||v.st!=='wait'||Date.now()-v.ts>OR_REQ_TTL)return null;return{id:v.id}}
+// 多台院內電腦同時在等：先拿到的那台把狀態改成 got，其他台拿不到（不會兩台一起跑 HIS 匯入）
+function orReqPoll_(b){if(!orTokEmail_(b.key))throw new Error('auth');const lk=LockService.getScriptLock();lk.waitLock(10000);try{const v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');
+  if(!v||v.st!=='wait'||Date.now()-v.ts>OR_REQ_TTL)return null;v.st='got';v.at=Date.now();v.pc=orPc_(b.pc);dataSet_(OR_REQ_KEY,JSON.stringify(v));return{id:v.id}}finally{lk.releaseLock()}}
+const orPc_=v=>String(v||'').replace(/[^\w-]/g,'').replace(/\d{6,}/g,m=>m.slice(-4)).slice(0,20);
 function orReqSt_(b){if(!orTokEmail_(b.key))throw new Error('auth');const st=String(b.st||'');if(!OR_REQ_ST.test(st))throw new Error('st');
   const v=JSON.parse(dataGet_(OR_REQ_KEY)||'null');if(!v||v.id!==String(b.id||''))return null;
   v.st=st;v.msg=String(b.msg==null?'':b.msg).replace(/[\r\n\t]+/g,' ').replace(/\d{6,}/g,'#').trim().slice(0,120);v.at=Date.now();dataSet_(OR_REQ_KEY,JSON.stringify(v));return{ok:1}}

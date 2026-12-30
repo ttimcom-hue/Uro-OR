@@ -71,10 +71,15 @@ assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sOk, since: g.ts }).val
 // 3b. 換新金鑰後院內電腦還拿舊的來傳：拒收，但記下「舊金鑰」時間，調度板讀得到原因（不記內容）
 {
   const g0 = post({ action: 'orLiveGet', sess: sOk }).value;
+  // 多台院內電腦：同一人最多 4 把同時有效，第 5 把才停用最舊的
+  const kb = post({ action: 'ortok', sess: sOk }).value.key;
+  assert.ok(post({ action: 'orLive', key, data }).ok && post({ action: 'orLive', key: kb, data }).ok, '兩台各自的金鑰都能傳');
+  post({ action: 'ortok', sess: sOk }); post({ action: 'ortok', sess: sOk });
   const key2 = post({ action: 'ortok', sess: sOk }).value.key;
   assert.strictEqual(post({ action: 'orLive', key, data }).err, 'auth', '舊金鑰失效');
-  const g1 = post({ action: 'orLiveGet', sess: sOk, since: g0.ts }).value;
+  const g1 = post({ action: 'orLiveGet', sess: sOk, since: store['orauto/live'].ts }).value;
   assert.ok(g1.rej && g1.rej.why === 'rep' && g1.rej.ts > 0 && g1.rej.rep > 0 && !g1.rooms, '舊金鑰被拒要回原因：' + JSON.stringify(g1));
+  assert.ok(post({ action: 'orLive', key: kb, data }).ok, '第二舊的還能用');
   assert.ok(!/測試甲|90000001/.test(JSON.stringify(props)), '拒收時不記內容');
   delete props.orliveRej;
   post({ action: 'orLive', key: 'or-nope', data });
@@ -116,3 +121,20 @@ assert.ok(/PastDays  = 3/.test(src2) && /function Past/.test(src2), '過去日�
 assert.ok(/這次不上傳各房/.test(src2) && /不是今天的刀/.test(src2), '首頁還是昨天的進度時不上傳各房');
 assert.ok(/AddDays\(-2\)/.test(src2) && /seenSid/.test(src2), '前兩天申請還沒開的急診刀也列');
 console.log('各房即時進度測試通過');
+
+// 多台院內電腦同時上傳：日期舊的不收；別台 5 分鐘內傳過、這台各房比較少就不蓋；沒帶過去日期就沿用
+{
+  const ka = post({ action: 'ortok', sess: sOk }).value.key, kc = post({ action: 'ortok', sess: sOk }).value.key;
+  const base = { date: '2026-12-30', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', ps: '08:30', as: '08:40' }, { r: 'R6', s: '假乙', op: 'URS', ps: '09:00' }], past: [{ date: '2026-12-29', rows: [{ r: 'R16', s: '假主治', op: 'TURP' }] }], pc: 'PC-A' };
+  assert.ok(post({ action: 'orLive', key: ka, data: base }).ok);
+  assert.strictEqual(store['orauto/live'].pc, 'PC-A');
+  const r1 = post({ action: 'orLive', key: kc, data: Object.assign({}, base, { rooms: [], past: [], pc: 'PC-B' }) }).value;
+  assert.strictEqual(r1.skip, 'less', '別台剛傳過比較完整的，不蓋');
+  assert.strictEqual(store['orauto/live'].rooms.length, 2);
+  assert.strictEqual(post({ action: 'orLive', key: kc, data: Object.assign({}, base, { date: '2026-12-29', pc: 'PC-B' }) }).value.skip, 'old', '日期舊的不收');
+  assert.ok(post({ action: 'orLive', key: kc, data: Object.assign({}, base, { past: [], pc: 'PC-B' }) }).ok);
+  assert.ok(store['orauto/live'].pc === 'PC-B' && store['orauto/live'].past.length === 1, '一樣完整就收，沒帶過去日期沿用上一份');
+  assert.strictEqual(post({ action: 'orLive', key: kc, data: Object.assign({}, base, { pc: 'PC 1234567' }) }).ok, true, '電腦名稱有長數字不擋上傳');
+  assert.ok(!/\d{6,}/.test(store['orauto/live'].pc), store['orauto/live'].pc);
+  console.log('多台院內電腦上傳測試通過');
+}

@@ -55,9 +55,12 @@ assert.strictEqual(post({ action: 'orGet', sess: k1 }).err, 'auth', '上傳金�
 const g = post({ action: 'orGet', sess: sOk }).value;
 assert.ok(g.txt === deid && g.ts === up.value.ts && g.by, JSON.stringify(g));
 assert.deepStrictEqual(post({ action: 'orGet', sess: sOk, since: g.ts }).value, { ts: g.ts });
-// 5. 重新產生：舊金鑰失效
+// 5. 重新產生：每人最多 4 把同時有效（多台院內電腦），超過才停用最舊的
+const k1b = post({ action: 'ortok', sess: sOk }).value.key;
+assert.ok(post({ action: 'orUp', key: k1, text: deid }).ok, '多台電腦：舊的一把還能用');
+post({ action: 'ortok', sess: sOk }); post({ action: 'ortok', sess: sOk });
 const k2 = post({ action: 'ortok', sess: sOk }).value.key;
-assert.strictEqual(post({ action: 'orUp', key: k1, text: deid }).err, 'auth', '舊金鑰失效');
+assert.strictEqual(post({ action: 'orUp', key: k1, text: deid }).err, 'auth', '舊金鑰失效（超過 4 把停用最舊的）');
 assert.ok(post({ action: 'orUp', key: k2, text: deid }).ok);
 // 6. 遠端「馬上從 HIS 更新」：核可帳號才能按；院內只拿得到固定請求的 id（不帶指令）；5 分鐘一次、每天 10 次；30 分鐘沒人接作廢；進度訊息遮病歷號
 ctx.Utilities.formatDate = d => d.toISOString().slice(0, 10);
@@ -72,6 +75,7 @@ assert.ok(q1.id && q1.st === 'wait' && q1.by, JSON.stringify(q1));
 assert.ok(post({ action: 'orReq', sess: sOk }).value.dup, '還在等就不重複送');
 const pl = post({ action: 'orReqPoll', key: k2 }).value;
 assert.deepStrictEqual(pl, { id: q1.id }, '院內只拿到 id，不帶任何指令或參數：' + JSON.stringify(pl));
+assert.strictEqual(post({ action: 'orReqPoll', key: k1b }).value, null, '多台電腦：先拿到的那台接走，別台拿不到（不會兩台一起跑）');
 assert.strictEqual(post({ action: 'orReqSt', key: k2, id: q1.id, st: 'rm' }).err, 'st', '狀態只能是固定幾種');
 assert.strictEqual(post({ action: 'orReqSt', key: sOk, id: q1.id, st: 'got' }).err, 'auth', '登入 sess 不能回報');
 post({ action: 'orReqSt', key: k2, id: q1.id, st: 'got', msg: '院內電腦收到' });

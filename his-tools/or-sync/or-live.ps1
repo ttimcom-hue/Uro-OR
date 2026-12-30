@@ -365,6 +365,7 @@ function Upload($data) {
   $json = [ordered]@{ token = ''; action = 'orLive'; key = $Cfg.UploadKey; data = $data } | ConvertTo-Json -Compress -Depth 6
   $r = Invoke-RestMethod -Uri $Cfg.UploadUrl -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60
   if (-not $r.ok) { Log ('上傳被拒：' + (Clean $r.err 60)); return $false }
+  if ($r.value -and $r.value.skip) { Log ('別台剛傳過比較完整的資料，這次沒蓋掉（' + $r.value.skip + '）') }
   return $true
 }
 
@@ -397,6 +398,7 @@ function Run-One {
   $ph = 3; try { $ph = [Math]::Max(1, [double]$Cfg.PastHours) } catch {}
   if (-not $script:PastAt -or ($now0 - $script:PastAt).TotalHours -ge $ph) { try { $script:Past = @(Past); $script:PastAt = $now0 } catch { Log ('過去日期的術房清單讀不到：' + (Clean $_.Exception.Message 120)) } }
   if ($script:Past.Count) { $d.past = $script:Past }
+  $d.pc = [string]$env:COMPUTERNAME   # 哪台電腦傳的（可以多台同時裝，調度板寫出最後是哪台）
   try { $d.ver = (Get-Item -LiteralPath $PSCommandPath).LastWriteTime.ToString('MM/dd HH:mm') } catch {}   # 院內程式最後更新時間（自動更新後會變）
   $j = $d | ConvertTo-Json -Compress -Depth 6
   $now = Get-Date
@@ -437,7 +439,7 @@ function Req-Tick {
     } elseif ($last -and $last -ne $j.sent) { $j.sent = $last; Req-Post $j.id 'run' $last }
     return
   }
-  $q = Req-Api ([ordered]@{ action = 'orReqPoll' })
+  $q = Req-Api ([ordered]@{ action = 'orReqPoll'; pc = [string]$env:COMPUTERNAME })
   if (-not $q -or -not $q.id) { return }
   $id = [string]$q.id
   if ($id -notmatch '^[A-Za-z0-9]{6,40}$' -or $id -eq $script:ReqSeen) { return }
