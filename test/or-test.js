@@ -284,7 +284,7 @@ const server = http.createServer((req, res) => {
     await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); }); await p.waitForTimeout(1500);
     assert.ok(!db['days/' + today].cases.some(c => c.surgeon === '假寅'), '刪掉後不會再自動加回來');
     // 同主治但術式對不上 → 也自動加、標可能重複、按合併
-    { const d = JSON.parse(JSON.stringify(db['days/' + today])); d.cases.push({ id: 'hx1', date: today, room: '7', surgeon: '假主治', procs: ['URS'], spec: [], order: 1 }, { id: 'hx2', date: today, room: '7', surgeon: '假主治', procs: ['DJ change'], spec: [], order: 2, pt: '990777' }, { id: 'hx3', date: today, room: '7', surgeon: '假主治', procs: ['Cystolitholapaxy'], spec: [], order: 3, pt: '990555' }, { id: 'ev1', date: today, room: '?', surgeon: '假夜', procs: ['URS'], spec: [], order: 1, eve: true }); d.ts = Date.now() + 2000; db['days/' + today] = d; }
+    { const d = JSON.parse(JSON.stringify(db['days/' + today])); d.cases.push({ id: 'hx1', date: today, room: '7', surgeon: '假主治', procs: ['URS'], spec: [], order: 1 }, { id: 'hx2', date: today, room: '7', surgeon: '假主治', procs: ['DJ change'], spec: [], order: 2, pt: '990777' }, { id: 'hx3', date: today, room: '7', surgeon: '假主治', procs: ['Cystolitholapaxy'], spec: [], order: 3, pt: '990555' }, { id: 'ev1', date: today, room: '?', surgeon: '假夜', procs: ['URS'], spec: [], order: 1, eve: true, pt: '990555' }); d.ts = Date.now() + 2000; db['days/' + today] = d; }
     await p.reload(); await p.waitForSelector('nav.tabs', { timeout: 8000 }); await p.evaluate(() => { AUTH.signedIn = () => true; });
     orLive = Object.assign({}, orLive, { ts: Date.now() + 400, rooms: orLive.rooms.concat([{ r: 'R5', s: '假主治', op: 'Orchiectomy', t: '排刀(常規)', ps: '15:00', pe: '', as: '15:05', ae: '' }]) });
     await p.evaluate(async () => { await liveCheck(true); });
@@ -336,6 +336,15 @@ const server = http.createServer((req, res) => {
     const evc = () => db['days/' + today].cases.find(c => c.id === 'ev1');
     for (let t = 0; t < 20 && !(evc() && evc().lv && evc().lv.as); t++) await p.waitForTimeout(300);
     assert.ok(evc().lv && evc().lv.as === '18:10' && evc().room === '4' && !db['days/' + today].cases.some(c => c.surgeon === '假夜' && c.src), '接刀後房號、時間更新到刀表的小夜刀：' + JSON.stringify(evc()));
+    // 小夜刀在智慧手術室寫「常規刀」也對得到（2026-12-30 Tim：小夜刀看不到手術中）：用病人代碼＋主治；接刀後手術中、結束後顯示結束
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 1150, rooms: orLive.rooms.map(x => x.s === '假夜' ? { r: 'R4', p: '990555', s: '假夜', op: 'URSL', t: '排刀(常規)', ps: '17:30', as: '18:10', ae: '' } : x) });
+    await p.evaluate(async () => { await liveCheck(true); }); await p.waitForTimeout(800);
+    { const t = await p.textContent('main'); assert.ok(/● 手術中 18:10 起/.test(await p.innerHTML('[data-eve="ev1"], [data-bar="ev1"]').catch(() => t)) || /小夜[\s\S]{0,80}● 手術中 18:10 起/.test(t), '小夜刀顯示手術中：' + JSON.stringify(evc()) + (await p.evaluate(() => (document.querySelector('main').innerHTML.match(/.{0,300}ev1.{0,300}/g) || []).join(' ### '))));
+      assert.ok(!db['days/' + today].cases.some(c => c.surgeon === '假夜' && c.src), '寫常規刀的小夜刀不會被當成新的一台加進來'); }
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 1180, rooms: orLive.rooms.map(x => x.s === '假夜' ? Object.assign({}, x, { ae: '19:00' }) : x) });
+    await p.evaluate(async () => { await liveCheck(true); });
+    for (let t = 0; t < 20 && !(evc().lv && evc().lv.ae); t++) await p.waitForTimeout(300);
+    assert.ok(evc().lv.ae === '19:00' && /✓ 18:10–19:00/.test(await p.textContent('main')), '小夜刀結束後顯示結束');
     // 過去日期（LIVE.past，只有房號）：昨天的刀改成實際開的房，對不到的不動
     { const y0 = new Date(Date.now() - 864e5), yd = `${y0.getFullYear()}-${String(y0.getMonth() + 1).padStart(2, '0')}-${String(y0.getDate()).padStart(2, '0')}`;
       db['days/' + yd] = { date: yd, ts: Date.now(), cases: [{ id: 'lp1', room: '5', order: 1, surgeon: '假主治', procs: ['PCNL'], note: '昨天備註' }, { id: 'lp2', room: '6', order: 1, surgeon: '假庚', procs: ['RIRS'] }] };
