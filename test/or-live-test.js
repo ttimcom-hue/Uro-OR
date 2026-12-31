@@ -112,6 +112,7 @@ const outKeys = [...src2.replace(/Icc '\/ListOpBooking' \(\[ordered\]@\{[^}]*\}/
 { const fn = [...src2.matchAll(/^function ([\w-]+)/gm)].map(m => m[1].toLowerCase()); for (const a of ['cls', 'clear', 'sort', 'select', 'where', 'gc', 'gi', 'echo', 'kill', 'sleep', 'start', 'set', 'type', 'del', 'rm', 'mv', 'cp', 'ls', 'dir', 'cat', 'man', 'h', 'r', 'ft', 'fl']) assert.ok(!fn.includes(a), 'PowerShell 函式不能和內建別名同名（別名優先）：' + a); }
 for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'no_bed', 'age_patient', 'remark_equit', 'remark_op']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
 assert.ok(/-replace '\\d\{6,\}'/.test(src2), '要遮 6 位以上數字');
+assert.ok(/-notmatch '\(\?i\)list\|value\|content\|help'/.test(src2) && !/level\|class\|shift/.test(src2), '新欄位盤點：名單、help 欄位不能印原值（2026-12-31 v3 印出了人名）');
 { const m = src2.match(/\$script:Cal \+= \[pscustomobject\]@\{([^}]*)\}/); assert.ok(m && m[1].split(';').map(x => x.trim().split(' ')[0]).join(',') === 'd,b,p,a', '校正紀錄 er-cal.json 只存日期、時段、預估與實際分鐘，不存哪一台：' + (m && m[1])); }
 const inst = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'install-or-live.ps1'), 'utf8');
 assert.ok(/-AtLogOn/.test(inst) && /IgnoreNew/.test(inst) && /RunLevel Limited/.test(inst), '背景排程：登入就跑、不重複開、不用系統管理員');
