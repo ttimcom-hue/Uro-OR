@@ -215,7 +215,7 @@ const server = http.createServer((req, res) => {
   // 4g. 📡 各房即時進度（院內 or-live 讀智慧手術室上傳）：只在今天的「今日排程」顯示；手術中、完成、急診、急診等太久
   {
     const n0 = new Date(), today = `${n0.getFullYear()}-${String(n0.getMonth() + 1).padStart(2, '0')}-${String(n0.getDate()).padStart(2, '0')}`;
-    orLive = { ts: Date.now(), date: today, by: '測試', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '排刀(常規)', ps: '08:30', pe: '10:00', as: '08:40', ae: '09:50' }, { r: 'R5', s: '假主治', op: 'URS', t: '排刀(常規)', ps: '10:10', pe: '23:59', as: '10:20', ae: '' }, { r: 'R6', s: '假乙', op: 'PCNL', t: '急刀', ps: '13:00', pe: '15:00', as: '', ae: '' }, { r: 'R8', s: '假庚', op: 'RIRS', t: '常規刀', ps: '11:00', pe: '', as: '', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:00', pe: '03:00', as: '09:00', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:30', pe: '04:00', as: '09:30', ae: '' }], er: [{ w: 24, r: '', s: '假乙', ps: '' }], erq: [{ r: 'ER', s: '假丁', op: 'URS', t: '緊急刀', st: '未開始', ps: '15:00', up: true, q: 2, eta: 95, eta2: 130 }, { r: 'ER', s: '假己', op: 'DJ', t: '急刀', st: '未開始', ps: '', up: false, q: -1, eta: -1 }, { r: 'R6', s: '假戊', op: 'DJ', t: '急刀', st: '完成', ps: '' }] };
+    orLive = { ts: Date.now(), date: today, by: '測試', rooms: [{ r: 'R5', s: '假主治', op: 'TURP', t: '排刀(常規)', ps: '08:30', pe: '10:00', as: '08:40', ae: '09:50', pr: { ck: ['抽血', 'EKG'], icu: true, rm: '備假器械', eq: [{ n: '假雷射', q: 1, l: true }, { n: '假C臂', q: 2 }] } }, { r: 'R5', s: '假主治', op: 'URS', t: '排刀(常規)', ps: '10:10', pe: '23:59', as: '10:20', ae: '' }, { r: 'R6', s: '假乙', op: 'PCNL', t: '急刀', ps: '13:00', pe: '15:00', as: '', ae: '' }, { r: 'R8', s: '假庚', op: 'RIRS', t: '常規刀', ps: '11:00', pe: '', as: '', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:00', pe: '03:00', as: '09:00', ae: '' }, { r: 'R9', s: '假丙', op: 'Cysto', t: '常規刀', ps: '09:30', pe: '04:00', as: '09:30', ae: '' }], er: [{ w: 24, r: '', s: '假乙', ps: '' }], erq: [{ r: 'ER', s: '假丁', op: 'URS', t: '緊急刀', st: '未開始', ps: '15:00', up: true, q: 2, eta: 95, eta2: 130 }, { r: 'ER', s: '假己', op: 'DJ', t: '急刀', st: '未開始', ps: '', up: false, q: -1, eta: -1 }, { r: 'R6', s: '假戊', op: 'DJ', t: '急刀', st: '完成', ps: '' }] };
     // 調度板上有 R5 假主治兩台 → 進度直接標在刀卡和房名上；頂端只剩一行。急診刀表有假丁 URS
     const dk0 = db['days/' + today], er0 = db['er/list'];
     db['days/' + today] = { date: today, ts: Date.now(), cases: [{ id: 'lv1', room: '5', order: 2, surgeon: '假主治', procs: ['TURP'], note: '人工備註' }, { id: 'lv2', room: '5', order: 1, surgeon: '假主治', procs: ['URS'] }, { id: 'lv3', room: '7', order: 1, surgeon: '假庚', procs: ['RIRS'] }, { id: 'lv4', room: '7', order: 2, surgeon: '假辛', procs: ['Cysto'] }] };
@@ -247,6 +247,12 @@ const server = http.createServer((req, res) => {
     const b1 = await p.textContent('[data-bar="lv1"]'), b2 = await p.textContent('[data-bar="lv2"]');
     assert.ok(/✓ 08:40–09:50/.test(b1) && !/手術中/.test(b1), '刀卡標完成：' + b1);
     assert.ok(/● 手術中 10:20 起/.test(b2), '同房最晚開始沒結束的才算手術中：' + b2);
+    // 術前準備帶入智慧手術室的器材、短缺、特殊器械、術前檢查未完成、ICU（2026-12-31）；不存進刀表
+    { await p.click('[data-act="tab"][data-k="prep"]'); await p.waitForTimeout(300); await p.evaluate(d => { const b = document.querySelector(`[data-act="prepSel"][data-d="${d}"]`); if (b) b.click(); }, today); await p.waitForTimeout(300);
+      const pt = await p.textContent('main');
+      assert.ok(/術前檢查未完成（智慧手術室）/.test(pt) && /抽血、EKG：R5/.test(pt) && /器材短缺（智慧手術室）/.test(pt) && /假雷射：R5/.test(pt) && /ICU 訂床/.test(pt) && /備假器械/.test(pt) && /假雷射、假C臂×2/.test(pt), '術前準備帶入智慧手術室資料：' + pt.slice(0, 2500));
+      assert.ok(!/抽血|假雷射/.test(JSON.stringify(db['days/' + today])), '術前準備資料不存進刀表');
+      await p.click('[data-act="tab"][data-k="plan"]'); await p.waitForTimeout(300); }
     assert.ok(await p.$eval('[data-bar="lv1"]', e => e.classList.contains('lv-done')) && await p.$eval('[data-bar="lv2"]', e => e.classList.contains('lv-run')), '刀卡變色');
     assert.ok(/🔴 10:20/.test(await p.textContent('main')), '房名旁標手術中');
     // 寫進刀表：順序照智慧手術室（TURP 先開）、換房（假庚 R7 → R8）、實際時間；人工備註不動；對不到的（假辛）不動
