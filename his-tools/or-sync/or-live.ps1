@@ -32,8 +32,8 @@ $Cfg = @{
   LiveDept  = ''          # 智慧手術室的科別代碼；空白＝自動找名稱含「泌尿」的科別
   LiveDeptName = '泌尿'   # 用來挑本科的刀（科別名稱含這幾個字）
   LiveEvery = 5           # 幾分鐘讀一次
-  LiveFrom  = '07:00'     # 幾點開始
-  LiveTo    = '23:59'     # 幾點停（醫院電腦半夜會自動關機）
+  LiveFrom  = '00:00'     # 幾點開始（2026-12-31 Tim：要 24 小時；以前 07:00 是因為醫院電腦半夜會自動關機）
+  LiveTo    = '23:59'     # 幾點停
   AutoUpdate = 'true'     # 自動更新刀表同步程式（資訊室 2026-12-28 同意；要關寫 AutoUpdate = false）
   UpdateUrl = 'https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/his-tools/or-sync/'
   UpdateHours = 3         # （舊設定，留著相容；現在看 UpdateMin）
@@ -909,9 +909,9 @@ if ($Loop) {
   # 舊版排程沒有「每 15 分鐘檢查」→ 自己補上（只改這台電腦自己帳號的 UroORLive，不需要系統管理員；意外停了 15 分鐘內會再開）
   try {
     $tk = Get-ScheduledTask -TaskName 'UroORLive' -ErrorAction Stop
-    if (-not @($tk.Triggers | Where-Object { $_.Repetition -and $_.Repetition.Interval })) {
+    if (-not @($tk.Triggers | Where-Object { $_.Repetition -and $_.Repetition.Interval -and $_.Repetition.Duration -eq 'P1D' })) {   # 沒有每 15 分鐘檢查，或只到半夜（舊版 17 小時）→ 改成 24 小時
       $ip = Join-Path $Root 'install-or-live.ps1'
-      if (Test-Path -LiteralPath $ip) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ip -NoStart | Out-Null; Log '背景排程加上「每 15 分鐘檢查一次」（停了會自己再開）' }
+      if (Test-Path -LiteralPath $ip) { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ip -NoStart | Out-Null; Log '背景排程改成 24 小時每 15 分鐘檢查一次（停了會自己再開）' }
     }
   } catch {}
   # 重新下載程式或改設定（例如 UploadKey）後自己重新啟動，不用移除再安裝排程
