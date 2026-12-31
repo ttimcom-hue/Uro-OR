@@ -421,6 +421,9 @@ const server = http.createServer((req, res) => {
       assert.ok(/先不接/.test(h) && /先不接原因/.test(h) && /全院約第 <b>7<\/b> 台/.test(h), '預估欄：全院第幾台、先不接原因：' + h); }
     { const h = await p.evaluate(() => erPredCell({ t: 600, pos: 3, how: 'x', slot: { room: '5', st: 840, en: 900 } }, 2, {}, 1));
       assert.ok(/空檔可接 R5 14:00–15:00/.test(h) && /data-act="erPlace" data-i="2" data-room="5"/.test(h) && !/先不接原因/.test(h), '空檔可接標在刀卡、手機版先不接收進備註：' + h); }
+    // 有實際開始、沒實際結束（R29 不記結束）：估的結束不超過下一台實際開始，完成的刀不疊在一起（2026-12-31 Tim）
+    { const r = await p.evaluate(() => { const d = { date: '2030-01-03', cases: [{ id: 'ov1', room: '5', order: 1, surgeon: '假主治', procs: ['PCNL'], lv: { as: '09:10', ae: '', run: false } }, { id: 'ov2', room: '5', order: 2, surgeon: '假主治', procs: ['TURP'], lv: { as: '09:25', ae: '', run: false } }] }; const R = timeline(d).rooms.find(x => x.id === '5'); return R.cases.map(x => [x.s, x.e]); });
+      assert.ok(r[0][1] <= r[1][0], '完成的刀不重疊：' + JSON.stringify(r)); }
     { const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); assert.ok(!/n:'智慧手術室'/.test(html) && /src:'智慧手術室'/.test(html), '備註不寫智慧手術室，來源記在 src'); }
     { const h = await p.evaluate(() => { LIVE.pcs = [{ pc: 'PC-NEW', ver: '12/30 18:00', ok: 0, why: 'rep', rj: Date.now(), can: 1 }, { pc: 'PC-OLD', ver: '', ok: Date.now(), why: '' }]; return livePcs(); });
       assert.ok(/PC-NEW/.test(h) && /舊金鑰/.test(h) && /有電腦沒傳成/.test(h) && /PC-OLD<\/b> · <b>舊版<\/b>/.test(h) && /data-act="liveRe" data-pc="PC-NEW"/.test(h), '列出每台院內電腦、舊金鑰可重新啟用：' + h); }
