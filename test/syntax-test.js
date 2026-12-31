@@ -18,5 +18,9 @@ for (const f of files) {
     for (const m of s.matchAll(/<link[^>]*fonts\.googleapis\.com\/css[^>]*>/g)) if (!/media="print"/.test(m[0])) bad.push(f + '：Google 字型會擋住畫面，請加 media="print" onload="this.media=\'all\'"');
   }
 }
+// PowerShell：雜湊表 @{ … } 那一行中間不能寫「# 註解」（# 後面整行變註解、少了 }，整支程式解析失敗；院內電腦沒有 pwsh 測不到。2026-12-31 or-live.ps1 這樣壞掉、自動更新也跟著停）
+for (const f of execFileSync('git', ['-c', 'core.quotePath=false', 'ls-files', '*.ps1'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)) {
+  fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n').forEach((l, k) => { let q = null; const st = []; for (let i = 0; i < l.length; i++) { const c = l[i]; if (q) { if (c === q) q = null; continue } if (c === "'" || c === '"') { q = c; continue } if (c === '{') st.push(l[i - 1] === '@' ? 'h' : 'b'); else if (c === '}') st.pop(); else if (c === '#' && (i === 0 || /\s/.test(l[i - 1]))) { if (st.includes('h')) bad.push(f + ':' + (k + 1) + '：@{ 雜湊表還沒關就寫 # 註解，後面的 } 會被吃掉'); break } } });
+}
 if (bad.length) { console.error(bad.join('\n')); process.exit(1) }
 console.log('語法檢查通過（' + files.length + ' 個檔、' + n + ' 段程式）');
