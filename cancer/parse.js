@@ -2,7 +2,7 @@
 // 用法：node cancer/parse.js cancer/sample-or.txt [主刀] [已在追蹤表的病歷號,逗號分隔]
 const fs = require('fs');
 
-const KEYWORDS = /davinci|prostatectomy|nephr\w*ectomy|nephrouret|\bRNU\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal|fusion/i;
+const KEYWORDS = /davinci|prostatectomy|nephr\w*ectomy|nephrouret|\bRNU\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal/i;
 
 function rocToDate(n) {
   n = Number(n);

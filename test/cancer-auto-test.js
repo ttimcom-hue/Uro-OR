@@ -79,4 +79,19 @@ t('下次執行從分頁讀回，舊屬性已在分頁的以分頁為準', () =>
   assert.strictEqual(c2.csAutoGet_('nobody').c4, undefined);
 });
 
+t('收案關鍵字：MR fusion 切片不收，舊預設自動換新，自己改過的不動', () => {
+  const c = env({});
+  const kw = vm.runInContext('CS_KEYWORDS', c), cand = vm.runInContext('CS.CAND', c);
+  const re = new RegExp(kw.replace(/^\(\?i\)/, ''), 'i');
+  assert.ok(!re.test('TRUS-Biopsy+MR FUSION(備6房超音波機)'), 'fusion 切片不收');
+  ['DaVinci RARP', 'Lap. radical nephrectomy', 'Open radical cystectomy', 'Lap RNU', 'Lap adrenalectomy'].forEach(p => assert.ok(re.test(p), p));
+  let v = kw + '|fusion';
+  c.sheets[cand] = { getRange: () => ({ getValue: () => v, setValue: x => { v = x; } }) };
+  assert.strictEqual(c.csKwFix_({ getSheetByName: n => c.sheets[n] }), true);
+  assert.strictEqual(v, kw);
+  v = '(?i)davinci|custom';
+  assert.strictEqual(c.csKwFix_({ getSheetByName: n => c.sheets[n] }), false);
+  assert.strictEqual(v, '(?i)davinci|custom');
+});
+
 console.log(`\n全部通過（${n} 項）`);

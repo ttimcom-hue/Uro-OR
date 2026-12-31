@@ -27,7 +27,19 @@ const CS_TRK_HEAD = ['狀態', '姓名', '病歷號', '手術日期', '預定手
   '主治VS', '診斷 / 影像分期', '討論結論', '術後結果 / 病理', '報告醫師', '來源 / 備註',
   '會後待辦', '負責人', '待辦期限'];
 const CS_KEYWORDS_OLD = '(?i)davinci|prostatectomy|nephr\\w*ectomy|nephrouret|\\bRNU\\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal';
-const CS_KEYWORDS = '(?i)davinci|prostatectomy|nephr\\w*ectomy|nephrouret|\\bRNU\\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal|fusion';
+// 2026-12-31 Tim：MR fusion 切片不用上癌症討論會，只收黃主任的腹腔鏡、達文西、開放式腫瘤手術 → 拿掉 fusion
+const CS_KEYWORDS = '(?i)davinci|prostatectomy|nephr\\w*ectomy|nephrouret|\\bRNU\\b|cystectomy|RARC|adrenal|thrombect|retroperitoneal';
+// 以前的預設值：刀表候選!B3 還是舊預設就換成新的（使用者自己改過的不動）
+const CS_KEYWORDS_PREV = [CS_KEYWORDS_OLD + '|fusion'];
+function csKwNew_(k) { k = String(k || ''); return !k || k === CS_KEYWORDS_OLD || CS_KEYWORDS_PREV.includes(k) ? CS_KEYWORDS : k; }
+function csKwFix_(ss) {
+  const sh = ss.getSheetByName(CS.CAND);
+  if (!sh) return false;
+  const r = sh.getRange('B3'), k = String(r.getValue() || '');
+  if (!k || csKwNew_(k) === k) return false;
+  r.setValue(CS_KEYWORDS);
+  return true;
+}
 const CS_PARSE_ROWS = 400;   // 一次刀表最多解析幾筆手術
 const CS_RAW_ROWS = 12000;   // 刀表匯入最多幾行（Tab 格式轉成一個欄位一行，約 20 行一筆手術）
 const HDR_BG = '#EFEFEF', RED = '#C00000';
@@ -514,7 +526,7 @@ function csCand_(sh, surgeon, keywords) {
     ['「新個案」會自動加入「個案追蹤」（狀態＝待討論）；說明!B3 取消勾選就改回手動複製 B–E'],
   ]);
   sh.getRange('B2').setValue(surgeon || '黃冠華');
-  sh.getRange('B3').setNumberFormat('@').setValue(!keywords || keywords === CS_KEYWORDS_OLD ? CS_KEYWORDS : keywords);
+  sh.getRange('B3').setNumberFormat('@').setValue(csKwNew_(keywords));
   // Code.gs 的 cancerStatus() 讀 B4，不要移動
   sh.getRange('B4').setFormula('=COUNTIF(A8:A,"新個案")').setFontWeight('bold').setFontColor(RED);
   sh.getRange('A1:A4').setFontWeight('bold');
@@ -631,6 +643,7 @@ function cancerSync() {
     const ss = SpreadsheetApp.openById(CANCER_ID);
     const st = csSettings_(ss);
     try { csFixRaw_(ss); } catch (e) { console.log('刀表格式轉換失敗', e); }
+    try { csKwFix_(ss); } catch (e) { console.log('更新關鍵字失敗', e); }
     const added = st.autoAdd ? csAutoAdd_(ss) : 0;
     let adv = 0;
     try { adv = csAdvance_(ss); } catch (e) { console.log('狀態自動更新失敗', e); }
