@@ -49,7 +49,7 @@
 |---|---|
 | `or-auto.ps1` | `2089e26e2920b7fb6312396e6fab774ce1975c2da10d4c77804d6126e38faa34` |
 | `or-sync.ps1` | `982b555c8190a27a66e6e5fd0b204cd348d186060add13dee9f8958d2d0f79b7` |
-| `or-sync-config.ini` | `9df324efc6ab65c63a2a03ef325f499ce0dc515f1230c47e3b39dd369e2f8f93` |
+| `or-sync-config.ini` | `d6c5b7a1d9467abc74ac6380125d86ccd0819c317639ec119973b8bfb3038a5e` |
 | `or-auto-dryrun.bat` | `86c1d0aff71e30fd7fae7ea8ec7e84231aa7ff0a3bbd126cea0a0b51fa1a3b94` |
 | `or-auto-once.bat` | `360b5976e0c35c670d62be30e925fed616263b317d3b9496cfee947818032061` |
 | `or-auto-run.bat` | `74c719691b59da35f79e456bbf61466ce3cf49a6b8dbab1c17614a0657034f05` |
@@ -65,7 +65,7 @@
 | 檔案 | SHA-256 |
 |---|---|
 | `or-sync.ps1` | `982b555c8190a27a66e6e5fd0b204cd348d186060add13dee9f8958d2d0f79b7` |
-| `or-sync-config.ini` | `9df324efc6ab65c63a2a03ef325f499ce0dc515f1230c47e3b39dd369e2f8f93` |
+| `or-sync-config.ini` | `d6c5b7a1d9467abc74ac6380125d86ccd0819c317639ec119973b8bfb3038a5e` |
 | `setup.ps1` | `d75ad02dd33008e00c700748b932e1433b3f1bb3bb0dfd9b6506258ea5fee3e2` |
 | `setup.bat` | `35d1e782c6583a980d7d1f2c4bf927825ab1cf898a7a5b1cb804c7c2517ea13c` |
 | `copy-or.ps1` | `9c2d09572f116fb89a6d55df77c350ff62f892c776612cef5db40a983a07f94e` |
@@ -82,11 +82,11 @@
 | `install-or-auto.ps1` | `957bef53ed2302fcb48fe0b0b24ba36ffd3d6fa81fe7f731765cbb662ec6d04d` |
 | `install-or-auto.bat` | `dfb40e5fa005cae01547aeb79c8c02f1f47d4ce9e9dd34b6886052f40551674e` |
 | `uninstall-or-auto.bat` | `a3c0b3ca48470f63424078891f89c8eae8917e71b8cfca7bc3086a25cdd0037e` |
-| `or-live.ps1` | `85fd81c32b3c3e8e545cce7a4026f0331bb134ffb4e045c22fde9ad21d86100f` |
+| `or-live.ps1` | `49e84017e2ff41a195af6128b09e52708e50fc195e9aecb482009098a1c350e6` |
 | `or-live-probe.bat` | `2b2d0b36bd287b0ef19a66c2b550d178fc23775da0699657803b06eae955aab0` |
 | `or-live-once.bat` | `4faed4afb02f5ae8f88835e8491cfaf2962149029c15e788732c25681913b87e` |
 | `or-live-run.bat` | `436487f25dc05c85d235ca04bf4563a8ceb09500d91ae8700f2e02940719512f` |
-| `install-or-live.ps1` | `951da952d0bd0aeabb9596fe6182b68c629bf39cfbc41b2d0c8d07f31e367f65` |
+| `install-or-live.ps1` | `e8a3e33a950cbbdbc7bce52115bba39dd5374705e03587176c55ceedeb85b108` |
 | `install-or-live.bat` | `8d4996ae31d5fe9208a608be7e8a2afbd625da68d0f5bed497e90ba352bc460f` |
 | `uninstall-or-live.bat` | `09695866fe51b55f26226093d041d14bd0f5ebe2fec03eef39201d681d9c26e1` |
 <!-- /hashes -->

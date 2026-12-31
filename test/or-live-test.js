@@ -255,5 +255,8 @@ console.log('各房即時進度測試通過');
   assert.ok(store['orauto/live'].erq[0].b === '12A-03', '拿掉床號不影響存的');
   assert.ok(/\^\(\\d\{1,2\}\)\(\\d\{2\}\)\(\\d\{2\}\)\$/.test(src2) || src2.includes("'^(\\d{1,2})(\\d{2})(\\d{2})$'"), '院內 HM 認得 6 位 HHmmss');
   assert.ok(src2.includes("b = (Pick $x @('no_bed'"), '院內只在泌尿科急診刀列讀床號'); }
+// 24 小時（2026-12-31 Tim）：預設 00:00–23:59、排程 24 小時每 15 分鐘，舊的 17 小時排程自己改
+{ const ip = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'install-or-live.ps1'), 'utf8');
+  assert.ok(/LiveFrom\s*=\s*'00:00'/.test(src2) && /RepetitionDuration \(New-TimeSpan -Days 1\)/.test(ip) && src2.includes("$_.Repetition.Duration -eq 'P1D'"), 'or-live 24 小時跑'); }
 console.log('舊版不蓋新版測試通過');
 }
