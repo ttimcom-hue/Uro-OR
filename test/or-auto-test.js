@@ -49,11 +49,11 @@ assert.ok(!get({ key: 'orauto/latest' }).value, '公開 ?key= 讀不到');
 assert.strictEqual(post({ key: 'orauto/latest', value: { txt: 'x' } }).err, 'key', '公開寫入不能蓋');
 post({ action: 'setMany', items: [{ key: 'orauto/latest', value: 1 }] });
 assert.strictEqual(store['orauto/latest'].txt, deid, 'setMany 也不能蓋');
-// 4. 讀：核可帳號讀得到；陌生人、上傳金鑰都讀不到；since 之後沒有新的只回 ts
-assert.strictEqual(post({ action: 'orGet', sess: sNo }).err, 'auth');
-assert.strictEqual(post({ action: 'orGet', sess: k1 }).err, 'auth', '上傳金鑰不能讀');
+// 4. 讀（2026-12-31 Tim：自動帶入不用登入）：誰都讀得到，但病人代碼 99＋4 位換成伺服器的代號 98＋4 位（同一個代碼換成同一個代號）；since 之後沒有新的只回 ts
+const tok = t => t.replace(/(^|\D)99(\d{4})(?!\d)/g, 'X');
+for (const ss of [sNo, k1, '']) { const v = post({ action: 'orGet', sess: ss }).value; assert.ok(v && tok(v.txt) === tok(deid) && !/(^|\D)99\d{4}(?!\d)/.test(v.txt), '不登入也讀得到、沒有原碼：' + JSON.stringify(v)); }
 const g = post({ action: 'orGet', sess: sOk }).value;
-assert.ok(g.txt === deid && g.ts === up.value.ts && g.by, JSON.stringify(g));
+assert.ok(tok(g.txt) === tok(deid) && g.txt === post({ action: 'orGet' }).value.txt && g.ts === up.value.ts && g.by, JSON.stringify(g));
 assert.deepStrictEqual(post({ action: 'orGet', sess: sOk, since: g.ts }).value, { ts: g.ts });
 // 5. 重新產生：每人最多 4 把同時有效（多台院內電腦），超過才停用最舊的
 const k1b = post({ action: 'ortok', sess: sOk }).value.key;
@@ -151,4 +151,9 @@ props.orlivePcs = JSON.stringify({ 'PC-A': { at: now, his: { r: 2 } }, 'PC-B': {
   assert.ok(store['orauto/claim'].day === '2027-01-07' && store['orauto/claim'].st === 'done' && store['orauto/claim'].pc === 'PC-H', JSON.stringify(store['orauto/claim']));
   assert.strictEqual(cl('PC-A', 'take', { day: '2027-01-07' }).value.done, 'PC-H');
   assert.ok(!get({ key: 'orauto/claim' }).value, '公開讀不到'); }
+// 病人代碼換代號：同一個代碼同一個代號、不同代碼不同代號，日期和時間不動
+{ store['orauto/latest'] = { ts: Date.now() + 1e6, txt: '990123\t1151226\t08:30\n990123\t1151227\n990124\t8990123' };
+  const L = post({ action: 'orGet' }).value.txt.split('\n').map(r => r.split('\t'));
+  assert.ok(/^98\d{4}$/.test(L[0][0]) && L[0][0] === L[1][0] && L[2][0] !== L[0][0] && /^98\d{4}$/.test(L[2][0]), JSON.stringify(L));
+  assert.deepStrictEqual([L[0][1], L[0][2], L[1][1], L[2][1]], ['1151226', '08:30', '1151227', '8990123']); }
 console.log('刀表自動上傳測試通過（含遠端馬上更新、多台院內電腦）');

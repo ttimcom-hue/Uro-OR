@@ -65,11 +65,12 @@ post({ action: 'orLive', key, data });
 // 3. 公開讀不到、蓋不掉；核可帳號讀得到；陌生人、上傳金鑰讀不到；since 之後沒新的只回 ts
 assert.ok(!get({ key: 'orauto/live' }).value, '公開 ?key= 讀不到');
 assert.strictEqual(post({ key: 'orauto/live', value: 1 }).err, 'key');
-// 不登入（2026-12-30 Tim 開放完整版）：只有房號、主治、術式、刀種、時間，沒有病人代碼、急診、全院台數、過去、明天
-for (const ss of [sNo, key, '']) { const P = post({ action: 'orLiveGet', sess: ss }).value; assert.ok(P && P.pub && Array.isArray(P.rooms), '不登入看得到各房：' + JSON.stringify(P));
-  const J = JSON.stringify(P); assert.ok(!/"p"|erq|"er"|hq|past|tmr|"tk"|tmap|"by"|"pc"|"ver"|99\d{4}/.test(J), '不登入沒有病人代碼與其他資料：' + J);
-  P.rooms.forEach(x => assert.deepStrictEqual(Object.keys(x).filter(k => !['r', 's', 'op', 't', 'ps', 'pe', 'as', 'ae', 'td'].includes(k)), [])); }
-{ const t0 = post({ action: 'orLiveGet', sess: sNo }).value.ts; assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sNo, since: t0 }).value, { ts: t0, pub: true }); }
+// 不登入（2026-12-31 Tim：同步、急診刀都不用登入）：完整資料，但病人代碼換成代號 98＋4 位；沒有院內電腦清單與拒收紀錄
+for (const ss of [sNo, key, '']) { const P = post({ action: 'orLiveGet', sess: ss }).value; assert.ok(P && !P.pub && Array.isArray(P.rooms) && P.past && P.tmr && 'tmap' in P, '不登入拿到完整資料：' + JSON.stringify(P));
+  const J = JSON.stringify(P); assert.ok(!/99\d{4}|"pcs"|"rej"/.test(J) && P.past[0].rows[1].p !== '990123' && /^98\d{4}$/.test(P.past[0].rows[1].p), '病人代碼換成代號：' + J); }
+{ const t0 = post({ action: 'orLiveGet', sess: sNo }).value.ts; assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sNo, since: t0 }).value, { ts: t0 }); }
+assert.strictEqual(post({ action: 'orLiveGet', sess: sOk }).value.past[0].rows[1].p, post({ action: 'orLiveGet' }).value.past[0].rows[1].p, '登入與否代號一樣');
+assert.strictEqual(store['orauto/live'].past[0].rows[1].p, '990123', '存檔仍是原碼');
 const g = post({ action: 'orLiveGet', sess: sOk }).value;
 assert.ok(g.rooms.length === 1 && g.date === '2026-12-28' && g.by, JSON.stringify(g));
 { const v = post({ action: 'orLiveGet', sess: sOk, since: g.ts }).value; assert.ok(v.ts === g.ts && !v.rooms && Array.isArray(v.pcs), JSON.stringify(v)); }
