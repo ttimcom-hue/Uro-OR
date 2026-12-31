@@ -292,7 +292,12 @@ const server = http.createServer((req, res) => {
     { const c29 = db['days/' + today].cases.filter(c => String(c.room) === '29');
       assert.strictEqual(c29.filter(c => c.surgeon === '假午' && c.src === '智慧手術室').length, 2, '29 房刀表沒有的自動補進來：' + JSON.stringify(c29));
       assert.strictEqual(c29.filter(c => c.surgeon === '假未').length, 1, '刀表已經有的不重複加');
-      assert.ok(c29.every(c => !c.lv), '29 房不同步進度'); }
+      assert.ok(c29.every(c => !c.lv), '29 房不同步進度');
+      const w = c29.filter(c => c.surgeon === '假午').sort((a, b) => a.order - b.order); assert.ok(w[0].time === '09:30' && w[1].time === '10:00', '照智慧手術室的預約順序：' + JSON.stringify(w)); }
+    // 29 房順序與預約時間（2026-12-31 Tim：智慧手術室是 HIS 匯入失敗時的備案）：HIS 已經有 29 房的刀 → 整間照 HIS，不改時間；不記實際開始
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 330, rooms: orLive.rooms.map(r => r.s === '假未' && r.r === 'R29' ? Object.assign({}, r, { ps: '11:00', as: '11:05' }) : r) });
+    await p.evaluate(async () => { await liveCheck(true); }); await p.waitForTimeout(1500);
+    { const h = db['days/' + today].cases.find(c => c.id === 'h29'); assert.ok(h.time === '09:00' && !h.lv && !h.lvS, 'HIS 的 29 房刀不跟著智慧手術室改：' + JSON.stringify(h)); }
     // 小夜刀（2026-12-30 Tim：獨立的，不算加班）：自動加成小夜，不進白天各房；接刀前沒房號也加
     orLive = Object.assign({}, orLive, { ts: Date.now() + 350, rooms: orLive.rooms.concat([{ r: 'R8', s: '假卯', op: 'URS', t: '排刀(小夜)', ps: '17:00', pe: '', as: '17:05', ae: '' }, { r: '', s: '假辰', op: 'TURP', t: '小夜', ps: '', pe: '', as: '', ae: '' }]) });
     await p.evaluate(async () => { await liveCheck(true); });
