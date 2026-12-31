@@ -601,10 +601,10 @@ function Flat-Into($o, [string]$pre, $acc) {
   }
 }
 $script:FieldHot = '(?i)equi|instr|device|remark|memo|note|mins|plan|clean|turn|anae|anes|nurse|scrub|circ|wash|icu|cancer|sign|consent|agree|book|special|shift|duty|class|staff|emp|doc|班|detail|eqList|help|knife|role|job|title|position|member|team'
-$script:FieldFlag = '(?i)^is_|_yn$|flag|sign|consent|agree|icu|cancer|type|stat|kind|level|class|shift|role|title|job|position'   # 只有這類旗標欄位才印中文短值（例：已簽、全麻）；人員欄位一律不印值
-$script:FieldStaff = '(?i)nurse|scrub|circ|wash|anae|anes|staff|emp|doc|med|vs|member|team'
+$script:FieldFlag = '(?i)^is_|_yn$|flag|sign|consent|agree|icu|cancer|type|stat|kind|level|class|role|title|job|position'   # 只有這類旗標欄位才印中文短值（例：已簽、全麻）；人員欄位一律不印值
+$script:FieldStaff = '(?i)nurse|scrub|circ|wash|anae|anes|staff|emp|doc|med|vs|member|team|ValueList|help\d'
 function H4([string]$t) { [uint32]$h = 2166136261; foreach ($ch in $t.ToCharArray()) { $h = [uint32]((([uint64]($h -bxor [uint32][int]$ch)) * 16777619) % 4294967296) }; return ('{0:x4}' -f ($h -band 0xffff)) }
-$script:FieldPii = '(?i)name|pati|^pt|_pt|mrn|ident|card|chart|rec|bed|birth|sex|gender|age|diag|idno|ssn|tel|phone|mobile|addr|^name|\.name|_name|name_|memo|remark|note|text|desc'
+$script:FieldPii = '(?i)name|ValueList|help\d|pati|^pt|_pt|mrn|ident|card|chart|rec|bed|birth|sex|gender|age|diag|idno|ssn|tel|phone|mobile|addr|^name|\.name|_name|name_|memo|remark|note|text|desc'
 function Field-Stats($rows, [string]$label, [string]$Only = '') {
   $L = @($rows | Where-Object { $null -ne $_ }); Write-Host ($label + '：' + $L.Count + ' 筆')
   if (-not $L.Count) { return }
@@ -621,7 +621,7 @@ function Field-Stats($rows, [string]$label, [string]$Only = '') {
       foreach ($v in $vs) {
         $G[$k].all[$v.Trim()] = 1
         $sh = Shape $v; if ($G[$k].sh.Count -lt 4 -or $G[$k].sh.ContainsKey($sh)) { $G[$k].sh[$sh] = 1 + [int]$G[$k].sh[$sh] }
-        $c = $v.Trim(); if (($k -match $script:FieldHot -or $k -match $script:FieldFlag) -and ($k -notmatch $script:FieldPii -or ($k -match '(?i)role|title|job|position|type|status|kind' -and $k -notmatch '(?i)pati|diag')) -and ($k -notmatch $script:FieldStaff -or $k -match '(?i)type|kind|method|mode') -and $c.Length -le $(if ($k -match '(?i)^sign_') { 20 } else { 6 }) -and $c -notmatch '\d{4}' -and ($c -match '^[A-Za-z0-9 ._:/+-]*$' -or $k -match $script:FieldFlag)) { $G[$k].cat[$c] = 1 + [int]$G[$k].cat[$c] } else { $G[$k].cat['…'] = 99 }
+        $c = $v.Trim(); if ($k -match '(?i)ContentType$' -and $c -match '^[A-Za-z_]{1,16}$') { $G[$k].cat[$c] = 1 + [int]$G[$k].cat[$c] } elseif (($k -match $script:FieldHot -or $k -match $script:FieldFlag) -and ($k -notmatch $script:FieldPii -or ($k -match '(?i)role|title|job|position|type|status|kind' -and $k -notmatch '(?i)pati|diag')) -and ($k -notmatch $script:FieldStaff -or $k -match '(?i)type|kind|method|mode') -and $k -notmatch '(?i)list|value|content|help' -and $c.Length -le $(if ($k -match '(?i)^sign_') { 20 } else { 6 }) -and $c -notmatch '\d{4}' -and ($c -match '^[A-Za-z0-9 ._:/+-]*$' -or $k -match $script:FieldFlag)) { $G[$k].cat[$c] = 1 + [int]$G[$k].cat[$c] } else { $G[$k].cat['…'] = 99 }
       }
     }
   }
@@ -639,7 +639,7 @@ function Field-Stats($rows, [string]$label, [string]$Only = '') {
   if ($cold.Count) { Write-Host ('  其他欄位：' + ($cold -join '；')) }
 }
 function Probe-Fields {
-  Write-Host '--- 新欄位盤點 v3（只看泌尿科；只有有值台數、樣式與短代碼，沒有內容）---'
+  Write-Host '--- 新欄位盤點 v4（只看泌尿科；只有有值台數、樣式與短代碼，沒有內容）---'
   $today = (Get-Date).ToString('yyyy-MM-dd')
   try {
     $S = @(Sche-Raw $today)
@@ -689,7 +689,7 @@ if ($Probe) {
   try { if (-not (Test-Path -LiteralPath $OutDir)) { New-Item -ItemType Directory -Path $OutDir | Out-Null } } catch {}
   try { Start-Transcript -LiteralPath $ProbeFile -Force | Out-Null; $tr = $true } catch {}
   $pv = ''; try { $pv = (Get-Item -LiteralPath $PSCommandPath).LastWriteTime.ToString('MM/dd HH:mm') } catch {}
-  Write-Host ('=== 智慧手術室測試（只讀、不上傳）=== 程式版本 ' + $pv + '（含新欄位盤點 v3）')
+  Write-Host ('=== 智慧手術室測試（只讀、不上傳）=== 程式版本 ' + $pv + '（含新欄位盤點 v4）')
   Write-Host ('API：' + $Cfg.LiveApi)
   try {
     $d = Collect -Show
