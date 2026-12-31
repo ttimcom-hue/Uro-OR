@@ -221,7 +221,20 @@ function Collect([switch]$Show) {
       $rw = $rooms[$i]
       if (($sids[$i] -and $ks.ContainsKey('s|' + $sids[$i])) -or ($rw.p -and $ks.ContainsKey('p|' + $rw.p + '|' + $rw.s))) { $rw['td'] = $true; $tdv = $true }
     }
-    if ($Show) { Write-Host ('今天術房清單核對：' + $T.Count + ' 筆；確認是今天的 ' + @($rooms | Where-Object { $_['td'] }).Count + '／' + $rooms.Count + ' 台') }
+    # 首頁時間軸只列部分的刀（2026-12-31 Tim：6 房應該 4 台、調度板只有 1 台）：今天術房清單有、首頁沒有的常規刀也補上（標 td；沒有實際時間）
+    #   同一位病人＋主治首頁已經有就不重複；急刀、777、還沒排房（ER）的交給急診刀，不放進各房
+    $have = @{}; foreach ($rw in $rooms) { if ($rw.p) { $k0 = $rw.p + '|' + $rw.s; $have[$k0] = 1 + [int]$have[$k0] } }
+    $sset = @{}; foreach ($q in $sids) { if ($q) { $sset[$q] = 1 } }
+    $add = 0
+    foreach ($x in $T) {
+      $sid = [string](Prop $x 'scheduleid'); if ($sid -and $sset.ContainsKey($sid)) { continue }
+      $tt = Pick $x @('type_op') 10; if ($tt -match '急|777') { continue }
+      $rr = Pick $x @('name_room', 'room') 12; if (-not $rr -or $rr -match '^(ER|急)') { continue }
+      $pp = Ptag-Of $x; $ss = Pick $x @('name_med', 'name_vs') 12; if (-not $ss) { continue }
+      if ($pp -and [int]$have[$pp + '|' + $ss] -gt 0) { $have[$pp + '|' + $ss]--; continue }
+      $rooms += [ordered]@{ r = $rr; p = $pp; s = $ss; op = (Op-Of $x); t = $tt; ps = (HM (Prop $x 'time_plan_s')); pe = ''; as = ''; ae = ''; td = $true }; $sids += $sid; $add++; $tdv = $true
+    }
+    if ($Show) { Write-Host ('今天術房清單核對：' + $T.Count + ' 筆；確認是今天的 ' + @($rooms | Where-Object { $_['td'] }).Count + '／' + $rooms.Count + ' 台（首頁沒有、從術房清單補 ' + $add + ' 台）') }
   } catch { if ($Show) { Write-Host ('今天術房清單核對失敗：' + (Clean $_.Exception.Message 120)) } }
   return [ordered]@{ date = $date; tdv = $tdv; rooms = $rooms; er = $er; erq = $erq; hq = $script:HQ; tk = $script:TK; cal = $script:CalO }
 }
