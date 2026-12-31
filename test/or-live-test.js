@@ -71,10 +71,10 @@ for (const ss of [sNo, key, '']) { const P = post({ action: 'orLiveGet', sess: s
 { const t0 = post({ action: 'orLiveGet', sess: sNo }).value.ts; assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sNo, since: t0 }).value, { ts: t0 }); }
 assert.strictEqual(post({ action: 'orLiveGet', sess: sOk }).value.past[0].rows[1].p, post({ action: 'orLiveGet' }).value.past[0].rows[1].p, '登入與否代號一樣');
 // 術前準備（2026-12-31）：器材、特殊器械備註、術前檢查未完成、ICU、癌症、麻醉方式只給核可帳號；遮 6 位以上數字、白名單欄位
-{ const pr = { ck: ['抽血', 'X光', 'EKG', '<b>x</b>'], ca: true, icu: true, an: 'GA', rm: '備 laser 12345678', eq: [{ n: 'Holmium laser', q: 1, l: true }, { n: 'C-arm', q: 2, x: 'y' }], name_patient: '測試甲' };
+{ const pr = { ck: ['抽血', 'X光', 'EKG', '<b>x</b>'], ca: true, icu: true, an: 'GA', pm: 90, rm: '備 laser 12345678', eq: [{ n: 'Holmium laser', q: 1, l: true }, { n: 'C-arm', q: 2, x: 'y' }], name_patient: '測試甲' };
   post({ action: 'orLive', key, data: Object.assign({}, data, { rooms: data.rooms.map((x, i) => i ? x : Object.assign({}, x, { pr })), tmr: Object.assign({}, data.tmr || { date: '2026-12-31', rows: [] }, { rows: [{ r: 'R6', p: '990123', s: '假主治', op: 'TURP', pr: { ck: ['抽血'] } }] }) }) });
   const A = post({ action: 'orLiveGet', sess: sOk }).value, B = post({ action: 'orLiveGet', sess: sNo }).value;
-  assert.deepStrictEqual(A.rooms[0].pr, { ck: ['抽血', 'X光', 'EKG'], ca: true, icu: true, an: 'GA', rm: '備 laser …', eq: [{ n: 'Holmium laser', q: 1, l: true }, { n: 'C-arm', q: 2 }] }, '核可帳號看得到術前準備：' + JSON.stringify(A.rooms[0].pr));
+  assert.deepStrictEqual(A.rooms[0].pr, { ck: ['抽血', 'X光', 'EKG'], ca: true, icu: true, an: 'GA', pm: 90, rm: '備 laser …', eq: [{ n: 'Holmium laser', q: 1, l: true }, { n: 'C-arm', q: 2 }] }, '核可帳號看得到術前準備：' + JSON.stringify(A.rooms[0].pr));
   assert.deepStrictEqual(A.tmr.rows[0].pr, { ck: ['抽血'] }, '明天的也有'); assert.ok(/^98\d{4}$/.test(A.tmr.rows[0].p), '明天的病人代碼也換代號');
   assert.ok(!/"pr"/.test(JSON.stringify(B)), '沒登入拿不到術前準備');
   post({ action: 'orLive', key, data }); }

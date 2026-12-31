@@ -189,6 +189,7 @@ function Pre-Of($x, [string]$date) {
   if ([string](Prop $x 'is_cancer') -eq 'Y') { $o.ca = $true }
   $an = [string](Prop $x 'type_anaes'); if ($an -match '^[A-Za-z]{1,6}$') { $o.an = $an.ToUpper() }
   $rm = Rm-Clean (Prop $x 'remark_equit'); if ($rm) { $o.rm = $rm }
+  $pm = [string](Prop $x 'mins_op_plan'); if ($pm -match '^(\d{1,2}):(\d{2})') { $m = [int]$Matches[1] * 60 + [int]$Matches[2]; if ($m -ge 5 -and $m -le 900) { $o.pm = $m } } elseif ($pm -match '^\d{1,3}$' -and [int]$pm -ge 5 -and [int]$pm -le 900) { $o.pm = [int]$pm }
   $sid = [string](Prop $x 'scheduleid')
   if ($sid) {
     $eq = Eq-Of $date $sid; if (@($eq).Count) { $o.eq = @($eq) }

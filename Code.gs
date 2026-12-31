@@ -1039,7 +1039,7 @@ function orLiveClean_(d){const S=(v,n)=>{const t=String(v==null?'':v).replace(/[
 // 術前準備（2026-12-31 Tim：資訊室同意）：器材 eq（品名 n、數量 q、短缺 l）、特殊器械備註 rm、術前檢查未完成 ck（抽血、X光、EKG…）、ICU 訂床 icu、癌症註記 ca、麻醉方式 an。
 // 只給登入的核可帳號（orLiveGet_ 沒登入時 orPreStrip_ 拿掉）；6 位以上數字遮掉
 function orPre_(p){if(!p||typeof p!=='object'||Array.isArray(p))return null;const T=(v,n)=>String(v==null?'':v).replace(/[\r\n\t]+/g,' ').replace(/\d{6,}/g,'…').trim().slice(0,n),o={};
-  const ck=(Array.isArray(p.ck)?p.ck:[]).slice(0,8).map(x=>T(x,8)).filter(x=>/^[A-Za-z\u4e00-\u9fff ]{1,8}$/.test(x));if(ck.length)o.ck=ck;if(p.ca===true)o.ca=true;if(p.icu===true)o.icu=true;if(/^[A-Z]{1,6}$/.test(String(p.an||'')))o.an=String(p.an);
+  const ck=(Array.isArray(p.ck)?p.ck:[]).slice(0,8).map(x=>T(x,8)).filter(x=>/^[A-Za-z\u4e00-\u9fff ]{1,8}$/.test(x));if(ck.length)o.ck=ck;if(p.ca===true)o.ca=true;if(p.icu===true)o.icu=true;if(/^[A-Z]{1,6}$/.test(String(p.an||'')))o.an=String(p.an);if(Number.isInteger(p.pm)&&p.pm>=5&&p.pm<=900)o.pm=p.pm;
   const rm=T(p.rm,100);if(rm)o.rm=rm;const eq=(Array.isArray(p.eq)?p.eq:[]).slice(0,20).map(e=>Object.assign({n:T(e&&e.n,40),q:Number.isInteger(e&&e.q)&&e.q>0&&e.q<100?e.q:1},e&&e.l===true?{l:true}:{})).filter(e=>e.n);if(eq.length)o.eq=eq;return Object.keys(o).length?o:null}
 function orPreStrip_(v){const f=L=>(L||[]).forEach(x=>{if(x)delete x.pr});if(v){f(v.rooms);if(v.tmr)f(v.tmr.rows)}return v}
 // 預估接刀校正（院內 or-live 依實際接刀時間算的各時段倍數，只有數字：c 總台數、r 白班 d／小夜 e／大夜 n 的倍數 0.5–4、k 各時段台數）
