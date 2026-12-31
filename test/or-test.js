@@ -283,6 +283,16 @@ const server = http.createServer((req, res) => {
     await p.reload(); await p.waitForSelector('nav.tabs', { timeout: 8000 });
     await p.evaluate(async () => { AUTH.signedIn = () => true; await liveCheck(true); }); await p.waitForTimeout(1500);
     assert.ok(!db['days/' + today].cases.some(c => c.surgeon === '假寅'), '刪掉後不會再自動加回來');
+    // 29 房門診刀（2026-12-31 Tim：智慧手術室一有新刀表就匯入）：刀表上這位主治 29 房刀比較少才補，已經有的不重複
+    { const d = JSON.parse(JSON.stringify(db['days/' + today])); d.cases.push({ id: 'h29', date: today, room: '29', surgeon: '假未', procs: ['Cysto'], spec: [], order: 1, time: '09:00', clock: true, opd: true }); d.ts = Date.now() + 1500; db['days/' + today] = d; }
+    await p.reload(); await p.waitForSelector('nav.tabs', { timeout: 8000 }); await p.evaluate(() => { AUTH.signedIn = () => true; });
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 320, rooms: orLive.rooms.concat([{ r: 'R29', s: '假午', op: 'Cysto', t: '常規刀', ps: '10:00', pe: '', as: '', ae: '' }, { r: 'R29', s: '假午', op: 'DJ removal', t: '常規刀', ps: '09:30', pe: '', as: '', ae: '' }, { r: 'R29', s: '假未', op: '膀胱鏡', t: '常規刀', ps: '09:00', pe: '', as: '', ae: '' }]) });
+    await p.evaluate(async () => { await liveCheck(true); });
+    for (let t = 0; t < 20 && !db['days/' + today].cases.some(c => c.surgeon === '假午'); t++) await p.waitForTimeout(300);
+    { const c29 = db['days/' + today].cases.filter(c => String(c.room) === '29');
+      assert.strictEqual(c29.filter(c => c.surgeon === '假午' && c.src === '智慧手術室').length, 2, '29 房刀表沒有的自動補進來：' + JSON.stringify(c29));
+      assert.strictEqual(c29.filter(c => c.surgeon === '假未').length, 1, '刀表已經有的不重複加');
+      assert.ok(c29.every(c => !c.lv), '29 房不同步進度'); }
     // 小夜刀（2026-12-30 Tim：獨立的，不算加班）：自動加成小夜，不進白天各房；接刀前沒房號也加
     orLive = Object.assign({}, orLive, { ts: Date.now() + 350, rooms: orLive.rooms.concat([{ r: 'R8', s: '假卯', op: 'URS', t: '排刀(小夜)', ps: '17:00', pe: '', as: '17:05', ae: '' }, { r: '', s: '假辰', op: 'TURP', t: '小夜', ps: '', pe: '', as: '', ae: '' }]) });
     await p.evaluate(async () => { await liveCheck(true); });
