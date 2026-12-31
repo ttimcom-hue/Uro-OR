@@ -761,15 +761,27 @@ function authMine_(sess,b){const e=sessEmail_(sess);if(!e)throw new Error('auth'
   return m}
 const MINE_OK_={hai:/^https:\/\/([a-z0-9-]+\.)*chimei\.org\.tw\/aoaigenir\/[^\s"'<>]*$/i};
 // 讀取：私密鍵一律不給，其他都開放（排班 roster/ 沒有核可帳號時只給班表欄位，見 rosterPub_）
-// ===== 刀表的病人代碼（pt＝99＋4 位，HIS 匯入時由病歷號換算，用來判斷同一台）只給核可帳號（2026-12-30 各房即時進度開放不登入時決定）=====
-//   讀：沒登入／沒核可讀 days/日期、er/list 時拿掉 pt（ptStrip_）。寫：存回來的刀沒有 pt 就用「刀的 id」從雲端舊資料補回（ptKeep_；不分登入與否，因為不登入開頁後才登入的人手上也是沒有 pt 的版本），對不到 id 就留空，不配到別台。pt 只會在匯入時換新，不會被人刻意拿掉。
+// ===== 刀表的病人代碼（pt＝99＋4 位，HIS 匯入時由病歷號換算，用來判斷同一台）只在後台：網頁讀到的都是代號（ptTok_，見下）=====
+//   寫：存回來的刀沒有 pt 就用「刀的 id」從雲端舊資料補回（ptKeep_；不分登入與否，因為不登入開頁後才登入的人手上也是沒有 pt 的版本），對不到 id 就留空，不配到別台。pt 只會在匯入時換新，不會被人刻意拿掉。
 const PT_KEY=/^(days\/\d{4}-\d\d-\d\d|er\/list)$/;
 function ptOk_(sess){try{return canPHI_(sess)&&(!authOn()||!!sessEmail_(sess))}catch(e){return false}}
 function ptArr_(o,k){return !o||typeof o!=='object'?[]:k==='er/list'?[o.items]:[o.cases,o.er]}
+// 2026-12-31 Tim：調度板功能都不用登入，「病人代碼在後台跑對照就好，不用看」→ 網頁（不分登入與否）拿到的都是代號 98＋4 位：
+//   伺服器用自己的金鑰（指令碼屬性 ptKey，只在後台）做 12 位元可逆置換，同一個代碼永遠換成同一個代號，網頁照樣比對同一台；看不出原本代碼。
+//   存回來時（ptKeep_）把 98 代號換回 99 原碼；院內上傳（orauto/latest、orauto/live）存的是原碼，讀出去才換。
+let PTF_=null;
+function ptF_(){if(PTF_)return PTF_;const P=PropertiesService.getScriptProperties();let k=P.getProperty('ptKey');if(!k){k=Utilities.getUuid()+Utilities.getUuid();P.setProperty('ptKey',k)}
+  const D=x=>Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,k+'|'+x);PTF_=[0,1,2,3].map(r=>D(r+'a').concat(D(r+'b')).slice(0,64).map(b=>b&63));return PTF_}
+function ptEnc_(s){const m=/^99(\d{4})$/.exec(String(s==null?'':s));if(!m)return s;const F=ptF_();let x=+m[1]%4096,L=x>>6,R=x&63;for(let r=0;r<4;r++){const t=R;R=L^F[r][R];L=t}return'98'+String((L<<6)|R).padStart(4,'0')}
+function ptDec_(s){const m=/^98(\d{4})$/.exec(String(s==null?'':s));if(!m)return s;const F=ptF_();let x=+m[1]%4096,L=x>>6,R=x&63;for(let r=3;r>=0;r--){const t=L;L=R^F[r][L];R=t}return'99'+String((L<<6)|R).padStart(4,'0')}
+// 物件裡的 pt／p 欄位（只換剛好是 99／98＋4 位的值；急診刀清單的 p 是術式，不會被換到）
+function ptWalk_(o,f){if(Array.isArray(o))o.forEach(x=>ptWalk_(x,f));else if(o&&typeof o==='object')Object.keys(o).forEach(k=>{const v=o[k];if((k==='pt'||k==='p')&&typeof v==='string')o[k]=f(v);else if(v&&typeof v==='object')ptWalk_(v,f)});return o}
+function ptTok_(o){return ptWalk_(o,ptEnc_)}
+function ptTxt_(t){return String(t||'').replace(/(^|\D)99(\d{4})(?!\d)/g,(m,a,d)=>a+ptEnc_('99'+d))}
 function ptStrip_(k,o){if(PT_KEY.test(k))ptArr_(o,k).forEach(A=>{if(Array.isArray(A))A.forEach(x=>{if(x&&typeof x==='object')delete x.pt})});return o}
-function ptKeep_(k,v){if(!PT_KEY.test(k)||!v||typeof v!=='object')return v;let o=null;try{o=JSON.parse(dataGet_(k)||'null')}catch(e){}if(!o)return v;const O=ptArr_(o,k);
+function ptKeep_(k,v){if(!PT_KEY.test(k)||!v||typeof v!=='object')return v;ptWalk_(v,ptDec_);let o=null;try{o=JSON.parse(dataGet_(k)||'null')}catch(e){}if(!o)return v;const O=ptArr_(o,k);
   ptArr_(v,k).forEach((A,i)=>{const B=O[i];if(!Array.isArray(A)||!Array.isArray(B))return;const m={};B.forEach(x=>{if(x&&x.id&&x.pt)m[x.id]=x.pt});A.forEach(x=>{if(x&&typeof x==='object'&&x.id&&!x.pt&&m[x.id])x.pt=m[x.id]})});return v}
-function readKey_(k,sess){if(PRIVATE_KEY.test(k))return{deny:1};const v=dataGet_(k);let o=v?JSON.parse(v):null;if(PT_KEY.test(k)&&!ptOk_(sess))o=ptStrip_(k,o);if(ROSTER_KEY.test(k)&&!rosterOk_(sess))o=rosterPub_(k,o);return{v:o}}
+function readKey_(k,sess){if(PRIVATE_KEY.test(k))return{deny:1};const v=dataGet_(k);let o=v?JSON.parse(v):null;if(PT_KEY.test(k))o=ptTok_(o);if(ROSTER_KEY.test(k)&&!rosterOk_(sess))o=rosterPub_(k,o);return{v:o}}
 // ===== 住院醫師排班（roster.html）：沒登入（或不是核可帳號）只能看班表、不能改（2026-12-29 Tim 決定，不另外做分享連結） =====
 //   讀：只回傳畫班表需要的欄位（rosterPub_），加 _ro:1；預班、換班申請、版本、請假／不可值班、偏好、個人例外規則都不回傳。
 //   寫：roster/ 的鍵要核可帳號（canPHI_）；內容帶 _ro（唯讀版本）一律拒收，免得把刪過欄位的版本存回去。
@@ -885,7 +897,7 @@ function doGet0_(e){const p=(e&&e.parameter)||{};
   // ?keys=a,b,c：一次讀多個鍵（入口網頁載入用，只讀一次 data 工作表）；沒權限的鍵回 null 並列在 denied
   if(p.keys){const ks=String(p.keys).split(',').slice(0,40),denied=ks.filter(k=>PRIVATE_KEY.test(k));
     const v=dataGetMany_(ks.filter(k=>denied.indexOf(k)<0));denied.forEach(k=>v[k]=null);
-    if(ks.some(k=>PT_KEY.test(k))&&!ptOk_(p.sess))ks.forEach(k=>{if(PT_KEY.test(k))v[k]=ptStrip_(k,v[k])});
+    ks.forEach(k=>{if(PT_KEY.test(k))v[k]=ptTok_(v[k])});
     if(ks.some(k=>ROSTER_KEY.test(k))&&!rosterOk_(p.sess))ks.forEach(k=>{if(ROSTER_KEY.test(k))v[k]=rosterPub_(k,v[k])});return out({ok:true,value:v,denied})}
   if(p.key){const r=readKey_(p.key,p.sess);return r.deny?deny():out({ok:true,value:r.v})}
   // 不再提供 Apps Script 版網頁：HtmlService 網頁可讓任何人呼叫所有伺服器函式（包含讀交班單原文），一律改用 GitHub Pages
@@ -1014,7 +1026,8 @@ function orTokEmail_(key){if(!key)return'';try{const P=PropertiesService.getScri
 function orHasMrn_(t){return String(t).split(/[\t\r\n]+/).some(x=>/^\s*\d{8,10}\s*$/.test(x))}
 function orUp_(b){const e=orTokEmail_(b.key);if(!e)throw new Error('auth');const t=String(b.text||'');if(!t.trim()||t.length>400000)throw new Error('size');if(orHasMrn_(t))throw new Error('mrn');
   const me=meFor_(e),v={ts:Date.now(),txt:t,by:me.name||e.split('@')[0]};dataSet_(OR_AUTO_KEY,JSON.stringify(v));return{ts:v.ts}}
-function orGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const v=JSON.parse(dataGet_(OR_AUTO_KEY)||'null');if(!v)return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts};return v}
+// 2026-12-31 Tim：自動帶入刀表不用登入；病歷號早在院內換成代碼，這裡再換成代號（ptTxt_）
+function orGet_(b){const v=JSON.parse(dataGet_(OR_AUTO_KEY)||'null');if(!v)return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts};v.txt=ptTxt_(v.txt);return v}
 // ===== 智慧手術室 → 調度板「📡 各房即時進度」（院內電腦 his-tools/or-sync/or-live.ps1 上傳，用同一把上傳金鑰） =====
 // 資訊室同意的範圍：只有房號、主刀、術式、刀種、預計／實際時間；這裡再用白名單挑一次，6 位以上數字一律拒收。存私人 key orauto/live，只有核可帳號讀得到。
 const OR_LIVE_KEY='orauto/live';
@@ -1051,12 +1064,9 @@ function orTmap_(){try{const m=JSON.parse(dataGet_(OR_TMAP_KEY)||'{}');return m&
 function orTmapSet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))throw new Error('auth');const m=orTmap_(),t=String(b.t||'').replace(/[\r\n\t]+/g,' ').replace(/\d{6,}/g,'#').trim().slice(0,20),c=String(b.c||'');if(!t)throw new Error('t');if(c==='')delete m[t];else if(/^[siugre]$/.test(c))m[t]=c;else throw new Error('c');if(Object.keys(m).length>200)throw new Error('max');dataSet_(OR_TMAP_KEY,JSON.stringify(m));return m}
 // 院內電腦有送、但金鑰不對（rep＝已換新的舊金鑰、bad＝不認得）：只記時間與原因，5 分鐘寫一次
 function orLiveRej_(key){try{const P=PropertiesService.getScriptProperties(),now=Date.now(),o=JSON.parse(P.getProperty('orliveRej')||'null');let m={};try{m=JSON.parse(P.getProperty('orupRep')||'{}')||{}}catch(x){}const h=key?sessHash_(String(key)):'',why=h&&m[h]?'rep':'bad';if(o&&o.why===why&&now-o.ts<5*6e4)return;P.setProperty('orliveRej',JSON.stringify({ts:now,why,rep:h&&orRepT_(m[h])||0}))}catch(x){}}
-// 不登入（2026-12-30 Tim 卡片「資訊室同意，開放完整版」）：只給今天泌尿科各房的房號、主治、術式、刀種、預計／實際時間；
-// 伺服器端就拿掉病人代碼 p、核對旗標、急診刀、全院台數、過去／明天、刀種對照與拒收紀錄。只能看：網頁不登入不同步、不存檔。
-function orLivePub_(v,b){if(!v||!Array.isArray(v.rooms))return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts,pub:true};const H=x=>/^\d{2}:\d{2}$/.test(String(x||''))?String(x):'',S=(x,n)=>String(x==null?'':x).slice(0,n);
-  return{pub:true,ts:v.ts,date:v.date,tdv:v.tdv===true,rooms:v.rooms.filter(x=>!v.tdv||x.td).map(x=>({r:S(x.r,12),s:S(x.s,12),op:S(x.op,80),t:S(x.t,10),ps:H(x.ps),pe:H(x.pe),as:H(x.as),ae:H(x.ae),...(v.tdv?{td:true}:{})}))}}
-function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess)))return orLivePub_(JSON.parse(dataGet_(OR_LIVE_KEY)||'null'),b);const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');let rj=null;try{rj=JSON.parse(PropertiesService.getScriptProperties().getProperty('orliveRej')||'null')}catch(x){}if(rj&&v&&rj.ts<v.ts)rj=null;
-  if(!v)return rj?{ts:0,rej:rj}:null;if(+b.since&&v.ts<=+b.since){const pc=orPcs_(sessEmail_(b.sess)),r={ts:v.ts};if(rj)r.rej=rj;if(pc.length)r.pcs=pc;const cl=orClaimGet_();if(cl)r.claim=orClaimPub_(cl);return r}return Object.assign({},v,rj?{rej:rj}:{},{tmap:orTmap_(),pcs:orPcs_(sessEmail_(b.sess)),claim:orClaimPub_(orClaimGet_())})}
+// 2026-12-31 Tim：同步寫回刀表、急診刀都不用登入 → 不登入也給完整資料（病人代碼換成代號），只少院內電腦清單與金鑰拒收紀錄
+function orLiveGet_(b){if(!canPHI_(b.sess)||(authOn()&&!sessEmail_(b.sess))){const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');if(!v)return null;if(+b.since&&v.ts<=+b.since)return{ts:v.ts};const cl=orClaimGet_();return Object.assign(ptTok_(v),{tmap:orTmap_(),claim:orClaimPub_(cl)})}const v=JSON.parse(dataGet_(OR_LIVE_KEY)||'null');let rj=null;try{rj=JSON.parse(PropertiesService.getScriptProperties().getProperty('orliveRej')||'null')}catch(x){}if(rj&&v&&rj.ts<v.ts)rj=null;
+  if(!v)return rj?{ts:0,rej:rj}:null;if(+b.since&&v.ts<=+b.since){const pc=orPcs_(sessEmail_(b.sess)),r={ts:v.ts};if(rj)r.rej=rj;if(pc.length)r.pcs=pc;const cl=orClaimGet_();if(cl)r.claim=orClaimPub_(cl);return r}return Object.assign({},ptTok_(v),rj?{rej:rj}:{},{tmap:orTmap_(),pcs:orPcs_(sessEmail_(b.sess)),claim:orClaimPub_(orClaimGet_())})}
 const orClaimPub_=c=>c?{day:c.day,pc:c.pc,st:c.st,at:c.at,msg:c.msg||''}:null;
 // ===== 遠端請院內電腦「馬上從 HIS 更新刀表」：只能觸發固定的 or-auto 單輪（院內照共用電腦規則：沒人用才跑、倒數可取消），不帶任何指令或參數 =====
 // 5 分鐘內只能按一次、每天最多 OR_REQ_MAX 次；請求 30 分鐘沒人接就作廢（院內不會隔很久才突然跑）。進度訊息遮掉 6 位以上數字。

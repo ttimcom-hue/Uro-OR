@@ -443,7 +443,7 @@ const lvOf=r=>(r&&r.r0)?0:LVR[(r||{}).lv]||0;
 const banned=(r,d)=>!!(r&&(r.ban||[]).length)&&d.cs.some(x=>r.ban.includes(x.c.surgeon));
 const ptxt=c=>(c.procs.join(' ')+' '+(c.spec||[]).join(' '));
 /* 病人代碼：病歷號算出的 3 字元短碼（約 4 千種，無法回推病歷號），只用來在重新匯入時對照同一位病人。院內上傳頁已先把病歷號換成 99xxxx（xxxx＝同一個代碼） */
-const ptag=pid=>{pid=String(pid||'').trim();if(!pid)return'';const m=pid.match(/^99(\d{4})$/);let v;if(m)v=+m[1]%4096;else{let h=2166136261;for(let i=0;i<pid.length;i++){h^=pid.charCodeAt(i);h=Math.imul(h,16777619)>>>0}v=h%4096}return v.toString(16).padStart(3,'0')};
+const ptag=pid=>{pid=String(pid||'').trim();if(!pid)return'';const m=pid.match(/^9[89](\d{4})$/);let v;if(m)v=+m[1]%4096;else{let h=2166136261;for(let i=0;i<pid.length;i++){h^=pid.charCodeAt(i);h=Math.imul(h,16777619)>>>0}v=h%4096}return v.toString(16).padStart(3,'0')};
 const DIFF={easy:['簡單',.8],norm:['一般',1],hard:['困難',1.3],vhard:['很困難',1.6]};
 const DIFF_KW=/staghorn|鹿角|redo|re-do|complex|複雜|困難|difficult/i;
 const diffOf=c=>c.diff||(DIFF_KW.test(ptxt(c))?'hard':'norm');
@@ -654,7 +654,7 @@ function dayOut(d){try{delete d.out;if(!window.daySig||!d.date||!(d.cases||[]).l
 function dayVd(d){try{delete d.vd;if(!d.date||!(d.cases||[]).length)return;const L=vendorList(d).map(v=>({it:v.its.join('+'),k:(v.c.procs.filter(p=>/[（(]廠/.test(p)).join('+')||v.its.join('+')).replace(/[（(]廠[）)]/g,'').trim().slice(0,80),r:String(v.c.room),c:v.c.id,...(v.t.eve?{eve:1}:v.t.s!=null?{s:v.t.s,e:v.t.e}:{})}));if(L.length)d.vd=L}catch(e){}}
 function persist(path,obj){if(path==='config/main'&&obj&&obj.cfg)cfgRaw=JSON.parse(JSON.stringify(obj.cfg));if(/^days\//.test(path)&&obj){dayOut(obj);dayVd(obj)}if(obj&&typeof obj==='object')obj.ts=Date.now();LS.set(path,obj);LS.set('touched',1);pendP.add(path);const se=$('#sync');if(se)se.textContent=syncTxt();if(!gsOn()){pendP.delete(path);lastSaved=new Date();return}if(/^days\//.test(path)&&rfDays.has(path.slice(5))){pendP.delete(path);syncState='err';if(se)se.textContent='⚠ 這天的雲端沒讀到，先存在本機、不存回雲端（會自動重試）';rfRetrySoon();return}clearTimeout(timers[path]);timers[path]=setTimeout(()=>gsFlush(path,JSON.parse(JSON.stringify(obj))),900)}
 const gsOn=()=>!!(gs.on&&gs.url);
-/* 登入（auth.js）：請求帶 sess。調度板所有功能（看刀表、排刀模式、匯入、急診刀）都不用登入；登入只用在個人偏好與交班單術前數值 */
+/* 登入（auth.js）：請求帶 sess。調度板所有功能（看刀表、排刀模式、匯入、自動帶入、智慧手術室同步、急診刀）都不用登入；只有「馬上從 HIS 更新」、上傳金鑰、刀種對照要登入；登入只用在個人偏好與交班單術前數值 */
 const AQ=()=>window.AUTH?AUTH.q():'',AB=o=>window.AUTH?AUTH.body(o):o;
 
 /* ===== 黃部長交班單 → 術前資料：每次即時向 Apps Script 讀，只放記憶體，不存進同步資料或本機 ===== */
@@ -726,7 +726,7 @@ async function impPre(txt){if(!gsOn())return;let ds=[];try{ds=[...new Set(parseT
 async function loadNext(){loadER();setTimeout(()=>durLoad(),4000);return loadUp()}
 /* 刀表最後更新（meta/import）：別台電腦匯入後，這裡的「刀表最後更新」也跟著變 */
 async function impMetaCheck(){if(!gsOn())return;try{const mi=await gsGet('meta/import');if(mi&&mi.ts&&(!lastImp||mi.ts>lastImp.ts)){lastImp=mi;if(tab==='plan')render()}}catch(e){}orAutoCheck();liveCheck()}
-/* 自動匯入：院內電腦 his-tools/or-sync 上傳的去識別化刀表（Code.gs orUp_／orGet_，只有登入的核可帳號讀得到）。
+/* 自動匯入：院內電腦 his-tools/or-sync 上傳的去識別化刀表（Code.gs orUp_／orGet_；2026-12-31 起不用登入，病人代碼由伺服器換成代號）。
    比上次匯入（meta/import）新才匯入；正在打字或開著視窗時先不動；不送癌症討論會表（沒有病歷號）。 */
 async function orApi(o){const r=await fetch(gs.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AB({token:gs.token,...o}))});const j=await r.json();if(!j.ok)throw new Error(j.err||'err');return j.value}
 function orAutoCheck(force){orReqLoad();return orAutoRun(force)}
@@ -749,7 +749,8 @@ document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.c
  try{await orAutoRun(true,true);say('已重新套用 '+(lastImp&&lastImp.ts?fmtTs(lastImp.ts):'')+' 上傳的刀表')}catch(x){const m=String(x.message||x);say(m==='none'?'雲端沒有上傳的刀表':m==='nodate'?'上次上傳沒有今天以後的刀':m==='auth'?'要登入核可帳號才能用':'套用失敗：'+m)}finally{t.disabled=false}});
 document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-orreq]');if(!t)return;e.preventDefault();t.disabled=true;
  try{ORREQ=await orApi({action:'orReq'});orReqShow();orReqPoll()}catch(x){const m=String(x.message||x);document.querySelectorAll('.orReqSt').forEach(s=>s.textContent=m==='wait'?'5 分鐘內只能按一次，請稍後再試':m==='limit'?'今天已經按了 10 次，明天再用':m==='auth'?'要登入核可帳號才能用':'送不出去：'+m)}finally{t.disabled=false}});
-async function orAutoRun(force,again){if(!gsOn()||window.OR_SITE||!window.AUTH||!AUTH.signedIn())return;if(!force&&Date.now()-orAutoAt<18e4)return;orAutoAt=Date.now();
+async function orAutoRun(force,again){if(!gsOn()||window.OR_SITE)return;   // 2026-12-31 Tim：不用登入也自動帶入
+ if(!force&&Date.now()-orAutoAt<18e4)return;orAutoAt=Date.now();
  const seen=again?0:Math.max(+LS.get('orAutoTs')||0,lastImp&&lastImp.ts||0);let v;try{v=await orApi({action:'orGet',since:seen})}catch(e){if(again)throw e;return}
  if(!v||!v.txt||!(v.ts>seen)){if(again)throw new Error('none');return}const a=document.activeElement;if(!again&&(document.querySelector('.imodal')||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))){orAutoAt=0;return}
  /* again＝「↩︎ 重新套用上次上傳」：今天起的日期照上傳重排（先清空那幾天的刀），過去的日期不動 */
@@ -761,7 +762,7 @@ async function orAutoRun(force,again){if(!gsOn()||window.OR_SITE||!window.AUTH||
 var LIVE=null,liveAt=0,liveErr='';
 function liveCheck(force){return liveRun(force)}
 async function liveRun(force){if(!gsOn()||window.OR_SITE)return;   // 不登入也讀（2026-12-30 Tim 開放）：伺服器只回各房房號、主治、術式、時間（pub），網頁只顯示不同步if(!force&&Date.now()-liveAt<6e4)return;liveAt=Date.now();
- let v;try{v=await orApi({action:'orLiveGet',since:LIVE&&!LIVE.pub===!!(window.AUTH&&AUTH.signedIn())&&LIVE.ts||0});liveErr=''}catch(e){const m=String(e&&e.message||e);if(m!==liveErr){liveErr=m;if(tab==='plan')render()}return}if(!v){if(liveErr!=='none'){liveErr='none';if(tab==='plan')render()}return}if(!Array.isArray(v.rooms)){const r=JSON.stringify([v.rej||null,v.pcs||null,v.claim||null]);if(!LIVE||r===JSON.stringify([LIVE.rej||null,LIVE.pcs||null,LIVE.claim||null]))return;LIVE=Object.assign({},LIVE,{rej:v.rej},v.pcs?{pcs:v.pcs}:{},v.claim?{claim:v.claim}:{})}else LIVE=v;
+ let v;try{v=await orApi({action:'orLiveGet',since:LIVE&&!LIVE.pub&&LIVE.ts||0});liveErr=''}catch(e){const m=String(e&&e.message||e);if(m!==liveErr){liveErr=m;if(tab==='plan')render()}return}if(!v){if(liveErr!=='none'){liveErr='none';if(tab==='plan')render()}return}if(!Array.isArray(v.rooms)){const r=JSON.stringify([v.rej||null,v.pcs||null,v.claim||null]);if(!LIVE||r===JSON.stringify([LIVE.rej||null,LIVE.pcs||null,LIVE.claim||null]))return;LIVE=Object.assign({},LIVE,{rej:v.rej},v.pcs?{pcs:v.pcs}:{},v.claim?{claim:v.claim}:{})}else LIVE=v;
  const a=document.activeElement;if((tab==='prep'||tab==='er'||tab==='plan'&&day&&day.date===localISO())&&!document.querySelector('.imodal')&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()}
 /* 明天刀房檢查：智慧手術室術房清單的明天台數（只比對、不匯入；上線時間不固定，沒出現時寫「尚未上線」，不當 0 台） */
 /* 最近幾天的刀表幾點出現在智慧手術室（2026-12-30 Tim：看得到幾點更新明天刀表嗎）：院內 or-live 12:00 起每 10 分鐘查明天、半夜後查今天，第一次查到的時間；院內電腦關機時會比實際晚 */
@@ -973,7 +974,7 @@ const LIVE_TC={s:'777',i:'插刀',u:'緊急',g:'一般急',r:'常規',e:'小夜'
 /* 刀種對照（2026-12-30 Tim：不用放在調度板，直接問我）：調度板不給選，只在有認不出來的刀種時給一顆「複製給 Claude」，內容只有刀種字樣、台數和之前選過的對照（沒有病人資料），貼到對話後寫進院內程式 Op-Kind */
 function liveTkText(){const m=LIVE&&LIVE.tmap||{},tk=LIVE&&LIVE.tk||[],u=tk.filter(t=>t.c==='?'&&!m[t.t]),k=Object.keys(m);return'智慧手術室刀種（全院今天）\n'+(u.length?'認不出來：\n'+u.map(t=>`${t.t}\t${t.n} 台`).join('\n'):'認不出來：無')+(k.length?'\n之前在調度板選過的：\n'+k.map(x=>`${x}\t${LIVE_TC[m[x]]||m[x]}`).join('\n'):'')}
 function liveErBox(){if(window.OR_SITE||!gsOn())return'';const p=t=>`<p class="card note" id="liveEr" style="padding:6px 12px">🏥 智慧手術室急診刀：${t}</p>`;
- if(!LIVE){if(!window.AUTH||!AUTH.signedIn())return p('<b>登入核可帳號後才會同步</b>。');if(liveErr==='auth')return p('這個帳號沒有看刀表的權限。');if(liveErr==='none')return p('還沒有任何資料：院內電腦的 or-live 還沒上傳過。');return p(liveErr?'讀不到（'+esc(liveErr.slice(0,40))+'），稍後會自動再試。':'讀取中…')}
+ if(!LIVE){if(liveErr==='auth')return p('這個帳號沒有看刀表的權限。');if(liveErr==='none')return p('還沒有任何資料：院內電腦的 or-live 還沒上傳過。');return p(liveErr?'讀不到（'+esc(liveErr.slice(0,40))+'），稍後會自動再試。':'讀取中…')}
  if(!liveToday())return p(`今天還沒有資料（最後一次是 ${esc(fmtTs(LIVE.ts))}），院內電腦的 or-live 開始跑才會同步。${liveWhy()}`);
  const eq=liveErq(),er=LIVE.er||[];if(!eq.length&&!er.length)return p(`今天沒有還沒開完的泌尿科急診刀（${esc(fmtTs(LIVE.ts))} 更新）。`);const mine=new Set((ERS.items||[]).filter(e=>!e.del&&e.st!=='done').map(liveErOf).filter(Boolean));
  /* 每台的等候、預估幾點接都標在下面急診刀卡上；這裡只一行，下面沒有的、等太久的才列出（2026-12-30 Tim：急診刀頁正確就不用寫太多字） */
@@ -1662,8 +1663,8 @@ function helpView(){const bd=(SYNC_URL||'')+'?page=board',PC=!isMob(),OS=!!windo
  ${step(1,'打開就是今天的刀',`<p>一格是一間刀房，由上往下就是接刀順序。色條＝主治醫師。</p><p>按 <b>‹ ›</b> 換日期。畫面太擠，換「手機清單／直式／橫式」。</p>`,shot('view','刀房調度板的今日刀序：每間刀房列出每台刀的時間、主治、術式',true))}
  ${OS?'':step(2,'今天的刀會自動更新進度',`<ul><li>🔴＝手術中，✓＝開完了。</li><li>最上面「📡 即時進度」寫幾點更新的。</li></ul>`,'')}
  ${window.OR_HOST==='gas'?'':`<p class="ok-box">放到手機桌面：點最上面的網站名稱，選單最下面有「📲 加到主畫面」。</p>`}</div>`},
- er:{nav:'急診刀',html:(k)=>`<div class="card" id="t-er"><h2>${k} 急診刀 <small>全科共用${OS?'':'，要登入才會自動更新'}</small></h2>
- ${OS?step(1,'把急診刀加進來','<p>按最下面的「新增急診刀」。<b>不要填病人姓名、病歷號</b>。再到最上面的「全院順位」填第一台排第幾位，就會自動估接刀時間。</p>',''):step(1,'名單自動出現，不用自己加',`<p>登入後，急診刀會自動從手術室系統帶進來，約 5 分鐘更新一次（早上 7 點到半夜 12 點）。</p><p>真的沒有那台，才按最下面的「新增急診刀」。<b>不要填病人姓名、病歷號</b>。</p>`,'')}
+ er:{nav:'急診刀',html:(k)=>`<div class="card" id="t-er"><h2>${k} 急診刀 <small>全科共用${OS?'':'，自動更新'}</small></h2>
+ ${OS?step(1,'把急診刀加進來','<p>按最下面的「新增急診刀」。<b>不要填病人姓名、病歷號</b>。再到最上面的「全院順位」填第一台排第幾位，就會自動估接刀時間。</p>',''):step(1,'名單自動出現，不用自己加',`<p>急診刀會自動從手術室系統帶進來，約 5 分鐘更新一次（早上 7 點到半夜 12 點）。</p><p>真的沒有那台，才按最下面的「新增急診刀」。<b>不要填病人姓名、病歷號</b>。</p>`,'')}
  ${step(2,'看什麼時候接',`<ul><li><b class="thl">預估接刀時間</b>：大字是最可能的時間。只是估計，會一直變。</li><li><b>全院約第幾台</b>：在全院急診刀裡排第幾。${OS?'':'下面的順序會自動跟全院一樣。'}</li><li>先不能接：在「先不接原因」寫一句，大家都看得到。</li></ul>`,`<div class="tshot narrow" style="padding:12px 14px"><div class="erpb"><b class="t erbig">今天下午 15:40</b><div class="erpos">全院約第 <b>2</b> 台</div></div><p class="note" style="margin:8px 0 0">畫面長這樣（舉例）</p></div>`)}
  ${step(3,'開完按「✓ 完成」',`<p>按錯了，馬上按跳出來的<b class="thl">「↩ 復原」</b>。沒按到，就點開下面的「✓ 已完成」，按「回復未完成」。</p>`,'')}
  <details class="note"${OS?' hidden':''}><summary>沒有自動更新時怎麼辦</summary><p>急診刀分頁上面會出現「全院順位」。填本科第一台排全院第幾位、點全院大概幾台，接刀時間就會自動算。</p></details></div>`},
@@ -1807,7 +1808,7 @@ function impModal(){const m=document.createElement('div');m.className='imodal im
  ${window.OR_SITE?`<p class="inote siteimp"><b>你們醫院的刀表</b>：從 Excel 或網頁表格連<b>標題列</b>一起複製貼上，標題要有「主刀」和「手術名稱」，最好也有日期、時間、房間。認不出來時，到共用工具站的「刀房版」填欄位名稱，或用「刀表轉標準格式」AI 工具先轉一次。</p>`:''}
  <div class="row" style="margin-bottom:6px"><button class="ibtn p" data-impclip="1">📋 從剪貼簿匯入（先在 HIS 複製好）</button><span class="inote" id="impClipMsg"></span></div><div class="row inote" style="gap:6px;margin:0 0 6px">這份刀表是：<select id="impS"><option value="auto">自動判斷</option><option value="day">這幾天的全部刀（沒有的刀＝改期，移除）</option><option value="sur">只有某位主治的刀（其他主治的刀保留）</option></select></div><textarea id="impT" rows="7" style="width:100%" placeholder="點這裡按 Ctrl+V 貼上 HIS 刀表，就會自動匯入"></textarea>
  <div class="inote" style="margin:6px 0">會一起更新：<b>各天刀房排程</b>（保留已排好的順序）、<b>急診刀</b>自動分到急診刀分頁、<b>術前準備</b>、<b>機器調度</b>${cOK?`、<label><input type="checkbox" id="impC" ${cfg.set.cancerAuto!==false?'checked':''}> <b>黃部長癌症討論會表</b></label>`:''}</div>
- <div class="row"><button class="ibtn p" data-impgo="1">匯入</button><button class="ibtn" data-impclose="1">關閉</button></div><div id="impR" style="margin-top:8px"></div>${orReqOn()?`<p class="inote" style="margin-top:10px">${orReqBtn()}</p>`:''}${window.OR_SITE?'':`<details class="inote" style="margin-top:10px"><summary><b>🤖 自動匯入（院內電腦）</b>${orAutoMsg?'　'+esc(orAutoMsg):''}</summary><p style="margin:6px 0">院內電腦裝好後，會拿掉病歷號和姓名、自動上傳刀表；登入的人打開調度板就會自動匯入。安裝方法在「<a href="aplus.html">院內小工具</a>」。上傳金鑰只能上傳刀表，讀不到任何資料。</p><div id="orKey">${window.AUTH&&AUTH.signedIn()?'<button class="ibtn" data-ortok="1">產生上傳金鑰</button>':'要先登入（核可帳號）才能產生上傳金鑰。'}</div></details>`}</div>`;
+ <div class="row"><button class="ibtn p" data-impgo="1">匯入</button><button class="ibtn" data-impclose="1">關閉</button></div><div id="impR" style="margin-top:8px"></div>${orReqOn()?`<p class="inote" style="margin-top:10px">${orReqBtn()}</p>`:''}${window.OR_SITE?'':`<details class="inote" style="margin-top:10px"><summary><b>🤖 自動匯入（院內電腦）</b>${orAutoMsg?'　'+esc(orAutoMsg):''}</summary><p style="margin:6px 0">院內電腦裝好後，會拿掉病歷號和姓名、自動上傳刀表；打開調度板就會自動匯入（不用登入）。安裝方法在「<a href="aplus.html">院內小工具</a>」。上傳金鑰只能上傳刀表，讀不到任何資料。</p><div id="orKey">${window.AUTH&&AUTH.signedIn()?'<button class="ibtn" data-ortok="1">產生上傳金鑰</button>':'要先登入（核可帳號）才能產生上傳金鑰。'}</div></details>`}</div>`;
  document.body.appendChild(m);impScope='auto';{const sel=m.querySelector('#impS');if(sel)sel.addEventListener('change',()=>{impScope=sel.value})}setTimeout(()=>{const t=m.querySelector('#impT');if(t)t.focus()},50);
  m.addEventListener('click',async e=>{if(e.target===m||e.target.closest('[data-impclose]')){m.remove();return}
   if(e.target.closest('[data-impgo]')){const txt=m.querySelector('#impT').value;if(!txt.trim())return;const cb=m.querySelector('#impC');if(cb){cfg.set.cancerAuto=cb.checked;saveCfg()}

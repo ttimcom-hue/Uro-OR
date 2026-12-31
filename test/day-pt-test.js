@@ -31,22 +31,26 @@ const sOk = T.sessNew_('ok.doctor@example.com').token, sNo = T.sessNew_('strange
 const K = 'days/2026-12-30', day0 = () => ({ date: '2026-12-30', ts: 1, cases: [{ id: 'a1', room: '5', surgeon: '甲醫師', procs: ['TURP'], pt: '990001' }, { id: 'a2', room: '5', surgeon: '甲醫師', procs: ['URS'], pt: '990002' }], er: [{ id: 'e1', s: '乙醫師', pt: '990003' }] });
 store[K] = day0(); store['er/list'] = { items: [{ id: 'q1', s: '乙醫師', p: 'URS', pt: '990004' }] };
 const has = v => /99000\d/.test(JSON.stringify(v));
-// 1. 讀：沒登入／沒核可讀不到 pt；核可帳號讀得到
-for (const ss of ['', sNo]) {
-  assert.ok(!has(get({ key: K, sess: ss }).value) && !has(get({ key: 'er/list', sess: ss }).value), '不登入 ?key= 沒有病人代碼');
-  const m = get({ keys: K + ',er/list,config/main', sess: ss }).value; assert.ok(!has(m) && m[K].cases.length === 2, '不登入 ?keys= 沒有病人代碼');
+// 1. 讀（2026-12-31 Tim：病人代碼在後台對照就好，不用看）：不分登入與否都拿到代號 98＋4 位，看不到原碼；同一個代碼同一個代號
+for (const ss of ['', sNo, sOk]) {
+  const d = get({ key: K, sess: ss }).value, q = get({ key: 'er/list', sess: ss }).value;
+  assert.ok(!has(d) && !has(q), '?key= 沒有病人代碼原碼');
+  assert.ok(/^98\d{4}$/.test(d.cases[0].pt) && d.cases[0].pt !== d.cases[1].pt && q.items[0].p === 'URS', '換成代號，急診刀的術式 p 不動');
+  const m = get({ keys: K + ',er/list,config/main', sess: ss }).value; assert.ok(!has(m) && m[K].cases.length === 2 && m[K].cases[0].pt === d.cases[0].pt, '?keys= 一樣換成代號');
 }
-assert.strictEqual(get({ key: K, sess: sOk }).value.cases[0].pt, '990001', '核可帳號讀得到');
-assert.strictEqual(get({ keys: 'er/list', sess: sOk }).value['er/list'].items[0].pt, '990004');
 assert.strictEqual(store[K].cases[0].pt, '990001', '讀取不改到存檔');
 // 2. 寫：沒登入的人改刀表存回來（沒有 pt），伺服器用刀的 id 補回；新刀、對不到 id 的留空，不配到別台
-{ const v = get({ key: K }).value; v.cases[0].note = '改備註'; v.cases[1].id = 'a2x'; v.cases.push({ id: 'n1', room: '6', surgeon: '甲醫師', procs: ['PCNL'] }); v.ts = 2;
+{ const v = get({ key: K }).value; v.cases.forEach(c => delete c.pt); v.cases[0].note = '改備註'; v.cases[1].id = 'a2x'; v.cases.push({ id: 'n1', room: '6', surgeon: '甲醫師', procs: ['PCNL'] }); v.ts = 2;
   assert.ok(post({ key: K, value: v }).ok); const S = store[K];
   assert.strictEqual(S.cases[0].pt, '990001', '補回原本的代碼'); assert.strictEqual(S.cases[0].note, '改備註');
   assert.ok(!S.cases[1].pt && !S.cases[2].pt, '對不到 id 不補、不配到別台'); assert.strictEqual(S.er[0].pt, '990003', '刀表裡的急診也補回'); }
 { const v = get({ key: 'er/list', sess: sNo }).value; v.items[0].bed = 'E3'; assert.ok(post({ key: 'er/list', value: v, sess: sNo }).ok); assert.strictEqual(store['er/list'].items[0].pt, '990004', '急診刀清單補回'); }
 { store[K] = day0(); const v = get({ key: K }).value; assert.ok(post({ action: 'setMany', items: [{ key: K, value: v }] }).ok); assert.strictEqual(store[K].cases[1].pt, '990002', '一次存多天也補回'); }
+// 2b. 網頁拿代號存回來（含新匯入的刀帶代號）：伺服器換回原碼
+{ store[K] = day0(); const v = get({ key: K }).value; v.cases.push({ id: 'n2', room: '6', surgeon: '甲醫師', procs: ['PCNL'], pt: v.cases[1].pt }); v.cases[0].id = 'zz'; post({ key: K, value: v });
+  assert.deepStrictEqual(store[K].cases.map(c => c.pt), ['990001', '990002', '990002'], '代號換回原碼'); assert.ok(!/"98\d{4}"/.test(JSON.stringify(store)), '存檔裡沒有代號'); }
+{ store[K] = day0(); const v = get({ key: K }).value; assert.ok(post({ action: 'setMany', items: [{ key: K, value: v }] }).ok); assert.strictEqual(store[K].cases[0].pt, '990001'); }
 // 3. 匯入新刀表自己帶的代碼照用；登入的人手上沒有 pt 時也補回
 { store[K] = day0(); const v = get({ key: K }).value; v.cases[0].pt = '990009'; post({ key: K, value: v }); assert.strictEqual(store[K].cases[0].pt, '990009'); }
-{ store[K] = day0(); const v = get({ key: K, sess: sOk }).value; delete v.cases[0].pt; post({ key: K, value: v, sess: sOk }); assert.strictEqual(store[K].cases[0].pt, '990001', '不登入開頁後才登入的人存檔也補回'); }
-console.log('刀表病人代碼只給核可帳號測試通過');
+{ store[K] = day0(); const v = get({ key: K, sess: sOk }).value; delete v.cases[0].pt; delete v.cases[1].pt; post({ key: K, value: v, sess: sOk }); assert.strictEqual(store[K].cases[0].pt, '990001', '不登入開頁後才登入的人存檔也補回'); }
+console.log('刀表病人代碼只在後台（網頁拿代號）測試通過');
