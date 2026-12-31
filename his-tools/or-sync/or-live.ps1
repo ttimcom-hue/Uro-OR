@@ -154,11 +154,46 @@ function Chart-Of([string]$date, $sid, [switch]$Show, [int]$MaxAge = 0) {
       $x = $d[0]
       if ($Show) { Write-Host ('  每台細節的欄位：' + (Keys $x)); $null = Ptag-Of $x; Write-Host ('  病人代碼來源欄位：' + $(if ($script:PKey) { $script:PKey + '（只上傳 4 位代碼）' } else { '找不到' })) }
       $ops = @(); foreach ($on in @('operationName1', 'operationName2', 'operationName3', 'operation')) { $v = Clean (Prop $x $on) 60; if ($v -and $ops -notcontains $v) { $ops += $v } }
-      $c = @{ p = (Ptag-Of $x); op = Clean ($ops -join ' + ') 80; s = Clean (Prop $x 'name_med') 12; vs = Clean (Prop $x 'name_vs') 12; t = Clean (Prop $x 'type_op') 10; med = Clean (Prop $x 'type_med') 20 }
+      $c = @{ p = (Ptag-Of $x); op = Clean ($ops -join ' + ') 80; s = Clean (Prop $x 'name_med') 12; vs = Clean (Prop $x 'name_vs') 12; t = Clean (Prop $x 'type_op') 10; med = Clean (Prop $x 'type_med') 20; icu = ([string](Prop $x 'is_ICU_booking') -eq 'Y') }
     }
   } catch { if ($Show) { Write-Host ('  每台細節讀不到：' + (Clean $_.Exception.Message 120)) } }
   $script:Chart[$k] = $c; $script:ChartAt[$k] = Get-Date
   return $c
+}
+
+# 術前準備（2026-12-31 Tim：資訊室同意六項；只讀泌尿科、不寫入）：器材清單與短缺、特殊器械備註、術前檢查未完成、ICU 訂床、癌症註記、麻醉方式。
+# 伺服器只給登入的核可帳號（orLiveGet_ 沒登入時拿掉 pr）。自由文字（特殊器械備註）先遮電話、6 位以上數字、「某某醫師／護理師」這類稱呼前的名字。
+$script:EqC = @{}; $script:EqAt = @{}
+function Eq-Of([string]$date, [string]$sid) {
+  $k = $date + '|' + $sid
+  if ($script:EqC.ContainsKey($k) -and ((Get-Date) - $script:EqAt[$k]).TotalMinutes -lt 30) { return ,$script:EqC[$k] }
+  $o = @()
+  try { foreach ($e in @(Icc '/moreOpEquip' @{ date_op = $date; scheduleid = $sid })) { $n = Clean (Prop $e 'name_equip') 40; if (-not $n) { continue }; $q = 1; try { $q = [Math]::Max(1, [int](Prop $e 'num_equip')) } catch {}; $o += [ordered]@{ n = $n; q = $q; l = ([string](Prop $e 'is_lack') -eq 'Y') }; if ($o.Count -ge 20) { break } } } catch { if ($script:EqC.ContainsKey($k)) { return ,$script:EqC[$k] } }
+  $script:EqC[$k] = $o; $script:EqAt[$k] = Get-Date
+  return ,$o
+}
+function Rm-Clean($v) {
+  $t = Clean $v 160
+  $t = $t -replace '\d{2,4}[-\s]?\d{3,4}[-\s]?\d{3,4}', '…'
+  $t = $t -replace '[\u4e00-\u9fff]{2,3}(?=\s*(醫師|醫生|護理師|專師|先生|小姐|太太))', '…'
+  $t = $t.Trim().Trim('/').Trim()
+  if ($t -match '^[/\s…]*$') { return '' }
+  if ($t.Length -gt 100) { $t = $t.Substring(0, 100) }
+  return $t
+}
+function Pre-Of($x, [string]$date) {
+  $o = [ordered]@{}
+  $ck = @(([string](Prop $x 'sign_cont')) -split '[、,，;；]' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '未完成$' } | ForEach-Object { $_ -replace '\s*未完成$', '' } | Where-Object { $_ -match '^[A-Za-z\u4e00-\u9fff ]{1,8}$' })
+  if ($ck.Count) { $o.ck = $ck }
+  if ([string](Prop $x 'is_cancer') -eq 'Y') { $o.ca = $true }
+  $an = [string](Prop $x 'type_anaes'); if ($an -match '^[A-Za-z]{1,6}$') { $o.an = $an.ToUpper() }
+  $rm = Rm-Clean (Prop $x 'remark_equit'); if ($rm) { $o.rm = $rm }
+  $sid = [string](Prop $x 'scheduleid')
+  if ($sid) {
+    $eq = Eq-Of $date $sid; if (@($eq).Count) { $o.eq = @($eq) }
+    $c = Chart-Of $date $sid; if ($c -and $c.icu) { $o.icu = $true }
+  }
+  if ($o.Count) { return $o }; return $null
 }
 
 function Collect([switch]$Show) {
@@ -234,6 +269,8 @@ function Collect([switch]$Show) {
       if ($pp -and [int]$have[$pp + '|' + $ss] -gt 0) { $have[$pp + '|' + $ss]--; continue }
       $rooms += [ordered]@{ r = $rr; p = $pp; s = $ss; op = (Op-Of $x); t = $tt; ps = (HM (Prop $x 'time_plan_s')); pe = ''; as = ''; ae = ''; td = $true }; $sids += $sid; $add++; $tdv = $true
     }
+    $preS = @{}; foreach ($x in $T) { $q = [string](Prop $x 'scheduleid'); if ($q) { try { $pr = Pre-Of $x $date; if ($pr) { $preS[$q] = $pr } } catch {} } }
+    for ($i = 0; $i -lt $rooms.Count; $i++) { if ($sids[$i] -and $preS.ContainsKey([string]$sids[$i])) { $rooms[$i]['pr'] = $preS[[string]$sids[$i]] } }
     if ($Show) { Write-Host ('今天術房清單核對：' + $T.Count + ' 筆；確認是今天的 ' + @($rooms | Where-Object { $_['td'] }).Count + '／' + $rooms.Count + ' 台（首頁沒有、從術房清單補 ' + $add + ' 台）') }
   } catch { if ($Show) { Write-Host ('今天術房清單核對失敗：' + (Clean $_.Exception.Message 120)) } }
   return [ordered]@{ date = $date; tdv = $tdv; rooms = $rooms; er = $er; erq = $erq; hq = $script:HQ; tk = $script:TK; cal = $script:CalO }
@@ -261,7 +298,9 @@ function Sche-Raw([string]$date, [switch]$Show) {
 function Sche-Of([string]$date, [switch]$Show) {
   $rows = @()
   foreach ($x in @(Sche-Raw $date -Show:$Show)) {
-    $rows += [ordered]@{ r = (Pick $x @('name_room', 'room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = (Pick $x @('type_op') 10); ps = (HM (Prop $x 'time_plan_s')) }
+    $rw = [ordered]@{ r = (Pick $x @('name_room', 'room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = (Pick $x @('type_op') 10); ps = (HM (Prop $x 'time_plan_s')) }
+    if (-not $Show) { $pp = Ptag-Of $x; if ($pp) { $rw.p = $pp }; try { $pr = Pre-Of $x $date; if ($pr) { $rw.pr = $pr } } catch {} }   # 明天的術前準備（調度板用病人代碼＋主治對）
+    $rows += $rw
   }
   return ,$rows
 }
@@ -505,7 +544,7 @@ function Self-Update {
 
 function Upload($data) {
   if (-not $Cfg.UploadKey -or -not $Cfg.UploadUrl) { Log '沒有 UploadKey／UploadUrl，不上傳（在調度板「📥 匯入刀表 › 🤖 自動匯入」產生金鑰，貼到 or-sync-local.ini）'; return $false }
-  $json = [ordered]@{ token = ''; action = 'orLive'; key = $Cfg.UploadKey; data = $data } | ConvertTo-Json -Compress -Depth 6
+  $json = [ordered]@{ token = ''; action = 'orLive'; key = $Cfg.UploadKey; data = $data } | ConvertTo-Json -Compress -Depth 10
   $r = Invoke-RestMethod -Uri $Cfg.UploadUrl -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60
   # 伺服器忙（別人在存檔佔住鎖）：20 秒後重傳一次；再不行下一輪自動補
   if (($r.ok -and $r.value -and $r.value.skip -eq 'busy') -or (-not $r.ok -and [string]$r.err -match '鎖定|(?i)lock')) { Log '伺服器忙，20 秒後重傳'; Start-Sleep -Seconds 20; $r = Invoke-RestMethod -Uri $Cfg.UploadUrl -Method Post -ContentType 'text/plain; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 60 }
@@ -739,7 +778,7 @@ function Run-One {
   try { $d.his = His-Ready } catch {}
   $d.pc = [string]$env:COMPUTERNAME   # 哪台電腦傳的（可以多台同時裝，調度板寫出最後是哪台）
   try { $d.ver = (Get-Item -LiteralPath $PSCommandPath).LastWriteTime.ToString('MM/dd HH:mm') } catch {}   # 院內程式最後更新時間（自動更新後會變）
-  $j = $d | ConvertTo-Json -Compress -Depth 6
+  $j = $d | ConvertTo-Json -Compress -Depth 10
   $now = Get-Date
   # 沒變也照傳（約 5 分鐘一次），調度板才分得出「沒變化」和「院內電腦停了」
   if (Upload $d) { $script:LastJ = $j; $script:LastAt = $now; Log ('已上傳：泌尿科 ' + $d.rooms.Count + ' 台、急診等待 ' + $d.er.Count + ' 筆') }

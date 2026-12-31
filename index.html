@@ -1079,12 +1079,18 @@ let upDays={};
 const upDates=base=>{const ds=[];const TD=localISO();for(let i=1;i<=8;i++)ds.push(addDays(base,i));for(let i=0;i<=8;i++){const x=addDays(TD,i);if(x!==base&&!ds.includes(x))ds.push(x)}return ds};
 async function loadUp(){const ds=upDates(day.date);const M=gsOn()?await gsGetMany(ds.map(x=>'days/'+x)):{};for(const x of ds){if(gsOn()&&!(('days/'+x) in M))rfDays.add(x);else rfDays.delete(x);const v=newerDay(M['days/'+x],LS.get('days/'+x))||null;upDays[x]=v||newDay(x);upDays[x].date=x}render()}
 let prepSel='',prepPick=0;
+/* 智慧手術室的術前準備資料（器材、短缺、特殊器械備註、術前檢查未完成、ICU；院內 or-live 的 pr）對到這天的刀：先用病人代碼＋主治，再用主治＋術式（liveMatch）。今天用 LIVE.rooms、明天用 LIVE.tmr.rows。只放記憶體，不存進刀表（days/ 不用登入就讀得到） */
+function livePreMap(d){const M=new Map();if(!LIVE||!d||!d.date)return M;const R=d.date===LIVE.date?(LIVE.rooms||[]):LIVE.tmr&&LIVE.tmr.date===d.date?(LIVE.tmr.rows||[]):[];const L=R.filter(x=>x&&x.pr);if(!L.length)return M;
+ const cs=(d.cases||[]).filter(c=>!c.del),used=new Set(),rest=[];L.forEach(x=>{const c=x.p&&cs.find(c=>!used.has(c)&&c.pt&&ptag(c.pt)===ptag(x.p)&&liveSur(c.surgeon,x.s));if(c){used.add(c);M.set(c.id,x.pr)}else rest.push(x)});
+ if(rest.length)for(const [i,c] of liveMatch(rest,cs.filter(c=>!used.has(c)),c=>c.surgeon))M.set(c.id,rest[i].pr);return M}
 function prepGroups(d){const cs=(d.cases||[]).slice().sort((a,b)=>String(a.room).localeCompare(String(b.room),'zh',{numeric:true})||a.order-b.order);const chk=d.chk||{};const G=[];
  const ord=c=>{const n=cs.filter(x=>x.room===c.room&&!x.eve&&x.order<=c.order).length;return c.eve?'小夜':c.wait?'TF':'第'+n+'台'};
  const mk=(k,title,key,list,soft)=>G.push({k,title,key,soft,items:list.map(c=>({c,done:!!(chk[c.id]||{})[key],label:`R${c.room}・${ord(c)}　${c.surgeon}　${short(c)}`}))});
  mk('pay2','自費同意書（必查・術前 3 天完成）','pay',cs.filter(c=>selfPay(c)===2));
  for(const rl of cfg.prepRules||[])mk(rl.id,rl.n,rl.id,cs.filter(c=>ruleHit(rl,c)));
  for(const b of borrowNeeds(d))mk(b.key,b.label+'（同時段本科機器不夠）',b.key,cs.filter(c=>b.ids.includes(c.id)));
+ {const PR=livePreMap(d),lv=(k,title,f,soft)=>{const it=cs.filter(c=>PR.has(c.id)).map(c=>[c,f(PR.get(c.id))]).filter(x=>x[1]);if(it.length)G.push({k,title,key:k,soft,items:it.map(([c,t])=>({c,done:!!(chk[c.id]||{})[k],label:`${t}：R${c.room}・${ord(c)}　${c.surgeon}　${short(c)}`}))})};   // 智慧手術室（2026-12-31 Tim：用在術前準備；只有登入的核可帳號拿得到）
+  lv('lvck','術前檢查未完成（智慧手術室）',p=>(p.ck||[]).join('、'));lv('lvlack','器材短缺（智慧手術室）',p=>(p.eq||[]).filter(e=>e.l).map(e=>e.n).join('、'));lv('lvicu','術後 ICU 訂床（智慧手術室）',p=>p.icu?'ICU':'');lv('lvrm','特殊器械備註（智慧手術室）',p=>p.rm||'');lv('lveq','器材清單（智慧手術室，確認即可）',p=>(p.eq||[]).map(e=>e.n+(e.q>1?'×'+e.q:'')).join('、'),true)}
  G.push({k:'exam',title:'需先完成的檢查',key:'examDone',items:cs.filter(c=>(chk[c.id]||{}).exam).map(c=>({c,done:!!chk[c.id].examDone,label:`${chk[c.id].exam}：R${c.room}・${ord(c)}　${c.surgeon}　${short(c)}`}))});
  mk('pay1','可能自費（確認即可）','pay',cs.filter(c=>selfPay(c)===1),true);
  return G}

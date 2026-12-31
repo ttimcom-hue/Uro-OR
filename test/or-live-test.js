@@ -70,6 +70,14 @@ for (const ss of [sNo, key, '']) { const P = post({ action: 'orLiveGet', sess: s
   const J = JSON.stringify(P); assert.ok(!/99\d{4}|"pcs"|"rej"/.test(J) && P.past[0].rows[1].p !== '990123' && /^98\d{4}$/.test(P.past[0].rows[1].p), '病人代碼換成代號：' + J); }
 { const t0 = post({ action: 'orLiveGet', sess: sNo }).value.ts; assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sNo, since: t0 }).value, { ts: t0 }); }
 assert.strictEqual(post({ action: 'orLiveGet', sess: sOk }).value.past[0].rows[1].p, post({ action: 'orLiveGet' }).value.past[0].rows[1].p, '登入與否代號一樣');
+// 術前準備（2026-12-31）：器材、特殊器械備註、術前檢查未完成、ICU、癌症、麻醉方式只給核可帳號；遮 6 位以上數字、白名單欄位
+{ const pr = { ck: ['抽血', 'X光', 'EKG', '<b>x</b>'], ca: true, icu: true, an: 'GA', rm: '備 laser 12345678', eq: [{ n: 'Holmium laser', q: 1, l: true }, { n: 'C-arm', q: 2, x: 'y' }], name_patient: '測試甲' };
+  post({ action: 'orLive', key, data: Object.assign({}, data, { rooms: data.rooms.map((x, i) => i ? x : Object.assign({}, x, { pr })), tmr: Object.assign({}, data.tmr || { date: '2026-12-31', rows: [] }, { rows: [{ r: 'R6', p: '990123', s: '假主治', op: 'TURP', pr: { ck: ['抽血'] } }] }) }) });
+  const A = post({ action: 'orLiveGet', sess: sOk }).value, B = post({ action: 'orLiveGet', sess: sNo }).value;
+  assert.deepStrictEqual(A.rooms[0].pr, { ck: ['抽血', 'X光', 'EKG'], ca: true, icu: true, an: 'GA', rm: '備 laser …', eq: [{ n: 'Holmium laser', q: 1, l: true }, { n: 'C-arm', q: 2 }] }, '核可帳號看得到術前準備：' + JSON.stringify(A.rooms[0].pr));
+  assert.deepStrictEqual(A.tmr.rows[0].pr, { ck: ['抽血'] }, '明天的也有'); assert.ok(/^98\d{4}$/.test(A.tmr.rows[0].p), '明天的病人代碼也換代號');
+  assert.ok(!/"pr"/.test(JSON.stringify(B)), '沒登入拿不到術前準備');
+  post({ action: 'orLive', key, data }); }
 assert.strictEqual(store['orauto/live'].past[0].rows[1].p, '990123', '存檔仍是原碼');
 const g = post({ action: 'orLiveGet', sess: sOk }).value;
 assert.ok(g.rooms.length === 1 && g.date === '2026-12-28' && g.by, JSON.stringify(g));
@@ -110,7 +118,7 @@ assert.strictEqual((src2.match(/UploadString\(/g) || []).length, 1, '只有一�
 for (const bad of ['EditRoomOpen', 'dragAndDrop', 'scheduleid_move', 'time_plan_change', 'Edit', 'Save', 'Update', 'Del'].map(x => "'/" + x)) assert.ok(!src2.includes(bad), '不能呼叫寫入功能 ' + bad);
 const outKeys = [...src2.replace(/Icc '\/ListOpBooking' \(\[ordered\]@\{[^}]*\}/g, '').matchAll(/\[ordered\]@\{([^}]*)\}/g)].map(m => m[1]).join(' ');   // ListOpBooking 的 no_rec_patient 是查詢條件（空白），不是讀
 { const fn = [...src2.matchAll(/^function ([\w-]+)/gm)].map(m => m[1].toLowerCase()); for (const a of ['cls', 'clear', 'sort', 'select', 'where', 'gc', 'gi', 'echo', 'kill', 'sleep', 'start', 'set', 'type', 'del', 'rm', 'mv', 'cp', 'ls', 'dir', 'cat', 'man', 'h', 'r', 'ft', 'fl']) assert.ok(!fn.includes(a), 'PowerShell 函式不能和內建別名同名（別名優先）：' + a); }
-for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'no_bed', 'age_patient', 'remark_equit', 'remark_op']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
+for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'no_bed', 'age_patient', 'remark_op']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
 assert.ok(/-replace '\\d\{6,\}'/.test(src2), '要遮 6 位以上數字');
 assert.ok(/-notmatch '\(\?i\)list\|value\|content\|help'/.test(src2) && !/level\|class\|shift/.test(src2), '新欄位盤點：名單、help 欄位不能印原值（2026-12-31 v3 印出了人名）');
 { const m = src2.match(/\$script:Cal \+= \[pscustomobject\]@\{([^}]*)\}/); assert.ok(m && m[1].split(';').map(x => x.trim().split(' ')[0]).join(',') === 'd,b,p,a', '校正紀錄 er-cal.json 只存日期、時段、預估與實際分鐘，不存哪一台：' + (m && m[1])); }
