@@ -58,6 +58,39 @@
     if (alertHook && window.alert === alertHook) window.alert = alertOrig;
     alertHook = null; alertOrig = null; badAlert = '';
   }
+  // A+ 換病人時會開 mis2400: 連結叫院內 HIS 程式跟著換人；這台電腦（如 Horizon 遠端）沒有對應程式時，
+  // Windows 每換一位就跳「取得應用程式以開啟 mis2400 連結」。只在我們跑的時候擋掉，跑完一定還原，手動用 A+ 不受影響
+  const MIS = /^\s*mis2400:/i;
+  let misOff = null;
+  function hookMis() {
+    if (misOff) return;
+    const undo = [], put = (o, k, v) => { const d = Object.getOwnPropertyDescriptor(o, k); if (!d) return; Object.defineProperty(o, k, Object.assign({}, d, v)); undo.push(() => Object.defineProperty(o, k, d)); };
+    const wo = window.open;
+    window.open = function (u) { if (MIS.test(String(u == null ? '' : u))) return null; return wo.apply(this, arguments); };
+    undo.push(() => { window.open = wo; });
+    const ac = HTMLAnchorElement.prototype.click;
+    put(HTMLAnchorElement.prototype, 'click', { value: function () { if (MIS.test(this.getAttribute('href') || '')) return; return ac.apply(this, arguments); } });
+    const fs = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'src');
+    if (fs && fs.set) put(HTMLIFrameElement.prototype, 'src', { set(v) { if (MIS.test(String(v))) return; fs.set.call(this, v); } });
+    const sa = Element.prototype.setAttribute;
+    put(Element.prototype, 'setAttribute', { value: function (k, v) { if (/^(src|href|action)$/i.test(String(k)) && MIS.test(String(v)) && /^(IFRAME|FRAME|OBJECT|EMBED|FORM)$/.test(this.tagName)) return; return sa.apply(this, arguments); } });
+    const click = e => { const a = e.target && e.target.closest && e.target.closest('a[href]'); if (a && MIS.test(a.getAttribute('href'))) e.preventDefault(); };
+    document.addEventListener('click', click, true); undo.push(() => document.removeEventListener('click', click, true));
+    // 用 innerHTML 放進來的 <iframe src="mis2400:…">：一出現就拿掉
+    const mo = new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {
+      if (n.nodeType !== 1) return;
+      [n].concat(Array.from(n.querySelectorAll('iframe,frame'))).forEach(f => { if (/^I?FRAME$/.test(f.tagName) && MIS.test(f.getAttribute('src') || '')) f.remove(); });
+    })));
+    mo.observe(document.documentElement, { childList: true, subtree: true }); undo.push(() => mo.disconnect());
+    // location.href = 'mis2400:…' 無法改寫，用 Navigation API（Chrome 102 起）在出發前取消
+    const nav = window.navigation;
+    if (nav && nav.addEventListener) {
+      const nv = e => { try { if (e.cancelable && MIS.test(e.destination.url)) e.preventDefault(); } catch (x) { /* ignore */ } };
+      nav.addEventListener('navigate', nv); undo.push(() => nav.removeEventListener('navigate', nv));
+    }
+    misOff = () => undo.reverse().forEach(f => { try { f(); } catch (x) { /* ignore */ } });
+  }
+  function unhookMis() { if (misOff) { const f = misOff; misOff = null; f(); } }
   async function waitFor(fn, ms, what) {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) {
@@ -170,13 +203,13 @@
     if (d.cmd === 'ping') { send(d.id, { ok: true, mrn: String(window.m_ipatient || '') }); return; }
     if (d.cmd !== 'run' && d.cmd !== 'probe') return;
     if (running) { send(d.id, { done: true, err: '上一位還在跑' }); return; }
-    running = true; hookAlert();
+    running = true; hookAlert(); hookMis();
     try {
       const text = d.cmd === 'probe' ? (await probe(String(d.mrn || '')), 'ok') : await runRetry(d.id, String(d.mrn || ''), String(d.q || ''));
       send(d.id, { done: true, text });
     } catch (x) {
       try { window.jQuery('#dialog').dialog('close'); } catch (e2) { /* ignore */ }
       send(d.id, { done: true, err: String(x && x.message || x) });
-    } finally { running = false; unhookAlert(); }
+    } finally { running = false; unhookAlert(); unhookMis(); }
   });
 })();

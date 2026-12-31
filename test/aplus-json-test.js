@@ -57,6 +57,24 @@ const H = require('../aplus-ext/core.js');
     Object.assign(D, { where: '', bad: 0, how: 'swal', info: '', loads: 0, asks: 0, li: '' }); window.m_ipatient = '';
     window.addEventListener('message', h); window.postMessage({ src: 'hox-c', id, cmd: 'run', mrn: '10000001', q: 'q' }, '*'); }));
   assert.deepStrictEqual(other.shown, ['請先選病人', '沒在跑：Unexpected end of JSON input'], JSON.stringify(other)); assert.ok(other.restored);
+  // A+ 換病人時開 mis2400: 連結（叫 HIS 程式跟著換人）：外掛跑的時候擋掉（不跳 Windows 視窗），跑完還原
+  await p.evaluate(() => { const wo = window.open; window.__opened = []; window.open = u => { window.__opened.push(String(u)); return null; }; void wo;
+    window.__misProbe = () => { const r = { nav: [], click: [], frame: '', opened: [], gone: 0 };
+      const nv = e => { r.nav.push(e.defaultPrevented); e.preventDefault(); }; navigation.addEventListener('navigate', nv);
+      const ck = e => { r.click.push(e.defaultPrevented); e.preventDefault(); }; window.addEventListener('click', ck);
+      window.__opened = []; window.open('mis2400:1'); window.open('http://x.test/'); r.opened = window.__opened.slice();
+      location.href = 'mis2400:abc';
+      const a = document.createElement('a'); a.href = 'mis2400:p'; document.body.appendChild(a); a.click(); a.remove();
+      const f = document.createElement('iframe'); f.src = 'mis2400:f'; r.frame = f.getAttribute('src') || '';
+      navigation.removeEventListener('navigate', nv); window.removeEventListener('click', ck); return r; }; });
+  const during = await p.evaluate(() => new Promise(ok => { let got = null; const S0 = window.S_處理AOAI資料_1;
+    window.S_處理AOAI資料_1 = () => { got = window.__misProbe(); const d = document.createElement('div'); d.innerHTML = '<iframe class=mf src="mis2400:h"></iframe>'; document.body.appendChild(d); };
+    const id = Math.random(), h = e => { if (e.data.src === 'hox-p' && e.data.id === id && e.data.done) { window.removeEventListener('message', h); window.S_處理AOAI資料_1 = S0; got.gone = document.querySelectorAll('iframe.mf').length; ok(got); } };
+    Object.assign(D, { where: '', bad: 0, how: 'swal', info: '', loads: 0, asks: 0, li: '' }); window.m_ipatient = '';
+    window.addEventListener('message', h); window.postMessage({ src: 'hox-c', id, cmd: 'run', mrn: '10000001', q: 'q' }, '*'); }));
+  assert.deepStrictEqual(during, { nav: [true], click: [true], frame: '', opened: ['http://x.test/'], gone: 0 }, '跑的時候擋 mis2400：' + JSON.stringify(during));
+  const after = await p.evaluate(() => window.__misProbe());
+  assert.deepStrictEqual(after, { nav: [false], click: [false], frame: 'mis2400:f', opened: ['mis2400:1', 'http://x.test/'], gone: 0 }, '跑完還原，手動用 A+ 不受影響：' + JSON.stringify(after));
   await b.close();
   // 這個訊息不能被面板當成「讀不到＝已出院」（會自動搬到出院名單）
   { const src = fs.readFileSync(path.join(__dirname, '../aplus-ext/content.js'), 'utf8');
