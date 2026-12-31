@@ -10,6 +10,7 @@
 //   ③ A+ 建議：A+ 交班小幫手用黃底寫進來的行，在側邊欄逐條 ✅ 接受（去黃底）或 ✕ 拒絕（刪掉）。
 //   ④ 書籤：⚡ A+ 交班書籤（院內 A+巡房大聯盟用，免登入）、📋 病歷匯出書籤（做新病人交班單）、
 //      📝 A+ 病歷書籤（A+巡房大聯盟寫 Progress／Discharge note）。
+//   ⑤ 🔗 開網站（已登入）：選單按一個網站，用這個 Google 帳號自動登入後開調度板、科務入口、交班網站…（一次性登入碼，連結不含長期憑證）。
 //   只能在電腦版瀏覽器用（Google 文件手機 App 不支援側邊欄）；手機請用交班網站。
 //
 // 【安裝（一次）】交班單 → 擴充功能 → Apps Script → 本檔整份貼上 → 存檔 → 重新整理交班單 → 第一次使用要授權。
@@ -26,7 +27,7 @@
 //   5. 入院／出院          hdMove
 //   6. A+ 建議（黃底行）   hdSugScan、hdSugDo
 //   7. 側邊欄畫面          hdHtml_、hdClient_（瀏覽器端）；🔗 開病歷 hdIuser、hdSetIuser
-//   8. ⚡ A+ 交班書籤       hdShowBm、hdAplusBm
+//   8. ⚡ A+ 交班書籤       hdShowBm、hdAplusBm；🔗 開網站（已登入）hdShowSites、hdSiteCode
 //   9. 📋 病歷匯出書籤      hdShowEpr
 //  10. 📝 A+ 病歷書籤       hdShowNote（hdNoteHref_ 和科務入口 aplus.html 的 noteLoaderSrc 同一個載入程式）
 // 對外（側邊欄 google.script.run 呼叫）的函式名稱沒有底線；結尾 _ 的是內部用。
@@ -39,6 +40,7 @@ function onOpen() {
   DocumentApp.getUi().createMenu('🩺 交班工具')
     .addItem('🩺 開啟交班小幫手', 'hdShow')
     .addSeparator()
+    .addItem('🔗 開網站（已登入）：調度板、科務入口…', 'hdShowSites')
     .addItem('⚡ A+ 交班書籤（不用登入）', 'hdShowBm')
     .addItem('🚫 作廢我的 A+ 書籤（書籤留在別台電腦時）', 'hdRevokeBmMenu')
     .addItem('📋 病歷匯出書籤（做新病人交班單）', 'hdShowEpr')
@@ -59,6 +61,7 @@ const HD_HELP = [
   ['🏠 出院', '游標在「目前住院中」那一列 → 選出院日期、可寫出院後追蹤 → 出院：整列搬到「已出院名單」底下當月分頁。當月分頁要先自己新增（例如 2026-12），沒有會擋下來、文件不動。'],
   ['🟨 A+ 建議', 'A+ 交班小幫手用黃底寫進來的行。✅ 接受＝去黃底；✕ 拒絕＝刪掉。也可以直接在文件裡改字再接受。'],
   ['🔍 掃描整個分頁', '列出目前分頁裡有舊住院或癌症討論會紀錄的病人（✓＝已帶入），點名字跳到那一列。'],
+  ['🔗 開網站（已登入）', '選單或側邊欄「🔧 其他工具」按一個網站（刀房調度板、科務入口、交班網站…），就用你現在打開交班單的 Google 帳號自動登入、在新分頁開啟；這台電腦之後 30 天不用再登入。每按一次產生一組 10 分鐘內只能用一次的登入碼，交班單裡的文字連結不變。'],
   ['⚡ / 📋 / 📝 書籤', 'A+ 交班書籤：拖到書籤列，在院內 A+巡房大聯盟按一下就能用（免登入，30 天有效；書籤留在別台電腦時，選單「🚫 作廢我的 A+ 書籤」讓你做過的書籤全部失效）。病歷匯出書籤：在院內病歷系統做新病人交班單。A+ 病歷書籤：在 A+巡房大聯盟用 A+我要問寫 Progress note（SOAP）或 Discharge note，分段一鍵複製，可一次輸入多位病歷號。'],
   ['⚠ 注意', '程式搬動或帶入的內容不一定能用 Ctrl+Z 復原，按之前會先問。只能在電腦版瀏覽器用；手機請用交班網站。'],
 ];
@@ -370,6 +373,7 @@ function hdHtml_() {
   '<div class="sec"><div class="st">🔍 整個分頁</div><button class="btn" id="scan">🔍 掃描這個分頁的病人</button><div id="scanres"></div></div>' +
   // ④ 其他工具（收合）
   '<details class="sec"><summary class="st">🔧 其他工具</summary>' +
+  '<button class="btn sr" id="sites" title="用這個 Google 帳號自動登入，開刀房調度板、科務入口、交班網站…">🔗 開網站（已登入）</button>' +
   '<button class="btn sr" id="bmk" title="做一個已含登入的書籤，拖到書籤列，在院內 A+巡房大聯盟按一下就能用">⚡ A+ 交班書籤（不用登入）</button>' +
   '<button class="btn sr" id="eprbm" title="病歷系統用的書籤：跑完新病人交班單直接貼進交班單">📋 病歷匯出書籤</button>' +
   '<button class="btn sr" id="notebm" title="在 A+巡房大聯盟產生 Progress note 與 Discharge note，分段一鍵複製">📝 A+ 病歷書籤</button>' +
@@ -502,6 +506,7 @@ function hdClient_() {
       if (!cols.length) { msg('err', '請至少勾一個欄位'); return; }
       b.disabled = true; call('hdApply', [ref(), 'prev', { m: x.m, c: x.c, cols: cols }], applied, function (er) { b.disabled = false; msg('err', er.message || er); });
     }
+    else if (b.id === 'sites') call('hdShowSites', []);
     else if (b.id === 'bmk') call('hdShowBm', []);
     else if (b.id === 'eprbm') call('hdShowEpr', []);
     else if (b.id === 'notebm') call('hdShowNote', []);
@@ -550,6 +555,36 @@ function hdRevokeBmMenu() {
   if (ui.alert('🚫 作廢我的 A+ 書籤', '你之前做過的所有 A+ 交班書籤（包括留在別台電腦的）都會立刻失效，要用時再從選單「⚡ A+ 交班書籤」重新產生。確定？', ui.ButtonSet.YES_NO) !== ui.Button.YES) return;
   try { const n = hdRevokeBm(); ui.alert('已作廢' + (n ? ' ' + n + ' 個' : '') + '書籤。要用時再從選單「⚡ A+ 交班書籤」重新產生。'); }
   catch (e) { ui.alert(e.message || String(e)); }
+}
+// 🔗 開網站（已登入）：每按一個網站就向科務入口換一組一次性登入碼（Code.gs 的 authHdCode_，10 分鐘、用一次就失效），
+// 開 網址?lc=碼，網站的 auth.js 換成 30 天登入。連結不含長期憑證，交班單裡的文字連結不變（別人拿到也不能冒用）。
+const HD_SITE_BASE = 'https://ttimcom-hue.github.io/Uro-OR/';
+const HD_SITES = [['index.html', '🏥 刀房調度板'], ['hub.html', '🏠 科務入口'], ['handoff.html', '🩺 交班網站'], ['cancer.html', '🎗 癌症討論會'], ['roster.html', '📅 住院醫師排班'], ['calendar.html', '🗓 行事曆']];
+function hdSiteCode() { return hdLinkPost_('hdcode'); }
+function hdSiteUrl_(page, code) { return HD_SITE_BASE + page + '?lc=' + encodeURIComponent(code); }
+function hdShowSites() { DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(hdSitesHtml_()).setWidth(360).setHeight(400), '🔗 開網站（已登入）'); }
+function hdSitesHtml_() {
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
+  '.b{display:block;width:100%;margin:6px 0;padding:9px 12px;border:1px solid #0b5563;background:#fff;color:#0b5563;border-radius:10px;font:inherit;font-size:15px;font-weight:700;text-align:left;cursor:pointer}' +
+  '.b:hover{background:#ecfeff}.note{color:#6b7280;font-size:12px}.err{color:#b91c1c}</style></head><body>' +
+  '<p class="note">按一下就用你現在這個 Google 帳號登入、在新分頁開網站（這台電腦之後 30 天都不用再登入）。</p><div id="list"></div><p id="msg" class="note"></p>' +
+  '<script>var BASE=' + JSON.stringify(HD_SITE_BASE) + ',SITES=' + JSON.stringify(HD_SITES) + ';' + hdSitesClient_.toString() + ';hdSitesClient_();</script></body></html>';
+}
+// 瀏覽器端：先同步開新分頁（避免被擋彈出視窗），拿到登入碼再把分頁導到網站
+function hdSitesClient_() {
+  var list = document.getElementById('list'), msg = document.getElementById('msg');
+  SITES.forEach(function (s) {
+    var b = document.createElement('button'); b.className = 'b'; b.textContent = s[1];
+    b.onclick = function () {
+      var w = window.open('', '_blank'); msg.className = 'note'; msg.textContent = '登入中…';
+      google.script.run.withSuccessHandler(function (code) {
+        var u = BASE + s[0] + '?lc=' + encodeURIComponent(code);
+        if (w) { w.location.href = u; msg.textContent = '已在新分頁開啟 ' + s[1]; }
+        else { msg.innerHTML = '彈出視窗被擋住了，<a target="_blank" href="' + u + '">按這裡開啟</a>（10 分鐘內有效）'; }
+      }).withFailureHandler(function (e) { if (w) w.close(); msg.className = 'err'; msg.textContent = (e && e.message) || String(e); }).hdSiteCode();
+    };
+    list.appendChild(b);
+  });
 }
 function hdShowBm() { DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(hdBmHtml_()).setWidth(420).setHeight(380), '⚡ A+ 交班書籤'); }
 function hdBmHtml_() {

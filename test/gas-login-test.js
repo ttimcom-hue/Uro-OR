@@ -117,4 +117,21 @@ assert.ok(JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.string
   assert.strictEqual(hd({ key: props.HD_LINK_KEY, id_token: 'x' }).err, 'token', 'Google 驗證失敗不給');
 }
 
+// 交班單「🔗 開網站（已登入）」（hdcode）：連線金鑰＋Google 身分 token → 一次性登入碼，換一次就失效
+{
+  const hc = b => JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.stringify(Object.assign({ action: 'hdcode' }, b)) } }).t);
+  const cl = c => JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.stringify({ action: 'claim', code: c }) } }).t);
+  tok = Object.assign({}, good, { aud: 'some-other-client.apps.googleusercontent.com' });
+  assert.strictEqual(hc({ key: 'wrong', id_token: 'x' }).err, 'key', '金鑰不對不給');
+  const r = hc({ key: props.HD_LINK_KEY, id_token: 'x' });
+  assert.ok(r.ok && /^[A-Z2-9]{8}$/.test(r.value), JSON.stringify(r));
+  const c1 = cl(r.value); assert.ok(c1.ok, JSON.stringify(c1));
+  assert.strictEqual(T.sessEmail_(c1.value.token), 'test.doctor@example.com', '換到本人的登入');
+  assert.ok(!c1.value.bm, '一般登入，不是書籤憑證');
+  assert.strictEqual(cl(r.value).err, 'code', '同一組碼只能用一次');
+  tok = Object.assign({}, good, { aud: 'x', email: 'stranger@example.com' });
+  assert.strictEqual(hc({ key: props.HD_LINK_KEY, id_token: 'x' }).err, 'auth', '沒有交班單權限不給');
+  tok = null; assert.strictEqual(hc({ key: props.HD_LINK_KEY, id_token: 'x' }).err, 'token');
+}
+
 console.log('Apps Script 版登入測試通過');
