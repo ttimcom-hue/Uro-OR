@@ -118,7 +118,8 @@ assert.strictEqual((src2.match(/UploadString\(/g) || []).length, 1, '只有一�
 for (const bad of ['EditRoomOpen', 'dragAndDrop', 'scheduleid_move', 'time_plan_change', 'Edit', 'Save', 'Update', 'Del'].map(x => "'/" + x)) assert.ok(!src2.includes(bad), '不能呼叫寫入功能 ' + bad);
 const outKeys = [...src2.replace(/Icc '\/ListOpBooking' \(\[ordered\]@\{[^}]*\}/g, '').matchAll(/\[ordered\]@\{([^}]*)\}/g)].map(m => m[1]).join(' ');   // ListOpBooking 的 no_rec_patient 是查詢條件（空白），不是讀
 { const fn = [...src2.matchAll(/^function ([\w-]+)/gm)].map(m => m[1].toLowerCase()); for (const a of ['cls', 'clear', 'sort', 'select', 'where', 'gc', 'gi', 'echo', 'kill', 'sleep', 'start', 'set', 'type', 'del', 'rm', 'mv', 'cp', 'ls', 'dir', 'cat', 'man', 'h', 'r', 'ft', 'fl']) assert.ok(!fn.includes(a), 'PowerShell 函式不能和內建別名同名（別名優先）：' + a); }
-for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'no_bed', 'age_patient', 'remark_op']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
+assert.strictEqual((outKeys.match(/no_bed/g) || []).length, 1, '床號只在泌尿科急診刀列讀（2026-12-31 Tim：資訊室同意）');
+for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'age_patient', 'remark_op']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
 assert.ok(/-replace '\\d\{6,\}'/.test(src2), '要遮 6 位以上數字');
 assert.ok(/-notmatch '\(\?i\)list\|value\|content\|help'/.test(src2) && !/level\|class\|shift/.test(src2), '新欄位盤點：名單、help 欄位不能印原值（2026-12-31 v3 印出了人名）');
 { const m = src2.match(/\$script:Cal \+= \[pscustomobject\]@\{([^}]*)\}/); assert.ok(m && m[1].split(';').map(x => x.trim().split(' ')[0]).join(',') === 'd,b,p,a', '校正紀錄 er-cal.json 只存日期、時段、預估與實際分鐘，不存哪一台：' + (m && m[1])); }
@@ -245,5 +246,14 @@ console.log('各房即時進度測試通過');
   const P = Object.fromEntries(post({ action: 'orLiveGet', sess: sOk }).value.pcs.map(x => [x.pc, x])); assert.strictEqual(P['PC-LOCK'].why, 'skip:busy');
   assert.ok(post({ action: 'orLive', key: k4, data: d }).ok); assert.ok(!Object.fromEntries(post({ action: 'orLiveGet', sess: sOk }).value.pcs.map(x => [x.pc, x]))['PC-LOCK'].why, '補傳成功後訊息消失');
   assert.ok(src2.includes("$r.value.skip -eq 'busy'") && src2.includes('Start-Sleep -Seconds 20'), '院內忙碌時 20 秒後重傳'); assert.ok(src2.includes("'^[siugre]$'"), '院內拿回的刀種對照認得 777、插刀'); }
+// 急診刀床號 b 與送單時間（2026-12-31：time_apply 是 6 位 HHmmss、資訊室同意讀床號）：只給核可帳號
+{ const k5 = post({ action: 'ortok', sess: sOk }).value.key, rooms = Array.from({ length: 20 }, (_, i) => 'R' + (i + 5)).map(r => ({ r, s: '假主治', op: 'TURP', ps: '08:30' }));
+  { const r5 = post({ action: 'orLive', key: k5, data: { date: '2026-12-30', pc: 'PC-BED', ver: '12/31 23:59', rooms, erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', b: '12A-03', ps: '14:30', ad: '2026-12-30' }] } }); assert.ok(r5.ok && !(r5.value || {}).skip, JSON.stringify(r5)); }
+  assert.strictEqual(store['orauto/live'].erq[0].b, '12A-03');
+  assert.strictEqual(post({ action: 'orLiveGet', sess: sOk }).value.erq[0].b, '12A-03', '核可帳號拿得到床號');
+  for (const ss of ['', sNo]) { const v = post({ action: 'orLiveGet', sess: ss }).value; assert.ok(v.erq[0].ps === '14:30' && !('b' in v.erq[0]), '沒核可拿不到床號、送單時間照給'); }
+  assert.ok(store['orauto/live'].erq[0].b === '12A-03', '拿掉床號不影響存的');
+  assert.ok(/\^\(\\d\{1,2\}\)\(\\d\{2\}\)\(\\d\{2\}\)\$/.test(src2) || src2.includes("'^(\\d{1,2})(\\d{2})(\\d{2})$'"), '院內 HM 認得 6 位 HHmmss');
+  assert.ok(src2.includes("b = (Pick $x @('no_bed'"), '院內只在泌尿科急診刀列讀床號'); }
 console.log('舊版不蓋新版測試通過');
 }

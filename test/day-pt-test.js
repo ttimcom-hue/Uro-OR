@@ -53,4 +53,9 @@ assert.strictEqual(store[K].cases[0].pt, '990001', '讀取不改到存檔');
 // 3. 匯入新刀表自己帶的代碼照用；登入的人手上沒有 pt 時也補回
 { store[K] = day0(); const v = get({ key: K }).value; v.cases[0].pt = '990009'; post({ key: K, value: v }); assert.strictEqual(store[K].cases[0].pt, '990009'); }
 { store[K] = day0(); const v = get({ key: K, sess: sOk }).value; delete v.cases[0].pt; delete v.cases[1].pt; post({ key: K, value: v, sess: sOk }); assert.strictEqual(store[K].cases[0].pt, '990001', '不登入開頁後才登入的人存檔也補回'); }
+// 4. 急診刀床號 lvB（2026-12-31 Tim：資訊室同意，只給登入核可帳號看）：沒核可讀不到；存回來沒帶 lvB 用 id 補回
+{ store['er/list'] = { items: [{ id: 'q1', s: '乙醫師', p: 'URS', lvB: '12A-03' }] };
+  for (const ss of ['', sNo]) { assert.ok(!('lvB' in get({ key: 'er/list', sess: ss }).value.items[0]) && !('lvB' in get({ keys: 'er/list', sess: ss }).value['er/list'].items[0]), '沒核可讀不到床號'); }
+  assert.strictEqual(get({ key: 'er/list', sess: sOk }).value.items[0].lvB, '12A-03', '核可帳號讀得到床號');
+  const v = get({ key: 'er/list' }).value; v.items[0].n = '改備註'; post({ key: 'er/list', value: v }); assert.strictEqual(store['er/list'].items[0].lvB, '12A-03', '沒登入的人存檔不會弄掉床號'); }
 console.log('刀表病人代碼只在後台（網頁拿代號）測試通過');
