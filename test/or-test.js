@@ -375,7 +375,7 @@ const server = http.createServer((req, res) => {
     assert.ok(/智慧手術室急診刀 2 台/.test(et) && /⚠ 1 台等太久/.test(et) && /等超過 24 小時/.test(et) && !/假丁/.test(et) && !/假戊/.test(et), '急診刀頂端一行：' + et);
     assert.ok(!/下面沒有/.test(et), '本科急診刀表沒有的自動加進去：' + et);
     const ers = db['er/list'].items;
-    assert.ok(ers.some(e => e.s === '假己' && e.p === 'DJ' && e.n === '智慧手術室') && !ers.some(e => e.s === '假戊'), '沒對到、還沒完成的急診刀自動加進急診刀表：' + JSON.stringify(ers));
+    assert.ok(ers.some(e => e.s === '假己' && e.p === 'DJ' && e.src === '智慧手術室') && !ers.some(e => e.s === '假戊'), '沒對到、還沒完成的急診刀自動加進急診刀表：' + JSON.stringify(ers));
     assert.strictEqual(ers.filter(e => e.s === '假丁').length, 1, '對到的不重複加');
     const mt = await p.textContent('main');
     assert.ok((mt.match(/⬆ 已升級緊急刀 · 開單 15:00/g) || []).length === 1 && /約 \d\d:\d\d～\d\d:\d\d/.test(mt) && !/還沒排房 · 未開始/.test(mt), '對得到的急診刀卡標上等候、開單時間：' + mt.slice(0, 3000));
@@ -398,6 +398,9 @@ const server = http.createServer((req, res) => {
       assert.ok(/const pos=n777\+\(\+\+cnt\.insert\)/.test(html), '插刀的全院順位排在 777 後面'); }
     { const h = await p.evaluate(() => erPredCell({ t: null, hold: 1, how: '先不接：病人還在吃' }, 0, { hold: '病人還在吃' }) + '|' + erPredCell({ t: 600, pos: 7, how: 'x' }, 1, {}));
       assert.ok(/先不接/.test(h) && /先不接原因/.test(h) && /全院約第 <b>7<\/b> 台/.test(h), '預估欄：全院第幾台、先不接原因：' + h); }
+    { const h = await p.evaluate(() => erPredCell({ t: 600, pos: 3, how: 'x', slot: { room: '5', st: 840, en: 900 } }, 2, {}, 1));
+      assert.ok(/空檔可接 R5 14:00–15:00/.test(h) && /data-act="erPlace" data-i="2" data-room="5"/.test(h) && !/先不接原因/.test(h), '空檔可接標在刀卡、手機版先不接收進備註：' + h); }
+    { const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); assert.ok(!/n:'智慧手術室'/.test(html) && /src:'智慧手術室'/.test(html), '備註不寫智慧手術室，來源記在 src'); }
     { const h = await p.evaluate(() => { LIVE.pcs = [{ pc: 'PC-NEW', ver: '12/30 18:00', ok: 0, why: 'rep', rj: Date.now(), can: 1 }, { pc: 'PC-OLD', ver: '', ok: Date.now(), why: '' }]; return livePcs(); });
       assert.ok(/PC-NEW/.test(h) && /舊金鑰/.test(h) && /有電腦沒傳成/.test(h) && /PC-OLD<\/b> · <b>舊版<\/b>/.test(h) && /data-act="liveRe" data-pc="PC-NEW"/.test(h), '列出每台院內電腦、舊金鑰可重新啟用：' + h); }
     assert.ok(!(await p.$('select[data-tk]')) && await p.$('[data-act="tkCopy"]'), '不能選，只能複製給 Claude');
@@ -412,7 +415,7 @@ const server = http.createServer((req, res) => {
     await p.click('[data-act="tab"][data-k="er"]');
     await p.evaluate(async () => { await liveCheck(true); });
     for (let t = 0; t < 20 && !db['er/list'].items.some(e => e.s === '假癸'); t++) await p.waitForTimeout(300);
-    assert.ok(db['er/list'].items.some(e => e.s === '假癸' && e.n === '智慧手術室'), '看別天時急診刀也同步');
+    assert.ok(db['er/list'].items.some(e => e.s === '假癸' && e.src === '智慧手術室'), '看別天時急診刀也同步');
     assert.ok(/智慧手術室急診刀 3 台/.test(await p.textContent('#liveEr')), '看別天時急診刀分頁也有智慧手術室那行');
     // 同主治同術式：一台已完成、一台還在等 → 還在等的不能被標成完成；「未完成」不算完成（2026-12-30 Tim：兩台在等卻變 0 台）
     { const L0 = db['er/list']; L0.items.push({ id: 'lvw1', s: '假壬', p: 'URS', t: 'general', st: 'wait', ad: orLive.date, ts: Date.now() }, { id: 'lvw2', s: '假子', p: 'PCN', t: 'general', st: 'wait', ad: orLive.date, ts: Date.now() }); db['er/list'] = L0;
