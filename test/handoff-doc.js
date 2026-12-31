@@ -136,6 +136,15 @@ assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' },
   reply = { ok: true, value: { n: 3 } }; assert.strictEqual(ctx.hdRevokeBm(), 3);
   assert.deepStrictEqual(sent.b, { action: 'hdrevoke', key: 'KEY1', id_token: 'IDT' });
   reply = { ok: true, value: { token: 'TOK123', exp: Date.now() + 30 * 864e5, me: { name: '測試醫師' } } };
+  // 🔗 開網站（已登入）：連線金鑰＋身分 token 換一次性登入碼，網址帶 ?lc=
+  reply = { ok: true, value: 'ABCD2345' }; assert.strictEqual(ctx.hdSiteCode(), 'ABCD2345');
+  assert.deepStrictEqual(sent.b, { action: 'hdcode', key: 'KEY1', id_token: 'IDT' });
+  assert.strictEqual(ctx.hdSiteUrl_('index.html', 'ABCD2345'), 'https://ttimcom-hue.github.io/Uro-OR/index.html?lc=ABCD2345');
+  const sh = ctx.hdSitesHtml_(); assert.ok(sh.includes('hdSitesClient_') && sh.includes('.hdSiteCode()') && sh.includes('index.html') && sh.includes('hub.html'), '對話框列出網站、按了才換碼');
+  assert.ok(!/lc=[A-Z0-9]{8}/.test(sh), '對話框本身不含登入碼');
+  assert.ok(/'🔗 開網站（已登入）：調度板、科務入口…', 'hdShowSites'/.test(SRC) && /id="sites"/.test(SRC) && /'sites'\) call\('hdShowSites'/.test(SRC), '選單與側邊欄都有');
+  new Function(ctx.hdSitesClient_.toString());
+  reply = { ok: true, value: { token: 'TOK123', exp: Date.now() + 30 * 864e5, me: { name: '測試醫師' } } };
   assert.ok(/'🚫 作廢我的 A\+ 書籤（書籤留在別台電腦時）', 'hdRevokeBmMenu'/.test(SRC) && ctx.hdBmHtml_().includes('.hdRevokeBm()'), '選單與對話框都能作廢');
 }
 /* ---- 📋 病歷匯出書籤：和科務入口下載頁（aplus.html 的 eprLoaderSrc）同一個載入程式 ---- */

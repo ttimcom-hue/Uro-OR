@@ -728,6 +728,9 @@ function hdIdEmail_(b){const k=PropertiesService.getScriptProperties().getProper
   return String(t.email).toLowerCase()}
 function authHdTok_(b){const e=hdIdEmail_(b);if(authOn()&&!approved_(e))throw new Error('auth');
   const s=sessNew_(e,HD_BM_DAYS*864e5,true);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
+// 交班單選單「🔗 開網站（已登入）」：同樣送連線金鑰＋身分 token → 一次性登入碼（10 分鐘、用一次就失效），網址帶 ?lc= 開網站，auth.js 換成 30 天登入。
+// 連結本身不含長期憑證：交班單裡寫死的連結被別人拿到也不能冒用；每按一次才產生一組新的碼。
+function authHdCode_(b){const e=hdIdEmail_(b);if(authOn()&&!approved_(e))throw new Error('auth');return authCodeE_(e)}
 // 交班單選單「🚫 作廢我的 A+ 書籤」：這個人之前做的書籤憑證全部失效（交班單送連線金鑰＋身分 token，證明是本人）
 function authHdRevoke_(b){return bmRevoke_(hdIdEmail_(b))}
 // 院內小工具頁「🚫 作廢我的書籤」：已登入科務入口的人作廢自己做過的書籤
@@ -890,7 +893,7 @@ function doGet0_(e){const p=(e&&e.parameter)||{};
 /* 🔁 AI 結果拿回來（site.js 的 aiJob）：AI 功能（Gemini／Claude）常要等 20 秒到幾分鐘，手機切 App、醫院網路或 Google 前端中途斷線時，
    瀏覽器只看到「Failed to fetch」，其實伺服器還在跑、跑完也做好了。網頁送出時帶一個隨機代號 job，這裡把回應暫存 10 分鐘，
    斷線後網頁用 ?action=job&id= 拿回同一份結果（不會重跑 AI、不多花額度）。交班、癌症、登入、刀表等含病人資料或金鑰的不暫存。 */
-const JOB_ID=/^[a-z0-9]{16,40}$/,JOB_SKIP=/^(login|claim|hdtok|bmtok|code|ho|cc|cancerImport|ortok|orUp|orGet|titok|tiGet|tiSet|orLive|orLiveGet|handoff|line\..*)$/;
+const JOB_ID=/^[a-z0-9]{16,40}$/,JOB_SKIP=/^(login|claim|hdtok|hdcode|bmtok|code|ho|cc|cancerImport|ortok|orUp|orGet|titok|tiGet|tiSet|orLive|orLiveGet|handoff|line\..*)$/;
 /* 回應可能很大（上傳班表回傳整份行事曆 cal，常超過 CacheService 一格 100 KB 的上限），所以切成每格 25000 字（中文一字 3 bytes）分格存，最多 40 格 */
 const JOB_CHUNK=25000,JOB_MAX=40;
 function jobKeep_(job,act,r){if(!JOB_ID.test(String(job||''))||JOB_SKIP.test(String(act||'')))return r;
@@ -908,6 +911,7 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
   if(b.action==='login')return run(()=>authLogin_(b.id_token));
   if(b.action==='claim')return run(()=>authClaim_(b.code));
   if(b.action==='hdtok')return run(()=>authHdTok_(b));
+  if(b.action==='hdcode')return run(()=>authHdCode_(b));
   if(b.action==='hdrevoke')return run(()=>authHdRevoke_(b));
   if(b.action==='bmtok')return run(()=>authBmTok_(b.sess));
   if(b.action==='bmrevoke')return run(()=>authBmRevoke_(b.sess));
