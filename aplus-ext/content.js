@@ -29,7 +29,7 @@
   const S = {
     open: false, auth: null, prompt: '', showPrompt: false, msg: '', loading: false,
     rows: [], extra: [], sel: {}, full: {}, res: {}, running: false, stop: false,
-    sched: { on: false, times: '06:30', doc: true }, showSched: false, autoDoc: true,
+    sched: { on: false, times: '06:30', doc: true }, autoDoc: true,
     cfg: { prompt: '', doc: '', title: '', bar: false }   // 個人設定（跟著 Google 帳號，存在伺服器）：自己的提示詞、自己的交班單
   };
   // cfg.doc 有設定＝讀寫自己的交班單（伺服器 b.mine，每次確認是擁有者／編輯者）；沒有＝黃部長交班單
@@ -79,7 +79,7 @@
       await remember(v.mem, (v.doc.up || []).map(r => H.mrnOf(r.c[0])));
       if (v.me && v.me.who) S.who = v.me.who;
     } catch (e) {
-      if (/^auth$/.test(e.message)) { const bk = BM || (S.auth && S.auth.tmp); S.auth = null; await store.del('auth'); S.msg = bk ? '書籤的登入已失效（超過 30 天、被作廢）或沒有交班單權限。請在交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」重新做一個，刪掉舊的' : '設定已失效（超過 30 天沒用）或沒有交班單權限，請重新輸入登入碼'; }
+      if (/^auth$/.test(e.message)) { const bk = BM || (S.auth && S.auth.tmp); S.auth = null; await store.del('auth'); S.msg = bk ? '書籤的登入已失效（超過 30 天或已登出）或沒有交班單權限。請到院內小工具頁或交班單選單「⚡ A+ 交班書籤」重新做一個，刪掉舊的' : '設定已失效（超過 30 天沒用）或沒有交班單權限，請重新輸入登入碼'; }
       else S.msg = '讀' + docName() + '失敗：' + e.message + (S.cfg.doc ? '（可以到「⚙ 設定」改回黃部長交班單）' : '');
     }
     S.loading = false; render();
@@ -379,8 +379,9 @@
   textarea{width:100%;font:13px/1.45 Consolas,"Microsoft JhengHei",monospace;padding:6px;border:1px solid #bbb;border-radius:8px;resize:vertical}
   .msg{background:#fff6d6;border:1px solid #e8cf73;border-radius:8px;padding:6px 8px;margin:6px 0}
   .pt{border-top:1px solid #e2e8ea;padding:6px 0}
-  .pt label.n{display:flex;gap:6px;align-items:center;cursor:pointer}
-  .st{margin-left:auto;font-size:12px;color:#587076;white-space:nowrap}
+  .ph{display:flex;gap:8px;align-items:center}
+  .pt label.n{display:flex;gap:6px;align-items:center;cursor:pointer;flex:1;min-width:0}
+  .st{font-size:12px;color:#587076;white-space:nowrap}
   .st.err{color:#b3261e}.st.ok{color:#1b7f3b}
   .card{background:#f3f8f9;border:1px solid #d5e4e7;border-radius:10px;padding:8px;margin:6px 0 4px 22px}
   .col{margin:6px 0}
@@ -393,7 +394,9 @@
   .alert{background:#fde8e6;border:1px solid #e9a29b;color:#8c1d13;border-radius:8px;padding:4px 8px;margin:4px 0;font-size:13px}
   .act{background:#e8f4ea;border:1px solid #9fd0a9;border-radius:8px;padding:6px 8px;margin:4px 0;font-size:13px}
   .act.cc{background:#f3ecfb;border-color:#c7b0e6}
-  .fl{display:block;margin:0 0 0 22px;font-size:11px;cursor:pointer}
+  .fl{font-size:11px;cursor:pointer;white-space:nowrap}
+  .set{margin-left:0}.set>b{color:#0b5563}
+  .bar{position:sticky;top:-10px;background:#fff;z-index:1;padding:4px 0;margin:4px 0}
   .grp{margin:12px 0 2px;font-weight:bold;color:#0b5563}
   input[type=date]{font:inherit;padding:3px 6px;border:1px solid #bbb;border-radius:8px}
   .rm{background:#eef4ff;border:1px solid #a9c1ee;border-radius:8px;padding:5px 8px;margin:4px 0 2px 22px;font-size:12.5px}
@@ -425,10 +428,10 @@
   const ST = { run: '執行中', ok: '待確認', none: '沒有新內容', err: '失敗', saving: '寫入中…', done: '已寫入', gone: '已搬到出院' };
   function patient(r) {
     const x = S.res[r.mrn];
-    let h = `<div class="pt"><label class="n"><input type="checkbox" data-sel="${esc(r.mrn)}" ${S.sel[r.mrn] ? 'checked' : ''} ${S.running ? 'disabled' : ''}>
-      <span>${esc(r.label)} <span class="mut">${esc(r.mrn)}</span></span>
-      <span class="st ${x ? (x.st === 'err' ? 'err' : x.st === 'done' ? 'ok' : '') : ''}">${x ? esc(x.st === 'run' ? x.step : ST[x.st]) : ''}</span></label>
-      <label class="mut fl" title="新入院：寫完整的初次交班（Past history、Present illness、Treatment、入院檢驗與影像…），不只新資料"><input type="checkbox" data-full="${esc(r.mrn)}" ${fullOf(r) ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 新入院：寫完整交班</label>`;
+    let h = `<div class="pt"><div class="ph"><label class="n"><input type="checkbox" data-sel="${esc(r.mrn)}" ${S.sel[r.mrn] ? 'checked' : ''} ${S.running ? 'disabled' : ''}>
+      <span>${esc(r.label)} <span class="mut">${esc(r.mrn)}</span></span></label>
+      <label class="mut fl" title="新入院：寫完整的初次交班（Past history、Present illness、Treatment、入院檢驗與影像…），不只新資料"><input type="checkbox" data-full="${esc(r.mrn)}" ${fullOf(r) ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 完整交班</label>
+      <span class="st ${x ? (x.st === 'err' ? 'err' : x.st === 'done' ? 'ok' : '') : ''}">${x ? esc(x.st === 'run' ? x.step : ST[x.st]) : ''}</span></div>`;
     const m = esc(r.mrn);
     h += remindBox(r, x);
     h += postopBox(r);
@@ -447,8 +450,7 @@
       x.sug.path.forEach((p, i) => { const d = (x.cc || {})[i];
         h += `<div class="act cc">🎗 惡性病理：${esc(p)} ${d ? `<span class="mut">${esc(d)}</span>` : `<button data-cc="${m}|${i}">加入癌症討論會追蹤</button>`}</div>`; });
       if (!x.sug.cols.length) h += '<div class="mut">A+ 的回覆和交班單比對後，沒有新的內容。</div>';
-      if (x.sug.dup) h += `<div class="mut">已略過 ${x.sug.dup} 行交班單已經有的內容</div>`;
-      if (x.sug.gone) h += `<div class="mut">已略過 ${x.sug.gone} 行之前在交班單刪掉或拒絕的內容</div>`;
+      if (x.sug.dup || x.sug.gone) h += `<div class="mut">已略過${x.sug.dup ? ` ${x.sug.dup} 行交班單已經有的內容` : ''}${x.sug.dup && x.sug.gone ? '、' : ''}${x.sug.gone ? ` ${x.sug.gone} 行之前在交班單刪掉或拒絕的內容` : ''}</div>`;
       const base = H.strip(r.c, r.hl);
       x.sug.cols.forEach(c => {
         const p = x.pick[c.j], nh = (r.hl || []).filter(h => +h.j === c.j).length;
@@ -489,60 +491,60 @@
     S.auth = { token: k.token, exp: k.exp, me: k.me || null, tmp: true }; S.open = true; S.msg = '';
     await loadCfg(); load(false);
   });
+  // ⚙ 設定：自動整理（定時、自動黃底）、用哪份交班單、提示詞、登出，全部收在一起
+  function settings() {
+    let b = `<div class="card set"><b>⚙ 自動整理</b>
+      <div><label><input type="checkbox" id="adoc" ${S.autoDoc ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 按 ▶ 整理完直接黃底寫進交班單（在交班網站或交班單側邊欄接受／拒絕）</label></div>`;
+    if (!BM) b += `<div><label><input type="checkbox" id="son" ${S.sched.on ? 'checked' : ''}> 每天定時整理所有住院病人</label>
+      <label><input type="checkbox" id="sdoc" ${S.sched.doc !== false ? 'checked' : ''}> 並黃底寫入</label></div>
+      <div class="row">時間：<input type="text" id="stimes" value="${esc(S.sched.times)}" placeholder="06:30, 13:00" style="width:130px"><button class="p" data-saves>儲存</button><button data-runnow ${S.running ? 'disabled' : ''}>現在試跑</button></div>
+      <details><summary>定時整理要注意</summary><p class="mut">時間到時外掛把這個分頁切到前面逐一整理，跑完跳通知。電腦要開著、A+ 頁面要保持登入；錯過超過 2 小時（電腦睡著）不補跑。</p></details>`;
+    else b += '<div class="mut">⚡ 書籤版：關掉或重新整理分頁要重新點書籤；沒有定時整理與手機遙控。</div>';
+    b += `</div><div class="card set"><b>📄 交班單</b>：${esc(docName())}
+      <div class="row"><input type="text" id="mydoc" placeholder="貼上自己交班單的網址" style="flex:1;min-width:200px" value="${esc(S.cfg.doc ? 'https://docs.google.com/document/d/' + S.cfg.doc + '/edit' : '')}">
+        <button class="p" data-savedoc>用這份</button>${S.cfg.doc ? '<button data-maindoc>改回黃部長交班單</button>' : ''}</div>
+      <details><summary>其他主治用自己的交班單</summary><p class="mut">Google 文件，表格和黃部長交班單一樣 7 欄（床號姓名病歷號、Past history、Present illness、Drain、Treatment、Exam/lab、Plan）。你要是擁有者或編輯者，並在「共用」加入科務入口的帳號（編輯者；打不開時會顯示要加的帳號）。A+ 建議一樣黃底寫進去；交班網站與手機遙控只給黃部長交班單。</p></details>`;
+    if (S.cfg.via === 'br') b += `<p class="mut">🔄 這份用<b>自動同步（不用共用）</b>：建議先排隊，交班單的小幫手 5 分鐘內黃底寫進去；入院、出院、新增病人請在 Google 文件側邊欄按。停用：交班單選單「🩺 交班工具 › 🔄 A+ 自動同步」。</p>`;
+    if (S.cfg.doc && S.cfg.via !== 'br') b += `<div class="row"><button data-mkbar>${S.cfg.bar ? '🩺 更新我的交班單側邊欄' : '🩺 在我的交班單建立側邊欄'}</button><span class="mut">${S.cfg.bar ? '已經建好' : '在 Google 文件逐條接受／拒絕黃底、入院出院搬列'}</span></div>
+      <details><summary>側邊欄怎麼開</summary><p class="mut">建好後重新整理你的交班單，選單「🩺 交班工具 › 🩺 開啟交班小幫手」；第一次會請你授權（看到「Google 尚未驗證這個應用程式」時按「進階」→「前往交班單小幫手」）。之後每小時自動更新。</p></details>`;
+    b += `</div><div class="card set"><b>✏ 我的提示詞</b> <span class="mut">跟著你的 Google 帳號；外掛會自動加上輸出格式與這位病人目前的交班單</span>
+      <textarea id="prompt" rows="6">${esc(S.prompt)}</textarea>
+      <div class="row"><button class="p" data-savep>儲存提示詞</button><button data-resetp>恢復預設</button></div></div>
+      <div class="row"><button data-logout title="${BM ? '登出，這個書籤的登入也會失效' : '清除這台電腦的登入'}">${BM ? '登出' : '登出這台電腦'}</button></div>`;
+    return b;
+  }
   function render() {
     if (!S.open) { root.innerHTML = `<style>${CSS}</style><button class="fab" data-open>🔄 交班</button>`; return; }
     let b = '';
     if (!S.auth) {
-      b += `<p><b>${BM ? '登入' : '第一次使用設定（只要一次）'}</b>：寫入交班單要確認是黃部長交班單的共用對象。</p>
-        ${BM ? '<p><b>不想每次登入</b>：這次點的書籤沒有帶登入。到交班單選單「🩺 交班工具 › ⚡ A+ 交班書籤」做一個已登入的（30 天有效），取代現在這個。</p>' : ''}
-        <ol class="mut"><li>在自己手機或電腦打開科務入口 →「👤 我的帳號」→ 產生登入碼</li><li>${BM ? '把 8 碼輸入下面。書籤版只記到關掉這個分頁為止，下次在別台電腦要再產生一次。' : '把 8 碼輸入下面。之後外掛會自動續期，不用再登入（超過 30 天都沒用才要重設）。'}</li></ol>
-        <div class="row"><input type="text" id="code" maxlength="9" placeholder="例：AB12CD34" style="text-transform:uppercase"><button class="p" data-claim>登入</button></div>
-        <div class="row"><button class="p" data-qlogin title="開一個小視窗到科務入口；這台電腦的 Chrome 已登入科務入口（Google 帳號）時，按「允許」就好，不用輸入登入碼">🔑 快速登入（不用輸入碼）</button></div>
-        <p class="mut">快速登入：這台電腦登入過科務入口就只要按「允許」；沒登入過會先請你用 Google 帳號登入。小視窗被擋時請允許彈出式視窗。</p>`;
+      b += `<p><b>登入</b>（確認你是交班單的共用對象）</p>
+        <div class="row"><button class="p" data-qlogin title="開小視窗到科務入口；這台電腦登入過就只要按「允許」">🔑 快速登入</button><span class="mut">小視窗被擋時請允許彈出式視窗</span></div>
+        <div class="row"><span class="mut">或輸入登入碼（科務入口「👤 我的帳號」產生）：</span><input type="text" id="code" maxlength="9" placeholder="AB12CD34" style="text-transform:uppercase;width:110px"><button data-claim>登入</button></div>
+        <p class="mut">${BM ? '書籤版登入只到關掉這個分頁。<b>不想每次登入</b>：到院內小工具頁或交班單選單「⚡ A+ 交班書籤」做一個已登入的（30 天有效）。' : '之後外掛自動續期，不用再登入。'}</p>`;
     } else {
-      b += `<div class="row"><span class="mut">已登入：${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}</span>
-        <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀交班單</button>
-        <button data-tp>${S.showPrompt ? '收起設定' : '⚙ 設定'}</button>
-        ${BM ? '' : `<button data-ts>${S.showSched ? '收起定時' : '⏰ 定時'}</button>`}
-        <button data-logout title="清除這台電腦的設定">${BM ? '登出' : '解除設定'}</button></div>`;
-      b += `<div class="mut">📄 交班單：<b>${esc(docName())}</b>${S.cfg.doc ? '（「⚙ 設定」可改回黃部長交班單）' : ''}</div>`;
-      if (BM) b += '<div class="mut">⚡ 書籤版（臨時用）：關掉或重新整理這個分頁就要重新點書籤；登入只保留到關掉分頁。沒有定時整理與手機遙控。</div>';
-      b += S.sched.on ? `<div class="mut">⏰ 每天 ${esc(H.parseTimes(S.sched.times).join('、'))} 自動整理（這個 A+ 頁面要一直開著）${S.sched.doc !== false ? '，跑完用黃底寫進交班單，在 Google 文件確認' : '，只產生建議，寫入仍要你在這裡確認'}</div>` : '';
-      if (S.showSched) b += `<div class="card" style="margin-left:0"><label><input type="checkbox" id="son" ${S.sched.on ? 'checked' : ''}> 每天定時自動用 A+ 整理所有住院病人</label>
-        <div><label><input type="checkbox" id="sdoc" ${S.sched.doc !== false ? 'checked' : ''}> 整理完自動用黃底寫進交班單（到 Google 文件側邊欄「A+ 建議」逐條接受／拒絕）</label></div>
-        <div class="row">時間：<input type="text" id="stimes" value="${esc(S.sched.times)}" placeholder="例：06:30, 13:00" style="width:160px"><button class="p" data-saves>儲存</button><button data-runnow ${S.running ? 'disabled' : ''}>現在試跑一次</button></div>
-        <p class="mut">時間到時外掛會把這個分頁切到前面、逐一整理，跑完跳出通知。電腦要開著、不能睡眠；A+ 頁面要保持登入（醫院系統閒置太久會登出的話會失敗並通知）。錯過超過 2 小時（例如電腦睡著）就不補跑。</p></div>`;
-      if (S.showPrompt) b += `<div class="card" style="margin-left:0"><b>📄 用哪一份交班單</b>
-        <p class="mut">現在：${esc(docName())}。其他主治醫師可以用自己的交班單（Google 文件，表格和黃部長交班單一樣 7 欄：床號姓名病歷號、Past history、Present illness、Drain、Treatment、Exam/lab、Plan；即將入院、已出院月份分頁可有可無）。你要是那份文件的擁有者或編輯者，並在「共用」加入科務入口的帳號（編輯者，貼上網址後若打不開會顯示要加的帳號）。</p>
-        <div class="row"><input type="text" id="mydoc" placeholder="貼上自己交班單的網址 https://docs.google.com/document/d/…" style="flex:1;min-width:220px" value="${esc(S.cfg.doc ? 'https://docs.google.com/document/d/' + S.cfg.doc + '/edit' : '')}">
-          <button class="p" data-savedoc>用這份交班單</button>${S.cfg.doc ? '<button data-maindoc>改回黃部長交班單</button>' : ''}</div>
-        <p class="mut">用自己的交班單時，A+ 建議一樣黃底寫進去（交班網站與手機遙控只給黃部長交班單）。</p>
-        ${S.cfg.via === 'br' ? `<p class="mut">🔄 這份交班單用<b>自動同步（不用共用）</b>：寫入的建議先排隊，交班單的小幫手最多 5 分鐘內用黃底寫進去；入院、出院、新增病人請在 Google 文件的側邊欄按。要停用：交班單選單「🩺 交班工具 › 🔄 A+ 自動同步」。</p>` : ''}
-        ${S.cfg.doc && S.cfg.via !== 'br' ? `<div class="row"><button data-mkbar>${S.cfg.bar ? '🩺 更新我的交班單側邊欄' : '🩺 在我的交班單建立側邊欄'}</button></div>
-        <p class="mut">${S.cfg.bar ? '已經建好。' : ''}側邊欄＝和黃部長交班單一樣的「🩺 交班工具」：在 Google 文件逐條接受／拒絕 A+ 的黃底建議、查舊住院、入院／出院搬列。建好後重新整理你的交班單，選單「🩺 交班工具 › 🩺 開啟交班小幫手」；第一次會請你授權（看到「Google 尚未驗證這個應用程式」時按「進階」→「前往交班單小幫手」）。之後每小時自動更新。⚡ A+ 交班書籤請在科務入口的院內小工具頁產生。</p>` : ''}</div>
-        <div class="card" style="margin-left:0"><b>✏ 我的提示詞（Prompt）</b>
-        <p class="mut">送給 A+我要問的提示詞，<b>跟著你的 Google 帳號</b>（換電腦、用書籤版都一樣，每個人各自的，不影響別人）。外掛會在後面自動加上輸出格式與這位病人目前的交班單內容。</p>
-        <textarea id="prompt" rows="10">${esc(S.prompt)}</textarea>
-        <div class="row"><button class="p" data-savep>儲存提示詞</button><button data-resetp>恢復預設</button></div></div>`;
+      b += `<div class="row"><span class="mut" style="flex:1">${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}・📄 交班單：<b>${esc(docName())}</b></span>
+        <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀</button>
+        <button data-tp>${S.showPrompt ? '收起設定' : '⚙ 設定'}</button></div>`;
+      if (S.sched.on && !BM) b += `<div class="mut">⏰ 每天 ${esc(H.parseTimes(S.sched.times).join('、'))} 自動整理${S.sched.doc !== false ? '並黃底寫入' : '（只產生建議）'}</div>`;
+      if (S.showPrompt) b += settings();
       if (S.loading && !S.rows.length) b += '<p class="mut">讀取交班單…</p>';
       if (S.rows.length || S.extra.length) {
         const cur = S.rows.filter(r => r.tab === 'cur'), up = S.rows.filter(r => r.tab === 'up');
         const all = autoRows().every(r => S.sel[r.mrn]), pend = Object.keys(S.res).filter(k => S.res[k].st === 'ok' && (rowOf(k) || {}).tab === 'cur').length;
-        b += `<div class="row"><label><input type="checkbox" data-all ${all ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 全選（目前住院中 ${cur.length} 位${S.extra.length ? '、新病人 ' + S.extra.length + ' 位' : ''}${up.length ? '；即將入院還沒住院不跑，要的話個別勾' : ''}）</label>
-          ${S.running ? '<button data-stop>⏹ 停止</button>' : `<button class="p" data-run>${S.autoDoc ? '▶ 整理並黃底寫進交班單' : '▶ 逐一用 A+ 整理'}</button>`}
-          ${!S.running && pend ? `<button class="y" data-hlall>🟨 ${pend} 位全部黃底寫進文件</button>` : ''}</div>`;
-        b += `<div class="mut"><label><input type="checkbox" id="adoc" ${S.autoDoc ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 整理完直接全部黃底寫進交班單（之後在交班網站或交班單側邊欄接受／拒絕）</label></div>`;
+        b += `<div class="row bar"><label style="flex:1"><input type="checkbox" data-all ${all ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 全選（住院中 ${cur.length} 位${S.extra.length ? '、新病人 ' + S.extra.length + ' 位' : ''}）</label>
+          ${S.running ? '<button data-stop>⏹ 停止</button>' : `<button class="p" data-run title="${S.autoDoc ? '整理完用黃底寫進交班單，之後在交班網站或交班單側邊欄接受／拒絕（⚙ 設定可改）' : '只產生建議，寫入要在這裡按（⚙ 設定可改）'}">${S.autoDoc ? '▶ 整理並黃底寫入' : '▶ 用 A+ 整理'}</button>`}
+          ${!S.running && pend ? `<button class="y" data-hlall>🟨 ${pend} 位全部黃底寫入</button>` : ''}</div>`;
         b += cur.map(patient).join('');
-        if (up.length) b += `<div class="grp">即將入院（${up.length} 位）</div><div class="mut">還沒住院 A+ 讀不到，全選和定時整理不會跑；要確認是否已住進來，個別勾選再按 ▶，住進來的會出現「🛏 搬到目前住院中」。（急診新病人：在交班單「目前住院中」加一列只寫病歷號，會自動寫完整交班。）</div>` + up.map(patient).join('');
+        if (up.length) b += `<div class="grp">即將入院（${up.length} 位）<span class="mut">　還沒住院不會自動跑，要查就個別勾</span></div>` + up.map(patient).join('');
         if (S.extra.length) b += `<div class="grp">新病人（交班單上還沒有）</div>` + S.extra.map(patient).join('');
       }
       if (S.auth && !S.loading) {
         const addable = S.extra.filter(r => { const x = S.res[r.mrn]; return x && x.adm && (x.st === 'ok' || x.st === 'none'); }).length;
-        b += `<div class="card" style="margin:12px 0 0"><b>➕ 新病人（交班單上還沒有）</b>
-        <textarea id="newmrn" rows="3" placeholder="病歷號 8 碼，可一次貼多位（換行、空白、逗號分開，也可直接貼 HIS 入院名單）"></textarea>
-        <div class="row"><button class="p" data-batch ${S.running ? 'disabled' : ''}>▶ 加入並用 A+ 寫完整交班</button><button data-newpt ${S.running ? 'disabled' : ''}>＋ 只加入名單</button>
+        b += `<div class="card" style="margin:12px 0 0"><b>➕ 新病人</b> <span class="mut">貼病歷號（可多位、可貼 HIS 入院名單），A+ 寫完整交班</span>
+        <textarea id="newmrn" rows="2" placeholder="病歷號 8 碼"></textarea>
+        <div class="row"><button class="p" data-batch ${S.running ? 'disabled' : ''}>▶ 寫完整交班</button><button data-newpt ${S.running ? 'disabled' : ''}>＋ 只加入名單</button>
         ${!S.running && addable ? `<button class="y" data-addall>➕ ${addable} 位全部加到交班單並黃底寫入</button>` : ''}</div>
-        <div class="mut">A+ 逐一寫完整交班（Past history、Present illness、Treatment、入院檢驗影像…）；確認住院中的，按「全部加到交班單」才會寫進「目前住院中」。已經在交班單上的只會補新資料。</div></div>`;
+        <div class="mut">看過後按「全部加到交班單」才會寫進「目前住院中」；已在交班單上的只補新資料。</div></div>`;
       }
     }
     if (S.msg) b = `<div class="msg">${esc(S.msg)}</div>` + b;
@@ -550,7 +552,7 @@
     const a = root.activeElement;
     if (a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' && a.type === 'text') && S.running) { refreshStatus(); return; }
     const sc = root.querySelector('.bd'), top = sc ? sc.scrollTop : 0;
-    root.innerHTML = `<style>${CSS}</style><div class="pn"><div class="hd"><b>🔄 A+ → 黃部長交班單</b><button data-close>－</button></div><div class="bd">${b}</div></div>`;
+    root.innerHTML = `<style>${CSS}</style><div class="pn"><div class="hd"><b>🔄 A+ 交班小幫手</b><button data-close>－</button></div><div class="bd">${b}</div></div>`;
     const sc2 = root.querySelector('.bd'); if (sc2) sc2.scrollTop = top;
   }
   function refreshStatus() { // 打字中只更新狀態文字
@@ -561,7 +563,7 @@
   }
 
   root.addEventListener('click', async e => {
-    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-savedoc],[data-maindoc],[data-mkbar],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow],[data-admit],[data-addnew],[data-dc],[data-cc],[data-newpt],[data-batch],[data-addall]');
+    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-savedoc],[data-maindoc],[data-mkbar],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-saves],[data-runnow],[data-admit],[data-addnew],[data-dc],[data-cc],[data-newpt],[data-batch],[data-addall]');
     if (!t) return;
     if (t.hasAttribute('data-open')) { S.open = true; render(); await renew(); if (S.auth && !S.rows.length) load(false); return; }
     if (t.hasAttribute('data-close')) { S.open = false; render(); return; }
@@ -612,14 +614,13 @@
     if (t.hasAttribute('data-write')) { write(t.getAttribute('data-write'), false); return; }
     if (t.hasAttribute('data-hl')) { write(t.getAttribute('data-hl'), true); return; }
     if (t.hasAttribute('data-hlall')) { t.disabled = true; const w = await writeAll(true); S.msg = (S.cfg.via === 'br' ? '已排入自動同步，5 分鐘內用黃底寫進交班單 ' : '已用黃底寫進交班單 ') + w.ok + ' 位' + (w.bad ? '，' + w.bad + ' 位失敗（看各病人的訊息）' : '') + '。到交班網站（手機可用）或 Google 文件「🩺 交班工具」側邊欄的「A+ 建議」接受或拒絕。'; render(); return; }
-    if (t.hasAttribute('data-ts')) { S.showSched = !S.showSched; render(); return; }
     if (t.hasAttribute('data-saves')) {
       const on = root.getElementById('son').checked, times = H.parseTimes(root.getElementById('stimes').value);
       if (on && !times.length) { S.msg = '時間格式例如 06:30 或 06:30, 13:00'; render(); return; }
       S.sched = { on, times: times.join(', ') || S.sched.times, doc: root.getElementById('sdoc').checked }; await store.set('sched', S.sched);
-      S.showSched = false; S.msg = on ? '已設定：每天 ' + times.join('、') + ' 自動整理' : '已關閉定時自動整理'; render(); return;
+      S.msg = on ? '已設定：每天 ' + times.join('、') + ' 自動整理' : '已關閉定時自動整理'; render(); return;
     }
-    if (t.hasAttribute('data-runnow')) { S.showSched = false; chrome.runtime.sendMessage({ type: 'runNow' }); return; }
+    if (t.hasAttribute('data-runnow')) { S.showPrompt = false; chrome.runtime.sendMessage({ type: 'runNow' }); return; }
     if (t.hasAttribute('data-skip')) { delete S.res[t.getAttribute('data-skip')]; render(); return; }
     if (t.hasAttribute('data-newpt') || t.hasAttribute('data-batch')) {
       const ms = H.mrns(root.getElementById('newmrn').value);
