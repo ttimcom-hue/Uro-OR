@@ -403,7 +403,7 @@ const server = http.createServer((req, res) => {
     assert.ok(ers.some(e => e.s === '假己' && e.p === 'DJ' && e.src === '智慧手術室') && !ers.some(e => e.s === '假戊'), '沒對到、還沒完成的急診刀自動加進急診刀表：' + JSON.stringify(ers));
     assert.strictEqual(ers.filter(e => e.s === '假丁').length, 1, '對到的不重複加');
     const mt = await p.textContent('main');
-    assert.ok((mt.match(/⬆ 已升級緊急刀 · 開單 15:00/g) || []).length === 1 && /約 \d\d:\d\d～\d\d:\d\d/.test(mt) && !/還沒排房 · 未開始/.test(mt), '對得到的急診刀卡標上等候、開單時間：' + mt.slice(0, 3000));
+    assert.ok((mt.match(/⬆ 已升級緊急刀/g) || []).length === 1 && !/開單 15:00/.test(mt) && /約 \d\d:\d\d～\d\d:\d\d/.test(mt) && !/還沒排房 · 未開始/.test(mt), '對得到的急診刀卡標上等候、開單時間：' + mt.slice(0, 3000));
     // 全院急診刀台數自動帶入（只有兩個數字），手動欄位收進備用
     orLive = Object.assign({}, orLive, { ts: Date.now() + 300, hq: { u: 3, g: 5 } });
     await p.evaluate(async () => { await liveCheck(true); });
@@ -465,6 +465,15 @@ const server = http.createServer((req, res) => {
       assert.strictEqual(await ord(), '假丑,假寅', '新的手動順序算');
       assert.ok(/手動順序/.test(await p.textContent('main')) && await p.$('[data-act="erAuto"]'), '手動時標出來、可回到自動');
       await p.click('[data-act="erAuto"]'); assert.strictEqual(await ord(), '假寅,假丑', '回到自動'); }
+    // 智慧手術室對不到的急診刀（2027-01-01 Tim：第一台沒有順位和預估）：用全院台數粗估、標出已經沒有這台
+    { const L0 = db['er/list']; L0.items.push({ id: 'gone1', s: '假卯', p: 'PCNL', t: 'urgent', st: 'wait', ad: orLive.date, at: '03:00', src: '智慧手術室', lvK: '', ts: Date.now() + 9e3 }); db['er/list'] = L0;
+      await p.click('[data-act="tab"][data-k="plan"]'); await p.click('[data-act="tab"][data-k="er"]'); await p.waitForTimeout(800);
+      const t = await p.textContent('main'); assert.ok(/智慧手術室對不到這台，依全院緊急刀台數粗估/.test(t) && /智慧手術室已經沒有這台/.test(t), '對不到的也有預估：' + t.slice(0, 1500)); }
+    { const fs0 = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); const h = await p.evaluate(() => erPredCell(null, 0, { st: 'room', lvR: '18' }) + '|' + erPredCell({ t: 600, pos: 2, how: 'x' }, 1, {}));
+      assert.ok(/🔴 R18 手術中/.test(h) && !/已排房/.test(h), '進行中的急診刀：紅點＋房號：' + h);
+      const u = await p.evaluate(() => erPredCell({ t: 600, pos: 2, how: 'x' }, 3, { t: 'general', st: 'wait', ad: '2020-01-01', at: '08:00' }));
+      assert.ok(/可升級緊急刀/.test(u) && /data-act="erUp" data-i="3"/.test(u) && !fs0.includes('class="upg"'), '可升級緊急刀附在刀卡上：' + u);
+      const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); assert.ok(!/台實際接刀校正/.test(html) && !/<th>狀態<\/th>/.test(html), '不寫依幾台校正、沒有狀態欄'); }
     await p.click('[data-act="tab"][data-k="plan"]');
     // 明天刀房檢查：智慧手術室明天名單還沒出現 → 尚未上線；出現後比對台數
     {
