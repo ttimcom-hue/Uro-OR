@@ -50,6 +50,21 @@ var HOX = (function () {
   // 交班單這位病人的 6 欄幾乎都是空的（新入院）
   // 一次貼多位病歷號：抓所有獨立的 8 碼數字（換行、空白、逗號都可以；HIS 名單的 7 碼入院日不算），不重複
   const mrns = t => { const o = []; String(t || '').replace(/(^|\D)(\d{8})(?=\D|$)/g, (_, a, m) => { if (o.indexOf(m) < 0) o.push(m); return ''; }); return o; };
+  // 貼上 HIS 病人清單（每列：床號 姓名 年齡 … 性別 病歷號，Tab 或空白分隔）→ 交班單第一格要的床號、姓名、年齡性別；只有病歷號的列回空白
+  const ptInfo = t => {
+    const o = {};
+    String(t || '').split(/\r?\n/).forEach(l => {
+      const m = mrns(l); if (m.length !== 1 || o[m[0]]) return;
+      const w = l.split(/[\t ,，；;]+/).map(x => x.trim()).filter(Boolean).filter(x => x !== m[0]);
+      if (!w.length) return;
+      const bed = /^\d{3,5}[A-Za-z]?$/.test(w[0]) ? w.shift() : '';
+      const name = (w.find(x => /^[\u4e00-\u9fff][\u4e00-\u9fff‧·．]{0,8}$/.test(x) && !/^[男女]$/.test(x)) || '');
+      const age = (w.find(x => /^\d{1,3}$/.test(x)) || '');
+      const sx = w.find(x => /^(男|女|M|F)$/i.test(x)); const sex = sx ? (/男|m/i.test(sx) ? 'M' : 'F') : '';
+      if (bed || name) o[m[0]] = { bed, name, age, sex, cell: [bed, [name, age + sex].filter(Boolean).join(' '), m[0]].filter(Boolean).join('\n') };
+    });
+    return o;
+  };
   const isBlank = row => (row || []).slice(1, 7).join('').replace(/\s+/g, '').length < 15;
 
   // 組「A+我要問」要送出的問題：prompt＋輸出格式＋這位病人目前的交班單（病人原始資料由 A+ 頁面自己放在問題前面）
@@ -445,6 +460,6 @@ var HOX = (function () {
       await new Promise(r => setTimeout(r, wait == null ? 1500 : wait));
     }
   }
-  return { gsFetch, parseTimes, nextAt, COLS, DEFAULT_PROMPT, NOTE_PROMPTS, parseNote, mrnOf, labelOf, question, parse, merge, suggest, apply, strip, plan, snapOf, remember, noteDrop, wasGone, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, mrns, FULL };
+  return { gsFetch, parseTimes, nextAt, COLS, DEFAULT_PROMPT, NOTE_PROMPTS, parseNote, mrnOf, labelOf, question, parse, merge, suggest, apply, strip, plan, snapOf, remember, noteDrop, wasGone, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, mrns, ptInfo, FULL };
 })();
 if (typeof module !== 'undefined') module.exports = HOX;

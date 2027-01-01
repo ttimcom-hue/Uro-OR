@@ -147,7 +147,7 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   doc.cur = doc.cur.filter(r => !/10000008/.test(r[0]));
   // ➕ 一次貼多位病歷號（可貼 HIS 名單，7 碼入院日不算）→ 逐一寫完整交班；確認前不加到交班單，按「全部加到交班單」才加
   ops.length = 0; await p.evaluate(() => { window.__qs = {}; });
-  await sh('#newmrn').fill('1151228 10000021\n10000022, 10000021；10000002'); await sh('[data-batch]').click();
+  await sh('#newmrn').fill('6101C\t測試子\t70\t2\t男\t10000021\n1151228 10000022, 10000021；10000002'); await sh('[data-batch]').click();
   await p.waitForFunction(() => /完整交班寫好 3 \/ 3 位/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 15000 });
   assert.deepStrictEqual(Object.keys(await p.evaluate(() => window.__qs)).sort(), ['10000002', '10000021', '10000022'], '只跑貼上的病人，不重複');
   assert.ok(await p.evaluate(() => ['10000021', '10000022'].every(m => window.__qs[m].includes('完整的初次交班'))), '新病人寫完整交班');
@@ -156,6 +156,8 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   await p.waitForFunction(() => /已加到交班單 2 \/ 2 位/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 15000 });
   assert.strictEqual(ops.filter(o => o === 'add:cur').length, 2, '兩位都加到目前住院中：' + ops);
   assert.ok(['10000021', '10000022'].every(m => doc.cur.some(r => r[0].includes(m))));
+  assert.strictEqual(doc.cur.find(r => r[0].includes('10000021'))[0], '6101C\n測試子 70M\n10000021', '第一格用貼上的床號姓名（A+ 讀到 6021 不用）');
+  assert.strictEqual(doc.cur.find(r => r[0].includes('10000022'))[0], '6022\n測試丑 66F\n10000022', '只貼病歷號的照 A+');
   doc.cur = doc.cur.filter(r => !/1000002[12]/.test(r[0]));
   await sh('[data-load]').first().click(); await p.waitForFunction(() => !/讀取中/.test(document.getElementById('hox-root').shadowRoot.textContent));
   // ⚙ 設定：提示詞存到帳號、改用自己的交班單（之後每個請求都帶 mine）、再改回黃部長交班單
