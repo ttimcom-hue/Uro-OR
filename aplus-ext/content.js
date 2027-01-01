@@ -164,7 +164,7 @@
       if (!x.sug.cols.length) { x.st = 'none'; if (x.full) markMem(r.mrn, 'full'); }   // 完整交班要的都已經在交班單上
       const s = x.sug.status;
       if (s && s.dc && r.tab === 'cur') x.dcd = H.ymdOf(s.dc);                 // 🏠 A+ 顯示已出院
-      if (s && s.adm && r.tab !== 'cur') { x.adm = s.adm; x.bed = s.adm.bed; }  // 🛏 即將入院／新病人已經住進來
+      if (s && s.adm && r.tab !== 'cur') { x.adm = s.adm; x.bed = (r.info && r.info.bed) || s.adm.bed; }  // 🛏 即將入院／新病人已經住進來
     } catch (e) {
       x.st = 'err'; x.err = e.message;
       // 卡在讀病人：A+ 只能讀住院病人。以前讀成功過（mem.ok）的才當作已出院、自動搬（autoDc 還會先確認 A+ 沒被登出）；
@@ -323,7 +323,10 @@
     x.st = 'saving'; x.note = ''; render();
     try {
       if (r.tab === 'up') await ho('row', { row: { tab: 'up', op: 'admit', orig: r.c, bed } });
-      else await ho('row', { row: { tab: 'cur', op: 'add', next: [[bed, x.adm && x.adm.name, mrn].filter(Boolean).join('\n'), '', '', '', '', '', ''] } });
+      else {  // 貼上的病人資料優先（A+ 讀不準床號）；床號以畫面上的為準
+        const f = r.info ? [bed, [r.info.name, r.info.age + r.info.sex].filter(Boolean).join(' ') || (x.adm && x.adm.name), mrn] : [bed, x.adm && x.adm.name, mrn];
+        await ho('row', { row: { tab: 'cur', op: 'add', next: [f.filter(Boolean).join('\n'), '', '', '', '', '', ''] } });
+      }
       x.adm = null; await load(true);
       const nr = S.rows.find(y => y.mrn === mrn && y.tab === 'cur');
       if (!nr) { x.st = 'ok'; x.note = '已' + (r.tab === 'up' ? '入院' : '加入') + '，但重讀交班單沒找到這位病人，請按「↻ 重讀交班單」'; render(); return; }
@@ -449,7 +452,7 @@
       if (x.dcd && r.tab === 'cur') h += dcBox();
       if (x.adm && r.tab === 'up') h += `<div class="act">🛏 A+ 顯示已入院：床號 <input type="text" data-bed="${m}" value="${esc(x.bed)}" style="width:90px">
         <button data-admit="${m}" ${x.st === 'saving' ? 'disabled' : ''}>搬到「目前住院中」並黃底寫入建議</button></div>`;
-      if (r.tab === 'new') h += x.adm ? `<div class="act">➕ A+ 顯示住院中：床號 <input type="text" data-bed="${m}" value="${esc(x.bed)}" style="width:90px"> ${esc(x.adm.name)}
+      if (r.tab === 'new') h += x.adm ? `<div class="act">➕ A+ 顯示住院中：床號 <input type="text" data-bed="${m}" value="${esc(x.bed)}" style="width:90px"> ${esc(r.info && r.info.name ? [r.info.name, r.info.age + r.info.sex].join(' ') + '（貼上的）' : x.adm.name)}
         <button data-addnew="${m}" ${x.st === 'saving' ? 'disabled' : ''}>加到交班單「目前住院中」並黃底寫入建議</button></div>` : '<div class="note">A+ 沒看到這位病人正在住院，沒有加到交班單。</div>';
       x.sug.path.forEach((p, i) => { const d = (x.cc || {})[i];
         h += `<div class="act cc">🎗 惡性病理：${esc(p)} ${d ? `<span class="mut">${esc(d)}</span>` : `<button data-cc="${m}|${i}">加入癌症討論會追蹤</button>`}</div>`; });
@@ -627,11 +630,12 @@
     if (t.hasAttribute('data-runnow')) { S.showPrompt = false; chrome.runtime.sendMessage({ type: 'runNow' }); return; }
     if (t.hasAttribute('data-skip')) { delete S.res[t.getAttribute('data-skip')]; render(); return; }
     if (t.hasAttribute('data-newpt') || t.hasAttribute('data-batch')) {
-      const ms = H.mrns(root.getElementById('newmrn').value);
+      const raw = root.getElementById('newmrn').value, ms = H.mrns(raw), info = H.ptInfo(raw);
       if (!ms.length) { S.msg = '病歷號要 8 碼數字'; render(); return; }
       const list = ms.map(mrn => {
         let r = rowOf(mrn);
         if (!r) { r = { c: ['', '', '', '', '', '', ''], mrn, label: '新病人', tab: 'new' }; S.extra.push(r); }
+        if (r.tab === 'new' && info[mrn]) { r.info = info[mrn]; r.label = [info[mrn].bed, info[mrn].name].filter(Boolean).join(' ') || '新病人'; }
         S.sel[mrn] = true; if (r.tab === 'new') S.full[mrn] = true;
         return r;
       });

@@ -251,6 +251,7 @@ assert.ok(/預防性抗生素/.test(H.question('', [], new Date())) && /removed/
 assert.ok(H.question('自訂', [], new Date(), true).includes(H.FULL) && !H.question('自訂', [], new Date()).includes('完整的初次交班'));
 assert.ok(/Present illness：第一行 # 主診斷/.test(H.FULL) && /入院抽血/.test(H.FULL) && /已經有內容的欄位（可能是事先準備好的）不要重寫/.test(H.FULL));
 assert.strictEqual(H.isBlank(['6001\n測試', '', ' ', '', '', '', '']), true); assert.strictEqual(H.isBlank(['x', 'HTN, DM', '# BPH s/p TURP 12/1', '', '', '', '']), false);
+assert.deepStrictEqual(H.ptInfo('6001C\t測試甲\t59\t2\t男\t10000031\n6002 測試乙 62 11 女 10000032\n10000033\n1151228 10000034'), { 10000031: { bed: '6001C', name: '測試甲', age: '59', sex: 'M', cell: '6001C\n測試甲 59M\n10000031' }, 10000032: { bed: '6002', name: '測試乙', age: '62', sex: 'F', cell: '6002\n測試乙 62F\n10000032' } }, '貼病人清單：床號、姓名、年齡性別；只有病歷號或入院日的不算');
 assert.deepStrictEqual(H.mrns('1151228 10000021\n10000022,10000021；A10000003 123456789'), ['10000021', '10000022', '10000003'], '一次貼多位病歷號：8 碼、不重複，7 碼入院日與 9 碼不算');
 assert.ok(/data-full=/.test(fs.readFileSync(path.join(__dirname, '..', 'aplus-ext', 'content.js'), 'utf8')), '面板每位病人有「新入院：寫完整交班」');
 assert.ok(/會診/.test(H.question('自訂', [], new Date())) && /M\/D 會 科別/.test(H.DEFAULT_PROMPT), '會診寫在 Plan');
