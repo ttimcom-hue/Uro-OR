@@ -11,7 +11,7 @@ const ctx = {
   LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }), getUserLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
   ContentService: { createTextOutput: t => ({ t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
   ScriptApp: { getService: () => ({ getUrl: () => 'https://script.google.com/macros/s/TEST/exec' }) },
-  HtmlService: { createHtmlOutput: h => { const o = { h, setTitle: () => o, addMetaTag: () => o, setXFrameOptionsMode: () => o }; return o; }, XFrameOptionsMode: { ALLOWALL: 1 }, createHtmlOutputFromFile: () => ({ getContent: () => '' }) },
+  HtmlService: { createHtmlOutput: h => { const o = { h, setTitle: () => o, setFaviconUrl: u => (o.fav = u, o), addMetaTag: () => o, setXFrameOptionsMode: () => o }; return o; }, XFrameOptionsMode: { ALLOWALL: 1 }, createHtmlOutputFromFile: () => ({ getContent: () => '' }) },
   Utilities: { base64Encode: s => Buffer.from(String(s)).toString('base64'), Charset: { UTF_8: 'utf8' }, formatDate: d => d.toISOString() },
   UrlFetchApp: { fetch: url => {
     const f = String(url).split('?')[0].split('/').pop();
@@ -58,5 +58,11 @@ t('站內連結一開始就改成 Google 網址（右鍵、長按「在新分頁
   assert.strictEqual(a5.at.href, E + '?page=board');
   const a6 = mk('roster.html'); on.contextmenu({ target: { closest: () => a6 } });
   assert.strictEqual(a6.at.href, E + '?page=roster', '之後畫出來的連結按右鍵時也改');
+});
+t('分頁小圖示：每個 Google 網址版網頁都有自己的圖示，圖檔真的存在', () => {
+  const fav = (name, q) => ctx.T.gasPage_(name, q || {}).fav || '';
+  const want = { board: 'favicon.png', hub: 'hub-favicon.png', aplus: 'hub-favicon.png', study: 'study-favicon.png', surg: 'surg-favicon.png', research: 'research-favicon.png', roster: 'roster-favicon.png', cancer: 'cancer-favicon.png', handoff: 'handoff-favicon.png', meeting: 'meeting-favicon.png', calendar: 'calendar-favicon.png' };
+  for (const [k, f] of Object.entries(want)) { assert.strictEqual(fav(k), 'https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/' + f, k); assert.ok(fs.existsSync(path.join(ROOT, f)), f); }
+  assert.ok(/surg-atls-icon-192\.png$/.test(fav('surg', { exam: 'atls' })) && fs.existsSync(path.join(ROOT, 'surg-atls-icon-192.png')), 'ATLS 用自己的圖示');
 });
 console.log('\n全部通過（' + n + ' 項）');

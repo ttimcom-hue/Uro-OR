@@ -813,6 +813,9 @@ function ghFile_(path,sig){const C=CacheService.getScriptCache(),P='gh:'+path+':
   try{const r=UrlFetchApp.fetch(GH_RAW+path+'?t='+Date.now(),{muteHttpExceptions:true});if(r.getResponseCode()===200){const s=r.getContentText('UTF-8');if(!sig||s.indexOf(sig)>=0){try{const SZ=25000,o={};let k=0;for(let i=0;i<s.length;i+=SZ)o[P+(k++)]=s.slice(i,i+SZ);o[P+'n']=String(k);C.putAll(o,600)}catch(e){}return s}}}catch(e){}
   return ''}
 function indexHtml_(){return ghFile_('index.html','泌尿科刀房調度板')||HtmlService.createHtmlOutputFromFile('index').getContent()}
+// 分頁小圖示：Google 網址版外層是 Google 的頁面，iframe 裡的 <link rel=icon> 不會用到，要在這裡設（圖從 jsDelivr 拿，和 GitHub Pages 版同一張）
+const GAS_ICON={board:'',aplus:'hub-'};
+function gasIcon_(name,q){if(name==='surg'&&q&&q.exam==='atls')return GH_CDN+'surg-atls-icon-192.png';const p=name in GAS_ICON?GAS_ICON[name]:GAS_PAGES[name]?name+'-':'hub-';return GH_CDN+p+'favicon.png'}
 function boardPage_(){return gasPage_('board',{})}
 function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().getUrl();
   let html=name==='board'?indexHtml_():ghFile_(def[0],'<html');
@@ -843,7 +846,7 @@ function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().
   // 所以整頁用 base64 包起來，在瀏覽器解開後原封不動 document.write；寫入後把「載入中…」拿掉（Google 的 iframe 裡 document.open 常被忽略）。
   const b64=Utilities.base64Encode(html,Utilities.Charset.UTF_8);
   const shell='<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><p id="ld" style="font:16px sans-serif;padding:16px">載入中…</p><script>(function(){var b="'+b64+'";try{var s=atob(b),u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);var h=new TextDecoder("utf-8").decode(u);document.open();document.write(h);document.close();var l=document.getElementById("ld");if(l&&l.parentNode)l.parentNode.removeChild(l)}catch(e){document.getElementById("ld").textContent="載入失敗："+e}})();</script></body></html>';
-  return HtmlService.createHtmlOutput(shell).setTitle(def[1]).addMetaTag('viewport','width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
+  return HtmlService.createHtmlOutput(shell).setTitle(def[1]).setFaviconUrl(gasIcon_(name,p)).addMetaTag('viewport','width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
 // Apps Script 版網頁在 googleusercontent.com 的 iframe 裡，Google 的彈出式登入會 origin_mismatch。
 // 改成整頁跳到 Google 登入（auth.js 的 gasLoginUrl：response_mode=form_post、redirect_uri＝這個 /exec），Google 把 id_token POST 回來，
 // 這裡驗證後發一組一次性登入碼（10 分鐘），帶回原本的頁面 ?lc=…，auth.js 用它換成正式的 30 天登入。
@@ -856,14 +859,14 @@ function oauthReturn_(p){const exec=ScriptApp.getService().getUrl(),esc=s=>Strin
   return HtmlService.createHtmlOutput('<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font:17px/1.6 \'Microsoft JhengHei\',\'Noto Sans TC\',sans-serif;padding:24px;color:#0f262b">'
     +'<p>'+(ok?'✅ 登入成功':'⚠ '+esc(msg))+'</p><a id="go" target="_top" href="'+esc(url)+'" style="display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 18px;text-decoration:none">回到'+esc(GAS_PAGES[pg][1])+'</a>'
     +'<script>try{window.top.location.replace('+JSON.stringify(url)+')}catch(e){}</script></body></html>')
-    .setTitle('登入').addMetaTag('viewport','width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
+    .setTitle('登入').setFaviconUrl(gasIcon_('hub')).addMetaTag('viewport','width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
 function menuPage_(){const u=ScriptApp.getService().getUrl(),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const b=(href,t,d)=>'<a target="_top" href="'+esc(href)+'"><b>'+t+'</b><span>'+d+'</span></a>';
   return HtmlService.createHtmlOutput('<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:16px/1.6 "Microsoft JhengHei","Noto Sans TC",sans-serif;background:#f3f6f6;color:#0f262b;margin:0}.w{max-width:560px;margin:0 auto;padding:22px 18px}h1{font-size:24px;margin:0 0 14px}a{display:block;background:#fff;border:1px solid #d5e3e5;border-radius:14px;padding:14px 16px;margin-bottom:10px;text-decoration:none;color:inherit}a b{display:block;font-size:19px;color:#0b5563}a span{color:#587076;font-size:14.5px}</style></head><body><div class="w"><h1>泌尿科刀房調度板</h1>'
     +b(u+'?page=board','🗓️ 刀房調度板（Google 版）','醫院電腦用這個。看刀表、匯入刀表、排刀、急診刀都在這裡，跟一般版一樣。')
     +b(u+'?page=hub','🏠 科務入口','今日總覽、行事曆、人員名冊、常用連結。')+b(u+'?page=cancer','🎗️ 癌症討論會','')+b(u+'?page=handoff','📝 交班','')+b(u+'?page=meeting','🕣 泌尿科科會','')+b(u+'?page=calendar','📆 行事曆','')+b(u+'?page=roster','🧮 住院醫師排班','')+b(u+'?page=aplus','🧩 A+ 交班小幫手','下載 Chrome 外掛、產生登入碼')
     +b(PAGES_URL,'🌐 刀房調度板（一般版）','手機、個人電腦用這個：'+PAGES_URL)
-    +'</div></body></html>').setTitle('泌尿科刀房調度板').addMetaTag('viewport','width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
+    +'</div></body></html>').setTitle('泌尿科刀房調度板').setFaviconUrl(gasIcon_('board')).addMetaTag('viewport','width=device-width, initial-scale=1').setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)}
 function doGet(e){const p=(e&&e.parameter)||{},r=doGet0_(e);return p.job&&p.action!=='job'?jobKeep_(p.job,p.action,r):r}
 function doGet0_(e){const p=(e&&e.parameter)||{};
   if(p.page==='upload')return gasPage_('board',Object.assign({},p,{h:'import'}));  // 舊的「只上傳刀表」網址：改開 Google 版調度板的匯入
