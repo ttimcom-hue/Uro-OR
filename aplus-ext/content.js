@@ -178,8 +178,8 @@
     }
     render();
   }
-  async function runAll() {
-    const list = allRows().filter(r => S.sel[r.mrn]);
+  async function runAll(only) {
+    const list = only || allRows().filter(r => S.sel[r.mrn]);
     if (!list.length) { S.msg = '先勾選病人'; render(); return; }
     S.running = true; S.stop = false; S.msg = ''; render();
     for (const r of list) {
@@ -536,8 +536,14 @@
         if (up.length) b += `<div class="grp">即將入院（${up.length} 位）</div><div class="mut">還沒住院 A+ 讀不到，全選和定時整理不會跑；要確認是否已住進來，個別勾選再按 ▶，住進來的會出現「🛏 搬到目前住院中」。（急診新病人：在交班單「目前住院中」加一列只寫病歷號，會自動寫完整交班。）</div>` + up.map(patient).join('');
         if (S.extra.length) b += `<div class="grp">新病人（交班單上還沒有）</div>` + S.extra.map(patient).join('');
       }
-      if (S.auth && !S.loading) b += `<div class="row" style="margin-top:12px"><input type="text" id="newmrn" maxlength="8" placeholder="新病人病歷號（8 碼）" style="width:180px">
-        <button data-newpt ${S.running ? 'disabled' : ''}>＋ 加入整理</button><span class="mut">交班單上還沒有的病人：A+ 確認住院中後，可一鍵加到交班單</span></div>`;
+      if (S.auth && !S.loading) {
+        const addable = S.extra.filter(r => { const x = S.res[r.mrn]; return x && x.adm && (x.st === 'ok' || x.st === 'none'); }).length;
+        b += `<div class="card" style="margin:12px 0 0"><b>➕ 新病人（交班單上還沒有）</b>
+        <textarea id="newmrn" rows="3" placeholder="病歷號 8 碼，可一次貼多位（換行、空白、逗號分開，也可直接貼 HIS 入院名單）"></textarea>
+        <div class="row"><button class="p" data-batch ${S.running ? 'disabled' : ''}>▶ 加入並用 A+ 寫完整交班</button><button data-newpt ${S.running ? 'disabled' : ''}>＋ 只加入名單</button>
+        ${!S.running && addable ? `<button class="y" data-addall>➕ ${addable} 位全部加到交班單並黃底寫入</button>` : ''}</div>
+        <div class="mut">A+ 逐一寫完整交班（Past history、Present illness、Treatment、入院檢驗影像…）；確認住院中的，按「全部加到交班單」才會寫進「目前住院中」。已經在交班單上的只會補新資料。</div></div>`;
+      }
     }
     if (S.msg) b = `<div class="msg">${esc(S.msg)}</div>` + b;
     // 保留正在打字的位置：只有不在面板內輸入時才整個重畫
@@ -555,7 +561,7 @@
   }
 
   root.addEventListener('click', async e => {
-    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-savedoc],[data-maindoc],[data-mkbar],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow],[data-admit],[data-addnew],[data-dc],[data-cc],[data-newpt]');
+    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-savedoc],[data-maindoc],[data-mkbar],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-ts],[data-saves],[data-runnow],[data-admit],[data-addnew],[data-dc],[data-cc],[data-newpt],[data-batch],[data-addall]');
     if (!t) return;
     if (t.hasAttribute('data-open')) { S.open = true; render(); await renew(); if (S.auth && !S.rows.length) load(false); return; }
     if (t.hasAttribute('data-close')) { S.open = false; render(); return; }
@@ -615,11 +621,32 @@
     }
     if (t.hasAttribute('data-runnow')) { S.showSched = false; chrome.runtime.sendMessage({ type: 'runNow' }); return; }
     if (t.hasAttribute('data-skip')) { delete S.res[t.getAttribute('data-skip')]; render(); return; }
-    if (t.hasAttribute('data-newpt')) {
-      const mrn = (root.getElementById('newmrn').value || '').replace(/\D/g, '');
-      if (!/^\d{8}$/.test(mrn)) { S.msg = '病歷號要 8 碼數字'; render(); return; }
-      if (rowOf(mrn)) { S.msg = '這位病人已經在名單上'; S.sel[mrn] = true; render(); return; }
-      S.extra.push({ c: ['', '', '', '', '', '', ''], mrn, label: '新病人', tab: 'new' }); S.sel[mrn] = true; S.msg = '已加入，按「▶」開始整理'; render(); return;
+    if (t.hasAttribute('data-newpt') || t.hasAttribute('data-batch')) {
+      const ms = H.mrns(root.getElementById('newmrn').value);
+      if (!ms.length) { S.msg = '病歷號要 8 碼數字'; render(); return; }
+      const list = ms.map(mrn => {
+        let r = rowOf(mrn);
+        if (!r) { r = { c: ['', '', '', '', '', '', ''], mrn, label: '新病人', tab: 'new' }; S.extra.push(r); }
+        S.sel[mrn] = true; if (r.tab === 'new') S.full[mrn] = true;
+        return r;
+      });
+      const old = list.filter(r => r.tab !== 'new').length;
+      if (!t.hasAttribute('data-batch')) { S.msg = '已加入 ' + ms.length + ' 位' + (old ? '（' + old + ' 位已經在名單上）' : '') + '，按「▶」開始整理'; render(); return; }
+      const c = await runAll(list);
+      if (c && !S.stop) {
+        const add = S.extra.filter(r => { const x = S.res[r.mrn]; return x && x.adm; }).length;
+        const w = old && S.autoDoc ? await writeAll(true) : null;
+        S.msg = '完整交班寫好 ' + (c.ok + c.none) + ' / ' + c.n + ' 位' + (c.err ? '（' + c.err + ' 位失敗）' : '') + (add ? '；' + add + ' 位 A+ 確認住院中，看過後按「➕ 全部加到交班單並黃底寫入」' : '') + (w && w.ok ? '；已在交班單上的 ' + w.ok + ' 位已黃底寫入' : '');
+        render();
+      }
+      return;
+    }
+    if (t.hasAttribute('data-addall')) {
+      const ms = S.extra.filter(r => { const x = S.res[r.mrn]; return x && x.adm && (x.st === 'ok' || x.st === 'none'); }).map(r => r.mrn);
+      if (!confirm(ms.length + ' 位新病人加到交班單「目前住院中」，建議用黃底寫入？')) return;
+      S.running = true; render(); let ok = 0;
+      for (const m of ms) { await admit(m); if ((S.res[m] || {}).st === 'done') ok++; }
+      S.running = false; S.msg = '已加到交班單 ' + ok + ' / ' + ms.length + ' 位' + (ok < ms.length ? '（失敗的看各病人訊息）' : '') + '。到交班網站或交班單側邊欄「A+ 建議」接受或拒絕黃底。'; render(); return;
     }
     if (t.hasAttribute('data-admit') || t.hasAttribute('data-addnew')) { admit(t.getAttribute('data-admit') || t.getAttribute('data-addnew')); return; }
     if (t.hasAttribute('data-dc')) { discharge(t.getAttribute('data-dc')); return; }
