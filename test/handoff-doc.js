@@ -132,10 +132,6 @@ assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' },
   reply = { ok: false, err: 'key' }; assert.throws(() => ctx.hdAplusBm(), /連線金鑰不符/);
   reply = { ok: true, value: { token: 'TOK123', exp: Date.now() + 12 * 3600e3, me: { name: '測試醫師' } } };
   assert.ok(ctx.hdBmHtml_().includes('hdBmClient_') && /hdShowBm/.test(SRC) && /'⚡ A\+ 交班書籤（不用登入）', 'hdShowBm'/.test(SRC), '選單與對話框');
-  // 🚫 作廢我的 A+ 書籤：同樣送連線金鑰＋身分 token
-  reply = { ok: true, value: { n: 3 } }; assert.strictEqual(ctx.hdRevokeBm(), 3);
-  assert.deepStrictEqual(sent.b, { action: 'hdrevoke', key: 'KEY1', id_token: 'IDT' });
-  reply = { ok: true, value: { token: 'TOK123', exp: Date.now() + 30 * 864e5, me: { name: '測試醫師' } } };
   // 🔗 開網站（已登入）：連線金鑰＋身分 token 換一次性登入碼，網址帶 ?lc=
   reply = { ok: true, value: 'ABCD2345' }; assert.strictEqual(ctx.hdSiteCode(), 'ABCD2345');
   assert.deepStrictEqual(sent.b, { action: 'hdcode', key: 'KEY1', id_token: 'IDT' });
@@ -145,7 +141,8 @@ assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' },
   assert.ok(/'🔗 開網站（已登入）：調度板、科務入口…', 'hdShowSites'/.test(SRC) && /id="sites"/.test(SRC) && /'sites'\) call\('hdShowSites'/.test(SRC), '選單與側邊欄都有');
   new Function(ctx.hdSitesClient_.toString());
   reply = { ok: true, value: { token: 'TOK123', exp: Date.now() + 30 * 864e5, me: { name: '測試醫師' } } };
-  assert.ok(/'🚫 作廢我的 A\+ 書籤（書籤留在別台電腦時）', 'hdRevokeBmMenu'/.test(SRC) && ctx.hdBmHtml_().includes('.hdRevokeBm()'), '選單與對話框都能作廢');
+  // 🚫 作廢我的 A+ 書籤 2027-01 拿掉（面板登出就夠）：選單、對話框、院內小工具頁都不再出現
+  assert.ok(!/作廢/.test(SRC.replace(/\/\/.*$/mg, '')) && !/hdRevokeBm/.test(SRC) && !/作廢|hoxTokRevoke|bmrevoke'/.test(ap.replace(/\/\*[\s\S]*?\*\//g, '')), '不再有作廢書籤的按鈕');
 }
 /* ---- 📋 病歷匯出書籤：和科務入口下載頁（aplus.html 的 eprLoaderSrc）同一個載入程式 ---- */
 {
