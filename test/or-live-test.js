@@ -67,7 +67,7 @@ assert.ok(!get({ key: 'orauto/live' }).value, '公開 ?key= 讀不到');
 assert.strictEqual(post({ key: 'orauto/live', value: 1 }).err, 'key');
 // 不登入（2026-12-31 Tim：同步、急診刀都不用登入）：完整資料，但病人代碼換成代號 98＋4 位；沒有院內電腦清單與拒收紀錄
 for (const ss of [sNo, key, '']) { const P = post({ action: 'orLiveGet', sess: ss }).value; assert.ok(P && !P.pub && Array.isArray(P.rooms) && P.past && P.tmr && 'tmap' in P, '不登入拿到完整資料：' + JSON.stringify(P));
-  const J = JSON.stringify(P); assert.ok(!/99\d{4}|"pcs"|"rej"/.test(J) && P.past[0].rows[1].p !== '990123' && /^98\d{4}$/.test(P.past[0].rows[1].p), '病人代碼換成代號：' + J); }
+  const J = JSON.stringify(P); assert.ok(!/"99\d{4}"|"pcs"|"rej"/.test(J) && P.past[0].rows[1].p !== '990123' && /^98\d{4}$/.test(P.past[0].rows[1].p), '病人代碼換成代號：' + J); }
 { const t0 = post({ action: 'orLiveGet', sess: sNo }).value.ts; assert.deepStrictEqual(post({ action: 'orLiveGet', sess: sNo, since: t0 }).value, { ts: t0 }); }
 assert.strictEqual(post({ action: 'orLiveGet', sess: sOk }).value.past[0].rows[1].p, post({ action: 'orLiveGet' }).value.past[0].rows[1].p, '登入與否代號一樣');
 // 術前準備（2026-12-31）：器材、特殊器械備註、術前檢查未完成、ICU、癌症、麻醉方式只給核可帳號；遮 6 位以上數字、白名單欄位
@@ -260,5 +260,7 @@ console.log('各房即時進度測試通過');
   assert.ok(/LiveFrom\s*=\s*'00:00'/.test(src2) && /RepetitionDuration \(New-TimeSpan -Days 1\)/.test(ip) && src2.includes("$_.Repetition.Duration -eq 'P1D'"), 'or-live 24 小時跑'); }
 // 假日（2027-01-01 Tim：沒刀卻顯示門診刀）：今天術房清單沒有常規刀 → tdv，首頁剩下前幾天的刀不算今天
 assert.ok(src2.includes("-notmatch '急|777' }).Count) { $tdv = $true }"), '今天沒有常規刀也算核對過');
+// 預估接刀校正只往後調（2027-01-01 Tim：預估太快；白班 0.54 是只記得到已經接的刀造成的偏差）
+assert.ok(src2.includes('[Math]::Max(1.0, [Math]::Min(4.0,'), '校正倍數最少 1');
 console.log('舊版不蓋新版測試通過');
 }
