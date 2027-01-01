@@ -916,13 +916,13 @@ function liveErSync(){if(!liveToday()||!gsOn())return false;const Q=(LIVE.erq||[
  /* 智慧手術室自動加的急診刀、來源已經沒有了（取消、改期、對錯）：沒人動過就拿掉；人工加的不動（2026-12-30 Tim：謝醫師沒有急診刀卻說有） */
  /* 來源改記在 src，備註不寫「智慧手術室」（2026-12-30 Tim）；舊的搬過去 */
  for(const e of I)if(e.n==='智慧手術室'){e.src='智慧手術室';e.n='';ch=true}
- for(const e of I)if(e.src==='智慧手術室'&&e.lvK&&e.st!=='done'&&!e.bed&&!e.npo&&!Q.some(q=>liveErK(q)===e.lvK)){e.del=true;e.lvGone=true;ch=true}
  if(!Q.length)return ch;const M=new Map(),adOk=(e,q)=>!(e.ad&&q.ad&&e.ad!==q.ad);
  Q.forEach((q,i)=>{const e=I.find(e=>e.lvK===liveErK(q));if(e&&adOk(e,q))M.set(i,e)});
- const rest=Q.map((q,i)=>M.has(i)||liveErDone(q.st)?null:{...q,i}).filter(Boolean),M2=liveMatch(rest,I.filter(e=>!e.lvK&&e.st!=='done'&&![...M.values()].includes(e)),e=>e.by||e.s);for(const [j,e] of M2)if(adOk(e,rest[j]))M.set(rest[j].i,e);
+ const rest=Q.map((q,i)=>M.has(i)||liveErDone(q.st)?null:{...q,i}).filter(Boolean),M2=liveMatch(rest,I.filter(e=>!e.lvK&&(e.st!=='done'||e.lvX)&&![...M.values()].includes(e)),e=>e.by||e.s);for(const [j,e] of M2)if(adOk(e,rest[j]))M.set(rest[j].i,e);
  const delK=new Set((ERS.items||[]).filter(e=>e.del&&e.lvK&&!e.lvGone).map(e=>e.lvK));   // 人自己刪掉的那台不再自動加回來
  Q.forEach((q,i)=>{const done=liveErDone(q.st),room=q.r&&q.r!=='ER'?q.r:'';let e=M.get(i);
   if(!e){if(done||delK.has(liveErK(q)))return;e={id:'e'+Date.now().toString(36)+i,t:q.c==='s'?'s777':q.c==='i'?'insert':q.c==='u'?'urgent':liveErT(q.t),s:q.s||'',p:q.op||'',bed:'',ad:q.ad||localISO(),at:q.ps&&q.ps!=='00:00'?q.ps:'',npo:'',st:room?'room':'wait',n:'',src:'智慧手術室',lvK:liveErK(q),lvR:room,lvD:false};ERS.items.push(e);ch=true;return}
+  if(e.lvX){delete e.lvX;ch=true;if(!done&&e.st==='done'){e.st=room?'room':'wait';delete e.doneAt}}   // 又查到了：移回來
   if(e.lvK!==liveErK(q)){e.lvK=liveErK(q);ch=true}
   if(!e.at&&q.ps&&q.ps!=='00:00'){e.at=q.ps;ch=true}if(q.b&&e.lvB!==q.b){e.lvB=q.b;ch=true}   // 床號（只有核可帳號拿得到 q.b；手動填的 bed 不蓋，顯示 bed||lvB）
   if(!e.ad&&q.ad){e.ad=q.ad;ch=true}   // 送單時間空的用智慧手術室的申請時間補（2026-12-30 Tim：沒有送單時間）
@@ -932,6 +932,8 @@ function liveErSync(){if(!liveToday()||!gsOn())return false;const Q=(LIVE.erq||[
   if((q.c==='s'||/777/.test(q.t||''))&&e.t!=='s777'&&!e.lv7){e.lv7=true;e.t='s777';ch=true}});   // 智慧手術室寫 777 就改成 777（最優先）   // 刀種認成緊急（含 Tim 選的對照）就改緊急刀（2026-12-30 Tim：曾醫師的 TUR 升級緊急沒跟著改）
  /* 之前被同步標成完成、但對到的其實是別台（申請日不同、或現在對不到任何一台）：改回等候 */
  const used=new Set(M.values());for(const e of I)if(e.lvD&&e.st==='done'&&!used.has(e)&&e.lvK&&!Q.some(q=>liveErK(q)===e.lvK&&adOk(e,q))){e.lvD=false;e.lvK='';e.st=e.lvR?'room':'wait';delete e.doneAt;ch=true}
+ /* 智慧手術室帶進來的急診刀、這次清單查不到：移到已完成（2027-01-01 Tim）；只在有讀到清單時做，手動新增的不動，之後又查到就移回來 */
+ for(const e of I)if(e.src==='智慧手術室'&&e.st!=='done'&&!used.has(e)){e.st='done';e.lvX=true;e.doneAt=e.doneAt||new Date().toTimeString().slice(0,5);ch=true}
  return ch}
 /* 為什麼沒更新：院內電腦有送但金鑰被停用（每人同時 4 把有效，超過時停舊版或最久沒上傳的；可在「🖥 院內電腦」重新啟用）／完全沒送（關機、登出、程式停了）。or-live 約 5 分鐘傳一次、07:00–23:59 */
 /* 每台院內電腦的上傳狀態（2026-12-30 Tim：新電腦裝了怎麼還是舊版資料）：不用翻紀錄檔就知道哪台沒傳成、為什麼 */
@@ -1190,7 +1192,6 @@ function erPredict(){const S=cfg.set,H=ERS.hosp||{},rooms=Math.max(1,+S.erRooms|
    else if(a){const k=cnt[t]++;const pos=a.pos+Math.round(k*(1+gap));o={t:tOf(pos),pos,est:k>0,how:k?`推估全院約第 ${pos} 台（${NM[t]}第一台往後推）`:(a.el>=10&&a.pos!==a.q?`${NM[t]}第一台：${a.el} 分前約第 ${a.q} 台 → 現約第 ${a.pos} 台`:`${NM[t]}第一台：約全院第 ${pos} 台`)}}
    else if(slot[i])o={t:slot[i].st,how:`空檔 R${slot[i].room}`};
    else{out[i]={t:null,how:`請在最上面填「本科${NM[t]}第一台排第幾位」或點全院大概台數`};continue}}
-  if(e.src==='智慧手術室'&&!lq&&liveToday()&&(LIVE.erq||[]).length&&!liveErOf(e))o.how='⚠ 智慧手術室已經沒有這台（可能開完或取消），請確認；'+(o.how||'');
   if(slot[i])o.slot=slot[i];   // 常規刀房提早結束可接（2026-12-30 Tim：空檔可接也標在刀卡）
   const nh=erNeedNpo(e);if(nh){const na=erNpoAt(e);if(na!=null&&na+nh>o.t)o.how+=`・NPO 滿 ${nh/60}h 約 ${HM(((na+nh)%1440+1440)%1440)}`}out[i]=o}   /* NPO 沒辦法隨時更新（2026-12-30 Tim）：有沒有 NPO 都直接寫預估，只附註 NPO 何時滿 */
  return out}
