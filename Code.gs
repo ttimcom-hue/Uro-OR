@@ -914,7 +914,7 @@ function doGet0_(e){const p=(e&&e.parameter)||{};
 /* 🔁 AI 結果拿回來（site.js 的 aiJob）：AI 功能（Gemini／Claude）常要等 20 秒到幾分鐘，手機切 App、醫院網路或 Google 前端中途斷線時，
    瀏覽器只看到「Failed to fetch」，其實伺服器還在跑、跑完也做好了。網頁送出時帶一個隨機代號 job，這裡把回應暫存 10 分鐘，
    斷線後網頁用 ?action=job&id= 拿回同一份結果（不會重跑 AI、不多花額度）。交班、癌症、登入、刀表等含病人資料或金鑰的不暫存。 */
-const JOB_ID=/^[a-z0-9]{16,40}$/,JOB_SKIP=/^(login|claim|hdtok|hdcode|bmtok|code|ho|cc|cancerImport|ortok|orUp|orGet|titok|tiGet|tiSet|orLive|orLiveGet|handoff|line\..*)$/;
+const JOB_ID=/^[a-z0-9]{16,40}$/,JOB_SKIP=/^(login|claim|hdtok|hdbr|hdcode|bmtok|code|ho|cc|cancerImport|ortok|orUp|orGet|titok|tiGet|tiSet|orLive|orLiveGet|handoff|line\..*)$/;
 /* 回應可能很大（上傳班表回傳整份行事曆 cal，常超過 CacheService 一格 100 KB 的上限），所以切成每格 25000 字（中文一字 3 bytes）分格存，最多 40 格 */
 const JOB_CHUNK=25000,JOB_MAX=40;
 function jobKeep_(job,act,r){if(!JOB_ID.test(String(job||''))||JOB_SKIP.test(String(act||'')))return r;
@@ -934,6 +934,7 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
   if(b.action==='hdtok')return run(()=>authHdTok_(b));
   if(b.action==='hdcode')return run(()=>authHdCode_(b));
   if(b.action==='hdrevoke')return run(()=>authHdRevoke_(b));
+  if(b.action==='hdbr')return run(()=>hoBrSync_(b));   // 沒共用的交班單：交班單自己的小幫手同步（HandoffDoc.gs 的 hdBrSync）
   if(b.action==='bmtok')return run(()=>authBmTok_(b.sess));
   if(b.action==='bmrevoke')return run(()=>authBmRevoke_(b.sess));
   if(b.action==='logout')return run(()=>{authLogout_(b.sess);return true});
@@ -1368,7 +1369,10 @@ function hoApDocOk_(em,id){const C=CacheService.getScriptCache(),ck='apok:'+id+'
   if(!ok)ok=f.getEditors().some(x=>em_(x.getEmail())===em);
   if(!ok)throw new Error('你不是這份交班單的擁有者或編輯者');
   C.put(ck,'1',600)}
-function hoApCfg_(em){const a=(userGet_(em).ap)||{},doc=String(a.doc||'');let bar=false;try{bar=!!(doc&&typeof ghExtra_==='function'&&ghExtra_()[doc])}catch(e){}
+function hoApCfg_(em){const a=(userGet_(em).ap)||{},doc=String(a.doc||'');
+  // 沒共用、用交班單自己的小幫手同步（hoBrSync_）：優先用這份
+  if(a.br&&a.br.doc)return{prompt:String(a.prompt||''),doc:String(a.br.doc),title:String(a.br.title||''),bar:true,via:'br',at:+CacheService.getScriptCache().get(hoBrK_(em,'at'))||0};
+  let bar=false;try{bar=!!(doc&&typeof ghExtra_==='function'&&ghExtra_()[doc])}catch(e){}
   return{prompt:String(a.prompt||''),doc,title:String(a.title||''),bar}}
 function hoApCfgPut_(em,b){const u=userGet_(em),a=u.ap||{};
   if(b.prompt!=null){const p=String(b.prompt);if(p.length>20000)throw new Error('提示詞太長（最多 20000 字）');a.prompt=p}
@@ -1382,10 +1386,10 @@ function hoApCfgUse_(em){const id=hoApCfg_(em).doc;if(!id)throw new Error('還�
 function hoApi_(b){HO_ALT='';if(!canPHI_(b.sess))throw new Error('auth');const em=authOn()?sessEmail_(b.sess):'';const me=em?meFor_(em):null,who=me?(me.name||em.split('@')[0]):'';
   if(b.op==='cfg'||b.op==='cfgput'){if(!em)throw new Error('auth');return b.op==='cfg'?hoApCfg_(em):hoApCfgPut_(em,b)}
   // 🩺 在自己的交班單建立側邊欄（交班單小幫手，Updater.gs 的 ghSidebarFor_）：一定是自己設定、自己是擁有者／編輯者的那份
-  if(b.op==='sidebar'){if(!em)throw new Error('auth');const id=hoApCfg_(em).doc;if(!id)throw new Error('先在上面設定自己的交班單');hoApDocOk_(em,id);
+  if(b.op==='sidebar'){if(!em)throw new Error('auth');if(hoApCfg_(em).via==='br')throw new Error('你的交班單已經用「🔄 A+ 自動同步」，小幫手已裝好，不用再建立');const id=hoApCfg_(em).doc;if(!id)throw new Error('先在上面設定自己的交班單');hoApDocOk_(em,id);
     if(typeof ghSidebarFor_!=='function')throw new Error('科務入口還沒更新，請稍後再試');
     const L=LockService.getScriptLock();L.waitLock(30000);try{const r=ghSidebarFor_(id);return Object.assign(hoApCfg_(em),{made:r.made,msg:r.msg})}finally{L.releaseLock()}}
-  if(b.mine){if(!em)throw new Error('auth');hoApCfgUse_(em);
+  if(b.mine){if(!em)throw new Error('auth');const cf=hoApCfg_(em);if(cf.via==='br')return hoBrApi_(em,cf,b,who);hoApCfgUse_(em);
     if(/^(arun|astat|put|del)$/.test(b.op))throw new Error('自己的交班單不能用這個功能');
     if(b.op==='apoll')return{cmd:null}}   // 手機遙控只給黃部長交班單
   if(b.op==='load'){const r=hoSiteLoad_(!!b.force);r.me={who,email:em};r.agent=hoAgent_();if(b.mem)r.mem=hoMemGet_();return r}
@@ -1399,6 +1403,69 @@ function hoApi_(b){HO_ALT='';if(!canPHI_(b.sess))throw new Error('auth');const e
   if(b.op==='lookup')return hoLookup_(b.mrn);
   const L=hoLock_(15000);try{if(b.op==='put'){const it=b.item||{};if(who)it.by=it.by||who;hoItemPut_(it)}else if(b.op==='del')hoItemDel_(b.id);else throw new Error('bad op')}finally{L.releaseLock()}
   return{items:hoItems_(),at:Date.now()}}
+
+/* ---------- 沒共用的交班單：交班單自己的小幫手當橋樑（HandoffDoc.gs 的 hdBrSync，每 5 分鐘、用本人的 Google 身分） ----------
+   小幫手用本人貼的登入碼換的登入憑證送來病人名單（action:'hdbr'），只存在快取（最多 6 小時，不寫進試算表）；
+   A+ 外掛的寫入先排隊（也在快取），小幫手下次同步時用黃底寫進文件、回報 done。只收「加新行＋換掉舊黃底」，一律黃底、由本人在文件接受或拒絕；
+   入院、出院、新增病人請在文件側邊欄按。外掛讀到的是「文件＋還在排隊的建議」，所以不會重複建議同樣的內容。 */
+const HO_BR_TTL=21600,HO_BR_CH=30000;
+const hoBrK_=(em,w)=>'hobr:'+w+':'+em;
+const hoBrKey_=c=>hoMrn_((c||[])[0])||String((c||[])[0]||'').trim();
+function hoBrPut_(k,o){const C=CacheService.getScriptCache(),s=JSON.stringify(o),n=Math.max(1,Math.ceil(s.length/HO_BR_CH)),m={};if(n>80)throw new Error('交班單太大，同步不了');
+  for(let i=0;i<n;i++)m[k+':'+i]=s.slice(i*HO_BR_CH,(i+1)*HO_BR_CH);m[k]=String(n);C.putAll(m,HO_BR_TTL)}
+function hoBrGet_(k){const C=CacheService.getScriptCache(),n=+C.get(k)||0;if(!n)return null;const ks=[];for(let i=0;i<n;i++)ks.push(k+':'+i);
+  const g=C.getAll(ks);if(ks.some(x=>g[x]==null))return null;try{return JSON.parse(ks.map(x=>g[x]).join(''))}catch(e){return null}}
+// 小幫手同步：b={sess, doc, title, snap:{cur,up:[{c,hl}],notes,upNotes,months}, done:[已寫進文件的排隊 id]}｜{sess, off:true} → {ops:[還在排隊的]}
+function hoBrSync_(b){const em=authOn()?sessEmail_(b.sess):'';if(!em||!canPHI_(b.sess))throw new Error('auth');
+  const u=userGet_(em),a=u.ap||{},C=CacheService.getScriptCache();
+  if(b.off){if(a.br){delete a.br;u.ap=a;userPut_(em,u)}C.remove(hoBrK_(em,'snap'));C.remove(hoBrK_(em,'at'));return{off:true}}
+  const doc=String(b.doc||'');if(!/^[\w-]{20,}$/.test(doc))throw new Error('bad doc');
+  if(doc===hoMainId_())throw new Error('黃部長交班單不用自動同步');
+  const title=String(b.title||'').slice(0,200);
+  if(!a.br||a.br.doc!==doc||a.br.title!==title){a.br={doc,title};u.ap=a;userPut_(em,u)}
+  const L=LockService.getScriptLock();L.waitLock(20000);let q;try{q=hoBrGet_(hoBrK_(em,'q'))||[];const done=(b.done||[]).map(String);
+    if(done.length){q=q.filter(x=>done.indexOf(x.id)<0);hoBrPut_(hoBrK_(em,'q'),q)}}finally{L.releaseLock()}
+  if(b.snap){const s=b.snap,R=rs=>(Array.isArray(rs)?rs:[]).slice(0,300).map(r=>{const c=((r&&r.c)||[]).slice(0,7).map(x=>String(x==null?'':x));while(c.length<7)c.push('');
+      const o={c,f:hoF(c),ops:hoOps(c)};if(Array.isArray(r.hl)&&r.hl.length)o.hl=r.hl.map(x=>({j:+x.j,i:+x.i,text:String(x.text||'')}));return o});
+    const T=x=>(Array.isArray(x)?x:[]).slice(0,60).map(String);
+    const d={url:'https://docs.google.com/document/d/'+doc+'/edit',cur:R(s.cur),notes:T(s.notes),up:R(s.up),upNotes:T(s.upNotes),months:T(s.months),at:Date.now(),br:1};
+    HO_ALT=doc;try{hoMemUp_(d.up)}finally{HO_ALT=''}
+    d.cancer=hoCancer_([...d.cur,...d.up].map(r=>hoMrn_(r.c[0])));hoBrPut_(hoBrK_(em,'snap'),d);C.put(hoBrK_(em,'at'),String(d.at),HO_BR_TTL)}
+  return{ops:q,n:q.length}}
+// 外掛（b.mine）讀寫「沒共用」的交班單
+function hoBrApi_(em,cf,b,who){HO_ALT=cf.doc;
+  const view=()=>{const s=hoBrGet_(hoBrK_(em,'snap'));
+    if(!s)return{doc:null,docErr:'還沒收到你的交班單：打開你的交班單，選單「🩺 交班工具 › 🔄 A+ 自動同步（不用共用）」按開啟',items:[],at:Date.now()};
+    const d=hoBrView_(s,hoBrGet_(hoBrK_(em,'q'))||[]),m=Math.round((Date.now()-s.at)/6e4);
+    return{doc:d,docErr:m>20?'交班單 '+m+' 分鐘沒有同步了：打開你的交班單看看選單「🔄 A+ 自動同步」是不是停了':'',items:[],at:Date.now()}};
+  if(b.op==='load'){const r=view();r.me={who,email:em};r.agent=null;if(b.mem)r.mem=hoMemGet_();return r}
+  if(b.op==='memput')return{n:hoMemPut_(b.mem)};
+  if(b.op==='apoll')return{cmd:null};
+  if(b.op==='row'){const L=LockService.getScriptLock();L.waitLock(20000);try{const k=hoBrK_(em,'q');hoBrPut_(k,hoBrEnq_(hoBrGet_(k)||[],b.row||{}))}finally{L.releaseLock()}
+    const r=view();r.note='queued';return r}
+  throw new Error('沒共用的交班單不能用這個功能')}
+// 排隊：同一位病人還沒寫進文件的舊排隊合併進來（這次有寫的欄位用新的，其他欄位留舊的）
+function hoBrEnq_(q,row){const tab=row.tab==='up'?'up':'cur',orig=(row.orig||[]).map(x=>String(x==null?'':x));if(!orig.length)throw new Error('bad row');
+  const add={},drop=[],cl=l=>String(l).replace(/[\u0000-\u0008\u000b-\u001f\u200b-\u200d\u2060\ufeff]/g,'');
+  if(row.op==='aplus'){const a=row.add||{};for(let j=1;j<7;j++){const ls=(Array.isArray(a[j])?a[j]:[]).map(cl).filter(l=>l.trim());if(ls.length)add[j]=ls}
+    (row.drop||[]).forEach(x=>{const j=+(x&&x.j);if(j>=1&&j<=6&&x.text!=null)drop.push({j,text:String(x.text)})})}
+  else if(row.op==='edit'){for(let j=1;j<7;j++){const o=orig[j]||'',n=String((row.next||[])[j]==null?'':row.next[j]);if(o===n)continue;
+      const ad=hoAppendOnly_(o,n);if(!ad)throw new Error('沒共用的交班單只能加新行（黃底）：要改舊內容請直接在 Google 文件改');const ls=ad.map(cl).filter(l=>l.trim());if(ls.length)add[j]=ls}}
+  else throw new Error('沒共用的交班單：入院、出院、新增病人請在 Google 文件的交班小幫手側邊欄按（🛏 入院／🏠 出院）');
+  const key=hoBrKey_(orig),old=q.find(x=>x.tab===tab&&x.key===key),rest=q.filter(x=>x!==old);
+  if(old){Object.keys(old.add||{}).forEach(j=>{if(!(j in add))add[j]=old.add[j]});(old.drop||[]).forEach(x=>{if(!drop.some(y=>y.j===x.j&&y.text===x.text))drop.push(x)})}
+  if(!Object.keys(add).length&&!drop.length)return q;
+  rest.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),tab,key,add,drop,at:Date.now()});return rest.slice(-200)}
+// 外掛看到的交班單＝小幫手送來的名單＋還在排隊的建議（黃底）
+function hoBrView_(s,q){const d=JSON.parse(JSON.stringify(s));d.pend=(q||[]).length;
+  (q||[]).forEach(op=>{const r=((op.tab==='up'?d.up:d.cur)||[]).find(x=>hoBrKey_(x.c)===op.key);if(!r)return;const H=r.hl||[];let ch=false;
+    for(let j=1;j<7;j++){const dr=(op.drop||[]).filter(x=>+x.j===j),ad=(op.add||{})[j]||[];if(!dr.length&&!ad.length)continue;ch=true;
+      let ls=String(r.c[j]||'').split('\n').map((t,i)=>({t,h:H.some(x=>x.j===j&&x.i===i)}));
+      dr.forEach(x=>{const k=ls.findIndex(l=>l.h&&l.t===x.text);if(k>=0)ls.splice(k,1)});if(!ls.some(l=>l.t.trim()))ls=[];
+      if(ad.length&&ls.length&&ls[ls.length-1].t===''&&!ls[ls.length-1].h)ls.pop();
+      ad.forEach(t=>{if(!ls.some(l=>l.h&&l.t===t))ls.push({t,h:true})});
+      r.c[j]=ls.map(l=>l.t).join('\n');r.hl=(r.hl||[]).filter(x=>x.j!==j).concat(ls.map((l,i)=>l.h?{j,i,text:l.t}:null).filter(Boolean))}
+    if(!ch)return;r.hl.sort((a,b)=>a.j-b.j||a.i-b.i);if(!r.hl.length)delete r.hl;r.f=hoF(r.c);r.ops=hoOps(r.c);r.q=1});return d}
 
 /* ---------- 個人 Google 日曆訂閱（?action=ics&me=人員id[&r=1]） ----------
    Google 日曆／iPhone「用網址訂閱」：只列這個人在行事曆回覆「✓ 參加」的活動（calendar/events 的 att）和住院醫師排班已公告的值班，r=1 另加每週晨會、癌症討論會。

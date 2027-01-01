@@ -30,6 +30,7 @@
 //   8. ⚡ A+ 交班書籤       hdShowBm、hdAplusBm；🔗 開網站（已登入）hdShowSites、hdSiteCode
 //   9. 📋 病歷匯出書籤      hdShowEpr
 //  10. 📝 A+ 病歷書籤       hdShowNote（hdNoteHref_ 和科務入口 aplus.html 的 noteLoaderSrc 同一個載入程式）
+//  11. 🔄 A+ 自動同步      hdBrShow、hdBrOn／hdBrOff、hdBrSync（時間觸發；其他主治不用把交班單共用給科務入口）
 // 對外（側邊欄 google.script.run 呼叫）的函式名稱沒有底線；結尾 _ 的是內部用。
 
 // ═══ 0. 設定與選單 ═══════════════════════════════════════════════════════
@@ -45,6 +46,7 @@ function onOpen() {
     .addItem('🚫 作廢我的 A+ 書籤（書籤留在別台電腦時）', 'hdRevokeBmMenu')
     .addItem('📋 病歷匯出書籤（做新病人交班單）', 'hdShowEpr')
     .addItem('📝 A+ 病歷書籤（Progress / Discharge note）', 'hdShowNote')
+    .addItem('🔄 A+ 自動同步（不用共用）', 'hdBrShow')
     .addSeparator()
     .addItem('🔄 重新讀取出院名單（剛搬過出院時）', 'hdReloadMenu')
     .addItem('❓ 使用說明', 'hdShowHelp')
@@ -63,6 +65,7 @@ const HD_HELP = [
   ['🔍 掃描整個分頁', '列出目前分頁裡有舊住院或癌症討論會紀錄的病人（✓＝已帶入），點名字跳到那一列。'],
   ['🔗 開網站（已登入）', '選單或側邊欄「🔧 其他工具」按一個網站（刀房調度板、科務入口、交班網站…），就用你現在打開交班單的 Google 帳號自動登入、在新分頁開啟；這台電腦之後 30 天不用再登入。每按一次產生一組 10 分鐘內只能用一次的登入碼，交班單裡的文字連結不變。'],
   ['⚡ / 📋 / 📝 書籤', 'A+ 交班書籤：拖到書籤列，在院內 A+巡房大聯盟按一下就能用（免登入，30 天有效；書籤留在別台電腦時，選單「🚫 作廢我的 A+ 書籤」讓你做過的書籤全部失效）。病歷匯出書籤：在院內病歷系統做新病人交班單。A+ 病歷書籤：在 A+巡房大聯盟用 A+我要問寫 Progress note（SOAP）或 Discharge note，分段一鍵複製，可一次輸入多位病歷號。'],
+  ['🔄 A+ 自動同步', '自己的交班單不想共用給科務入口時用：選單「🔄 A+ 自動同步（不用共用）」貼上科務入口產生的登入碼 → 開啟。之後每 5 分鐘用你的帳號同步，院內 A+ 交班小幫手的建議用黃底寫進來，再到「🟨 A+ 建議」接受或拒絕。'],
   ['⚠ 注意', '程式搬動或帶入的內容不一定能用 Ctrl+Z 復原，按之前會先問。只能在電腦版瀏覽器用；手機請用交班網站。'],
 ];
 function hdShowHelp() {
@@ -671,3 +674,156 @@ function hdShowNote() {
   DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(html).setWidth(440).setHeight(420), '📝 A+ 病歷書籤');
 }
 
+
+// ═══ 11. 🔄 A+ 自動同步（不用把交班單共用給科務入口） ═══════════════════════
+// 其他主治自己的交班單：這份小幫手用「本人」的 Google 身分每 5 分鐘（時間觸發）把病人名單送到科務入口（Code.gs 的 hoBrSync_），
+// 並把 A+ 外掛排隊的建議用黃底寫進來（只加新行、換掉舊黃底；接受或拒絕由本人在側邊欄按）。登入用本人在科務入口產生的 8 碼登入碼換的憑證，
+// 存在「使用者屬性」（每個人自己的，文件的其他編輯者看不到），剩不到 25 天自動換新。
+// 黃部長交班單（有連線金鑰 HD_LINK_KEY）不用這個：科務入口直接讀寫。
+// 自己更新：同步時每小時比對 GitHub 上的 HandoffDoc.gs，不同就用 Apps Script API 換成新版（要在 script.google.com/home/usersettings 開啟 Apps Script API）。
+const HD_BR_MIN = 5;
+const HD_SRC_URLS = ['https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/HandoffDoc.gs', 'https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/HandoffDoc.gs'];
+function hdBrPost_(o) {
+  const r = UrlFetchApp.fetch(HD_SYNC_URL, { method: 'post', contentType: 'text/plain;charset=utf-8', muteHttpExceptions: true, payload: JSON.stringify(o) });
+  let j; try { j = JSON.parse(r.getContentText()); } catch (e) { throw new Error('科務入口沒有回應（' + r.getResponseCode() + '），請稍後再試'); }
+  if (!j.ok) throw new Error(j.err === 'auth' ? '登入失效：到科務入口產生新的登入碼，重新開啟自動同步' : j.err === 'code' ? '登入碼不對或過期（10 分鐘內有效）' : String(j.err));
+  return j.value;
+}
+const hdBrTrig_ = () => ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'hdBrSync');
+function hdBrStatus() {
+  const P = PropertiesService.getUserProperties();
+  return { main: typeof HD_LINK_KEY !== 'undefined', on: !!P.getProperty('HD_BR_SESS') && hdBrTrig_().length > 0, at: +P.getProperty('HD_BR_AT') || 0,
+    err: P.getProperty('HD_BR_ERR') || '', upd: P.getProperty('HD_BR_UPD') || '', n: +P.getProperty('HD_BR_N') || 0 };
+}
+// 開啟：登入碼換憑證 → 建立每 5 分鐘的時間觸發 → 馬上同步一次
+function hdBrOn(code) {
+  if (typeof HD_LINK_KEY !== 'undefined') throw new Error('這是黃部長交班單：科務入口直接讀寫，不用開自動同步');
+  const v = hdBrPost_({ action: 'claim', code: String(code || '') }), P = PropertiesService.getUserProperties();
+  P.setProperties({ HD_BR_SESS: v.token, HD_BR_EXP: String(v.exp), HD_BR_ERR: '' });
+  hdBrTrig_().forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('hdBrSync').timeBased().everyMinutes(HD_BR_MIN).create();
+  hdBrSync();
+  return hdBrStatus();
+}
+function hdBrOff() {
+  const P = PropertiesService.getUserProperties(), sess = P.getProperty('HD_BR_SESS');
+  hdBrTrig_().forEach(t => ScriptApp.deleteTrigger(t));
+  if (sess) { try { hdBrPost_({ action: 'hdbr', sess, off: true }); } catch (e) {} try { hdBrPost_({ action: 'logout', sess }); } catch (e) {} }
+  ['HD_BR_SESS', 'HD_BR_EXP', 'HD_BR_AT', 'HD_BR_ERR', 'HD_BR_N'].forEach(k => P.deleteProperty(k));
+  return hdBrStatus();
+}
+function hdBrRenew_(P, sess) {
+  const exp = +P.getProperty('HD_BR_EXP') || 0; if (exp - Date.now() > 25 * 864e5) return sess;
+  const v = hdBrPost_({ action: 'claim', code: hdBrPost_({ action: 'code', sess }) });
+  P.setProperties({ HD_BR_SESS: v.token, HD_BR_EXP: String(v.exp) });
+  try { hdBrPost_({ action: 'logout', sess }); } catch (e) {}
+  return v.token;
+}
+// 和科務入口 Code.gs 的 hoTabsOf_／hoCurTab_／hoUpTab_／hoRowsOf_／hoHlOf_／hoParas_ 同樣的讀法
+function hdBrTabs_(doc) {
+  const T = []; hdTabs_(doc).forEach(t => { try { T.push({ title: t.getTitle(), body: t.asDocumentTab().getBody() }); } catch (e) {} });
+  const cur = T.find(t => /住院中/.test(t.title)) || T[0], up = T.find(t => t !== cur && /入院/.test(t.title) && !/出院/.test(t.title));
+  return { T, cur, up };
+}
+function hdBrSnap_(doc) {
+  const X = hdBrTabs_(doc);
+  const R = t => { const tb = hdTbl_(t && t.body), o = []; if (!tb) return o;
+    for (let r = 0; r < tb.getNumRows(); r++) { const row = tb.getRow(r), c = hdCells_(row);
+      if (r === 0 && hdHdr_(c)) continue; if (!c.some(x => String(x).trim())) continue;
+      const hl = []; for (let j = 1; j < 7 && j < row.getNumCells(); j++) { const cell = row.getCell(j);
+        for (let i = 0; i < cell.getNumChildren(); i++) { const p = hdPara_(cell.getChild(i)); if (p && hdIsHl_(p)) hl.push({ j, i, text: p.getText() }); } }
+      o.push(hl.length ? { c, hl } : { c }); }
+    return o; };
+  const N = b => { const o = []; if (!b) return o; const E = DocumentApp.ElementType;
+    for (let i = 0; i < b.getNumChildren(); i++) { const e = b.getChild(i), k = e.getType(); if (k === E.PARAGRAPH || k === E.LIST_ITEM) { const s = e.asText().getText().trim(); if (s && !/歡迎大家共同編輯/.test(s)) o.push(s); } }
+    return o; };
+  return { cur: R(X.cur), notes: N(X.cur && X.cur.body), up: X.up ? R(X.up) : [], upNotes: X.up ? N(X.up.body) : [],
+    months: X.T.map(t => t.title.trim()).filter(hdIsMonth_).sort().reverse() };
+}
+// 把排隊的建議寫進文件：用病歷號（沒有就用第一格）找列；drop＝換掉的舊黃底（文字一樣、還是黃底才刪），add＝黃底加在格子最後（同樣的黃底行不重複）
+function hdBrApply_(doc, ops) {
+  const X = hdBrTabs_(doc), done = [];
+  (ops || []).forEach(op => {
+    done.push(op.id);
+    const t = op.tab === 'up' ? X.up : X.cur, tb = hdTbl_(t && t.body); if (!tb) return;
+    let row = null;
+    for (let r = 0; r < tb.getNumRows() && !row; r++) { const c = hdCells_(tb.getRow(r)); if ((hdMrn_(c[0]) || String(c[0]).trim()) === op.key) row = tb.getRow(r); }
+    if (!row || row.getNumCells() < 7) return;
+    (op.drop || []).forEach(x => { const j = +x.j; if (!(j >= 1 && j <= 6)) return; const cell = row.getCell(j);
+      for (let i = cell.getNumChildren() - 1; i >= 0; i--) { const p = hdPara_(cell.getChild(i));
+        if (p && hdIsHl_(p) && p.getText() === String(x.text)) { if (cell.getNumChildren() > 1) p.removeFromParent(); else p.clear(); break; } } });
+    Object.keys(op.add || {}).forEach(k => { const j = +k; if (!(j >= 1 && j <= 6)) return; const cell = row.getCell(j), have = {};
+      for (let i = 0; i < cell.getNumChildren(); i++) { const p = hdPara_(cell.getChild(i)); if (p && hdIsHl_(p)) have[p.getText()] = 1; }
+      const ls = (op.add[k] || []).map(String).filter(l => l.trim() && !have[l]); if (!ls.length) return;
+      const E = DocumentApp.ElementType;
+      ls.forEach((l, i) => { let p = null;
+        if (i === 0) { const n = cell.getNumChildren(), last = n ? cell.getChild(n - 1) : null; if (last && last.getType() === E.PARAGRAPH && last.asParagraph().getText() === '') { p = last.asParagraph(); p.setText(l); } }
+        if (!p) p = cell.appendParagraph(l);
+        p.editAsText().setBackgroundColor(0, l.length - 1, HD_HL); }); });
+    hdFmt_(tb, row);
+  });
+  return done;
+}
+// 時間觸發（每 5 分鐘）與「立即同步」：送名單 → 收排隊 → 寫進文件 → 回報並再送一次最新名單
+function hdBrSync() {
+  const P = PropertiesService.getUserProperties(); let sess = P.getProperty('HD_BR_SESS'); if (!sess) return hdBrStatus();
+  const lock = LockService.getDocumentLock(); if (lock && !lock.tryLock(20000)) return hdBrStatus();
+  try {
+    const doc = DocumentApp.getActiveDocument();
+    sess = hdBrRenew_(P, sess);
+    const base = { action: 'hdbr', sess, doc: doc.getId(), title: doc.getName() };
+    const v = hdBrPost_(Object.assign({ snap: hdBrSnap_(doc) }, base));
+    let n = 0;
+    if ((v.ops || []).length) { const done = hdBrApply_(doc, v.ops); n = done.length; hdBrPost_(Object.assign({ snap: hdBrSnap_(doc), done }, base)); }
+    P.setProperties({ HD_BR_AT: String(Date.now()), HD_BR_ERR: '', HD_BR_N: String((+P.getProperty('HD_BR_N') || 0) + n) });
+  } catch (e) { P.setProperty('HD_BR_ERR', String(e.message || e).slice(0, 300)); }
+  finally { if (lock) lock.releaseLock(); }
+  try { hdBrSelfUpdate_(P); } catch (e) {}
+  return hdBrStatus();
+}
+function hdBrSelfUpdate_(P) {
+  if (typeof HD_LINK_KEY !== 'undefined') return;   // 黃部長交班單由科務入口更新
+  const C = CacheService.getUserCache(); if (C.get('hdBrUpd')) return; C.put('hdBrUpd', '1', 3600);
+  let src = '';
+  for (let i = 0; i < HD_SRC_URLS.length && !src; i++) { try { const r = UrlFetchApp.fetch(HD_SRC_URLS[i], { muteHttpExceptions: true });
+    if (r.getResponseCode() === 200 && /^function hdHere\b/m.test(r.getContentText())) src = r.getContentText(); } catch (e) {} }
+  if (!src) return;
+  const api = 'https://script.googleapis.com/v1/projects/' + ScriptApp.getScriptId() + '/content', h = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
+  const g = UrlFetchApp.fetch(api, { headers: h, muteHttpExceptions: true });
+  if (g.getResponseCode() !== 200) { P.setProperty('HD_BR_UPD', /has not been used|disabled/i.test(g.getContentText()) ? 'api' : 'scope'); return; }
+  const files = JSON.parse(g.getContentText()).files || [], f = files.find(x => x.type === 'SERVER_JS' && /^function hdHere\b/m.test(x.source));
+  if (!f || f.source.trim() === src.trim()) { P.deleteProperty('HD_BR_UPD'); return; }
+  f.source = src;
+  const r = UrlFetchApp.fetch(api, { method: 'put', contentType: 'application/json', headers: h, payload: JSON.stringify({ files }), muteHttpExceptions: true });
+  if (r.getResponseCode() === 200) P.deleteProperty('HD_BR_UPD'); else P.setProperty('HD_BR_UPD', 'fail');
+}
+function hdBrShow() { DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(hdBrHtml_()).setWidth(420).setHeight(420), '🔄 A+ 自動同步'); }
+function hdBrHtml_() {
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
+  '.note{color:#6b7280;font-size:12px}.err{color:#b91c1c}.ok{color:#047857}.btn{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}.p{background:#0b5563;color:#fff;border-color:#0b5563}' +
+  'ol{padding-left:18px;margin:6px 0}input{font:inherit;padding:4px 6px;width:9em;letter-spacing:2px}</style></head><body><div id="out"><p class="note">讀取中…</p></div>' +
+  '<script>' + hdBrClient_.toString() + ';hdBrClient_();</script></body></html>';
+}
+function hdBrClient_() {
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  var tm = function (t) { var d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); };
+  function fail(e) { $('msg').innerHTML = '<span class="err">' + esc(e.message || e) + '</span>'; }
+  function show(s) {
+    if (s.main) { $('out').innerHTML = '<p>這是黃部長交班單：科務入口直接讀寫，不用開自動同步。</p>'; return; }
+    var upd = s.upd === 'api' ? '<p class="note">⚠ 小幫手沒辦法自己更新：請到 <a href="https://script.google.com/home/usersettings" target="_blank">Apps Script 設定</a> 把「Google Apps Script API」打開。</p>' :
+      s.upd ? '<p class="note">⚠ 小幫手沒辦法自己更新：請照交班網站「🩺 把交班小幫手裝到我自己的交班單」的步驟再貼一次新版程式。</p>' : '';
+    $('out').innerHTML = s.on ?
+      '<p class="ok"><b>✅ 自動同步中</b></p><p>每 5 分鐘把病人名單送給 A+ 交班小幫手，並把它整理的建議用<b>黃底</b>寫進來（在側邊欄「🟨 A+ 建議」接受或拒絕）。</p>' +
+      '<p class="note">上次同步：' + (s.at ? tm(s.at) : '還沒有') + (s.n ? '，已寫入 ' + s.n + ' 批建議' : '') + '</p>' + (s.err ? '<p class="err">上次失敗：' + esc(s.err) + '</p>' : '') + upd +
+      '<p><button class="btn p" id="now">立即同步</button> <button class="btn" id="off">停止自動同步</button></p><p id="msg"></p>' :
+      '<p>不用把交班單共用給科務入口，也能讓院內電腦的 <b>A+ 交班小幫手</b> 整理你的交班單：這份文件的小幫手會用你自己的 Google 帳號，每 5 分鐘同步一次，建議一律用黃底寫進來，由你接受或拒絕。</p>' +
+      '<ol><li>到科務入口「👤 我的帳號」或交班網站按「產生登入碼」（8 碼，10 分鐘內有效）</li><li>貼在下面，按「開啟自動同步」→ 第一次會請你授權（「尚未驗證」按進階 → 前往 → 允許）</li>' +
+      '<li>院內電腦 A+ 外掛的「⚙ 設定」不用改，它會自動改成整理這份交班單</li></ol>' +
+      '<p><input id="code" maxlength="9" placeholder="登入碼"> <button class="btn p" id="on">開啟自動同步</button></p><p id="msg"></p>' + upd;
+    if ($('on')) $('on').onclick = function () { $('msg').textContent = '開啟中…（約 10 秒）'; google.script.run.withSuccessHandler(show).withFailureHandler(fail).hdBrOn($('code').value); };
+    if ($('now')) $('now').onclick = function () { $('msg').textContent = '同步中…'; google.script.run.withSuccessHandler(show).withFailureHandler(fail).hdBrSync(); };
+    if ($('off')) $('off').onclick = function () { if (!confirm('停止後，A+ 外掛就讀不到這份交班單。確定停止？')) return; google.script.run.withSuccessHandler(show).withFailureHandler(fail).hdBrOff(); };
+  }
+  google.script.run.withSuccessHandler(show).withFailureHandler(function (e) { $('out').innerHTML = '<p class="err">' + esc(e.message || e) + '</p>'; }).hdBrStatus();
+}

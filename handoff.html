@@ -262,12 +262,19 @@ let BAR={open:false,cfg:null,busy:false,msg:'',edit:false};
 async function barCall(op,extra){BAR.busy=true;BAR.msg='';render();try{BAR.cfg=await api(op,extra);return BAR.cfg}catch(e){if(e.message==='auth')AUTH.expired();BAR.msg='⚠️ '+(e.message==='old'?'科務入口還沒更新，請稍後再試':e.message)}finally{BAR.busy=false;render()}}
 function barBox(){const c=BAR.cfg,dis=BAR.busy?'disabled':'';let body;
  if(!c)body=`<p class="note">${BAR.busy?'讀取中…':esc(BAR.msg)||'讀取中…'}</p>`;
+ else if(c.via==='br')body=`<div class="sug" style="background:var(--card);border-color:var(--line);margin-top:8px"><div>🔄 <b>《${esc(c.title||'（沒有名稱）')}》</b>用自動同步（不用共用）${c.at?'，上次同步 '+esc(ago(c.at)):'，還沒同步過'}</div><div class="note">要停用或改回共用：打開那份交班單，選單「🩺 交班工具 › 🔄 A+ 自動同步」按停止。</div></div>`;
  else if(c.doc&&!BAR.edit)body=`<div class="sug" style="background:var(--card);border-color:var(--line);margin-top:8px"><div>會裝到：<b>《${esc(c.title||'（沒有名稱）')}》</b> <a href="https://docs.google.com/document/d/${encodeURIComponent(c.doc)}/edit" target="_blank" rel="noopener">開啟文件 ↗</a></div>
   ${c.bar?'<div class="note">✅ 已經裝好，每小時自動更新。打開這份文件，選單「🩺 交班工具 › 開啟交班小幫手」。</div>':''}
   <div class="row" style="margin-top:6px"><button class="btn s p" data-act="barmk" ${dis}>${c.bar?'🔄 重新安裝／更新':'✅ 裝到這份'}</button><button class="btn s" data-act="baredit" ${dis}>換一份文件</button></div></div>`;
  else body=`<ol class="note" style="margin:8px 0 6px;padding-left:20px"><li>打開自己的 Google 文件交班單，按「共用」，把科務入口帳號加成<b>編輯者</b>（不知道帳號就先做第 2 步，畫面會告訴你）。</li><li>把交班單網址貼在下面，按「下一步」。</li><li>確認文件名稱沒錯，按「✅ 裝到這份」。</li></ol>
   <div class="row"><input id="barUrl" value="${esc(BAR.url||'')}" oninput="BAR.url=this.value" placeholder="https://docs.google.com/document/d/…" style="flex:1;min-width:220px"><button class="btn s p" data-act="barchk" ${dis}>下一步</button>${c.doc?`<button class="btn s" data-act="barback" ${dis}>取消</button>`:''}</div>`;
- return `<details class="card" style="margin-top:12px" ${BAR.open?'open':''}><summary data-act="barsum"><b>🩺 把交班小幫手裝到我自己的交班單</b> <span class="note">（給有自己 Google 文件交班單的主治）</span></summary>${BAR.open?body+(c&&BAR.msg?`<p class="warn">${esc(BAR.msg)}</p>`:'')+(BAR.busy&&c?'<p class="note">處理中…（約 10 秒）</p>':'')+`<p class="note">裝好後：重新整理交班單 → 選單「🩺 交班工具 › 開啟交班小幫手」→ 第一次會問 Google 授權（「尚未驗證」按進階 → 前往 → 允許）。只能在電腦版瀏覽器用；院內電腦的 A+ 外掛也會改成整理這份交班單。</p>`:''}</details>`}
+  if(c&&c.via!=='br')body+=`<details style="margin-top:10px"><summary class="note">不想把交班單共用給科務入口？改用自己貼程式＋自動同步</summary>
+  <ol class="note" style="margin:6px 0;padding-left:20px"><li>按「📋 複製小幫手程式」。</li><li>打開自己的交班單 → 上方「擴充功能 › Apps Script」→ 把裡面的字全部刪掉、貼上 → 按 💾 存檔，關掉那個分頁。</li>
+  <li>重新整理交班單 → 選單「🩺 交班工具 › 🔄 A+ 自動同步（不用共用）」→ 貼上這裡產生的登入碼 → 開啟 → 允許 Google 授權（「尚未驗證」按進階 → 前往 → 允許）。</li>
+  <li>想讓小幫手之後自己更新：到 <a href="https://script.google.com/home/usersettings" target="_blank" rel="noopener">Apps Script 設定</a> 打開「Google Apps Script API」（沒開也能用，有新版時會提醒你再貼一次）。</li></ol>
+  <div class="row"><button class="btn s" data-act="barcopy" ${dis}>📋 複製小幫手程式</button><button class="btn s" data-act="barcode" ${dis}>🔑 產生登入碼</button>${BAR.code?`<b style="font-size:18px;letter-spacing:2px">${esc(BAR.code)}</b><span class="note">10 分鐘內有效</span>`:''}</div>
+  <p class="note">之後院內 A+ 外掛會自動改成整理你的交班單：建議先排隊，最多 5 分鐘內用黃底寫進文件，由你在側邊欄接受或拒絕。</p></details>`;
+return `<details class="card" style="margin-top:12px" ${BAR.open?'open':''}><summary data-act="barsum"><b>🩺 把交班小幫手裝到我自己的交班單</b> <span class="note">（給有自己 Google 文件交班單的主治）</span></summary>${BAR.open?body+(c&&BAR.msg?`<p class="warn">${esc(BAR.msg)}</p>`:'')+(BAR.busy&&c?'<p class="note">處理中…（約 10 秒）</p>':'')+`<p class="note">裝好後：重新整理交班單 → 選單「🩺 交班工具 › 開啟交班小幫手」→ 第一次會問 Google 授權（「尚未驗證」按進階 → 前往 → 允許）。只能在電腦版瀏覽器用；院內電腦的 A+ 外掛也會改成整理這份交班單。</p>`:''}</details>`}
 /* A+ 建議：A+ 交班小幫手（Chrome 外掛）用黃底寫進交班單、還沒確認的行。✅ 接受＝去黃底；✕ 拒絕＝刪掉 */
 function sugBox(r,tab,k){const h=r.hl||[];if(!h.length)return'';let last=0,o='';
  h.forEach((x,n)=>{if(x.j!==last){o+=`<h4>${COLS[x.j]}</h4>`;last=x.j}
@@ -493,6 +500,9 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-act]
  if(a==='baredit'){BAR.edit=true;BAR.msg='';render();return}
  if(a==='barback'){BAR.edit=false;BAR.msg='';render();return}
  if(a==='barchk'){const u=(document.getElementById('barUrl')||{}).value||'';if(!u.trim()){BAR.msg='⚠️ 請貼上交班單的網址';render();return}if(await barCall('cfgput',{doc:u.trim()}))BAR.edit=false;render();return}
+ if(a==='barcopy'){b.disabled=true;let t='';for(const u of ['https://raw.githubusercontent.com/ttimcom-hue/Uro-OR/main/HandoffDoc.gs','https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/HandoffDoc.gs','HandoffDoc.gs']){try{const r=await fetch(u,{cache:'no-store'});if(r.ok){const x=await r.text();if(/^function hdHere\b/m.test(x)){t=x;break}}}catch(e){}}
+  b.disabled=false;if(!t){toast('讀不到小幫手程式，請稍後再試');return}try{await navigator.clipboard.writeText(t);toast('已複製（約 '+Math.round(t.length/1000)+' KB），到 Apps Script 貼上')}catch(e){const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand('copy');ta.remove();toast('已複製，到 Apps Script 貼上')}return}
+ if(a==='barcode'){b.disabled=true;try{BAR.code=await AUTH.code()}catch(e){toast('產生失敗：'+e.message)}b.disabled=false;render();return}
  if(a==='barmk'){const v=await barCall('sidebar');if(v){BAR.msg='';toast(v.made?'已裝好：重新整理你的交班單，選單「🩺 交班工具」就會出現':'側邊欄'+(v.msg||'已是最新'))}return}
  if(a==='arun'){const a0=S.agent||{};if(!(a0.seen&&Date.now()-a0.seen<5*6e4)&&!confirm('院內電腦超過 5 分鐘沒有連線（可能被登出）。還是要送出？它重新開好 A+ 後 30 分鐘內會接到。'))return;b.disabled=true;try{const v=await api('arun');apply(v);toast('已送出，院內電腦 1 分鐘內會開始整理')}catch(x){alert('送出失敗：'+x.message)}render();arunWatch();return}
  if(a==='sug1'){const r=findRow(k),x=r&&(r.hl||[])[+b.dataset.n];if(!x)return;b.disabled=true;sugOp(b.dataset.t,r,[x],b.dataset.ok==='1')}
