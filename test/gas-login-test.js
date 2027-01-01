@@ -25,7 +25,7 @@ vm.runInContext(src + `
 dataGet_=k=>this.store[k]?JSON.stringify(this.store[k]):'';
 dataSet_=(k,v)=>{this.store[k]=JSON.parse(v)};
 shareList_=()=>({all:this.share||['test.doctor@example.com'],admins:[]});
-this.T={doPost,authOn,CID:GOOGLE_CLIENT_ID,GAS_PAGES,sessEmail_,canPHI_};`, Object.assign(ctx, { store }));
+this.T={doPost,doGet,authOn,CID:GOOGLE_CLIENT_ID,GAS_PAGES,sessEmail_,canPHI_};`, Object.assign(ctx, { store }));
 const T = ctx.T;
 if (!T.authOn()) { console.log('GOOGLE_CLIENT_ID 沒設定，略過'); process.exit(0); }
 const post = p => T.doPost({ parameter: p, postData: { contents: new URLSearchParams(p).toString() } });
@@ -132,6 +132,32 @@ assert.ok(JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.string
   tok = Object.assign({}, good, { aud: 'x', email: 'stranger@example.com' });
   assert.strictEqual(hc({ key: props.HD_LINK_KEY, id_token: 'x' }).err, 'auth', '沒有交班單權限不給');
   tok = null; assert.strictEqual(hc({ key: props.HD_LINK_KEY, id_token: 'x' }).err, 'token');
+}
+
+// 記住登入：有在用就自動延長（action=me 回 x）；勾「共用電腦」＝12 小時、不延長；書籤憑證不延長
+{
+  const J = o => JSON.parse(T.doPost({ parameter: {}, postData: { contents: JSON.stringify(o) } }).t);
+  const me = s => JSON.parse(T.doGet({ parameter: { action: 'me', sess: s } }).t);
+  const key = t => 'sess:' + Buffer.from(require('crypto').createHash('sha256').update(String(t)).digest()).toString('base64url');
+  const setExp = (t, ms) => { const v = JSON.parse(props[key(t)]); v.exp = Date.now() + ms; props[key(t)] = JSON.stringify(v); delete cache['s:' + key(t).slice(5)]; };
+  tok = good;
+  const a = J({ action: 'login', id_token: 'x' }).value;
+  assert.ok(a.exp - Date.now() > 29 * 864e5, '一般登入 30 天');
+  assert.strictEqual(me(a.token).value.x, undefined, '剛登入不用延長（不每次寫）');
+  setExp(a.token, 10 * 864e5);
+  const x = me(a.token).value.x;
+  assert.ok(x - Date.now() > 29 * 864e5, '剩 10 天時有用就延長回 30 天：' + x);
+  assert.ok(JSON.parse(props[key(a.token)]).exp === x, '伺服器存的到期時間也延長');
+  assert.strictEqual(me(a.token).value.x, undefined, '延長後不再重複寫');
+  setExp(a.token, -1000); assert.strictEqual(me(a.token).value, null, '過期就不能用、也不會被延長');
+  const b = J({ action: 'login', id_token: 'x', tmp: 1 }).value;
+  assert.ok(b.exp - Date.now() <= 12 * 36e5 && b.exp - Date.now() > 11 * 36e5, '共用電腦 12 小時');
+  setExp(b.token, 36e5); assert.strictEqual(me(b.token).value.x, undefined, '共用電腦不延長');
+  assert.strictEqual(me(b.token).value.email, 'test.doctor@example.com');
+  tok = good; const a2 = J({ action: 'login', id_token: 'x' }).value, c = J({ action: 'code', sess: a2.token }).value;
+  const cv = J({ action: 'claim', code: c.code || c, tmp: 1 }).value;
+  assert.ok(cv.exp - Date.now() <= 12 * 36e5, '登入碼也能選共用電腦');
+  tok = null;
 }
 
 console.log('Apps Script 版登入測試通過');

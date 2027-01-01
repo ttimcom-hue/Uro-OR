@@ -628,7 +628,7 @@ function mtgNotes_(slides,dec){const out=[],bad=s=>/\d{6,}|病歷|床號|\d\s*�
 //   留空＝不啟用登入（資料維持原本開放）。設定步驟見 docs/登入與權限.md。
 const GOOGLE_CLIENT_ID='271644198276-u9n58etp9ie1mu0o6f0i59c3tu763p6f.apps.googleusercontent.com';
 const PRIVATE_KEY=/^(user\/|sess|push\/|research\/|open\/|orauto\/)/;    // 只能經由登入 API 存取（orauto/＝院內電腦自動上傳的去識別化刀表，見 orUp_；push/＝手機通知訂閱清單，見 Push.gs；research/＝研究論文頁的進度與資料集目錄，見 Research.gs；open/＝醫院共用工具站，見 Open.gs）
-const SESSION_DAYS=30;
+const SESSION_DAYS=30,SESSION_TMP_H=12;   // 登入 30 天，有在用就自動延長（sessRenew_）；登入時勾「共用電腦」＝12 小時、不延長
 const PAGES_URL='https://ttimcom-hue.github.io/Uro-OR/';
 function authOn(){return !!GOOGLE_CLIENT_ID}
 function sessHash_(t){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(t)))}
@@ -707,7 +707,7 @@ function authRequests_(sess,clear){if(!admin_(sessEmail_(sess)))throw new Error(
   if(clear){reqsPut_(reqsGet_().filter(x=>x.e!==em_(clear)))}
   return reqsGet_().slice().reverse().map(x=>Object.assign({},x,{ok:approved_(x.e)}))}
 function sessClean_(P){const all=P.getProperties(),now=Date.now();Object.keys(all).forEach(k=>{if(/^sess:/.test(k)){try{if(JSON.parse(all[k]).exp<now)P.deleteProperty(k)}catch(e){P.deleteProperty(k)}}})}
-function sessNew_(email,ms,bm){const tok=Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),s={e:email,exp:Date.now()+(ms||SESSION_DAYS*864e5)};if(bm){s.bm=1;s.g=+PropertiesService.getScriptProperties().getProperty('bmrev:'+email)||0}
+function sessNew_(email,ms,bm,tmp){const tok=Utilities.getUuid().replace(/-/g,'')+Utilities.getUuid().replace(/-/g,''),s={e:email,exp:Date.now()+(tmp?SESSION_TMP_H*36e5:(ms||SESSION_DAYS*864e5))};if(tmp)s.t=1;if(bm){s.bm=1;s.g=+PropertiesService.getScriptProperties().getProperty('bmrev:'+email)||0}
   const P=PropertiesService.getScriptProperties();sessClean_(P);P.setProperty('sess:'+sessHash_(tok),JSON.stringify(s));return{token:tok,exp:s.exp,me:meFor_(email)}}
 // 用 Google 登入回傳的 ID token 換一個 30 天的登入憑證
 function authVerify_(idToken,nonce){if(!authOn())throw new Error('off');
@@ -742,13 +742,17 @@ function bmRevoke_(e){const P=PropertiesService.getScriptProperties(),all=P.getP
 // 院內小工具頁「⚡ 已登入的 A+ 交班書籤」：已登入科務入口的核可帳號（＝交班單共用名單），換一個 HD_BM_DAYS 天的書籤憑證（和交班單選單那顆一樣，只是不用打開交班單）
 function authBmTok_(sess){const e=sessEmail_(sess);if(!e)throw new Error('auth');if(authOn()&&!approved_(e))throw new Error('auth');
   const s=sessNew_(e,HD_BM_DAYS*864e5,true);return{token:s.token,exp:s.exp,me:{name:(s.me&&s.me.name)||''}}}
-function authLogin_(idToken){return sessNew_(authVerify_(idToken))}
+function authLogin_(idToken,tmp){return sessNew_(authVerify_(idToken),0,false,!!tmp)}
+// 有在用就延長：一般登入剩不到 23 天時（約每週最多寫一次）延長成從現在起 30 天，回新的到期時間；書籤憑證（bm）、共用電腦（t）不延長
+function sessRenew_(t){if(!t)return 0;const h=sessHash_(t),P=PropertiesService.getScriptProperties(),v=P.getProperty('sess:'+h);if(!v)return 0;let s;try{s=JSON.parse(v)}catch(e){return 0}
+  const now=Date.now();if(s.bm||s.t||!(s.exp>now)||s.exp-now>(SESSION_DAYS-7)*864e5)return 0;
+  s.exp=now+SESSION_DAYS*864e5;const j=JSON.stringify(s);P.setProperty('sess:'+h,j);try{CacheService.getScriptCache().put('s:'+h,j,600)}catch(e){}return s.exp}
 function authLogout_(sess){if(!sess)return;const h=sessHash_(sess);PropertiesService.getScriptProperties().deleteProperty('sess:'+h);CacheService.getScriptCache().remove('s:'+h)}
 // 登入碼：已登入的瀏覽器產生 8 碼（10 分鐘、一次有效），在主畫面 App 等無法跳出 Google 登入的地方輸入
 function authCode_(sess){return authCodeE_(sessEmail_(sess))}
 function authCodeE_(e){if(!e)throw new Error('auth');const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let c='';const b=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,Utilities.getUuid());for(let i=0;i<8;i++)c+=A[(b[i]+256)%A.length];
   CacheService.getScriptCache().put('code:'+c,e,600);return c}
-function authClaim_(code){code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');const C=CacheService.getScriptCache(),e=code.length===8&&C.get('code:'+code);if(!e)throw new Error('code');C.remove('code:'+code);return sessNew_(e)}
+function authClaim_(code,tmp){code=String(code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');const C=CacheService.getScriptCache(),e=code.length===8&&C.get('code:'+code);if(!e)throw new Error('code');C.remove('code:'+code);return sessNew_(e,0,false,!!tmp)}
 function authPrefs_(sess,b){const e=sessEmail_(sess);if(!e)throw new Error('auth');const u=userGet_(e);
   if(b.prefs&&typeof b.prefs==='object'){const s=JSON.stringify(b.prefs);if(s.length>4000)throw new Error('too big');u.prefs=b.prefs}
   if(typeof b.name==='string')u.name=b.name.slice(0,40);u.ts=Date.now();userPut_(e,u);return meFor_(e)}
@@ -878,7 +882,7 @@ function doGet0_(e){const p=(e&&e.parameter)||{};
   if(p.action==='editors')return run(()=>authEditors_(p.sess));
   if(p.action==='requests')return run(()=>authRequests_(p.sess));
   if(p.action==='backup')return run(()=>backupInfo_(p.sess));
-  if(p.action==='me')return run(()=>{const em=sessEmail_(p.sess);return em?meFor_(em):null});
+  if(p.action==='me')return run(()=>{const em=sessEmail_(p.sess);if(!em)return null;const x=sessRenew_(p.sess);return x?Object.assign({},meFor_(em),{x}):meFor_(em)});
   if(p.action==='cancerScan'){if(!canPHI_(p.sess))return deny();return run(cancerDriveScan)}
   // 癌症討論會網站：「🔁 同步交班單」（有交班單權限）、「🎨 重新套用表格式」（管理員）；原本要在試算表選單或編輯器執行。回傳只有人數
   if(p.action==='cancerSync'){if(!canPHI_(p.sess))return deny();return run(cancerSync)}
@@ -925,8 +929,8 @@ function doPost0_(e){if(e&&e.parameter&&e.parameter.line!=null&&typeof lineHook_
   if(e&&e.parameter&&e.parameter.state!=null&&(e.parameter.id_token!=null||e.parameter.error!=null))return oauthReturn_(e.parameter);  // Apps Script 版網頁的 Google 登入（跳轉）回來
   const b=JSON.parse(e.postData.contents);if(TOKEN&&b.token!==TOKEN)return out({ok:false,err:'token'});
   const run=f=>{try{return out({ok:true,value:f()})}catch(x){return out({ok:false,err:String(x&&x.message||x)})}};
-  if(b.action==='login')return run(()=>authLogin_(b.id_token));
-  if(b.action==='claim')return run(()=>authClaim_(b.code));
+  if(b.action==='login')return run(()=>authLogin_(b.id_token,b.tmp));
+  if(b.action==='claim')return run(()=>authClaim_(b.code,b.tmp));
   if(b.action==='hdtok')return run(()=>authHdTok_(b));
   if(b.action==='hdcode')return run(()=>authHdCode_(b));
   if(b.action==='hdrevoke')return run(()=>authHdRevoke_(b));
