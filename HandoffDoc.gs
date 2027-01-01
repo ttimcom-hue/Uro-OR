@@ -595,7 +595,8 @@ function hdBmClient_() {
     $('out').innerHTML = '<p class="note">產生中…</p>';
     google.script.run.withSuccessHandler(function (v) {
       var d = new Date(v.exp), t = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-      $('out').innerHTML = '<p><a class="bm" id="bm">⚡ A+ 交班</a></p>' +
+      $('out').innerHTML = '<p><a class="bm" id="bm">⚡ A+ 交班' + (v.name ? '・' + esc(v.name) : '') + '</a></p>' +
+        '<p class="note">書籤跟著你的帳號，不是這份文件：寫到哪一份交班單看 A+ 面板最上面「📄 寫到」（在面板「⚙ 設定」換）。</p>' +
         '<ol><li>把上面的按鈕<b>拖到 Chrome 書籤列</b>（沒看到書籤列按 Ctrl+Shift+B）</li><li>到院內 <b>A+巡房大聯盟</b> 按這個書籤 → 面板直接是登入好的' + (v.name ? '（' + esc(v.name) + '）' : '') + '</li></ol>' +
         '<p class="note">已含你的登入，到 <b>' + esc(t) + '</b> 失效（之後回來重新產生，拖到書籤列取代舊的）。公用電腦用完在面板「⚙ 設定」按「登出」，這個書籤就立刻失效。</p>' +
         '<p><button class="btn" id="cp">複製書籤網址</button> <button class="btn" id="re">重新產生</button></p><textarea id="ta" rows="3" readonly></textarea>';
