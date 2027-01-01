@@ -75,5 +75,10 @@ seg('hs','h',v=>H=v);$('age').addEventListener('input',draw);
 $('src').textContent='資料來源：'+LT_SRC+'；健康狀況調整依 NCCN Prostate Cancer 指引。僅供臨床參考，不會儲存任何資料。';
 const qa=new URLSearchParams(location.search).get('age');if(qa)$('age').value=qa;draw();
 </script>
+<script src="auth.js"></script>
+<script>/* 登入按鈕（和其他網站一樣；這頁本身不存資料，登入只為了各網站一致） */
+const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
+if(window.AUTH){AUTH.corner('hub.html#me');AUTH.init(SYNC_URL,'')}
+</script>
 </body>
 </html>

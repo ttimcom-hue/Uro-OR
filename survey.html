@@ -30,4 +30,6 @@ async function load(){$('u').disabled=true;$('m').textContent='讀取中…';
  $('u').disabled=false}
 $('u').onclick=load;$('c').onclick=async()=>{if(!T)return;try{await navigator.clipboard.writeText(T);$('m').textContent='已複製，可以貼到 LINE。'}catch(e){$('m').textContent='複製不了，請長按文字選取。'}};
 load();
-</script></body></html>
+</script><script src="auth.js"></script>
+<script>if(window.AUTH){AUTH.corner('hub.html#me');AUTH.init(SYNC_URL,'')}</script>
+</body></html>

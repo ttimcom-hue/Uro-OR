@@ -91,6 +91,9 @@ const AUTH=window.AUTH={
   if(!m)return `<a href="#" data-alogin style="${st};padding:3px 12px">🔑 登入</a>`;
   const pic=m.pic?`<img src="${esc(m.pic)}" alt="" width="22" height="22" referrerpolicy="no-referrer" style="border-radius:50%">`:'<span style="width:22px;text-align:center">👤</span>';
   return `<a href="${esc(hubHref||'hub.html#me')}" style="${st}" title="${esc(m.email)}">${pic}${esc(this.name())}</a>`},
+ /* 沒有深色標題列的簡單頁面（餘命計算、調查結果）：在頁面最上面右邊放一顆深色底的登入／頭像，登入狀態改變時自動更新 */
+ corner(hubHref){let d=document.getElementById('acorner');if(!d){d=document.createElement('div');d.id='acorner';d.style.cssText='display:flex;justify-content:flex-end;max-width:900px;margin:0 auto 6px';document.body.insertBefore(d,document.body.firstChild);addEventListener('auth:change',()=>this.corner(hubHref))}
+  const h=this.badge(hubHref);d.innerHTML=h?`<span style="background:#0b5563;border-radius:99px;display:inline-flex">${h}</span>`:''},
  /* 鎖住的內容：給頁面放在需要核可的區塊 */
  /* 鎖住的內容：給頁面放在需要核可的區塊。沒登入：說明兩個步驟＋登入按鈕；登入但沒權限：「📨 申請存取權」（寄信通知管理者） */
  lockCard(what){const m=this.me(),W=esc(what||'這裡有病人資料'),B='font:inherit;border:1px solid var(--line,#ccc);background:transparent;color:inherit;border-radius:10px;padding:8px 14px;margin-top:6px';
