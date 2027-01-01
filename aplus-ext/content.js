@@ -44,6 +44,9 @@
     S.auth = a; return true;
   }
   const docName = () => S.cfg.doc ? '我的交班單' + (S.cfg.title ? '「' + S.cfg.title + '」' : '') : '黃部長交班單';
+  // 現在讀寫哪一份交班單：跟著登入的帳號（⚙ 設定存在伺服器），不跟著書籤或電腦；面板最上面顯示、點了開那份文件
+  const MAIN_DOC = 'https://docs.google.com/document/d/1MUwbZVat96vpyil2ahjP6lIv-NzW_MHbOC99EXTx7Yk/edit';   // 同 handoff.html 的 DOC_URL
+  const docUrl = () => S.cfg.doc ? 'https://docs.google.com/document/d/' + encodeURIComponent(S.cfg.doc) + '/edit' : MAIN_DOC;
   // 讀個人設定；伺服器還沒有提示詞、這台電腦有舊的（以前只存在電腦）就搬上去
   async function loadCfg() {
     if (!S.auth) return;
@@ -391,6 +394,7 @@
   pre{white-space:pre-wrap;font-size:12px;background:#fff;border:1px solid #ddd;border-radius:6px;padding:6px;max-height:240px;overflow:auto}
   .note{font-size:12px;color:#8a5a00;margin-top:4px}
   .mut{color:#587076;font-size:12px}
+  .mut a{color:#0b5563;font-weight:bold}
   .alert{background:#fde8e6;border:1px solid #e9a29b;color:#8c1d13;border-radius:8px;padding:4px 8px;margin:4px 0;font-size:13px}
   .act{background:#e8f4ea;border:1px solid #9fd0a9;border-radius:8px;padding:6px 8px;margin:4px 0;font-size:13px}
   .act.cc{background:#f3ecfb;border-color:#c7b0e6}
@@ -522,7 +526,7 @@
         <div class="row"><span class="mut">或輸入登入碼（科務入口「👤 我的帳號」產生）：</span><input type="text" id="code" maxlength="9" placeholder="AB12CD34" style="text-transform:uppercase;width:110px"><button data-claim>登入</button></div>
         <p class="mut">${BM ? '書籤版登入只到關掉這個分頁。<b>不想每次登入</b>：到院內小工具頁或交班單選單「⚡ A+ 交班書籤」做一個已登入的（30 天有效）。' : '之後外掛自動續期，不用再登入。'}</p>`;
     } else {
-      b += `<div class="row"><span class="mut" style="flex:1">${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}・📄 交班單：<b>${esc(docName())}</b></span>
+      b += `<div class="row"><span class="mut" style="flex:1">${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}・📄 寫到 <a href="${esc(docUrl())}" target="_blank" rel="noopener" title="點一下開這份 Google 文件；要換到「⚙ 設定」">${esc(docName())}</a>${S.cfg.via === 'br' ? '（自動同步）' : ''}</span>
         <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀</button>
         <button data-tp>${S.showPrompt ? '收起設定' : '⚙ 設定'}</button></div>`;
       if (S.sched.on && !BM) b += `<div class="mut">⏰ 每天 ${esc(H.parseTimes(S.sched.times).join('、'))} 自動整理${S.sched.doc !== false ? '並黃底寫入' : '（只產生建議）'}</div>`;
@@ -607,13 +611,13 @@
     }
     if (t.hasAttribute('data-run')) {
       const c = await runAll();
-      if (c && S.autoDoc && c.ok && !S.stop) { const w = await writeAll(true); S.msg = '整理完：' + c.ok + ' 位有新內容，' + (S.cfg.via === 'br' ? '已排入自動同步（5 分鐘內黃底寫進交班單）' : '已黃底寫進交班單') + ' ' + w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位失敗，看各病人的訊息）' : '') + (c.err ? '；' + c.err + ' 位 A+ 失敗' : '') + (c.auto ? '；🏠 ' + c.auto + ' 位 A+ 讀不到，已搬到出院名單' : '') + '。到交班網站（手機可用）或交班單側邊欄「A+ 建議」接受或拒絕。'; render(); }
+      if (c && S.autoDoc && c.ok && !S.stop) { const w = await writeAll(true); S.msg = '整理完：' + c.ok + ' 位有新內容，' + (S.cfg.via === 'br' ? '已排入自動同步（5 分鐘內黃底寫進' + docName() + '）' : '已黃底寫進' + docName()) + ' ' + w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位失敗，看各病人的訊息）' : '') + (c.err ? '；' + c.err + ' 位 A+ 失敗' : '') + (c.auto ? '；🏠 ' + c.auto + ' 位 A+ 讀不到，已搬到出院名單' : '') + '。到交班網站（手機可用）或交班單側邊欄「A+ 建議」接受或拒絕。'; render(); }
       return;
     }
     if (t.hasAttribute('data-stop')) { S.stop = true; S.msg = '跑完目前這位就停'; render(); return; }
     if (t.hasAttribute('data-write')) { write(t.getAttribute('data-write'), false); return; }
     if (t.hasAttribute('data-hl')) { write(t.getAttribute('data-hl'), true); return; }
-    if (t.hasAttribute('data-hlall')) { t.disabled = true; const w = await writeAll(true); S.msg = (S.cfg.via === 'br' ? '已排入自動同步，5 分鐘內用黃底寫進交班單 ' : '已用黃底寫進交班單 ') + w.ok + ' 位' + (w.bad ? '，' + w.bad + ' 位失敗（看各病人的訊息）' : '') + '。到交班網站（手機可用）或 Google 文件「🩺 交班工具」側邊欄的「A+ 建議」接受或拒絕。'; render(); return; }
+    if (t.hasAttribute('data-hlall')) { t.disabled = true; const w = await writeAll(true); S.msg = (S.cfg.via === 'br' ? '已排入自動同步，5 分鐘內用黃底寫進' + docName() + ' ' : '已用黃底寫進' + docName() + ' ') + w.ok + ' 位' + (w.bad ? '，' + w.bad + ' 位失敗（看各病人的訊息）' : '') + '。到交班網站（手機可用）或 Google 文件「🩺 交班工具」側邊欄的「A+ 建議」接受或拒絕。'; render(); return; }
     if (t.hasAttribute('data-saves')) {
       const on = root.getElementById('son').checked, times = H.parseTimes(root.getElementById('stimes').value);
       if (on && !times.length) { S.msg = '時間格式例如 06:30 或 06:30, 13:00'; render(); return; }
@@ -644,7 +648,7 @@
     }
     if (t.hasAttribute('data-addall')) {
       const ms = S.extra.filter(r => { const x = S.res[r.mrn]; return x && x.adm && (x.st === 'ok' || x.st === 'none'); }).map(r => r.mrn);
-      if (!confirm(ms.length + ' 位新病人加到交班單「目前住院中」，建議用黃底寫入？')) return;
+      if (!confirm(ms.length + ' 位新病人加到「' + docName() + '」的「目前住院中」，建議用黃底寫入？')) return;
       S.running = true; render(); let ok = 0;
       for (const m of ms) { await admit(m); if ((S.res[m] || {}).st === 'done') ok++; }
       S.running = false; S.msg = '已加到交班單 ' + ok + ' / ' + ms.length + ' 位' + (ok < ms.length ? '（失敗的看各病人訊息）' : '') + '。到交班網站或交班單側邊欄「A+ 建議」接受或拒絕黃底。'; render(); return;
