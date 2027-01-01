@@ -365,7 +365,8 @@ function Mins([string]$op) {   # 依術式粗估一台幾分鐘
 function Pending($x) { $r = Pick $x @('name_room') 12; $st = Pick $x @('status_op') 10; $fin = ($st -match '完成|結束|取消|刪除|停刀|作廢|退單|退回|改期|撤') -and ($st -notmatch '未'); return (($st -match '未') -or $r -eq 'ER' -or -not $r) -and -not $fin }   # 「未完成」不算完成（2026-12-30）
 # 預估接刀校正（2026-12-30 Tim：預估接刀太樂觀，依實際接刀時間慢慢調整）：全院每台等候中的急診刀每小時記一次「當時估要等幾分」（只在記憶體），
 # 接刀（叫刀、排進房開始或完成）時算實際等了幾分。out\er-cal.json 只存日期、時段（d 白班、e 小夜、n 大夜）和兩個分鐘數，不存哪一台、哪一科；只上傳各時段的倍數與台數。
-# 倍數＝(實際總分 + ErCalPrior) ÷ (預估總分 + ErCalPrior)：台數少時接近 1，不會一兩台就大幅修正；限制在 0.5～4 倍。
+# 倍數＝(實際總分 + ErCalPrior) ÷ (預估總分 + ErCalPrior)：台數少時接近 1，不會一兩台就大幅修正；限制在 1～4 倍。
+# 2027-01-01 Tim：預估還是太快。白班算出 0.54（把預估再縮短一半）是偏差：只記得到「已經接了」的刀，還在等的、等很久的都沒算進來（越慢的越晚才進紀錄）→ 不再讓校正把預估變得更早，只會往後調。
 $script:CalSnap = @{}
 $CalFile = Join-Path $OutDir 'er-cal.json'
 $script:Cal = @()
@@ -376,7 +377,7 @@ function Cal-Ratio([string]$b) {
   foreach ($r in $script:Cal) { if ($r.b -eq $b) { $p += [double]$r.p; $a += [double]$r.a; $n++ } }
   $K = 600.0; try { $K = [Math]::Max(0, [double]$Cfg.ErCalPrior) } catch {}
   if ($p + $K -le 0) { return @{ r = 1.0; n = 0 } }
-  return @{ r = [Math]::Round([Math]::Max(0.5, [Math]::Min(4.0, ($a + $K) / ($p + $K))), 2); n = $n }
+  return @{ r = [Math]::Round([Math]::Max(1.0, [Math]::Min(4.0, ($a + $K) / ($p + $K))), 2); n = $n }
 }
 function Cal-Out {
   $o = [ordered]@{ c = @($script:Cal).Count; r = [ordered]@{}; k = [ordered]@{} }
