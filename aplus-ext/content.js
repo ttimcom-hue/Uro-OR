@@ -69,6 +69,7 @@
     try {
       const v = await ho('load', { force: !!force, mem: true });
       if (!v.doc) throw new Error(v.docErr || '讀不到交班單');
+      if (v.docErr) S.msg = '⚠️ ' + v.docErr;   // 自動同步的交班單太久沒同步（伺服器 hoBrApi_）
       // 目前住院中＋即將入院（A+ 看到已入院就提示搬過去）；同一個病歷號只算一次（目前住院中優先）
       // hl＝這一列還沒接受／拒絕的 A+ 建議（黃底）：問 A+、比對重複都不算它，寫入時換成這次的新建議
       const mk = (r, tab) => ({ c: r.c, hl: r.hl || [], mrn: H.mrnOf(r.c[0]), label: H.labelOf(r.c[0]), tab }), seen = {};
@@ -516,7 +517,8 @@
         <div class="row"><input type="text" id="mydoc" placeholder="貼上自己交班單的網址 https://docs.google.com/document/d/…" style="flex:1;min-width:220px" value="${esc(S.cfg.doc ? 'https://docs.google.com/document/d/' + S.cfg.doc + '/edit' : '')}">
           <button class="p" data-savedoc>用這份交班單</button>${S.cfg.doc ? '<button data-maindoc>改回黃部長交班單</button>' : ''}</div>
         <p class="mut">用自己的交班單時，A+ 建議一樣黃底寫進去（交班網站與手機遙控只給黃部長交班單）。</p>
-        ${S.cfg.doc ? `<div class="row"><button data-mkbar>${S.cfg.bar ? '🩺 更新我的交班單側邊欄' : '🩺 在我的交班單建立側邊欄'}</button></div>
+        ${S.cfg.via === 'br' ? `<p class="mut">🔄 這份交班單用<b>自動同步（不用共用）</b>：寫入的建議先排隊，交班單的小幫手最多 5 分鐘內用黃底寫進去；入院、出院、新增病人請在 Google 文件的側邊欄按。要停用：交班單選單「🩺 交班工具 › 🔄 A+ 自動同步」。</p>` : ''}
+        ${S.cfg.doc && S.cfg.via !== 'br' ? `<div class="row"><button data-mkbar>${S.cfg.bar ? '🩺 更新我的交班單側邊欄' : '🩺 在我的交班單建立側邊欄'}</button></div>
         <p class="mut">${S.cfg.bar ? '已經建好。' : ''}側邊欄＝和黃部長交班單一樣的「🩺 交班工具」：在 Google 文件逐條接受／拒絕 A+ 的黃底建議、查舊住院、入院／出院搬列。建好後重新整理你的交班單，選單「🩺 交班工具 › 🩺 開啟交班小幫手」；第一次會請你授權（看到「Google 尚未驗證這個應用程式」時按「進階」→「前往交班單小幫手」）。之後每小時自動更新。⚡ A+ 交班書籤請在科務入口的院內小工具頁產生。</p>` : ''}</div>
         <div class="card" style="margin-left:0"><b>✏ 我的提示詞（Prompt）</b>
         <p class="mut">送給 A+我要問的提示詞，<b>跟著你的 Google 帳號</b>（換電腦、用書籤版都一樣，每個人各自的，不影響別人）。外掛會在後面自動加上輸出格式與這位病人目前的交班單內容。</p>
@@ -597,13 +599,13 @@
     }
     if (t.hasAttribute('data-run')) {
       const c = await runAll();
-      if (c && S.autoDoc && c.ok && !S.stop) { const w = await writeAll(true); S.msg = '整理完：' + c.ok + ' 位有新內容，已黃底寫進交班單 ' + w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位失敗，看各病人的訊息）' : '') + (c.err ? '；' + c.err + ' 位 A+ 失敗' : '') + (c.auto ? '；🏠 ' + c.auto + ' 位 A+ 讀不到，已搬到出院名單' : '') + '。到交班網站（手機可用）或交班單側邊欄「A+ 建議」接受或拒絕。'; render(); }
+      if (c && S.autoDoc && c.ok && !S.stop) { const w = await writeAll(true); S.msg = '整理完：' + c.ok + ' 位有新內容，' + (S.cfg.via === 'br' ? '已排入自動同步（5 分鐘內黃底寫進交班單）' : '已黃底寫進交班單') + ' ' + w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位失敗，看各病人的訊息）' : '') + (c.err ? '；' + c.err + ' 位 A+ 失敗' : '') + (c.auto ? '；🏠 ' + c.auto + ' 位 A+ 讀不到，已搬到出院名單' : '') + '。到交班網站（手機可用）或交班單側邊欄「A+ 建議」接受或拒絕。'; render(); }
       return;
     }
     if (t.hasAttribute('data-stop')) { S.stop = true; S.msg = '跑完目前這位就停'; render(); return; }
     if (t.hasAttribute('data-write')) { write(t.getAttribute('data-write'), false); return; }
     if (t.hasAttribute('data-hl')) { write(t.getAttribute('data-hl'), true); return; }
-    if (t.hasAttribute('data-hlall')) { t.disabled = true; const w = await writeAll(true); S.msg = '已用黃底寫進交班單 ' + w.ok + ' 位' + (w.bad ? '，' + w.bad + ' 位失敗（看各病人的訊息）' : '') + '。到交班網站（手機可用）或 Google 文件「🩺 交班工具」側邊欄的「A+ 建議」接受或拒絕。'; render(); return; }
+    if (t.hasAttribute('data-hlall')) { t.disabled = true; const w = await writeAll(true); S.msg = (S.cfg.via === 'br' ? '已排入自動同步，5 分鐘內用黃底寫進交班單 ' : '已用黃底寫進交班單 ') + w.ok + ' 位' + (w.bad ? '，' + w.bad + ' 位失敗（看各病人的訊息）' : '') + '。到交班網站（手機可用）或 Google 文件「🩺 交班工具」側邊欄的「A+ 建議」接受或拒絕。'; render(); return; }
     if (t.hasAttribute('data-ts')) { S.showSched = !S.showSched; render(); return; }
     if (t.hasAttribute('data-saves')) {
       const on = root.getElementById('son').checked, times = H.parseTimes(root.getElementById('stimes').value);
