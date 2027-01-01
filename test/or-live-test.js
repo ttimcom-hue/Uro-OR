@@ -258,5 +258,7 @@ console.log('各房即時進度測試通過');
 // 24 小時（2026-12-31 Tim）：預設 00:00–23:59、排程 24 小時每 15 分鐘，舊的 17 小時排程自己改
 { const ip = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'install-or-live.ps1'), 'utf8');
   assert.ok(/LiveFrom\s*=\s*'00:00'/.test(src2) && /RepetitionDuration \(New-TimeSpan -Days 1\)/.test(ip) && src2.includes("$_.Repetition.Duration -eq 'P1D'"), 'or-live 24 小時跑'); }
+// 假日（2027-01-01 Tim：沒刀卻顯示門診刀）：今天術房清單沒有常規刀 → tdv，首頁剩下前幾天的刀不算今天
+assert.ok(src2.includes("-notmatch '急|777' }).Count) { $tdv = $true }"), '今天沒有常規刀也算核對過');
 console.log('舊版不蓋新版測試通過');
 }

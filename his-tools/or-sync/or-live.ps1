@@ -250,6 +250,7 @@ function Collect([switch]$Show) {
   $tdv = $false
   try {
     $T = @(Sche-Raw $date); $ks = @{}
+    if (-not @($T | Where-Object { (Pick $_ @('type_op') 10) -notmatch '急|777' }).Count) { $tdv = $true }   # 今天術房清單查得到、但沒有常規刀（假日，只有急刀或全空）→ 首頁剩的都是前幾天的，全部不算今天（2027-01-01 Tim：假日沒刀卻顯示門診刀）
     foreach ($x in $T) {
       foreach ($pn in @($x.PSObject.Properties | Where-Object { $_.Name -match '^(scheduleid|id_?sche(dule)?|sche(dule)?_?id)$' })) { if ($pn.Value) { $ks['s|' + [string]$pn.Value] = 1 } }
       $pp = Ptag-Of $x; $ss = Pick $x @('name_med', 'name_vs') 12; if ($pp -and $ss) { $ks['p|' + $pp + '|' + $ss] = 1 }
