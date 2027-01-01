@@ -47,14 +47,12 @@ function onOpen() {
     .addItem('📝 A+ 病歷書籤（Progress / Discharge note）', 'hdShowNote')
     .addItem('🔄 A+ 自動同步（不用共用）', 'hdBrShow')
     .addSeparator()
-    .addItem('🔄 重新讀取出院名單（剛搬過出院時）', 'hdReloadMenu')
     .addItem('❓ 使用說明', 'hdShowHelp')
     .addToUi();
 }
 function onInstall() { onOpen(); }
 function hdShow() { DocumentApp.getUi().showSidebar(HtmlService.createHtmlOutput(hdHtml_()).setTitle('交班小幫手')); }
 function hdReload() { hdDc_(true); return true; }
-function hdReloadMenu() { hdReload(); DocumentApp.getUi().alert('已重新讀取「已出院名單」。'); }
 // 使用說明（選單與側邊欄「❓」共用）
 const HD_HELP = [
   ['👤 這位病人', '在表格裡點一下病人那一列（第一格要有 7–9 碼病歷號）。側邊欄自動查「已出院名單」各月份和癌症討論會，有紀錄會跳黃色「🔔 找到紀錄」。按「↧ 帶入」寫進這一列；帶入只接在格子後面，不會蓋掉原本的字，帶過的不會重複。'],
@@ -358,28 +356,29 @@ function hdHtml_() {
   'body{font:13px/1.5 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:10px;color:#1f2937}' +
   'h3{margin:0 0 6px;font-size:14px}.note{color:#6b7280;font-size:12px}.card{border:1px solid #e5e7eb;border-radius:8px;padding:8px;margin:8px 0;background:#fff}' +
   '.hit{background:#fef3c7;border:1px solid #f59e0b;border-radius:8px;padding:8px;margin:6px 0;font-weight:600}' +
-  '.btn{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit}.btn.p{background:#2563eb;color:#fff;border-color:#2563eb}.btn:disabled{opacity:.5;cursor:default}' +
+  '.btn{border:1px solid #d1d5db;background:#fff;border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit}.btn.p{background:#0b5563;color:#fff;border-color:#0b5563}.btn:disabled{opacity:.5;cursor:default}' +
   '.pre{white-space:pre-wrap;font-size:12px;background:#f9fafb;border-radius:6px;padding:4px 6px;margin:4px 0;max-height:160px;overflow:auto}' +
   'label.ck{display:block;font-size:12px;margin:1px 0}.ok{color:#047857}.err{color:#b91c1c}.chip{display:inline-block;font-size:11px;border-radius:9px;padding:0 6px;background:#e0e7ff;margin-left:4px}' +
-  '.sr{display:block;width:100%;text-align:left;margin:3px 0}#msg{position:sticky;top:0}' +
+  '.sr{display:block;width:100%;text-align:left;margin:3px 0}#msg{position:sticky;top:0;z-index:1}.grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:4px 0}.grid .btn{text-align:left;padding:5px 6px;font-size:12px}' +
+  'details.card>summary{cursor:pointer;list-style:none}details.card>summary::-webkit-details-marker{display:none}details.card[open]>summary{margin-bottom:4px}' +
   '.sg{background:#fffbe6;border:1px solid #f0d77a}.si{display:flex;gap:4px;align-items:flex-start;margin:3px 0}.si .tx{flex:1;background:#fff2a8;border-radius:4px;padding:1px 4px;white-space:pre-wrap;font-size:12px}.si .btn{padding:1px 6px}.cn{font-size:11px;color:#6b7280}' +
   '.sec{border-top:1px solid #e5e7eb;padding:8px 0 4px;margin-top:4px}#msg+.sec{border-top:0}.st{font-weight:700;font-size:12px;color:#374151;letter-spacing:.5px;margin-bottom:4px;cursor:default}details.sec>summary{cursor:pointer}' +
   '.steps{margin:4px 0;padding-left:18px;color:#374151;font-size:12px}' +
   '.mv{background:#f0fdf4;border-color:#86efac}.row2{display:flex;gap:4px;margin-top:4px}.row2 input{flex:1;min-width:0}input{font:inherit;border:1px solid #d1d5db;border-radius:6px;padding:4px 6px;box-sizing:border-box}</style></head><body>' +
   '<div id="msg"></div>' +
-  // ① 這位病人（主要功能）
-  '<div class="sec"><div class="st">👤 這位病人</div><div id="here"><p class="note">讀取中…</p></div><div id="res"></div><div id="mv"></div></div>' +
-  // ② A+ 建議（有才展開）
-  '<div class="sec"><div class="st">🟨 A+ 建議</div><div id="sug"></div></div>' +
-  // ③ 整個分頁
-  '<div class="sec"><div class="st">🔍 整個分頁</div><button class="btn" id="scan">🔍 掃描這個分頁的病人</button><div id="scanres"></div></div>' +
-  // ④ 其他工具（收合）
+  // ① 這位病人（主要功能）：名字 → 入院／出院 → 以前住院、癌症討論會
+  '<div class="sec"><div class="st">👤 這位病人</div><div id="here"><p class="note">讀取中…</p></div><div id="mv"></div><div id="res"></div></div>' +
+  // ② A+ 建議（沒有就一行）
+  '<div class="sec" id="sug"></div>' +
+  // ③ 其他工具（收合）
   '<details class="sec"><summary class="st">🔧 其他工具</summary>' +
-  '<button class="btn sr" id="sites" title="用這個 Google 帳號自動登入，開刀房調度板、科務入口、交班網站…">🔗 開網站（已登入）</button>' +
-  '<button class="btn sr" id="bmk" title="做一個已含登入的書籤，拖到書籤列，在院內 A+巡房大聯盟按一下就能用">⚡ A+ 交班書籤（不用登入）</button>' +
-  '<button class="btn sr" id="eprbm" title="病歷系統用的書籤：跑完新病人交班單直接貼進交班單">📋 病歷匯出書籤</button>' +
-  '<button class="btn sr" id="notebm" title="在 A+巡房大聯盟產生 Progress note 與 Discharge note，分段一鍵複製">📝 A+ 病歷書籤</button>' +
-  '<button class="btn sr" id="rl" title="剛把病人搬到出院名單時">🔄 重新讀取出院名單</button>' +
+  '<button class="btn sr" id="scan" title="列出這個分頁裡有舊住院或癌症討論會紀錄的病人">🔍 掃描這個分頁的病人</button><div id="scanres"></div>' +
+  '<div class="grid"><button class="btn" id="sites" title="用這個 Google 帳號自動登入，開刀房調度板、科務入口、交班網站…">🔗 開網站</button>' +
+  '<button class="btn" id="bmk" title="做一個已含登入的書籤，拖到書籤列，在院內 A+巡房大聯盟按一下就能用">⚡ A+ 交班書籤</button>' +
+  '<button class="btn" id="eprbm" title="病歷系統用的書籤：跑完新病人交班單直接貼進交班單">📋 病歷匯出書籤</button>' +
+  '<button class="btn" id="notebm" title="在 A+巡房大聯盟產生 Progress note 與 Discharge note，分段一鍵複製">📝 A+ 病歷書籤</button>' +
+  '<button class="btn" id="brsync" title="自己的交班單不想共用給科務入口時，用你的帳號每 5 分鐘同步 A+ 建議">🔄 A+ 自動同步</button>' +
+  '<button class="btn" id="rl" title="剛把病人搬到出院名單時">↻ 重讀出院名單</button></div>' +
   '<button class="btn sr" id="help">❓ 使用說明</button></details>' +
   '<script>' + hdClient_.toString() + ';hdClient_();</script></body></html>';
 }
@@ -389,8 +388,7 @@ function hdClient_() {
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var H = null, LK = {}, busy = false, slow = 0, lastKey = null, mvKey = null;
-  var GUIDE = '<ol class="steps"><li>在交班單表格裡<b>點一下病人那一列</b></li><li>有舊住院／癌症討論會會跳 <b>🔔 找到紀錄</b>，按「↧ 帶入」</li>' +
-    '<li>即將入院 → <b>🛏 入院</b>；目前住院中 → <b>🏠 出院</b></li></ol>';
+  var GUIDE = '<p class="note">在交班單表格裡<b>點一下病人那一列</b>：這裡會出現入院／出院，有舊住院或癌症討論會會跳 🔔 可一鍵帶入。</p>';
   function call(fn, args, ok, bad) { var r = google.script.run.withSuccessHandler(ok).withFailureHandler(bad || function (e) { msg('err', e.message || e); }); r[fn].apply(r, args || []); }
   function msg(k, t) { $('msg').innerHTML = t ? '<div class="card ' + k + '">' + esc(t) + '</div>' : ''; if (t) setTimeout(function () { $('msg').innerHTML = ''; }, k === 'err' ? 12000 : 4000); }
   function poll() {
@@ -436,16 +434,16 @@ function hdClient_() {
     if (v.ccErr) out.push('<p class="note err">' + esc(v.ccErr) + '</p>');
     if (v.cancer) {
       var done = String(c[2]).indexOf('【癌症討論會') >= 0;
-      out.push('<div class="card"><b>🎗 癌症討論會</b>' + (done ? '<span class="chip">已帶入</span>' : '') + '<div class="pre">' + esc([v.cc.pi, v.cc.plan].filter(Boolean).join('\n')) + '</div>' +
-        '<button class="btn p" data-cc="1"' + (done ? ' disabled' : '') + '>↧ 帶入（PI＋Plan）</button></div>');
+      out.push((done ? '<details class="card"><summary><b>🎗 癌症討論會</b><span class="chip">已帶入</span></summary>' : '<div class="card"><b>🎗 癌症討論會</b>') + '<div class="pre">' + esc([v.cc.pi, v.cc.plan].filter(Boolean).join('\n')) + '</div>' +
+        (done ? '</details>' : '<button class="btn p" data-cc="1">↧ 帶入（PI＋Plan）</button></div>'));
     }
     prev.forEach(function (x, i) {
       var done = String(c[4]).indexOf('（前次 ' + x.m + ' 住院）') >= 0;
-      out.push('<div class="card"><b>🏥 ' + esc(x.m) + ' 住院</b>' + (done ? '<span class="chip">已帶入</span>' : '') +
+      out.push((done ? '<details class="card"><summary><b>🏥 ' + esc(x.m) + ' 住院</b><span class="chip">已帶入</span></summary>' : '<div class="card"><b>🏥 ' + esc(x.m) + ' 住院</b>') +
         '<div class="pre">' + esc(short(x.c[2], 3)) + (x.c[4] ? '\n— ' + esc(short(x.c[4], 2)) : '') + '</div>' +
         '<details><summary class="note">看全部、選要帶的欄位</summary>' +
         [1, 2, 3, 4, 5, 6].map(function (j) { return x.c[j] && String(x.c[j]).trim() ? '<label class="ck"><input type="checkbox" data-i="' + i + '" data-j="' + j + '"' + (j <= 3 ? ' checked' : '') + '> <b>' + COLS[j] + '</b></label><div class="pre">' + esc(x.c[j]) + '</div>' : ''; }).join('') +
-        '</details><button class="btn p" data-prev="' + i + '"' + (done ? ' disabled' : '') + '>↧ 帶入這次住院</button> <span class="note">預設：PH、PI、Drain</span></div>');
+        '</details>' + (done ? '</details>' : '<button class="btn p" data-prev="' + i + '">↧ 帶入這次住院</button> <span class="note">預設：PH、PI、Drain</span></div>'));
     });
     $('res').innerHTML = out.join(''); $('res')._prev = prev;
   }
@@ -456,9 +454,9 @@ function hdClient_() {
   function sgScan() { if (sgBusy) return; sgBusy = true; call('hdSugScan', [], function (v) { sgBusy = false; SG = v || []; sgDraw(); }, function () { sgBusy = false; }); }
   function sgDraw() {
     var n = 0; SG.forEach(function (p) { n += p.items.length; });
-    if (!n) { $('sug').innerHTML = '<p class="note">沒有待確認的 A+ 建議 <button class="btn" data-sgr="1" title="重新掃描">↻</button></p>'; return; }
+    if (!n) { $('sug').innerHTML = '<p class="note">🟨 沒有待確認的 A+ 建議 <button class="btn" data-sgr="1" title="重新掃描">↻</button></p>'; return; }
     var h = '<div class="card sg"><h3>🟨 A+ 建議待確認：' + SG.length + ' 位、' + n + ' 行 <button class="btn" data-sgr="1" title="重新掃描">↻</button></h3>' +
-      '<div class="note">黃底＝A+ 交班小幫手寫進來、還沒確認的行。✅ 接受（去掉黃底）／✕ 拒絕（刪掉）。也可以直接在文件裡改字再接受。</div>' +
+      '<div class="note">✅ 接受＝去黃底、✕ 拒絕＝刪掉；也可以先在文件裡改字再接受。</div>' +
       '<button class="btn p" data-sgall="1">✅ 全部接受</button>';
     SG.forEach(function (p, k) {
       var nm = String(p.key || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 2).join(' ');
@@ -512,6 +510,7 @@ function hdClient_() {
     else if (b.id === 'bmk') call('hdShowBm', []);
     else if (b.id === 'eprbm') call('hdShowEpr', []);
     else if (b.id === 'notebm') call('hdShowNote', []);
+    else if (b.id === 'brsync') call('hdBrShow', []);
     else if (b.id === 'help') call('hdShowHelp', []);
     else if (b.id === 'scan') { $('scanres').innerHTML = '<p class="note">掃描中…</p>'; call('hdScan', [], function (s) {
       $('scanres').innerHTML = (s.ccErr ? '<p class="note err">' + esc(s.ccErr) + '</p>' : '') + '<p class="note">' + esc(s.title) + '：' + s.list.length + ' 人有紀錄</p>' +
