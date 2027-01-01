@@ -160,7 +160,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
  </details>
  <details>
   <summary>下載不了／不能自動更新</summary>
-  <p>醫院擋網站時改用 <a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">整個 repo 的 ZIP</a>，裡面的 <code>aplus-ext</code> 資料夾就是外掛。不能自動更新時，重新下載覆蓋同一個資料夾，到 <code>chrome://extensions</code> 按外掛的 ↻，再重新整理 A+巡房大聯盟。Chrome 跳出「停用開發人員模式擴充功能」按「取消」。</p>
+  <p>醫院擋網站、上面的按鈕下載失敗時，改從 GitHub 直接下載 <a id="dlgh" href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/aplus-ext-zip.zip">外掛 ZIP</a>（永遠是最新版），解壓後裡面的 <code>aplus-ext</code> 資料夾就是外掛，和按鈕下載的一樣。不能自動更新時，重新下載覆蓋同一個資料夾，到 <code>chrome://extensions</code> 按外掛的 ↻，再重新整理 A+巡房大聯盟。Chrome 跳出「停用開發人員模式擴充功能」按「取消」。</p>
  </details>
  <details id="hoxbm">
   <summary>⚡ 臨時在別台電腦用（不安裝）</summary>
@@ -610,7 +610,7 @@ async function extFiles(){let last;
 $('#dl').onclick=async()=>{const b=$('#dl'),m=$('#dlmsg');b.disabled=true;m.textContent='準備中…';
  try{const{files,ver}=await extFiles(),blob=ZIP.build(files),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='aplus-ext.zip';document.body.appendChild(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載 v'+ver+'（'+files.length+' 個檔案）'}
- catch(e){m.textContent='下載失敗：'+e.message+'，請改用下面整個 repo 的 ZIP'}
+ catch(e){m.textContent='下載失敗：'+e.message+'，請改用下面「下載不了」的 GitHub 外掛 ZIP'}
  b.disabled=false};
 document.addEventListener('click',async e=>{const c=e.target.closest('[data-copy]');if(!c)return;try{await navigator.clipboard.writeText(c.dataset.copy);c.textContent='已複製'}catch(x){prompt('複製這個網址',c.dataset.copy)}});
 

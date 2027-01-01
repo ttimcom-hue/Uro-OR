@@ -1,0 +1,46 @@
+# A+ 交班小幫手從 GitHub 直接下載的 ZIP：外掛（aplus-ext/）一改就重新打包，推到 aplus-ext-zip 分支（只放外掛、每次蓋掉）。
+# 固定下載網址：https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/aplus-ext-zip.zip
+# 醫院擋 github.io 時 aplus.html 的「⬇ 下載外掛」會失敗，改用這個網址；解壓後裡面的 aplus-ext 資料夾和按鈕下載的一樣。
+name: 打包 A+ 外掛 ZIP
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'aplus-ext/**'
+      - '.github/scripts/pack-aplus-ext.js'
+      - '.github/workflows/aplus-ext-zip.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: aplus-ext-zip
+  cancel-in-progress: false
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 打包並推到 aplus-ext-zip 分支
+        run: |
+          set -e
+          out="$RUNNER_TEMP/zip"
+          node .github/scripts/pack-aplus-ext.js "$out"
+          ver=$(node -p "require('./aplus-ext/manifest.json').version")
+          cd "$out"
+          git init -q -b aplus-ext-zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "A+ 交班小幫手 v$ver（來自 main ${GITHUB_SHA::7}）"
+          new=$(git rev-parse HEAD^{tree})
+          old=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/aplus-ext-zip | cut -f1)
+          if [ -n "$old" ]; then
+            git fetch -q --depth=1 "https://x-access-token:${{ github.token }}@${GITHUB_SERVER_URL#https://}/$GITHUB_REPOSITORY" aplus-ext-zip
+            if [ "$(git rev-parse FETCH_HEAD^{tree})" = "$new" ]; then echo "內容沒變，不用更新"; exit 0; fi
+          fi
+          git push -f "https://x-access-token:${{ github.token }}@${GITHUB_SERVER_URL#https://}/$GITHUB_REPOSITORY" aplus-ext-zip
+          echo "已更新 v$ver：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/refs/heads/aplus-ext-zip.zip"
