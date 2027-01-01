@@ -537,8 +537,11 @@ function hdBmHref_(v) {
   return 'javascript:' + encodeURIComponent(src);
 }
 // 用連線金鑰＋這個人的 Google 身分 token 呼叫科務入口（hdtok 產生書籤、hdrevoke 作廢）
+// 這份交班單有沒有連線金鑰：黃部長交班單有（科務入口 Updater 放的 HandoffLink）；其他主治自己裝的交班單沒有（他們看得到專案內容，不放）
+function hdHasKey_() { return typeof HD_LINK_KEY !== 'undefined' && !!HD_LINK_KEY; }
+const HD_TOOLS_URL = 'https://ttimcom-hue.github.io/Uro-OR/aplus.html#aplus';
 function hdLinkPost_(action) {
-  if (typeof HD_LINK_KEY === 'undefined' || !HD_LINK_KEY) throw new Error('還沒啟用：這份交班單沒有連線金鑰。其他主治自己的交班單請到科務入口院內小工具頁（A+ 交班小幫手 › ⚡ 臨時在別台電腦用）產生已登入的書籤；黃部長交班單請管理者在科務入口試算表選單「🔄 程式更新 › 立即從 GitHub 更新」，再重新整理交班單。');
+  if (typeof HD_LINK_KEY === 'undefined' || !HD_LINK_KEY) throw new Error('這份交班單不能從這裡產生登入：書籤請到科務入口院內小工具頁產生（' + HD_TOOLS_URL + '）。');
   const r = UrlFetchApp.fetch(HD_SYNC_URL, { method: 'post', contentType: 'text/plain;charset=utf-8', muteHttpExceptions: true,
     payload: JSON.stringify({ action: action, key: HD_LINK_KEY, id_token: ScriptApp.getIdentityToken() }) });
   let j; try { j = JSON.parse(r.getContentText()); } catch (e) { throw new Error('科務入口沒有回應（' + r.getResponseCode() + '），請稍後再試'); }
@@ -555,7 +558,14 @@ const HD_SITE_BASE = 'https://ttimcom-hue.github.io/Uro-OR/';
 const HD_SITES = [['index.html', '🏥 刀房調度板'], ['hub.html', '🏠 科務入口'], ['handoff.html', '🩺 交班網站'], ['cancer.html', '🎗 癌症討論會'], ['roster.html', '📅 住院醫師排班'], ['calendar.html', '🗓 行事曆']];
 function hdSiteCode() { return hdLinkPost_('hdcode'); }
 function hdSiteUrl_(page, code) { return HD_SITE_BASE + page + '?lc=' + encodeURIComponent(code); }
-function hdShowSites() { DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(hdSitesHtml_()).setWidth(360).setHeight(400), '🔗 開網站（已登入）'); }
+function hdShowSites() { DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(hdHasKey_() ? hdSitesHtml_() : hdSitesPlain_()).setWidth(360).setHeight(400), hdHasKey_() ? '🔗 開網站（已登入）' : '🔗 開網站'); }
+// 沒有連線金鑰的交班單（其他主治自己裝的）：直接開網站，網站自己用 Google 帳號登入
+function hdSitesPlain_() {
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
+  '.b{display:block;margin:6px 0;padding:9px 12px;border:1px solid #0b5563;color:#0b5563;border-radius:10px;font-size:15px;font-weight:700;text-decoration:none}.b:hover{background:#ecfeff}.note{color:#6b7280;font-size:12px}</style></head><body>' +
+  HD_SITES.map(function (s) { return '<a class="b" href="' + HD_SITE_BASE + s[0] + '">' + s[1] + '</a>'; }).join('') +
+  '<p class="note">在新分頁開啟；第一次要用 Google 帳號登入，之後 30 天不用。</p></body></html>';
+}
 function hdSitesHtml_() {
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
   '.b{display:block;width:100%;margin:6px 0;padding:9px 12px;border:1px solid #0b5563;background:#fff;color:#0b5563;border-radius:10px;font:inherit;font-size:15px;font-weight:700;text-align:left;cursor:pointer}' +
@@ -579,7 +589,14 @@ function hdSitesClient_() {
     list.appendChild(b);
   });
 }
-function hdShowBm() { DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(hdBmHtml_()).setWidth(420).setHeight(380), '⚡ A+ 交班書籤'); }
+function hdShowBm() { DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(hdHasKey_() ? hdBmHtml_() : hdBmGo_()).setWidth(420).setHeight(hdHasKey_() ? 380 : 220), '⚡ A+ 交班書籤'); }
+// 沒有連線金鑰的交班單：書籤改到院內小工具頁產生（一樣是已登入、30 天），不跳錯誤
+function hdBmGo_() {
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
+  '.bm{display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 16px;font-size:15px;font-weight:700;text-decoration:none}.note{color:#6b7280;font-size:12px}</style></head><body>' +
+  '<p>這份交班單的書籤在科務入口產生：</p><p><a class="bm" target="_blank" href="' + HD_TOOLS_URL + '">⚡ 開院內小工具頁產生書籤</a></p>' +
+  '<p class="note">登入後按「⚡ 產生已登入的書籤」，拖到書籤列。書籤跟著你的帳號，寫到哪份交班單看 A+ 面板「⚙ 設定」。</p></body></html>';
+}
 function hdBmHtml_() {
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
   '.bm{display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 16px;font-size:16px;font-weight:700;text-decoration:none;cursor:grab}' +
