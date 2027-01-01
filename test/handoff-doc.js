@@ -119,8 +119,12 @@ assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' },
 {
   let sent = null, reply = { ok: true, value: { token: 'TOK123', exp: Date.now() + 12 * 3600e3, me: { name: '測試醫師' } } };
   Object.assign(ctx, { ScriptApp: { getIdentityToken: () => 'IDT' }, UrlFetchApp: { fetch: (u, o) => { sent = { u, b: JSON.parse(o.payload) }; return { getResponseCode: () => 200, getContentText: () => JSON.stringify(reply) }; } } });
-  assert.throws(() => ctx.hdAplusBm(), /還沒啟用/, '沒有連線金鑰時提示管理者');
-  vm.runInContext("var HD_LINK_KEY='KEY1';", ctx);
+  assert.throws(() => ctx.hdAplusBm(), /院內小工具頁/, '沒有連線金鑰時指到院內小工具頁');
+  // 其他主治自己裝的交班單（沒有連線金鑰）：⚡ 書籤改開院內小工具頁、🔗 開網站直接連，不跳錯誤
+  assert.strictEqual(ctx.hdHasKey_(), false);
+  { const g = ctx.hdBmGo_(); assert.ok(g.includes('aplus.html#aplus') && !/hdAplusBm/.test(g), '沒金鑰的書籤對話框只連到院內小工具頁');
+    const sp = ctx.hdSitesPlain_(); assert.ok(sp.includes('index.html') && sp.includes('hub.html') && !/hdSiteCode|lc=/.test(sp), '沒金鑰的開網站直接連'); }
+  vm.runInContext("var HD_LINK_KEY='KEY1';", ctx); assert.strictEqual(ctx.hdHasKey_(), true);
   const v = ctx.hdAplusBm();
   assert.ok(/script\.google\.com\/macros\/s\/.+\/exec$/.test(sent.u));
   assert.deepStrictEqual(sent.b, { action: 'hdtok', key: 'KEY1', id_token: 'IDT' });
