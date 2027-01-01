@@ -48,6 +48,8 @@ var HOX = (function () {
     '- Plan：已排定的檢查、會診與時間，待決定的事（手術寫在 Treatment）。'
   ].join('\n');
   // 交班單這位病人的 6 欄幾乎都是空的（新入院）
+  // 一次貼多位病歷號：抓所有獨立的 8 碼數字（換行、空白、逗號都可以；HIS 名單的 7 碼入院日不算），不重複
+  const mrns = t => { const o = []; String(t || '').replace(/(^|\D)(\d{8})(?=\D|$)/g, (_, a, m) => { if (o.indexOf(m) < 0) o.push(m); return ''; }); return o; };
   const isBlank = row => (row || []).slice(1, 7).join('').replace(/\s+/g, '').length < 15;
 
   // 組「A+我要問」要送出的問題：prompt＋輸出格式＋這位病人目前的交班單（病人原始資料由 A+ 頁面自己放在問題前面）
@@ -443,6 +445,6 @@ var HOX = (function () {
       await new Promise(r => setTimeout(r, wait == null ? 1500 : wait));
     }
   }
-  return { gsFetch, parseTimes, nextAt, COLS, DEFAULT_PROMPT, NOTE_PROMPTS, parseNote, mrnOf, labelOf, question, parse, merge, suggest, apply, strip, plan, snapOf, remember, noteDrop, wasGone, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, FULL };
+  return { gsFetch, parseTimes, nextAt, COLS, DEFAULT_PROMPT, NOTE_PROMPTS, parseNote, mrnOf, labelOf, question, parse, merge, suggest, apply, strip, plan, snapOf, remember, noteDrop, wasGone, norm, isDup, tidy, dayKey, dayOld, opKey, opOld, status, ymdOf, isBlank, mrns, FULL };
 })();
 if (typeof module !== 'undefined') module.exports = HOX;
