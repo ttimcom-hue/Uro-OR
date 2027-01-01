@@ -11,7 +11,7 @@ const ctx = {
   LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }), getUserLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {} }) },
   ContentService: { createTextOutput: t => ({ t, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
   ScriptApp: { getService: () => ({ getUrl: () => EXEC }) },
-  HtmlService: { createHtmlOutput: h => { const o = { h, setTitle: () => o, addMetaTag: () => o, setXFrameOptionsMode: () => o }; return o; }, XFrameOptionsMode: { ALLOWALL: 1 } },
+  HtmlService: { createHtmlOutput: h => { const o = { h, setTitle: () => o, setFaviconUrl: u => (o.fav = u, o), addMetaTag: () => o, setXFrameOptionsMode: () => o }; return o; }, XFrameOptionsMode: { ALLOWALL: 1 } },
   Utilities: {
     formatDate: d => d.toISOString().slice(0, 10), getUuid: () => String(Math.random()),
     computeDigest: (a, s) => Array.from(require('crypto').createHash('sha256').update(String(s)).digest()).map(b => b > 127 ? b - 256 : b),
