@@ -465,10 +465,16 @@ const server = http.createServer((req, res) => {
       assert.strictEqual(await ord(), '假丑,假寅', '新的手動順序算');
       assert.ok(/手動順序/.test(await p.textContent('main')) && await p.$('[data-act="erAuto"]'), '手動時標出來、可回到自動');
       await p.click('[data-act="erAuto"]'); assert.strictEqual(await ord(), '假寅,假丑', '回到自動'); }
-    // 智慧手術室對不到的急診刀（2027-01-01 Tim：第一台沒有順位和預估）：用全院台數粗估、標出已經沒有這台
-    { const L0 = db['er/list']; L0.items.push({ id: 'gone1', s: '假卯', p: 'PCNL', t: 'urgent', st: 'wait', ad: orLive.date, at: '03:00', src: '智慧手術室', lvK: '', ts: Date.now() + 9e3 }); db['er/list'] = L0;
+    // 智慧手術室查不到的急診刀移到已完成（2027-01-01 Tim），手動新增的不動，又查到就移回來
+    { const L0 = db['er/list']; L0.items.push({ id: 'gone1', s: '假卯', p: 'PCNL', t: 'urgent', st: 'wait', ad: orLive.date, at: '03:00', src: '智慧手術室', lvK: '', ts: Date.now() + 9e3 }, { id: 'man1', s: '假辰', p: 'URS', t: 'general', st: 'wait', ad: orLive.date, at: '04:00', ts: Date.now() + 9e3 }); db['er/list'] = L0; orLive = Object.assign({}, orLive, { ts: Date.now() + 485 });
       await p.click('[data-act="tab"][data-k="plan"]'); await p.click('[data-act="tab"][data-k="er"]'); await p.waitForTimeout(800);
-      const t = await p.textContent('main'); assert.ok(/智慧手術室對不到這台，依全院緊急刀台數粗估/.test(t) && /智慧手術室已經沒有這台/.test(t), '對不到的也有預估：' + t.slice(0, 1500)); }
+      await p.evaluate(async () => { await liveCheck(true); liveErSync(); });
+      let it = await p.evaluate(() => erSorted()); const g = it.find(e => e.id === 'gone1');
+      assert.ok(g.st === 'done' && g.lvX, '查不到的移到已完成：' + JSON.stringify(g)); assert.strictEqual(it.find(e => e.id === 'man1').st, 'wait', '手動新增的不動');
+      orLive = Object.assign({}, orLive, { ts: Date.now() + 490, erq: orLive.erq.concat([{ r: 'ER', s: '假卯', op: 'PCNL', t: '急診(緊急)', st: '未開始', ps: '03:00', ad: orLive.date, q: 9 }]) });
+      await p.evaluate(async () => { await liveCheck(true); liveErSync(); });
+      it = await p.evaluate(() => erSorted()); const g2 = it.find(e => e.id === 'gone1');
+      assert.ok(g2.st === 'wait' && !g2.lvX && it.filter(e => e.s === '假卯').length === 1, '又查到就移回來、不重複：' + JSON.stringify(it.filter(e => e.s === '假卯'))); }
     { const fs0 = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); const h = await p.evaluate(() => erPredCell(null, 0, { st: 'room', lvR: '18' }) + '|' + erPredCell({ t: 600, pos: 2, how: 'x' }, 1, {}));
       assert.ok(/🔴 R18 手術中/.test(h) && !/已排房/.test(h), '進行中的急診刀：紅點＋房號：' + h);
       const u = await p.evaluate(() => erPredCell({ t: 600, pos: 2, how: 'x' }, 3, { t: 'general', st: 'wait', ad: '2020-01-01', at: '08:00' }));
