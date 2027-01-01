@@ -49,7 +49,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
 </style>
 </head>
 <body>
-<header><a href="hub.html" style="text-decoration:none;font-size:14px;opacity:.85">← 科務入口</a><h1>🧰 院內小工具</h1>
+<header><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><a href="hub.html" style="text-decoration:none;font-size:14px;opacity:.85">← 科務入口</a><span id="abadge"></span></div><h1>🧰 院內小工具</h1>
 <div style="opacity:.85;font-size:14px">在院內電腦用：點上面的工具，照 1、2、3 做就好</div></header>
 <main>
 
@@ -643,6 +643,7 @@ function rq(){if(!HOXQ)return;let el=$('#hoxq');if(!el){el=document.createElemen
  if(ok)ok.onclick=async()=>{ok.disabled=true;try{const c=await AUTH.code();HOXQ_ORIGINS.forEach(o=>{try{window.opener.postMessage({hoxCode:c},o)}catch(e){}});
    sessionStorage.removeItem('hoxq');qmsg='✔ 已送出，A+ 面板會自動登入。這個視窗馬上關閉。';rq();setTimeout(()=>window.close(),1500)}catch(x){qmsg='產生失敗，請重新登入科務入口再試，或改用登入碼。';rq()}}}
 window.addEventListener('auth:change',()=>{if(!window.AUTH||!AUTH.signedIn())hoxTok=null;rc();rq();rt()});
+{const bd=()=>{const e=document.getElementById('abadge');if(e&&window.AUTH)e.innerHTML=AUTH.badge('hub.html#me')};addEventListener('auth:change',bd);bd()}   // 標題列的登入／頭像（和其他網站一樣）
 if(window.AUTH)AUTH.init(SYNC_URL,'').then(()=>{rc();rq();rt()},()=>{rc();rq();rt()});rc();rq();rt();
 /* 網址帶 #report、#train、#or-sync 等收起來的區塊時自動展開並捲過去 */
 function openHash(){const id=decodeURIComponent(location.hash.slice(1));const el=id&&document.getElementById(id);if(!el)return;let d=el.parentElement;while(d){if(d.tagName==='DETAILS')d.open=true;d=d.parentElement}el.scrollIntoView()}
