@@ -23,7 +23,7 @@ if(/[?&]site=/.test(location.search)&&!window.QSITE&&window.OR_HOST!=='gas'&&!do
 <script>/* 兩個入口：surg.html?exam=surg＝外專讀書、?exam=atls＝ATLS 讀書（名稱、圖示、加到主畫面各自一套，題庫和程式共用）；沒帶 exam 就和以前一樣可以切換 */
 window.SEXAM=window.QSITE?null:({surg:{id:'surg',name:'外專讀書',icon:'surg-',other:['atls','ATLS']},atls:{id:'atls',name:'ATLS 讀書',icon:'surg-atls-',other:['surg','外專']}})[(location.search.match(/[?&]exam=(\w+)/)||[])[1]]||null;
 if(window.SEXAM)(function(X){document.title=X.name;var Q=function(s){return document.querySelector(s)},m=Q('link[rel=manifest]'),a=Q('link[rel=apple-touch-icon]'),t=Q('meta[name=apple-mobile-web-app-title]');
-if(m)m.href='surg-'+(X.id==='atls'?'atls':'board')+'.webmanifest';if(a)a.href=X.icon+'apple-touch-icon.png?v=1';if(t)t.content=X.name})(window.SEXAM);</script>
+if(m)m.href='surg-'+(X.id==='atls'?'atls':'board')+'.webmanifest';if(a)a.href=X.icon+'apple-touch-icon.png?v=1';var fi=Q('link[rel=icon]');if(fi&&X.id==='atls')fi.href='surg-atls-icon-192.png?v=1';if(t)t.content=X.name})(window.SEXAM);</script>
 <link rel="preconnect" href="https://script.google.com" crossorigin><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f3f7f7,#0c1314);--card:light-dark(#fff,#152022);--ink:light-dark(#122a2e,#e3f0f1);--mut:light-dark(#5c7378,#93aaae);--line:light-dark(#d8e4e5,#26393c);--acc:light-dark(#17616e,#3aa3b5);--soft:light-dark(#e2f0f2,#173238);--ok:light-dark(#17774c,#4cc08a);--okbg:light-dark(#e2f4ea,#123224);--bad:light-dark(#c03434,#ff8a8a);--badbg:light-dark(#fde8e8,#3b1717)}
@@ -538,7 +538,7 @@ if(early){useCache();render();go()}
 AUTH.init(SYNC_URL).then(()=>{if(AUTH.signedIn()){if(!early)go()}else render()});
 /* 加到主畫面、分享、toast() 在共用的 site.js */
 window.SITE=Object.assign(window.SITE||{},QS?{page:'surg-site',title:QS.name,icon:'study-apple-touch-icon.png?v=2',shareLink:()=>location.origin+location.pathname+'?site='+QS.code}:SX?{page:'surg.html',q:'exam='+SX.id,title:SX.name,icon:SX.icon+'apple-touch-icon.png?v=1'}:{page:'surg.html',title:'外科讀書：外專＋ATLS',icon:'surg-apple-touch-icon.png?v=1'});
-if(SX){$('h1').textContent=SX.name;const h=document.documentElement;if(h.classList.contains('hasico'))h.style.setProperty('--ico',`url(${new URL(SX.icon+'icon-192.png',location.href).href.split('#')[0]})`)}
+if(SX){$('h1').textContent=SX.name;const h=document.documentElement;if(h.classList.contains('hasico'))h.style.setProperty('--ico',`url(${window.OR_HOST==='gas'?'https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/'+SX.icon+'icon-192.png':new URL(SX.icon+'icon-192.png',location.href).href.split('#')[0]})`)}
 function isStand(){try{return matchMedia('(display-mode: standalone)').matches||!!navigator.standalone}catch(e){return false}}
 </script>
 </body>

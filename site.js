@@ -56,9 +56,9 @@ header h1{letter-spacing:.02em}header .hrow{align-items:center}
  header .tabs a,header .tabs button{padding:9px 12px!important;font-size:14px!important}
  .tabs.tabs-more{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 36px),transparent)}
 }`;(document.head||document.documentElement).appendChild(st)}catch(e){}
-/* 標題列圖示：檔名對應的 App 圖示；Google 網址版沒有圖檔路徑，就只顯示標題 */
-try{const f=(location.pathname.split('/').pop()||'index.html').replace('.html',''),p={index:'',hub:'hub-',meeting:'meeting-',calendar:'calendar-',roster:'roster-',cancer:'cancer-',handoff:'handoff-',study:'study-',surg:'surg-',research:'research-'}[f];
- if(p!==undefined&&/^http/.test(location.protocol)&&!/google/.test(location.hostname)){const h=document.documentElement;h.classList.add('hasico');h.style.setProperty('--ico','url('+dir()+p+'icon-192.png)')}}catch(e){}
+/* 標題列圖示：檔名對應的 App 圖示；Google 網址版（OR_PAGE）改從 jsDelivr 拿同一張圖 */
+try{const G=window.OR_HOST==='gas',f=G?({board:'index'})[window.OR_PAGE]||window.OR_PAGE:(location.pathname.split('/').pop()||'index.html').replace('.html',''),p={index:'',hub:'hub-',meeting:'meeting-',calendar:'calendar-',roster:'roster-',cancer:'cancer-',handoff:'handoff-',study:'study-',surg:'surg-',research:'research-'}[f];
+ if(p!==undefined&&/^http/.test(location.protocol)&&(G||!/google/.test(location.hostname))){const h=document.documentElement;h.classList.add('hasico');h.style.setProperty('--ico','url('+(G?'https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/':dir())+p+'icon-192.png)')}}catch(e){}
 let tabsT=0;
 function tabsFix(){document.querySelectorAll('.tabs').forEach(t=>{const upd=()=>t.classList.toggle('tabs-more',t.scrollLeft+t.clientWidth<t.scrollWidth-6);
  if(!t.__tf){t.__tf=1;t.addEventListener('scroll',upd,{passive:true})}
