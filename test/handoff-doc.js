@@ -197,7 +197,7 @@ let pw; try { pw = require('playwright'); } catch (e) { console.log('（沒有 p
   await pg.click('button[data-prev="0"]');
   await pg.waitForFunction(() => /已帶入 1 格/.test(document.body.innerText), null, { timeout: 5000 });
   assert.strictEqual(up.rows[2].cells[2].getText(), 'Stone', '預設帶 PI'); assert.strictEqual(up.rows[2].cells[1].getText(), 'DM', 'PH 已有內容（舊住院 PH 空白）不動');
-  await pg.click('#scan'); await pg.waitForFunction(() => /2 人有紀錄/.test(document.body.innerText), null, { timeout: 5000 });
+  await pg.evaluate(() => document.querySelector('details.sec').open = true); await pg.click('#scan'); await pg.waitForFunction(() => /2 人有紀錄/.test(document.body.innerText), null, { timeout: 5000 });
   await pg.click('button[data-go="0"]'); await pg.waitForFunction(() => /癌症討論會/.test(document.getElementById('res').innerText), null, { timeout: 5000 });
   cr.cells[2].paras[0].t = '# 測試診斷'; cr.cells[2].paras[0].bg = HL; cr.cells[6].paras.push(mkPara('12/4 MBD', cr.cells[6], HL));
   await pg.click('button[data-sgr]'); await pg.waitForFunction(() => /A\+ 建議待確認：1 位、2 行/.test(document.body.innerText), null, { timeout: 5000 });
