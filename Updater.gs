@@ -96,6 +96,8 @@ function ghAutoUpdate() {
 const HD_SCOPES_ADD = ['https://www.googleapis.com/auth/script.external_request', 'openid', 'https://www.googleapis.com/auth/userinfo.email'];
 const HD_SCOPES_ALL = ['https://www.googleapis.com/auth/documents.currentonly', 'https://www.googleapis.com/auth/spreadsheets',
   'https://www.googleapis.com/auth/script.container.ui'].concat(HD_SCOPES_ADD);
+// 其他主治的交班單另外要：🔄 A+ 自動同步的時間觸發（script.scriptapp）與取消共用後小幫手自己更新（script.projects，HandoffDoc.gs 的 hdBrSelfUpdate_）
+const HD_SCOPES_BR = ['https://www.googleapis.com/auth/script.scriptapp', 'https://www.googleapis.com/auth/script.projects'];
 // 連線金鑰：交班單側邊欄跟科務入口換書籤登入憑證時，證明請求來自交班單的 Apps Script（Code.gs 的 authHdTok_ 檢查）。只存在兩邊的 Apps Script，不在 GitHub
 function ghLinkKey_() {
   const P = PropertiesService.getScriptProperties();
@@ -152,9 +154,9 @@ function ghDocPush_(id, src, extra) {
   if (kf.source.trim() !== ksrc.trim()) { kf.source = ksrc; ch.push('連線金鑰'); }
   }
   const m = files.find(x => x.type === 'JSON' && x.name === 'appsscript');
-  if (!m) { files.push({ name: 'appsscript', type: 'JSON', source: JSON.stringify({ timeZone: 'Asia/Taipei', exceptionLogging: 'STACKDRIVER', runtimeVersion: 'V8', oauthScopes: HD_SCOPES_ALL }, null, 2) }); ch.push('權限'); }
+  if (!m) { files.push({ name: 'appsscript', type: 'JSON', source: JSON.stringify({ timeZone: 'Asia/Taipei', exceptionLogging: 'STACKDRIVER', runtimeVersion: 'V8', oauthScopes: HD_SCOPES_ALL.concat(extra ? HD_SCOPES_BR : []) }, null, 2) }); ch.push('權限'); }
   else {
-    const j = JSON.parse(m.source), have = j.oauthScopes || [], add = (j.oauthScopes ? HD_SCOPES_ADD : HD_SCOPES_ALL).filter(x => have.indexOf(x) < 0);
+    const j = JSON.parse(m.source), have = j.oauthScopes || [], add = (j.oauthScopes ? HD_SCOPES_ADD : HD_SCOPES_ALL).concat(extra ? HD_SCOPES_BR : []).filter(x => have.indexOf(x) < 0);
     if (add.length) { j.oauthScopes = have.concat(add); m.source = JSON.stringify(j, null, 2); ch.push('權限（開側邊欄時要重新授權一次）'); }
   }
   if (!ch.length) return '';
