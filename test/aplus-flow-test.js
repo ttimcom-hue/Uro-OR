@@ -159,7 +159,8 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   doc.cur = doc.cur.filter(r => !/1000002[12]/.test(r[0]));
   await sh('[data-load]').first().click(); await p.waitForFunction(() => !/讀取中/.test(document.getElementById('hox-root').shadowRoot.textContent));
   // ⚙ 設定：提示詞存到帳號、改用自己的交班單（之後每個請求都帶 mine）、再改回黃部長交班單
-  t = await T(); assert.ok(has('📄 交班單：黃部長交班單'), '顯示用哪一份交班單');
+  t = await T(); assert.ok(has('📄 寫到 黃部長交班單'), '顯示用哪一份交班單');
+  assert.ok(/docs\.google\.com\/document\/d\/.+\/edit/.test(await sh('.bd a[target=_blank]').first().getAttribute('href')), '點交班單名稱開那份文件');
   await sh('[data-tp]').click();
   await sh('#prompt').fill('我的提示詞：只寫 Plan'); await sh('[data-savep]').click();
   await p.waitForFunction(() => /提示詞已儲存到你的帳號/.test(document.getElementById('hox-root').shadowRoot.textContent));
@@ -167,7 +168,8 @@ const FAKE_PAGE = `window.addEventListener('message',e=>{const d=e.data;if(e.sou
   await sh('[data-tp]').click(); await sh('#mydoc').fill('https://docs.google.com/document/d/MYDOCID/edit'); reqs.length = 0; await sh('[data-savedoc]').click();
   await p.waitForFunction(() => /已改用我的交班單「B 主治交班單」/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
   assert.ok(reqs.some(x => x.op === 'load' && x.mine === true), '改用自己的交班單後讀取帶 mine');
-  t = await T(); assert.ok(has('📄 交班單：我的交班單「B 主治交班單」'));
+  t = await T(); assert.ok(has('📄 寫到 我的交班單「B 主治交班單」'));
+  assert.strictEqual(await sh('.bd a[target=_blank]').first().getAttribute('href'), 'https://docs.google.com/document/d/MYDOCID/edit', '連到自己的交班單');
   // 🩺 在我的交班單建立側邊欄
   await sh('[data-tp]').click(); await sh('[data-mkbar]').click();
   await p.waitForFunction(() => /已在你的交班單建立側邊欄/.test(document.getElementById('hox-root').shadowRoot.textContent), null, { timeout: 8000 });
