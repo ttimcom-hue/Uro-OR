@@ -308,6 +308,14 @@ const server = http.createServer((req, res) => {
     orLive = Object.assign({}, orLive, { ts: Date.now() + 330, rooms: orLive.rooms.map(r => r.s === '假未' && r.r === 'R29' ? Object.assign({}, r, { ps: '11:00', as: '11:05' }) : r) });
     await p.evaluate(async () => { await liveCheck(true); }); await p.waitForTimeout(1500);
     { const h = db['days/' + today].cases.find(c => c.id === 'h29'); assert.ok(h.time === '09:00' && !h.lv && !h.lvS, 'HIS 的 29 房刀不跟著智慧手術室改：' + JSON.stringify(h)); }
+    // 2027-01-02 Tim：29 房「全部按照 on 刀的時間」排（HIS 的和自動補的混在一起也一樣）；開刀後智慧手術室把預計開始改成實際開始，不重帶、不改預約時間
+    { const c29 = db['days/' + today].cases.filter(c => String(c.room) === '29' && !c.del).sort((a, b) => a.order - b.order);
+      assert.deepStrictEqual(c29.map(c => c.time), c29.map(c => c.time).slice().sort(), '29 房照預約時間排：' + JSON.stringify(c29.map(c => [c.order, c.time, c.surgeon]))); }
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 340, rooms: orLive.rooms.map(r => r.s === '假午' && r.op === 'DJ removal' ? Object.assign({}, r, { ps: '09:42', pe: '10:12', as: '09:42' }) : r) });
+    await p.evaluate(async () => { await liveCheck(true); }); await p.waitForTimeout(1500);
+    { const w = db['days/' + today].cases.filter(c => c.surgeon === '假午' && !c.del);
+      assert.strictEqual(w.length, 2, '開刀後不會被當成新的一台：' + JSON.stringify(w));
+      assert.ok(w.some(c => c.time === '09:30') && !w.some(c => c.time === '09:42'), '預約時間留第一次拿到的：' + JSON.stringify(w)); }
     // 小夜刀（2026-12-30 Tim：獨立的，不算加班）：自動加成小夜，不進白天各房；接刀前沒房號也加
     orLive = Object.assign({}, orLive, { ts: Date.now() + 350, rooms: orLive.rooms.concat([{ r: 'R8', s: '假卯', op: 'URS', t: '排刀(小夜)', ps: '17:00', pe: '', as: '17:05', ae: '' }, { r: '', s: '假辰', op: 'TURP', t: '小夜', ps: '', pe: '', as: '', ae: '' }]) });
     await p.evaluate(async () => { await liveCheck(true); });
