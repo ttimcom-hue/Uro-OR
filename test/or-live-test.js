@@ -248,8 +248,8 @@ console.log('各房即時進度測試通過');
   assert.ok(src2.includes("$r.value.skip -eq 'busy'") && src2.includes('Start-Sleep -Seconds 20'), '院內忙碌時 20 秒後重傳'); assert.ok(src2.includes("'^[siugre]$'"), '院內拿回的刀種對照認得 777、插刀'); }
 // 急診刀床號 b 與送單時間（2026-12-31：time_apply 是 6 位 HHmmss、資訊室同意讀床號）：只給核可帳號
 { const k5 = post({ action: 'ortok', sess: sOk }).value.key, rooms = Array.from({ length: 20 }, (_, i) => 'R' + (i + 5)).map(r => ({ r, s: '假主治', op: 'TURP', ps: '08:30' }));
-  { const r5 = post({ action: 'orLive', key: k5, data: { date: '2026-12-30', pc: 'PC-BED', ver: '12/31 23:59', rooms, erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', b: '12A-03', ps: '14:30', ad: '2026-12-30' }] } }); assert.ok(r5.ok && !(r5.value || {}).skip, JSON.stringify(r5)); }
-  assert.strictEqual(store['orauto/live'].erq[0].b, '12A-03');
+  { const r5 = post({ action: 'orLive', key: k5, data: { date: '2026-12-30', pc: 'PC-BED', ver: '12/31 23:59', rooms, erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '急刀', st: '未開始', b: '12A-03', ops: 'URS + 假術式B', ps: '14:30', ad: '2026-12-30' }] } }); assert.ok(r5.ok && !(r5.value || {}).skip, JSON.stringify(r5)); }
+  assert.strictEqual(store['orauto/live'].erq[0].b, '12A-03'); assert.strictEqual(store['orauto/live'].erq[0].ops, 'URS + 假術式B', '多個術式（2027-01-02 Tim）');
   assert.strictEqual(post({ action: 'orLiveGet', sess: sOk }).value.erq[0].b, '12A-03', '核可帳號拿得到床號');
   for (const ss of ['', sNo]) { const v = post({ action: 'orLiveGet', sess: ss }).value; assert.ok(v.erq[0].ps === '14:30' && !('b' in v.erq[0]), '沒核可拿不到床號、送單時間照給'); }
   assert.ok(store['orauto/live'].erq[0].b === '12A-03', '拿掉床號不影響存的');

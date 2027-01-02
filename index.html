@@ -934,6 +934,7 @@ function liveErSync(){if(!liveToday()||!gsOn())return false;const Q=liveErU(LIVE
   if(!e){if(done||delK.has(liveErK(q)))return;e={id:'e'+Date.now().toString(36)+i,t:q.c==='s'?'s777':q.c==='i'?'insert':q.c==='u'?'urgent':liveErT(q.t),s:q.s||'',p:q.op||'',bed:'',ad:q.ad||localISO(),at:q.ps&&q.ps!=='00:00'?q.ps:'',npo:'',st:room?'room':'wait',n:'',src:'智慧手術室',lvK:liveErK(q),lvR:room,lvD:false};ERS.items.push(e);ch=true;return}
   if(e.lvX){delete e.lvX;ch=true;if(!done&&e.st==='done'){e.st=room?'room':'wait';delete e.doneAt}}   // 又查到了：移回來
   if(e.lvK!==liveErK(q)){e.lvK=liveErK(q);ch=true}
+  if(q.ops&&q.ops!==e.p&&(!e.p||e.p===q.op)){e.p=q.ops;ch=true}   // 多個術式全部帶進來（沒人改過術式才換）
   if(!e.at&&q.ps&&q.ps!=='00:00'){e.at=q.ps;ch=true}if(q.b&&e.lvB!==q.b){e.lvB=q.b;ch=true}   // 床號（只有核可帳號拿得到 q.b；手動填的 bed 不蓋，顯示 bed||lvB）
   if(!e.ad&&q.ad){e.ad=q.ad;ch=true}   // 送單時間空的用智慧手術室的申請時間補（2026-12-30 Tim：沒有送單時間）
   if((e.lvR||'')!==room){e.lvR=room;ch=true;if(room&&e.st==='wait')e.st='room'}
@@ -1197,9 +1198,9 @@ function erPredict(){const S=cfg.set,H=ERS.hosp||{},rooms=Math.max(1,+S.erRooms|
  for(const e of L){const i=ERS.items.indexOf(e);const t=e.t==='s777'||e.t==='insert'||e.t==='urgent'?e.t:'general';let o;
   if(e.hold){out[i]={t:null,hold:1,how:'先不接：'+e.hold};continue}   // 有特殊原因先不接（2026-12-30 Tim）
   const lq=t!=='insert'&&t!=='s777'&&liveToday()&&liveErOf(e);   // 智慧手術室有推估就直接用（全院前面約幾台）
-  if(lq&&lq.eta>=0&&lq.q>=0&&!liveWait(lq).startsWith('等多久')){const px=t==='urgent'?erPaperX():0,pos=lq.q+1+px;
+  if(lq&&lq.eta>=0&&lq.q>=0&&!liveWait(lq).startsWith('等多久')){const hq0=liveHq(),px=t==='urgent'?erPaperX():0,pos=t==='general'&&hq0?Math.max(lq.q+1,(+hq0.s||0)+(+hq0.i||0)+(+hq0.u||0)+erPaperX()+1):lq.q+1+px;   // 一般急一定排在全部緊急刀（含推估升級／紙本）後面（2027-01-02 Tim：23 台緊急、一般急第一台卻寫第 13）
    /* 2027-01-02 Tim：全院排第十幾台的通常要等到明天 → 院內依房數算的時間太早；至少照全院每天約接幾台（設定 erPerDay，預設 20）算：前面每台約 72 分 */
-   const fl=Math.round((pos-1)/rate),lo=Math.max(lq.eta+Math.round(px/rate),Math.round(fl*0.8)),hi=Math.max(lq.eta2+Math.round(px/rate),Math.round(fl*1.3),lo);
+   const fl=Math.round((pos-1)/rate),lo=Math.max(lq.eta+Math.round((pos-1-lq.q)/rate),Math.round(fl*0.8)),hi=Math.max(lq.eta2+Math.round((pos-1-lq.q)/rate),Math.round(fl*1.3),lo);
    o={t:nowM+Math.round((lo+hi)/2),pos,live:1,how:[hi>lo?`約 ${liveClkD(lo)}～${liveClkD(hi)}`:'',px?`含${erPaperK()==='paper'?'紙本多的':'推估升級的'} ${px} 台緊急刀`:''].filter(Boolean).join('・')}}   // 2026-12-30 Tim：太樂觀 → 顯示中間值，範圍寫在下面
   else if(t==='s777'){const pos=++cnt.s777;o={t:tOf(pos),pos,how:'777：最優先，排在插刀前面'}}
   else if(t==='insert'){const pos=n777+(++cnt.insert);o={t:tOf(pos),pos,how:n777?`插刀：排在 777 後面`:'插刀：排在最前面'}}

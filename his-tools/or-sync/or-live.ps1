@@ -434,6 +434,7 @@ function Er-Of([string]$date, [switch]$Show) {
       # b＝床號（2026-12-31 Tim：資訊室同意讀泌尿科急診刀床號）；註解不能寫在雜湊表那一行中間（# 後面整行都被當註解，少了 } 整支程式解析失敗）
       $e = [ordered]@{ r = (Pick $x @('name_room') 12); s = (Pick $x @('name_med', 'name_vs') 12); op = (Op-Of $x); t = $t; st = (Pick $x @('status_op') 10); b = (Pick $x @('no_bed', 'bed_no', 'name_bed') 12); ps = (HM (Prop $x 'time_apply')); ad = (Ymd (Prop $x 'date_apply')); c = (Op-Kind $t); up = $up; q = -1; eta = -1; eta2 = -1 }
       if ($called) { $e.k = $true }
+      if ($c2 -and $c2.op -and $c2.op -ne $e.op) { $e.ops = $c2.op }   # 術房清單只寫第一個術式；細節 operationName1～3 全部（2027-01-02 Tim：TURBT+NxUx 只看到 TURBT）。op 不改，才不會對不到原本那張卡
       if ($pend -and $i -ge 1 -and -not $called -and ($i -ge 2 -or -not $c2)) { $e.ck = $true }   # 放超過一天、細節也查不到 → 可能取消或開完沒改狀態，請人確認
       $rows += $e; if ($pend -and -not $called) { $uro += [pscustomobject]@{ e = $e; sid = $sid; key = $key; mid = $null } }
     }
