@@ -981,29 +981,35 @@ function Wait-QryOpen {
 }
 
 # 第 i 列現在是不是選取中（UI Automation）：確認點到的就是這一列，避免把別列的報告記到這列。讀不到選取狀態就不擋（避免誤殺）
+# 這一列有沒有被選到：'sel'＝確定選到、'notsel'＝確定沒選到、'unknown'＝讀不到選取狀態（不擋，但要標記）
 function Test-RowSelected([IntPtr]$lv, [int]$i) {
   try {
     if (-not ('System.Windows.Automation.AutomationElement' -as [type])) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes }
     $el = [System.Windows.Automation.AutomationElement]::FromHandle($lv)
     $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
     $items = $el.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
-    if ($i -ge $items.Count) { return $false }
-    try { return [bool]$items[$i].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } catch { return $true }
-  } catch { return $true }
+    if ($i -ge $items.Count) { return 'notsel' }
+    try { if ([bool]$items[$i].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return 'sel' } else { return 'notsel' } } catch { return 'unknown' }
+  } catch { return 'unknown' }
 }
-# 讀這一列的報告全文：text＝讀到新的全文；empty＝全文格穩定是空的（這列沒有文字報告，快結束不必等滿）；none＝逾時都沒換
-function Read-RowText($tbs, $prev) {
-  $deadline = (Get-Date).AddSeconds($Sum.TextWaitSec); $emptySince = $null
+# 讀這一列的報告全文：text＝讀到新的全文；empty＝等滿全文格都還是空的（這列沒有文字報告）；none＝逾時都是舊內容、讀不到
+# 不再因為「空白一下」就提早判沒報告：報告載入比那慢會被誤記成沒報告，晚到的文字還可能算到下一列（2027-01-02）
+# $readBoxes 可注入（自我測試用）；沒給就真的讀全文格
+function Read-RowText($tbs, $prev, [scriptblock]$readBoxes = $null, [int]$waitMs = 0, [int]$stepMs = 300) {
+  if ($null -eq $readBoxes) { $readBoxes = { Get-BoxTexts $tbs } }
+  $ms = if ($waitMs -gt 0) { $waitMs } else { [int]($Sum.TextWaitSec * 1000) }
+  $deadline = (Get-Date).AddMilliseconds($ms)
+  $cur = & $readBoxes
   while ((Get-Date) -lt $deadline) {
-    Start-Sleep -Milliseconds 300
-    $cur = Get-BoxTexts $tbs
-    $best = $null; $bh = $null
-    foreach ($h in $tbs) { $t = $cur[[string]$h]; if ($t.Trim() -and $t -ne $prev[[string]$h] -and ($null -eq $best -or $t.Length -gt $best.Length)) { $best = $t; $bh = $h } }
-    if ($null -ne $best) { Start-Sleep -Milliseconds 300; if ([RbHis]::GetText($bh) -eq $best) { return @{ Kind = 'text'; Text = $best } } else { continue } }
-    $allEmpty = $true; foreach ($h in $tbs) { if (($cur[[string]$h]).Trim()) { $allEmpty = $false; break } }
-    if ($allEmpty) { if ($null -eq $emptySince) { $emptySince = Get-Date }; if (((Get-Date) - $emptySince).TotalMilliseconds -ge 1200) { return @{ Kind = 'empty' } } } else { $emptySince = $null }
+    if ($stepMs -gt 0) { Start-Sleep -Milliseconds $stepMs }
+    $cur = & $readBoxes
+    $best = $null; $bk = $null
+    foreach ($k in $cur.Keys) { $t = [string]$cur[$k]; if ($t.Trim() -and $t -ne [string]$prev[$k] -and ($null -eq $best -or $t.Length -gt $best.Length)) { $best = $t; $bk = $k } }
+    if ($null -ne $best) { if ($stepMs -gt 0) { Start-Sleep -Milliseconds $stepMs }; $c2 = & $readBoxes; if ([string]$c2[$bk] -eq $best) { return @{ Kind = 'text'; Text = $best } } else { continue } }
   }
-  return @{ Kind = 'none' }
+  # 到時間了：最後狀態全空＝這列真的沒報告；否則＝一直是舊內容、讀不到
+  $allEmpty = $true; foreach ($k in $cur.Keys) { if (([string]$cur[$k]).Trim()) { $allEmpty = $false; break } }
+  return @{ Kind = $(if ($allEmpty) { 'empty' } else { 'none' }) }
 }
 # 要收哪些檢查種類：勾「全部」→ 全部類別；否則用逗號清單（全形逗號、頓號也可）；沒選就回傳錯誤（不再預設全部）
 function Resolve-Cats([string]$catsStr, [bool]$allCats, [string]$allCatName) {
@@ -1055,19 +1061,24 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       if ($cls -ne 'match') { $script:CollectCut = $true; Write-Host ('  第 {0} 列前核對失敗（{1}）：{2}，停止這位標「未收完」' -f ($i + 1), $(if ($cls -eq 'other') { 'qrylab 換成別人' } else { 'qrylab 一直讀不到這位' }), (Describe-QryMatch $c $mrn $page)) -ForegroundColor DarkYellow; return $got }
       # 選這一列（不用會經過其他列的鍵盤備案），確認真的選到第 i 列才相信讀到的是這列的報告
       $clicked = Click-Row $c.List $i $His.RowClickX
-      if (-not $clicked -or -not (Test-RowSelected $c.List $i)) { & $mk 'ROW_FAIL'; $last = Get-BoxTexts $tbs; Write-Host ('    第 {0} 列點不到、跳過這列' -f ($i + 1)) -ForegroundColor DarkYellow; continue }
+      $sel1 = Test-RowSelected $c.List $i
+      if (-not $clicked -or $sel1 -eq 'notsel') { & $mk 'ROW_FAIL'; $last = Get-BoxTexts $tbs; Write-Host ('    第 {0} 列點不到、跳過這列' -f ($i + 1)) -ForegroundColor DarkYellow; continue }
+      $selNote = $(if ($sel1 -eq 'unknown') { '｜選取未確認' } else { '' })   # 讀不到選取狀態時不擋，但標記讓 Tim 知道
       $r = Read-RowText $tbs $last
       $last = Get-BoxTexts $tbs   # 不管收到與否都更新，避免前一列晚到的文字被算到下一列
       if ($r.Kind -eq 'empty') { & $mk 'NO_TEXT'; continue }   # 這列沒有文字報告（不是錯）
       if ($r.Kind -ne 'text') { & $mk 'NOT_GOT'; continue }     # 逾時讀不到
       $txt = $r.Text
+      # 收到文字後再看一次是否仍選在第 i 列：跑掉就標「可疑」（晚到或別列的文字），仍存下來讓 Tim 判斷、不採計為乾淨收到
+      $sel2 = Test-RowSelected $c.List $i
+      if ($sel2 -eq 'notsel') { $selNote = '｜可疑：收到文字後選取跑掉' } elseif ($sel2 -eq 'unknown' -and -not $selNote) { $selNote = '｜選取未確認' }
       if ((Classify-QryPatient $c $mrn $page) -ne 'match') { $script:CollectCut = $true; Write-Host '  讀完報告後換人，這份不存，停止這位標「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
       if ($seenTxt.ContainsKey($txt)) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['ReportText'] = ('與第 {0} 列內容相同' -f $seenTxt[$txt]); $base['Status'] = 'DUP'; $rows.Add([PSCustomObject]$base); Write-Host ('    第 {0} 列和第 {1} 列內容相同，記為重複' -f ($i + 1), $seenTxt[$txt]) -ForegroundColor DarkGray; continue }
       $seenTxt[$txt] = ($i + 1)
       if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { & $mk 'FILTERED'; continue }   # 有設過濾條件、這份不符：記 FILTERED，不默默丟掉
       $fields = if ($Src.Mode -eq 'full') { @{} } else { Extract-Fields $txt $Src }
       foreach ($fn in $fieldNames) { $base[$fn] = if ($fn -eq 'ReportText') { $txt.Trim() } elseif ($fields.Contains($fn)) { $fields[$fn] } else { '' } }
-      $base['Status'] = 'OK'
+      $base['Status'] = 'OK' + $selNote
       $rows.Add([PSCustomObject]$base); $got++
     }
   }
@@ -1661,6 +1672,16 @@ Whole fake discharge note. No real content. Line two.
   if ($rcN.Err -and -not $rcN.Cats.Count) { Write-Host '  OK  類別：沒選就擋下（不再預設全部）' -ForegroundColor Green } else { Write-Host '  FAIL 類別 沒選要擋' -ForegroundColor Red; $fail++ }
   $rcL = Resolve-Cats '病理，CT、超音波' $false $Sum.AllCat
   if ($rcL.Cats.Count -eq 3 -and $rcL.Cats[0] -eq '病理' -and $rcL.Cats[1] -eq 'CT' -and -not $rcL.Err) { Write-Host '  OK  類別：逗號清單（全形逗號頓號都可）' -ForegroundColor Green } else { Write-Host ('  FAIL 類別 清單（{0}）' -f ($rcL.Cats -join '|')) -ForegroundColor Red; $fail++ }
+  # 12) 收報告時序：報告晚幾秒才出現要等到它（不誤記沒報告）；整段都空＝empty；一直是舊內容＝none（2027-01-02）
+  $prevB = @{ '1' = '' }
+  $seqLate = @(@{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'='報告全文 A（假）'}, @{'1'='報告全文 A（假）'})
+  $ixl = [ref]0; $rbLate = { $v = $seqLate[[Math]::Min($ixl.Value, $seqLate.Count - 1)]; $ixl.Value++; $v }.GetNewClosure()
+  $rLate = Read-RowText $null $prevB $rbLate 20000 0
+  if ($rLate.Kind -eq 'text' -and $rLate.Text -match 'A（假）') { Write-Host '  OK  收報告：晚幾秒才出現也等得到（不會誤記沒報告）' -ForegroundColor Green } else { Write-Host ('  FAIL 收報告 晚出現（Kind={0}）' -f $rLate.Kind) -ForegroundColor Red; $fail++ }
+  $rEmpty = Read-RowText $null @{ '1' = '' } { @{ '1' = '' } } 300 10
+  if ($rEmpty.Kind -eq 'empty') { Write-Host '  OK  收報告：整段都空＝這列沒報告' -ForegroundColor Green } else { Write-Host ('  FAIL 收報告 全空（Kind={0}）' -f $rEmpty.Kind) -ForegroundColor Red; $fail++ }
+  $rStale = Read-RowText $null @{ '1' = '舊報告' } { @{ '1' = '舊報告' } } 300 10
+  if ($rStale.Kind -eq 'none') { Write-Host '  OK  收報告：一直是舊內容＝讀不到（none）' -ForegroundColor Green } else { Write-Host ('  FAIL 收報告 舊內容（Kind={0}）' -f $rStale.Kind) -ForegroundColor Red; $fail++ }
 
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   Write-Host ''
