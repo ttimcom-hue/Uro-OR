@@ -408,6 +408,12 @@ const server = http.createServer((req, res) => {
     orLive = Object.assign({}, orLive, { ts: Date.now() + 300, hq: { u: 3, g: 5 } });
     await p.evaluate(async () => { await liveCheck(true); });
     await p.waitForFunction(() => /3全院緊急5全院一般急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
+    // 紙本緊急刀比智慧手術室多（2027-01-02 Tim）：手動填，緊急加、一般急減，總數不變；清掉回到智慧手術室
+    await p.fill('input[data-f="pu"]', '7'); await p.dispatchEvent('input[data-f="pu"]', 'change');
+    await p.waitForFunction(() => /7 ✋全院緊急（紙本）1全院一般急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
+    assert.strictEqual(await p.evaluate(() => erPaperX()), 4, '紙本多 4 台');
+    await p.fill('input[data-f="pu"]', ''); await p.dispatchEvent('input[data-f="pu"]', 'change');
+    await p.waitForFunction(() => /3全院緊急5全院一般急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
     assert.ok(/手動填（智慧手術室讀不到時備用）/.test(await p.textContent('#erq')) && !/已排房/.test(await p.textContent('.ersum')) && !/插刀/.test(await p.textContent('.ersum')), '已排房不顯示、沒插刀不顯示');
     // 院內電腦一陣子沒傳：台數照樣顯示、寫出多久沒更新，不退回手動版面
     orLive = Object.assign({}, orLive, { ts: Date.now() - 50 * 6e4 });
