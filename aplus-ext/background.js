@@ -1,7 +1,6 @@
 /* A+ 交班小幫手：背景程式（不存任何病人資料）
    1. 代面板連 Apps Script（和交班網站同一個網址、同一個 action:'ho'），避開醫院網頁的跨網域限制。
-   2. 定時自動整理：面板設定的時間（chrome.storage 的 sched）到了，就叫開著的 A+巡房大聯盟分頁自動跑一輪，跑完跳通知。
-      只產生建議，不會自動寫入交班單（一定要人確認）。
+   2. 定時自動整理 2027-01 拿掉（Tim：改成手動開始）：以前存的 sched 與 run: 鬧鐘在安裝／更新／啟動時清掉，不會再自動跑。
    3. 自動更新：update.ps1（Windows 排程）把新版檔案下載到外掛資料夾後，這裡發現磁碟上的版本號變了，
       等面板沒有在跑、也沒有待確認的建議時，自己重新載入外掛並重新整理 A+ 分頁。
    4. 手機遙控：每分鐘問 Apps Script 有沒有交班網站按的「▶ 叫 A+ 現在整理」（順便讓網站知道這台電腦還開著），
@@ -10,7 +9,6 @@ importScripts('core.js');
 const SYNC_URL = 'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec';
 const AP_URLS = ['https://intranet.chimei.org.tw/hasWeb/*', 'http://intranet.chimei.org.tw/hasWeb/*'];
 const isAP = u => /巡房大聯盟|%E5%B7%A1%E6%88%BF%E5%A4%A7%E8%81%AF%E7%9B%9F/.test(u || '');
-const LATE = 2 * 3600e3; // 電腦睡著錯過時間超過 2 小時就不補跑
 
 async function apTabs() { return (await chrome.tabs.query({ url: AP_URLS })).filter(t => isAP(t.url)); }
 function notify(title, message) {
@@ -26,12 +24,11 @@ const ask = (tabId, msg) => new Promise(r => chrome.tabs.sendMessage(tabId, msg,
 async function schedule() {
   const all = await chrome.alarms.getAll();
   await Promise.all(all.filter(a => a.name.startsWith('run:')).map(a => chrome.alarms.clear(a.name)));
-  const { sched } = await chrome.storage.local.get('sched');
-  if (sched && sched.on) HOX.parseTimes(sched.times).forEach(t => chrome.alarms.create('run:' + t, { when: HOX.nextAt(t), periodInMinutes: 1440 }));
+  await chrome.storage.local.remove('sched');   // 以前開著定時的：更新後不再自動跑
   if (!all.some(a => a.name === 'selfcheck')) chrome.alarms.create('selfcheck', { delayInMinutes: 1, periodInMinutes: 30 });
   if (!all.some(a => a.name === 'poll')) chrome.alarms.create('poll', { delayInMinutes: 1, periodInMinutes: 1 });
 }
-// cmd＝交班網站遙控的指令編號（有的話跑完一定黃底寫進交班單，結果回報給網站）
+// 手機遙控（交班網站按「▶ 叫 A+ 現在整理」）：cmd＝指令編號，跑完一定黃底寫進交班單，結果回報給網站
 async function autorun(cmd) {
   const tabs = await apTabs();
   const fail = m => { notify('A+ 交班小幫手：沒有自動整理', m); if (cmd) report(cmd, 'err', m); };
@@ -81,9 +78,8 @@ chrome.storage.local.get('reloadTabs', async ({ reloadTabs }) => {
 chrome.alarms.onAlarm.addListener(a => {
   if (a.name === 'selfcheck') return selfcheck();
   if (a.name === 'poll') return poll();
-  if (a.name.startsWith('run:') && Date.now() - a.scheduledTime < LATE) autorun();
+  if (a.name.startsWith('run:')) chrome.alarms.clear(a.name);   // 舊版留下的定時鬧鐘：清掉、不跑
 });
-chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.sched) schedule(); });
 chrome.runtime.onInstalled.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
 chrome.notifications.onClicked.addListener(async () => { const t = (await apTabs())[0]; if (t) showTab(t); });
@@ -91,7 +87,6 @@ chrome.notifications.onClicked.addListener(async () => { const t = (await apTabs
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (!m) return;
   if (m.type === 'notify') { notify(m.title, m.message); return; }
-  if (m.type === 'runNow') { autorun(); return; }
   if (m.type !== 'gs') return;
   gsPost(m.body).then(reply);
   return true; // 非同步回覆
