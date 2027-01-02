@@ -1,0 +1,34 @@
+name: report-batch selftest
+
+# 在 Windows 上跑 report-batch.ps1 -SelfTest（全假資料、不碰 HIS），
+# 確認程式能編譯、離線邏輯（欄位抽取、病歷彙總核對、32/64 位元轉換）都通過。
+on:
+  push:
+    paths:
+      - 'his-tools/report-batch/**'
+      - '.github/workflows/report-batch-selftest.yml'
+  pull_request:
+    paths:
+      - 'his-tools/report-batch/**'
+      - '.github/workflows/report-batch-selftest.yml'
+  workflow_dispatch:
+
+jobs:
+  selftest:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: report-batch.ps1 -SelfTest (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          try {
+            $out = & .\his-tools\report-batch\report-batch.ps1 -SelfTest *>&1 | Out-String
+          } catch {
+            $out = ($_ | Out-String)
+          }
+          Write-Host $out
+          if ($out -notmatch '全部通過 PASS') {
+            Write-Error 'report-batch -SelfTest did not fully pass'
+            exit 1
+          }
