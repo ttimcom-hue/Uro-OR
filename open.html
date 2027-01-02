@@ -60,6 +60,14 @@ dialog{border:0;border-radius:18px;padding:20px;width:min(560px,calc(100vw - 24p
 @media(max-width:480px){.sub{display:none}#who>span{max-width:4.5em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.shr{grid-template-columns:1fr}.shr img{width:min(190px,100%);margin:auto}}
 @media(max-width:480px){h1{font-size:21px;gap:8px}.logo{width:30px;height:30px;border-radius:8px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* App 圖示格子（照科務入口 hub.html 的 .apps／.app） */
+.grp{margin:0 0 14px;padding:14px 16px}.grp h2{margin:0 0 4px;font-size:18px}
+.apps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.app{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 2px 6px;border-radius:12px;text-align:center;transition:background-color .15s}@media(hover:hover){.app:hover{background:var(--soft)}}
+.ap{display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--ink);text-decoration:none;font-size:15px;line-height:1.3}.ap .ic{width:64px;height:64px;border-radius:15px;font-size:30px}
+.as{font-size:12.5px;color:var(--mut)}.as a{color:var(--mut);text-decoration:none;display:inline-block;padding:4px 2px}.as a:hover{color:var(--acc);text-decoration:underline}
+@media(min-width:900px){.apps{grid-template-columns:repeat(4,1fr);gap:10px}.ap{font-size:16px}.ap .ic{width:76px;height:76px;border-radius:18px;font-size:36px}}
+@media(max-width:700px){.apps{grid-template-columns:repeat(3,1fr)}}
 textarea.code{font:13.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto}
 </style>
 </head>
@@ -123,13 +131,15 @@ const meta=t=>`${esc(t.by||'匿名')}${t.vis==='public'?'':'・'+VIS[t.vis]}${t.
 const okB=t=>D&&D.admin&&(t.wait||t.flags)?`<button class="btn g" data-a="ok" data-id="${esc(t.id)}">審核通過</button>`:'';
 const lk=h=>h.replace(/class="btn g"/g,'class="lk"');   // 清單裡的按鈕用文字連結，畫面才不會都是框
 const row=t=>`<article>${ico(t.t,openA(t))}<div><h3><a ${openA(t)}>${esc(t.t)}</a></h3><p class="muted">${esc(t.d)}${t.d?'・':''}${meta(t)}</p><div class="act">${lk(editB(t))}<button class="lk m" data-a="see" data-id="${esc(t.id)}">留言${t.say?' '+t.say:''}</button>${lk(okB(t))}</div></div></article>`;
-const prow=x=>`<article>${ico(x.t,x.u?`href="${x.u}"`:'',x.i?'':'#7a4b1e',x.i)}<div><h3>${x.u?`<a href="${x.u}">${esc(x.t)}</a>`:esc(x.t)}</h3><p class="muted">${esc(x.d)}</p><div class="act">${x.make?`<a class="lk" href="#${x.make}">建立我的版本</a>`:''}<a class="lk m" href="${x.src}" target="_blank" rel="noopener">程式碼</a></div></div></article>`;
+/* 我們科的作品：和科務入口首頁「🧰 工具」一樣的 App 圖示格子，說明放在滑過的提示；底下一行小字放建立與程式碼 */
+const GI={'讀書與教學':'📚','科務網站':'🏥','科務':'📦'};
+const prow=x=>{const u=x.u||x.src,ex=x.u?'':' target="_blank" rel="noopener"';return `<div class="app" title="${esc(x.d)}"><a href="${u}"${ex} class="ap">${ico(x.t,'',x.i?'':'#7a4b1e',x.i)}<span>${esc(x.t)}</span></a><span class="as">${x.make?`<a href="#${x.make}">建立</a>・`:''}<a href="${x.src}" target="_blank" rel="noopener">程式碼</a></span></div>`};
 function vTools(){if(ed)return vEdit();if(dt)return vOne();const A=all(),C=[...new Set(A.map(t=>t.cat))],has=A.some(t=>t.can);const G=D&&D.grp||'';if(cat&&cat!=='我的'&&cat!==G&&!C.includes(cat)||cat==='我的'&&!has)cat='';
  const L=A.filter(t=>!cat||(cat==='我的'?t.can:G&&cat===G?t.vis==='grp':t.cat===cat));
  return `${problem()}${okMsg()}${ginv&&!inn()?`<div class="note"><b>你收到奇美群組的邀請。</b>用 Google 帳號登入就加入，不會公開你的 email。<div class="row" style="margin-top:8px">${loginBtn()}</div></div>`:''}${hero('說出想要的網頁，讓 AI 寫好貼上來，就能分享給大家。','<button class="btn" data-a="new">＋ 做一個新的</button>')}
  ${A.length||G?`<div class="row" style="margin:0 0 12px" role="group" aria-label="分類">${['',...(G?[G]:[]),...(has?['我的']:[]),...C].map(c=>`<button class="chip ${cat===c?'on':''}" aria-pressed="${cat===c}" data-a="cat" data-c="${esc(c)}">${c||'全部'}</button>`).join('')}</div>`:''}
  ${G&&cat===G&&D.admin?`<div class="row" style="margin:0 0 12px"><button class="btn g" data-a="share">邀請同事加入</button></div>`:''}
- ${L.length||!cat?`${L.length?`${cat?'':'<h2 class="sec">大家上傳的</h2>'}<div class="list">${L.map(row).join('')}</div>`:''}${cat?'':[...new Set(OPEN_TOOLS.PROGS.map(x=>x.g))].map(g=>`<h2 class="sec">${g}</h2><div class="list">${OPEN_TOOLS.PROGS.filter(x=>x.g===g).map(prow).join('')}</div>`).join('')}`:`<p class="muted">還沒有只給${esc(G)}看的作品。按「做一個新的」，就是第一個。</p>`}
+ ${L.length||!cat?`${L.length?`${cat?'':'<h2 class="sec">大家上傳的</h2>'}<div class="list">${L.map(row).join('')}</div>`:''}${cat?'':[...new Set(OPEN_TOOLS.PROGS.map(x=>x.g))].map(g=>`<section class="card grp"><h2>${GI[g]||'🧰'} ${g}</h2><div class="apps">${OPEN_TOOLS.PROGS.filter(x=>x.g===g).map(prow).join('')}</div></section>`).join('')}`:`<p class="muted">還沒有只給${esc(G)}看的作品。按「做一個新的」，就是第一個。</p>`}
  <p class="muted" style="margin-top:28px;border-top:1px solid var(--line);padding-top:14px">我們科的作品可以自由修改，保留作者聲明就好（<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/LICENSE" target="_blank" rel="noopener">MIT 授權</a>，作者 江亭易）。<a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">下載全部程式碼</a>・<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/docs/%E5%A4%96%E9%99%A2%E8%87%AA%E5%BB%BA.md" target="_blank" rel="noopener">架設步驟</a></p>`}
 /* 一個作品的頁面：做法、改自誰、留言。網址 open.html?w=代號#tools */
 function vOne(){const t=find(dt);if(!t)return `<p><a href="#tools" data-a="back">← 作品交流</a></p><p>${D?`找不到這個作品，可能還沒公開或已經刪除。${inn()?'':'如果是還沒公開的，請先登入。'}`:'載入中…'}</p>`;
