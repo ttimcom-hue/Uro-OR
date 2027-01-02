@@ -33,3 +33,12 @@ jobs:
           if ($out -match 'FAIL') { Write-Error 'report-batch -SelfTest reported FAIL'; exit 1 }
           elseif ($out -notmatch 'PASS') { Write-Error 'report-batch -SelfTest produced no PASS summary'; exit 1 }
           else { Write-Host 'report-batch -SelfTest passed' }
+      - name: run-report-batch.ps1 -SmokeTest (launcher GUI builds + checklist logic)
+        shell: powershell
+        run: |
+          # Builds the category-picker window headlessly (no ShowDialog), reads checkbox values, checks Get-CatArg.
+          $ErrorActionPreference = 'Continue'
+          try { $out = & .\his-tools\report-batch\run-report-batch.ps1 -SmokeTest *>&1 | Out-String } catch { $out = ($_ | Out-String) }
+          Write-Host $out
+          if ($out -match 'SMOKE-OK') { Write-Host 'launcher smoke passed' }
+          else { Write-Error 'run-report-batch -SmokeTest did not report SMOKE-OK'; exit 1 }
