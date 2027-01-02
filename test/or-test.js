@@ -414,6 +414,19 @@ const server = http.createServer((req, res) => {
     assert.strictEqual(await p.evaluate(() => erPaperX()), 4, '紙本多 4 台');
     await p.fill('input[data-f="pu"]', ''); await p.dispatchEvent('input[data-f="pu"]', 'change');
     await p.waitForFunction(() => /3全院緊急5全院一般急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
+    // 沒填紙本：其他科送單超過 24 小時的一般急（hq.o）約 75% 當已升級，畫面分得出系統和推估（2027-01-02 Tim）
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 310, hq: { u: 3, g: 5, o: 4 } });
+    await p.evaluate(async () => { await liveCheck(true); });
+    await p.waitForFunction(() => /6全院緊急（系統 3＋推估升級 3）2全院一般急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
+    // 填紙本時用「紙本多的 ÷ hq.o」校正比例，紙本優先、不重複加
+    await p.fill('input[data-f="pu"]', '7'); await p.dispatchEvent('input[data-f="pu"]', 'change');
+    await p.waitForFunction(() => /7 ✋全院緊急（紙本）1全院一般急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
+    assert.strictEqual(await p.evaluate(() => erUpR()), 1, '校正比例 (7-3)/4');
+    await p.fill('input[data-f="pu"]', ''); await p.dispatchEvent('input[data-f="pu"]', 'change');
+    await p.waitForFunction(() => /7全院緊急（系統 3＋推估升級 4）1全院一般急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
+    orLive = Object.assign({}, orLive, { ts: Date.now() + 320, hq: { u: 3, g: 5 } });
+    await p.evaluate(async () => { await liveCheck(true); });
+    await p.waitForFunction(() => /3全院緊急5全院一般急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
     assert.ok(/手動填（智慧手術室讀不到時備用）/.test(await p.textContent('#erq')) && !/已排房/.test(await p.textContent('.ersum')) && !/插刀/.test(await p.textContent('.ersum')), '已排房不顯示、沒插刀不顯示');
     // 院內電腦一陣子沒傳：台數照樣顯示、寫出多久沒更新，不退回手動版面
     orLive = Object.assign({}, orLive, { ts: Date.now() - 50 * 6e4 });

@@ -237,8 +237,8 @@ console.log('各房即時進度測試通過');
   assert.ok(ok > 0 && ins > ok && u > ins, 'Op-Kind 先認 777，再插刀，再緊急');
   assert.ok(/'s' \{ return 0 \} 'i' \{ return 1 \} 'u' \{ return 2 \}/.test(ps), '排隊順序 777 → 插刀 → 緊急 → 一般急');
   const k3 = post({ action: 'ortok', sess: sOk }).value.key, rooms = ['R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11'].map(r => ({ r, s: '假主治', op: 'TURP', ps: '08:30' }));
-  assert.ok(post({ action: 'orLive', key: k3, data: { date: '2026-12-30', pc: 'PC-777', ver: '12/30 20:00', rooms, hq: { u: 2, g: 5, s: 1, i: 3, y: 4 }, erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '777', c: 's' }, { r: 'ER', s: '假主治', op: 'PCN', t: '插刀', c: 'i' }], tk: [{ t: '777', n: 1, c: 's' }] } }).ok);
-  const L = store['orauto/live']; assert.deepStrictEqual(L.hq, { u: 2, g: 5, s: 1, i: 3, y: 4 }); assert.deepStrictEqual(L.erq.map(e => e.c), ['s', 'i']); assert.strictEqual(L.tk[0].c, 's'); }
+  assert.ok(post({ action: 'orLive', key: k3, data: { date: '2026-12-30', pc: 'PC-777', ver: '12/30 20:00', rooms, hq: { u: 2, g: 5, s: 1, i: 3, y: 4, o: 2 }, erq: [{ r: 'ER', s: '假主治', op: 'URS', t: '777', c: 's' }, { r: 'ER', s: '假主治', op: 'PCN', t: '插刀', c: 'i' }], tk: [{ t: '777', n: 1, c: 's' }] } }).ok);
+  const L = store['orauto/live']; assert.deepStrictEqual(L.hq, { u: 2, g: 5, s: 1, i: 3, y: 4, o: 2 }); assert.deepStrictEqual(L.erq.map(e => e.c), ['s', 'i']); assert.strictEqual(L.tk[0].c, 's'); }
 // 全站的鎖被別人佔住（2026-12-30 Tim：鎖定逾時）：上傳回 busy 不算失敗、院內會重傳；輪詢沒待辦不拿鎖
 { const k4 = post({ action: 'ortok', sess: sOk }).value.key, rooms = ['R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11', 'R12'].map(r => ({ r, s: '假主治', op: 'TURP', ps: '08:30' })), d = { date: '2026-12-30', pc: 'PC-LOCK', ver: '12/30 21:31', rooms };
   lockBusy = true; const r = post({ action: 'orLive', key: k4, data: d }); assert.ok(r.ok && r.value.skip === 'busy', JSON.stringify(r));
