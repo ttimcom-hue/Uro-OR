@@ -304,23 +304,27 @@ public static class RbHis {
       return true; }, IntPtr.Zero);
     return best;
   }
+  // 32 位元程式（qrylab）回給 64 位元 PowerShell 的結果，取低 32 位當有號整數：CB_ERR／LB_ERR／CB_GETCURSEL 沒選時都是 -1，直接 (int) 會溢位
+  public static int LoInt(IntPtr p) { return unchecked((int)p.ToInt64()); }
   public static string GetText(IntPtr h) {
-    int n = (int)SendMessage(h, 0x000E, IntPtr.Zero, IntPtr.Zero);
+    int n = LoInt(SendMessage(h, 0x000E, IntPtr.Zero, IntPtr.Zero));
+    if (n < 0) n = 0;
     StringBuilder sb = new StringBuilder(n * 2 + 4);
     SendMessage(h, 0x000D, (IntPtr)sb.Capacity, sb);
     return sb.ToString();
   }
   public static string[] ComboItems(IntPtr h) {
-    int cnt = (int)SendMessage(h, 0x146, IntPtr.Zero, IntPtr.Zero);
+    int cnt = LoInt(SendMessage(h, 0x146, IntPtr.Zero, IntPtr.Zero));   // CB_GETCOUNT（CB_ERR=-1 時迴圈不會跑）
     List<string> list = new List<string>();
     for (int k = 0; k < cnt; k++) {
-      int len = (int)SendMessage(h, 0x149, (IntPtr)k, IntPtr.Zero);
+      int len = LoInt(SendMessage(h, 0x149, (IntPtr)k, IntPtr.Zero));   // CB_GETLBTEXTLEN（CB_ERR=-1）
+      if (len < 0) len = 0;
       StringBuilder sb = new StringBuilder(Math.Max(16, len * 2 + 4));
       SendMessage(h, 0x148, (IntPtr)k, sb); list.Add(sb.ToString());
     }
     return list.ToArray();
   }
-  public static int ComboSel(IntPtr h) { return (int)SendMessage(h, 0x147, IntPtr.Zero, IntPtr.Zero); }
+  public static int ComboSel(IntPtr h) { return LoInt(SendMessage(h, 0x147, IntPtr.Zero, IntPtr.Zero)); }   // CB_GETCURSEL（沒選時 -1）
   public static void SelectCombo(IntPtr h, int idx) {
     SendMessage(h, 0x14E, (IntPtr)idx, IntPtr.Zero);                       // CB_SETCURSEL
     IntPtr p = GetParent(h); int id = GetDlgCtrlID(h);
@@ -330,7 +334,7 @@ public static class RbHis {
     IntPtr p = GetParent(h); int id = GetDlgCtrlID(h);
     SendMessage(p, 0x0111, (IntPtr)(id & 0xFFFF), h);                       // WM_COMMAND / BN_CLICKED
   }
-  public static int ListCount(IntPtr lv) { return (int)SendMessage(lv, 0x1004, IntPtr.Zero, IntPtr.Zero); }
+  public static int ListCount(IntPtr lv) { return LoInt(SendMessage(lv, 0x1004, IntPtr.Zero, IntPtr.Zero)); }   // LVM_GETITEMCOUNT
   // 點某一列：列的位置由 PowerShell 用 UI Automation 取得（螢幕座標），這裡換成清單內座標再送滑鼠訊息（點在「全稱」欄，避開最左邊的勾選框）
   public static bool ClickAt(IntPtr lv, int x, int screenY) {
     POINT p; p.X = 0; p.Y = screenY;
@@ -1057,12 +1061,14 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
       $mrn = $ids[$i]
       $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $useName; PatientId = $mrn; Category = ''; TimeRange = ''; Row = '' }
       $mark = { param($st) foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $st; $rows.Add([PSCustomObject]$base) }
+      $step = '查詢'
+      try {
       Write-Host ("  第 {0}/{1} 位：查詢…（病歷號不顯示）" -f ($i + 1), $ids.Count)
       $sc = Get-SumControls
       if ($sc.Err) { $stop = $sc.Err; break }
       if (-not (Set-DomValue $sc.Mrn $mrn)) { & $mark 'FILL_FAIL'; $skip++; Write-Host '  病歷號填不進去，跳過' -ForegroundColor DarkYellow; continue }
       if (-not (Click-Dom $sc.Query)) { $stop = '按不到病歷彙總的「查詢」'; break }
-      Write-Host '    ① 已填病歷號、按「查詢」，等申請單…'
+      $step = '病歷借閱申請單'; Write-Host '    ① 已填病歷號、按「查詢」，等申請單…'
       # 申請單一定會出現；沒出現或和預期不同就整批停
       $form = $null; $deadline = (Get-Date).AddSeconds($Sum.FormWaitSec)
       while (-not $form -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500; $form = Find-SumForm @(Get-SumDocs) }
@@ -1074,6 +1080,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
       } else {
         Write-Host '  請在網頁上選調閱理由、按「確認」（工具在等你，不會幫你選）' -ForegroundColor Yellow
       }
+      $step = '等彙總表換人'
       # 等申請單關掉、彙總表載入完（出現剛好 1 個身分證號、和上一位不同）、看得到「檢驗」
       $wait = if ($reason) { $Sum.PageWaitSec } else { $Sum.ReasonWaitSec }
       $probe = {
@@ -1094,11 +1101,11 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
         foreach ($w in @(Get-QryForms)) { if (-not (Close-Qry $w)) { $stop = ('按「檢驗」前已經有 qrylab 開著、關不掉：{0}。請手動關掉 qrylab 再重跑' -f $script:CloseWhy); break } }
         if ($stop) { break }
       }
-      Write-Host '    ③ 彙總表已換成這位，按「檢驗」…'
+      $step = '檢驗'; Write-Host '    ③ 彙總表已換成這位，按「檢驗」…'
       if (-not (Click-Dom $lab[0].El)) { & $mark 'LAB_FAIL'; $skip++; Write-Host '  按不到「檢驗」，跳過' -ForegroundColor DarkYellow; continue }
       $c = Wait-QryOpen
       if (-not $c) { & $mark 'QRY_FAIL'; $skip++; Write-Host '  qrylab 沒有打開，跳過' -ForegroundColor DarkYellow; continue }
-      Write-Host '    ④ qrylab 已打開，核對病人…'
+      $step = '核對病人'; Write-Host '    ④ qrylab 已打開，核對病人…'
       $h = Confirm-QryPatient $c $mrn $page 15 -WaitOther
       if (-not $h) {
         $why = Describe-QryMatch $c $mrn $page   # 只有格式描述，不含病歷號
@@ -1106,6 +1113,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
       }
       else {
         $how[$h] = 1 + [int]$how[$h]
+        $step = '收報告'
         $g = Collect-SumPatient $c $Src $mrn $page $runId $useName $fieldNames $rows
         if ($g -lt 0) { & $mark 'NO_TEXTBOX'; $skip++ }
         elseif ($script:CollectCut) { $reports += $g; $skip++; & $mark 'INCOMPLETE'; Write-Host ("  第 {0} 位未收完（收到 {1} 份，CSV 標 INCOMPLETE），之後可以重跑這位" -f ($i + 1), $g) -ForegroundColor Yellow }
@@ -1115,6 +1123,12 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
       if ($doneAdd.Count) { Add-Content -LiteralPath $doneFile -Value $doneAdd -Encoding UTF8; $doneAdd = @() }   # 存好報告才記「已完成」
       if (-not (Close-Qry $c.Win)) { $stop = ('qrylab 關不掉（{0}），無法確保下一位是新的畫面。請看 qrylab 有沒有跳出詢問視窗，回報「有／沒有、上面寫什麼按鈕」' -f $script:CloseWhy); break }
       if ($i -lt $ids.Count - 1) { Start-Sleep -Seconds $Cfg.FixedWaitSec }
+      } catch {
+        & $mark 'ERROR'; $skip++
+        Write-Host ('  第 {0} 位：在「{1}」出錯，記成 ERROR 跳過（{2}）' -f ($i + 1), $step, ($_.Exception.Message -replace '\s+', ' ')) -ForegroundColor Red
+        try { foreach ($w in @(Get-QryForms)) { [void](Close-Qry $w) } } catch {}
+        if ($rows.Count -gt $saved) { $written = Save-Rows ($rows.GetRange($saved, $rows.Count - $saved)) $outCsv $runId; $saved = $rows.Count }
+      }
     }
   } finally {
     $hs = (($how.Keys | Sort-Object | ForEach-Object { $_ + '=' + $how[$_] }) -join ' ')
@@ -1575,6 +1589,9 @@ Whole fake discharge note. No real content. Line two.
   if (-not $rNo.Page -and $rNo.Why -match '身分證號') { Write-Host '  OK  慢載入：身分證號一直沒出現不會誤收' -ForegroundColor Green } else { Write-Host ('  FAIL 身分證號沒出現（Why={0}）' -f $rNo.Why) -ForegroundColor Red; $fail++ }
   $rSame = Wait-SumPage $idA 0.3 { @{ Form = $false; P = @{ Id = $idA; IdCount = 1; Key = $idA }; Lab = 1 } } 2 10
   if (-not $rSame.Page -and $rSame.Why -match '上一位') { Write-Host '  OK  慢載入：沒換到這一位不會誤收' -ForegroundColor Green } else { Write-Host ('  FAIL 沒換人（Why={0}）' -f $rSame.Why) -ForegroundColor Red; $fail++ }
+  # 10) 32/64 位元：SendMessage 回 -1（低 32 位 0xFFFFFFFF）要轉成 -1、不溢位（CB_GETCURSEL／CB_ERR／LB_ERR 都是 -1）
+  Init-HisApi
+  if ([RbHis]::LoInt([IntPtr]([int64]0xFFFFFFFF)) -eq -1 -and [RbHis]::LoInt([IntPtr]([int64]7)) -eq 7) { Write-Host '  OK  32/64 位元：回 -1 不溢位（ComboSel／ComboItems／ListCount 共用）' -ForegroundColor Green } else { Write-Host '  FAIL LoInt -1 轉換' -ForegroundColor Red; $fail++ }
 
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   Write-Host ''
