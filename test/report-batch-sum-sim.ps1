@@ -45,6 +45,8 @@ function Select-SumRow($win, $lv, [int]$i, [int]$x) { [RbHis]::KeyToRow($lv, $i)
 # 連續往下單步：模擬不在這裡測（回 $null 讓收取流程走上面的 Select-SumRow），真正的 Step-SumRow 會用到真輸入、假 RbHis 沒有
 function Step-SumRow($win, $lv, [int]$i, [int]$prevSel) { return $null }
 function Diag-List($lv, $rs, [int]$i) { return 'sim' }
+# 模擬不測實際選單載入（那需要真的下拉）：直接回目前假 qrylab 的種類清單當選單，總列數留空
+function Prime-Menu($c, [string[]]$times) { return @{ Totals = @{}; Menu = @([RbHis]::ComboItems($c.Category)) } }
 function Wait-ListStable([IntPtr]$lv) { return [RbHis]::ListCount($lv) }
 function Wait-QryOpen {
   if ($script:LabClicks -le 0) { return $null }
@@ -115,13 +117,13 @@ function Get-SumServers { if ($Scenario -eq 'twowin') { return @(@{ Hwnd = [IntP
 $script:Want = '教學研究'
 
 $S = $Sources['exam-reports']; $S.Name = 'exam-reports'
-if ($Scenario -eq 'resume') { Set-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done_v3.txt') -Value '90000001' -Encoding UTF8 }
+if ($Scenario -eq 'resume') { Set-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done_v4.txt') -Value '90000001' -Encoding UTF8 }
 $ids = if ($Scenario -eq 'two' -or $Scenario -eq 'resume') { @('90000001', '90000002') } else { @('90000001') }
 Invoke-HisSummary $S 'research' 'IRB-TEST-1' '教學研究' $ids 'sim' *>&1 | ForEach-Object { "$_" }
 $okRows = @($script:Saved | Where-Object { $_.Status -eq 'OK' })
 $collected = @($okRows | ForEach-Object { $_.PatientId } | Select-Object -Unique) -join ','
 "ROWS ok=$($okRows.Count) full=$(@($okRows | Where-Object { $_.ReportText -like '假報告*' }).Count) nocat=$(@($script:Saved | Where-Object { $_.Status -eq 'NO_CATEGORY' }).Count) lab=$(@($script:Saved | Where-Object { $_.Status -eq 'LAB_SKIP' }).Count) cats=$((@($okRows | ForEach-Object { $_.Category } | Select-Object -Unique)) -join '/')"
-$doneNow = @(Get-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done_v3.txt') -ErrorAction SilentlyContinue) -join ','
+$doneNow = @(Get-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done_v4.txt') -ErrorAction SilentlyContinue) -join ','
 Remove-Item -LiteralPath $Cfg.OutDir -Recurse -Force
 "DONE $doneNow"
 "RESULT collected=$collected lab=$($script:LabClicks) closed=$($script:Closed) state=$($script:State) audit=$($script:Audit.Count)"
