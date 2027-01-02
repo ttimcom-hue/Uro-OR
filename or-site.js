@@ -149,7 +149,7 @@ api({action:'op.site',code:code}).then(function(s){
  if(absorb(s)&&window.OR_SITE.redraw)window.OR_SITE.redraw();
  if((s.ts||0)>(raw('__ts',0)||0)&&noPart(s)===noPart(site)){partOnly(s);return}
  if((s.ts||0)>(raw('__ts',0)||0)){var c=raw('or:config/main',null);if((!c||(+c.ts||0)<=(raw('__ts',0)||0))&&(cur.be||!rDirty())){apply(s);location.reload()}else{pend=s;if(cur.cfg)cur.cfg.cols=clean(cfgOf(s).cols||null);bar()}}
-},function(e){if(!site){var t='打不開這家醫院的版本：'+(e&&e.message||'連不上');var f=function(){document.body.innerHTML='<div style="font:16px/1.7 system-ui;padding:40px 20px;text-align:center"><p>'+esc(t)+'</p><a href="open.html#board">回共用工具站</a></div>'};document.body?f():addEventListener('DOMContentLoaded',f)}});
+},function(e){if(!site){var t='打不開這家醫院的版本：'+(e&&e.message||'連不上');var f=function(){document.body.innerHTML='<div style="font:16px/1.7 system-ui;padding:40px 20px;text-align:center"><p>'+esc(t)+'</p><a href="open.html#board">回Uro 工具箱</a></div>'};document.body?f():addEventListener('DOMContentLoaded',f)}});
 
 window.OR_SITE={code:code,name:cur.name,dept:cur.dept,be:cur.be,base:base,parse:parse,clean:clean,ab:ab,merge:merge,pack:pack,mtgOpt:mtgOpt,isMtg:isMtg,newer:newer,seed:seed,LONG:LONG,
  opn:function(){return(cfgOf(cur).nurses||[]).map(function(n){return{n:String(n),on:true,room:''}}).concat([{n:'支援專責',on:false,room:'',auto:true}])}};
@@ -169,20 +169,20 @@ function bar(){if(!document.body)return;   // 設定比網頁先回來：start()
  d.style.cssText='background:#e8f1fb;color:#123a5c;border-bottom:1px solid #b9d3ea;padding:6px 12px;font:13.5px/1.6 system-ui,sans-serif;display:flex;gap:4px 12px;align-items:center;justify-content:center;flex-wrap:wrap';
  var A='style="color:#0b4a7a;font-weight:700"';
  var WH=CAL?'行事曆':MTG?'科會資料':HUB?'公告和連結':ROS?'班表':'刀表',L=[['portal','🏠 入口'],['index','🗓️ 刀房'],['roster','🧮 排班'],['calendar','📆 行事曆'],['meeting','📋 科會']];
- d.innerHTML='<b>🏥 '+esc(title)+'</b><span>'+(cur.be?WH+'同步到你們自己的試算表':WH+'只存在這台裝置'+(PK?'，存回平台後同事就看得到':''))+'</span>'+(HUB?[]:L).filter(function(x){return !isP(x[0])&&!(x[0]==='index'&&/\/$/.test(location.pathname))}).map(function(x){return '<a href="'+x[0]+'.html?site='+code+'" '+A+'>'+x[1]+'</a>'}).join('')+(pend?'<a href="#" data-sget '+A+'>⬇ 套用同事改的新設定</a>':'')+(PK&&cur.be?'':'<a href="#" data-sput '+A+'>💾 '+(PK?'存回平台'+(raw('__d:'+PK,0)?'（有還沒存回的）':''):'把設定存回平台')+'</a>')+'<a href="open.html#board" '+A+'>共用工具站</a><span id="siteMsg"></span>'}
+ d.innerHTML='<b>🏥 '+esc(title)+'</b><span>'+(cur.be?WH+'同步到你們自己的試算表':WH+'只存在這台裝置'+(PK?'，存回平台後同事就看得到':''))+'</span>'+(HUB?[]:L).filter(function(x){return !isP(x[0])&&!(x[0]==='index'&&/\/$/.test(location.pathname))}).map(function(x){return '<a href="'+x[0]+'.html?site='+code+'" '+A+'>'+x[1]+'</a>'}).join('')+(pend?'<a href="#" data-sget '+A+'>⬇ 套用同事改的新設定</a>':'')+(PK&&cur.be?'':'<a href="#" data-sput '+A+'>💾 '+(PK?'存回平台'+(raw('__d:'+PK,0)?'（有還沒存回的）':''):'把設定存回平台')+'</a>')+'<a href="open.html#board" '+A+'>Uro 工具箱</a><span id="siteMsg"></span>'}
 /* 行事曆、科會、入口存回平台：先讀平台最新的併進來，再存回這一部分，兩個人同時改也不會互相蓋掉 */
 var ASK={cal:'把活動、例行會議和分類存回平台？同事下次打開就會看到，知道你們網址的人也看得到。（出席、休假、值班不會上傳）',mtg:'把公告、議程、事項和投稿狀況存回平台？同事下次打開就會看到，知道你們網址的人也看得到，不能公開的內容請先拿掉。',hub:'把常用連結、科內資訊和版面存回平台？同事下次打開就會看到，知道你們網址的人也看得到。'};
 function sputPart(m){var out=window.OR_SITE.out;if(!out||!confirm(ASK[PK]))return;m.textContent='儲存中…';var o,s0,c={};
  api({action:'op.site',code:code}).then(function(s){s0=s;if(absorb(s)&&window.OR_SITE.redraw)window.OR_SITE.redraw();o=out();c[PK]=o.val;return api({action:'op.hospSave',code:code,cfg:c,merge:true})}).then(function(r){
   if((s0.ts||0)<=(raw('__ts',0)||0)||noPart(s0)===noPart(site))partOnly(Object.assign({},s0,{cfg:Object.assign({},cfgOf(s0),c),ts:r.ts}));
-  put('__d:'+PK,0);bar();document.getElementById('siteMsg').textContent='✓ 已存回平台'+(o.cut?'。'+o.cut+' 筆的會議連結或電話（7 位以上數字）沒有上傳':'')+(o.over?'。太舊的 '+o.over+' 筆沒有上傳，還在這台裝置':'')},function(er){m.textContent=/auth/.test(er.message)?'登入已過期，請到共用工具站重新登入':'沒有成功：'+er.message})}
+  put('__d:'+PK,0);bar();document.getElementById('siteMsg').textContent='✓ 已存回平台'+(o.cut?'。'+o.cut+' 筆的會議連結或電話（7 位以上數字）沒有上傳':'')+(o.over?'。太舊的 '+o.over+' 筆沒有上傳，還在這台裝置':'')},function(er){m.textContent=/auth/.test(er.message)?'登入已過期，請到Uro 工具箱重新登入':'沒有成功：'+er.message})}
 function click(e){var t=e.target.closest('a');if(!t)return;var m=document.getElementById('siteMsg');
  if(t.hasAttribute('data-sget')){e.preventDefault();if(confirm('用平台上的新設定取代這台裝置的設定？（刀表、值班、請假不受影響）')){apply(pend);location.reload()}}
- if(t.hasAttribute('data-sput')){e.preventDefault();if(!auth){m.textContent='要先到共用工具站登入';return}if(PK){sputPart(m);return}var c=raw('or:config/main',null),ro=raw('or:roster/cfg',null);if(!c||!c.cfg){m.textContent='設定還沒有修改';return}
+ if(t.hasAttribute('data-sput')){e.preventDefault();if(!auth){m.textContent='要先到Uro 工具箱登入';return}if(PK){sputPart(m);return}var c=raw('or:config/main',null),ro=raw('or:roster/cfg',null);if(!c||!c.cfg){m.textContent='設定還沒有修改';return}
   if(!confirm('把這台裝置的刀房設定、人員和排班規則存回平台？同事下次打開就會看到，知道你們網址的人也看得到。（刀表、班表、請假不會上傳）'))return;m.textContent='儲存中…';
   var x=Object.assign({},c.cfg);delete x.duty;delete x.leaves;delete x.vsLeaves;delete x.dutyRoster;delete x.cfg;delete x.ts;delete x.cols;   // 欄位名稱在平台上改
   if(ro){x.roster=Object.assign({},ro);delete x.roster.rlog;delete x.roster.lv;delete x.roster.ts}   // ts 是 13 位數字，後端會當成病歷號擋下
-  api({action:'op.hospSave',code:code,cfg:x,merge:true}).then(function(r){put('__ts',r.ts);put('__site',Object.assign({},site,{cfg:Object.assign({},cfgOf(site),x),ts:r.ts}));delete c.cfg.roster;put('or:config/main',Object.assign(c,{ts:r.ts}));if(ro)put('__rts',ro.ts||0);m.textContent='✓ 已存回平台'},function(er){m.textContent=/auth/.test(er.message)?'登入已過期，請到共用工具站重新登入':'沒有成功：'+er.message})}}
+  api({action:'op.hospSave',code:code,cfg:x,merge:true}).then(function(r){put('__ts',r.ts);put('__site',Object.assign({},site,{cfg:Object.assign({},cfgOf(site),x),ts:r.ts}));delete c.cfg.roster;put('or:config/main',Object.assign(c,{ts:r.ts}));if(ro)put('__rts',ro.ts||0);m.textContent='✓ 已存回平台'},function(er){m.textContent=/auth/.test(er.message)?'登入已過期，請到Uro 工具箱重新登入':'沒有成功：'+er.message})}}
 document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[href]');if(!a||a.closest('#siteBar'))return;
  var h=a.getAttribute('href'),g=h.match(/^(?:\.\/)?(index\.html|roster\.html|calendar\.html|meeting\.html|portal\.html|hub\.html|)(?:\?[^#]*)?(#.*)?$/);
  if(g&&(g[1]||/^\.\//.test(h))&&!location.pathname.endsWith('/'+(g[1]||'index.html'))){e.preventDefault();e.stopPropagation();location.href=(g[1]||'index.html').replace('hub.html','portal.html')+'?site='+code+(/^(roster|calendar|meeting)/.test(g[1])&&g[2]||'');return}

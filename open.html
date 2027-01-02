@@ -5,10 +5,10 @@
 <script>/* 展示版：網址有 ?demo= 或這個分頁正在展示模式（sessionStorage uroDemo）才載入 demo.js，平常不用下載；要在主程式之前 */(function(){var on=/[?&]demo=/.test(location.search);try{on=on||sessionStorage.getItem('uroDemo')==='1'}catch(e){}if(on&&window.OR_HOST!=='gas')document.write('<script src="demo.js?v=3"><\/script>')})()</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta property="og:title" content="醫院共用工具站"><meta property="og:description" content="建你自己專科或國考的讀書網站、你們醫院的科務網站，有刀房調度板、排班、行事曆和科會，還有可以直接用、可以改的小工具"><meta property="og:image" content="og-hub.png?v=2">
+<meta property="og:title" content="Uro 工具箱"><meta property="og:description" content="建你自己專科或國考的讀書網站、你們醫院的科務網站，有刀房調度板、排班、行事曆和科會，還有可以直接用、可以改的小工具"><meta property="og:image" content="og-open.png">
 <link rel="icon" type="image/png" href="hub-favicon.png?v=2"><link rel="apple-touch-icon" href="hub-apple-touch-icon.png?v=2">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Figtree:wght@700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
-<title>醫院共用工具站</title>
+<title>Uro 工具箱</title>
 <style>
 :root{color-scheme:light dark;--px:max(4vw,14px);--bg:light-dark(#f4f7f7,#0b1315);--card:light-dark(#fff,#121e21);--ink:light-dark(#0f262b,#e2edee);--mut:light-dark(#587076,#8ea6aa);--line:light-dark(#d8e2e3,#24363a);--acc:light-dark(#0b5563,#6cc3d3);--fill:light-dark(#0b5563,#0e6474);--soft:light-dark(#e4f0f1,#15313a);--bad:light-dark(#c62f35,#ff8a8e);--ok:light-dark(#17774c,#4cc08a);--fig:Figtree,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
 *{box-sizing:border-box;min-width:0}
@@ -72,7 +72,7 @@ textarea.code{font:13.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;o
 </style>
 </head>
 <body>
-<header><div class="hrow"><div><h1><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V6l8-3 8 3v15M2 21h20M12 7.5v5M9.5 10h5M10 21v-4h4v4"/></svg></span>醫院共用工具站</h1><div class="sub">用 AI 寫自己的網頁，或改別人的，放上來一起用</div></div><div class="row" id="who" style="flex:none"></div></div><nav class="tabs" id="tabs" aria-label="分頁"></nav></header>
+<header><div class="hrow"><div><h1><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V6l8-3 8 3v15M2 21h20M12 7.5v5M9.5 10h5M10 21v-4h4v4"/></svg></span>Uro 工具箱</h1><div class="sub">各醫院都能用的科務工具</div></div><div class="row" id="who" style="flex:none"></div></div><nav class="tabs" id="tabs" aria-label="分頁"></nav></header>
 <dialog id="shd" aria-labelledby="sht"></dialog>
 <main id="m"><p class="muted">載入中…</p></main>
 <script>window.AUTH_NOTE="任何 Google 帳號都可以。登入後就能放作品、改別人的作品、建讀書網站；不會公開你的 email。"</script>
@@ -206,7 +206,7 @@ function vBoard(){
 
 /* 分享：網址、QR code（open-share-qr.png，網址改了要重做）、介紹文字、單頁連結、奇美邀請連結都放這裡 */
 const PUB='https://ttimcom-hue.github.io/Uro-OR/',SHP=[['讀書網站','open.html#study'],['科務網站','open.html#board'],['錄音轉筆記','gemini-notes.html']];
-const SHT=`分享「醫院共用工具站」，免費，打開就能看：
+const SHT=`分享「Uro 工具箱」，免費，打開就能看：
 📚 讀書網站：選考試、貼上考古題，就能背題、刷題、模考
 🗓️ 科務網站（刀房調度板、排班、行事曆、科會）：可以建你們醫院自己的版本
 🎙️ 錄音轉筆記：上課錄音變成逐字稿和筆記（用自己的 Gemini 金鑰）
@@ -214,7 +214,7 @@ const SHT=`分享「醫院共用工具站」，免費，打開就能看：
 ${PUB}open.html
 建立或上傳要用 Google 帳號登入。請不要放病人資料。`;
 function vShare(){return `<div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 id="sht" style="margin:0">分享這個網站</h2><button class="chip" data-a="shx">關閉</button></div>
- <div class="shr"><img src="open-share-qr.png" alt="醫院共用工具站的 QR code" width="1080" height="1300"><div><button class="btn" data-a="shc" data-u="open.html">複製網址</button><a class="btn g" href="https://line.me/R/share?text=${encodeURIComponent(SHT)}" target="_blank" rel="noopener">用 LINE 傳</a><button class="btn g" data-a="shc">複製介紹文字</button><a class="btn g" href="open-share-qr.png" download="醫院共用工具站-QRcode.png">下載 QR code</a></div></div>
+ <div class="shr"><img src="open-share-qr.png?v=2" alt="Uro 工具箱的 QR code" width="1080" height="1300"><div><button class="btn" data-a="shc" data-u="open.html">複製網址</button><a class="btn g" href="https://line.me/R/share?text=${encodeURIComponent(SHT)}" target="_blank" rel="noopener">用 LINE 傳</a><button class="btn g" data-a="shc">複製介紹文字</button><a class="btn g" href="open-share-qr.png" download="Uro工具箱-QRcode.png">下載 QR code</a></div></div>
  <p id="shm" class="muted" role="status" style="min-height:24px;margin:10px 0"></p>
  ${D&&D.admin&&D.grp?`<div class="shl"><span><b>邀請${esc(D.grp)}同事</b><br><span class="muted">點開登入就加入群組</span></span><span class="row"><button class="lk" data-a="ginv">複製邀請連結</button><button class="lk m" data-a="ginv" data-reset="1">換新連結</button></span></div>`:''}
  ${SHP.map(([n,u])=>`<div class="shl"><span>只分享「${n}」</span><button class="lk" data-a="shc" data-u="${u}">複製網址</button></div>`).join('')}`}
