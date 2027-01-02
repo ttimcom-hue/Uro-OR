@@ -105,6 +105,8 @@ function Build-Docs {
 }
 $script:Box = New-El 'INPUT' @{ type = 'text'; id = 'T_ipatient' } '' $null
 function Get-SumDocs { return (Build-Docs) }
+# 病歷彙總視窗個數（twowin：開了兩個，要整批停）
+function Get-SumServers { if ($Scenario -eq 'twowin') { return @(@{ Hwnd = [IntPtr]1 }, @{ Hwnd = [IntPtr]2 }) }; return @(@{ Hwnd = [IntPtr]1 }) }
 $script:Want = '教學研究'
 
 $S = $Sources['exam-reports']; $S.Name = 'exam-reports'
