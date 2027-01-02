@@ -23,7 +23,7 @@ iframe{flex:1;width:100%;border:0;background:light-dark(#fff,#11181d)}p{padding:
 <script>
 (function(){
 var API=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
-var P=new URLSearchParams(location.search),id=(P.get('t')||'').replace(/[^\w-]/g,'').slice(0,30),$=function(i){return document.getElementById(i)},K='openapp:'+(id||'draft');
+var P=new URLSearchParams(location.search),id=(P.get('t')||'').replace(/[^\w-]/g,'').slice(0,48),$=function(i){return document.getElementById(i)},K='openapp:'+(id||'draft');
 // 框裡的程式沒有自己的儲存空間：給它一個假的 localStorage，內容由這一頁代存（每個工具分開，上限 20 萬字）
 function shim(d){return '<script>(function(){var d='+JSON.stringify(d).replace(/</g,'\\u003c')+',p=function(){parent.postMessage({openapp:1,d:d},"*")},s={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[String(k)]=String(v);p()},removeItem:function(k){delete d[String(k)];p()},clear:function(){d={};p()},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}};try{Object.defineProperty(window,"localStorage",{value:s});Object.defineProperty(window,"sessionStorage",{value:s})}catch(e){}["RTCPeerConnection","webkitRTCPeerConnection"].forEach(function(k){try{Object.defineProperty(window,k,{value:undefined})}catch(e){}})})()<\/script>'}
 var CSP='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data: blob:; font-src data:; media-src data: blob:; form-action \'none\'; base-uri \'none\'; frame-src \'none\'">';
@@ -56,6 +56,8 @@ function bad(m){$('t').textContent='打不開';var p=document.createElement('p')
 function go(x){var is=/\bSTUDY\b/.test(x.html)||x.cat==='讀書方式';if(!is)return run(x);if(!EX)return run(x,demo());
  $('t').textContent='讀取題庫…';return flush().then(function(){return post({action:'surg.all',exam:EX})}).then(function(S){run(x,S)})}
 if(P.get('draft')){try{go(JSON.parse(localStorage.getItem('open:draft')))}catch(e){bad('沒有可以預覽的程式。')}return}
+/* 各院一起做的（tools/*.txt，外院 PR 自動合併）：存成純文字，只在隔離框裡跑 */
+if(/^g-[a-z0-9][a-z0-9-]{0,39}$/.test(id)){fetch('tools/'+id.slice(2)+'.txt',{cache:'no-cache'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){return Promise.resolve(go({t:(h.match(/<title>([^<]*)/)||[])[1]||'小工具',by:'各院一起做的',html:h})).then(function(){var e=$('ed');e.href='https://github.com/ttimcom-hue/Uro-OR/blob/main/tools/README.md';e.target='_blank';e.rel='noopener';e.textContent='✏️ 用 AI 一起改'})}).catch(function(e){bad(e&&e.message||'讀不到這個工具，請重新整理。')});return}
 if(/^b-[a-z]+$/.test(id)){fetch('apps/'+id.slice(2)+'.html').then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){return go({t:(h.match(/<title>([^<]*)/)||[])[1]||'小工具',by:'內建',html:h})}).catch(function(e){bad(e&&e.message||'讀不到這個工具，請重新整理。')});return}
 post({action:'op.app',id:id}).then(go).catch(function(e){bad(e.message||'連不上，請重新整理。')});
 })();

@@ -468,6 +468,7 @@ function Get-RowClientY([int]$i, [int]$top, [int]$per, [int]$clientH, [int]$head
 }
 # 選第 i 列：依序試 貼訊息點→真鍵盤(聚焦後)→真滑鼠(確認點落在清單上)，每次都用 LVM_GETNEXTITEM 確認選到第 i 列才停
 function Select-SumRow($win, $lv, [int]$i, [int]$x) {
+  if ($null -eq $lv -or $lv -eq [IntPtr]::Zero) { return @{ Sel = -1; Ok = $false; Method = 'no-list'; Y = 0; RowH = 0; Top = 0; Per = 0; ClientH = 0; HeaderH = 0 } }
   [RbHis]::EnsureVisible($lv, $i); Start-Sleep -Milliseconds 120
   $top = [RbHis]::ListTop($lv); $per = [RbHis]::ListPerPage($lv); $clientH = [RbHis]::ClientHeight($lv)
   $hdr = [RbHis]::ListHeader($lv); $headerH = if ($hdr -ne [IntPtr]::Zero) { [RbHis]::WinHeight($hdr) } else { 0 }
@@ -1223,6 +1224,7 @@ function Select-Cat($c, [string]$cat) {
 }
 function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [string]$use, $fieldNames, $rows) {
   $got = 0; $script:CollectCut = $false; $script:CollectFail = $false; $script:DiagShown = $false   # CollectFail＝這位有點不到/讀不到的列，算未收完、不寫 done
+  if ($null -eq $c -or $null -eq $c.List -or $c.List -eq [IntPtr]::Zero) { Write-Host '  找不到 qrylab 報告清單，這位略過（請先從彙總表按「檢驗」打開 qrylab）' -ForegroundColor Red; return -1 }
   # 報告全文格會隨版面隱藏/出現：不在一開始就找、找不到就略過整位（那會漏收），改成每點一列後再找看得見的
   $times = @(Split-List $Src.HisTimeOptions); if (-not $times.Count) { $times = @(Split-List $Sum.DefaultTimes) }
   $seenTxt = @{}
@@ -1624,11 +1626,23 @@ function Invoke-SumCheck {
 }
 
 # 只測選列：對 qrylab 現在的清單，逐列試三種方法選到第幾列，印結果、不收報告、不存檔（幾秒跑完）
-function Invoke-RowTest {
+function Invoke-RowTest($cIn) {
   Init-HisApi
   Write-Host '=== 選列測試（只測選到第幾列，不收報告、不存檔）===' -ForegroundColor Cyan
-  $c = Get-SumControls
-  if ($c.Err) { Write-Host ('  找不到 qrylab 清單：{0}（請先從彙總表按「檢驗」打開 qrylab 再跑）' -f $c.Err) -ForegroundColor Red; return }
+  $c = if ($null -ne $cIn) { $cIn } else { Get-HisControls }   # 和正式流程共用同一個取 qrylab 控制項的函式（只需 qrylab 開著，不必彙總網頁）
+  if ($null -eq $c) { Write-Host '  找不到 qrylab 視窗：請先從彙總表按「檢驗」打開 qrylab，再跑一次。' -ForegroundColor Yellow; return }
+  if ($null -eq $c.List -or $c.List -eq [IntPtr]::Zero) {
+    Write-Host '  找到 qrylab 視窗，但找不到報告清單。診斷（無病人資料，請貼回給 Claude）：' -ForegroundColor Yellow
+    Write-Host ('    qrylab 視窗 class=' + [RbHis]::ClassOf($c.Win))
+    $k = 0
+    foreach ($h in @([RbHis]::Children($c.Win))) {
+      if ($k -ge 60) { break }
+      if (-not [RbHis]::IsWindowVisible($h)) { continue }
+      $r = New-Object RbHis+RECT; [void][RbHis]::GetWindowRect($h, [ref]$r)
+      Write-Host ('    子視窗 class={0} {1}x{2}' -f [RbHis]::ClassOf($h), ($r.Right - $r.Left), ($r.Bottom - $r.Top)); $k++
+    }
+    return
+  }
   $n = [RbHis]::ListCount($c.List)
   $fg = try { [RbHis]::ClassOf([RbHis]::GetForegroundWindow()) } catch { '?' }
   Write-Host ('  清單 class={0} Win32列數={1} 前景={2} 點X={3}' -f [RbHis]::ClassOf($c.List), $n, $fg, $His.RowClickX)
@@ -1942,6 +1956,9 @@ Whole fake discharge note. No real content. Line two.
   if ($y0.RowH -eq 22 -and $y0.Y -eq 31 -and $y2.Y -eq 75) { Write-Host '  OK  算列座標：列高與每列 Y 正確' -ForegroundColor Green } else { Write-Host ('  FAIL 算列座標（rowH={0} y0={1} y2={2}）' -f $y0.RowH, $y0.Y, $y2.Y) -ForegroundColor Red; $fail++ }
   $yt = Get-RowClientY 5 3 8 200 20   # 已捲動：top=3，第5列在可見區第2個＝20+2×22+11=75
   if ($yt.Y -eq 75) { Write-Host '  OK  算列座標：捲動後用 top 算相對位置' -ForegroundColor Green } else { Write-Host ('  FAIL 算列座標 捲動（{0}）' -f $yt.Y) -ForegroundColor Red; $fail++ }
+  # 11g) -RowTest 拿到空的清單 handle 要印說明、不丟例外（#741 傳錯函式、handle 為空就炸掉的 bug）
+  $rtOk = $true; try { Invoke-RowTest @{ Win = [IntPtr]::Zero; List = [IntPtr]::Zero } | Out-Null } catch { $rtOk = $false }
+  if ($rtOk) { Write-Host '  OK  -RowTest：清單 handle 是空的也只印說明、不丟例外' -ForegroundColor Green } else { Write-Host '  FAIL -RowTest 空 handle 丟例外' -ForegroundColor Red; $fail++ }
   # 12) 收報告時序：報告晚幾秒才出現要等到它（不誤記沒報告）；整段都空＝empty；一直是舊內容＝none（2027-01-02）
   $prevB = @{ '1' = '' }
   $seqLate = @(@{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'='報告全文 A（假）'}, @{'1'='報告全文 A（假）'})

@@ -92,6 +92,11 @@ let D=null,err='',cat='',ed=null,qe=null,msg='',tok='',dt=null,talk=null,ginv=''
 const tab=()=>{const h=location.hash.slice(1);return TABS.some(t=>t[0]===h)?h:'tools'};
 async function api(op,b){const r=await fetch(SYNC_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(AUTH.body(Object.assign({action:'op.'+op},b||{})))});const j=await r.json();if(!j.ok){if(j.err==='auth')AUTH.expired();throw new Error(j.err==='auth'?'請先登入':j.err||'連線失敗')}return j.value}
 async function load(){try{D=await api('list');err=''}catch(e){err=e.message}render()}
+/* 各院一起做的：外院用 AI 開 PR 改 tools/*.txt，測試過了自動合併（docs/共用工具站.md「外院用 AI 開 PR」）。清單是 GitHub 自動產生的，內容是外人寫的，一律跳脫 */
+let GT=[];fetch('tools/list.json',{cache:'no-cache'}).then(r=>r.ok?r.json():[]).then(L=>{GT=Array.isArray(L)?L.filter(x=>x&&/^[a-z0-9][a-z0-9-]{0,39}$/.test(x.id)).slice(0,300):[];if(GT.length&&!ed&&!dt&&!qe)render()}).catch(()=>{});
+const GH='https://github.com/ttimcom-hue/Uro-OR/blob/main/tools/';
+const grow=x=>{const u=`open-run.html?t=g-${x.id}`;return `<article>${ico(x.t,`href="${u}"`)}<div><h3><a href="${u}">${esc(x.t)}</a></h3><p class="muted">${esc(x.d)}${x.d&&x.by?'・':''}${esc(x.by)}</p><div class="act"><a class="lk" href="${GH}${x.id}.txt" target="_blank" rel="noopener">程式碼</a></div></div></article>`};
+const vGT=()=>`<h2 class="sec">各院一起做的</h2>${GT.length?`<div class="list">${GT.map(grow).join('')}</div>`:''}<p class="muted">會用 AI 寫程式的話，可以直接改這一區，改好不用等我們審。<a href="${GH}README.md" target="_blank" rel="noopener">怎麼做</a></p>`;
 const inn=()=>AUTH.signedIn(),H=()=>D&&D.hosp||[],my=()=>H()[0]||{};
 const all=()=>D?D.tools.slice().sort((a,b)=>b.ts-a.ts):[];
 const find=id=>all().concat(OPEN_TOOLS.MODES).find(t=>t.id===id);
@@ -142,7 +147,7 @@ function vTools(){if(ed)return vEdit();if(dt)return vOne();const A=all(),C=[...n
  return `${problem()}${okMsg()}${ginv&&!inn()?`<div class="note"><b>你收到奇美群組的邀請。</b>用 Google 帳號登入就加入，不會公開你的 email。<div class="row" style="margin-top:8px">${loginBtn()}</div></div>`:''}${hero('說出想要的網頁，讓 AI 寫好貼上來，就能分享給大家。','<button class="btn" data-a="new">＋ 做一個新的</button>')}
  ${A.length||G?`<div class="row" style="margin:0 0 12px" role="group" aria-label="分類">${['',...(G?[G]:[]),...(has?['我的']:[]),...C].map(c=>`<button class="chip ${cat===c?'on':''}" aria-pressed="${cat===c}" data-a="cat" data-c="${esc(c)}">${c||'全部'}</button>`).join('')}</div>`:''}
  ${G&&cat===G&&D.admin?`<div class="row" style="margin:0 0 12px"><button class="btn g" data-a="share">邀請同事加入</button></div>`:''}
- ${L.length||!cat?`${L.length?`${cat?'':'<h2 class="sec">大家上傳的</h2>'}<div class="list">${L.map(row).join('')}</div>`:''}${cat?'':[...new Set(OPEN_TOOLS.PROGS.map(x=>x.g))].map(g=>`<section class="card grp"><h2>${GI[g]||'🧰'} ${g}</h2><div class="apps">${OPEN_TOOLS.PROGS.filter(x=>x.g===g).map(prow).join('')}</div></section>`).join('')}`:`<p class="muted">還沒有只給${esc(G)}看的作品。按「做一個新的」，就是第一個。</p>`}
+ ${L.length||!cat?`${L.length?`${cat?'':'<h2 class="sec">大家上傳的</h2>'}<div class="list">${L.map(row).join('')}</div>`:''}${cat?'':vGT()}${cat?'':[...new Set(OPEN_TOOLS.PROGS.map(x=>x.g))].map(g=>`<section class="card grp"><h2>${GI[g]||'🧰'} ${g}</h2><div class="apps">${OPEN_TOOLS.PROGS.filter(x=>x.g===g).map(prow).join('')}</div></section>`).join('')}`:`<p class="muted">還沒有只給${esc(G)}看的作品。按「做一個新的」，就是第一個。</p>`}
  <p class="muted" style="margin-top:28px;border-top:1px solid var(--line);padding-top:14px">我們科的作品可以自由修改，保留作者聲明就好（<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/LICENSE" target="_blank" rel="noopener">MIT 授權</a>，作者 江亭易）。<a href="https://github.com/ttimcom-hue/Uro-OR/archive/refs/heads/main.zip">下載全部程式碼</a>・<a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/docs/%E5%A4%96%E9%99%A2%E8%87%AA%E5%BB%BA.md" target="_blank" rel="noopener">架設步驟</a></p>`}
 /* 一個作品的頁面：做法、改自誰、留言。網址 open.html?w=代號#tools */
 function vOne(){const t=find(dt);if(!t)return `<p><a href="#tools" data-a="back">← 作品交流</a></p><p>${D?`找不到這個作品，可能還沒公開或已經刪除。${inn()?'':'如果是還沒公開的，請先登入。'}`:'載入中…'}</p>`;

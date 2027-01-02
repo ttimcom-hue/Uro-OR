@@ -1,0 +1,61 @@
+# Uro 工具箱「各院一起做的」：PR 只新增或修改 tools/*.txt，而且「自動測試」全部通過，就自動合併，再更新 tools/list.json。
+# 安全重點（改這支前先讀 docs/共用工具站.md「外院用 AI 開 PR」）：
+# - 用 workflow_run：跑的是 main 上的這份設定，外院的 PR 改不到它；也不執行 PR 裡的任何程式，只讀檔名和內容。
+# - 範圍只有 tools/*.txt：純文字，直接打開只會顯示文字，只在 open-run.html 的隔離框裡執行，讀不到本科的登入。
+#   其他檔案（含 .html、.svg、.js、tools/list.json）都和科內網站同網域，一律不自動合併。
+# - 用測試當時的 head sha 合併，測試後再推新的 commit 就不會被合併。
+# - 不要把 ${{ github.event.* }} 的內容放進 run: 的指令（PR 標題、分支名是外人寫的）。
+name: 外院工具自動合併
+on:
+  workflow_run:
+    workflows: [自動測試]
+    types: [completed]
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: tools-automerge
+  cancel-in-progress: false
+jobs:
+  merge:
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 檢查範圍並合併
+        id: m
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { owner, repo } = context.repo, sha = context.payload.workflow_run.head_sha;
+            const prs = await github.paginate(github.rest.pulls.list, { owner, repo, state: 'open', base: 'main', per_page: 100 });
+            const pr = prs.find(p => p.head.sha === sha);
+            if (!pr) return core.info('找不到這次測試對應的 PR（可能已經有新的 commit）');
+            if (pr.draft) return core.info('草稿 PR 不自動合併');
+            const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 });
+            const ok = /^tools\/[a-z0-9][a-z0-9-]{0,39}\.txt$/;
+            const bad = files.filter(f => !ok.test(f.filename) || !['added', 'modified'].includes(f.status) || (f.previous_filename && !ok.test(f.previous_filename)));
+            if (!files.length || files.length > 10 || bad.length) return core.info('有 tools/*.txt 以外的變更（或超過 10 個檔），不自動合併：' + bad.map(f => f.filename + ' ' + f.status).join('、'));
+            // 再看一次內容：開頭一定要是 <、300 KB 以內（Jekyll 會把開頭是 --- 的檔案當網頁處理）
+            for (const f of files) {
+              const r = await github.rest.repos.getContent({ owner, repo, path: f.filename, ref: sha });
+              const s = Buffer.from(r.data.content || '', 'base64');
+              if (r.data.type !== 'file' || r.data.size > 300 * 1024 || s.length !== r.data.size || s[0] !== 0x3c) return core.info(f.filename + ' 格式不對，不自動合併');
+            }
+            await github.rest.pulls.merge({ owner, repo, pull_number: pr.number, sha, merge_method: 'squash', commit_title: `Uro 工具箱：${pr.title}`.slice(0, 200) + ` (#${pr.number})` });
+            core.setOutput('merged', '1');
+      - uses: actions/checkout@v4
+        if: steps.m.outputs.merged == '1'
+        with:
+          ref: main
+      - name: 更新 tools/list.json
+        if: steps.m.outputs.merged == '1'
+        run: |
+          node .github/tools-list.js --write
+          if ! git diff --quiet -- tools/list.json; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898333+github-actions[bot]@users.noreply.github.com'
+            git add tools/list.json
+            git commit -m 'Uro 工具箱：更新各院一起做的工具清單'
+            git push
+          fi

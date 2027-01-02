@@ -59,32 +59,16 @@ const OTHER = { id: 8, windowId: 1, url: 'https://intranet.chimei.org.tw/hasWeb/
   for (const f of b.L.inst) await f(); await tick();
   assert.deepStrictEqual(Object.keys(b.alarms).sort(), ['poll', 'selfcheck']);
   assert.strictEqual(b.alarms.poll.periodInMinutes, 1, '每分鐘問一次有沒有手機遙控');
-  // 面板存了設定 → 每個時間一個每天的 alarm
-  b = boot({ tabs: [AP, OTHER], reply: m => m.type === 'autorun' ? { ok: true } : { busy: false } });
+  // 定時自動整理 2027-01 拿掉（Tim 改成手動開始）：舊版開著定時的，更新／啟動後清掉設定與 run: 鬧鐘，時間到也不跑
+  b = boot({ tabs: [AP], storage: { sched: { on: true, times: '06:30, 13:00' } }, reply: m => m.type === 'autorun' ? { ok: true } : { busy: false } });
+  b.alarms['run:06:30'] = { name: 'run:06:30', periodInMinutes: 1440 };
   for (const f of b.L.inst) await f(); await tick();
-  await b.setSched({ on: true, times: '06:30, 13:00' });
-  assert.deepStrictEqual(Object.keys(b.alarms).sort(), ['poll', 'run:06:30', 'run:13:00', 'selfcheck']);
-  assert.strictEqual(b.alarms['run:06:30'].periodInMinutes, 1440);
-  // 時間到：切到 A+ 分頁（不是別的 hasWeb 頁面）並叫它自動整理
-  await b.fire({ name: 'run:06:30', scheduledTime: Date.now() });
-  assert.deepStrictEqual(b.log.active, [7]);
-  assert.deepStrictEqual(b.log.sent, ['autorun']);
-  // 電腦睡著錯過 3 小時 → 不補跑
-  b.log.sent.length = 0;
-  await b.fire({ name: 'run:06:30', scheduledTime: Date.now() - 3 * 3600e3 });
-  assert.deepStrictEqual(b.log.sent, []);
-  // 關掉定時 → run alarm 清掉
-  await b.setSched({ on: false, times: '06:30' });
-  assert.deepStrictEqual(Object.keys(b.alarms).sort(), ['poll', 'selfcheck']);
-
-  // 沒有 A+ 分頁 → 通知
-  b = boot({ tabs: [OTHER] });
-  await b.fire({ name: 'run:06:30', scheduledTime: Date.now() });
-  assert.ok(/找不到開著的 A\+巡房大聯盟分頁/.test(b.log.notes[0]));
-  // 頁面沒回應 → 通知
-  b = boot({ tabs: [AP] });
-  await b.fire({ name: 'run:06:30', scheduledTime: Date.now() });
-  assert.ok(/沒有回應/.test(b.log.notes[0]));
+  assert.deepStrictEqual(Object.keys(b.alarms).sort(), ['poll', 'selfcheck'], '舊的定時鬧鐘清掉');
+  assert.strictEqual(b.st.sched, undefined, '舊的定時設定清掉');
+  b.alarms['run:13:00'] = { name: 'run:13:00' };
+  await b.fire({ name: 'run:13:00', scheduledTime: Date.now() });
+  assert.deepStrictEqual(b.log.sent, [], '舊鬧鐘響了也不跑'); assert.ok(!b.alarms['run:13:00'], '響了就清掉');
+  assert.ok(!/runNow|parseTimes|LATE/.test(fs.readFileSync(path.join(EXT, 'background.js'), 'utf8')), '背景程式沒有定時整理');
 
   // 手機遙控：沒登入 → 不問
   const AUTH = { auth: { token: 'tk', exp: Date.now() + 864e5 } };
@@ -116,10 +100,6 @@ const OTHER = { id: 8, windowId: 1, url: 'https://intranet.chimei.org.tw/hasWeb/
   b = boot({ tabs: [AP], storage: AUTH, reply: () => ({ ok: false, err: '上一輪還在跑' }), gs: x => ({ ok: true, value: x.op === 'apoll' ? { cmd: { id: 333 } } : {} }) });
   await b.fire({ name: 'poll', scheduledTime: Date.now() });
   assert.strictEqual(b.log.posts.find(x => x.op === 'astat').msg, '上一輪還在跑');
-  // 定時整理（沒有指令編號）不回報網站
-  b = boot({ tabs: [OTHER], storage: AUTH });
-  await b.fire({ name: 'run:06:30', scheduledTime: Date.now() });
-  assert.ok(!b.log.posts.some(x => x.op === 'astat'));
 
   // 自我更新：版本一樣 → 不動
   b = boot({ tabs: [AP], disk: '0.2.0' });
