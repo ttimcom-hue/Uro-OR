@@ -414,6 +414,8 @@ const server = http.createServer((req, res) => {
     assert.strictEqual(await p.evaluate(() => erPaperX()), 4, '紙本多 4 台');
     await p.fill('input[data-f="pu"]', ''); await p.dispatchEvent('input[data-f="pu"]', 'change');
     await p.waitForFunction(() => /3全院緊急5全院一般急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
+    assert.deepStrictEqual(await p.evaluate(() => [liveRB(' rb '), liveRB('R06'), liveRB('ER')]), [true, false, false], 'RB＝還沒有床號，不是 B 房（2027-01-02 Tim）');
+    assert.ok(/const liveRid=r=>\{if\(liveRB\(r\)\)return'';/.test(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')), 'RB 不當成房號');
     assert.ok(/^明天 \d\d:\d\d$/.test(await p.evaluate(() => liveClkD(1440))), '接刀預估跨天寫明天（2027-01-02 Tim：排十幾台通常要等到明天）');
     { const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); assert.ok(/const fl=Math\.round\(\(pos-1\)\/rate\)/.test(html), '智慧手術室的預估至少照全院每天接幾台算'); }
     // 沒填紙本：其他科送單超過 24 小時的一般急（hq.o）約 75% 當已升級，畫面分得出系統和推估（2027-01-02 Tim）

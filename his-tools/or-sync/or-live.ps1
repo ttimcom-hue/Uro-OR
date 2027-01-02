@@ -365,7 +365,7 @@ function Mins([string]$op) {   # 依術式粗估一台幾分鐘
   if ($op -match '(?i)cysto|double|DJ\b|I&D|debrid|incision|drain|removal|biopsy|reduction') { return 40 }
   return 75
 }
-function Pending($x) { $r = Pick $x @('name_room') 12; $st = Pick $x @('status_op') 10; $fin = ($st -match '完成|結束|取消|刪除|停刀|作廢|退單|退回|改期|撤') -and ($st -notmatch '未'); return (($st -match '未') -or $r -eq 'ER' -or -not $r) -and -not $fin }   # 「未完成」不算完成（2026-12-30）
+function Pending($x) { $r = Pick $x @('name_room') 12; $st = Pick $x @('status_op') 10; $fin = ($st -match '完成|結束|取消|刪除|停刀|作廢|退單|退回|改期|撤') -and ($st -notmatch '未'); return (($st -match '未') -or $r -eq 'ER' -or $r -eq 'RB' -or -not $r) -and -not $fin }   # RB＝還沒有床號、還沒排房（2027-01-02 Tim）   # 「未完成」不算完成（2026-12-30）
 # 預估接刀校正（2026-12-30 Tim：預估接刀太樂觀，依實際接刀時間慢慢調整）：全院每台等候中的急診刀每小時記一次「當時估要等幾分」（只在記憶體），
 # 接刀（叫刀、排進房開始或完成）時算實際等了幾分。out\er-cal.json 只存日期、時段（d 白班、e 小夜、n 大夜）和兩個分鐘數，不存哪一台、哪一科；只上傳各時段的倍數與台數。
 # 倍數＝(實際總分 + ErCalPrior) ÷ (預估總分 + ErCalPrior)：台數少時接近 1，不會一兩台就大幅修正；限制在 1～4 倍。
