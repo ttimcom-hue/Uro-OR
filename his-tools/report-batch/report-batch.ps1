@@ -251,7 +251,7 @@ function Write-Audit([hashtable]$fields) {
 #   - 報告檔：在報告列表點某一份、下方顯示內容時，才寫出那一份 qrylab_*.txt（一份報告一個檔）
 # 程式只在 qrylab 視窗裡選選項、按查詢、逐列點報告；不登入、不打病歷號、不碰列印／結束、不切換病人。
 $His = @{ Process = 'qrylab'; IdMrn = 103; IdCategory = 64; IdTime = 63; IdQuery = 68; RowClickX = 160 }
-$RbVersion = '2027-01-02h'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
+$RbVersion = '2027-01-02i'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
 $script:UseForeground = [bool]$Foreground   # 預設背景貼鍵選列、不搶前景；加 -Foreground 才用真鍵盤（會搶前景）
 
 function Normalize-Opt([string]$s) {
