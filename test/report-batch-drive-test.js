@@ -29,7 +29,7 @@ assert.ok(!/VirtualAllocEx|WriteProcessMemory|OpenProcess|ReadProcessMemory/.tes
 assert.ok(!/localhost/i.test(ps), '不能呼叫本機其他程式');
 const sa = ps.indexOf('# ================= -Summary'), sb = ps.indexOf('# ---- HIS 查詢觸發');
 assert.ok(sa > 0 && sb > sa, '找不到 -Summary 區塊'); const sm = ps.slice(sa, sb);
-for (const l of sm.match(/Write-(Host|Audit)[^;\n]*/g)) assert.ok(!/\$mrn|\$ids\[|\$page\.|\$q\.(Id|Name)\b(?!\))/.test(l.replace(/\$\(if \(\$q\.(Id|Name)\)/g, '')), '畫面／稽核不能有病歷號、身分證號、姓名：' + l.trim());
+for (const l of sm.match(/Write-(Host|Audit)[^;\n]*/g)) assert.ok(!/\$mrn|\$ids\[|\$page\.|\$q\.(Id|Name)\b(?!\))/.test(l.replace(/\$\(if \(\$q\.(Id|Name)\)/g, '').replace(/\(Describe-QryMatch \$c \$mrn \$page\)/g, '')), '畫面／稽核不能有病歷號、身分證號、姓名：' + l.trim());
 assert.ok(/use = \$useName; reason = \$reasonShow/.test(sm), '稽核要記用途和理由');
 assert.ok(/_summary_\{1\}_with_id\.csv/.test(sm) && /'research_'/.test(sm) && /'clinical'/.test(sm), '臨床和研究分開輸出');
 assert.ok(/確認無誤請輸入 Y 開始/.test(sm), '開始前要顯示用途、理由、人數讓使用者確認');

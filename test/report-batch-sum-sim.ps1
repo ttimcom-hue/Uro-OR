@@ -9,7 +9,7 @@ foreach ($st in $ast.EndBlock.Statements) {
   if ($st -is [System.Management.Automation.Language.FunctionDefinitionAst]) { . ([ScriptBlock]::Create($st.Extent.Text)) }
   elseif ($st -is [System.Management.Automation.Language.AssignmentStatementAst] -and $st.Left.Extent.Text -match '^\$(Cfg|Sources|His|Inh|Sum|TwIdRe|SumLabels|script:DomErr)') { . ([ScriptBlock]::Create($st.Extent.Text)) }
 }
-$Cfg.OutDir = Join-Path ([IO.Path]::GetTempPath()) ('rbsim_' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $Cfg.OutDir | Out-Null; $Cats = ''; $Max = 0; $Deid = $false; $Yes = $true; $ListOnce = $false
+$Cfg.OutDir = Join-Path ([IO.Path]::GetTempPath()) ('rbsim_' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $Cfg.OutDir | Out-Null; $Cats = ''; $Max = 0; $Deid = $false; $Yes = $true; $ListOnce = $false ; $Cfg.CatCatalog = Join-Path $Cfg.OutDir "cat.txt"
 function Start-Sleep { }
 function Write-Audit($f) { $script:Audit += , $f }
 function Save-Rows($rows, $outCsv, $runId) { $script:Saved += @($rows); return $outCsv }
@@ -40,13 +40,16 @@ function Get-QryForms { if ($script:OldOpen) { return @([IntPtr]7) }; return @()
 function Close-Qry([IntPtr]$w = [IntPtr]::Zero) { $script:Closed++; $script:OldOpen = $false; return $true }
 function Get-QryTextBoxes([IntPtr]$w) { return @([IntPtr]50) }
 function Click-Row([IntPtr]$lv, [int]$i, [int]$x) { [RbHis]::KeyToRow($lv, $i); return $true }
+# 選列（院內用 Win32 算座標＋真輸入）：模擬直接選到第 i 列、換成那一列的全文
+function Select-SumRow($win, $lv, [int]$i, [int]$x) { [RbHis]::KeyToRow($lv, $i); return @{ Ok = $true; Sel = $i; Method = 'sim' } }
+function Diag-List($lv, $rs, [int]$i) { return 'sim' }
 function Wait-ListStable([IntPtr]$lv) { return [RbHis]::ListCount($lv) }
 function Wait-QryOpen {
   if ($script:LabClicks -le 0) { return $null }
   $id = if ($script:PageMrn -eq '90000001') { 'A123456789' } else { 'B234567890' }
-  [RbHis]::Cats = @('全部類別', '病理', 'X光', 'ECHO'); if ($Scenario -eq 'noall') { [RbHis]::Cats = @('病理', 'X光') }
+  [RbHis]::Cats = @('全部類別', '病理', 'Ｘ光', 'ECHO', '生化'); if ($Scenario -eq 'noall') { [RbHis]::Cats = @('病理', 'Ｘ光') }
   [RbHis]::CatSel = 1; [RbHis]::Times = @('本院區已完成', '所有院區已完成(2年內)', '所有院區已完成(2年以上)'); [RbHis]::TimeSel = 0
-  [RbHis]::Counts.Clear(); [RbHis]::Counts['全部類別|所有院區已完成(2年內)'] = 2; [RbHis]::Counts['全部類別|所有院區已完成(2年以上)'] = 1; [RbHis]::Counts['病理|所有院區已完成(2年內)'] = 1
+  [RbHis]::Counts.Clear(); [RbHis]::Counts['全部類別|所有院區已完成(2年內)'] = 2; [RbHis]::Counts['全部類別|所有院區已完成(2年以上)'] = 1; [RbHis]::Counts['病理|所有院區已完成(2年內)'] = 1; [RbHis]::Counts['Ｘ光|所有院區已完成(2年內)'] = 1; [RbHis]::Counts['Ｘ光|所有院區已完成(2年以上)'] = 1; [RbHis]::Counts['生化|所有院區已完成(2年內)'] = 5
   [RbHis]::Text = '上一位的假報告'; [RbHis]::Mrn = $script:PageMrn; [RbHis]::MrnVisible = $true; [RbHis]::IdCell = ''; [RbHis]::NameCell = ''; [RbHis]::NoSelect = ($Scenario -eq 'nosel')
   switch ($Scenario) {
     'stale' { [RbHis]::StaleReads = 3; [RbHis]::OldMrn = '90000099' }
@@ -110,13 +113,13 @@ function Get-SumServers { if ($Scenario -eq 'twowin') { return @(@{ Hwnd = [IntP
 $script:Want = '教學研究'
 
 $S = $Sources['exam-reports']; $S.Name = 'exam-reports'
-if ($Scenario -eq 'resume') { Set-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done.txt') -Value '90000001' -Encoding UTF8 }
+if ($Scenario -eq 'resume') { Set-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done_v2.txt') -Value '90000001' -Encoding UTF8 }
 $ids = if ($Scenario -eq 'two' -or $Scenario -eq 'resume') { @('90000001', '90000002') } else { @('90000001') }
 Invoke-HisSummary $S 'research' 'IRB-TEST-1' '教學研究' $ids 'sim' *>&1 | ForEach-Object { "$_" }
 $okRows = @($script:Saved | Where-Object { $_.Status -eq 'OK' })
 $collected = @($okRows | ForEach-Object { $_.PatientId } | Select-Object -Unique) -join ','
-"ROWS ok=$($okRows.Count) full=$(@($okRows | Where-Object { $_.ReportText -like '假報告*' }).Count) nocat=$(@($script:Saved | Where-Object { $_.Status -eq 'NO_CATEGORY' }).Count) cats=$((@($okRows | ForEach-Object { $_.Category } | Select-Object -Unique)) -join '/')"
-$doneNow = @(Get-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done.txt') -ErrorAction SilentlyContinue) -join ','
+"ROWS ok=$($okRows.Count) full=$(@($okRows | Where-Object { $_.ReportText -like '假報告*' }).Count) nocat=$(@($script:Saved | Where-Object { $_.Status -eq 'NO_CATEGORY' }).Count) lab=$(@($script:Saved | Where-Object { $_.Status -eq 'LAB_SKIP' }).Count) cats=$((@($okRows | ForEach-Object { $_.Category } | Select-Object -Unique)) -join '/')"
+$doneNow = @(Get-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done_v2.txt') -ErrorAction SilentlyContinue) -join ','
 Remove-Item -LiteralPath $Cfg.OutDir -Recurse -Force
 "DONE $doneNow"
 "RESULT collected=$collected lab=$($script:LabClicks) closed=$($script:Closed) state=$($script:State) audit=$($script:Audit.Count)"
