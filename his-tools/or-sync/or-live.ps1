@@ -98,6 +98,9 @@ function HM($s) {
   return ''
 }
 # 申請日期 → yyyy-MM-dd（民國 1151229、2026/12/29、2026-12-29 都收；看不懂就空白）。急診刀表用「送單日＋送單時＋主治」辨識同一台
+function Age-H($d, $t) {   # 送單到現在幾小時（只用送單日期時間，算不出回 -1）
+  try { $dd = Ymd $d; $hm = HM $t; if (-not $dd -or -not $hm) { return -1 }; return [int](((Get-Date) - [datetime]($dd + ' ' + $hm)).TotalHours) } catch { return -1 }
+}
 function Ymd($v) { $t = [string]$v; if ($t -match '^(\d{3})(\d{2})(\d{2})$') { return ('{0}-{1}-{2}' -f ([int]$Matches[1] + 1911), $Matches[2], $Matches[3]) }; if ($t -match '^(\d{4})[-/](\d{1,2})[-/](\d{1,2})') { return ('{0}-{1:D2}-{2:D2}' -f $Matches[1], [int]$Matches[2], [int]$Matches[3]) }; return '' }
 function Prop($o, [string]$k) { if ($null -eq $o) { return $null }; $p = $o.PSObject.Properties[$k]; if ($p) { return $p.Value }; return $null }
 # 病人代碼（2026-12-30 Tim：資訊室同意）：病歷號只在這台電腦換成 99＋4 位代碼（和 or-sync／調度板 ptag 同一套 FNV-1a 12 bits，約 4 千種、推不回病歷號），只上傳代碼，病歷號本身不存、不上傳、不印
@@ -423,7 +426,7 @@ function Er-Of([string]$date, [switch]$Show) {
       if ($tk.ContainsKey($t)) { $tk[$t]++ } else { $tk[$t] = 1 }
       $key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim()
       $st = Pick $x @('status_op') 10; $called = ($st -match '叫刀')   # 已叫刀＝正在接，不算在前面排隊
-      if ($pend) { $wait += [pscustomobject]@{ sid = $sid; p = (Pri $t); c = (Op-Kind $t); key = $key; k = $called; m = (Mins ([string](Prop $x 'operationName'))); f = [bool](-not ($c2 -and $c2.t)) } }
+      if ($pend) { $wait += [pscustomobject]@{ sid = $sid; p = (Pri $t); c = (Op-Kind $t); key = $key; k = $called; m = (Mins ([string](Prop $x 'operationName'))); f = [bool](-not ($c2 -and $c2.t)); o = [bool]([string](Prop $x 'type_med') -notlike ('*' + $Cfg.LiveDeptName + '*')); h = (Age-H (Prop $x 'date_apply') (Prop $x 'time_apply')) } }
       if ([string](Prop $x 'type_med') -notlike ('*' + $Cfg.LiveDeptName + '*')) { continue }   # 下面只留泌尿科的（其他科只算台數，不上傳）
       $k = $date + '|' + $sid
       if ($sid -and -not $script:ErT.ContainsKey($k)) { $script:ErT[$k] = $t }
@@ -461,7 +464,8 @@ function Er-Of([string]$date, [switch]$Show) {
   }
   Cal-Done $state $now
   $script:CalO = Cal-Out
-  $script:HQ = [ordered]@{ u = @($wait | Where-Object { $_.p -eq 2 }).Count; g = @($wait | Where-Object { $_.p -eq 3 }).Count; x = @($wait | Where-Object { $_.c -eq '?' }).Count; s = @($wait | Where-Object { $_.p -eq 0 }).Count; i = @($wait | Where-Object { $_.p -eq 1 }).Count; y = @($wait | Where-Object { $_.p -eq 3 -and $_.f }).Count }
+  $script:HQ = [ordered]@{ u = @($wait | Where-Object { $_.p -eq 2 }).Count; g = @($wait | Where-Object { $_.p -eq 3 }).Count; x = @($wait | Where-Object { $_.c -eq '?' }).Count; s = @($wait | Where-Object { $_.p -eq 0 }).Count; i = @($wait | Where-Object { $_.p -eq 1 }).Count; y = @($wait | Where-Object { $_.p -eq 3 -and $_.f }).Count; o = @($wait | Where-Object { $_.p -eq 3 -and $_.o -and $_.h -ge 24 }).Count }
+  # o＝其他科送單超過 24 小時還沒開的一般急（2027-01-02 Tim：大部分其實已升級緊急，只是系統沒改；只算台數）
   # y＝一般急裡細節查不到、看不出有沒有升級緊急刀的台數（2027-01-02 Tim：紙本緊急 20 張、網站 11）
   if ($Show) { Write-Host ('  全院等候中的急診刀（今天～前 ' + $nd + ' 天）：緊急 ' + $script:HQ.u + '、一般急 ' + $script:HQ.g + ' 台（只上傳台數）') }
   $wait = $null
