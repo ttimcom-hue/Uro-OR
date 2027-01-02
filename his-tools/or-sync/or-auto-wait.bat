@@ -1,5 +1,5 @@
 @echo off
-rem Horizon / dedicated PC: keep this window open; waits until AutoTimes (16:30) and ope1100 is open, then runs once (only one PC per day)
+rem Daily schedule is off since 2027-01-02 (manual only): use or-auto-run.bat. Works again only with AutoSched = true
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0or-auto.ps1" -Run -Wait
 echo.
 pause

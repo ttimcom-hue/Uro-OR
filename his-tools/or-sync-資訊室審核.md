@@ -47,14 +47,14 @@
 <!-- min -->
 | 檔案 | SHA-256 |
 |---|---|
-| `or-auto.ps1` | `2089e26e2920b7fb6312396e6fab774ce1975c2da10d4c77804d6126e38faa34` |
+| `or-auto.ps1` | `e59b7a34021ba08a26c81e18cc4b7859d393fe48025a9fab07ca3cb9182d60a1` |
 | `or-sync.ps1` | `982b555c8190a27a66e6e5fd0b204cd348d186060add13dee9f8958d2d0f79b7` |
-| `or-sync-config.ini` | `d6c5b7a1d9467abc74ac6380125d86ccd0819c317639ec119973b8bfb3038a5e` |
+| `or-sync-config.ini` | `1a82ba7117e41413ded34c8cb691e2108904b9c92ec0b344d6f9711b95cda96b` |
 | `or-auto-dryrun.bat` | `86c1d0aff71e30fd7fae7ea8ec7e84231aa7ff0a3bbd126cea0a0b51fa1a3b94` |
 | `or-auto-once.bat` | `360b5976e0c35c670d62be30e925fed616263b317d3b9496cfee947818032061` |
-| `or-auto-run.bat` | `74c719691b59da35f79e456bbf61466ce3cf49a6b8dbab1c17614a0657034f05` |
-| `or-auto-wait.bat` | `90cdc1f5f9e3d52266a7ab8a0f0c6a7ae937ba6fc200a0dcbf2fe21918eb9354` |
-| `README.txt` | `d2bfcd19b711b211ea9e1d9ee6a8445b490cbf4c4655857cc28b2f61e655add6` |
+| `or-auto-run.bat` | `8e9d063ff2994da10b0fff7fbd852b1cef0a6b3858de7ef6036690a1e44e93c0` |
+| `or-auto-wait.bat` | `1e38199b344379f59bd39cd323bb69851b432b830696cabfe9373befc219867a` |
+| `README.txt` | `3117b0a772723d54bf36d740aa38308f65eb2be8cad5f99307b0629a04107e0b` |
 <!-- /min -->
 
 ## 完整版檔案清單與 SHA-256（院內電腦用，含 or-live 與自動更新）
@@ -65,7 +65,7 @@
 | 檔案 | SHA-256 |
 |---|---|
 | `or-sync.ps1` | `982b555c8190a27a66e6e5fd0b204cd348d186060add13dee9f8958d2d0f79b7` |
-| `or-sync-config.ini` | `d6c5b7a1d9467abc74ac6380125d86ccd0819c317639ec119973b8bfb3038a5e` |
+| `or-sync-config.ini` | `1a82ba7117e41413ded34c8cb691e2108904b9c92ec0b344d6f9711b95cda96b` |
 | `setup.ps1` | `d75ad02dd33008e00c700748b932e1433b3f1bb3bb0dfd9b6506258ea5fee3e2` |
 | `setup.bat` | `35d1e782c6583a980d7d1f2c4bf927825ab1cf898a7a5b1cb804c7c2517ea13c` |
 | `copy-or.ps1` | `9c2d09572f116fb89a6d55df77c350ff62f892c776612cef5db40a983a07f94e` |
@@ -73,16 +73,16 @@
 | `install-or-sync.bat` | `5be0c27316dcfcea7fdfe3ae0cc9693ec7bce98f3c647f010c20a0ffa75e541a` |
 | `uninstall-or-sync.bat` | `7346366fc6ebffdb41d8e62e68998e5dd8e9991ab49f59d8934b2b5c5277372b` |
 | `watch-hidden.vbs` | `ef66d549d65d19f3603c9b5e2d3f7c50ac35d3f883110e8010cc2dec0589b804` |
-| `README.txt` | `d2bfcd19b711b211ea9e1d9ee6a8445b490cbf4c4655857cc28b2f61e655add6` |
-| `or-auto.ps1` | `2089e26e2920b7fb6312396e6fab774ce1975c2da10d4c77804d6126e38faa34` |
+| `README.txt` | `3117b0a772723d54bf36d740aa38308f65eb2be8cad5f99307b0629a04107e0b` |
+| `or-auto.ps1` | `e59b7a34021ba08a26c81e18cc4b7859d393fe48025a9fab07ca3cb9182d60a1` |
 | `or-auto-dryrun.bat` | `86c1d0aff71e30fd7fae7ea8ec7e84231aa7ff0a3bbd126cea0a0b51fa1a3b94` |
 | `or-auto-once.bat` | `360b5976e0c35c670d62be30e925fed616263b317d3b9496cfee947818032061` |
-| `or-auto-run.bat` | `74c719691b59da35f79e456bbf61466ce3cf49a6b8dbab1c17614a0657034f05` |
-| `or-auto-wait.bat` | `90cdc1f5f9e3d52266a7ab8a0f0c6a7ae937ba6fc200a0dcbf2fe21918eb9354` |
+| `or-auto-run.bat` | `8e9d063ff2994da10b0fff7fbd852b1cef0a6b3858de7ef6036690a1e44e93c0` |
+| `or-auto-wait.bat` | `1e38199b344379f59bd39cd323bb69851b432b830696cabfe9373befc219867a` |
 | `install-or-auto.ps1` | `957bef53ed2302fcb48fe0b0b24ba36ffd3d6fa81fe7f731765cbb662ec6d04d` |
 | `install-or-auto.bat` | `dfb40e5fa005cae01547aeb79c8c02f1f47d4ce9e9dd34b6886052f40551674e` |
 | `uninstall-or-auto.bat` | `a3c0b3ca48470f63424078891f89c8eae8917e71b8cfca7bc3086a25cdd0037e` |
-| `or-live.ps1` | `3cd2340d744ab3bf7dfe5662b5cc3daefd495bc0ea6a3eddc9c9b898e933e966` |
+| `or-live.ps1` | `c206eaf4301621dd2e1975148aa3279a181567afeb899a3c5266e31453665d50` |
 | `or-live-probe.bat` | `2b2d0b36bd287b0ef19a66c2b550d178fc23775da0699657803b06eae955aab0` |
 | `or-live-once.bat` | `4faed4afb02f5ae8f88835e8491cfaf2962149029c15e788732c25681913b87e` |
 | `or-live-run.bat` | `436487f25dc05c85d235ca04bf4563a8ceb09500d91ae8700f2e02940719512f` |

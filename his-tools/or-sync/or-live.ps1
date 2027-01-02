@@ -47,7 +47,7 @@ $Cfg = @{
   PastHours = 3           # 過去日期幾小時重讀一次
   ErDays    = 7           # 急診刀往前查幾天還沒開的（術房清單依手術日分開放，前幾天開單的要去那天查；2026-12-30 Tim：等兩三天以上是常態 → 3 改 7，最多 14）
   TmrFrom   = '12:00'     # 幾點開始每 10 分鐘查明天的術房清單（上線時間不固定）
-  AutoSched = 'true'      # 傍晚 HIS 匯入（AutoTimes～AutoUntil，預設 16:30～21:00）：這台刀房程式開著、AutoIdleMin 分鐘沒人用，而且今天還沒有任何院內電腦成功，就跑一輪 or-auto（多台只跑一台）；要關寫 AutoSched = false
+  AutoSched = 'false'     # 2027-01-02 Tim 改成手動開始（預設關）。要恢復寫 AutoSched = true：傍晚 HIS 匯入（AutoTimes～AutoUntil，預設 16:30～21:00）：這台刀房程式開著、AutoIdleMin 分鐘沒人用，而且今天還沒有任何院內電腦成功，就跑一輪 or-auto（多台只跑一台）；要關寫 AutoSched = false
   AutoTimes = '16:30'
   AutoUntil = '21:00'
   AutoIdleMin = 3         # 幾分鐘沒人用才算「沒人用」（和 or-auto 一樣；HIS 放著 10～20 分鐘就會登出）

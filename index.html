@@ -943,14 +943,12 @@ const LIVE_PCW={rep:'用的是已停用的舊金鑰',bad:'金鑰不對或過期'
 const livePcW=w=>LIVE_PCW[w]||(/鎖定|lock/i.test(w)?'伺服器剛好在忙（別人在存檔），會自動重傳':w);
 function livePcs(){const P=LIVE&&LIVE.pcs||[];if(!P.length)return'';const t=x=>x?fmtTs(x).slice(-5):'—',soft=w=>/^skip|鎖定|lock/i.test(w),bad=P.some(x=>x.why&&!soft(x.why));
  return`<details class="note lvpcs"${bad?' open':''}><summary>🖥 院內電腦 ${P.length} 台${bad?' <b style="color:var(--red)">有電腦沒傳成</b>':''}${(()=>{const h=P.filter(x=>x.hok).sort((a,b)=>b.hok-a.hok)[0];return h?` · 最後 HIS 匯入成功：${esc(h.pc)} ${esc(fmtTs(h.hok))}`:''})()}</summary><ul style="margin:2px 0 0 18px;padding:0">${P.map(x=>`<li><b>${esc(x.pc)}</b> · ${x.ver?'院內 '+esc(x.ver)+' 版':'<b>舊版</b>'} · 最後成功 ${t(x.ok)}${x.why?` · ${soft(x.why)?'':'<b style="color:var(--red)">'}${t(x.rj)} ${esc(livePcW(x.why))}${soft(x.why)?'':'</b>'}`:''}${livePcH(x)}${x.can?` <button class="btn s" data-act="liveRe" data-pc="${esc(x.pc)}">重新啟用這台</button>`:''}${x.why==='bad'?' <span class="note">（要在那台電腦重新放一次 or-sync-key.ini）</span>':''}</li>`).join('')}</ul></details>`}
-/* 傍晚 HIS 匯入（2026-12-30 Tim：裝在多台平常開著刀房程式的電腦，哪台剛好沒人用就由它跑；Code.gs orClaim_，一天只跑一台）：
-   16:30 後寫出今天由哪台更新好／正在跑；20:30 還沒有任何一台成功就提醒按「馬上從 HIS 更新」 */
-function hisEve(){const c=LIVE&&!LIVE.pub&&LIVE.claim,d=new Date(),hm=d.getHours()*60+d.getMinutes();if(hm<16*60+30||!orReqOn())return'';const ok=c&&c.day===localISO();
+/* HIS 匯入狀態（Code.gs orClaim_）：寫出今天由哪台更新好／正在跑。2027-01-02 Tim 改成手動開始，不再有傍晚定時，也不再提醒「傍晚還沒更新」 */
+function hisEve(){const c=LIVE&&!LIVE.pub&&LIVE.claim;if(!orReqOn())return'';const ok=c&&c.day===localISO();
  const p=t=>`<p class="note" style="margin:-4px 0 8px" id="hisEve">${t}</p>`;
  if(ok&&c.st==='done')return p(`✓ 今天 ${esc(fmtTs(c.at).slice(-5))} 由 <b>${esc(c.pc||'院內電腦')}</b> 從 HIS 更新好了`);
  if(ok&&c.st==='run'&&Date.now()-c.at<15*6e4)return p(`⏳ <b>${esc(c.pc)}</b> 正在從 HIS 更新（${esc(c.msg||'')}）`);
- if(hm>=20*60+30)return p(`<b style="color:var(--red)">⚠ 今天傍晚還沒有院內電腦從 HIS 更新成功</b>（刀房程式開著、3 分鐘沒人用的電腦才會跑${ok&&c.msg?'；最後：'+esc(c.pc)+' '+esc(c.msg):''}），請按「🔄 馬上從 HIS 更新」`);
- return p(`⏳ 傍晚 HIS 匯入：等哪台院內電腦刀房程式開著、3 分鐘沒人用就由它跑（到 21:00）${ok&&c.msg?'；'+esc(c.pc)+' '+esc(c.msg):''}`)}
+ return''}
 const livePcH=x=>{const h=x.his;return(h?h.r===2?' · HIS ✓ 可以跑':h.r===1?' · HIS ✓ 可以跑（現在有人在用）':' · HIS ✗ '+esc(h.w||'不能跑'):'')+(x.hok?' · 最後 HIS 匯入成功 '+esc(fmtTs(x.hok)):'')};
 /* 「重新啟用這台」：伺服器把那台用的舊金鑰恢復有效（只有金鑰擁有者能按），那台下次上傳就通，不用到現場 */
 document.addEventListener('click',async e=>{const t=e.target.closest&&e.target.closest('[data-act="liveRe"]');if(!t)return;e.stopPropagation();e.preventDefault();t.disabled=true;try{await orApi({action:'orTokRe',pc:t.dataset.pc});t.textContent='已重新啟用，約 5 分鐘內恢復上傳';if(LIVE&&LIVE.pcs){const x=LIVE.pcs.find(x=>x.pc===t.dataset.pc);if(x){x.why='';x.can=0}}}catch(x){const m=String(x.message||x);t.textContent=m==='owner'?'這把金鑰不是你的，請擁有者按':m==='none'?'找不到這台的舊金鑰，請在那台重新放金鑰':'沒成功：'+m.slice(0,30);}},true);
