@@ -840,7 +840,9 @@ function gasPage_(name,p){const def=GAS_PAGES[name],exec=ScriptApp.getService().
    // 在 iframe 裡相對連結會指到 googleusercontent.com（右鍵／長按「在新分頁開啟」會變成「目前無法開啟這個檔案」），
    // 所以一開始就把所有站內連結改成 Google 網址，並在按下、右鍵、長按、中鍵時再改一次（之後畫出來的連結）。原本 _blank 的維持開新分頁
    +'var go=function(a){if(!a)return;var s=a.getAttribute("href")||"";if(/^(https?:|mailto:|tel:|javascript:|data:|blob:|#)/i.test(s))return;'
-   +'var m=s.match(/^(?:\\.\\/)?([A-Za-z]*\\.html)?(\\?[^#]*)?(#.*)?$/);if(!m)return;var pg=M[(m[1]||"").toLowerCase()];if(!pg)return;'
+   +'var m=s.match(/^(?:\\.\\/)?([A-Za-z0-9_-]*\\.html)?(\\?[^#]*)?(#.*)?$/);if(!m)return;var pg=M[(m[1]||"").toLowerCase()];'
+   // Google 網址版沒有的頁（open.html、life.html…）連到 GitHub Pages，不然會指到 googleusercontent.com 打不開
+   +'if(!pg){if(!m[1])return;a.setAttribute("href",'+JSON.stringify(PAGES_URL)+'+s.replace(/^\\.\\//,""));if((a.getAttribute("target")||"").toLowerCase()!=="_blank")a.setAttribute("target","_top");return}'
    +'var u=window.OR_EXEC+"?page="+pg+(m[2]&&m[2].length>1?"&"+m[2].slice(1):"")+(m[3]&&m[3].length>1?"&h="+encodeURIComponent(m[3].slice(1)):"");a.setAttribute("href",u);if((a.getAttribute("target")||"").toLowerCase()!=="_blank")a.setAttribute("target","_top")};'
    +'window.__gasLink=go;["mousedown","touchstart","contextmenu","auxclick","focusin","click"].forEach(function(t){document.addEventListener(t,function(ev){go(ev.target&&ev.target.closest&&ev.target.closest("a[href]"))},true)});'
    +'var fix=function(r){var A=document.querySelectorAll("a[href]");for(var j=0;j<A.length;j++)go(A[j]);var L=(r||document).querySelectorAll?(r||document).querySelectorAll("img[src]"):[];for(var i=0;i<L.length;i++){var s=L[i].getAttribute("src")||"";if(s&&!/^(https?:|data:|blob:|\\/\\/)/i.test(s))L[i].setAttribute("src",'+JSON.stringify(GH_CDN)+'+s.replace(/^\\.\\//,""))}};'
