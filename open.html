@@ -69,6 +69,8 @@ dialog{border:0;border-radius:18px;padding:20px;width:min(560px,calc(100vw - 24p
 @media(min-width:900px){.apps{grid-template-columns:repeat(4,1fr);gap:10px}.ap{font-size:16px}.ap .ic{width:76px;height:76px;border-radius:18px;font-size:36px}}
 @media(max-width:700px){.apps{grid-template-columns:repeat(3,1fr)}}
 textarea.code{font:13.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto}
+
+.hasnav #who>span{display:none}@media (max-width:700px){.hasnav header .hrow{flex-wrap:wrap}.hasnav header .hrow>div:first-child{flex:1 1 100%}}   /* 本科帳號登入後名字改顯示在標題旁（site.js），這裡只留分享、登出 */
 </style>
 </head>
 <body>
@@ -76,6 +78,7 @@ textarea.code{font:13.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;o
 <dialog id="shd" aria-labelledby="sht"></dialog>
 <main id="m"><p class="muted">載入中…</p></main>
 <script>window.AUTH_NOTE="任何 Google 帳號都可以。登入後就能放作品、改別人的作品、建讀書網站；不會公開你的 email。"</script>
+<script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script src="auth.js?v=1"></script>
 <script src="open-tools.js?v=8"></script>
 <script>

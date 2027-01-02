@@ -26,10 +26,10 @@ input[type=number]{width:100%;min-height:48px;font:inherit;font-size:22px;paddin
 table{width:100%;border-collapse:collapse;font-size:15px;margin-top:10px}td,th{padding:6px 4px;border-bottom:1px solid light-dark(#e3eaed,#27333b);text-align:center}tr.me td{font-weight:800}
 details{font-size:15px}details p,details li{margin:6px 0}summary{cursor:pointer;font-weight:700}
 .note{font-size:13px;opacity:.7;margin:10px 2px 0}
+header.top{background:#0b5563;color:#fff;margin:-18px -16px 14px;padding:14px 16px}header.top h1{max-width:560px;margin:0 auto;color:#fff}header.top a{color:#fff}
 </style>
 </head>
-<body><main>
-<h1>攝護腺癌餘命計算</h1>
+<body><header class="top"><h1>攝護腺癌餘命計算</h1></header><main>
 <p class="sub">填男性病人年齡、選健康狀況，看平均餘命有沒有超過 10 年。</p>
 <div class="card">
  <div class="row"><label class="t" for="age">年齡（歲）</label><input id="age" type="number" inputmode="numeric" min="0" max="120" placeholder="例如 72"></div>
@@ -75,10 +75,11 @@ seg('hs','h',v=>H=v);$('age').addEventListener('input',draw);
 $('src').textContent='資料來源：'+LT_SRC+'；健康狀況調整依 NCCN Prostate Cancer 指引。僅供臨床參考，不會儲存任何資料。';
 const qa=new URLSearchParams(location.search).get('age');if(qa)$('age').value=qa;draw();
 </script>
+<script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script src="auth.js"></script>
-<script>/* 登入按鈕（和其他網站一樣；這頁本身不存資料，登入只為了各網站一致） */
+<script>/* 標題列的「首頁／所有網站／登入」（和其他網站一樣；這頁本身不存資料） */
 const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
-if(window.AUTH){AUTH.corner('hub.html#me');AUTH.init(SYNC_URL,'')}
+if(window.AUTH)AUTH.init(SYNC_URL,'')   // 登入按鈕由 site.js 放在標題旁（和「首頁」「所有網站」同一排）
 </script>
 </body>
 </html>
