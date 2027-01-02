@@ -64,5 +64,5 @@ assert.ok(!/ERROR/.test(o), 'branches：整條流程不得丟 ERROR（收報告�
 // residue：全文格延遲更新、換列後先殘留上一列的字（Tim 2027-01-02 婦科第2列≠第1列卻被記成第1列、當成 DUP）。
 // 這個情境讓假全文格頭幾次讀還回上一列的字，之後才換成這列的；修好後第2列要記成自己的報告、ok=2、不得是 DUP。
 o = run('residue');
-assert.ok(/RESULT collected=90000001 /.test(o) && /ROWS ok=2 /.test(o) && !/DUP/.test(o), 'residue：全文格延遲更新時，第2列要記成自己的報告、ok=2、不得當成 DUP（婦科回歸，收報告主流程在 PS 5.1 實跑）\n' + o);
+assert.ok(/RESULT collected=90000001 /.test(o) && /ROWS ok=2 /.test(o) && !/\bDUP=[1-9]/.test(o), 'residue：全文格延遲更新時，第2列要記成自己的報告、ok=2、不得有重複（DUP 要為 0；婦科回歸，收報告主流程在 PS 5.1 實跑）\n' + o);
 console.log('病歷彙總模擬 ✓');
