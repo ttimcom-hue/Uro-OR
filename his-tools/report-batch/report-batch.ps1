@@ -249,7 +249,7 @@ function Write-Audit([hashtable]$fields) {
 #   - 報告檔：在報告列表點某一份、下方顯示內容時，才寫出那一份 qrylab_*.txt（一份報告一個檔）
 # 程式只在 qrylab 視窗裡選選項、按查詢、逐列點報告；不登入、不打病歷號、不碰列印／結束、不切換病人。
 $His = @{ Process = 'qrylab'; IdMrn = 103; IdCategory = 64; IdTime = 63; IdQuery = 68; RowClickX = 160 }
-$RbVersion = '2027-01-02e'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
+$RbVersion = '2027-01-02f'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
 
 function Normalize-Opt([string]$s) {
   # 全形括號→半形、全形英數→半形（Ｘ光 與 X光 視為相同）、去空白、轉大寫（ct 與 CT 相同）
@@ -1138,6 +1138,37 @@ function Read-RowText($tbs, $prev, [scriptblock]$readBoxes = $null, [int]$waitMs
   if ($sameTxt) { return @{ Kind = 'text'; Text = $sameTxt; Same = $true } }
   return @{ Kind = 'empty' }
 }
+# 全文和上一列相同時的判定（純邏輯，方便測）：借去鄰列再回來第 i 列、強迫 qrylab 重載這列的報告後，
+#   重載後是空的＝這列真的沒報告（剛才看到的是上一列的舊字）；和剛才借去那列不同＝確實是這列自己的（Confirmed）；
+#   還是和鄰列一樣＝無法交叉確認，仍保留、標註、這位標需核對。
+function Decide-Reread([string]$away, [string]$iTxt) {
+  if (-not $iTxt) { return @{ Kind = 'empty' } }
+  if ($iTxt -ne $away) { return @{ Kind = 'text'; Text = $iTxt; Confirmed = $true } }
+  return @{ Kind = 'text'; Text = $iTxt; Confirmed = $false }
+}
+# 實機交叉重讀：目標是「證明全文格確實換到了第 i 列自己的報告」，不是比字面。
+#   做法：先跳到一個「內容和 fallback 不同」的參照列，把全文格洗成別的字；再跳回第 i 列、等它重載。
+#   回來讀到的和參照列不同＝確實是這列自己的（整串同一句也能確認，因為參照列是不同的字）；
+#   還是和參照列一樣＝舊字沒換／這列空白＝未能確認；找不到不同的參照列（整串都一樣）＝也標未能確認。
+#   用絕對定位（RealKeyAbs，真鍵盤、會短暫搶前景）跳列。回傳判定與實際選到第幾列（Sel），讓呼叫端更新 prevSel。
+function Reread-SumRow($win, $lv, [int]$i, [int]$n, [string]$fallback) {
+  $cands = @(); if ($i -lt ($n - 1)) { $cands += ($i + 1) }; if ($i -gt 0) { $cands += ($i - 1) }
+  if ($i -ne 0) { $cands += 0 }; if ($i -ne ($n - 1)) { $cands += ($n - 1) }
+  $cands = @($cands | Select-Object -Unique)
+  $awayTxt = $fallback
+  foreach ($a in $cands) {
+    if (-not [RbHis]::RealKeyAbs($win, $lv, $a)) { return @{ Kind = 'text'; Text = $fallback; Confirmed = $false; Sel = [RbHis]::ListSel($lv) } }   # 焦點設不到：保留原讀、標未確認
+    Start-Sleep -Milliseconds 300
+    $awayTxt = Longest-Box (Get-BoxTexts @(Wait-VisibleBoxes $win))
+    if ($awayTxt -ne $fallback) { break }   # 找到內容不同的參照列
+  }
+  [void][RbHis]::RealKeyAbs($win, $lv, $i); Start-Sleep -Milliseconds 300   # 跳回第 i 列、強迫重載
+  $sel = [RbHis]::ListSel($lv)
+  if ($sel -ne $i) { return @{ Kind = 'text'; Text = $fallback; Confirmed = $false; Sel = $sel } }   # 沒回到 i：保留原讀、標未確認
+  if ($awayTxt -eq $fallback) { return @{ Kind = 'text'; Text = $fallback; Confirmed = $false; Sel = $i } }   # 整串都一樣、借不到不同的參照列：無法交叉確認
+  $iTxt = Longest-Box (Get-BoxTexts @(Wait-VisibleBoxes $win))
+  $d = Decide-Reread $awayTxt $iTxt; $d.Sel = $i; return $d
+}
 # 要收哪些檢查種類：勾「全部」→ 全部類別；否則用逗號清單（全形逗號、頓號也可）；沒選就回傳錯誤（不再預設全部）
 # 收取模式：allExam＝所有檢查（不含檢驗類，每位讀自己的選單）；only＝只收指定的幾類
 function Resolve-CatMode([string]$catsStr, [bool]$allCats) {
@@ -1287,7 +1318,8 @@ function Is-SuspectCounts([int]$ok, [int]$noText, [int]$dup) {
 }
 
 function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [string]$use, $fieldNames, $rows) {
-  $got = 0; $script:CollectCut = $false; $script:CollectFail = $false; $script:CollectSuspect = $false; $script:DiagShown = $false   # CollectFail＝這位有點不到/讀不到的列；CollectSuspect＝重複/沒報告比例異常高；都算未收完、不寫 done
+  $got = 0; $script:CollectCut = $false; $script:CollectFail = $false; $script:CollectSuspect = $false; $script:DiagShown = $false   # CollectFail＝這位有點不到/讀不到的列；CollectSuspect＝交叉重讀確認不了或總數對不上；都算未收完、不寫 done
+  $periodCount = @{}   # 各期間「各單項種類列數」加總（收的＋只數不收的檢驗類），最後和全部類別總數核對，對不上就標需核對
   if ($null -eq $c -or $null -eq $c.List -or $c.List -eq [IntPtr]::Zero) { Write-Host '  找不到 qrylab 報告清單，這位略過（請先從彙總表按「檢驗」打開 qrylab）' -ForegroundColor Red; return -1 }
   # 報告全文格會隨版面隱藏/出現：不在一開始就找、找不到就略過整位（那會漏收），改成每點一列後再找看得見的
   $times = @(Split-List $Src.HisTimeOptions); if (-not $times.Count) { $times = @(Split-List $Sum.DefaultTimes) }
@@ -1310,7 +1342,10 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
   $cb = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = $cat; TimeRange = ''; Row = '' }
   if (-not $it.Do) {
     foreach ($fn in $fieldNames) { $cb[$fn] = '' }
-    if ($it.Reason -eq 'lab') { $cb['Status'] = 'LAB_SKIP'; $labCats += $cat; Write-Host ("    跳過檢驗類「{0}」" -f $cat) -ForegroundColor DarkGray }
+    if ($it.Reason -eq 'lab') {
+      $cb['Status'] = 'LAB_SKIP'; $labCats += $cat; Write-Host ("    跳過檢驗類「{0}」（只數列數供核對，不收）" -f $cat) -ForegroundColor DarkGray
+      if (Select-Cat $c $cat) { foreach ($t in $times) { $k = Find-OptionIndex ([RbHis]::ComboItems($c.Time)) $t; if ($k -lt 0) { continue }; [RbHis]::SelectCombo($c.Time, $k); Start-Sleep -Milliseconds 300; [RbHis]::ClickButton($c.Query); $periodCount[$t] = ([int]$periodCount[$t]) + (Wait-ListStable $c.List) } }   # 檢驗類只查列數計入總數核對，不讀報告
+    }
     elseif ($it.Reason -eq 'skip') { $cb['Status'] = 'SKIP'; $noColCats += $cat; Write-Host ("    跳過「{0}」（彙總或搜尋，不是單項檢查）" -f $cat) -ForegroundColor DarkGray }
     else { $cb['Status'] = 'NO_CATEGORY'; $noCats += $cat; Write-Host ("    沒有「{0}」這類檢查" -f $cat) -ForegroundColor DarkGray }   # 指定但這位沒有，不算錯
     $rows.Add([PSCustomObject]$cb); continue
@@ -1321,13 +1356,14 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
   if ($null -eq $sel) { foreach ($fn in $fieldNames) { $cb[$fn] = '' }; $cb['Status'] = 'NO_CATEGORY'; $noCats += $cat; $rows.Add([PSCustomObject]$cb); Write-Host ("    選單當下沒有「{0}」" -f $cat) -ForegroundColor DarkGray; continue }
   if (-not $sel) { $script:CollectCut = $true; Write-Host ("  檢查種類選了「{0}」但沒有選到，停止這位：標成「未收完」" -f $cat) -ForegroundColor DarkYellow; return $got }
   $didCats += $cat
-  $catOK0 = [int]$cnt['OK']; $catNT0 = [int]$cnt['NO_TEXT']; $catDUP0 = [int]$cnt['DUP']; $catRF0 = [int]$cnt['ROW_FAIL']; $catNtRows = @(); $catDupRows = @()
+  $catOK0 = [int]$cnt['OK']; $catNT0 = [int]$cnt['NO_TEXT']; $catDUP0 = [int]$cnt['DUP']; $catRF0 = [int]$cnt['ROW_FAIL']; $catNtRows = @(); $catDupRows = @(); $rrBudget = 3   # 每類最多交叉重讀前幾列（整類同一句時不必每列都重讀，太慢）
   foreach ($t in $times) {
     $k = Find-OptionIndex ([RbHis]::ComboItems($c.Time)) $t
     if ($k -lt 0) { Write-Host ("  找不到院區時間『{0}』，略過這個範圍" -f $t) -ForegroundColor Red; continue }
     [RbHis]::SelectCombo($c.Time, $k); Start-Sleep -Milliseconds 300
     [RbHis]::ClickButton($c.Query)
     $n = Wait-ListStable $c.List
+    $periodCount[$t] = ([int]$periodCount[$t]) + $n   # 這個單項種類在這期間的列數，計入總數核對
     $prevSel = -1   # 上一列確認選到的列號；連續往下時用單步 Down，比每列從 Home 重數快，也不會中途載入舊報告
     for ($i = 0; $i -lt $n; $i++) {
       $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = $cat; TimeRange = $t; Row = ($i + 1) }
@@ -1353,7 +1389,20 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       if ($rowTbs.Count) { $last = Get-BoxTexts $rowTbs }   # 以看得見的全文格為準，供下一列比對
       $consec = 0
       if ($r.Kind -ne 'text') { & $mk 'NO_TEXT'; $catNtRows += ($i + 1); continue }   # 全文格是空的／沒出現＝這列真的沒有文字報告（例如口內攝影）
-      $txt = $r.Text
+      $txt = $r.Text; $sameNote = ''
+      if ($r.Same) {   # 全文和上一列相同：可能整串同一句（要收），也可能這列空白/載入慢、看到的是上一列舊字（會把舊報告誤記到這列，比漏收更難發現）
+        if ($rrBudget -gt 0) {
+          $rrBudget--
+          $rr = Reread-SumRow $c.Win $c.List $i $n $txt   # 借一個內容不同的參照列、再回本列重載，才定案是不是這列自己的
+          $prevSel = $rr.Sel
+          $last = Get-BoxTexts @(Wait-VisibleBoxes $c.Win)   # 重讀後全文格換過，更新比對基準
+          if ($rr.Kind -eq 'empty') { & $mk 'NO_TEXT'; $catNtRows += ($i + 1); continue }   # 重載後空的＝這列真的沒報告，剛才是上一列舊字
+          $txt = $rr.Text
+          if ($rr.Confirmed) { $sameNote = '(與上一列相同,已重讀確認)' }
+          else { $sameNote = '(與上一列相同,未能交叉確認)'; $script:CollectSuspect = $true }   # 確認不了：仍保留，但這位標需核對、不記完成
+        }
+        else { $sameNote = '(與上一列相同,未重讀)' }   # 整類同一句、前幾列已抽樣重讀確認過，其餘靠 Read-RowText 等穩定＋選列重載，不逐列再重讀（太慢）
+      }
       if ((Classify-QryPatient $c $mrn $page) -ne 'match') { $script:CollectCut = $true; Write-Host '  讀完報告後換人，這份不存，停止這位標「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
       if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { & $mk 'FILTERED'; continue }   # 有設過濾條件、這份不符：記 FILTERED，不默默丟掉
       $fields = if ($Src.Mode -eq 'full') { @{} } else { Extract-Fields $txt $Src }
@@ -1361,16 +1410,23 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       # 重複（和先前某列全文相同）仍保留完整全文、算收到，只在 Status 註記和第幾列相同（Tim 2027-01-02：像整串同一句結論不能丟、也不算漏收）
       if ($seenTxt.ContainsKey($txt)) { $base['Status'] = ('DUP(與第' + $seenTxt[$txt] + '列相同)'); $rows.Add([PSCustomObject]$base); $got++; $cnt['DUP'] = ([int]$cnt['DUP']) + 1; $catDupRows += ($i + 1); Write-Host ('    第 {0} 列和第 {1} 列內容相同，仍保留全文、算收到' -f ($i + 1), $seenTxt[$txt]) -ForegroundColor DarkGray; continue }
       $seenTxt[$txt] = ($i + 1)
-      $base['Status'] = ('OK' + $newTag + $(if ($r.Same) { '(與上一列相同)' } else { '' }))   # 和上一列相同但還是這列自己的報告，先收、註記，交叉確認留待下一版
+      $base['Status'] = ('OK' + $newTag + $sameNote)   # 和上一列相同的，已在上面交叉重讀確認過，Status 註明結果
       $rows.Add([PSCustomObject]$base); $got++; $cnt['OK'] = ([int]$cnt['OK']) + 1
     }
   }
   $dOK = [int]$cnt['OK'] - $catOK0; $dNT = [int]$cnt['NO_TEXT'] - $catNT0; $dDUP = [int]$cnt['DUP'] - $catDUP0; $dRF = [int]$cnt['ROW_FAIL'] - $catRF0
   Write-Host ('    〔{0}〕列數 {1}：OK={2} NO_TEXT={3} DUP={4}{5}{6}{7}' -f $cat, ($dOK + $dNT + $dDUP + $dRF), $dOK, $dNT, $dDUP, $(if ($dRF) { ' ROW_FAIL=' + $dRF } else { '' }), $(if ($catNtRows.Count) { ' NO_TEXT列:' + ($catNtRows -join ',') } else { '' }), $(if ($catDupRows.Count) { ' DUP列:' + ($catDupRows -join ',') } else { '' })) -ForegroundColor DarkGray
   }
-  # 這位結束：重複或沒報告比例異常高就標「需核對」、不記完成（免得選錯列/漏收卻被當成收完）
-  # 全部類別各期間總列數，供你對照各單項列數總和有沒有漏（自動核對留待下一版；DUP、NO_TEXT 都是正常情形，不再據此判需核對）
-  if ($script:AllTotals -and $script:AllTotals.Count) { Write-Host ('  全部類別總列數：' + (($script:AllTotals.Keys | ForEach-Object { '{0}={1}' -f $_, $script:AllTotals[$_] }) -join '、') + '（請對照上面各類列數總和）') -ForegroundColor DarkGray }
+  # 這位結束：自動核對每個期間「各單項種類列數加總（收的＋只數不收的檢驗類）」有沒有等於「全部類別」總數。
+  # 對不上＝很可能有種類沒讀到（例如選單漏讀、或某類沒計到），標需核對、不記完成，讓 Tim 打開核對、之後重跑；
+  # 不含彙總/搜尋那種合併檢視（影像類、檢驗搜尋），因為它們和單項重疊會重複計。
+  if ($script:AllTotals -and $script:AllTotals.Count) {
+    foreach ($t in $script:AllTotals.Keys) {
+      $exp = [int]$script:AllTotals[$t]; $gotRows = [int]$periodCount[$t]
+      if ($exp -gt 0 -and $gotRows -ne $exp) { $script:CollectSuspect = $true; Write-Host ('  核對：{0} 全部類別 {1} 列，各單項加總 {2} 列，對不上 → 這位標需核對、不記完成' -f $t, $exp, $gotRows) -ForegroundColor Yellow }
+      else { Write-Host ('  核對：{0} 全部類別 {1} 列＝各單項加總 {2} 列 ✓' -f $t, $exp, $gotRows) -ForegroundColor DarkGray }
+    }
+  }
   # 這位結束：有哪些種類、收了哪些、跳過哪些（檢驗和彙總/搜尋分開）、新種類，及各狀態列數（免得漏收沒人知道）
   $cntStr = (@('OK', 'NO_TEXT', 'NOT_GOT', 'ROW_FAIL', 'DUP', 'FILTERED') | Where-Object { [int]$cnt[$_] -gt 0 } | ForEach-Object { '{0}={1}' -f $_, [int]$cnt[$_] }) -join ' '
   $sm = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = '(本位摘要)'; TimeRange = ''; Row = '' }
@@ -1391,7 +1447,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   $tag = if ($use -eq 'research') { 'research_' + (($purpose -replace '[^A-Za-z0-9-]', '_') -replace '_+', '_').Trim('_') } else { 'clinical' }
   $outCsv = Join-Path $Cfg.OutDir ("{0}_summary_{1}_with_id.csv" -f ($Src.Name -replace '[^A-Za-z0-9_-]', '_'), $tag)
   # 已完成的（同一主題、同一用途）記在本機檔，重跑同一份名單會從沒做完的那位接著跑；要全部重跑就刪掉這個檔
-  $doneFile = $outCsv -replace '_with_id\.csv$', '_done_v4.txt'   # v3：舊版每列從 Home 重數經過第 1 列，會把第 1 列報告誤記成別列（隔列 DUP/NO_TEXT）卻記成完成；改檔名讓受影響的重跑，Tim 不用自己刪檔
+  $doneFile = $outCsv -replace '_with_id\.csv$', '_done_v5.txt'   # v5：加了交叉重讀與全部類別總數核對，受前版漏收/誤記影響的自動重跑；改檔名，Tim 不用自己刪檔
   $doneSet = @{}; if (Test-Path -LiteralPath $doneFile) { foreach ($l in (Get-Content -LiteralPath $doneFile -Encoding UTF8)) { if (Is-Mrn $l) { $doneSet[$l.Trim()] = $true } } }
   $nDone = @($ids | Where-Object { $doneSet.ContainsKey($_) }).Count
   if ($nDone) { $ids = @($ids | Where-Object { -not $doneSet.ContainsKey($_) }); Write-Host ("這份名單已經完成 {0} 位，略過，從沒做完的接著跑（要全部重跑請刪掉 {1}）" -f $nDone, $doneFile) -ForegroundColor Cyan }
@@ -1487,7 +1543,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
         $g = Collect-SumPatient $c $Src $mrn $page $runId $useName $fieldNames $rows
         if ($g -lt 0) { & $mark 'NO_TEXTBOX'; $skip++ }
         elseif ($script:CollectCut -or $script:CollectFail) { $reports += $g; $skip++; & $mark 'INCOMPLETE'; Write-Host ("  第 {0} 位未收完（收到 {1} 份，有點不到或讀不到的列，CSV 標 INCOMPLETE、不記完成，之後可以重跑這位）" -f ($i + 1), $g) -ForegroundColor Yellow }
-        elseif ($script:CollectSuspect) { $reports += $g; $skip++; & $mark 'NEED_CHECK'; Write-Host ("  第 {0} 位重複或沒報告的比例偏高，CSV 標 NEED_CHECK、不記完成，請打開 CSV 核對、之後可以重跑這位" -f ($i + 1)) -ForegroundColor Yellow }
+        elseif ($script:CollectSuspect) { $reports += $g; $skip++; & $mark 'NEED_CHECK'; Write-Host ("  第 {0} 位有列交叉重讀確認不了、或各類列數和全部類別對不上，CSV 標 NEED_CHECK、不記完成，請打開 CSV 核對、之後可以重跑這位" -f ($i + 1)) -ForegroundColor Yellow }
         else { $reports += $g; $ok++; if (-not $g) { & $mark 'NO_REPORT' }; Write-Host ("  第 {0} 位完成（核對方式 {1}）：收 {2} 份報告" -f ($i + 1), $h, $g) -ForegroundColor Green; $doneAdd += , $mrn }
       }
       if ($rows.Count -gt $saved) { $written = Save-Rows ($rows.GetRange($saved, $rows.Count - $saved)) $outCsv $runId; $saved = $rows.Count }   # 每位收完就存，視窗被關也不會整批遺失
@@ -2082,6 +2138,11 @@ Whole fake discharge note. No real content. Line two.
   if ($rEmpty.Kind -eq 'empty') { Write-Host '  OK  收報告：整段都空＝這列沒報告' -ForegroundColor Green } else { Write-Host ('  FAIL 收報告 全空（Kind={0}）' -f $rEmpty.Kind) -ForegroundColor Red; $fail++ }
   $rSame = Read-RowText $null @{ '1' = '同一句' } { @{ '1' = '同一句' } } 2000 10
   if ($rSame.Kind -eq 'text' -and $rSame.Same) { Write-Host '  OK  收報告：全文和上一列相同也算收到（標 Same，不丟成沒報告）' -ForegroundColor Green } else { Write-Host ('  FAIL 收報告 同一句（Kind={0} Same={1}）' -f $rSame.Kind, $rSame.Same) -ForegroundColor Red; $fail++ }
+  # 11k) 交叉重讀判定（純邏輯）：借去鄰列再回來第 i 列後——空白＝這列真的沒報告；和鄰列不同＝確認是這列自己的；還是一樣＝無法確認
+  $drEmpty = Decide-Reread '鄰列B' ''          # 重載後空的
+  $drOwn = Decide-Reread '鄰列B' '同一句'       # 和剛才借去那列不同→這列自己的（即使和更上一列同句）
+  $drUnsure = Decide-Reread '同一句' '同一句'   # 和借去那列一樣→無法交叉確認
+  if ($drEmpty.Kind -eq 'empty' -and $drOwn.Kind -eq 'text' -and $drOwn.Confirmed -and $drUnsure.Kind -eq 'text' -and -not $drUnsure.Confirmed) { Write-Host '  OK  交叉重讀：空白=沒報告、和鄰列不同=確認、和鄰列一樣=未確認' -ForegroundColor Green } else { Write-Host ('  FAIL Decide-Reread（empty={0} own={1}/{2} unsure={3}/{4}）' -f $drEmpty.Kind, $drOwn.Kind, $drOwn.Confirmed, $drUnsure.Kind, $drUnsure.Confirmed) -ForegroundColor Red; $fail++ }
 
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   Write-Host ''
