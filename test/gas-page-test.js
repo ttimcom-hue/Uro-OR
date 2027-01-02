@@ -58,6 +58,9 @@ t('站內連結一開始就改成 Google 網址（右鍵、長按「在新分頁
   assert.strictEqual(a5.at.href, E + '?page=board');
   const a6 = mk('roster.html'); on.contextmenu({ target: { closest: () => a6 } });
   assert.strictEqual(a6.at.href, E + '?page=roster', '之後畫出來的連結按右鍵時也改');
+  const a7 = mk('open.html#board'), a8 = mk('./open-run.html?id=3', '_blank'); on.contextmenu({ target: { closest: () => a7 } }); on.click({ target: { closest: () => a8 } });
+  assert.strictEqual(a7.at.href, 'https://ttimcom-hue.github.io/Uro-OR/open.html#board', 'Google 網址版沒有的頁連到 GitHub Pages'); assert.strictEqual(a7.at.target, '_top');
+  assert.strictEqual(a8.at.href, 'https://ttimcom-hue.github.io/Uro-OR/open-run.html?id=3'); assert.strictEqual(a8.at.target, '_blank');
 });
 t('分頁小圖示：每個 Google 網址版網頁都有自己的圖示，圖檔真的存在', () => {
   const fav = (name, q) => ctx.T.gasPage_(name, q || {}).fav || '';
