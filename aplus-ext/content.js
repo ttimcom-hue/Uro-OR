@@ -3,7 +3,7 @@
    2. 讀黃部長交班單「目前住院中」的病人。
    3. 勾選病人 → 逐一叫 page.js 在頁面上跑 A+我要問 → 把回覆和交班單比對，只列出新內容。
    4. 每位病人看過、可修改，按「✅ 直接寫入」才寫；或按「🟨 黃底寫進文件」，到 Google 文件側邊欄「A+ 建議」逐條接受／拒絕。
-      兩種都只在各欄最後加新行，原本內容不動。定時自動整理可設定跑完自動用黃底寫進文件。
+      兩種都只在各欄最後加新行，原本內容不動。整理一律由人按 ▶ 開始（或手機遙控），沒有定時自動整理。
    5. 提醒（都要按才做）：⚠ 培養／抗生素、🏠 已出院→搬到已出院名單、🛏 即將入院已住進來→搬到目前住院中、➕ 新病人→加到交班單、🎗 惡性病理→癌症討論會追蹤表。
    病人資料只放在這個分頁的記憶體，不存進 chrome.storage；關掉或重新整理頁面就清掉。
    例外：交班單上被刪掉／拒絕的行（不再重貼用）存在交班網站伺服器（科部帳號的試算表），不存在這台電腦。 */
@@ -29,7 +29,7 @@
   const S = {
     open: false, auth: null, prompt: '', showPrompt: false, msg: '', loading: false,
     rows: [], extra: [], sel: {}, full: {}, res: {}, running: false, stop: false,
-    sched: { on: false, times: '06:30', doc: true }, autoDoc: true,
+    autoDoc: true,
     cfg: { prompt: '', doc: '', title: '', bar: false }   // 個人設定（跟著 Google 帳號，存在伺服器）：自己的提示詞、自己的交班單
   };
   // cfg.doc 有設定＝讀寫自己的交班單（伺服器 b.mine，每次確認是擁有者／編輯者）；沒有＝黃部長交班單
@@ -149,7 +149,7 @@
   // 從即將入院（預住院）搬到目前住院中、還沒寫過完整交班的也預設打勾；寫過一次（mem.full）就不再自動勾
   const preAdm = mrn => { const m = S.mem && S.mem[mrn]; return !!(m && +m.up > 0 && !(+m.full > 0)); };
   const fullOf = r => r.mrn in S.full ? S.full[r.mrn] : (r.tab === 'new' || (r.tab === 'cur' && (H.isBlank(H.strip(r.c, r.hl)) || preAdm(r.mrn))));
-  // 全選／定時自動整理只跑已經住院的（目前住院中＋手動加的新病人）；即將入院還沒住院 A+ 讀不到，要的話自己勾
+  // 全選／手機遙控只跑已經住院的（目前住院中＋手動加的新病人）；即將入院還沒住院 A+ 讀不到，要的話自己勾
   const autoRows = () => allRows().filter(r => r.tab !== 'up');
   const rowOf = mrn => allRows().find(r => r.mrn === mrn);
   // 跑一位病人：載入 A+、問 A+、整理成建議
@@ -231,8 +231,7 @@
     return n;
   }
 
-  // 定時自動整理（背景程式在設定的時間叫這裡）：重讀交班單、全選、跑一輪，跑完跳通知。只產生建議，不自動寫入。
-  // cmd＝交班網站遙控的指令編號：一定黃底寫進交班單，開始與結果回報給網站（只有人數）
+  // 手機遙控（背景程式收到交班網站的指令叫這裡）：重讀交班單、全選、跑一輪、黃底寫進交班單，開始與結果回報給網站（只有人數）。cmd＝指令編號
   async function autorun(cmd) {
     if (S.running) return { ok: false, err: '上一輪還在跑' };
     if (!S.auth) return { ok: false, err: '外掛還沒設定登入碼' };
@@ -246,7 +245,7 @@
       const c = await runAll();
       const tail = (c.none ? '、' + c.none + ' 位沒有新內容' : '') + (c.err ? '、' + c.err + ' 位失敗' : '') + extras(c);
       if (!c.ok) rep(c.err && !c.none ? 'err' : 'done', '沒有新內容可寫' + tail + (c.err ? '（失敗多半是 A+ 頁面被登出或 A+我要問連不上）' : ''));
-      if ((cmd || S.sched.doc !== false) && c.ok) {
+      if (c.ok) {
         const w = await writeAll(true);
         rep(w.ok ? 'done' : 'err', '黃底寫進交班單 ' + w.ok + ' 位' + (w.bad ? '（' + w.bad + ' 位寫入失敗）' : '') + tail);
         chrome.runtime.sendMessage({ type: 'notify', title: '交班建議已用黃底寫進交班單（' + new Date().toTimeString().slice(0, 5) + '）',
@@ -498,15 +497,11 @@
     S.auth = { token: k.token, exp: k.exp, me: k.me || null, tmp: true }; S.open = true; S.msg = '';
     await loadCfg(); load(false);
   });
-  // ⚙ 設定：自動整理（定時、自動黃底）、用哪份交班單、提示詞、登出，全部收在一起
+  // ⚙ 設定：自動黃底、用哪份交班單、提示詞、登出，全部收在一起
   function settings() {
-    let b = `<div class="card set"><b>⚙ 自動整理</b>
+    let b = `<div class="card set"><b>⚙ 寫入方式</b>
       <div><label><input type="checkbox" id="adoc" ${S.autoDoc ? 'checked' : ''} ${S.running ? 'disabled' : ''}> 按 ▶ 整理完直接黃底寫進交班單（在交班網站或交班單側邊欄接受／拒絕）</label></div>`;
-    if (!BM) b += `<div><label><input type="checkbox" id="son" ${S.sched.on ? 'checked' : ''}> 每天定時整理所有住院病人</label>
-      <label><input type="checkbox" id="sdoc" ${S.sched.doc !== false ? 'checked' : ''}> 並黃底寫入</label></div>
-      <div class="row">時間：<input type="text" id="stimes" value="${esc(S.sched.times)}" placeholder="06:30, 13:00" style="width:130px"><button class="p" data-saves>儲存</button><button data-runnow ${S.running ? 'disabled' : ''}>現在試跑</button></div>
-      <details><summary>定時整理要注意</summary><p class="mut">時間到時外掛把這個分頁切到前面逐一整理，跑完跳通知。電腦要開著、A+ 頁面要保持登入；錯過超過 2 小時（電腦睡著）不補跑。</p></details>`;
-    else b += '<div class="mut">⚡ 書籤版：關掉或重新整理分頁要重新點書籤；沒有定時整理與手機遙控。</div>';
+    if (BM) b += '<div class="mut">⚡ 書籤版：關掉或重新整理分頁要重新點書籤；沒有手機遙控。</div>';
     b += `</div><div class="card set"><b>📄 交班單</b>：${esc(docName())}
       <div class="row"><input type="text" id="mydoc" placeholder="貼上自己交班單的網址" style="flex:1;min-width:200px" value="${esc(S.cfg.doc ? 'https://docs.google.com/document/d/' + S.cfg.doc + '/edit' : '')}">
         <button class="p" data-savedoc>用這份</button>${S.cfg.doc ? '<button data-maindoc>改回黃部長交班單</button>' : ''}</div>
@@ -532,7 +527,6 @@
       b += `<div class="row"><span class="mut" style="flex:1">${esc(S.who || (S.auth.me && (S.auth.me.name || S.auth.me.email)) || '')}・📄 寫到 <a href="${esc(docUrl())}" target="_blank" rel="noopener" title="點一下開這份 Google 文件；要換到「⚙ 設定」">${esc(docName())}</a>${S.cfg.via === 'br' ? '（自動同步）' : ''}</span>
         <button data-load ${S.loading || S.running ? 'disabled' : ''}>↻ 重讀</button>
         <button data-tp>${S.showPrompt ? '收起設定' : '⚙ 設定'}</button></div>`;
-      if (S.sched.on && !BM) b += `<div class="mut">⏰ 每天 ${esc(H.parseTimes(S.sched.times).join('、'))} 自動整理${S.sched.doc !== false ? '並黃底寫入' : '（只產生建議）'}</div>`;
       if (S.showPrompt) b += settings();
       if (S.loading && !S.rows.length) b += '<p class="mut">讀取交班單…</p>';
       if (S.rows.length || S.extra.length) {
@@ -570,7 +564,7 @@
   }
 
   root.addEventListener('click', async e => {
-    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-savedoc],[data-maindoc],[data-mkbar],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-saves],[data-runnow],[data-admit],[data-addnew],[data-dc],[data-cc],[data-newpt],[data-batch],[data-addall]');
+    const t = e.target.closest('[data-open],[data-close],[data-claim],[data-qlogin],[data-load],[data-logout],[data-tp],[data-savep],[data-resetp],[data-savedoc],[data-maindoc],[data-mkbar],[data-run],[data-stop],[data-write],[data-hl],[data-hlall],[data-skip],[data-admit],[data-addnew],[data-dc],[data-cc],[data-newpt],[data-batch],[data-addall]');
     if (!t) return;
     if (t.hasAttribute('data-open')) { S.open = true; render(); await renew(); if (S.auth && !S.rows.length) load(false); return; }
     if (t.hasAttribute('data-close')) { S.open = false; render(); return; }
@@ -621,13 +615,6 @@
     if (t.hasAttribute('data-write')) { write(t.getAttribute('data-write'), false); return; }
     if (t.hasAttribute('data-hl')) { write(t.getAttribute('data-hl'), true); return; }
     if (t.hasAttribute('data-hlall')) { t.disabled = true; const w = await writeAll(true); S.msg = (S.cfg.via === 'br' ? '已排入自動同步，5 分鐘內用黃底寫進' + docName() + ' ' : '已用黃底寫進' + docName() + ' ') + w.ok + ' 位' + (w.bad ? '，' + w.bad + ' 位失敗（看各病人的訊息）' : '') + '。到交班網站（手機可用）或 Google 文件「🩺 交班工具」側邊欄的「A+ 建議」接受或拒絕。'; render(); return; }
-    if (t.hasAttribute('data-saves')) {
-      const on = root.getElementById('son').checked, times = H.parseTimes(root.getElementById('stimes').value);
-      if (on && !times.length) { S.msg = '時間格式例如 06:30 或 06:30, 13:00'; render(); return; }
-      S.sched = { on, times: times.join(', ') || S.sched.times, doc: root.getElementById('sdoc').checked }; await store.set('sched', S.sched);
-      S.msg = on ? '已設定：每天 ' + times.join('、') + ' 自動整理' : '已關閉定時自動整理'; render(); return;
-    }
-    if (t.hasAttribute('data-runnow')) { S.showPrompt = false; chrome.runtime.sendMessage({ type: 'runNow' }); return; }
     if (t.hasAttribute('data-skip')) { delete S.res[t.getAttribute('data-skip')]; render(); return; }
     if (t.hasAttribute('data-newpt') || t.hasAttribute('data-batch')) {
       const raw = root.getElementById('newmrn').value, ms = H.mrns(raw), info = H.ptInfo(raw);
@@ -685,7 +672,6 @@
     await renew();
     S.prompt = (await store.get('prompt')) || H.DEFAULT_PROMPT;
     await loadCfg();
-    S.sched = Object.assign(S.sched, (await store.get('sched')) || {});
     const ad = await store.get('autoDoc'); if (ad === false) S.autoDoc = false;
     render();
   })();
