@@ -56,7 +56,7 @@ function Show-Gui {
   $y += 38
   $l = Add-Ctl (New-Object System.Windows.Forms.Label) 10 ($y + 4) 120 24; $l.Text = '   檢查種類'
   $tbCats = Add-Ctl (New-Object System.Windows.Forms.TextBox) 130 $y 300 28
-  $l3 = Add-Ctl (New-Object System.Windows.Forms.Label) 440 ($y - 2) 195 48; $l3.Text = '要收哪幾類，用逗號分隔（例如 病理,CT）；收全部就填 全部類別。名稱可按下方「檢查病歷彙總畫面」讀'; $l3.ForeColor = [System.Drawing.Color]::Gray
+  $l3 = Add-Ctl (New-Object System.Windows.Forms.Label) 440 ($y - 2) 195 48; $l3.Text = '留空白＝所有檢查（不含檢驗類，每位讀自己的選單）；或只收幾類用逗號分隔（例如 病理,CT）。名稱可按下方「檢查病歷彙總畫面」讀，沒分類的會先照收並標「新種類」'; $l3.ForeColor = [System.Drawing.Color]::Gray
   $y += 38
 
   $l = Add-Ctl (New-Object System.Windows.Forms.Label) 10 $y 620 24; $l.Text = '4. 病歷號清單（一行一個，可直接貼上；跟隨模式可不填，填了就只收清單上的人）'
@@ -97,10 +97,10 @@ function Show-Gui {
     if ($mode -eq 'summary') {
       if ($cbReason.SelectedIndex -le 0) { & $warn '請選調閱理由（沒有預設）。'; return }
       if (-not $ids.Count) { & $warn '請貼上病歷號清單。'; return }
-      if (-not ($tbCats.Text.Trim())) { & $warn '請先填「檢查種類」：要收哪幾類，逗號分隔（例如 病理,CT）；收全部就填 全部類別。種類名稱可按「檢查病歷彙總畫面（只讀）」讀。'; return }
       $rs = [string]$cbReason.SelectedItem; $pick = $(if ($Reasons -contains $rs) { $rs } else { 'manual' })
       $n = [Math]::Min($ids.Count, $max)
-      $msg = "用途：{0}（{1}）`n調閱理由：{2}（套用到每一位）`n檢查種類：{4}`n人數：{3} 位`n`n確定開始？" -f $(if ($rRes.Checked) { '研究' } else { '臨床' }), $(if ($purpose) { $purpose } else { '未填說明' }), $rs, $n, $tbCats.Text.Trim()
+      $catShow = if ($tbCats.Text.Trim()) { $tbCats.Text.Trim() } else { '所有檢查（不含檢驗類）' }
+      $msg = "用途：{0}（{1}）`n調閱理由：{2}（套用到每一位）`n檢查種類：{4}`n人數：{3} 位`n`n確定開始？" -f $(if ($rRes.Checked) { '研究' } else { '臨床' }), $(if ($purpose) { $purpose } else { '未填說明' }), $rs, $n, $catShow
       if ([System.Windows.Forms.MessageBox]::Show($f, $msg, '開始前請確認', 'YesNo', 'Question') -ne 'Yes') { return }
       $a = @('-Summary', '-Max', [string]$max, '-PickReason', $pick, '-Yes', '-ListOnce', '-List', (Save-TempList $ids)) + $a
       $cs = ($tbCats.Text -replace '[，、]', ',').Trim(); if ($cs) { $a += @('-Cats', $cs) }

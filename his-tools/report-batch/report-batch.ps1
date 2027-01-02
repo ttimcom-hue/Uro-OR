@@ -68,6 +68,7 @@ $Cfg = @{
   AutoListPath  = 'C:\cm_export\target_ids.txt'  # -Auto 預設清單檔
   AuditLog      = 'C:\cm_export\query-audit.log' # 稽核紀錄（不含病歷號，只記主題/用途/數量）
   KeyDir        = 'C:\cm_export\deid_keys'       # -Deid 的對照金鑰（只留本機）
+  CatCatalog    = 'C:\cm_export\檢查種類清單.txt' # 累積看過的檢查種類名稱與標記（只有名稱，不含病人資料；只留本機）
   SourcesFile   = 'report-batch-sources.json'    # 外部來源設定檔（可選，放在腳本同資料夾）
   DefaultSource = 'exam-reports'                 # 沒帶 -Source 時用哪個主題
   MaxCount      = 50                             # 每次上限（Tim 2026-12-29 同意從 20 改 50）
@@ -248,7 +249,13 @@ function Write-Audit([hashtable]$fields) {
 # 程式只在 qrylab 視窗裡選選項、按查詢、逐列點報告；不登入、不打病歷號、不碰列印／結束、不切換病人。
 $His = @{ Process = 'qrylab'; IdMrn = 103; IdCategory = 64; IdTime = 63; IdQuery = 68; RowClickX = 160 }
 
-function Normalize-Opt([string]$s) { return ((($s -replace '（', '(') -replace '）', ')') -replace '\s+', '').Trim() }
+function Normalize-Opt([string]$s) {
+  # 全形括號→半形、全形英數→半形（Ｘ光 與 X光 視為相同）、去空白、轉大寫（ct 與 CT 相同）
+  $t = (($s -replace '（', '(') -replace '）', ')')
+  $sb = New-Object System.Text.StringBuilder
+  foreach ($ch in $t.ToCharArray()) { $n = [int]$ch; if ($n -ge 0xFF01 -and $n -le 0xFF5E) { [void]$sb.Append([char]($n - 0xFEE0)) } else { [void]$sb.Append($ch) } }
+  return ((($sb.ToString() -replace '\s+', '').Trim())).ToUpperInvariant()
+}
 # 在下拉選單選項裡找想要的那一項：完全相同優先，其次「包含」
 function Find-OptionIndex([string[]]$items, [string]$want) {
   $w = Normalize-Opt $want
@@ -626,7 +633,13 @@ $Sum = @{
   IdText     = 0          # qrylab 報告全文那一格的控制項 id（0＝自動找：最下面的多行文字框；跑 -SumCheck 看）
   AllCat     = '全部類別'   # qrylab 檢查種類選單的「全部」；每位病人選單項目不同，按名稱找、不靠順序（Tim 2026-12-29）
   DefaultTimes = '所有院區已完成(2年內),所有院區已完成(2年以上)'   # 主題沒設年份範圍時用
-  FormWaitSec = 20; ReasonWaitSec = 300; PageWaitSec = 30; OpenWaitSec = 20; TextWaitSec = 8; CloseWaitSec = 10
+  FormWaitSec = 20; ReasonWaitSec = 300; PageWaitSec = 30; OpenWaitSec = 20; TextWaitSec = 8; CloseWaitSec = 10; CatWaitSec = 10
+}
+# 內建的檢查種類預設分類（只有名稱，不含病人資料）。本機清單 CatCatalog 有同名就以本機為準；沒看過的新種類會先照收並標記。Tim 2027-01-02 確認
+$SumCatDefaults = [ordered]@{
+  'Ｘ光' = '檢查'; '病理' = '檢查'; '心電' = '檢查'; '內視' = '檢查'; 'IVP1' = '檢查'; 'ECHO' = '檢查'; 'X特' = '檢查'; 'CT' = '檢查'; '血管' = '檢查'; '腦波' = '檢查'; '頸動' = '檢查'; '心臟' = '檢查'; 'MRI' = '檢查'; '肺功' = '檢查'; '急診' = '檢查';
+  '生化' = '檢驗'; '血凝' = '檢驗'; '血液' = '檢驗'; '免疫' = '檢驗'; '尿液' = '檢驗'; '微生' = '檢驗'; '急生' = '檢驗'; '血庫' = '檢驗'; '藥毒' = '檢驗'; '荷爾' = '檢驗'; 'Gas' = '檢驗'; '結石' = '檢驗';
+  '影像類' = '不收'; '檢驗搜尋' = '不收'
 }
 $TwIdRe = '(?<![A-Za-z0-9])[A-Z][1289A-D]\d{8}(?!\d)'
 $SumLabels = @('查詢', '檢驗', '確認', '取消', '結束', '列印', '彙', '急', '門', '住', '中', '健', '藥', '癌', '會', '危', '手術', '麻', '放腫', 'eForm', '掃',
@@ -944,6 +957,16 @@ function Get-QryTextBoxes([IntPtr]$w) {
   }
   return $out
 }
+# 點完一列後，等看得見的報告全文格出現（清單佔滿畫面時全文格會隱藏）；最多等一下，沒有就回空（＝這列沒有文字報告）
+function Wait-VisibleBoxes([IntPtr]$w, [int]$ms = 2500) {
+  $deadline = (Get-Date).AddMilliseconds($ms)
+  while ((Get-Date) -lt $deadline) {
+    $b = @(Get-QryTextBoxes $w)
+    if ($b.Count) { return $b }
+    Start-Sleep -Milliseconds 200
+  }
+  return @(Get-QryTextBoxes $w)
+}
 function Get-BoxTexts($hs) { $m = @{}; foreach ($h in $hs) { $m[[string]$h] = [RbHis]::GetText($h) }; return $m }
 # 等其中一格的內容換掉（和它自己上一次不同、不是空的、穩定 0.3 秒）；回傳新內容，沒換就回傳 $null
 function Wait-TextChange($hs, $prev) {
@@ -1012,11 +1035,106 @@ function Read-RowText($tbs, $prev, [scriptblock]$readBoxes = $null, [int]$waitMs
   return @{ Kind = $(if ($allEmpty) { 'empty' } else { 'none' }) }
 }
 # 要收哪些檢查種類：勾「全部」→ 全部類別；否則用逗號清單（全形逗號、頓號也可）；沒選就回傳錯誤（不再預設全部）
-function Resolve-Cats([string]$catsStr, [bool]$allCats, [string]$allCatName) {
-  if ($allCats) { return @{ Cats = @($allCatName); Err = '' } }
+# 收取模式：allExam＝所有檢查（不含檢驗類，每位讀自己的選單）；only＝只收指定的幾類
+function Resolve-CatMode([string]$catsStr, [bool]$allCats) {
   $list = @(Split-List ($catsStr -replace '[，、]', ','))
-  if (-not $list.Count) { return @{ Cats = @(); Err = '沒有選任何檢查種類。請先按「檢查病歷彙總畫面」看 qrylab 有哪些種類、把要收的填進「檢查種類」（或勾「收全部類別」）再開始。' } }
-  return @{ Cats = $list; Err = '' }
+  if ($allCats -or -not $list.Count) { return @{ Mode = 'allExam'; Want = @() } }
+  return @{ Mode = 'only'; Want = $list }
+}
+# 本機累積看過的檢查種類名稱與標記（只有名稱，不含病人資料）。每行「名稱<TAB>檢查/檢驗/空白」
+function Read-CatCatalog([string]$path) {
+  $m = [ordered]@{}
+  if ($path -and (Test-Path -LiteralPath $path)) {
+    foreach ($ln in (Get-Content -LiteralPath $path -Encoding UTF8)) {
+      if (-not $ln.Trim() -or $ln -match '^\s*#') { continue }
+      $p = $ln -split "`t", 2; $name = $p[0].Trim(); if (-not $name) { continue }
+      $lab = if ($p.Count -ge 2) { $p[1].Trim() } else { '' }
+      if ($lab -ne '檢查' -and $lab -ne '檢驗' -and $lab -ne '不收') { $lab = '' }
+      $m[$name] = $lab
+    }
+  }
+  return $m
+}
+function Save-CatCatalog([string]$path, $map) {
+  if (-not $path) { return }
+  $dir = Split-Path $path; if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+  $lines = @('# 檢查種類清單（本機，只有名稱）。第二欄填「檢查」或「檢驗」，空白＝還沒分類。', '# 「所有檢查，不含檢驗」會收「檢查」和還沒分類的，跳過「檢驗」。')
+  foreach ($k in $map.Keys) { $lines += ($k + "`t" + $map[$k]) }
+  Set-Content -LiteralPath $path -Value $lines -Encoding UTF8
+}
+# 把這位選單看到的名稱併進清單（新的標記留空），回傳新增了哪些。比對全形半形、大小寫視為相同，不重複加
+function Merge-CatCatalog($map, [string[]]$names) {
+  $added = @()
+  foreach ($n in $names) {
+    $nn = $n.Trim(); if (-not $nn) { continue }
+    $exists = $map.Contains($nn)
+    if (-not $exists) { $norm = Normalize-Opt $nn; foreach ($k in $map.Keys) { if ((Normalize-Opt $k) -eq $norm) { $exists = $true; break } } }
+    if (-not $exists) { $map[$nn] = ''; $added += $nn }
+  }
+  return $added
+}
+# 查某個種類名稱的標記（比對時全形半形、大小寫視為相同）；沒有回 $null
+function Get-CatLabel($catalog, [string]$name) {
+  if (-not $catalog) { return $null }
+  if ($catalog.Contains($name)) { return $catalog[$name] }
+  $nn = Normalize-Opt $name
+  foreach ($k in $catalog.Keys) { if ((Normalize-Opt $k) -eq $nn) { return $catalog[$k] } }
+  return $null
+}
+# 內建預設當底、本機清單覆蓋（本機有標記就以本機為準；本機的新種類也保留）
+function Apply-CatDefaults($fileMap, $defs) {
+  $m = [ordered]@{}
+  if ($defs) { foreach ($k in $defs.Keys) { $m[$k] = $defs[$k] } }
+  if ($fileMap) { foreach ($k in $fileMap.Keys) { if (($fileMap[$k]) -or -not $m.Contains($k)) { $m[$k] = $fileMap[$k] } } }
+  return $m
+}
+# 是不是可以跳過的選單項（提示列、空白、或「全部類別」那一項）
+function Is-SkipCat([string]$name, [string]$allCatName) {
+  $t = $name.Trim()
+  if (-not $t) { return $true }
+  if ($t -eq $allCatName) { return $true }
+  if ($t -match '請選擇' -or $t -match '^[★*＝=\-\s]+$') { return $true }
+  return $false
+}
+# 依模式決定這位要處理哪些種類（純函式，方便離線測）。回傳 @{ Name; Do; Reason }
+# Reason：collect＝已分類檢查；new＝沒分類照收（標新種類）；lab＝檢驗跳過；skip＝不收（彙總/搜尋）；nothere＝指定但這位沒有；all＝明確指定全部類別
+function Plan-Cats([string[]]$menu, $catalog, [string]$mode, [string[]]$want, [string]$allCatName) {
+  $plan = @()
+  if ($mode -eq 'only') {
+    foreach ($w in $want) {
+      $ww = $w.Trim(); if (-not $ww) { continue }
+      if ($ww -eq $allCatName) { $plan += @{ Name = $ww; Do = $true; Reason = 'all' }; continue }
+      $here = $false; foreach ($m in $menu) { if ((Normalize-Opt $m) -eq (Normalize-Opt $ww)) { $here = $true; break } }
+      if ($here) { $plan += @{ Name = $ww; Do = $true; Reason = 'collect' } } else { $plan += @{ Name = $ww; Do = $false; Reason = 'nothere' } }
+    }
+    return $plan
+  }
+  foreach ($m in $menu) {
+    if (Is-SkipCat $m $allCatName) { continue }
+    $name = $m.Trim()
+    $lab = Get-CatLabel $catalog $name
+    if ($lab -eq '檢驗') { $plan += @{ Name = $name; Do = $false; Reason = 'lab' } }
+    elseif ($lab -eq '不收') { $plan += @{ Name = $name; Do = $false; Reason = 'skip' } }
+    elseif ($null -eq $lab -or $lab -eq '') { $plan += @{ Name = $name; Do = $true; Reason = 'new' } }
+    else { $plan += @{ Name = $name; Do = $true; Reason = 'collect' } }
+  }
+  return $plan
+}
+# 換病人後，等檢查種類選單更新成這位的（穩定、非空）；回傳選單名稱陣列
+function Wait-CatMenu($c, [string[]]$prev) {
+  $deadline = (Get-Date).AddSeconds($Sum.CatWaitSec)
+  $last = $null; $stable = 0
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 400
+    $cur = @([RbHis]::ComboItems($c.Category))
+    $real = @($cur | Where-Object { -not (Is-SkipCat $_ $Sum.AllCat) })
+    if ($real.Count -gt 0) {
+      if ($null -ne $last -and (($last -join '|') -eq ($cur -join '|'))) { $stable++ } else { $stable = 1; $last = $cur }
+      if ($stable -ge 2 -and ($null -eq $prev -or (($prev -join '|') -ne ($cur -join '|')))) { return $cur }   # 穩定又和上一位不同＝換好了
+      if ($stable -ge 4) { return $cur }   # 穩定夠久：兩位選單可能真的相同，別再等
+    }
+  }
+  return @([RbHis]::ComboItems($c.Category))
 }
 # 收一位：選檢查種類 → 每個時間範圍查一次 → 逐列點，等下方報告全文真的換了才存（沒換＝NOT_GOT）
 # 病歷彙總的輸出欄位：一定有整份全文 ReportText（Tim 2026-12-29：內容直接全部複製），主題有分段就另外加分段欄
@@ -1032,21 +1150,33 @@ function Select-Cat($c, [string]$cat) {
 }
 function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [string]$use, $fieldNames, $rows) {
   $got = 0; $script:CollectCut = $false
-  $tbs = @(Get-QryTextBoxes $c.Win)
-  if (-not $tbs.Count) { Write-Host '  找不到 qrylab 的報告全文格，這位略過（請跑「檢查病歷彙總畫面」）' -ForegroundColor Red; return -1 }
-  $cats = @(Split-List $Cats); if (-not $cats.Count) { $cats = @($Sum.AllCat) }
+  # 報告全文格會隨版面隱藏/出現：不在一開始就找、找不到就略過整位（那會漏收），改成每點一列後再找看得見的
   $times = @(Split-List $Src.HisTimeOptions); if (-not $times.Count) { $times = @(Split-List $Sum.DefaultTimes) }
   $seenTxt = @{}
-  $last = Get-BoxTexts $tbs
-  foreach ($cat in $cats) {
+  $last = @{}
+  # 換病人後等檢查種類選單更新成這位的（每位不同），讀出這位的種類、併進本機清單（只有名稱）
+  $menu = Wait-CatMenu $c $script:PrevCatMenu
+  $script:PrevCatMenu = $menu
+  if ((Merge-CatCatalog $script:CatCatalog $menu).Count) { Save-CatCatalog $Cfg.CatCatalog $script:CatCatalog }
+  $plan = @(Plan-Cats $menu $script:CatCatalog $script:CatMode $script:CatWant $Sum.AllCat)
+  $had = @(); $didCats = @(); $skipCats = @(); $noCats = @(); $newCats = @()
+  foreach ($it in $plan) {
+  $cat = $it.Name
+  if ($it.Reason -ne 'nothere') { $had += $cat }
   $cb = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = $cat; TimeRange = ''; Row = '' }
-  $sel = Select-Cat $c $cat
-  if ($null -eq $sel) {
-    if ($cat -eq $Sum.AllCat) { Write-Host ("  qrylab 的檢查種類選單沒有「{0}」，這位略過（請跑「檢查 qrylab」）" -f $cat) -ForegroundColor Red; return -1 }
-    foreach ($fn in $fieldNames) { $cb[$fn] = '' }; $cb['Status'] = 'NO_CATEGORY'; $rows.Add([PSCustomObject]$cb)   # 這位沒有這類檢查，不算錯
-    Write-Host ("    沒有「{0}」這類檢查" -f $cat) -ForegroundColor DarkGray; continue
+  if (-not $it.Do) {
+    foreach ($fn in $fieldNames) { $cb[$fn] = '' }
+    if ($it.Reason -eq 'lab') { $cb['Status'] = 'LAB_SKIP'; $skipCats += $cat; Write-Host ("    跳過檢驗類「{0}」" -f $cat) -ForegroundColor DarkGray }
+    elseif ($it.Reason -eq 'skip') { $cb['Status'] = 'SKIP'; $skipCats += ($cat + '(彙總/搜尋)'); Write-Host ("    跳過「{0}」（彙總或搜尋，不是單項檢查）" -f $cat) -ForegroundColor DarkGray }
+    else { $cb['Status'] = 'NO_CATEGORY'; $noCats += $cat; Write-Host ("    沒有「{0}」這類檢查" -f $cat) -ForegroundColor DarkGray }   # 指定但這位沒有，不算錯
+    $rows.Add([PSCustomObject]$cb); continue
   }
+  $newTag = if ($it.Reason -eq 'new') { $newCats += $cat; '｜新種類' } else { '' }   # 沒分類的照收、不猜，標起來讓 Tim 之後分檢查/檢驗
+  if ($newTag) { Write-Host ("    ※ 沒分類的種類「{0}」：先照收，請之後在清單標成檢查或檢驗" -f $cat) -ForegroundColor Yellow }
+  $sel = Select-Cat $c $cat
+  if ($null -eq $sel) { foreach ($fn in $fieldNames) { $cb[$fn] = '' }; $cb['Status'] = 'NO_CATEGORY'; $noCats += $cat; $rows.Add([PSCustomObject]$cb); Write-Host ("    選單當下沒有「{0}」" -f $cat) -ForegroundColor DarkGray; continue }
   if (-not $sel) { $script:CollectCut = $true; Write-Host ("  檢查種類選了「{0}」但沒有選到，停止這位：標成「未收完」" -f $cat) -ForegroundColor DarkYellow; return $got }
+  $didCats += $cat
   foreach ($t in $times) {
     $k = Find-OptionIndex ([RbHis]::ComboItems($c.Time)) $t
     if ($k -lt 0) { Write-Host ("  找不到院區時間『{0}』，略過這個範圍" -f $t) -ForegroundColor Red; continue }
@@ -1062,11 +1192,14 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       # 選這一列（不用會經過其他列的鍵盤備案），確認真的選到第 i 列才相信讀到的是這列的報告
       $clicked = Click-Row $c.List $i $His.RowClickX
       $sel1 = Test-RowSelected $c.List $i
-      if (-not $clicked -or $sel1 -eq 'notsel') { & $mk 'ROW_FAIL'; $last = Get-BoxTexts $tbs; Write-Host ('    第 {0} 列點不到、跳過這列' -f ($i + 1)) -ForegroundColor DarkYellow; continue }
+      if (-not $clicked -or $sel1 -eq 'notsel') { & $mk 'ROW_FAIL'; Write-Host ('    第 {0} 列點不到、跳過這列' -f ($i + 1)) -ForegroundColor DarkYellow; continue }
       $selNote = $(if ($sel1 -eq 'unknown') { '｜選取未確認' } else { '' })   # 讀不到選取狀態時不擋，但標記讓 Tim 知道
-      $r = Read-RowText $tbs $last
-      $last = Get-BoxTexts $tbs   # 不管收到與否都更新，避免前一列晚到的文字被算到下一列
-      if ($r.Kind -eq 'empty') { & $mk 'NO_TEXT'; continue }   # 這列沒有文字報告（不是錯）
+      # 點完這列才找看得見的報告全文格（清單佔滿畫面時它會隱藏）；一直沒出現＝這列沒有文字報告（比等滿快）
+      $rowTbs = @(Wait-VisibleBoxes $c.Win)
+      if (-not $rowTbs.Count) { & $mk 'NO_TEXT'; continue }
+      $r = Read-RowText $rowTbs $last
+      $last = Get-BoxTexts $rowTbs   # 以看得見的全文格為準；不管收到與否都更新，避免前一列晚到的文字算到下一列
+      if ($r.Kind -eq 'empty') { & $mk 'NO_TEXT'; continue }   # 全文格出現但是空的＝這列沒有文字報告
       if ($r.Kind -ne 'text') { & $mk 'NOT_GOT'; continue }     # 逾時讀不到
       $txt = $r.Text
       # 收到文字後再看一次是否仍選在第 i 列：跑掉就標「可疑」（晚到或別列的文字），仍存下來讓 Tim 判斷、不採計為乾淨收到
@@ -1078,11 +1211,17 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { & $mk 'FILTERED'; continue }   # 有設過濾條件、這份不符：記 FILTERED，不默默丟掉
       $fields = if ($Src.Mode -eq 'full') { @{} } else { Extract-Fields $txt $Src }
       foreach ($fn in $fieldNames) { $base[$fn] = if ($fn -eq 'ReportText') { $txt.Trim() } elseif ($fields.Contains($fn)) { $fields[$fn] } else { '' } }
-      $base['Status'] = 'OK' + $selNote
+      $base['Status'] = 'OK' + $selNote + $newTag
       $rows.Add([PSCustomObject]$base); $got++
     }
   }
   }
+  # 這位結束：列出有哪些種類、收了哪些、略過哪些、有沒有沒分類的新種類（免得漏收沒人知道）
+  $sm = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = '(本位摘要)'; TimeRange = ''; Row = '' }
+  foreach ($fn in $fieldNames) { $sm[$fn] = '' }
+  $sm['ReportText'] = ('有 {0} 類：{1}｜收：{2}｜跳過檢驗：{3}｜沒這類：{4}｜新種類：{5}' -f $had.Count, $(if ($had.Count) { $had -join '、' } else { '無' }), $(if ($didCats.Count) { $didCats -join '、' } else { '無' }), $(if ($skipCats.Count) { $skipCats -join '、' } else { '無' }), $(if ($noCats.Count) { $noCats -join '、' } else { '無' }), $(if ($newCats.Count) { $newCats -join '、' } else { '無' }))
+  $sm['Status'] = 'SUMMARY'; $rows.Add([PSCustomObject]$sm)
+  Write-Host ('  這位：{0} 類；收 {1} 類；跳過檢驗 {2} 類；新種類 {3}' -f $had.Count, $didCats.Count, $skipCats.Count, $(if ($newCats.Count) { $newCats -join '、' } else { '無' })) -ForegroundColor DarkCyan
   return $got
 }
 
@@ -1107,9 +1246,11 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   if ($sc.Err) { Write-Host $sc.Err -ForegroundColor Red; return }
   $servers = @(Get-SumServers)
   if ($servers.Count -gt 1) { Write-Host ('找到 {0} 個「病歷彙總」視窗，沒辦法確定讀的是哪一個（可能讀錯人）。請只留 1 個（其他關掉或切到別的頁），再重跑。' -f $servers.Count) -ForegroundColor Red; return }
-  $catRes = Resolve-Cats $Cats ([bool]$AllCats) $Sum.AllCat
-  if ($catRes.Err) { Write-Host ('  ' + $catRes.Err) -ForegroundColor Yellow; return }
-  $script:Cats = ($catRes.Cats -join ',')
+  $cm = Resolve-CatMode $Cats ([bool]$AllCats)
+  $script:CatMode = $cm.Mode; $script:CatWant = $cm.Want
+  $script:CatCatalog = Apply-CatDefaults (Read-CatCatalog $Cfg.CatCatalog) $SumCatDefaults
+  $script:PrevCatMenu = $null
+  $catShow = if ($cm.Mode -eq 'allExam') { '所有檢查（不含檢驗類，每位讀自己的選單）' } else { ($cm.Want -join '、') }
   $useName = if ($use -eq 'research') { '研究' } else { '臨床' }
   $reasonShow = if ($reason) { $reason } else { '每位自己在網頁上選' }
   Write-Host ''
@@ -1117,7 +1258,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   Write-Host ("  用途：{0}（{1}）" -f $useName, $purpose)
   Write-Host ("  調閱理由：{0}（套用到這份名單每一位）" -f $reasonShow)
   Write-Host ("  人數：{0} 位，每位間隔 {1} 秒" -f $ids.Count, $Cfg.FixedWaitSec)
-  Write-Host ("  檢查種類：{0}；內容：整份報告全文" -f ($catRes.Cats -join '、'))
+  Write-Host ("  檢查種類：{0}；內容：整份報告全文" -f $catShow)
   if ($Yes) { Write-Host '（已在視窗介面確認）' }
   elseif ((Read-Host '確認無誤請輸入 Y 開始') -notmatch '^[Yy]$') { Write-Host '沒有開始。' -ForegroundColor Yellow; return }
   $runId = New-RunId
@@ -1402,7 +1543,8 @@ function Invoke-SumCheck {
   $tbs = @(Get-QryTextBoxes $c.Win)
   Write-Host ('  報告全文格：' + $(if ($tbs.Count) { (($tbs | ForEach-Object { [RbHis]::ClassOf($_) + ' id ' + [RbHis]::GetDlgCtrlID($_) }) -join '、') } else { '沒找到' }))
   $qcats = @(); try { if ($c.Category -ne [IntPtr]::Zero) { $qcats = @([RbHis]::ComboItems($c.Category)) } } catch {}
-  Write-Host ('  檢查種類選單（把要收的填進「檢查種類」；名稱不含病人資料，可貼回給 Claude）：' + $(if ($qcats.Count) { "`n    " + ($qcats -join '、') } else { '讀不到（qrylab 要先從彙總表按「檢驗」打開）' }))
+  if ($qcats.Count) { $cc = Read-CatCatalog $Cfg.CatCatalog; if ((Merge-CatCatalog $cc $qcats).Count) { Save-CatCatalog $Cfg.CatCatalog $cc } }   # 看到的種類名稱存進本機清單（只有名稱）
+  Write-Host ('  檢查種類選單（名稱不含病人資料，可貼回給 Claude；已存進本機清單 ' + $Cfg.CatCatalog + '，可在第二欄標「檢查」或「檢驗」，標了檢驗就不會收）：' + $(if ($qcats.Count) { "`n    " + ($qcats -join '、') } else { '讀不到（qrylab 要先從彙總表按「檢驗」打開）' }))
   Write-Host ''
   Write-Host '這一步沒有點、沒有改任何東西。請把整段貼回給 Claude。' -ForegroundColor DarkCyan
 }
@@ -1666,12 +1808,27 @@ Whole fake discharge note. No real content. Line two.
   # 10) 32/64 位元：SendMessage 回 -1（低 32 位 0xFFFFFFFF）要轉成 -1、不溢位（CB_GETCURSEL／CB_ERR／LB_ERR 都是 -1）
   Init-HisApi
   if ([RbHis]::LoInt([IntPtr]([int64]0xFFFFFFFF)) -eq -1 -and [RbHis]::LoInt([IntPtr]([int64]7)) -eq 7) { Write-Host '  OK  32/64 位元：回 -1 不溢位（ComboSel／ComboItems／ListCount 共用）' -ForegroundColor Green } else { Write-Host '  FAIL LoInt -1 轉換' -ForegroundColor Red; $fail++ }
-  # 11) 檢查種類選擇：勾全部／沒選擋下／逗號清單（不再預設全部）
-  if ((Resolve-Cats '' $true $Sum.AllCat).Cats[0] -eq $Sum.AllCat) { Write-Host '  OK  類別：勾全部＝全部類別' -ForegroundColor Green } else { Write-Host '  FAIL 類別 全部' -ForegroundColor Red; $fail++ }
-  $rcN = Resolve-Cats '' $false $Sum.AllCat
-  if ($rcN.Err -and -not $rcN.Cats.Count) { Write-Host '  OK  類別：沒選就擋下（不再預設全部）' -ForegroundColor Green } else { Write-Host '  FAIL 類別 沒選要擋' -ForegroundColor Red; $fail++ }
-  $rcL = Resolve-Cats '病理，CT、超音波' $false $Sum.AllCat
-  if ($rcL.Cats.Count -eq 3 -and $rcL.Cats[0] -eq '病理' -and $rcL.Cats[1] -eq 'CT' -and -not $rcL.Err) { Write-Host '  OK  類別：逗號清單（全形逗號頓號都可）' -ForegroundColor Green } else { Write-Host ('  FAIL 類別 清單（{0}）' -f ($rcL.Cats -join '|')) -ForegroundColor Red; $fail++ }
+  # 11) 檢查種類：模式解析＋每位選單規畫（所有檢查不含檢驗／只收指定／沒分類照收標新種類）
+  $cmA = Resolve-CatMode '' $true; $cmD = Resolve-CatMode '' $false; $cmO = Resolve-CatMode '病理，CT' $false
+  if ($cmA.Mode -eq 'allExam' -and $cmD.Mode -eq 'allExam' -and $cmO.Mode -eq 'only' -and $cmO.Want.Count -eq 2) { Write-Host '  OK  模式：空白或勾全部＝所有檢查；指定＝只收那幾類' -ForegroundColor Green } else { Write-Host '  FAIL 模式解析' -ForegroundColor Red; $fail++ }
+  $cat0 = [ordered]@{ 'CT' = '檢查'; '生化' = '檢驗' }
+  $menuFake = @('★ 請選擇', 'CT', '生化', '病理', $Sum.AllCat)
+  $planA = @(Plan-Cats $menuFake $cat0 'allExam' @() $Sum.AllCat)
+  $doN = @($planA | Where-Object { $_.Do } | ForEach-Object { $_.Name }); $labN = @($planA | Where-Object { $_.Reason -eq 'lab' } | ForEach-Object { $_.Name }); $newN = @($planA | Where-Object { $_.Reason -eq 'new' } | ForEach-Object { $_.Name })
+  if (($doN -join ',') -eq 'CT,病理' -and ($labN -join ',') -eq '生化' -and ($newN -join ',') -eq '病理') { Write-Host '  OK  規畫 allExam：排除檢驗與全部類別，沒分類的照收並標新種類' -ForegroundColor Green } else { Write-Host ('  FAIL 規畫 allExam（收={0} 檢驗={1} 新={2}）' -f ($doN -join ','), ($labN -join ','), ($newN -join ',')) -ForegroundColor Red; $fail++ }
+  $planO = @(Plan-Cats $menuFake $cat0 'only' @('病理', 'MRI') $Sum.AllCat)
+  if ((@($planO | Where-Object { $_.Name -eq '病理' -and $_.Do }).Count -eq 1) -and (@($planO | Where-Object { $_.Name -eq 'MRI' -and $_.Reason -eq 'nothere' }).Count -eq 1)) { Write-Host '  OK  規畫 only：只收指定，沒有的記「沒這類」' -ForegroundColor Green } else { Write-Host '  FAIL 規畫 only' -ForegroundColor Red; $fail++ }
+  # 11b) 本機種類清單讀寫：新名稱留空白、檢驗標記保留
+  $catFile = Join-Path $tmp 'cats.txt'; Save-CatCatalog $catFile $cat0; $cat1 = Read-CatCatalog $catFile
+  $add = Merge-CatCatalog $cat1 @('CT', '核醫', '生化')
+  if ($cat1['生化'] -eq '檢驗' -and $cat1['CT'] -eq '檢查' -and ($add -join ',') -eq '核醫' -and $cat1['核醫'] -eq '') { Write-Host '  OK  種類清單：讀寫保留檢驗標記、新名稱留空白' -ForegroundColor Green } else { Write-Host ('  FAIL 種類清單（新增={0}）' -f ($add -join ',')) -ForegroundColor Red; $fail++ }
+  # 11c) 名稱比對：全形／半形、大小寫視為相同（Ｘ光 vs X光、ct vs CT）；但 X光≠X特
+  if ((Normalize-Opt 'Ｘ光') -eq (Normalize-Opt 'X光') -and (Normalize-Opt 'ＣＴ') -eq (Normalize-Opt 'ct') -and (Normalize-Opt 'X光') -ne (Normalize-Opt 'X特')) { Write-Host '  OK  名稱比對：全形半形、大小寫同；不同字仍不同' -ForegroundColor Green } else { Write-Host '  FAIL 名稱比對 全形半形' -ForegroundColor Red; $fail++ }
+  # 11d) 內建預設分類（Tim 確認）：病理＝收、生化＝檢驗跳過、影像類＝不收、新種類照收；本機清單可覆蓋；全形Ｘ光也查得到
+  $eff = Apply-CatDefaults (@{ 'CT' = '檢驗' }) $SumCatDefaults   # 本機把 CT 改成檢驗
+  $planD = @(Plan-Cats @('病理', '生化', '影像類', 'CT', 'X光', '隨便新的') $eff 'allExam' @() $Sum.AllCat)
+  $lblD = @{}; foreach ($x in $planD) { $lblD[$x.Name] = $x.Reason }
+  if ($lblD['病理'] -eq 'collect' -and $lblD['生化'] -eq 'lab' -and $lblD['影像類'] -eq 'skip' -and $lblD['CT'] -eq 'lab' -and $lblD['X光'] -eq 'collect' -and $lblD['隨便新的'] -eq 'new') { Write-Host '  OK  預設分類：病理收、生化跳檢驗、影像類不收、半形X光對到全形Ｘ光、新種類照收；本機可覆蓋' -ForegroundColor Green } else { Write-Host ('  FAIL 預設分類（{0}）' -f (($lblD.GetEnumerator() | ForEach-Object { $_.Key + '=' + $_.Value }) -join ',')) -ForegroundColor Red; $fail++ }
   # 12) 收報告時序：報告晚幾秒才出現要等到它（不誤記沒報告）；整段都空＝empty；一直是舊內容＝none（2027-01-02）
   $prevB = @{ '1' = '' }
   $seqLate = @(@{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'='報告全文 A（假）'}, @{'1'='報告全文 A（假）'})
