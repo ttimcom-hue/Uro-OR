@@ -422,6 +422,7 @@ const server = http.createServer((req, res) => {
     assert.strictEqual(await p.evaluate(() => erPaperX()), 4, '紙本多 4 台');
     await p.fill('input[data-f="pu"]', ''); await p.dispatchEvent('input[data-f="pu"]', 'change');
     await p.waitForFunction(() => /3全院緊急5全院一般急/.test((document.querySelector('.ersum') || {}).textContent || ''), null, { timeout: 5000 });
+    { const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); assert.ok(/pos=t==='general'&&hq0\?Math\.max\(lq\.q\+1,/.test(html) && /if\(q\.ops&&q\.ops!==e\.p&&\(!e\.p\|\|e\.p===q\.op\)\)/.test(html), '一般急排在全部緊急刀（含推估）後面；多個術式帶進來'); }
     assert.deepStrictEqual(await p.evaluate(() => [liveRB(' rb '), liveRB('R06'), liveRB('ER')]), [true, false, false], 'RB＝還沒有床號，不是 B 房（2027-01-02 Tim）');
     assert.ok(/const liveRid=r=>\{if\(liveRB\(r\)\)return'';/.test(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')), 'RB 不當成房號');
     assert.ok(/^明天 \d\d:\d\d$/.test(await p.evaluate(() => liveClkD(1440))), '接刀預估跨天寫明天（2027-01-02 Tim：排十幾台通常要等到明天）');
