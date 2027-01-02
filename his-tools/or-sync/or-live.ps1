@@ -587,25 +587,6 @@ function Idb-Try([string]$date) {   # 病患手術資訊（imedtac IDB），格�
   return $null
 }
 $script:IdbType = @{}
-function Probe-Remark {   # 2027-01-02 Tim：資訊室同意讀全院急診刀的手術備註，只為了看能不能分辨升級緊急刀；只印台數，不印原文
-  Write-Host '--- 急診刀手術備註（全院，只有台數，不印內容）---'
-  $tot = 0; $has = 0; $kw = @{}; $seen = @{}
-  $K = [ordered]@{ '緊急' = '緊急'; '升級' = '升級|升緊急|改緊急|轉緊急'; '急字' = '急'; 'emerg' = '(?i)emerg'; 'urgent' = '(?i)urgen'; 'STAT' = '(?i)\bstat\b'; '優先' = '優先|先做|先接' }
-  foreach ($k in $K.Keys) { $kw[$k] = 0 }
-  for ($i = 0; $i -le 7; $i++) {
-    $d = (Get-Date).AddDays(-$i).ToString('yyyy-MM-dd')
-    try { $all = @(Icc '/ListOpSche' ([ordered]@{ date_op = $d; name_op = ''; name_op_firm = ''; id_type_med = ''; id_med = ''; type_op = ''; id_emergency_wait_24 = ''; id_emergency_wait_48 = '' })) } catch { continue }
-    foreach ($x in $all) {
-      if (-not (IsEr ([string](Prop $x 'type_op'))) -or -not (Pending $x)) { continue }
-      $sid = [string](Prop $x 'scheduleid'); if ($sid) { if ($seen.ContainsKey($sid)) { continue }; $seen[$sid] = 1 }
-      $tot++; $r = [string](Prop $x 'remark_op'); if (-not $r.Trim()) { continue }; $has++
-      foreach ($k in $K.Keys) { if ($r -match $K[$k]) { $kw[$k]++ } }
-    }
-    $all = $null
-  }
-  Write-Host ('  等候中的急診刀 ' + $tot + ' 台，手術備註有寫字 ' + $has + ' 台')
-  Write-Host ('  備註含關鍵字的台數：' + (($K.Keys | ForEach-Object { $_ + ' ' + $kw[$_] }) -join '、'))
-}
 function Probe-Er {
   Write-Host '--- 急診刀來源比較 v2（含未排刀手術；只有欄位名稱、刀種文字、台數）---'
   $today = Get-Date; $S = @{}   # 來源 → scheduleid 集合（等候中）
@@ -767,7 +748,6 @@ if ($Probe) {
   } catch { Write-Host ('失敗：' + (Clean $_.Exception.Message 160)) }
   Write-Host ''
   try { Probe-Er } catch { Write-Host ('急診刀來源比較失敗：' + (Clean $_.Exception.Message 160)) }
-  try { Probe-Remark } catch { Write-Host ('手術備註統計失敗：' + (Clean $_.Exception.Message 160)) }
   Write-Host ''
   try { Probe-Fields } catch { Write-Host ('新欄位盤點失敗：' + (Clean $_.Exception.Message 160)) }
   Write-Host ''

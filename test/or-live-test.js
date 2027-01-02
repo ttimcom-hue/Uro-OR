@@ -106,7 +106,6 @@ assert.ok(g.rooms.length === 1 && g.date === '2026-12-28' && g.by, JSON.stringif
 }
 // 4. 院內程式 or-live.ps1：只呼叫查詢 API、不碰寫入功能；白名單欄位；遮 6 位以上數字；有 UTF-8 BOM
 const ps = fs.readFileSync(path.join(__dirname, '..', 'his-tools', 'or-sync', 'or-live.ps1'));
-{ const t = ps.toString("utf8"), b = t.slice(t.indexOf("function Probe-Remark"), t.indexOf("function Probe-Er {")); assert.ok(b.length > 200 && !/Write-Host[^\n]*\$r\b/.test(b) && !/Up-|Invoke-RestMethod|orLive/.test(b), "手術備註只印台數、不上傳（2027-01-02 Tim：資訊室同意讀其他科手術備註）"); }
 assert.ok(ps[0] === 0xEF && ps[1] === 0xBB && ps[2] === 0xBF, 'or-live.ps1 要有 UTF-8 BOM');
 const src2 = ps.toString('utf8');
 const calls = [...new Set([...src2.matchAll(/Icc '(\/\w+)'/g)].map(m => m[1]))].sort();
@@ -120,7 +119,7 @@ for (const bad of ['EditRoomOpen', 'dragAndDrop', 'scheduleid_move', 'time_plan_
 const outKeys = [...src2.replace(/Icc '\/ListOpBooking' \(\[ordered\]@\{[^}]*\}/g, '').matchAll(/\[ordered\]@\{([^}]*)\}/g)].map(m => m[1]).join(' ');   // ListOpBooking 的 no_rec_patient 是查詢條件（空白），不是讀
 { const fn = [...src2.matchAll(/^function ([\w-]+)/gm)].map(m => m[1].toLowerCase()); for (const a of ['cls', 'clear', 'sort', 'select', 'where', 'gc', 'gi', 'echo', 'kill', 'sleep', 'start', 'set', 'type', 'del', 'rm', 'mv', 'cp', 'ls', 'dir', 'cat', 'man', 'h', 'r', 'ft', 'fl']) assert.ok(!fn.includes(a), 'PowerShell 函式不能和內建別名同名（別名優先）：' + a); }
 assert.strictEqual((outKeys.match(/no_bed/g) || []).length, 1, '床號只在泌尿科急診刀列讀（2026-12-31 Tim：資訊室同意）');
-for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'age_patient', 'remark_op']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(bad === 'remark_op' ? src2.replace(/function Probe-Remark[\s\S]*?\nfunction Probe-Er \{/, '') : src2), '不能讀或上傳 ' + bad);   // 手術備註只有 probe 統計台數（2027-01-02 資訊室同意）
+for (const bad of ['name_patient', 'no_rec_patient', 'birthdate', 'diagnosis', 'age_patient', 'remark_op']) assert.ok(!outKeys.includes(bad) && !new RegExp("Prop \\$\\w+ '" + bad).test(src2), '不能讀或上傳 ' + bad);
 assert.ok(/-replace '\\d\{6,\}'/.test(src2), '要遮 6 位以上數字');
 assert.ok(/-notmatch '\(\?i\)list\|value\|content\|help'/.test(src2) && !/level\|class\|shift/.test(src2), '新欄位盤點：名單、help 欄位不能印原值（2026-12-31 v3 印出了人名）');
 { const m = src2.match(/\$script:Cal \+= \[pscustomobject\]@\{([^}]*)\}/); assert.ok(m && m[1].split(';').map(x => x.trim().split(' ')[0]).join(',') === 'd,b,p,a', '校正紀錄 er-cal.json 只存日期、時段、預估與實際分鐘，不存哪一台：' + (m && m[1])); }
