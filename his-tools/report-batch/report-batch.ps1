@@ -637,7 +637,7 @@ $Sum = @{
 }
 # 內建的檢查種類預設分類（只有名稱，不含病人資料）。本機清單 CatCatalog 有同名就以本機為準；沒看過的新種類會先照收並標記。Tim 2027-01-02 確認
 $SumCatDefaults = [ordered]@{
-  'Ｘ光' = '檢查'; '病理' = '檢查'; '心電' = '檢查'; '內視' = '檢查'; 'IVP1' = '檢查'; 'ECHO' = '檢查'; 'X特' = '檢查'; 'CT' = '檢查'; '血管' = '檢查'; '腦波' = '檢查'; '頸動' = '檢查'; '心臟' = '檢查'; 'MRI' = '檢查'; '肺功' = '檢查'; '急診' = '檢查';
+  'Ｘ光' = '檢查'; '病理' = '檢查'; '心電' = '檢查'; '內視' = '檢查'; 'IVP1' = '檢查'; 'ECHO' = '檢查'; 'X特' = '檢查'; 'CT' = '檢查'; '血管' = '檢查'; '腦波' = '檢查'; '頸動' = '檢查'; '心臟' = '檢查'; 'MRI' = '檢查'; '肺功' = '檢查'; '急診' = '檢查'; '牙X' = '檢查'; '核醫' = '檢查'; '超音' = '檢查';
   '生化' = '檢驗'; '血凝' = '檢驗'; '血液' = '檢驗'; '免疫' = '檢驗'; '尿液' = '檢驗'; '微生' = '檢驗'; '急生' = '檢驗'; '血庫' = '檢驗'; '藥毒' = '檢驗'; '荷爾' = '檢驗'; 'Gas' = '檢驗'; '結石' = '檢驗';
   '影像類' = '不收'; '檢驗搜尋' = '不收'
 }
@@ -1015,6 +1015,14 @@ function Test-RowSelected([IntPtr]$lv, [int]$i) {
     try { if ([bool]$items[$i].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return 'sel' } else { return 'notsel' } } catch { return 'unknown' }
   } catch { return 'unknown' }
 }
+# 點擊是用 PostMessage 排隊送的，要時間才生效；選取狀態只當標記、不擋收報告。等最多幾秒看有沒有變 sel，回最後狀態
+# $readSel 可注入（自我測試用）
+function Wait-RowSelected([IntPtr]$lv, [int]$i, [scriptblock]$readSel = $null, [double]$sec = 2, [int]$stepMs = 150) {
+  if ($null -eq $readSel) { $readSel = { Test-RowSelected $lv $i } }
+  $deadline = (Get-Date).AddSeconds($sec); $state = 'unknown'
+  do { if ($stepMs -gt 0) { Start-Sleep -Milliseconds $stepMs }; $s = & $readSel; if ($s -eq 'sel') { return 'sel' }; $state = $s } while ((Get-Date) -lt $deadline)
+  return $state
+}
 # 讀這一列的報告全文：text＝讀到新的全文；empty＝等滿全文格都還是空的（這列沒有文字報告）；none＝逾時都是舊內容、讀不到
 # 不再因為「空白一下」就提早判沒報告：報告載入比那慢會被誤記成沒報告，晚到的文字還可能算到下一列（2027-01-02）
 # $readBoxes 可注入（自我測試用）；沒給就真的讀全文格
@@ -1149,7 +1157,7 @@ function Select-Cat($c, [string]$cat) {
   return ([RbHis]::ComboSel($c.Category) -eq $k)
 }
 function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [string]$use, $fieldNames, $rows) {
-  $got = 0; $script:CollectCut = $false
+  $got = 0; $script:CollectCut = $false; $script:CollectFail = $false   # CollectFail＝這位有點不到/讀不到的列，算未收完、不寫 done
   # 報告全文格會隨版面隱藏/出現：不在一開始就找、找不到就略過整位（那會漏收），改成每點一列後再找看得見的
   $times = @(Split-List $Src.HisTimeOptions); if (-not $times.Count) { $times = @(Split-List $Sum.DefaultTimes) }
   $seenTxt = @{}
@@ -1159,15 +1167,15 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
   $script:PrevCatMenu = $menu
   if ((Merge-CatCatalog $script:CatCatalog $menu).Count) { Save-CatCatalog $Cfg.CatCatalog $script:CatCatalog }
   $plan = @(Plan-Cats $menu $script:CatCatalog $script:CatMode $script:CatWant $Sum.AllCat)
-  $had = @(); $didCats = @(); $skipCats = @(); $noCats = @(); $newCats = @()
+  $had = @(); $didCats = @(); $labCats = @(); $noColCats = @(); $noCats = @(); $newCats = @(); $cnt = @{}; $consec = 0
   foreach ($it in $plan) {
   $cat = $it.Name
   if ($it.Reason -ne 'nothere') { $had += $cat }
   $cb = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = $cat; TimeRange = ''; Row = '' }
   if (-not $it.Do) {
     foreach ($fn in $fieldNames) { $cb[$fn] = '' }
-    if ($it.Reason -eq 'lab') { $cb['Status'] = 'LAB_SKIP'; $skipCats += $cat; Write-Host ("    跳過檢驗類「{0}」" -f $cat) -ForegroundColor DarkGray }
-    elseif ($it.Reason -eq 'skip') { $cb['Status'] = 'SKIP'; $skipCats += ($cat + '(彙總/搜尋)'); Write-Host ("    跳過「{0}」（彙總或搜尋，不是單項檢查）" -f $cat) -ForegroundColor DarkGray }
+    if ($it.Reason -eq 'lab') { $cb['Status'] = 'LAB_SKIP'; $labCats += $cat; Write-Host ("    跳過檢驗類「{0}」" -f $cat) -ForegroundColor DarkGray }
+    elseif ($it.Reason -eq 'skip') { $cb['Status'] = 'SKIP'; $noColCats += $cat; Write-Host ("    跳過「{0}」（彙總或搜尋，不是單項檢查）" -f $cat) -ForegroundColor DarkGray }
     else { $cb['Status'] = 'NO_CATEGORY'; $noCats += $cat; Write-Host ("    沒有「{0}」這類檢查" -f $cat) -ForegroundColor DarkGray }   # 指定但這位沒有，不算錯
     $rows.Add([PSCustomObject]$cb); continue
   }
@@ -1185,43 +1193,42 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
     $n = Wait-ListStable $c.List
     for ($i = 0; $i -lt $n; $i++) {
       $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = $cat; TimeRange = $t; Row = ($i + 1) }
-      $mk = { param($st) foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $st; $rows.Add([PSCustomObject]$base) }
+      $mk = { param($st) foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $st; $rows.Add([PSCustomObject]$base); $cnt[$st] = ([int]$cnt[$st]) + 1 }
       # 點這列前先核對是不是這位：讀到別人立刻停；暫時讀不到（qrylab 忙）等久一點再判斷，都不放寬
       $cls = Wait-QryMatch $c $mrn $page 10
       if ($cls -ne 'match') { $script:CollectCut = $true; Write-Host ('  第 {0} 列前核對失敗（{1}）：{2}，停止這位標「未收完」' -f ($i + 1), $(if ($cls -eq 'other') { 'qrylab 換成別人' } else { 'qrylab 一直讀不到這位' }), (Describe-QryMatch $c $mrn $page)) -ForegroundColor DarkYellow; return $got }
-      # 選這一列（不用會經過其他列的鍵盤備案），確認真的選到第 i 列才相信讀到的是這列的報告
+      # 點這一列。點擊是 PostMessage 排隊送的、要時間才生效，所以選取狀態只當標記、不擋收報告（之前擋住造成整批收 0）。這列有沒有報告看下方全文格
       $clicked = Click-Row $c.List $i $His.RowClickX
-      $sel1 = Test-RowSelected $c.List $i
-      if (-not $clicked -or $sel1 -eq 'notsel') { & $mk 'ROW_FAIL'; Write-Host ('    第 {0} 列點不到、跳過這列' -f ($i + 1)) -ForegroundColor DarkYellow; continue }
-      $selNote = $(if ($sel1 -eq 'unknown') { '｜選取未確認' } else { '' })   # 讀不到選取狀態時不擋，但標記讓 Tim 知道
-      # 點完這列才找看得見的報告全文格（清單佔滿畫面時它會隱藏）；一直沒出現＝這列沒有文字報告（比等滿快）
+      if (-not $clicked) { & $mk 'ROW_FAIL'; $script:CollectFail = $true; $consec++; Write-Host ('    第 {0} 列：找不到或點不到這一列' -f ($i + 1)) -ForegroundColor DarkYellow; if ($consec -ge 5) { $script:CollectCut = $true; Write-Host '  連續 5 列點不到，停止這位標「未收完」（qrylab 可能沒回應）' -ForegroundColor DarkYellow; return $got }; continue }
+      $selState = Wait-RowSelected $c.List $i   # 等點擊生效、順便拿選取狀態當標記，不擋
+      $selNote = $(if ($selState -eq 'notsel') { '｜選取沒確認到' } elseif ($selState -eq 'unknown') { '｜選取未確認' } else { '' })
+      # 點完才找看得見的報告全文格（清單佔滿畫面時它會隱藏）；一直沒出現＝這列沒有文字報告
       $rowTbs = @(Wait-VisibleBoxes $c.Win)
-      if (-not $rowTbs.Count) { & $mk 'NO_TEXT'; continue }
+      if (-not $rowTbs.Count) { & $mk 'NO_TEXT'; $consec = 0; continue }
       $r = Read-RowText $rowTbs $last
       $last = Get-BoxTexts $rowTbs   # 以看得見的全文格為準；不管收到與否都更新，避免前一列晚到的文字算到下一列
-      if ($r.Kind -eq 'empty') { & $mk 'NO_TEXT'; continue }   # 全文格出現但是空的＝這列沒有文字報告
-      if ($r.Kind -ne 'text') { & $mk 'NOT_GOT'; continue }     # 逾時讀不到
+      if ($r.Kind -eq 'empty') { & $mk 'NO_TEXT'; $consec = 0; continue }   # 全文格出現但是空的＝這列沒有文字報告
+      if ($r.Kind -ne 'text') { & $mk 'NOT_GOT'; $script:CollectFail = $true; $consec++; Write-Host ('    第 {0} 列：點了但讀不到報告全文（逾時）' -f ($i + 1)) -ForegroundColor DarkYellow; if ($consec -ge 5) { $script:CollectCut = $true; Write-Host '  連續 5 列讀不到，停止這位標「未收完」' -ForegroundColor DarkYellow; return $got }; continue }
+      $consec = 0
       $txt = $r.Text
-      # 收到文字後再看一次是否仍選在第 i 列：跑掉就標「可疑」（晚到或別列的文字），仍存下來讓 Tim 判斷、不採計為乾淨收到
-      $sel2 = Test-RowSelected $c.List $i
-      if ($sel2 -eq 'notsel') { $selNote = '｜可疑：收到文字後選取跑掉' } elseif ($sel2 -eq 'unknown' -and -not $selNote) { $selNote = '｜選取未確認' }
       if ((Classify-QryPatient $c $mrn $page) -ne 'match') { $script:CollectCut = $true; Write-Host '  讀完報告後換人，這份不存，停止這位標「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
-      if ($seenTxt.ContainsKey($txt)) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['ReportText'] = ('與第 {0} 列內容相同' -f $seenTxt[$txt]); $base['Status'] = 'DUP'; $rows.Add([PSCustomObject]$base); Write-Host ('    第 {0} 列和第 {1} 列內容相同，記為重複' -f ($i + 1), $seenTxt[$txt]) -ForegroundColor DarkGray; continue }
+      if ($seenTxt.ContainsKey($txt)) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['ReportText'] = ('與第 {0} 列內容相同' -f $seenTxt[$txt]); $base['Status'] = 'DUP'; $rows.Add([PSCustomObject]$base); $cnt['DUP'] = ([int]$cnt['DUP']) + 1; Write-Host ('    第 {0} 列和第 {1} 列內容相同，記為重複' -f ($i + 1), $seenTxt[$txt]) -ForegroundColor DarkGray; continue }
       $seenTxt[$txt] = ($i + 1)
       if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { & $mk 'FILTERED'; continue }   # 有設過濾條件、這份不符：記 FILTERED，不默默丟掉
       $fields = if ($Src.Mode -eq 'full') { @{} } else { Extract-Fields $txt $Src }
       foreach ($fn in $fieldNames) { $base[$fn] = if ($fn -eq 'ReportText') { $txt.Trim() } elseif ($fields.Contains($fn)) { $fields[$fn] } else { '' } }
       $base['Status'] = 'OK' + $selNote + $newTag
-      $rows.Add([PSCustomObject]$base); $got++
+      $rows.Add([PSCustomObject]$base); $got++; $cnt['OK'] = ([int]$cnt['OK']) + 1
     }
   }
   }
-  # 這位結束：列出有哪些種類、收了哪些、略過哪些、有沒有沒分類的新種類（免得漏收沒人知道）
+  # 這位結束：有哪些種類、收了哪些、跳過哪些（檢驗和彙總/搜尋分開）、新種類，及各狀態列數（免得漏收沒人知道）
+  $cntStr = (@('OK', 'NO_TEXT', 'NOT_GOT', 'ROW_FAIL', 'DUP', 'FILTERED') | Where-Object { [int]$cnt[$_] -gt 0 } | ForEach-Object { '{0}={1}' -f $_, [int]$cnt[$_] }) -join ' '
   $sm = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = '(本位摘要)'; TimeRange = ''; Row = '' }
   foreach ($fn in $fieldNames) { $sm[$fn] = '' }
-  $sm['ReportText'] = ('有 {0} 類：{1}｜收：{2}｜跳過檢驗：{3}｜沒這類：{4}｜新種類：{5}' -f $had.Count, $(if ($had.Count) { $had -join '、' } else { '無' }), $(if ($didCats.Count) { $didCats -join '、' } else { '無' }), $(if ($skipCats.Count) { $skipCats -join '、' } else { '無' }), $(if ($noCats.Count) { $noCats -join '、' } else { '無' }), $(if ($newCats.Count) { $newCats -join '、' } else { '無' }))
+  $sm['ReportText'] = ('有 {0} 類：{1}｜收：{2}｜檢驗跳過：{3}｜彙總/搜尋跳過：{4}｜沒這類：{5}｜新種類：{6}｜列數 {7}' -f $had.Count, $(if ($had.Count) { $had -join '、' } else { '無' }), $(if ($didCats.Count) { $didCats -join '、' } else { '無' }), $(if ($labCats.Count) { $labCats -join '、' } else { '無' }), $(if ($noColCats.Count) { $noColCats -join '、' } else { '無' }), $(if ($noCats.Count) { $noCats -join '、' } else { '無' }), $(if ($newCats.Count) { $newCats -join '、' } else { '無' }), $(if ($cntStr) { $cntStr } else { '無' }))
   $sm['Status'] = 'SUMMARY'; $rows.Add([PSCustomObject]$sm)
-  Write-Host ('  這位：{0} 類；收 {1} 類；跳過檢驗 {2} 類；新種類 {3}' -f $had.Count, $didCats.Count, $skipCats.Count, $(if ($newCats.Count) { $newCats -join '、' } else { '無' })) -ForegroundColor DarkCyan
+  Write-Host ('  這位：{0} 類，收 {1} 類；列數 {2}；檢驗跳過 {3} 類；彙總/搜尋跳過 {4} 類；新種類 {5}' -f $had.Count, $didCats.Count, $(if ($cntStr) { $cntStr } else { '無' }), $labCats.Count, $noColCats.Count, $(if ($newCats.Count) { $newCats -join '、' } else { '無' })) -ForegroundColor DarkCyan
   return $got
 }
 
@@ -1235,7 +1242,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   $tag = if ($use -eq 'research') { 'research_' + (($purpose -replace '[^A-Za-z0-9-]', '_') -replace '_+', '_').Trim('_') } else { 'clinical' }
   $outCsv = Join-Path $Cfg.OutDir ("{0}_summary_{1}_with_id.csv" -f ($Src.Name -replace '[^A-Za-z0-9_-]', '_'), $tag)
   # 已完成的（同一主題、同一用途）記在本機檔，重跑同一份名單會從沒做完的那位接著跑；要全部重跑就刪掉這個檔
-  $doneFile = $outCsv -replace '_with_id\.csv$', '_done.txt'
+  $doneFile = $outCsv -replace '_with_id\.csv$', '_done_v2.txt'   # v2：舊版把全失敗的也記成完成，改檔名不沿用舊紀錄
   $doneSet = @{}; if (Test-Path -LiteralPath $doneFile) { foreach ($l in (Get-Content -LiteralPath $doneFile -Encoding UTF8)) { if (Is-Mrn $l) { $doneSet[$l.Trim()] = $true } } }
   $nDone = @($ids | Where-Object { $doneSet.ContainsKey($_) }).Count
   if ($nDone) { $ids = @($ids | Where-Object { -not $doneSet.ContainsKey($_) }); Write-Host ("這份名單已經完成 {0} 位，略過，從沒做完的接著跑（要全部重跑請刪掉 {1}）" -f $nDone, $doneFile) -ForegroundColor Cyan }
@@ -1329,7 +1336,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
         $step = '收報告'
         $g = Collect-SumPatient $c $Src $mrn $page $runId $useName $fieldNames $rows
         if ($g -lt 0) { & $mark 'NO_TEXTBOX'; $skip++ }
-        elseif ($script:CollectCut) { $reports += $g; $skip++; & $mark 'INCOMPLETE'; Write-Host ("  第 {0} 位未收完（收到 {1} 份，CSV 標 INCOMPLETE），之後可以重跑這位" -f ($i + 1), $g) -ForegroundColor Yellow }
+        elseif ($script:CollectCut -or $script:CollectFail) { $reports += $g; $skip++; & $mark 'INCOMPLETE'; Write-Host ("  第 {0} 位未收完（收到 {1} 份，有點不到或讀不到的列，CSV 標 INCOMPLETE、不記完成，之後可以重跑這位）" -f ($i + 1), $g) -ForegroundColor Yellow }
         else { $reports += $g; $ok++; if (-not $g) { & $mark 'NO_REPORT' }; Write-Host ("  第 {0} 位完成（核對方式 {1}）：收 {2} 份報告" -f ($i + 1), $h, $g) -ForegroundColor Green; $doneAdd += , $mrn }
       }
       if ($rows.Count -gt $saved) { $written = Save-Rows ($rows.GetRange($saved, $rows.Count - $saved)) $outCsv $runId; $saved = $rows.Count }   # 每位收完就存，視窗被關也不會整批遺失
@@ -1404,7 +1411,7 @@ function Invoke-SumFollow($Src, [string]$use, [string]$purpose, [string]$listPat
       $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $useName; PatientId = $mrn; Category = ''; TimeRange = ''; Row = '' }
       $g = Collect-SumPatient $c $Src $mrn $noPage $runId $useName $fieldNames $rows
       if ($g -gt 0) { $reports += $g }
-      if ($g -ge 0 -and $script:CollectCut) {
+      if ($g -ge 0 -and ($script:CollectCut -or $script:CollectFail)) {
         foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = 'INCOMPLETE'; $rows.Add([PSCustomObject]$base)
         $cut++; $patients--
         Write-Host ("  這位未收完（收到 {0} 份，CSV 標 INCOMPLETE）。可以再查一次這位重收。" -f $g) -ForegroundColor Yellow
@@ -1829,6 +1836,13 @@ Whole fake discharge note. No real content. Line two.
   $planD = @(Plan-Cats @('病理', '生化', '影像類', 'CT', 'X光', '隨便新的') $eff 'allExam' @() $Sum.AllCat)
   $lblD = @{}; foreach ($x in $planD) { $lblD[$x.Name] = $x.Reason }
   if ($lblD['病理'] -eq 'collect' -and $lblD['生化'] -eq 'lab' -and $lblD['影像類'] -eq 'skip' -and $lblD['CT'] -eq 'lab' -and $lblD['X光'] -eq 'collect' -and $lblD['隨便新的'] -eq 'new') { Write-Host '  OK  預設分類：病理收、生化跳檢驗、影像類不收、半形X光對到全形Ｘ光、新種類照收；本機可覆蓋' -ForegroundColor Green } else { Write-Host ('  FAIL 預設分類（{0}）' -f (($lblD.GetEnumerator() | ForEach-Object { $_.Key + '=' + $_.Value }) -join ',')) -ForegroundColor Red; $fail++ }
+  # 11e) 點這列後選取狀態晚幾次才變 sel：要等得到（馬上讀到 notsel 就當失敗會整批收 0，就是 #738 的回歸）
+  $selSeq = @('notsel', 'notsel', 'notsel', 'sel', 'sel'); $ixs = [ref]0
+  $rsel = { $v = $selSeq[[Math]::Min($ixs.Value, $selSeq.Count - 1)]; $ixs.Value++; $v }.GetNewClosure()
+  $wsLate = Wait-RowSelected ([IntPtr]::Zero) 0 $rsel 2 5
+  if ($wsLate -eq 'sel') { Write-Host '  OK  選取：晚幾次才變 sel 也等得到（不會馬上當失敗）' -ForegroundColor Green } else { Write-Host ('  FAIL 選取晚變 sel（{0}）' -f $wsLate) -ForegroundColor Red; $fail++ }
+  $wsNo = Wait-RowSelected ([IntPtr]::Zero) 0 { 'notsel' } 0.3 5
+  if ($wsNo -eq 'notsel') { Write-Host '  OK  選取：一直沒選到回 notsel（只當標記，不擋收報告）' -ForegroundColor Green } else { Write-Host ('  FAIL 選取一直沒（{0}）' -f $wsNo) -ForegroundColor Red; $fail++ }
   # 12) 收報告時序：報告晚幾秒才出現要等到它（不誤記沒報告）；整段都空＝empty；一直是舊內容＝none（2027-01-02）
   $prevB = @{ '1' = '' }
   $seqLate = @(@{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'='報告全文 A（假）'}, @{'1'='報告全文 A（假）'})
