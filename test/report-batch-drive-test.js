@@ -29,7 +29,7 @@ assert.ok(/if \(\(\(\[RbHis\]::GetText\(\$c\.Mrn\)\) -replace '\\s', ''\) -ne \$
 assert.ok(!/-Drive|inh8470|Invoke-HisDrive/.test(ps + fs.readFileSync(path.join(DIR, 'run-report-batch.ps1'), 'utf8')), '院外 -Drive 已移除（Tim 2026-12-29），不能再出現');
 assert.ok(/public static void SetText\(IntPtr h, string s\)/.test(ps));
 // 版本字串：啟動時印出，Tim 可確認下載到的是新版（彙總／選列測試／自我測試三處都印）
-assert.ok(/\$RbVersion = '20\d\d-\d\d-\d\d[a-z]?'/.test(ps), 'report-batch.ps1 要有版本字串 $RbVersion');
+assert.ok(/\$RbVersion = '20\d\d-\d\d-\d\d[a-z]?\d?'/.test(ps), 'report-batch.ps1 要有版本字串 $RbVersion');
 assert.ok((ps.match(/report-batch 版本/g) || []).length >= 3, '啟動時要印出版本（彙總、選列測試、自我測試三處）');
 assert.ok(/<section id="report">/.test(html) && /待資訊室在防毒放行後才能執行/.test(html), '院內小工具頁要有獨立一區並加註待資訊室放行');
 assert.ok(!/(Invoke-WebRequest|Net\.WebClient|Invoke-RestMethod|https?:\/\/)/.test(ps.replace(/#.*$/gm, '')), 'report-batch.ps1 不能有網路呼叫');

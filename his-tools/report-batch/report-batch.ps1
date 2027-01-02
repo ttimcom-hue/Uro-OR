@@ -255,7 +255,7 @@ function Write-Audit([hashtable]$fields) {
 #   - 報告檔：在報告列表點某一份、下方顯示內容時，才寫出那一份 qrylab_*.txt（一份報告一個檔）
 # 程式只在 qrylab 視窗裡選選項、按查詢、逐列點報告；不登入、不打病歷號、不碰列印／結束、不切換病人。
 $His = @{ Process = 'qrylab'; IdMrn = 103; IdCategory = 64; IdTime = 63; IdQuery = 68; RowClickX = 160 }
-$RbVersion = '2027-01-02n'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
+$RbVersion = '2027-01-02n2'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
 $script:UseForeground = [bool]$Foreground   # 預設背景貼鍵選列、不搶前景；加 -Foreground 才用真鍵盤（會搶前景）
 
 function Normalize-Opt([string]$s) {
@@ -1200,40 +1200,27 @@ function Read-RowText($tbs, $prev, [scriptblock]$readBoxes = $null, [int]$waitMs
   if ($now -eq $prevBest) { return @{ Kind = 'text'; Text = $now; Same = $true; LoadMs = [int]((Get-Date) - $start).TotalMilliseconds } }
   return @{ Kind = 'text'; Text = $now; Same = $false; LoadMs = [int]((Get-Date) - $start).TotalMilliseconds }
 }
-# 交叉重讀的純邏輯（可注入 closure，給測試用；專門對付「全文格延遲更新、上一列殘留」——Tim 2027-01-02 婦科列2≠列1 卻被記成列1）：
-#   $jump {param($row)}＝跳到第 row 列（回 $true/$false）；$read {}＝讀目前全文格最長字串；$cur {}＝讀目前選到第幾列
-#   $prevOwn＝上一列已定案的字（殘留就是它）；$refIn＝本類已快取的參照列（$null／'allsame'／@{Row;Txt}）
-# 流程：在別列裡找一個「離開 prevOwn、內容不同」的參照列（用 Read-Changed 等它真的載出、不被殘留騙）；
-#   跳參照列確認後跳回本列，再用 Read-Changed(離開參照列的字) 等本列自己的報告載出——
-#   載出＝prevOwn → 真同句（照收、Same）；＝別的字 → 本列自己的報告（延遲更新也認得）；還是參照列的字/空 → 沒載出(empty)。
-# 回傳含 RefOut，呼叫端據以更新快取。整類同句（找不到參照列）＝照收、只標「整類同句」不誤報需核對。
-function Reread-Decide([scriptblock]$jump, [scriptblock]$read, [scriptblock]$cur, [int]$i, [int]$n, [string]$prevOwn, $refIn, [int]$settleMs = 400, [int]$maxMs = 2000, [int]$stepMs = 150) {
-  $ref = $refIn
-  if ($ref -eq 'allsame') { [void](& $jump $i); return @{ Kind = 'text'; Text = $prevOwn; Confirmed = $false; AllSame = $true; Sel = (& $cur); RefOut = 'allsame' } }
-  $findRef = {
-    param($skip)
-    $order = @(); if ($i -lt ($n - 1)) { $order += ($i + 1) }; if ($i -gt 0) { $order += ($i - 1) }
-    for ($a = 0; $a -lt $n; $a++) { if ($a -ne $i -and $order -notcontains $a) { $order += $a } }
-    foreach ($a in $order) {
-      if ($a -eq $skip) { continue }
-      if (-not (& $jump $a)) { continue }
-      $t = Read-Changed $read $prevOwn $settleMs $maxMs $stepMs
-      if ($t -and $t -ne $prevOwn) { return @{ Row = $a; Txt = $t } }
+# 交叉重讀的純邏輯（相對跳列、不用 HOME，可注入 $bounce 測試）——Tim 2027-01-02：心電/婦科/細胞被記成第1列，
+#   原因是重讀跳列走 HOME 再往下、經過第1列，跳回本列時全文格先殘留第1列的字、停滿就被採用。改成相對跳相鄰列：
+#   同一列從上、下兩個方向各跳相鄰列再回來讀一次，兩方向內容一致才算確認。
+#   $bounce {param($dir)} 跳相鄰列(i+dir)再回 i，回 @{Ok;Own}＝回到本列、等全文格離開相鄰列的字後讀到的本列內容。
+#   兩方向一致且非空＝確認；兩方向不同＝未確認(Unsure)；都讀不到＝空；邊緣列只有一方向＝OneWay（仍算確認，因為是相對讀、不經過第1列）。
+#   $firstTxt＝第一次讀到的字；呼叫端：確認後內容和 firstTxt 不同，一律標未確認、整位需核對、不得 OK。
+function Reread-TwoWay([scriptblock]$bounce, [int]$i, [int]$n, [string]$firstTxt) {
+  $vals = @()
+  if ($i -lt ($n - 1)) { $d = & $bounce 1; if ($d -and $d.Ok) { $vals += , ([string]$d.Own) } }
+  if ($i -gt 0) { $u = & $bounce (-1); if ($u -and $u.Ok) { $vals += , ([string]$u.Own) } }
+  if ($vals.Count -eq 0) { return @{ Kind = 'text'; Text = $firstTxt; Confirmed = $false; Unsure = $true } }   # 兩邊都跳不動：未確認
+  if ($vals.Count -ge 2) {
+    if ($vals[0] -eq $vals[1]) {
+      if (-not $vals[0]) { return @{ Kind = 'empty'; Unsure = $false } }   # 兩方向都讀到空＝沒報告/表格
+      return @{ Kind = 'text'; Text = $vals[0]; Confirmed = $true; Same = ($vals[0] -eq $firstTxt) }
     }
-    return $null
+    return @{ Kind = 'text'; Text = $firstTxt; Confirmed = $false; Unsure = $true }   # 兩方向不同＝未確認
   }
-  if ($null -eq $ref) { $ref = & $findRef (-1); if ($null -eq $ref) { $ref = 'allsame' } }
-  if ($ref -eq 'allsame') { [void](& $jump $i); return @{ Kind = 'text'; Text = $prevOwn; Confirmed = $false; AllSame = $true; Sel = (& $cur); RefOut = 'allsame' } }
-  if ($ref.Row -eq $i) { $ref2 = & $findRef $i; if ($null -eq $ref2) { [void](& $jump $i); return @{ Kind = 'text'; Text = $prevOwn; Confirmed = $false; AllSame = $true; Sel = (& $cur); RefOut = $ref } }; $ref = $ref2 }
-  if (-not (& $jump $ref.Row)) { return @{ Kind = 'text'; Text = $prevOwn; Confirmed = $false; AllSame = $true; Sel = (& $cur); RefOut = $ref } }
-  [void](Read-Changed $read $prevOwn $settleMs $maxMs $stepMs)   # 等參照列的字真的載出（離開本列殘留）
-  if (-not (& $jump $i)) { return @{ Kind = 'empty'; Sel = (& $cur); RefOut = $ref } }
-  $t = Read-Changed $read $ref.Txt $settleMs $maxMs $stepMs      # 等離開參照列的字、載出本列自己的報告
-  $sel = (& $cur)
-  if ($sel -ne $i) { return @{ Kind = 'text'; Text = $t; Confirmed = $false; Sel = $sel; RefOut = $ref } }
-  if (-not $t -or $t -eq $ref.Txt) { return @{ Kind = 'empty'; Sel = $i; RefOut = $ref } }   # 沒載出本列的（還是參照列的字／空）
-  if ($t -eq $prevOwn) { return @{ Kind = 'text'; Text = $prevOwn; Confirmed = $true; Same = $true; Sel = $i; RefOut = $ref } }   # 重載後還是 prevOwn＝真的同句
-  return @{ Kind = 'text'; Text = $t; Confirmed = $true; Sel = $i; RefOut = $ref }   # 本列自己的報告
+  $one = $vals[0]
+  if (-not $one) { return @{ Kind = 'empty'; Unsure = $false } }
+  return @{ Kind = 'text'; Text = $one; Confirmed = $true; Same = ($one -eq $firstTxt); OneWay = $true }
 }
 # 全文格空的時候，列出 qrylab 報告區當下可見的控制項（class、可見、文字長度或列數；不印內容、無個資），
 # 幫忙找出「顯示檢驗表格 vs 顯示文字全文」是哪個控制項在切換。一位病人只印一次。
@@ -1268,16 +1255,47 @@ function Report-TableRows($win, $mainList) {   # 只讀：數報告區裡「非�
   }
   return (Pick-TableRows $areaRows)
 }
-# 實機交叉重讀：用絕對定位（真鍵盤、會短暫搶前景）跳列，其餘交給純邏輯 Reread-Decide。
-#   每類只找一次「內容不同的參照列」並快取（$script:CatRef）；之後每一同句列都跳參照列、再跳回本列，用 Read-Changed 重載定案。
+# 相對跳一列並確認：從目前列往 dir（+1下/-1上）跳一步，確認 ListSel 到第 target 列（不用 HOME；最多試幾次）
+function Step-Confirm($win, $lv, [int]$dir, [int]$target) {
+  for ($try = 0; $try -lt 4; $try++) {
+    if ([RbHis]::ListSel($lv) -eq $target) { return $true }
+    if (-not (Jump-Step $win $lv $dir)) { return $false }   # 前景焦點設不到＝停
+    Start-Sleep -Milliseconds 150
+  }
+  return ([RbHis]::ListSel($lv) -eq $target)
+}
+# 從第 i 列（目前選取）相對跳到相鄰列 i+dir，等全文格載出相鄰列的字；再跳回 i，等它離開相鄰列的字並穩定＝本列自己的字。不用 HOME。
+function Bounce-One($win, $lv, [int]$i, [int]$dir, [int]$settleMs, [int]$capMs) {
+  $script:BoWin = $win
+  $read = { Longest-Box (Get-BoxTexts @(Wait-VisibleBoxes $script:BoWin)) }   # 純 scriptblock＋$script:：傳進 Read-Changed 也看得到腳本函式
+  $cur0 = [string](& $read)                                                   # 目前在 i 顯示的字
+  if (-not (Step-Confirm $win $lv $dir ($i + $dir))) { return @{ Ok = $false } }
+  $adj = Read-Changed $read $cur0 $settleMs $capMs 150                        # 等相鄰列的字載出（離開 i 的字）
+  if (-not (Step-Confirm $win $lv (- $dir) $i)) { return @{ Ok = $false } }   # 跳回 i 並確認
+  $own = Read-Changed $read $adj $settleMs $capMs 150                         # 等離開相鄰列的字、載出本列自己的（本列和相鄰列同文時會停在同一字，那也是本列的內容）
+  if ([RbHis]::ListSel($lv) -ne $i) { return @{ Ok = $false } }              # 跳回後沒確認在本列＝這次不算
+  if (-not $own) { return @{ Ok = $true; Own = '' } }                         # 真的空＝當空
+  return @{ Ok = $true; Own = $own }
+}
+# 從 fromSel 用上下鍵相對移到 target（不用 HOME），每步確認選到。回 @{Ok;Sel}
+function Move-Rel($win, $lv, [int]$target, [int]$fromSel) {
+  if ($fromSel -lt 0) { return @{ Ok = $false; Sel = [RbHis]::ListSel($lv) } }
+  $sel = $fromSel
+  while ($sel -ne $target) {
+    $dir = if ($target -gt $sel) { 1 } else { -1 }
+    if (-not (Step-Confirm $win $lv $dir ($sel + $dir))) { return @{ Ok = $false; Sel = [RbHis]::ListSel($lv) } }
+    $sel += $dir
+    Start-Sleep -Milliseconds 120
+  }
+  return @{ Ok = $true; Sel = $target }
+}
+# 實機交叉重讀：相對跳相鄰列（不用 HOME、不經過第1列），其餘交給純邏輯 Reread-TwoWay。相鄰列也同文時，用實測最慢載入的 3 倍當等待上限。
 function Reread-SumRow($win, $lv, [int]$i, [int]$n, [string]$fallback) {
-  # 這些會傳進 Reread-Decide/Read-Changed（別的函式）裡呼叫：用 $script: 暫存 + 純 scriptblock，才同時看得到腳本函式和 $win/$lv（GetNewClosure 會讓腳本函式找不到）
-  $script:RrWin = $win; $script:RrLv = $lv
-  $jump = { param($row) Jump-Confirm $script:RrWin $script:RrLv $row }
-  $read = { Longest-Box (Get-BoxTexts @(Wait-VisibleBoxes $script:RrWin)) }
-  $cur = { [RbHis]::ListSel($script:RrLv) }
-  $d = Reread-Decide $jump $read $cur $i $n $fallback $script:CatRef 400 2000 250
-  $script:CatRef = $d.RefOut
+  $cap = [int]([Math]::Max(3000, [int]$script:MaxLoadMs * 3))
+  $script:BrWin = $win; $script:BrLv = $lv; $script:BrI = $i; $script:BrCap = $cap
+  $bounce = { param($dir) Bounce-One $script:BrWin $script:BrLv $script:BrI $dir 400 $script:BrCap }   # 純 scriptblock＋$script:：傳進 Reread-TwoWay 也看得到 Bounce-One
+  $d = Reread-TwoWay $bounce $i $n $fallback
+  $d.Sel = [RbHis]::ListSel($lv)
   return $d
 }
 # 要收哪些檢查種類：勾「全部」→ 全部類別；否則用逗號清單（全形逗號、頓號也可）；沒選就回傳錯誤（不再預設全部）
@@ -1558,7 +1576,7 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
   $didCats += $cat
   $catStart = (Get-Date)   # 每類花費時間，結尾印最慢三類，方便看加速有沒有用
   $isImaging = ($it.Reason -eq 'imaging')   # 影像類（彙總檢視）：和單項重複的報告只留單項那份，不重複計入核對總數
-  $catOK0 = [int]$cnt['OK']; $catNT0 = [int]$cnt['NO_TEXT']; $catDUP0 = [int]$cnt['DUP']; $catRF0 = [int]$cnt['ROW_FAIL']; $catNtRows = @(); $catDupRows = @(); $catAsRows = @(); $catTblRows = @(); $script:CatRef = $null   # catTblRows：全文空但報告區有檢驗表格的列（標 LAB_TABLE，不是漏收）；CatRef：本類交叉重讀用的參照列（內容和本類報告不同），每類找一次快取；catAsRows：整類同句未逐列確認的列
+  $catOK0 = [int]$cnt['OK']; $catNT0 = [int]$cnt['NO_TEXT']; $catDUP0 = [int]$cnt['DUP']; $catRF0 = [int]$cnt['ROW_FAIL']; $catNtRows = @(); $catDupRows = @(); $catAsRows = @(); $catTblRows = @()   # catTblRows：全文空但報告區有檢驗表格的列（標 LAB_TABLE，不是漏收）；catAsRows：整類同句未逐列確認的列（交叉重讀改相對跳相鄰列、兩方向確認，不再用參照列快取）
   foreach ($t in $times) {
     $k = Find-OptionIndex ([RbHis]::ComboItems($c.Time)) $t
     if ($k -lt 0) { Write-Host ("  找不到院區時間『{0}』，略過這個範圍" -f $t) -ForegroundColor Red; continue }
@@ -1573,10 +1591,14 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       # 點這列前先核對是不是這位：讀到別人立刻停；暫時讀不到（qrylab 忙）等久一點再判斷，都不放寬
       $cls = Wait-QryMatch $c $mrn $page 10
       if ($cls -ne 'match') { $script:CollectCut = $true; Write-Host ('  第 {0} 列前核對失敗（{1}）：{2}，停止這位標「未收完」' -f ($i + 1), $(if ($cls -eq 'other') { 'qrylab 換成別人' } else { 'qrylab 一直讀不到這位' }), (Describe-QryMatch $c $mrn $page)) -ForegroundColor DarkYellow; return $got }
-      # 選這一列：先從上一列按一次 Down（快、不會中途載入舊報告），對不上再用絕對定位（真鍵盤為主、真滑鼠備援）。
-      # 用 LVM_GETNEXTITEM 確認真的選到第 i 列才讀；送鍵前確認焦點在 qrylab，被搶走就停，免得按鍵打到別的視窗。
+      # 選這一列：先從上一列按一次 Down（快、不會中途載入舊報告）。接不上時：i>0 用上下鍵相對移到這列（不用 HOME、不經過第1列）；
+      # i=0 才用絕對定位到第一列（HOME 到第0列是安全的，不會經過別列殘留）。用 LVM_GETNEXTITEM 確認真的選到第 i 列才讀。
       $rs = Step-SumRow $c.Win $c.List $i $prevSel
-      if ($null -eq $rs) { $rs = Select-SumRow $c.Win $c.List $i $His.RowClickX }
+      if (($null -eq $rs -or -not $rs.Ok) -and $i -gt 0 -and $prevSel -ge 0) {
+        $mv = Move-Rel $c.Win $c.List $i $prevSel
+        if ($mv.Ok) { $rs = @{ Ok = $true; Sel = $mv.Sel; Method = 'move-rel'; Focus = $true } }
+      }
+      if ($null -eq $rs -or -not $rs.Ok) { $rs = Select-SumRow $c.Win $c.List $i $His.RowClickX }
       if (-not $rs.Focus) { $script:CollectCut = $true; Write-Host '  焦點被搶走（前景不在 qrylab），停止這位標「未收完」；這是 -Foreground 真鍵盤模式，請在它跑的時候不要動滑鼠和鍵盤，或改用預設的背景模式' -ForegroundColor DarkYellow; return $got }
       if (-not $rs.Ok) {
         & $mk 'ROW_FAIL'; $script:CollectFail = $true; $consec++; $prevSel = $rs.Sel
@@ -1604,20 +1626,20 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
         continue
       }
       $txt = $r.Text; $sameNote = ''
-      if ($r.Same) {   # 全文和上一列相同：可能整串同一句（要收），也可能這列空白/載入慢、看到的是上一列舊字（會把舊報告誤記到這列，比漏收更難發現）
-        $rr = Reread-SumRow $c.Win $c.List $i $n $txt   # 經過本類的參照列（內容不同）再回本列重載，才定案是不是這列自己的
-        $prevSel = $rr.Sel
-        if ($rr.Kind -eq 'empty') {   # 重載後空的／還是參照列的字＝這列沒載出自己的報告（或顯示的是檢驗表格）
+      if ($r.Same) {   # 全文和上一列相同：可能整串同一句（要收），也可能這列載入慢、看到的是上一列舊字。相對跳上下相鄰列各回來一次、兩方向一致才定案
+        $rr = Reread-SumRow $c.Win $c.List $i $n $txt
+        $prevSel = $i   # Bounce 結束已跳回本列
+        if ($rr.Kind -eq 'empty') {   # 兩方向都讀到空＝這列沒載出自己的報告（或顯示的是檢驗表格）
           $tbl = Report-TableRows $c.Win $c.List
-          if ($tbl -gt 0) { & $mk 'LAB_TABLE'; $catTblRows += ('{0}列{1}' -f $t, ($i + 1)) }   # 重載後還是空的、但報告區有表格＝檢驗表格，不是漏收
+          if ($tbl -gt 0) { & $mk 'LAB_TABLE'; $catTblRows += ('{0}列{1}' -f $t, ($i + 1)) }
           else { & $mk 'NO_TEXT'; $catNtRows += ('{0}列{1}' -f $t, ($i + 1)) }
           if (-not $script:ReportAreaDiagShown) { $script:ReportAreaDiagShown = $true; Write-Host ('    [診斷] ' + (Diag-ReportArea $c.Win)) -ForegroundColor DarkGray }
-          $last = @{ '1' = '' }; continue   # 比對基準記空，免得下一列的不同報告被誤判成相同
+          $last = @{ '1' = '' }; continue
         }
-        $txt = $rr.Text; $last = @{ '1' = $txt }   # 比對基準以「已定案內容」為準，不用可能殘留參照列舊字的全文格
-        if ($rr.Confirmed) { $sameNote = '(與上一列相同,已重讀確認)' }   # 重載後載出本列自己的（或重載後仍是同字＝真同句），已確認
-        elseif ($rr.AllSame) { $sameNote = '(整類同句)'; $catAsRows += ('{0}列{1}' -f $t, ($i + 1)) }   # 整類每列都同字、找不到內容不同的參照列：照收、只標註，不誤報
-        else { $sameNote = '(同句重讀未能確認,需核對)'; $catAsRows += ('{0}列{1}' -f $t, ($i + 1)); $script:CollectSuspect = $true }   # 重讀時跳列沒對上：保守標需核對，讓 Tim 打開 CSV 看
+        $txt = $rr.Text; $last = @{ '1' = $txt }   # 比對基準以「已定案內容」為準
+        if ($rr.Unsure) { $sameNote = '(重讀兩方向不一致,未確認)'; $catAsRows += ('{0}列{1}' -f $t, ($i + 1)); $script:CollectSuspect = $true }   # 兩方向不同／跳不動＝未確認、整位需核對、不得 OK
+        elseif ($rr.Same) { $sameNote = '(與上一列同文,已雙向確認)' }   # 兩方向都讀到和上一列同文＝真同句，照收
+        else { $sameNote = '(重讀得到不同內容,已更正,需核對)'; $catAsRows += ('{0}列{1}' -f $t, ($i + 1)); $script:CollectSuspect = $true }   # 第一次讀≠重讀：記重讀的內容、但整位標需核對讓 Tim 核
       }
       if ((Classify-QryPatient $c $mrn $page) -ne 'match') { $script:CollectCut = $true; Write-Host '  讀完報告後換人，這份不存，停止這位標「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
       if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { & $mk 'FILTERED'; continue }   # 有設過濾條件、這份不符：記 FILTERED，不默默丟掉
@@ -2596,14 +2618,23 @@ Whole fake discharge note. No real content. Line two.
   $ixr = [ref]0; $rbRes = { $v = $seqRes[[Math]::Min($ixr.Value, $seqRes.Count - 1)]; $ixr.Value++; $v }.GetNewClosure()
   $rRes = Read-RowText $null @{ '1' = '列1A' } $rbRes 4000 10
   if ($rRes.Kind -eq 'text' -and $rRes.Text -eq '列2B' -and -not $rRes.Same) { Write-Host '  OK  收報告：殘留上一列的字、等它換成這列自己的報告（婦科列2≠列1 的修正）' -ForegroundColor Green } else { Write-Host ('  FAIL 殘留修正（Kind={0} Text={1} Same={2}）' -f $rRes.Kind, $rRes.Text, $rRes.Same) -ForegroundColor Red; $fail++ }
-  # 11k) 交叉重讀純邏輯 Reread-Decide（注入 jump/read/cur，無病人資料）：借內容不同的參照列，跳去再跳回本列重載，認出本列自己的報告
-  $own = @('A報告', 'B報告', 'C報告'); $selK = [ref]1
-  $jK = { param($r) $selK.Value = $r; return $true }.GetNewClosure(); $rK = { $own[$selK.Value] }.GetNewClosure(); $cK = { $selK.Value }.GetNewClosure()
-  $dOwn = Reread-Decide $jK $rK $cK 1 3 'A報告' $null 40 400 10    # 收列1、上一列是 A報告；借列2(C報告)當參照，重載認出列1自己的 B報告
-  $own2 = @('同句', '同句', '同句'); $selK2 = [ref]1
-  $jK2 = { param($r) $selK2.Value = $r; return $true }.GetNewClosure(); $rK2 = { $own2[$selK2.Value] }.GetNewClosure(); $cK2 = { $selK2.Value }.GetNewClosure()
-  $dAll = Reread-Decide $jK2 $rK2 $cK2 1 3 '同句' $null 40 400 10   # 整類真的同句：找不到參照列→標整類同句、不誤報
-  if ($dOwn.Kind -eq 'text' -and $dOwn.Text -eq 'B報告' -and $dOwn.Confirmed -and $dAll.AllSame -and $dAll.Text -eq '同句' -and $dAll.RefOut -eq 'allsame') { Write-Host '  OK  交叉重讀：借不同內容的參照列認出本列自己的報告；整類真同句才標同句' -ForegroundColor Green } else { Write-Host ('  FAIL Reread-Decide（own={0}/{1} all={2}/{3}）' -f $dOwn.Text, $dOwn.Confirmed, $dAll.AllSame, $dAll.Text) -ForegroundColor Red; $fail++ }
+  # 11k) 交叉重讀純邏輯 Reread-TwoWay（注入假的 bounce，無病人資料）：相對跳相鄰列、上下兩方向確認，不用 HOME。
+  $bSame = { param($d) @{ Ok = $true; Own = '同報告' } }.GetNewClosure()      # 兩方向都讀到同一字、且＝第一次讀＝本列真的和上一列同文（已修：own==adj 也算本列）
+  $bCorr = { param($d) @{ Ok = $true; Own = '本列報告' } }.GetNewClosure()    # 兩方向都讀到同一字、但≠第一次讀（殘留）＝更正成本列自己的
+  $bDis = { param($d) if ($d -eq 1) { @{ Ok = $true; Own = '甲' } } else { @{ Ok = $true; Own = '乙' } } }.GetNewClosure()   # 兩方向不同＝未確認
+  $bEdge = { param($d) @{ Ok = $true; Own = '邊緣報告' } }.GetNewClosure()    # i=0：只有往下一個方向
+  $bFail = { param($d) @{ Ok = $false } }.GetNewClosure()                     # 兩邊都跳不動＝未確認
+  $rSame = Reread-TwoWay $bSame 3 8 '同報告'
+  $rCorr = Reread-TwoWay $bCorr 3 8 '殘留'
+  $rDis = Reread-TwoWay $bDis 3 8 '殘留'
+  $rEdge = Reread-TwoWay $bEdge 0 3 '殘留'
+  $rFail = Reread-TwoWay $bFail 3 8 '殘留'
+  $kOk = ($rSame.Confirmed -and $rSame.Same -and $rSame.Text -eq '同報告') -and `
+    ($rCorr.Confirmed -and -not $rCorr.Same -and $rCorr.Text -eq '本列報告') -and `
+    ($rDis.Unsure -and -not $rDis.Confirmed) -and `
+    ($rEdge.Confirmed -and $rEdge.OneWay) -and `
+    ($rFail.Unsure)
+  if ($kOk) { Write-Host '  OK  交叉重讀(兩方向)：同文雙向確認、殘留更正、兩向不一致與跳不動都標未確認' -ForegroundColor Green } else { Write-Host ('  FAIL Reread-TwoWay（same={0}/{1} corr={2}/{3} dis={4} edge={5} fail={6}）' -f $rSame.Same, $rSame.Text, $rCorr.Same, $rCorr.Text, $rDis.Unsure, $rEdge.OneWay, $rFail.Unsure) -ForegroundColor Red; $fail++ }
   # 11n) 檢驗剪貼簿解析（假資料，只數不印內容）：兩行、兩個不同日期、括號項目共 5 個
   $lc = Parse-LabClip "115-12-30，Creatinine[x]，Na[x]`r`n115-12-31，W.B.C.[x]，R.B.C.[x]，Hb[x]"
   if ($lc.Lines -eq 2 -and $lc.Dates -eq 2 -and $lc.Items -eq 5 -and $lc.BracketLines -eq 2) { Write-Host '  OK  檢驗剪貼簿：數對行數/日期數/項目數，不印內容' -ForegroundColor Green } else { Write-Host ('  FAIL Parse-LabClip（行{0} 日{1} 項{2} 括{3}）' -f $lc.Lines, $lc.Dates, $lc.Items, $lc.BracketLines) -ForegroundColor Red; $fail++ }
