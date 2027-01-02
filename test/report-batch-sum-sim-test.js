@@ -32,10 +32,13 @@ assert.ok(/RESULT collected=90000001 lab=1 closed=[2-9]/.test(o), '已經開著�
 o = run('ok');
 assert.ok(/ROWS ok=3 full=3 nocat=0 cats=全部類別/.test(o), '每位都選「全部類別」、存整份全文（Tim 2026-12-29）\n' + o);
 o = run('idname');
-assert.ok(/RESULT collected=90000001 /.test(o) && /核對方式 id\+name/.test(o), 'qrylab 只顯示身分證號時比身分證號＋姓名（Tim 2026-12-29）\n' + o);
-for (const sc of ['idwrong', 'namewrong']) { o = run(sc); assert.ok(/RESULT collected= /.test(o) && /對不上/.test(o), sc + '：身分證號或姓名不同要跳過\n' + o); }
+assert.ok(/RESULT collected=90000001 /.test(o) && /核對方式 id=1/.test(o), 'qrylab 只顯示身分證號時比 10 碼身分證號（Tim 2027-01：只比身分證號）\n' + o);
+o = run('idwrong'); assert.ok(/RESULT collected= /.test(o) && /對不上/.test(o), '身分證號不同要跳過\n' + o);
+o = run('namewrong'); assert.ok(/RESULT collected=90000001 /.test(o), '身分證號相同就收，不再比姓名（qrylab 讀不到姓名，PR 726）\n' + o);
 o = run('noid');
-assert.ok(/整批停止：病歷彙總上找不到剛好 1 個身分證號/.test(o), '彙總表讀不到身分證號要整批停，不放寬\n' + o);
+assert.ok(/RESULT collected= /.test(o) && /彙總表還沒出現剛好 1 個身分證號/.test(o), '彙總表讀不到身分證號要等，逾時跳過並說明，不放寬\n' + o);
+o = run('twowin');
+assert.ok(/找到 2 個「病歷彙總」視窗/.test(o) && /RESULT collected= lab=0 /.test(o), '兩個病歷彙總視窗要整批停\n' + o);
 assert.ok(!/A123456789|B234567890|C187654321/.test(o.replace(/(RESULT|DONE)[^\n]*/g, '')), '畫面不能印身分證號');
 o = run('cats');
 assert.ok(/ROWS ok=1 full=1 nocat=1 cats=病理/.test(o) && /沒有「CT」這類檢查/.test(o), '只選某幾類；沒有那類記 NO_CATEGORY\n' + o);

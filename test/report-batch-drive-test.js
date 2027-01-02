@@ -37,8 +37,8 @@ assert.ok(/\$opt\.Count -ne 1/.test(sm) && /\$ok\.Count -ne 1/.test(sm) && /Test
 assert.ok(/\$stop = '申請單和預期不同：'/.test(sm) && /沒有出現「病歷借閱申請單」/.test(sm), '申請單不符就整批停');
 assert.ok(!/Read-ReportText|Wait-NewFile/.test(sm), '病歷彙總模式讀報告全文，不讀 qrylab 寫出的檔（點別的檢查不會換）');
 assert.ok(/'NOT_GOT'/.test(sm) && /\$t -ne \$prev/.test(sm), '報告全文沒換就記 NOT_GOT');
-assert.ok(/\$q\.Id -eq \$page\.Id/.test(sm) && /\$q\.Name/.test(sm), '讀不到病歷號時要比身分證號＋姓名，不能只比姓名');
-assert.ok(/\$p\.Key -eq \$prevPageId/.test(sm) && /-not \$samePage -and \$lab\.Count -eq 1/.test(sm), '彙總表要換成新的一位才繼續');
+assert.ok(/if \(\$q\.Id -and \$page\.Id -and \$q\.Id -eq \$page\.Id\) \{ return 'id' \}/.test(sm) && !/return 'id\+name'|return 'name'/.test(sm), '讀不到病歷號時要比 10 碼身分證號（Tim 2027-01-02 只比身分證號），不能只比姓名');
+assert.ok(/Wait-SumPage \$prevPageId/.test(sm) && /\$p\.Id -eq \$prevKey/.test(ps) && /\$stable -ge \$stableNeed/.test(ps), '彙總表要換成新的一位、載入穩定才繼續（PR 726 Wait-SumPage）');
 assert.ok(!/Find-SumLab \$sc\.Docs\)\.Count -ne 1/.test(sm), '查詢之前不能要求「檢驗」（起始畫面本來就沒有，Tim 2026-12-29）');
 assert.ok(/function Get-SumDocs/.test(sm) && /return , \$r/.test(ps), '病歷彙總網頁走 DOM（各 frame），COM 集合不能被拆開');
 assert.ok(/臨床（未填說明）/.test(ps), '臨床用途說明可以不填（Tim 2026-12-28）');
