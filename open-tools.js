@@ -17,7 +17,7 @@ var PROGS=[
  {g:'讀書與教學',t:'錄音轉筆記',d:'錄音加投影片，轉成逐字稿和筆記。用自己的 Gemini 金鑰',u:'gemini-notes.html',src:SRC+'gemini-notes.html'},
  {g:'科務網站',t:'行事曆',i:'calendar-icon-192.png',d:'晨會、討論會、學會，出席回覆和加入手機日曆；分類和例行會議各院自己設',u:'calendar.html?demo=1',make:'board',src:SRC+'calendar.html'},
  {g:'科務網站',t:'科會網站',i:'meeting-icon-192.png',d:'公告與規定、開會議程、事項追蹤；開會時間和議程類型各院自己設',u:'meeting.html?demo=1',make:'board',src:SRC+'meeting.html'},
- {g:'科務網站',t:'科務入口',i:'hub-icon-192.png',d:'今日總覽、人員名冊、常用連結、手機通知',u:'hub.html?demo=1',make:'board',src:SRC+'hub.html'},
+ {g:'科務網站',t:'科務入口',i:'hub-icon-192.png',d:'今日總覽、人員名冊、常用連結、手機通知',u:'portal.html?site=try',make:'board',src:SRC+'hub.html'},
  {g:'讀書與教學',t:'研究論文追蹤',i:'research-icon-192.png',d:'IRB 文件清單、論文進度、資料集目錄（只分享程式）',src:SRC+'research.html'},
  {g:'科務',t:'交班網站',i:'handoff-icon-192.png',d:'住院交班、即將入院、出院（只分享程式）',src:SRC+'handoff.html'},
  {g:'科務',t:'癌症討論會追蹤',i:'cancer-icon-192.png',d:'名單、注意事項、統計（只分享程式）',src:TREE+'cancer'}];

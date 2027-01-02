@@ -293,6 +293,10 @@ let chromium; try { ({ chromium } = require('playwright')); } catch (e) { consol
   await p.click('nav >> text=讀法'); await p.waitForSelector('text=合成測試'); await shot('mine'); await p.click('text=合成測試'); await p.waitForSelector('text=✓ 進度已存', { timeout: 9000 }); const sf = await (await p.$('iframe')).contentFrame(); assert.ok(/^6題假題目/.test(await sf.textContent('#o'))); await p.click('#bk'); await p.waitForSelector('text=換一種讀法'); assert.strictEqual(await p.textContent('h1'), '假國考讀書'); ok('讀法：用自己的題庫、進度存回同一份');
   await p.click('[data-exam$=e2]'); await p.waitForSelector('text=醫學（二）題庫還是空的'); assert.strictEqual(await p.evaluate(() => window.__x), 0); ok('讀書網站：選國考範本建立、貼考古題自動拆題、公開、刷題，考試分開');
   if (process.env.SHOT) { await p.setViewportSize({ width: 390, height: 844 }); for (const h of ['study', 'tools', 'board']) { await p.goto(U + 'open.html#' + h); await p.waitForTimeout(400); await p.screenshot({ path: process.env.SHOT + '/' + h + '-m.png' }); } }
+  // 試用（?site=try）：不連平台，用內建的假醫院，不能存回平台
+  bad.length = 0; await p.goto(U + 'portal.html?site=try'); await p.waitForSelector('text=示範醫院 外科 科務入口'); await p.waitForSelector('text=期刊討論會'); await p.waitForSelector('.tools img'); assert.ok(/建立我們醫院的版本/.test(await p.innerText('#siteBar')), '試用標語');
+  await p.reload(); await p.waitForSelector('text=新人須知'); await p.waitForTimeout(800); assert.ok(/portal\.html\?site=try$/.test(p.url()), '不會一直重新整理'); assert.deepStrictEqual(bad, [], '試用不連我們科的資料');
+  await p.goto(U + 'calendar.html?site=try'); await p.waitForSelector('text=示範醫院 外科 行事曆'); ok('試用科務入口：假醫院、不連平台、可以換到行事曆');
   // or-site.js 載入失敗：不能打開我們科的調度板
   await ctx.route(/or-site\.js/, r => r.abort()); bad.length = 0; await p.goto(board).catch(() => {}); await p.waitForURL(/open\.html/); assert.ok(!bad.some(x => /key=days/.test(x)), '沒有讀我們科的刀表'); for (const h of ['roster', 'calendar', 'meeting', 'portal']) { await p.goto(board.replace('index', h)).catch(() => {}); await p.waitForURL(/open\.html/); }
   await ctx.route(/surg-site\.js/, r => r.abort()); await p.goto(U + 'surg.html?site=abc').catch(() => {}); await p.waitForURL(/open\.html#study/); assert.deepStrictEqual(bad, []);

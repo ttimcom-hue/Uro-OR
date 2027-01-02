@@ -8,6 +8,7 @@
 var code='';try{code=new URLSearchParams(location.search).get('site')||''}catch(e){}
 if(!code||window.OR_HOST==='gas')return;
 code=code.replace(/[^\w-]/g,'').slice(0,40);
+var TRY=code==='try';
 var API=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
 var BE=/^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/;
 var SP=Storage.prototype,G=SP.getItem,S=SP.setItem,R=SP.removeItem,K=SP.key,LEN=Object.getOwnPropertyDescriptor(SP,'length').get,PRE='site:'+code+':';
@@ -75,7 +76,14 @@ function parse(txt,fb,cfg){var L=String(txt||'').split(/\r?\n/).filter(function(
 
 /* ---- 對外請求：我們科的 Apps Script 一律擋下；那家醫院自己的試算表放行，內容清過才交給頁面 ---- */
 var of=window.fetch.bind(window),J=function(o){return new Response(JSON.stringify(o),{headers:{'Content-Type':'application/json'}})};
-function api(b){return of(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(auth&&auth.token?Object.assign({sess:auth.token},b):b)}).then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.err||'fail');return j.value})}
+/* 試用（?site=try）：不連平台，用內建的假醫院；資料只存在這台裝置（site:try: 開頭），不能存回平台。人名都是假的 */
+function trySite(){var t=new Date().setHours(0,0,0,0),u=U36(t-864e5),d=function(n){var x=new Date();x.setDate(x.getDate()+n);return x.getFullYear()+'-'+p2(x.getMonth()+1)+'-'+p2(x.getDate())},i=0,id=function(){return 'try'+(++i)};
+ return{code:'try',name:'示範醫院',dept:'外科',be:'',ts:t,cfg:{rooms:[{id:'1',tower:'',need:1,opn:1},{id:'2',tower:'',need:1,opn:1},{id:'3',tower:'',need:1,opn:0,robot:true}],set:{start:'08:30'},duty:(function(){var o={};for(var k=-3;k<21;k++)o[d(k)]=['rt'+((k+9)%4)+':w1','rt'+((k+10)%4)+':tot'];return o})(),leaves:[{id:'tl1',r:'rt3',from:d(0),to:d(1),ts:t}],
+  sur:['王主治','李主治','陳主治'].map(function(n){return{n:n,p:5,sp:1}}),res:[['王小明','R4'],['李小華','R3'],['陳小美','R2'],['林小芬','R1']].map(function(x,k){return{id:'rt'+k,n:x[0],lv:x[1],on:true}}),
+  hub:{links:[{id:id(),u:u,title:'院內網站',url:'https://example.com/',g:'常用'},{id:id(),u:u,title:'衛教單',url:'https://example.com/edu',g:'常用'},{id:id(),u:u,title:'學會網站',url:'https://example.org/',g:'學會'}],info:[{id:id(),u:u,title:'分機',note:'護理站 1234\n值班室 5678'},{id:id(),u:u,title:'新人須知',note:'第一天 8:00 到科辦報到'}]},
+  mtg:{items:[{id:id(),u:u,title:'病房規定更新：交班改 7:30 開始',d:d(-2),t:'notice'}],todos:[{id:id(),u:u,title:'整理上個月手術統計',who:'李小華',due:d(5),st:'todo'}]},
+  cal:{events:[{id:id(),u:u,title:'期刊討論會',date:d(0),time:'12:30',place:'會議室'},{id:id(),u:u,title:'學會年會',date:d(3)},{id:id(),u:u,title:'病例討論',date:d(5),time:'07:30'}]}}}}
+function api(b){if(TRY)return b.action==='op.site'?Promise.resolve(trySite()):Promise.reject(new Error('試用不能存回平台，建立你們醫院的版本就可以'));return of(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(auth&&auth.token?Object.assign({sess:auth.token},b):b)}).then(function(r){return r.json()}).then(function(j){if(!j.ok)throw new Error(j.err||'fail');return j.value})}
 window.fetch=function(u,o){var url=typeof u==='string'?u:(u&&u.url)||'';
  if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url))return of(u,o);
  if(cur.be&&url.split('?')[0]===cur.be)return of(u,o).then(function(r){return r.json()}).then(function(j){if(j&&j.err==='token')askTok();return J(clean(j))});
@@ -169,7 +177,7 @@ function bar(){if(!document.body)return;   // 設定比網頁先回來：start()
  d.style.cssText='background:#e8f1fb;color:#123a5c;border-bottom:1px solid #b9d3ea;padding:6px 12px;font:13.5px/1.6 system-ui,sans-serif;display:flex;gap:4px 12px;align-items:center;justify-content:center;flex-wrap:wrap';
  var A='style="color:#0b4a7a;font-weight:700"';
  var WH=CAL?'行事曆':MTG?'科會資料':HUB?'公告和連結':ROS?'班表':'刀表',L=[['portal','🏠 入口'],['index','🗓️ 刀房'],['roster','🧮 排班'],['calendar','📆 行事曆'],['meeting','📋 科會']];
- d.innerHTML='<b>🏥 '+esc(title)+'</b><span>'+(cur.be?WH+'同步到你們自己的試算表':WH+'只存在這台裝置'+(PK?'，存回平台後同事就看得到':''))+'</span>'+(HUB?[]:L).filter(function(x){return !isP(x[0])&&!(x[0]==='index'&&/\/$/.test(location.pathname))}).map(function(x){return '<a href="'+x[0]+'.html?site='+code+'" '+A+'>'+x[1]+'</a>'}).join('')+(pend?'<a href="#" data-sget '+A+'>⬇ 套用同事改的新設定</a>':'')+(PK&&cur.be?'':'<a href="#" data-sput '+A+'>💾 '+(PK?'存回平台'+(raw('__d:'+PK,0)?'（有還沒存回的）':''):'把設定存回平台')+'</a>')+'<a href="open.html#board" '+A+'>Uro 工具箱</a><span id="siteMsg"></span>'}
+ d.innerHTML=TRY?'<b>🧪 試用</b><span>資料都是假的，只存在這台裝置</span>'+L.filter(function(x){return !isP(x[0])}).map(function(x){return '<a href="'+x[0]+'.html?site=try" '+A+'>'+x[1]+'</a>'}).join('')+'<a href="open.html#board" '+A+'>建立我們醫院的版本</a>':'<b>🏥 '+esc(title)+'</b><span>'+(cur.be?WH+'同步到你們自己的試算表':WH+'只存在這台裝置'+(PK?'，存回平台後同事就看得到':''))+'</span>'+(HUB?[]:L).filter(function(x){return !isP(x[0])&&!(x[0]==='index'&&/\/$/.test(location.pathname))}).map(function(x){return '<a href="'+x[0]+'.html?site='+code+'" '+A+'>'+x[1]+'</a>'}).join('')+(pend?'<a href="#" data-sget '+A+'>⬇ 套用同事改的新設定</a>':'')+(PK&&cur.be?'':'<a href="#" data-sput '+A+'>💾 '+(PK?'存回平台'+(raw('__d:'+PK,0)?'（有還沒存回的）':''):'把設定存回平台')+'</a>')+'<a href="open.html#board" '+A+'>Uro 工具箱</a><span id="siteMsg"></span>'}
 /* 行事曆、科會、入口存回平台：先讀平台最新的併進來，再存回這一部分，兩個人同時改也不會互相蓋掉 */
 var ASK={cal:'把活動、例行會議和分類存回平台？同事下次打開就會看到，知道你們網址的人也看得到。（出席、休假、值班不會上傳）',mtg:'把公告、議程、事項和投稿狀況存回平台？同事下次打開就會看到，知道你們網址的人也看得到，不能公開的內容請先拿掉。',hub:'把常用連結、科內資訊和版面存回平台？同事下次打開就會看到，知道你們網址的人也看得到。'};
 function sputPart(m){var out=window.OR_SITE.out;if(!out||!confirm(ASK[PK]))return;m.textContent='儲存中…';var o,s0,c={};
