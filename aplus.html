@@ -556,7 +556,7 @@ const OR_SYNC_MIN=['or-auto.ps1','or-sync.ps1','or-sync-config.ini','or-auto-dry
  b.disabled=false}});
 /* ==/刀表同步== */
 /* 檢查報告匯出 report-batch ZIP */
-const RB_FILES=['report-batch.ps1','run-report-batch.ps1','run-report-batch.bat','report-batch-config.ini','report-batch-sources.example.json','README.txt'];
+const RB_FILES=['report-batch.ps1','run-report-batch.ps1','run-report-batch.bat','run-rowtest.bat','report-batch-config.ini','report-batch-sources.example.json','README.txt'];
 (function(){const b=$('#rbZip');if(!b)return;b.onclick=async()=>{const m=$('#rbZipMsg');b.disabled=true;m.textContent='準備中…';
  try{const files=await grabSet('his-tools/report-batch/',RB_FILES,'report-batch/');
  const a=document.createElement('a');a.href=URL.createObjectURL(ZIP.build(files));a.download='report-batch.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),6e4);m.textContent='已下載（'+files.length+' 個檔案）'}

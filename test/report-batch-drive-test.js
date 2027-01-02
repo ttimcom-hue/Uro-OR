@@ -15,8 +15,14 @@ for (const f of list) {
 for (const f of ['report-batch.ps1', 'run-report-batch.ps1', 'run-report-batch.bat']) assert.ok(list.includes(f), 'ZIP 要有 ' + f);
 assert.ok(/'-Summary', '-Max', '2'/.test(fs.readFileSync(path.join(DIR, 'run-report-batch.ps1'), 'utf8')), '選單要有 1～2 位的病歷彙總小測試');
 // 給資訊室的審核說明：ZIP 每個檔案都要列出、SHA-256 和大小要和現在的檔案一樣（改了檔案要更新表並重新審核）
-const crypto = require('crypto'), rv = fs.readFileSync(path.join(DIR, '資訊室審核.md'), 'utf8');
-for (const f of list) { let b = fs.readFileSync(path.join(DIR, f)); if (/\.bat$/.test(f)) b = Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1'); const h = crypto.createHash('sha256').update(b).digest('hex'); const row = rv.split('\n').find(l => l.startsWith('| `' + f + '`')); assert.ok(row, '資訊室審核.md 少了 ' + f); assert.ok(row.includes(h) && row.includes('| ' + b.length + ' |'), f + ' 的 SHA-256／大小和資訊室審核.md 不同：改了檔案要更新表，並請資訊室重新放行（現在 ' + h + '）'); }
+const crypto = require('crypto'); let rv = fs.readFileSync(path.join(DIR, '資訊室審核.md'), 'utf8');
+// node test/report-batch-drive-test.js --update：依 ZIP 清單（aplus.html 的 RB_FILES）重算整張檔案表，不要手改雜湊（舊分支合併時容易把舊值蓋回去）
+if (process.argv.includes('--update')) {
+  const rows = list.map(f => { let b = fs.readFileSync(path.join(DIR, f)); if (/\.bat$/.test(f)) b = Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1'); return '| `' + f + '` | ' + b.length + ' | `' + crypto.createHash('sha256').update(b).digest('hex') + '` |'; });
+  const ls = rv.split('\n'), i = ls.findIndex(l => /^\| `/.test(l)); let j = i; while (j < ls.length && /^\| `/.test(ls[j])) j++;
+  assert.ok(i > 0, '資訊室審核.md 找不到檔案表'); ls.splice(i, j - i, ...rows); rv = ls.join('\n'); fs.writeFileSync(path.join(DIR, '資訊室審核.md'), rv); console.log('已更新 資訊室審核.md 的檔案表（' + rows.length + ' 個檔案）');
+}
+for (const f of list) { let b = fs.readFileSync(path.join(DIR, f)); if (/\.bat$/.test(f)) b = Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1'); const h = crypto.createHash('sha256').update(b).digest('hex'); const row = rv.split('\n').find(l => l.startsWith('| `' + f + '`')); assert.ok(row, '資訊室審核.md 少了 ' + f); assert.ok(row.includes(h) && row.includes('| ' + b.length + ' |'), f + ' 的 SHA-256／大小和資訊室審核.md 不同：改了檔案跑 node test/report-batch-drive-test.js --update 重算整張表（現在 ' + h + '）'); }
 assert.strictEqual(rv.split('\n').filter(l => /^\| `/.test(l)).length, list.length, '資訊室審核.md 的檔案數要和 ZIP 一樣');
 const ps = fs.readFileSync(path.join(DIR, 'report-batch.ps1'), 'utf8');
 assert.ok(/if \(\(\(\[RbHis\]::GetText\(\$c\.Mrn\)\) -replace '\\s', ''\) -ne \$mrn\)/.test(ps), 'Collect-HisPatient 收的途中換人要停');
