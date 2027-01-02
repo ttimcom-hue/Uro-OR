@@ -1,4 +1,4 @@
-// ===== 醫院共用工具站（open.html）：作品交流（大家用 AI 寫的網頁、小工具、讀書方式）、自己建的讀書網站、各院刀房版與排班設定 =====
+// ===== Uro 工具箱（open.html）：作品交流（大家用 AI 寫的網頁、小工具、讀書方式）、自己建的讀書網站、各院刀房版與排班設定 =====
 // 前端 open.html、open-run.html、surg-site.js、or-site.js（POST action=op.*）。資料存在 data 工作表的 open/ 鍵（Code.gs 的 PRIVATE_KEY 擋掉公開讀寫，只能經過這裡）。
 // 小工具的程式碼放另一份試算表（指令碼屬性 OPEN_APP_SS，第一次用時自動建立），不放 data，免得科內網站變慢；讀書網站每站一份題庫試算表。
 // 誰能用：看公開的工具、用代碼打開刀房版不用登入；新增、修改要登入（任何 Google 帳號）。
@@ -7,7 +7,7 @@
 // 安全：各院設定是外人寫的，又和科內網站同一個網域，所以字串裡的 < > " ' ` & \ 一律去掉（or-site.js 讀取時再清一次）。
 
 const OP_MAX = { tools: 400, perUser: 30, hosp: 200, perHosp: 3, members: 30, html: 400000, how: 1500, say: 60, like: 200, cfg: 160000, quiz: 150, perQuiz: 3, exams: 8, cats: 40 };
-const OP_CATS = ['臨床', '護理', '藥師', '醫技', '刀房', '值班', '研究', '教學', '行政', '讀書方式', '其他'];   // 讀書方式＝可以拿到題庫的作品（open-run.html?exam=，見 docs/共用工具站.md）
+const OP_CATS = ['臨床', '護理', '藥師', '醫技', '刀房', '值班', '研究', '教學', '行政', '讀書方式', '其他'];   // 讀書方式＝可以拿到題庫的作品（open-run.html?exam=，見 docs/Uro 工具箱.md）
 const OP_VIS = ['public', 'grp', 'hosp', 'me'];
 const OP_GRP = { code: 'grp', name: '奇美', key: 'open/group', max: 2000 };   // 院內群組：用管理員的邀請連結加入，成員看得到 vis==='grp' 的作品（只能改自己的）。{inv, mem:[email]}，成員名單不回傳
 const OP_QUIZ = 'open/quiz';   // 讀書網站目錄（題庫在 q.ss 那份試算表）
@@ -178,7 +178,7 @@ function opTell_(name) {
     if (C.get('open:tell')) return;
     const to = notifyTo_();
     if (!to.length) return;
-    MailApp.sendEmail({ to: to.join(','), subject: '【共用工具站】有作品等你審核：' + name, body: '「' + name + '」要公開給大家用，請先打開試用、看過程式再按「審核通過」。\n\nhttps://ttimcom-hue.github.io/Uro-OR/open.html#tools' });
+    MailApp.sendEmail({ to: to.join(','), subject: '【Uro 工具箱】有作品等你審核：' + name, body: '「' + name + '」要公開給大家用，請先打開試用、看過程式再按「審核通過」。\n\nhttps://ttimcom-hue.github.io/Uro-OR/open.html#tools' });
     C.put('open:tell', '1', 3600);
   } catch (e) { console.log('opTell_：' + e.message); }
 }
@@ -352,7 +352,7 @@ function opAppSheet_(make) {
   let id = P.getProperty('OPEN_APP_SS');
   if (!id) {
     if (!make) return null;
-    id = SpreadsheetApp.create('共用工具站：小工具程式碼').getId();
+    id = SpreadsheetApp.create('Uro 工具箱：小工具程式碼').getId();
     P.setProperty('OPEN_APP_SS', id);
   }
   const ss = SpreadsheetApp.openById(id);

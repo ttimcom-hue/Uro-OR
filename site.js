@@ -154,7 +154,7 @@ document.addEventListener('click',async e=>{const a=e.target.closest&&e.target.c
 /* ===== ▾ 網站快速切換（2026-12-29 使用者要求：不用每次回科務入口）=====
    點標題列的網站名稱（旁邊有「所有網站」按鈕，手機只有九宮格圖示）就跳出所有網站的清單，下面「其他」是人員名冊、常用連結、意見回饋、分享、加到主畫面（標題列原本那幾顆收起來），直接換過去；不另外佔版面。新增網站要加進 NAV（test/site-nav-test.js 會比對科務入口的 TOOLS）。
    外院版本（?site=）、展示版、外院帳號（頁面設 SITE.noNav=()=>true）不顯示。Google 網址版（院內電腦常用）也有：Code.gs 的 gasPage_ 會把站內連結改成 Google 網址，它不認得的頁（open.html）連到 GitHub Pages。 */
-const NAV=[['hub.html','🏠','科務入口'],['./','🗓️','刀房調度板'],['handoff.html','📝','交班'],['cancer.html','🎗️','癌症討論會'],['meeting.html','🕣','科會'],['calendar.html','📆','行事曆'],['roster.html','🧮','住院醫師排班'],['study.html','📚','專科讀書'],['surg.html?exam=surg','🩺','外專讀書'],['surg.html?exam=atls','🚑','ATLS 讀書'],['research.html','📑','研究論文'],['aplus.html','🧰','院內小工具'],['open.html','🏥','醫院共用工具站']];
+const NAV=[['hub.html','🏠','科務入口'],['./','🗓️','刀房調度板'],['handoff.html','📝','交班'],['cancer.html','🎗️','癌症討論會'],['meeting.html','🕣','科會'],['calendar.html','📆','行事曆'],['roster.html','🧮','住院醫師排班'],['study.html','📚','專科讀書'],['surg.html?exam=surg','🩺','外專讀書'],['surg.html?exam=atls','🚑','ATLS 讀書'],['research.html','📑','研究論文'],['aplus.html','🧰','院內小工具'],['open.html','🏥','Uro 工具箱']];
 /* 選單下面的「其他」：原本調度板標題下那排連結和各頁的分享、加到主畫面（2026-12-30 使用者要求收進來，頁首更簡潔） */
 const NAV_MORE=[['hub.html#people','👥','人員名冊'],['hub.html#links','🔖','常用連結'],['hub.html#fb','💬','意見回饋'],['','🔗','分享這一頁','share'],['','📲','加到主畫面','inst']];
 SITE.nav=NAV;
