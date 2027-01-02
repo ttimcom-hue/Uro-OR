@@ -249,7 +249,7 @@ function Write-Audit([hashtable]$fields) {
 #   - 報告檔：在報告列表點某一份、下方顯示內容時，才寫出那一份 qrylab_*.txt（一份報告一個檔）
 # 程式只在 qrylab 視窗裡選選項、按查詢、逐列點報告；不登入、不打病歷號、不碰列印／結束、不切換病人。
 $His = @{ Process = 'qrylab'; IdMrn = 103; IdCategory = 64; IdTime = 63; IdQuery = 68; RowClickX = 160 }
-$RbVersion = '2027-01-02f'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
+$RbVersion = '2027-01-02g'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
 
 function Normalize-Opt([string]$s) {
   # 全形括號→半形、全形英數→半形（Ｘ光 與 X光 視為相同）、去空白、轉大寫（ct 與 CT 相同）
@@ -1138,36 +1138,49 @@ function Read-RowText($tbs, $prev, [scriptblock]$readBoxes = $null, [int]$waitMs
   if ($sameTxt) { return @{ Kind = 'text'; Text = $sameTxt; Same = $true } }
   return @{ Kind = 'empty' }
 }
-# 全文和上一列相同時的判定（純邏輯，方便測）：借去鄰列再回來第 i 列、強迫 qrylab 重載這列的報告後，
-#   重載後是空的＝這列真的沒報告（剛才看到的是上一列的舊字）；和剛才借去那列不同＝確實是這列自己的（Confirmed）；
-#   還是和鄰列一樣＝無法交叉確認，仍保留、標註、這位標需核對。
-function Decide-Reread([string]$away, [string]$iTxt) {
-  if (-not $iTxt) { return @{ Kind = 'empty' } }
-  if ($iTxt -ne $away) { return @{ Kind = 'text'; Text = $iTxt; Confirmed = $true } }
-  return @{ Kind = 'text'; Text = $iTxt; Confirmed = $false }
+# 交叉重讀的判定（純邏輯，方便測）：先把全文格洗成「參照列」的字（內容和本類報告不同），再跳回本列重載後讀到 iTxt——
+#   iTxt 非空且和參照列不同＝確實是本列自己的報告（整串同一句也能確認，因為參照列是不同的字）；
+#   空的、或還是參照列那串字＝本列沒載出自己的報告＝當沒報告（不把參照列的字記成本列的）。
+function Decide-Ref([string]$refTxt, [string]$iTxt) {
+  if ($iTxt -and $iTxt -ne $refTxt) { return @{ Kind = 'text'; Text = $iTxt; Confirmed = $true } }
+  return @{ Kind = 'empty' }
 }
-# 實機交叉重讀：目標是「證明全文格確實換到了第 i 列自己的報告」，不是比字面。
-#   做法：先跳到一個「內容和 fallback 不同」的參照列，把全文格洗成別的字；再跳回第 i 列、等它重載。
-#   回來讀到的和參照列不同＝確實是這列自己的（整串同一句也能確認，因為參照列是不同的字）；
-#   還是和參照列一樣＝舊字沒換／這列空白＝未能確認；找不到不同的參照列（整串都一樣）＝也標未能確認。
+# 找一個「內容和 notTxt 不同」的參照列（先鄰列、再全列掃），回 @{Row;Txt}；整類同句找不到就回 $null。
+function Find-RefRow($win, $lv, [int]$i, [int]$n, [string]$notTxt) {
+  $order = @(); if ($i -lt ($n - 1)) { $order += ($i + 1) }; if ($i -gt 0) { $order += ($i - 1) }
+  for ($a = 0; $a -lt $n; $a++) { if ($a -ne $i -and $order -notcontains $a) { $order += $a } }
+  foreach ($a in $order) {
+    if (-not [RbHis]::RealKeyAbs($win, $lv, $a)) { continue }
+    Start-Sleep -Milliseconds 300
+    $t = Longest-Box (Get-BoxTexts @(Wait-VisibleBoxes $win))
+    if ($t -and $t -ne $notTxt) { return @{ Row = $a; Txt = $t } }
+  }
+  return $null
+}
+# 實機交叉重讀：目標是「證明全文格確實換到了本列自己的報告」，不是比字面。
+#   每類只找一次「內容不同的參照列」並快取（$script:CatRef）：之後每一同句列都先跳參照列、再跳回本列重載才讀，
+#   每列 O(1) 次跳列、整類每列都能重讀。整類同句（找不到參照列）＝照收、只標「整類同句」不誤報需核對。
 #   用絕對定位（RealKeyAbs，真鍵盤、會短暫搶前景）跳列。回傳判定與實際選到第幾列（Sel），讓呼叫端更新 prevSel。
 function Reread-SumRow($win, $lv, [int]$i, [int]$n, [string]$fallback) {
-  $cands = @(); if ($i -lt ($n - 1)) { $cands += ($i + 1) }; if ($i -gt 0) { $cands += ($i - 1) }
-  if ($i -ne 0) { $cands += 0 }; if ($i -ne ($n - 1)) { $cands += ($n - 1) }
-  $cands = @($cands | Select-Object -Unique)
-  $awayTxt = $fallback
-  foreach ($a in $cands) {
-    if (-not [RbHis]::RealKeyAbs($win, $lv, $a)) { return @{ Kind = 'text'; Text = $fallback; Confirmed = $false; Sel = [RbHis]::ListSel($lv) } }   # 焦點設不到：保留原讀、標未確認
-    Start-Sleep -Milliseconds 300
-    $awayTxt = Longest-Box (Get-BoxTexts @(Wait-VisibleBoxes $win))
-    if ($awayTxt -ne $fallback) { break }   # 找到內容不同的參照列
+  if ($script:CatRef -eq 'allsame') { return @{ Kind = 'text'; Text = $fallback; Confirmed = $false; AllSame = $true; Sel = [RbHis]::ListSel($lv) } }
+  if ($null -eq $script:CatRef) {
+    $ref = Find-RefRow $win $lv $i $n $fallback
+    if ($null -eq $ref) { $script:CatRef = 'allsame'; [void][RbHis]::RealKeyAbs($win, $lv, $i); Start-Sleep -Milliseconds 200; return @{ Kind = 'text'; Text = $fallback; Confirmed = $false; AllSame = $true; Sel = [RbHis]::ListSel($lv) } }
+    $script:CatRef = $ref
   }
-  [void][RbHis]::RealKeyAbs($win, $lv, $i); Start-Sleep -Milliseconds 300   # 跳回第 i 列、強迫重載
+  $ref = $script:CatRef
+  if ($ref.Row -eq $i) {   # 快取的參照列剛好是本列：為本列另找一個內容不同的
+    $ref2 = Find-RefRow $win $lv $i $n $fallback
+    if ($null -eq $ref2) { [void][RbHis]::RealKeyAbs($win, $lv, $i); Start-Sleep -Milliseconds 200; return @{ Kind = 'text'; Text = $fallback; Confirmed = $false; AllSame = $true; Sel = [RbHis]::ListSel($lv) } }
+    $ref = $ref2
+  }
+  [void][RbHis]::RealKeyAbs($win, $lv, $ref.Row); Start-Sleep -Milliseconds 300
+  [void][RbHis]::RealKeyAbs($win, $lv, $i)
+  $deadline = (Get-Date).AddMilliseconds(2000); $t = ''
+  while ((Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250; $t = Longest-Box (Get-BoxTexts @(Wait-VisibleBoxes $win)); if ($t -and $t -ne $ref.Txt) { break } }
   $sel = [RbHis]::ListSel($lv)
-  if ($sel -ne $i) { return @{ Kind = 'text'; Text = $fallback; Confirmed = $false; Sel = $sel } }   # 沒回到 i：保留原讀、標未確認
-  if ($awayTxt -eq $fallback) { return @{ Kind = 'text'; Text = $fallback; Confirmed = $false; Sel = $i } }   # 整串都一樣、借不到不同的參照列：無法交叉確認
-  $iTxt = Longest-Box (Get-BoxTexts @(Wait-VisibleBoxes $win))
-  $d = Decide-Reread $awayTxt $iTxt; $d.Sel = $i; return $d
+  if ($sel -ne $i) { return @{ Kind = 'text'; Text = $t; Confirmed = $false; Sel = $sel } }
+  $d = Decide-Ref $ref.Txt $t; $d.Sel = $i; return $d
 }
 # 要收哪些檢查種類：勾「全部」→ 全部類別；否則用逗號清單（全形逗號、頓號也可）；沒選就回傳錯誤（不再預設全部）
 # 收取模式：allExam＝所有檢查（不含檢驗類，每位讀自己的選單）；only＝只收指定的幾類
@@ -1356,7 +1369,7 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
   if ($null -eq $sel) { foreach ($fn in $fieldNames) { $cb[$fn] = '' }; $cb['Status'] = 'NO_CATEGORY'; $noCats += $cat; $rows.Add([PSCustomObject]$cb); Write-Host ("    選單當下沒有「{0}」" -f $cat) -ForegroundColor DarkGray; continue }
   if (-not $sel) { $script:CollectCut = $true; Write-Host ("  檢查種類選了「{0}」但沒有選到，停止這位：標成「未收完」" -f $cat) -ForegroundColor DarkYellow; return $got }
   $didCats += $cat
-  $catOK0 = [int]$cnt['OK']; $catNT0 = [int]$cnt['NO_TEXT']; $catDUP0 = [int]$cnt['DUP']; $catRF0 = [int]$cnt['ROW_FAIL']; $catNtRows = @(); $catDupRows = @(); $rrBudget = 3   # 每類最多交叉重讀前幾列（整類同一句時不必每列都重讀，太慢）
+  $catOK0 = [int]$cnt['OK']; $catNT0 = [int]$cnt['NO_TEXT']; $catDUP0 = [int]$cnt['DUP']; $catRF0 = [int]$cnt['ROW_FAIL']; $catNtRows = @(); $catDupRows = @(); $catAsRows = @(); $script:CatRef = $null   # CatRef：本類交叉重讀用的參照列（內容和本類報告不同），每類找一次快取；catAsRows：整類同句、未能逐列交叉確認的列
   foreach ($t in $times) {
     $k = Find-OptionIndex ([RbHis]::ComboItems($c.Time)) $t
     if ($k -lt 0) { Write-Host ("  找不到院區時間『{0}』，略過這個範圍" -f $t) -ForegroundColor Red; continue }
@@ -1391,17 +1404,12 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       if ($r.Kind -ne 'text') { & $mk 'NO_TEXT'; $catNtRows += ($i + 1); continue }   # 全文格是空的／沒出現＝這列真的沒有文字報告（例如口內攝影）
       $txt = $r.Text; $sameNote = ''
       if ($r.Same) {   # 全文和上一列相同：可能整串同一句（要收），也可能這列空白/載入慢、看到的是上一列舊字（會把舊報告誤記到這列，比漏收更難發現）
-        if ($rrBudget -gt 0) {
-          $rrBudget--
-          $rr = Reread-SumRow $c.Win $c.List $i $n $txt   # 借一個內容不同的參照列、再回本列重載，才定案是不是這列自己的
-          $prevSel = $rr.Sel
-          $last = Get-BoxTexts @(Wait-VisibleBoxes $c.Win)   # 重讀後全文格換過，更新比對基準
-          if ($rr.Kind -eq 'empty') { & $mk 'NO_TEXT'; $catNtRows += ($i + 1); continue }   # 重載後空的＝這列真的沒報告，剛才是上一列舊字
-          $txt = $rr.Text
-          if ($rr.Confirmed) { $sameNote = '(與上一列相同,已重讀確認)' }
-          else { $sameNote = '(與上一列相同,未能交叉確認)'; $script:CollectSuspect = $true }   # 確認不了：仍保留，但這位標需核對、不記完成
-        }
-        else { $sameNote = '(與上一列相同,未重讀)' }   # 整類同一句、前幾列已抽樣重讀確認過，其餘靠 Read-RowText 等穩定＋選列重載，不逐列再重讀（太慢）
+        $rr = Reread-SumRow $c.Win $c.List $i $n $txt   # 經過本類的參照列（內容不同）再回本列重載，才定案是不是這列自己的
+        $prevSel = $rr.Sel
+        if ($rr.Kind -eq 'empty') { & $mk 'NO_TEXT'; $catNtRows += ($i + 1); $last = @{ '1' = '' }; continue }   # 重載後空的／還是參照列的字＝這列沒載出自己的報告，當沒報告（不把參照列的字記成這列）；比對基準記空，免得下一列的不同報告被誤判成相同
+        $txt = $rr.Text; $last = @{ '1' = $txt }   # 比對基準以「已定案內容」為準，不用可能殘留參照列舊字的全文格
+        if ($rr.Confirmed) { $sameNote = '(與上一列相同,已重讀確認)' }
+        else { $sameNote = '(整類同句,未能逐列交叉確認)'; $catAsRows += ($i + 1) }   # 整類同句、借不到內容不同的參照列：照收、只標註，不誤報需核對
       }
       if ((Classify-QryPatient $c $mrn $page) -ne 'match') { $script:CollectCut = $true; Write-Host '  讀完報告後換人，這份不存，停止這位標「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
       if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { & $mk 'FILTERED'; continue }   # 有設過濾條件、這份不符：記 FILTERED，不默默丟掉
@@ -1415,7 +1423,7 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
     }
   }
   $dOK = [int]$cnt['OK'] - $catOK0; $dNT = [int]$cnt['NO_TEXT'] - $catNT0; $dDUP = [int]$cnt['DUP'] - $catDUP0; $dRF = [int]$cnt['ROW_FAIL'] - $catRF0
-  Write-Host ('    〔{0}〕列數 {1}：OK={2} NO_TEXT={3} DUP={4}{5}{6}{7}' -f $cat, ($dOK + $dNT + $dDUP + $dRF), $dOK, $dNT, $dDUP, $(if ($dRF) { ' ROW_FAIL=' + $dRF } else { '' }), $(if ($catNtRows.Count) { ' NO_TEXT列:' + ($catNtRows -join ',') } else { '' }), $(if ($catDupRows.Count) { ' DUP列:' + ($catDupRows -join ',') } else { '' })) -ForegroundColor DarkGray
+  Write-Host ('    〔{0}〕列數 {1}：OK={2} NO_TEXT={3} DUP={4}{5}{6}{7}{8}' -f $cat, ($dOK + $dNT + $dDUP + $dRF), $dOK, $dNT, $dDUP, $(if ($dRF) { ' ROW_FAIL=' + $dRF } else { '' }), $(if ($catNtRows.Count) { ' NO_TEXT列:' + ($catNtRows -join ',') } else { '' }), $(if ($catDupRows.Count) { ' DUP列:' + ($catDupRows -join ',') } else { '' }), $(if ($catAsRows.Count) { ' 整類同句未逐列確認列:' + ($catAsRows -join ',') } else { '' })) -ForegroundColor DarkGray
   }
   # 這位結束：自動核對每個期間「各單項種類列數加總（收的＋只數不收的檢驗類）」有沒有等於「全部類別」總數。
   # 對不上＝很可能有種類沒讀到（例如選單漏讀、或某類沒計到），標需核對、不記完成，讓 Tim 打開核對、之後重跑；
@@ -1447,7 +1455,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   $tag = if ($use -eq 'research') { 'research_' + (($purpose -replace '[^A-Za-z0-9-]', '_') -replace '_+', '_').Trim('_') } else { 'clinical' }
   $outCsv = Join-Path $Cfg.OutDir ("{0}_summary_{1}_with_id.csv" -f ($Src.Name -replace '[^A-Za-z0-9_-]', '_'), $tag)
   # 已完成的（同一主題、同一用途）記在本機檔，重跑同一份名單會從沒做完的那位接著跑；要全部重跑就刪掉這個檔
-  $doneFile = $outCsv -replace '_with_id\.csv$', '_done_v5.txt'   # v5：加了交叉重讀與全部類別總數核對，受前版漏收/誤記影響的自動重跑；改檔名，Tim 不用自己刪檔
+  $doneFile = $outCsv -replace '_with_id\.csv$', '_done_v6.txt'   # v6：交叉重讀改用每類參照列、修掉把參照列字記成本列的 bug，受前版誤記影響的自動重跑；改檔名，Tim 不用自己刪檔
   $doneSet = @{}; if (Test-Path -LiteralPath $doneFile) { foreach ($l in (Get-Content -LiteralPath $doneFile -Encoding UTF8)) { if (Is-Mrn $l) { $doneSet[$l.Trim()] = $true } } }
   $nDone = @($ids | Where-Object { $doneSet.ContainsKey($_) }).Count
   if ($nDone) { $ids = @($ids | Where-Object { -not $doneSet.ContainsKey($_) }); Write-Host ("這份名單已經完成 {0} 位，略過，從沒做完的接著跑（要全部重跑請刪掉 {1}）" -f $nDone, $doneFile) -ForegroundColor Cyan }
@@ -2138,11 +2146,11 @@ Whole fake discharge note. No real content. Line two.
   if ($rEmpty.Kind -eq 'empty') { Write-Host '  OK  收報告：整段都空＝這列沒報告' -ForegroundColor Green } else { Write-Host ('  FAIL 收報告 全空（Kind={0}）' -f $rEmpty.Kind) -ForegroundColor Red; $fail++ }
   $rSame = Read-RowText $null @{ '1' = '同一句' } { @{ '1' = '同一句' } } 2000 10
   if ($rSame.Kind -eq 'text' -and $rSame.Same) { Write-Host '  OK  收報告：全文和上一列相同也算收到（標 Same，不丟成沒報告）' -ForegroundColor Green } else { Write-Host ('  FAIL 收報告 同一句（Kind={0} Same={1}）' -f $rSame.Kind, $rSame.Same) -ForegroundColor Red; $fail++ }
-  # 11k) 交叉重讀判定（純邏輯）：借去鄰列再回來第 i 列後——空白＝這列真的沒報告；和鄰列不同＝確認是這列自己的；還是一樣＝無法確認
-  $drEmpty = Decide-Reread '鄰列B' ''          # 重載後空的
-  $drOwn = Decide-Reread '鄰列B' '同一句'       # 和剛才借去那列不同→這列自己的（即使和更上一列同句）
-  $drUnsure = Decide-Reread '同一句' '同一句'   # 和借去那列一樣→無法交叉確認
-  if ($drEmpty.Kind -eq 'empty' -and $drOwn.Kind -eq 'text' -and $drOwn.Confirmed -and $drUnsure.Kind -eq 'text' -and -not $drUnsure.Confirmed) { Write-Host '  OK  交叉重讀：空白=沒報告、和鄰列不同=確認、和鄰列一樣=未確認' -ForegroundColor Green } else { Write-Host ('  FAIL Decide-Reread（empty={0} own={1}/{2} unsure={3}/{4}）' -f $drEmpty.Kind, $drOwn.Kind, $drOwn.Confirmed, $drUnsure.Kind, $drUnsure.Confirmed) -ForegroundColor Red; $fail++ }
+  # 11k) 交叉重讀判定（純邏輯）：經過參照列再回本列重載後——空白＝沒報告；和參照列不同＝確認是本列自己的；還是參照列的字＝當沒報告（不記參照列的字）
+  $drEmpty = Decide-Ref '參照X' ''          # 重載後空的
+  $drOwn = Decide-Ref '參照X' '本列報告'     # 和參照列不同→本列自己的（即使和更上一列同句）
+  $drStale = Decide-Ref '參照X' '參照X'      # 還是參照列的字→本列沒載出自己的＝當沒報告
+  if ($drEmpty.Kind -eq 'empty' -and $drOwn.Kind -eq 'text' -and $drOwn.Confirmed -and $drStale.Kind -eq 'empty') { Write-Host '  OK  交叉重讀：空白=沒報告、和參照列不同=確認、還是參照列的字=當沒報告' -ForegroundColor Green } else { Write-Host ('  FAIL Decide-Ref（empty={0} own={1}/{2} stale={3}）' -f $drEmpty.Kind, $drOwn.Kind, $drOwn.Confirmed, $drStale.Kind) -ForegroundColor Red; $fail++ }
 
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   Write-Host ''

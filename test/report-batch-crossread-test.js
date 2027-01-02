@@ -3,51 +3,44 @@
 // 收取時本來就會等全文格載好（Read-RowText 會輪詢到文字穩定），所以「載入慢」的報告新舊版都等得到。
 // 真正的風險（coordinator）是：某列其實是空白、或全文格沒更新，還留著上一列的字，看起來「和上一列相同」，
 // 舊版就把上一列的舊報告當成這列自己的、記成收到（比漏收更難發現）。
-// 新版在「和上一列相同」時，先跳到一個內容不同的參照列、再跳回本列重載才定案：
-//   本列真的有報告（即使整串同句）→ 重載後和參照列不同 → 確認收到；
-//   本列其實空白／沒更新 → 重載後還是參照列的字 → 未能交叉確認（這位標 NEED_CHECK、不記完成），絕不當成這列自己的。
+// 新版（g）：每類找一個「內容和本類報告不同的參照列」並快取，之後每一同句列都先經過參照列、再回本列重載才讀。
+//   回本列讀到和參照列不同＝本列自己的（整串同句也能確認）；還是參照列的字或空的＝本列沒載出自己的＝當沒報告（不記參照列的字）。
+//   整類同句（找不到內容不同的參照列）＝照收、只標「整類同句」，不誤報需核對。
 'use strict';
 let fail = 0;
 const ok = (c, m) => { if (c) console.log('  OK  ' + m); else { console.log('  FAIL ' + m); fail++; } };
 
 const A = '報告全文 A（假）';
-// own=這列自己的報告（null＝其實沒有文字報告，全文格會留著上一列的字）；slow 只影響載入時間，收取會等到，不另設
-const rows = [
-  { own: A },                         // 0
-  { own: A },                         // 1 和上一列同一句，真的是這列自己的 → 要收
-  { own: null },                      // 2 空白列：全文格留著上一列舊字（A）
-  { own: '報告全文 B（假）' },         // 3 不同報告（載入慢也等得到）
-  { own: '報告全文 C（假）' },         // 4
-];
 
 // 全文格：選到有報告的列＝顯示那列的報告（收取會等到穩定）；選到空白列＝維持目前顯示（上一列舊字）。
-function makeBox() {
+function makeBox(rows) {
   let shown = '';
-  return (i) => { if (rows[i].own !== null) shown = rows[i].own; return shown; };  // 空白列不改 shown
+  return (i) => { if (rows[i].own !== null) shown = rows[i].own; return shown; };
 }
 
-// 舊：選到＝讀（已等穩定）＝收；和上一列相同也照收
-function collectOld() {
-  const box = makeBox();
+// 舊：選到＝讀＝收；和上一列相同也照收（會把空白列記成上一列的字）
+function collectOld(rows) {
+  const box = makeBox(rows);
   return rows.map((_, i) => { const t = box(i); return { row: i, text: t || null }; });
 }
 
-// 新：和上一列相同時，借一個內容不同的參照列、再回本列重載才定案
-function collectNew() {
-  const box = makeBox(); const out = []; let prev = '';
+// 新（g）：和上一列相同時，經過本類快取的參照列（內容不同）再回本列重載才定案
+function collectNew(rows) {
+  const box = makeBox(rows); const out = []; let prev = ''; let ref = undefined; // undefined=未找, null=整類同句
   for (let i = 0; i < rows.length; i++) {
     let t = box(i);
     if (t && t === prev) {
-      const cands = []; if (i < rows.length - 1) cands.push(i + 1); if (i > 0) cands.push(i - 1);
-      if (i !== 0) cands.push(0); if (i !== rows.length - 1) cands.push(rows.length - 1);
-      let awayTxt = t;
-      for (const a of [...new Set(cands)]) { awayTxt = box(a); if (awayTxt !== t) break; }  // 找內容不同的參照列
-      const iTxt = box(i);                                                                   // 跳回本列重載
-      if (awayTxt === t) out.push({ row: i, text: iTxt, unsure: true });        // 借不到不同的參照列：未能確認
-      else if (!iTxt) out.push({ row: i, text: null });                          // 重載後空的＝這列沒報告
-      else if (iTxt !== awayTxt) out.push({ row: i, text: iTxt });               // 和參照列不同＝這列自己的
-      else out.push({ row: i, text: iTxt, unsure: true });                       // 還是參照列的字＝未能確認
-      prev = box(i);
+      if (ref === undefined) {                                   // 本類第一次：找一個內容和本列不同的參照列
+        ref = null;
+        for (let a = 0; a < rows.length; a++) { if (a === i) continue; const ta = box(a); if (ta && ta !== t) { ref = { row: a, txt: ta }; break; } }
+        box(i);                                                   // 回本列
+      }
+      if (ref === null) { out.push({ row: i, text: t, allSame: true }); prev = t; continue; }  // 整類同句：照收、標註；prev 記已定案內容
+      if (ref.row === i) { ref = null; for (let a = 0; a < rows.length; a++) { if (a === i) continue; const ta = box(a); if (ta && ta !== t) { ref = { row: a, txt: ta }; break; } } box(i); if (ref === null) { out.push({ row: i, text: t, allSame: true }); prev = t; continue; } }  // 快取的參照列剛好是本列：為本列另找一個
+      box(ref.row);                                               // 先洗成參照列的字
+      const iTxt = box(i);                                        // 回本列重載
+      if (iTxt && iTxt !== ref.txt) { out.push({ row: i, text: iTxt }); prev = iTxt; }   // 和參照列不同＝本列自己的
+      else { out.push({ row: i, text: null }); prev = ''; }       // 空的或還是參照列的字＝當沒報告（不記參照列的字），prev 記空
       continue;
     }
     out.push({ row: i, text: t || null });
@@ -56,20 +49,27 @@ function collectNew() {
   return out;
 }
 
-const oldOut = collectOld();
-const newOut = collectNew();
+// 情境 1：有字列、同句列、空白列、不同報告混在一起
+const mixed = [{ own: A }, { own: A }, { own: null }, { own: '報告全文 B（假）' }, { own: '報告全文 C（假）' }];
+const oldOut = collectOld(mixed);
+const newOut = collectNew(mixed);
+ok(oldOut.filter((r, i) => mixed[i].own === null && r.text === A).length === 1, '舊版把空白列記成上一列的舊報告（1 列）');
+ok(newOut.filter((r, i) => mixed[i].own === null && r.text === A).length === 0, '新版沒有把舊報告記成空白列自己的');
+ok(newOut[1].text === A, '新版：真的和上一列同句的列仍收到');
+ok(newOut[2].text === null, '新版：空白列當沒報告（不記成上一列的舊字）');
+ok(newOut[3].text === '報告全文 B（假）' && newOut[4].text === '報告全文 C（假）', '新版：不同報告照收');
 
-// 舊版：第 2 列（空白）把上一列舊字 A 當成自己的報告收下
-const oldBad = oldOut.filter((r, i) => rows[i].own === null && r.text === A).length;
-ok(oldBad === 1, `舊版把空白列記成上一列的舊報告：${oldBad} 列（應為 1）`);
+// 情境 2：整類都同一句（找不到內容不同的參照列）→ 照收、每列標整類同句、都不丟
+const allSame = [{ own: A }, { own: A }, { own: A }, { own: A }];
+const asOut = collectNew(allSame);
+ok(asOut.every(r => r.text === A), '整類同句：每列都照收、不丟');
+ok(asOut.slice(1).every(r => r.allSame), '整類同句：同句列都標「整類同句」（不誤報需核對）');
 
-// 新版安全目標：沒有任何一列「被當成確認、內容卻是別列的字」
-const newSilentWrong = newOut.filter((r, i) => rows[i].own === null && r.text === A && !r.unsure).length;
-ok(newSilentWrong === 0, `新版沒有把舊報告當成空白列自己的、還記成收到（${newSilentWrong} 列，應為 0）`);
-ok(newOut[1].text === A && !newOut[1].unsure, '新版：真的和上一列同句的列仍收到、且是確認的');
-ok(newOut[2].text !== A || newOut[2].unsure, '新版：空白列不會被當成上一列的舊報告（空的或標未能確認）');
-ok(newOut[3].text === '報告全文 B（假）', '新版：不同報告照收');
-ok(newOut[4].text === '報告全文 C（假）', '新版：不同報告照收');
+// 情境 3：借到參照列後本列其實是空的（還顯示參照列的字）→ 當沒報告，不把參照列的字記進來
+const staleCase = [{ own: '報告全文 D（假）' }, { own: A }, { own: A }, { own: null }];
+const stOut = collectNew(staleCase);
+ok(stOut[3].text === null, '借到參照列後空白列＝當沒報告（不記參照列 D 或同句 A）');
+ok(stOut[3].text !== '報告全文 D（假）', '空白列絕不記成參照列的字');
 
 if (fail) { console.error(`\n${fail} 項失敗`); process.exit(1); }
 console.log('\n全部通過');
