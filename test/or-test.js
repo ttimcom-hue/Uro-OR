@@ -465,6 +465,7 @@ const server = http.createServer((req, res) => {
       assert.strictEqual(await ord(), '假丑,假寅', '新的手動順序算');
       assert.ok(/手動順序/.test(await p.textContent('main')) && await p.$('[data-act="erAuto"]'), '手動時標出來、可回到自動');
       await p.click('[data-act="erAuto"]'); assert.strictEqual(await ord(), '假寅,假丑', '回到自動'); }
+    assert.strictEqual(await p.evaluate(() => liveErU([{ s: '假', op: 'DJ', ad: '2026-12-31', ps: '13:03' }, { s: '假', op: 'DJ', ad: '2026-12-31', ps: '13:03' }, { s: '假', op: 'DJ', ad: '2026-12-31', ps: '14:00' }]).length), 2, '智慧手術室同一台兩列只算一台');
     // 智慧手術室查不到的急診刀移到已完成（2027-01-01 Tim），手動新增的不動，又查到就移回來
     { const L0 = db['er/list']; L0.items.push({ id: 'gone1', s: '假卯', p: 'PCNL', t: 'urgent', st: 'wait', ad: orLive.date, at: '03:00', src: '智慧手術室', lvK: '', ts: Date.now() + 9e3 }, { id: 'man1', s: '假辰', p: 'URS', t: 'general', st: 'wait', ad: orLive.date, at: '04:00', ts: Date.now() + 9e3 }); db['er/list'] = L0; orLive = Object.assign({}, orLive, { ts: Date.now() + 485 });
       await p.click('[data-act="tab"][data-k="plan"]'); await p.click('[data-act="tab"][data-k="er"]'); await p.waitForTimeout(800);
