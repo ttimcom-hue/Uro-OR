@@ -7,11 +7,15 @@ on:
     paths:
       - 'his-tools/report-batch/**'
       - 'test/ps-ast-check.ps1'
+      - 'test/report-batch-sum-sim.ps1'
+      - 'test/report-batch-sum-sim-test.js'
       - '.github/workflows/report-batch-selftest.yml'
   pull_request:
     paths:
       - 'his-tools/report-batch/**'
       - 'test/ps-ast-check.ps1'
+      - 'test/report-batch-sum-sim.ps1'
+      - 'test/report-batch-sum-sim-test.js'
       - '.github/workflows/report-batch-selftest.yml'
   workflow_dispatch:
 
@@ -54,3 +58,11 @@ jobs:
           Write-Host $out
           if ($out -match 'SMOKE-OK') { Write-Host 'launcher smoke passed' }
           else { Write-Error 'run-report-batch -SmokeTest did not report SMOKE-OK'; exit 1 }
+      - name: sum-sim under Windows PowerShell 5.1 (hospital runs 5.1, not pwsh7)
+        shell: cmd
+        env:
+          PWSH: powershell
+        run: |
+          rem Runs the full summary end-to-end sim (read menu -> finish one patient, incl. blank/lab-table/same-phrase/imaging rows)
+          rem under Windows PowerShell 5.1 -- the version the hospital actually runs. node is preinstalled on windows-latest.
+          node test\report-batch-sum-sim-test.js
