@@ -56,10 +56,11 @@ function Sim-BranchRow([int]$i) {   # branches 情境：讓各種列況都真的
   }
 }
 function Select-SumRow($win, $lv, [int]$i, [int]$x) { if ($Scenario -eq 'branches') { Sim-BranchRow $i } elseif ($Scenario -eq 'residue') { [RbHis]::OldText = [RbHis]::Text; [RbHis]::Text = ('報告第' + $i + '份（假）'); [RbHis]::ReadLag = 3 } else { [RbHis]::KeyToRow($lv, $i) }; return @{ Ok = $true; Sel = $i; Method = 'sim'; Focus = $true } }
-# 連續往下單步：模擬不在這裡測（回 $null 讓收取流程走上面的 Select-SumRow），真正的 Step-SumRow 會用到真輸入、假 RbHis 沒有
+# 連續往下單步／相對移動：模擬不在這裡測（回 $null／Ok=$false 讓收取流程走上面的 Select-SumRow），真正的 Step-SumRow/Move-Rel 會用到真輸入＋ListSel，假 RbHis 沒有
 function Step-SumRow($win, $lv, [int]$i, [int]$prevSel) { return $null }
-# 交叉重讀需要真輸入（RealKeyAbs）跳到參照列，假 RbHis 沒有：直接回「確認是這列自己的」，讓收取流程照走（真正的重讀在院內跑）
-function Reread-SumRow($win, $lv, [int]$i, [int]$n, [string]$fallback) { return @{ Kind = 'text'; Text = $fallback; Confirmed = $true; Sel = $i } }
+function Move-Rel($win, $lv, [int]$target, [int]$fromSel) { return @{ Ok = $false; Sel = $target } }
+# 交叉重讀需要真輸入相對跳相鄰列，假 RbHis 沒有 ListSel：直接回「兩方向確認、和上一列同文」，讓收取流程照走（真正的相對重讀由 node jumppath 測試＋院內驗證）
+function Reread-SumRow($win, $lv, [int]$i, [int]$n, [string]$fallback) { return @{ Kind = 'text'; Text = $fallback; Confirmed = $true; Same = $true; Sel = $i } }
 function Diag-List($lv, $rs, [int]$i) { return 'sim' }
 # 模擬不測實際選單載入（那需要真的下拉）：直接回目前假 qrylab 的種類清單當選單，總列數留空
 function Prime-Menu($c, [string[]]$times) { return @{ Totals = @{}; Menu = @([RbHis]::ComboItems($c.Category)) } }
