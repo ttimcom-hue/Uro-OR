@@ -6,10 +6,12 @@ on:
   push:
     paths:
       - 'his-tools/report-batch/**'
+      - 'test/ps-ast-check.ps1'
       - '.github/workflows/report-batch-selftest.yml'
   pull_request:
     paths:
       - 'his-tools/report-batch/**'
+      - 'test/ps-ast-check.ps1'
       - '.github/workflows/report-batch-selftest.yml'
   workflow_dispatch:
 
@@ -18,6 +20,16 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: PowerShell AST check (no keyword used as a command, e.g. (try{}catch{}))
+        shell: powershell
+        run: |
+          # Catches the 2027-01-02 in-hospital crash class: a language keyword parsed as a command
+          # (compiles fine, throws "'try' is not recognized..." only when that line runs).
+          $ErrorActionPreference = 'Continue'
+          try { $out = & .\test\ps-ast-check.ps1 *>&1 | Out-String } catch { $out = ($_ | Out-String) }
+          Write-Host $out
+          if ($out -match 'AST-OK') { Write-Host 'AST check passed' }
+          else { Write-Error 'PowerShell AST check failed (keyword used as command)'; exit 1 }
       - name: report-batch.ps1 -SelfTest (Windows PowerShell 5.1)
         shell: powershell
         run: |

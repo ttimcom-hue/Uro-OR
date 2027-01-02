@@ -48,4 +48,14 @@ o = run('nosel');
 assert.ok(/RESULT collected= /.test(o) && /沒有選到/.test(o), '選了種類沒選到要停止這位\n' + o);
 o = run('resume');
 assert.ok(/RESULT collected=90000002 /.test(o) && /DONE 90000001,90000002/.test(o) && /已經完成 1 位/.test(o), '重跑同一份名單從沒做完的接著跑\n' + o);
+// branches：讓 CI 真的把「讀選單→收完一位」整條跑過，含空白列、檢驗表格列、同句重讀、影像類重複去重
+// （2027-01-02 院內當機就是收報告主流程沒在 PS 5.1 實跑過；這個情境會執行 Report-TableRows 等分支）
+o = run('branches');
+assert.ok(/RESULT collected=90000001 /.test(o), 'branches：整條流程要能收完這一位不當掉\n' + o);
+assert.ok(/STAT[^\n]*\bOK=/.test(o), 'branches：要有正常收到的 OK 列\n' + o);
+assert.ok(/STAT[^\n]*\bNO_TEXT=/.test(o), 'branches：真的沒報告的列要標 NO_TEXT\n' + o);
+assert.ok(/STAT[^\n]*\bLAB_TABLE=/.test(o), 'branches：全文空但有檢驗表格的列要標 LAB_TABLE（會執行到 Report-TableRows）\n' + o);
+assert.ok(/STAT[^\n]*\bDUP=/.test(o), 'branches：同句重讀後重複的列要標 DUP\n' + o);
+assert.ok(/STAT[^\n]*DUP_影像類=/.test(o), 'branches：影像類和單項重複的只留單項、標 DUP_影像類\n' + o);
+assert.ok(!/ERROR/.test(o), 'branches：整條流程不得丟 ERROR（收報告主流程要在 PS 5.1 跑得過）\n' + o);
 console.log('病歷彙總模擬 ✓');
