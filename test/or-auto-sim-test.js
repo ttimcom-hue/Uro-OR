@@ -15,7 +15,7 @@ const claimAns = j => j.op === 'peek' || j.op === 'take' ? (claimDone ? { done: 
 srv.listen(0, '127.0.0.1', main);
 
 const hm = ms => { const d = new Date(Date.now() + ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
-function setup(okFile, times) {
+function setup(okFile, times, opt) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orauto-'));
   // 排程（Run）要先有「跑一次成功」的紀錄才會動作
   if (okFile) { fs.mkdirSync(path.join(dir, 'out'), { recursive: true }); fs.writeFileSync(path.join(dir, 'out', 'or-auto-ok.txt'), 'test'); }
@@ -23,13 +23,15 @@ function setup(okFile, times) {
   const out = path.join(dir, '手術工作表.txt');
   fs.writeFileSync(path.join(dir, 'or-sync-local.ini'), [
     'AutoOutFile = ' + out, 'TempFile = ' + out, 'OutDir = ' + path.join(dir, 'out'),
-    'UploadUrl = http://127.0.0.1:' + srv.address().port + '/exec', 'UploadKey = fakekey', 'AutoReactSec = 2', 'AutoSheetSec = 2', 'Clipboard = false', 'AutoTimes = ' + (times || hm(0)), ''].join('\n'), 'utf8');
+    'UploadUrl = http://127.0.0.1:' + srv.address().port + '/exec', 'UploadKey = fakekey', 'AutoReactSec = 2', 'AutoSheetSec = 2', 'Clipboard = false', 'AutoTimes = ' + (times || hm(0)), ...(opt && opt.sched === false ? [] : ['AutoSched = true']), ''].join('\n'), 'utf8');
   return dir;
 }
-function run(scenario, mode, day, okFile, times) {
-  const dir = setup(okFile === undefined ? mode === 'Run' : okFile, times);
+function run(scenario, mode, day, okFile, times, opt) {
+  const dir = setup(okFile === undefined ? mode.startsWith('Run') : okFile, times, opt);
+  if (opt && opt.days) { fs.mkdirSync(path.join(dir, 'out'), { recursive: true }); fs.writeFileSync(path.join(dir, 'out', 'or-auto-days.txt'), opt.days); }
   const a = ['-NoProfile', '-File', path.join(__dirname, 'or-auto-sim.ps1'), '-Dir', dir, '-Scenario', scenario, '-Mode', mode, '-Pwsh', pwsh];
   if (day) a.push('-Day', day);
+  if (opt && opt.kv) a.push('-Kv', opt.kv);
   const env = Object.assign({}, process.env, { NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost', POWERSHELL_TELEMETRY_OPTOUT: '1' });
   // 不能用 spawnSync：會卡住這裡的假上傳伺服器
   return new Promise((ok, no) => {
@@ -182,6 +184,22 @@ async function main() {
     claimDone = true; const nd = ups.length; claims.length = 0; r = await run('ok', 'Run');
     assert.ok(r.exit === 0 && /已經從 HIS 更新好了，這台不用跑/.test(r.log) && !r.queries.length && !r.events.some(e => /^countdown/.test(e)) && ups.length === nd && !claims.includes('take'), '別台成功過就不動：' + r.log.slice(-300));
     claimDone = false;
+
+    // 6i. 2027-01-02 Tim 改成手動開始：沒寫 AutoSched = true 的排程（已裝的 UroORAuto、or-auto-wait）什麼都不做
+    { const nu = ups.length; r = await run('ok', 'Run', '', undefined, undefined, { sched: false });
+      assert.ok(r.exit === 0 && /每天定時匯入已經關掉/.test(r.log) && !r.queries.length && ups.length === nu && !r.events.some(e => /^(invoke|click|countdown)/.test(e)), '排程關掉不動：' + r.log.slice(-300)); }
+    // 6j. 手動選天數（or-auto-run.bat）：明天起 2 天＋黃主任，不等沒人用、不倒數；記住選擇，下次不帶參數（調度板馬上更新）照上次
+    { r = await run('ok', 'Run,Now', '', true, undefined, { sched: false, kv: 'FromDay=1;NumDays=2' });
+      assert.strictEqual(r.exit, 0, r.log);
+      assert.deepStrictEqual(r.queries.filter(q => q.startsWith('科別查詢')), ['科別查詢|7530|' + roc(1) + '|', '科別查詢|7530|' + roc(2) + '|'], '明天起 2 天：' + r.queries);
+      assert.ok(r.queries.includes('醫師查詢|7530||830805') && /這次查 .* 起共 2 天/.test(r.log), r.log.slice(-400));
+      assert.ok(/off=1\s+n=2/.test(fs.readFileSync(path.join(r.dir, 'out', 'or-auto-days.txt'), 'utf8')), '記住選擇');
+      safe(r, '手動選天數');
+      const r2 = await run('ok', 'Run,Now', '', true, undefined, { sched: false, days: fs.readFileSync(path.join(r.dir, 'out', 'or-auto-days.txt'), 'utf8') });
+      assert.deepStrictEqual(r2.queries.filter(q => q.startsWith('科別查詢')).length, 2, '照上次 2 天：' + r2.queries);
+      assert.ok(r2.queries[0] === '科別查詢|7530|' + roc(1) + '|', '照上次從明天：' + r2.queries);
+      const r3 = await run('ok', 'Run,Now', '', true, undefined, { sched: false, kv: 'FromDay=abc' });
+      assert.ok(r3.exit === 2 && /看不懂日期/.test(r3.log) && !r3.queries.length, r3.log.slice(-200)); }
 
     // 7. 正式：逐日今天～後天、再查黃主任（日期清空），最後合併上傳
     const n1 = ups.length;
