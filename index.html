@@ -885,19 +885,25 @@ function liveAutoAdd(L,M){let ch=false;day.lvAuto=day.lvAuto||{};day.lvLk=day.lv
   day.cases.push(c);day.lvAuto[k]=c.id;day.lvLk[k]=c.id;M.set(i,c);ch=true});return ch}
 /* 29 房門診刀（2026-12-31 Tim：智慧手術室一有新刀表就馬上匯入調度板）：智慧手術室有、刀表上這位主治的 29 房刀比較少就補上（標 🤖），
    順序和預約時間照智慧手術室，不同步實際開始／結束；院內確認過今天名單（tdv）後不在名單、沒人動過的自動拿掉。day.lv29＝{列的鍵: 刀 id} */
+/* 29 房門診刀照 on 刀（預約）時間排（2027-01-02 Tim：「全部按照 on 刀的時間就好」）：沒寫時間的留在前一台後面；同時間照原本順序。HIS 匯入後、智慧手術室同步後都跑 */
+function r29Sort(cs){let ch=false;for(const r of LIVE_NO){let k='00:00';const L=cs.filter(c=>String(c.room)===r&&!c.eve&&!c.del).sort((a,b)=>(a.order||0)-(b.order||0)).map((c,i)=>{if(/^\d{1,2}:\d{2}$/.test(c.time||''))k=String(c.time).padStart(5,'0');return{c,k,i}});
+  L.sort((a,b)=>a.k.localeCompare(b.k)||a.i-b.i).forEach((x,j)=>{if(x.c.order!==j+1){x.c.order=j+1;ch=true}})}return ch}
+/* 29 房列的鍵不放時間：開刀後智慧手術室會把預計開始改成實際開始，放時間的話同一台會被當成新的一台重帶（時間變成實際開始） */
+const live29K=x=>['29',x.s||'',x.op||'',x.p||''].join('|');
 function live29Add(){if(!LIVE||!day||LIVE.date!==day.date)return false;const R=(LIVE.rooms||[]).filter(x=>LIVE_NO.has(liveRid(x.r))&&(!LIVE.tdv||x.td)&&x.s&&!/急|777|小夜/.test(x.t||''));
- day.lv29=day.lv29||{};let ch=false;const ks=new Set(R.map(liveRowK));
+ day.lv29=day.lv29||{};let ch=false;const ks=new Set(R.map(live29K));
+ for(const k of Object.keys(day.lv29)){if(ks.has(k))continue;const q=k.split('|'),x=R.find(x=>x.s===q[1]&&x.op===q[2]&&!day.lv29[live29K(x)]);if(x){day.lv29[live29K(x)]=day.lv29[k];delete day.lv29[k];ch=true}}   // 舊的鍵（含時間）換成新的，不重帶
  if(LIVE.tdv)for(const [k,id] of Object.entries(day.lv29)){if(ks.has(k))continue;const c=(day.cases||[]).find(x=>x.id===id&&x.src==='智慧手術室');delete day.lv29[k];ch=true;if(c&&!liveTouched(c)){day.cases=day.cases.filter(x=>x!==c);renum(c.room)}}
  const mine=new Set(Object.values(day.lv29)),byS={};for(const x of R.slice().sort((a,b)=>(a.ps||'').localeCompare(b.ps||'')))(byS[x.s]=byS[x.s]||[]).push(x);
  for(const [s,xs] of Object.entries(byS)){const has=(day.cases||[]).filter(c=>!c.del&&!c.eve&&LIVE_NO.has(String(c.room))&&!mine.has(c.id)&&liveSur(c.surgeon,s)).length;
-  xs.forEach((x,j)=>{const k=liveRowK(x);if(day.lv29[k]||j<has)return;const r=liveRid(x.r),c={id:nid(),date:day.date,room:r,hisRoom:r,surgeon:x.s,procs:[x.op||'（智慧手術室）'],spec:[],md:null,time:x.ps||'',clock:!!x.ps,opd:true,order:Math.max(0,...day.cases.filter(y=>String(y.room)===r&&!y.eve).map(y=>y.order||0))+1,src:'智慧手術室'};
+  xs.forEach((x,j)=>{const k=live29K(x);if(day.lv29[k]||j<has)return;const r=liveRid(x.r),c={id:nid(),date:day.date,room:r,hisRoom:r,surgeon:x.s,procs:[x.op||'（智慧手術室）'],spec:[],md:null,time:x.ps||'',clock:!!x.ps,opd:true,order:Math.max(0,...day.cases.filter(y=>String(y.room)===r&&!y.eve).map(y=>y.order||0))+1,src:'智慧手術室'};
    if(x.p)c.pt=ptag(x.p);day.cases.push(c);day.lv29[k]=c.id;ch=true})}
   /* 順序與預約時間照智慧手術室（2026-12-31 Tim：「順序時間可以從智慧手術室匯入，不需要實際開始結束時間、不用加班」；「智慧手術室是 HIS 匯入失敗時的備案」）：
     只改智慧手術室帶進來的刀；這天 HIS 已經有 29 房的刀就整間照 HIS（HIS 匯入時自動補的會合併成 HIS 那台）。不記實際開始／結束、不算加班和時間學習 */
  const his29=(day.cases||[]).some(c=>!c.del&&!c.eve&&LIVE_NO.has(String(c.room))&&c.src!=='智慧手術室');
  if(!his29)for(const [s,xs] of Object.entries(byS)){const cs=(day.cases||[]).filter(c=>!c.del&&!c.eve&&LIVE_NO.has(String(c.room))&&liveSur(c.surgeon,s)).sort((a,b)=>(a.time||'').localeCompare(b.time||'')||(a.order||0)-(b.order||0));
-  cs.forEach((c,j)=>{const t=xs[j]&&/^\d{2}:\d{2}$/.test(xs[j].ps||'')?xs[j].ps:'';if(t&&c.time!==t){c.time=t;c.clock=true;c.opd=true;ch=true}})}
- if(R.length&&!his29)for(const r of LIVE_NO)day.cases.filter(c=>String(c.room)===r&&!c.eve&&!c.del).sort((a,b)=>(a.time||'99').localeCompare(b.time||'99')||(a.order||0)-(b.order||0)).forEach((c,j)=>{if(c.order!==j+1){c.order=j+1;ch=true}});
+  cs.forEach((c,j)=>{const t=xs[j]&&/^\d{2}:\d{2}$/.test(xs[j].ps||'')?xs[j].ps:'';if(t&&!c.time){c.time=t;c.clock=true;c.opd=true;ch=true}})}   // 只補沒有時間的：第一次拿到的預約時間留著，開刀後改成實際開始的不蓋
+ if(r29Sort(day.cases||[]))ch=true;
  return ch}
 function liveIdx(){if(!liveOn())return null;liveSync();return LIVEX}
 const liveDone=v=>!!(v&&(v.ae||(v.as&&!(v.run&&day&&day.date===localISO()))));
@@ -1483,7 +1489,7 @@ function mergeCases(target,list,dels){dels=dels||[];const old=target.cases.slice
  /* 規定匯入時一定要整頁全選：這幾天的刀表上沒有的刀＝改期或刪除，移除（改期的刀 HIS 不會標刪除，只是不在當天名單上） */
  let removed=0;const keptOld=0;for(const o of old)if(!used.has(o))removed++;
  for(const nc of out.filter(c=>c._ins)){delete nc._ins;try{const rr=timeline({...target,cases:out.filter(c=>c!==nc)}).rooms.find(r=>r.id===nc.room);const x=rr&&rr.cases.find(y=>!y.c.fixed&&y.s>=T(nc.time));nc.order=x?x.c.order-0.5:Math.max(0,...out.filter(c=>c.room===nc.room&&c!==nc).map(c=>c.order||0))+1}catch(e){}}
- target.cases=out;for(const room of new Set(out.map(c=>c.room)))out.filter(c=>c.room===room&&!c.eve).sort((a,b)=>a.order-b.order).forEach((c,j)=>c.order=j+1);
+ target.cases=out;for(const room of new Set(out.map(c=>c.room)))out.filter(c=>c.room===room&&!c.eve).sort((a,b)=>a.order-b.order).forEach((c,j)=>c.order=j+1);r29Sort(out);
  return{n:out.length,kept,added,changed,removed,keptOld}}
 function addCases(byDate){const dates=Object.keys(byDate);if(!dates.length)return 0;const rep=$('#replace')?$('#replace').checked:true;let n=0;
  for(const d of dates){const target=d===day.date?day:(LS.get('days/'+d)||newDay(d));if(impFresh)target.cases=[];const others=impSur?target.cases.filter(c=>!impSur.has(c.surgeon)):null;if(others)target.cases=target.cases.filter(c=>impSur.has(c.surgeon));let merged=false;if(rep&&!target._rep&&target.cases.length){const r0=mergeCases(target,byDate[d],lastDelRows.filter(x=>x.date===d));n+=r0.n;mergeMsg=r0;impStats[d]=r0;target._rep=1;merged=true}else{if(rep&&!target._rep){target.cases=[];target._rep=1}const base={};for(const x of target.cases)base[x.room]=Math.max(base[x.room]||0,x.order||0);for(const c of byDate[d]){c.order+=base[c.room]||0;target.cases.push(c);n++}impStats[d]={n:byDate[d].length,fresh:true}}if(!merged)for(const room of new Set(target.cases.map(c=>c.room))){const sp=isSplit(target,room);if(!sp)continue;const cs=target.cases.filter(c=>c.room===room&&!c.eve).sort((a,b)=>(b.fixed?1:0)-(a.fixed?1:0)||((a.surgeon===sp.pm)-(b.surgeon===sp.pm))||a.order-b.order);cs.forEach((c,j)=>{c.order=j+1;if(c.surgeon===sp.pm&&c.add&&T(c.time)>=T(cfg.set.amEnd))c.add=false})}
