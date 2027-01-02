@@ -252,7 +252,7 @@ function Write-Audit([hashtable]$fields) {
 #   - 報告檔：在報告列表點某一份、下方顯示內容時，才寫出那一份 qrylab_*.txt（一份報告一個檔）
 # 程式只在 qrylab 視窗裡選選項、按查詢、逐列點報告；不登入、不打病歷號、不碰列印／結束、不切換病人。
 $His = @{ Process = 'qrylab'; IdMrn = 103; IdCategory = 64; IdTime = 63; IdQuery = 68; RowClickX = 160 }
-$RbVersion = '2027-01-02j'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
+$RbVersion = '2027-01-02k'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
 $script:UseForeground = [bool]$Foreground   # 預設背景貼鍵選列、不搶前景；加 -Foreground 才用真鍵盤（會搶前景）
 
 function Normalize-Opt([string]$s) {
@@ -1204,7 +1204,8 @@ function Report-TableRows($win, $mainList) {   # 只讀：數報告區裡「非�
   foreach ($h in @([RbHis]::Children($win))) {
     if (-not [RbHis]::IsWindowVisible($h)) { continue }
     $cls = [RbHis]::ClassOf($h); if ($cls -notmatch 'ListView20') { continue }
-    $areaRows += @{ Class = $cls; IsMain = ($h -eq $mainList); Count = (try { [RbHis]::ListCount($h) } catch { 0 }) }
+    $cnt0 = 0; try { $cnt0 = [RbHis]::ListCount($h) } catch { $cnt0 = 0 }
+    $areaRows += @{ Class = $cls; IsMain = ($h -eq $mainList); Count = $cnt0 }
   }
   return (Pick-TableRows $areaRows)
 }
@@ -1690,7 +1691,9 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
       if ($i -lt $ids.Count - 1) { Start-Sleep -Seconds $Cfg.FixedWaitSec }
       } catch {
         & $mark 'ERROR'; $skip++
-        Write-Host ('  第 {0} 位：在「{1}」出錯，記成 ERROR 跳過（{2}）' -f ($i + 1), $step, ($_.Exception.Message -replace '\s+', ' ')) -ForegroundColor Red
+        $errLn = try { [int]$_.InvocationInfo.ScriptLineNumber } catch { 0 }   # 行號＋最上層函式，方便一次定位，無病人資料
+        $errFn = try { (($_.ScriptStackTrace -split "`r?`n")[0] -replace '\s+', ' ').Trim() } catch { '' }
+        Write-Host ('  第 {0} 位：在「{1}」出錯，記成 ERROR 跳過（第 {2} 行 {3}：{4}）' -f ($i + 1), $step, $errLn, $errFn, ($_.Exception.Message -replace '\s+', ' ')) -ForegroundColor Red
         try { foreach ($w in @(Get-QryForms)) { [void](Close-Qry $w) } } catch {}
         if ($rows.Count -gt $saved) { $written = Save-Rows ($rows.GetRange($saved, $rows.Count - $saved)) $outCsv $runId; $saved = $rows.Count }
       }

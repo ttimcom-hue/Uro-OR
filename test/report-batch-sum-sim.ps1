@@ -9,7 +9,7 @@ foreach ($st in $ast.EndBlock.Statements) {
   if ($st -is [System.Management.Automation.Language.FunctionDefinitionAst]) { . ([ScriptBlock]::Create($st.Extent.Text)) }
   elseif ($st -is [System.Management.Automation.Language.AssignmentStatementAst] -and $st.Left.Extent.Text -match '^\$(Cfg|Sources|His|Inh|Sum|TwIdRe|SumLabels|script:DomErr)') { . ([ScriptBlock]::Create($st.Extent.Text)) }
 }
-$Cfg.OutDir = Join-Path ([IO.Path]::GetTempPath()) ('rbsim_' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $Cfg.OutDir | Out-Null; $Cats = ''; $Max = 0; $Deid = $false; $Yes = $true; $ListOnce = $false ; $Cfg.CatCatalog = Join-Path $Cfg.OutDir "cat.txt"
+$Cfg.OutDir = Join-Path ([IO.Path]::GetTempPath()) ('rbsim_' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $Cfg.OutDir | Out-Null; $Cats = ''; $Max = 0; $Deid = $false; $Yes = $true; $ListOnce = $false ; $Cfg.CatCatalog = Join-Path $Cfg.OutDir "cat.txt"; $Imaging = ($Scenario -eq 'branches')   # branches 情境才收影像類
 function Start-Sleep { }
 function Write-Audit($f) { $script:Audit += , $f }
 function Save-Rows($rows, $outCsv, $runId) { $script:Saved += @($rows); return $outCsv }
@@ -21,16 +21,19 @@ public static class RbHis {
   public static Dictionary<string,int> Counts = new Dictionary<string,int>(); public static int Listed = 0; public static string Text = "";
   public static string Mrn = ""; public static bool MrnVisible = true; public static int StaleReads = 0; public static string OldMrn = "";
   public static string IdCell = ""; public static string NameCell = ""; public static bool Visible = true; public static bool NoSelect = false;
+  public static int TableRows = 0;   // 報告區「檢驗表格」列數（id 202），全文空時用來分辨 LAB_TABLE vs NO_TEXT
   public static string[] ComboItems(IntPtr h) { return h.ToInt32() == 64 ? Cats : Times; }
   public static int ComboSel(IntPtr h) { return h.ToInt32() == 64 ? CatSel : TimeSel; }
   public static void SelectCombo(IntPtr h, int k) { if (NoSelect) return; if (h.ToInt32() == 64) CatSel = k; else TimeSel = k; }
   public static void ClickButton(IntPtr h) { if (h.ToInt32() == 68) { int n; Listed = Counts.TryGetValue(Cats[CatSel] + "|" + Times[TimeSel], out n) ? n : 0; } }
-  public static int ListCount(IntPtr h) { return Listed; }
+  public static int ListCount(IntPtr h) { return h.ToInt32() == 202 ? TableRows : Listed; }
+  public static string ClassOf(IntPtr h) { return h.ToInt32() == 202 ? "ListView20WndClass" : ""; }
+  public static int GetDlgCtrlID(IntPtr h) { return h.ToInt32(); }
   public static void KeyToRow(IntPtr h, int i) { Text = "假報告 " + Cats[CatSel] + " " + Times[TimeSel] + " 第" + i + "份 Impression: normal"; }
   public static string GetText(IntPtr h) { int v = h.ToInt32(); if (v == 50) return Text; if (v == 103) { if (StaleReads > 0) { StaleReads--; return OldMrn; } return Mrn; } if (v == 200) return IdCell; if (v == 201) return NameCell; return ""; }
   public static bool IsWindowVisible(IntPtr h) { return h.ToInt32() == 103 ? MrnVisible : Visible; }
   public static bool IsWindow(IntPtr h) { return true; }
-  public static IntPtr[] Children(IntPtr h) { return new IntPtr[] { new IntPtr(200), new IntPtr(201) }; }
+  public static IntPtr[] Children(IntPtr h) { return new IntPtr[] { new IntPtr(200), new IntPtr(201), new IntPtr(202) }; }
   public static IntPtr FindByText(IntPtr h, string t) { return IntPtr.Zero; }
   public static bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l) { return true; }
 }
@@ -41,7 +44,16 @@ function Close-Qry([IntPtr]$w = [IntPtr]::Zero) { $script:Closed++; $script:OldO
 function Get-QryTextBoxes([IntPtr]$w) { return @([IntPtr]50) }
 function Click-Row([IntPtr]$lv, [int]$i, [int]$x) { [RbHis]::KeyToRow($lv, $i); return $true }
 # 選列（院內用 Win32 算座標＋真輸入）：模擬直接選到第 i 列、換成那一列的全文
-function Select-SumRow($win, $lv, [int]$i, [int]$x) { [RbHis]::KeyToRow($lv, $i); return @{ Ok = $true; Sel = $i; Method = 'sim'; Focus = $true } }
+function Sim-BranchRow([int]$i) {   # branches 情境：讓各種列況都真的走一遍（空白列、檢驗表格、同句、影像類重複）
+  $cat = [RbHis]::Cats[[RbHis]::CatSel]; [RbHis]::TableRows = 0
+  switch ($cat) {
+    'Ｘ光'   { [RbHis]::Text = 'RPT-A' }                                                      # 第0列 OK、第1列同句→重讀→DUP
+    '核醫'   { if ($i -eq 0) { [RbHis]::Text = ''; [RbHis]::TableRows = 3 } else { [RbHis]::Text = '' } }   # 第0列檢驗表格 LAB_TABLE、第1列真的沒報告 NO_TEXT
+    '影像類' { [RbHis]::Text = 'RPT-A' }                                                      # 和 Ｘ光 第0列重複 → DUP_影像類
+    default  { [RbHis]::Text = '假報告 ' + $cat + ' 第' + $i + '份' }
+  }
+}
+function Select-SumRow($win, $lv, [int]$i, [int]$x) { if ($Scenario -eq 'branches') { Sim-BranchRow $i } else { [RbHis]::KeyToRow($lv, $i) }; return @{ Ok = $true; Sel = $i; Method = 'sim'; Focus = $true } }
 # 連續往下單步：模擬不在這裡測（回 $null 讓收取流程走上面的 Select-SumRow），真正的 Step-SumRow 會用到真輸入、假 RbHis 沒有
 function Step-SumRow($win, $lv, [int]$i, [int]$prevSel) { return $null }
 # 交叉重讀需要真輸入（RealKeyAbs）跳到參照列，假 RbHis 沒有：直接回「確認是這列自己的」，讓收取流程照走（真正的重讀在院內跑）
@@ -57,6 +69,13 @@ function Wait-QryOpen {
   [RbHis]::CatSel = 1; [RbHis]::Times = @('本院區已完成', '所有院區已完成(2年內)', '所有院區已完成(2年以上)'); [RbHis]::TimeSel = 0
   [RbHis]::Counts.Clear(); [RbHis]::Counts['全部類別|所有院區已完成(2年內)'] = 2; [RbHis]::Counts['全部類別|所有院區已完成(2年以上)'] = 1; [RbHis]::Counts['病理|所有院區已完成(2年內)'] = 1; [RbHis]::Counts['Ｘ光|所有院區已完成(2年內)'] = 1; [RbHis]::Counts['Ｘ光|所有院區已完成(2年以上)'] = 1; [RbHis]::Counts['生化|所有院區已完成(2年內)'] = 5
   [RbHis]::Text = '上一位的假報告'; [RbHis]::Mrn = $script:PageMrn; [RbHis]::MrnVisible = $true; [RbHis]::IdCell = ''; [RbHis]::NameCell = ''; [RbHis]::NoSelect = ($Scenario -eq 'nosel')
+  if ($Scenario -eq 'branches') {   # 整條收取流程都走到：單項收取、同句重讀、空白列、檢驗表格、影像類重複去重
+    [RbHis]::Cats = @('全部類別', 'Ｘ光', '核醫', '影像類'); [RbHis]::CatSel = 1
+    [RbHis]::Counts.Clear()
+    [RbHis]::Counts['Ｘ光|所有院區已完成(2年內)'] = 2
+    [RbHis]::Counts['核醫|所有院區已完成(2年內)'] = 2
+    [RbHis]::Counts['影像類|所有院區已完成(2年內)'] = 1
+  }
   switch ($Scenario) {
     'stale' { [RbHis]::StaleReads = 3; [RbHis]::OldMrn = '90000099' }
     'other' { [RbHis]::Mrn = '90000099' }
@@ -128,4 +147,6 @@ $collected = @($okRows | ForEach-Object { $_.PatientId } | Select-Object -Unique
 $doneNow = @(Get-Content -LiteralPath (Join-Path $Cfg.OutDir 'exam-reports_summary_research_IRB-TEST-1_done_v8_all.txt') -ErrorAction SilentlyContinue) -join ','
 Remove-Item -LiteralPath $Cfg.OutDir -Recurse -Force
 "DONE $doneNow"
+$byStat = @{}; foreach ($r in $script:Saved) { $s = ([string]$r.Status) -replace '[（(｜].*$', ''; if ($s) { $byStat[$s] = 1 + [int]$byStat[$s] } }
+"STAT " + (($byStat.GetEnumerator() | Sort-Object Name | ForEach-Object { $_.Key + '=' + $_.Value }) -join ' ')
 "RESULT collected=$collected lab=$($script:LabClicks) closed=$($script:Closed) state=$($script:State) audit=$($script:Audit.Count)"
