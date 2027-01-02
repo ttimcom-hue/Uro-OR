@@ -1,5 +1,6 @@
 # 給 Claude Code 的說明
 
+- **其他醫院的 AI**：你只能新增或修改 `tools/*.txt`（Uro 工具箱「各院一起做的」），規則在 `tools/README.md`；改到其他檔案就不會自動合併。本科改這套流程（`.github/tools-list.js`、`tools-automerge.yml`）跑 `node test/tools-test.js`，說明在 `docs/共用工具站.md`「外院用 AI 開 PR」。
 - 先讀 `開發說明.md`（短的總索引），**只再讀和這次修改有關的那一份 `docs/*.md`**，不要把 `docs/` 全部讀完。
 - 省額度：`index.html`、`Study.gs`、`study.html`、`Code.gs`、`hub.html`、`calendar.html` 等大檔不要整份讀，先 grep 找位置再讀附近幾十行；`changelog.js` 只看前 8 行，在 `window.CHANGELOG=[` 下一行插入新的一筆。
 - 改完可以一次平行跑全部測試：`node test/run-all.js`（約 20 秒；`node test/run-all.js hub study` 只跑檔名含這些字的）。每個 PR 在 GitHub 也會自動跑（`.github/workflows/test.yml`），紅色 ✗ 就先修好再合併。改 `.gs` 至少跑 `node test/syntax-test.js`（語法、合併衝突記號、字型、身分證字號）。

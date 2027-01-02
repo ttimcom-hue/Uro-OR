@@ -1,0 +1,25 @@
+# 本科自己合併（不是自動合併）改到 tools/*.txt 時，也要更新 tools/list.json。
+# 自動合併用的是 GITHUB_TOKEN，不會觸發這支；那邊自己會更新。
+name: 更新工具箱清單
+on:
+  push:
+    branches: [main]
+    paths: ['tools/*.txt']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          node .github/tools-list.js --write
+          if ! git diff --quiet -- tools/list.json; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898333+github-actions[bot]@users.noreply.github.com'
+            git add tools/list.json
+            git commit -m 'Uro 工具箱：更新各院一起做的工具清單'
+            git push
+          fi
