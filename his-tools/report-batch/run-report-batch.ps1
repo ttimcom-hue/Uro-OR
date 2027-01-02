@@ -34,28 +34,33 @@ function Load-LastCats {
   return @($KnownExamCats)   # 沒存過＝預設全勾
 }
 function Save-LastCats([string[]]$names) { try { Set-Content -LiteralPath $LastCatsFile -Value @($names) -Encoding UTF8 } catch {} }
+$LastImagingFile = Join-Path $root 'last-imaging.txt'   # 記住上次有沒有勾「影像類」（預設不勾）
+function Load-LastImaging { try { if (Test-Path -LiteralPath $LastImagingFile) { return ((Get-Content -LiteralPath $LastImagingFile -Encoding UTF8 | Select-Object -First 1).Trim() -eq '1') } } catch {}; return $false }
+function Save-LastImaging([bool]$on) { try { Set-Content -LiteralPath $LastImagingFile -Value $(if ($on) { '1' } else { '0' }) -Encoding UTF8 } catch {} }
 # 勾選類別的小視窗。-NoShow（CI 冒煙測試用）只建控制項、讀勾選值、算 -Cats，不 ShowDialog。回傳 @{Ok;Arg;Checked} 或 $null（取消）。
-function Show-CatPicker([string[]]$preChecked, [switch]$NoShow) {
+function Show-CatPicker([string[]]$preChecked, [switch]$NoShow, [bool]$preImaging = $false) {
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
   $pre = if ($preChecked) { @($preChecked) } else { @($KnownExamCats) }
   $d = New-Object System.Windows.Forms.Form
   $d.Text = '要收哪些檢查類別'; $d.StartPosition = 'CenterParent'; $d.FormBorderStyle = 'FixedDialog'; $d.MaximizeBox = $false; $d.MinimizeBox = $false
-  $d.ClientSize = New-Object System.Drawing.Size(360, 430)
-  $clb = New-Object System.Windows.Forms.CheckedListBox; $clb.Location = New-Object System.Drawing.Point(12, 12); $clb.Size = New-Object System.Drawing.Size(336, 330); $clb.CheckOnClick = $true
+  $d.ClientSize = New-Object System.Drawing.Size(360, 478)
+  $clb = New-Object System.Windows.Forms.CheckedListBox; $clb.Location = New-Object System.Drawing.Point(12, 12); $clb.Size = New-Object System.Drawing.Size(336, 320); $clb.CheckOnClick = $true
   foreach ($k in $KnownExamCats) { [void]$clb.Items.Add($k, ($pre -contains $k)) }
   $d.Controls.Add($clb)
-  $mk = { param($txt, $x, $act) $b = New-Object System.Windows.Forms.Button; $b.Text = $txt; $b.Location = New-Object System.Drawing.Point($x, 352); $b.Size = New-Object System.Drawing.Size(84, 30); $b.Add_Click($act); $d.Controls.Add($b); return $b }
+  $mk = { param($txt, $x, $act) $b = New-Object System.Windows.Forms.Button; $b.Text = $txt; $b.Location = New-Object System.Drawing.Point($x, 340); $b.Size = New-Object System.Drawing.Size(84, 30); $b.Add_Click($act); $d.Controls.Add($b); return $b }
   [void](& $mk '全選' 12 { for ($i = 0; $i -lt $clb.Items.Count; $i++) { $clb.SetItemChecked($i, $true) } })
   [void](& $mk '全不選' 100 { for ($i = 0; $i -lt $clb.Items.Count; $i++) { $clb.SetItemChecked($i, $false) } })
   [void](& $mk '回到預設' 188 { for ($i = 0; $i -lt $clb.Items.Count; $i++) { $clb.SetItemChecked($i, $true) } })
-  $ok = New-Object System.Windows.Forms.Button; $ok.Text = '確定'; $ok.Location = New-Object System.Drawing.Point(276, 390); $ok.Size = New-Object System.Drawing.Size(72, 30); $ok.DialogResult = 'OK'; $d.Controls.Add($ok); $d.AcceptButton = $ok
-  $cancel = New-Object System.Windows.Forms.Button; $cancel.Text = '取消'; $cancel.Location = New-Object System.Drawing.Point(196, 390); $cancel.Size = New-Object System.Drawing.Size(72, 30); $cancel.DialogResult = 'Cancel'; $d.Controls.Add($cancel); $d.CancelButton = $cancel
-  $lbl = New-Object System.Windows.Forms.Label; $lbl.Text = '影像類和檢驗類不在這裡（檢驗之後用另一個模式收）'; $lbl.Location = New-Object System.Drawing.Point(12, 394); $lbl.Size = New-Object System.Drawing.Size(180, 30); $lbl.ForeColor = [System.Drawing.Color]::Gray; $d.Controls.Add($lbl)
+  # 影像類：彙總檢視（CT、超音、乳房、核醫、X光…放在一起看），預設不勾；勾了會一起收，和上面單項重複的報告只留單項那份
+  $cbImg = New-Object System.Windows.Forms.CheckBox; $cbImg.Text = '也收「影像類」（影像彙總檢視；和單項重複的只留一份）'; $cbImg.Location = New-Object System.Drawing.Point(12, 380); $cbImg.Size = New-Object System.Drawing.Size(336, 24); $cbImg.Checked = $preImaging; $d.Controls.Add($cbImg)
+  $lbl = New-Object System.Windows.Forms.Label; $lbl.Text = '檢驗類不在這裡（檢驗之後用另一個模式收）'; $lbl.Location = New-Object System.Drawing.Point(12, 408); $lbl.Size = New-Object System.Drawing.Size(250, 24); $lbl.ForeColor = [System.Drawing.Color]::Gray; $d.Controls.Add($lbl)
+  $ok = New-Object System.Windows.Forms.Button; $ok.Text = '確定'; $ok.Location = New-Object System.Drawing.Point(276, 438); $ok.Size = New-Object System.Drawing.Size(72, 30); $ok.DialogResult = 'OK'; $d.Controls.Add($ok); $d.AcceptButton = $ok
+  $cancel = New-Object System.Windows.Forms.Button; $cancel.Text = '取消'; $cancel.Location = New-Object System.Drawing.Point(196, 438); $cancel.Size = New-Object System.Drawing.Size(72, 30); $cancel.DialogResult = 'Cancel'; $d.Controls.Add($cancel); $d.CancelButton = $cancel
   $readChecked = { @($clb.CheckedItems | ForEach-Object { [string]$_ }) }
-  if ($NoShow) { $chk = & $readChecked; $d.Dispose(); return @{ Ok = $true; Checked = $chk; Arg = (Get-CatArg $chk $KnownExamCats).Arg } }
-  $res = $d.ShowDialog(); $chk = & $readChecked; $d.Dispose()
+  if ($NoShow) { $chk = & $readChecked; $img = [bool]$cbImg.Checked; $d.Dispose(); return @{ Ok = $true; Checked = $chk; Arg = (Get-CatArg $chk $KnownExamCats).Arg; Imaging = $img } }
+  $res = $d.ShowDialog(); $chk = & $readChecked; $img = [bool]$cbImg.Checked; $d.Dispose()
   if ($res -ne 'OK') { return $null }
-  return @{ Ok = $true; Checked = $chk; Arg = (Get-CatArg $chk $KnownExamCats).Arg }
+  return @{ Ok = $true; Checked = $chk; Arg = (Get-CatArg $chk $KnownExamCats).Arg; Imaging = $img }
 }
 function Show-Gui {
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -96,11 +101,16 @@ function Show-Gui {
   $l = Add-Ctl (New-Object System.Windows.Forms.Label) 10 ($y + 4) 120 24; $l.Text = '   檢查種類'
   $tbCats = Add-Ctl (New-Object System.Windows.Forms.TextBox) 130 $y 226 28
   $last = Load-LastCats; $tbCats.Text = (Get-CatArg $last $KnownExamCats).Arg   # 帶入上次勾選（全勾＝空白＝所有檢查）
+  $script:WantImaging = (Load-LastImaging)   # 影像類（彙總檢視），預設不勾
   $bPick = Add-Ctl (New-Object System.Windows.Forms.Button) 362 ($y - 1) 68 30; $bPick.Text = '勾選…'
   $bPick.Add_Click({
       $cur = if ($tbCats.Text.Trim()) { @(($tbCats.Text -replace '[，、]', ',') -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { @($KnownExamCats) }
-      $r = Show-CatPicker $cur
-      if ($r) { $tbCats.Text = $r.Arg; Save-LastCats $r.Checked; if ($r.Arg) { $note.Text = '只收勾的類別：' + $r.Arg } else { $note.Text = '收所有檢查類別（每位讀自己的選單）' } }
+      $r = Show-CatPicker $cur -preImaging $script:WantImaging
+      if ($r) {
+        $tbCats.Text = $r.Arg; Save-LastCats $r.Checked; $script:WantImaging = [bool]$r.Imaging; Save-LastImaging $script:WantImaging
+        $base = if ($r.Arg) { '只收勾的類別：' + $r.Arg } else { '收所有檢查類別（每位讀自己的選單）' }
+        $note.Text = $base + $(if ($script:WantImaging) { '；另收影像類（和單項重複的只留一份）' } else { '' })
+      }
     })
   $l3 = Add-Ctl (New-Object System.Windows.Forms.Label) 440 ($y - 2) 195 48; $l3.Text = '按「勾選…」挑要收的檢查類別，或直接打（逗號分隔）。留空白＝所有檢查（不含檢驗類，每位讀自己的選單）。沒分類的會先照收並標「新種類」'; $l3.ForeColor = [System.Drawing.Color]::Gray
   $y += 38
@@ -146,10 +156,12 @@ function Show-Gui {
       $rs = [string]$cbReason.SelectedItem; $pick = $(if ($Reasons -contains $rs) { $rs } else { 'manual' })
       $n = [Math]::Min($ids.Count, $max)
       $catShow = if ($tbCats.Text.Trim()) { $tbCats.Text.Trim() } else { '所有檢查（不含檢驗類）' }
+      if ($script:WantImaging) { $catShow += '＋影像類（重複的只留一份）' }
       $msg = "用途：{0}（{1}）`n調閱理由：{2}（套用到每一位）`n檢查種類：{4}`n人數：{3} 位`n`n確定開始？" -f $(if ($rRes.Checked) { '研究' } else { '臨床' }), $(if ($purpose) { $purpose } else { '未填說明' }), $rs, $n, $catShow
       if ([System.Windows.Forms.MessageBox]::Show($f, $msg, '開始前請確認', 'YesNo', 'Question') -ne 'Yes') { return }
       $a = @('-Summary', '-Max', [string]$max, '-PickReason', $pick, '-Yes', '-ListOnce', '-List', (Save-TempList $ids)) + $a
       $cs = ($tbCats.Text -replace '[，、]', ',').Trim(); if ($cs) { $a += @('-Cats', $cs) }
+      if ($script:WantImaging) { $a += '-Imaging' }
     } elseif ($mode -eq 'sumfollow') {
       $a = @('-SumFollow') + $a; if ($ids.Count) { $a += @('-ListOnce', '-List', (Save-TempList $ids)) }
     } else {
@@ -171,7 +183,8 @@ if ($args -contains '-SmokeTest') {
   $gAll = Get-CatArg $KnownExamCats $KnownExamCats; if ($gAll.Arg -ne '' -or -not $gAll.All) { $ok = $false; Write-Host 'SMOKE Get-CatArg all FAIL' }
   $gSub = Get-CatArg @('CT', '病理') $KnownExamCats; if ($gSub.Arg -ne 'CT,病理' -or $gSub.All) { $ok = $false; Write-Host ('SMOKE Get-CatArg subset FAIL arg=' + $gSub.Arg) }
   $gNone = Get-CatArg @() $KnownExamCats; if (-not $gNone.None) { $ok = $false; Write-Host 'SMOKE Get-CatArg none FAIL' }
-  try { $p = Show-CatPicker @('CT', '超音') -NoShow; if (-not $p -or $p.Arg -ne 'CT,超音') { $ok = $false; Write-Host ('SMOKE picker FAIL arg=' + $(if ($p) { $p.Arg } else { 'null' })) } } catch { $ok = $false; Write-Host ('SMOKE picker threw: ' + $_.Exception.Message) }
+  try { $p = Show-CatPicker @('CT', '超音') -NoShow; if (-not $p -or $p.Arg -ne 'CT,超音' -or $p.Imaging) { $ok = $false; Write-Host ('SMOKE picker FAIL arg=' + $(if ($p) { $p.Arg } else { 'null' }) + ' img=' + $(if ($p) { $p.Imaging } else { '?' })) } } catch { $ok = $false; Write-Host ('SMOKE picker threw: ' + $_.Exception.Message) }
+  try { $pi = Show-CatPicker @('CT') -NoShow -preImaging $true; if (-not $pi -or -not $pi.Imaging) { $ok = $false; Write-Host 'SMOKE picker 影像類預勾 FAIL' } } catch { $ok = $false; Write-Host ('SMOKE picker img threw: ' + $_.Exception.Message) }
   if ($ok) { Write-Host 'SMOKE-OK' } else { Write-Host 'SMOKE-FAIL' }
   return
 }
