@@ -907,12 +907,14 @@ function liveRm(id){if(LIVE_NO.has(String(id)))return'';const cs=(day&&day.cases
  return`<span class="lvr${run?' run':''}" title="智慧手術室：${d}/${cs.length} 台完成">${run?'🔴 '+esc(run.as):d===cs.length?'✅':`⏳ ${d}/${cs.length}`}</span>`}
 /* 急診刀分頁同步：智慧手術室的本科急診刀對到急診刀表（先認 e.lvK，再認同主治＋術式）；排了房 → 已排房、完成 → 完成（只在智慧手術室那邊變了才改）；對不到、還沒完成的自動加一筆（送單日＋送單時＋主治和 HIS 匯入同一套辨識，之後貼 HIS 不會重複） */
 const liveErK=q=>[q.s,q.op,q.ad||'',q.ps||''].join('|');
+/* 智慧手術室偶爾同一台出現兩列（主治、術式、開單日期時間都一樣）：只算一台，不然會多一台「下面沒有」（2027-01-02 Tim） */
+function liveErU(a){const k=new Set();return (a||[]).filter(q=>{const x=liveErK(q)+'|'+(q.p||'');if(k.has(x))return false;k.add(x);return true})}
 const liveErT=t=>/777/.test(t||'')?'s777':/插/.test(t||'')?'insert':/緊急/.test(t||'')?'urgent':'general';
 /* 急診刀不看調度板正在看哪一天：智慧手術室有今天的資料就同步（2026-12-30 Tim：急診刀還是空白） */
 const liveToday=()=>!!(LIVE&&Array.isArray(LIVE.rooms)&&LIVE.date===localISO()&&!window.OR_SITE);
 /* 急診刀同步（2026-12-30 Tim：兩台在等，急診刀頁閃一下就變 0 台）：「未完成」不算完成；已完成的那台只能用上次記的 lvK 對（不靠主治＋術式猜，免得把同主治同術式還在等的標成完成）；申請日不同就不算同一台；之前被同步標成完成、現在智慧手術室說還沒完成的改回來 */
 const liveErDone=st=>/完成|結束/.test(st||'')&&!/未/.test(st||''),liveErCx=st=>/取消|刪除|停刀|作廢|退單|退回|改期|撤/.test(st||'')&&!/未/.test(st||'');
-function liveErSync(){if(!liveToday()||!gsOn())return false;const Q=(LIVE.erq||[]).filter(q=>!liveErCx(q.st));const I=(ERS.items||[]).filter(e=>!e.del);let ch=false;
+function liveErSync(){if(!liveToday()||!gsOn())return false;const Q=liveErU(LIVE.erq).filter(q=>!liveErCx(q.st));const I=(ERS.items||[]).filter(e=>!e.del);let ch=false;
  /* 智慧手術室自動加的急診刀、來源已經沒有了（取消、改期、對錯）：沒人動過就拿掉；人工加的不動（2026-12-30 Tim：謝醫師沒有急診刀卻說有） */
  /* 來源改記在 src，備註不寫「智慧手術室」（2026-12-30 Tim）；舊的搬過去 */
  for(const e of I)if(e.n==='智慧手術室'){e.src='智慧手術室';e.n='';ch=true}
@@ -960,12 +962,12 @@ function liveNone(){if(!day||day.date!==localISO()||window.OR_SITE||!gsOn())retu
 function liveCard(){const h=liveCard0();return h&&LIVE&&(LIVE.pcs||[]).length?h+livePcs():h}
 function liveCard0(){if(!LIVE)return liveNone();if(day&&day.date<localISO())return livePastCard();if(!day||day.date!==localISO())return'';if(LIVE.date!==day.date)return LIVE.date<day.date?`<p class="card note" id="liveCard" style="padding:6px 12px">📡 各房即時進度：今天還沒有資料（最後一次是 ${esc(fmtTs(LIVE.ts))}）。${liveWhy()}</p>`:'';
  const X=liveIdx(),age=(Date.now()-LIVE.ts)/6e4,run=[...new Set(X.L.filter(c=>c.run).map(c=>'R'+c.rid))].sort((a,b)=>a.localeCompare(b,'zh-Hant',{numeric:true}));
- const tot=X.L.length,dn=X.L.filter(c=>c.ae||(c.as&&!c.run)).length,eq=(LIVE.erq||[]).filter(e=>!liveErDone(e.st)&&!liveErCx(e.st)).length,er=(LIVE.er||[]).length;
+ const tot=X.L.length,dn=X.L.filter(c=>c.ae||(c.as&&!c.run)).length,eq=liveErU(LIVE.erq).filter(e=>!liveErDone(e.st)&&!liveErCx(e.st)).length,er=(LIVE.er||[]).length;
  const U=X.un.filter(c=>!/急|777/.test(c.t||'')),un=U.map(liveUnRow).join('');
  const head=`📡 <b>即時進度</b> ${esc(fmtTs(LIVE.ts))}${LIVE.pub?' <span class="note">（沒登入只能看；急診刀、寫回刀表要登入）</span>':''}${LIVE.pc?` <span class="note">${esc(LIVE.pc)}</span>`:''}${age>20?` <b style="color:var(--red)">超過 ${Math.round(age)} 分鐘沒更新</b>`:''} · ${tot?`完成 ${dn}/${tot} 台${run.length?` · 手術中 ${esc(run.join('、'))}`:''}`:'還沒有今天的開刀進度'}${eq||er?` · <a href="#" data-act="tab" data-k="er">🚑 急診 ${eq} 台${er?`（${er} 台等太久）`:''}</a>`:''}${age>20?`<span style="display:block;color:var(--red)">${liveWhy()}</span>`:''}`;
  return un?`<details class="card note" id="liveCard" style="padding:6px 12px"><summary>${head} · 另 ${U.length} 台調度板上沒有，點開看原因 ▸</summary><div style="padding-left:12px">${un}</div></details>`:`<p class="card note" id="liveCard" style="padding:6px 12px">${head}</p>`}
 /* 急診刀分頁：智慧手術室的急診刀（排隊、升級、粗估等候），對得到的急診刀卡也標上 */
-function liveErq(){return liveToday()?(LIVE.erq||[]).filter(e=>!liveErDone(e.st)&&!liveErCx(e.st)):[]}
+function liveErq(){return liveToday()?liveErU(LIVE.erq).filter(e=>!liveErDone(e.st)&&!liveErCx(e.st)):[]}
 /* 等候推估（院內算好的 q 前面幾台、eta 分鐘）：寫成「預估幾點接」，從上傳時間起算（2026-12-30 Tim：看不到什麼時候 on 刀） */
 const liveClk=m=>{const d=new Date((LIVE&&LIVE.ts||Date.now())+m*6e4);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
 const liveWait=e=>(liveErDone(e.st)||liveErCx(e.st)||(e.r&&e.r!=='ER'&&!/未/.test(e.st||'')))?'':(e.q>=0&&e.eta>=0?`前面約 <b>${e.q}</b> 台・預估 <b>${liveClk(e.eta)}${e.eta2>e.eta?'～'+liveClk(e.eta2):''}</b> 接（估計）`:`等多久無法推估（${e.ps&&e.ps!=='00:00'?'院內程式還沒更新，或全院急診刀讀不到':'智慧手術室沒有申請時間'}）`);
