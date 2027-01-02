@@ -80,7 +80,7 @@ textarea.code{font:13.5px/1.55 ui-monospace,Consolas,monospace;white-space:pre;o
 <script>window.AUTH_NOTE="任何 Google 帳號都可以。登入後就能放作品、改別人的作品、建讀書網站；不會公開你的 email。"</script>
 <script src="site.js?v=1" onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/ttimcom-hue/Uro-OR@main/site.js';document.head.appendChild(s)"></script>
 <script src="auth.js?v=1"></script>
-<script src="open-tools.js?v=8"></script>
+<script src="open-tools.js?v=9"></script>
 <script>
 {
 const SYNC_URL=((typeof location!=='undefined'&&/^(localhost|127\.0\.0\.1)$/.test(location.hostname))?'https://script.google.com/macros/s/LOCAL-TEST/exec':'https://script.google.com/macros/s/AKfycbyW-2Q_et8fXF4M45GVlxj8fJuCbRhTixBEg7UWA-xCku2AVWGCuvFE9M_W0WJoKayvAg/exec');
@@ -192,7 +192,7 @@ async function packF(F){F=[...F];const H1=F.filter(f=>/\.html?$/i.test(f.name)),
 /* ---------- 刀房版 ---------- */
 const names=s=>String(s||'').split(/[、,，\n]/).map(x=>x.trim()).filter(Boolean);
 function vBoard(){
- const demo='<a class="btn g" href="index.html?demo=1">試用刀房</a><a class="btn g" href="roster.html?demo=1">試用排班</a><a class="btn g" href="calendar.html?demo=1">試用行事曆</a><a class="btn g" href="meeting.html?demo=1">試用科會</a>';
+ const demo='<a class="btn g" href="portal.html?site=try">試用科務入口</a><a class="btn g" href="index.html?demo=1">試用刀房</a><a class="btn g" href="roster.html?demo=1">試用排班</a><a class="btn g" href="calendar.html?demo=1">試用行事曆</a><a class="btn g" href="meeting.html?demo=1">試用科會</a>';
  const list=H().map(h=>{const u=`index.html?site=${encodeURIComponent(h.code)}`;return `<section class="card" style="margin-bottom:14px"><h3>${esc(h.name)} ${esc(h.dept)}</h3>
  <div class="row"><a class="btn" href="${u.replace('index','portal')}">科務入口</a>${[['index','刀房'],['roster','排班'],['calendar','行事曆'],['meeting','科會']].map(([p,n])=>`<a class="btn g" href="${u.replace('index',p)}">${n}</a>`).join('')}<button class="btn g" data-a="link" data-u="${u.replace('index','portal')}">複製網址</button></div>
  <details style="margin-top:8px"><summary>設定</summary><div class="row"><button class="btn g" data-a="inv" data-v="${esc(h.inv)}">邀請同事一起管理</button><button class="btn d" data-a="hdel" data-c="${esc(h.code)}">${h.own?'刪除':'退出'}</button></div>
