@@ -54,7 +54,8 @@ param(
   [string]$PickReason = '',  # 視窗介面傳來的調閱理由（使用者自己選的；manual＝每位自己在網頁上選）
   [switch]$Yes,             # 視窗介面已經跳出確認框、使用者按了「是」
   [switch]$ListOnce,        # 清單檔是視窗介面暫存的：讀完就刪   # 這份名單的用途：clinical 臨床／research 研究（不給就問，沒有預設）
-  [string]$Cats = '',       # 病歷彙總：只收這些檢查種類（逗號分隔，例如 病理,CT）；空白＝全部類別
+  [string]$Cats = '',       # 病歷彙總：只收這些檢查種類（逗號分隔，例如 病理,CT）
+  [switch]$AllCats,         # 收全部類別（沒指定 -Cats 時要明確勾；不再預設全部）
   [int]$Max = 0,            # 這次最多幾位（小測試用 1、2；0＝用設定的 MaxCount）
   [string]$ConfigPath
 )
@@ -898,6 +899,25 @@ function Confirm-QryPatient($c, [string]$mrn, $page, [int]$sec, [switch]$WaitOth
   } while ((Get-Date) -lt $deadline)
   return ''
 }
+# qrylab 目前是哪位：match＝這位、other＝讀到別人（要立刻停）、unreadable＝暫時讀不到（可再等）
+function Classify-QryPatient($c, [string]$mrn, $page) {
+  $m = Read-QryMrn $c
+  if (Is-Mrn $m) { if (Same-Mrn $m $mrn) { return 'match' } else { return 'other' } }
+  $q = Get-QryIdName $c.Win
+  if (-not $q.Id) { return 'unreadable' }
+  if ($page.Id -and $q.Id -eq $page.Id) { return 'match' }
+  return 'other'
+}
+# 等 qrylab 換成這位：讀到別人馬上回 other（不必再等），讀不到就等到時間到回 unreadable，不放寬核對
+function Wait-QryMatch($c, [string]$mrn, $page, [int]$sec) {
+  $deadline = (Get-Date).AddSeconds($sec); $lastCls = 'unreadable'
+  do {
+    $cls = Classify-QryPatient $c $mrn $page
+    if ($cls -eq 'match' -or $cls -eq 'other') { return $cls }
+    $lastCls = $cls; Start-Sleep -Milliseconds 500
+  } while ((Get-Date) -lt $deadline)
+  return $lastCls
+}
 # 對不上時說明讀到什麼樣的東西（只說格式，不印病歷號、身分證號、姓名）
 function Describe-QryMatch($c, [string]$mrn, $page) {
   $m = Read-QryMrn $c
@@ -960,6 +980,38 @@ function Wait-QryOpen {
   return $null
 }
 
+# 第 i 列現在是不是選取中（UI Automation）：確認點到的就是這一列，避免把別列的報告記到這列。讀不到選取狀態就不擋（避免誤殺）
+function Test-RowSelected([IntPtr]$lv, [int]$i) {
+  try {
+    if (-not ('System.Windows.Automation.AutomationElement' -as [type])) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes }
+    $el = [System.Windows.Automation.AutomationElement]::FromHandle($lv)
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $items = $el.FindAll([System.Windows.Automation.TreeScope]::Children, $cond)
+    if ($i -ge $items.Count) { return $false }
+    try { return [bool]$items[$i].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } catch { return $true }
+  } catch { return $true }
+}
+# 讀這一列的報告全文：text＝讀到新的全文；empty＝全文格穩定是空的（這列沒有文字報告，快結束不必等滿）；none＝逾時都沒換
+function Read-RowText($tbs, $prev) {
+  $deadline = (Get-Date).AddSeconds($Sum.TextWaitSec); $emptySince = $null
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 300
+    $cur = Get-BoxTexts $tbs
+    $best = $null; $bh = $null
+    foreach ($h in $tbs) { $t = $cur[[string]$h]; if ($t.Trim() -and $t -ne $prev[[string]$h] -and ($null -eq $best -or $t.Length -gt $best.Length)) { $best = $t; $bh = $h } }
+    if ($null -ne $best) { Start-Sleep -Milliseconds 300; if ([RbHis]::GetText($bh) -eq $best) { return @{ Kind = 'text'; Text = $best } } else { continue } }
+    $allEmpty = $true; foreach ($h in $tbs) { if (($cur[[string]$h]).Trim()) { $allEmpty = $false; break } }
+    if ($allEmpty) { if ($null -eq $emptySince) { $emptySince = Get-Date }; if (((Get-Date) - $emptySince).TotalMilliseconds -ge 1200) { return @{ Kind = 'empty' } } } else { $emptySince = $null }
+  }
+  return @{ Kind = 'none' }
+}
+# 要收哪些檢查種類：勾「全部」→ 全部類別；否則用逗號清單（全形逗號、頓號也可）；沒選就回傳錯誤（不再預設全部）
+function Resolve-Cats([string]$catsStr, [bool]$allCats, [string]$allCatName) {
+  if ($allCats) { return @{ Cats = @($allCatName); Err = '' } }
+  $list = @(Split-List ($catsStr -replace '[，、]', ','))
+  if (-not $list.Count) { return @{ Cats = @(); Err = '沒有選任何檢查種類。請先按「檢查病歷彙總畫面」看 qrylab 有哪些種類、把要收的填進「檢查種類」（或勾「收全部類別」）再開始。' } }
+  return @{ Cats = $list; Err = '' }
+}
 # 收一位：選檢查種類 → 每個時間範圍查一次 → 逐列點，等下方報告全文真的換了才存（沒換＝NOT_GOT）
 # 病歷彙總的輸出欄位：一定有整份全文 ReportText（Tim 2026-12-29：內容直接全部複製），主題有分段就另外加分段欄
 function Get-SumFieldNames($Src) { $f = @(Get-FieldNames $Src | Where-Object { $_ -ne 'ReportText' }); return @('ReportText') + $f }
@@ -996,17 +1048,23 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
     [RbHis]::ClickButton($c.Query)
     $n = Wait-ListStable $c.List
     for ($i = 0; $i -lt $n; $i++) {
-      if (-not (Confirm-QryPatient $c $mrn $page 6)) { $script:CollectCut = $true; Write-Host '  qrylab 的病人對不上了（或病歷號一直讀不到），停止這位：標成「未收完」' -ForegroundColor DarkYellow; return $got }
-      $txt = $null
-      if (Click-Row $c.List $i $His.RowClickX) { $txt = Wait-TextChange $tbs $last }
-      if ($null -eq $txt) { [RbHis]::KeyToRow($c.List, $i); $txt = Wait-TextChange $tbs $last }   # 備案：鍵盤
       $base = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = $cat; TimeRange = $t; Row = ($i + 1) }
-      if ($null -eq $txt) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = 'NOT_GOT'; $rows.Add([PSCustomObject]$base); continue }   # 讀不到全文：標 NOT_GOT，不留空白當成功
-      $last = Get-BoxTexts $tbs
-      if (-not (Confirm-QryPatient $c $mrn $page 3)) { $script:CollectCut = $true; Write-Host '  讀完報告後核對病人對不上，這份不存，停止這位：標成「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
-      if ($seenTxt.ContainsKey($txt)) { continue }
-      $seenTxt[$txt] = $true
-      if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { continue }
+      $mk = { param($st) foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['Status'] = $st; $rows.Add([PSCustomObject]$base) }
+      # 點這列前先核對是不是這位：讀到別人立刻停；暫時讀不到（qrylab 忙）等久一點再判斷，都不放寬
+      $cls = Wait-QryMatch $c $mrn $page 10
+      if ($cls -ne 'match') { $script:CollectCut = $true; Write-Host ('  第 {0} 列前核對失敗（{1}）：{2}，停止這位標「未收完」' -f ($i + 1), $(if ($cls -eq 'other') { 'qrylab 換成別人' } else { 'qrylab 一直讀不到這位' }), (Describe-QryMatch $c $mrn $page)) -ForegroundColor DarkYellow; return $got }
+      # 選這一列（不用會經過其他列的鍵盤備案），確認真的選到第 i 列才相信讀到的是這列的報告
+      $clicked = Click-Row $c.List $i $His.RowClickX
+      if (-not $clicked -or -not (Test-RowSelected $c.List $i)) { & $mk 'ROW_FAIL'; $last = Get-BoxTexts $tbs; Write-Host ('    第 {0} 列點不到、跳過這列' -f ($i + 1)) -ForegroundColor DarkYellow; continue }
+      $r = Read-RowText $tbs $last
+      $last = Get-BoxTexts $tbs   # 不管收到與否都更新，避免前一列晚到的文字被算到下一列
+      if ($r.Kind -eq 'empty') { & $mk 'NO_TEXT'; continue }   # 這列沒有文字報告（不是錯）
+      if ($r.Kind -ne 'text') { & $mk 'NOT_GOT'; continue }     # 逾時讀不到
+      $txt = $r.Text
+      if ((Classify-QryPatient $c $mrn $page) -ne 'match') { $script:CollectCut = $true; Write-Host '  讀完報告後換人，這份不存，停止這位標「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
+      if ($seenTxt.ContainsKey($txt)) { foreach ($fn in $fieldNames) { $base[$fn] = '' }; $base['ReportText'] = ('與第 {0} 列內容相同' -f $seenTxt[$txt]); $base['Status'] = 'DUP'; $rows.Add([PSCustomObject]$base); Write-Host ('    第 {0} 列和第 {1} 列內容相同，記為重複' -f ($i + 1), $seenTxt[$txt]) -ForegroundColor DarkGray; continue }
+      $seenTxt[$txt] = ($i + 1)
+      if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { & $mk 'FILTERED'; continue }   # 有設過濾條件、這份不符：記 FILTERED，不默默丟掉
       $fields = if ($Src.Mode -eq 'full') { @{} } else { Extract-Fields $txt $Src }
       foreach ($fn in $fieldNames) { $base[$fn] = if ($fn -eq 'ReportText') { $txt.Trim() } elseif ($fields.Contains($fn)) { $fields[$fn] } else { '' } }
       $base['Status'] = 'OK'
@@ -1038,6 +1096,9 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   if ($sc.Err) { Write-Host $sc.Err -ForegroundColor Red; return }
   $servers = @(Get-SumServers)
   if ($servers.Count -gt 1) { Write-Host ('找到 {0} 個「病歷彙總」視窗，沒辦法確定讀的是哪一個（可能讀錯人）。請只留 1 個（其他關掉或切到別的頁），再重跑。' -f $servers.Count) -ForegroundColor Red; return }
+  $catRes = Resolve-Cats $Cats ([bool]$AllCats) $Sum.AllCat
+  if ($catRes.Err) { Write-Host ('  ' + $catRes.Err) -ForegroundColor Yellow; return }
+  $script:Cats = ($catRes.Cats -join ',')
   $useName = if ($use -eq 'research') { '研究' } else { '臨床' }
   $reasonShow = if ($reason) { $reason } else { '每位自己在網頁上選' }
   Write-Host ''
@@ -1045,7 +1106,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   Write-Host ("  用途：{0}（{1}）" -f $useName, $purpose)
   Write-Host ("  調閱理由：{0}（套用到這份名單每一位）" -f $reasonShow)
   Write-Host ("  人數：{0} 位，每位間隔 {1} 秒" -f $ids.Count, $Cfg.FixedWaitSec)
-  Write-Host ("  檢查種類：{0}；內容：整份報告全文" -f $(if ($Cats.Trim()) { $Cats.Trim() } else { $Sum.AllCat }))
+  Write-Host ("  檢查種類：{0}；內容：整份報告全文" -f ($catRes.Cats -join '、'))
   if ($Yes) { Write-Host '（已在視窗介面確認）' }
   elseif ((Read-Host '確認無誤請輸入 Y 開始') -notmatch '^[Yy]$') { Write-Host '沒有開始。' -ForegroundColor Yellow; return }
   $runId = New-RunId
@@ -1329,6 +1390,8 @@ function Invoke-SumCheck {
   Write-Host ('  身分證號：' + $(if ($q.Id) { '找到' } else { '沒找到' }) + '（核對只比身分證號，不顯示）')
   $tbs = @(Get-QryTextBoxes $c.Win)
   Write-Host ('  報告全文格：' + $(if ($tbs.Count) { (($tbs | ForEach-Object { [RbHis]::ClassOf($_) + ' id ' + [RbHis]::GetDlgCtrlID($_) }) -join '、') } else { '沒找到' }))
+  $qcats = @(); try { if ($c.Category -ne [IntPtr]::Zero) { $qcats = @([RbHis]::ComboItems($c.Category)) } } catch {}
+  Write-Host ('  檢查種類選單（把要收的填進「檢查種類」；名稱不含病人資料，可貼回給 Claude）：' + $(if ($qcats.Count) { "`n    " + ($qcats -join '、') } else { '讀不到（qrylab 要先從彙總表按「檢驗」打開）' }))
   Write-Host ''
   Write-Host '這一步沒有點、沒有改任何東西。請把整段貼回給 Claude。' -ForegroundColor DarkCyan
 }
@@ -1592,6 +1655,12 @@ Whole fake discharge note. No real content. Line two.
   # 10) 32/64 位元：SendMessage 回 -1（低 32 位 0xFFFFFFFF）要轉成 -1、不溢位（CB_GETCURSEL／CB_ERR／LB_ERR 都是 -1）
   Init-HisApi
   if ([RbHis]::LoInt([IntPtr]([int64]0xFFFFFFFF)) -eq -1 -and [RbHis]::LoInt([IntPtr]([int64]7)) -eq 7) { Write-Host '  OK  32/64 位元：回 -1 不溢位（ComboSel／ComboItems／ListCount 共用）' -ForegroundColor Green } else { Write-Host '  FAIL LoInt -1 轉換' -ForegroundColor Red; $fail++ }
+  # 11) 檢查種類選擇：勾全部／沒選擋下／逗號清單（不再預設全部）
+  if ((Resolve-Cats '' $true $Sum.AllCat).Cats[0] -eq $Sum.AllCat) { Write-Host '  OK  類別：勾全部＝全部類別' -ForegroundColor Green } else { Write-Host '  FAIL 類別 全部' -ForegroundColor Red; $fail++ }
+  $rcN = Resolve-Cats '' $false $Sum.AllCat
+  if ($rcN.Err -and -not $rcN.Cats.Count) { Write-Host '  OK  類別：沒選就擋下（不再預設全部）' -ForegroundColor Green } else { Write-Host '  FAIL 類別 沒選要擋' -ForegroundColor Red; $fail++ }
+  $rcL = Resolve-Cats '病理，CT、超音波' $false $Sum.AllCat
+  if ($rcL.Cats.Count -eq 3 -and $rcL.Cats[0] -eq '病理' -and $rcL.Cats[1] -eq 'CT' -and -not $rcL.Err) { Write-Host '  OK  類別：逗號清單（全形逗號頓號都可）' -ForegroundColor Green } else { Write-Host ('  FAIL 類別 清單（{0}）' -f ($rcL.Cats -join '|')) -ForegroundColor Red; $fail++ }
 
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   Write-Host ''
