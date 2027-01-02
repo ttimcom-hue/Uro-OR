@@ -216,11 +216,13 @@ function gemCall_(content,o){const key=aiProp_('GEMINI_KEY'),pick=o.gmodel||aiPr
   if(o.schema)parts.push({text:'只輸出一個 JSON 物件，符合這個 JSON Schema（每個欄位都要有，沒有資料就用空字串、0 或空陣列）：'+JSON.stringify(o.schema)});
   const body={contents:[{role:'user',parts}],generationConfig:{temperature:0,maxOutputTokens:o.max||32768}};
   if(o.tools)body.tools=[{google_search:{}}];else if(o.schema)body.generationConfig.responseMimeType='application/json';
-  let why='';
-  for(const m of(Array.isArray(pick)?pick:pick?[pick]:GEM_MODELS)){  // pick 可以是清單：不存在（404）就試下一個
+  let why='',busy='';const P=Array.isArray(pick)?pick:pick?[pick]:[];
+  /* pick 可以是清單：不存在（404）或太忙（500／503，Google 常說 high demand）就試下一個，最後再試預設的幾個 */
+  for(const m of P.concat(GEM_MODELS.filter(x=>P.indexOf(x)<0))){
     const r=UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'post',contentType:'application/json',muteHttpExceptions:true,headers:{'x-goog-api-key':key},payload:JSON.stringify(body)});
     const code=r.getResponseCode();if(code===404){why+=m+' 不存在；';continue}
     if(code===429)throw new Error('Gemini 429：免費額度用完或太頻繁，下次再試');
+    if(code===500||code===503||code===504){busy+=m+' '+code+'；';continue}
     if(code>=300)throw new Error('Gemini '+code+'：'+r.getContentText().slice(0,160));
     const j=JSON.parse(r.getContentText()||'{}'),fin=((j.candidates||[])[0]||{}).finishReason;
     if(fin==='MAX_TOKENS')throw new Error('Gemini 回覆太長被截斷（表太多），請把 PDF 拆成幾份再傳');
@@ -229,6 +231,7 @@ function gemCall_(content,o){const key=aiProp_('GEMINI_KEY'),pick=o.gmodel||aiPr
     const t=txt.replace(/^\s*```(?:json)?/,'').replace(/```\s*$/,'').trim();
     if(o.schema&&!o.tools)return JSON.parse(t);
     const mm=t.match(/\{[\s\S]*\}/);return mm?JSON.parse(mm[0]):null}
+  if(busy)throw new Error('Gemini 太忙（'+busy+'）過幾分鐘再按重跑');
   throw new Error('找不到可用的 Gemini 模型（'+why+'）請在指令碼屬性設定 GEMINI_MODEL')}
 const AI_KINDS=['科內會議','院際會議','醫學會','投稿截止','課程','其他'];
 const AI_EV_SCHEMA={type:'object',additionalProperties:false,required:['events'],properties:{events:{type:'array',items:{type:'object',additionalProperties:false,
