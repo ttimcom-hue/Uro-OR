@@ -249,7 +249,7 @@ function Write-Audit([hashtable]$fields) {
 #   - 報告檔：在報告列表點某一份、下方顯示內容時，才寫出那一份 qrylab_*.txt（一份報告一個檔）
 # 程式只在 qrylab 視窗裡選選項、按查詢、逐列點報告；不登入、不打病歷號、不碰列印／結束、不切換病人。
 $His = @{ Process = 'qrylab'; IdMrn = 103; IdCategory = 64; IdTime = 63; IdQuery = 68; RowClickX = 160 }
-$RbVersion = '2027-01-02b'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
+$RbVersion = '2027-01-02c'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
 
 function Normalize-Opt([string]$s) {
   # 全形括號→半形、全形英數→半形（Ｘ光 與 X光 視為相同）、去空白、轉大寫（ct 與 CT 相同）
@@ -1244,8 +1244,16 @@ function Select-Cat($c, [string]$cat) {
   if ([RbHis]::ComboSel($c.Category) -ne $k) { [RbHis]::SelectCombo($c.Category, $k); Start-Sleep -Milliseconds 400 }
   return ([RbHis]::ComboSel($c.Category) -eq $k)
 }
+# 重複或沒報告比例異常高＝很可能選錯列或漏收（例如舊版隔列 DUP/NO_TEXT）：標「需核對」不記完成
+function Is-SuspectCounts([int]$ok, [int]$noText, [int]$dup) {
+  if ($dup -ge 3) { return $true }
+  $att = $ok + $noText + $dup
+  if ($att -ge 10 -and ($noText + $dup) -ge 2 * $ok) { return $true }
+  return $false
+}
+
 function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [string]$use, $fieldNames, $rows) {
-  $got = 0; $script:CollectCut = $false; $script:CollectFail = $false; $script:DiagShown = $false   # CollectFail＝這位有點不到/讀不到的列，算未收完、不寫 done
+  $got = 0; $script:CollectCut = $false; $script:CollectFail = $false; $script:CollectSuspect = $false; $script:DiagShown = $false   # CollectFail＝這位有點不到/讀不到的列；CollectSuspect＝重複/沒報告比例異常高；都算未收完、不寫 done
   if ($null -eq $c -or $null -eq $c.List -or $c.List -eq [IntPtr]::Zero) { Write-Host '  找不到 qrylab 報告清單，這位略過（請先從彙總表按「檢驗」打開 qrylab）' -ForegroundColor Red; return -1 }
   # 報告全文格會隨版面隱藏/出現：不在一開始就找、找不到就略過整位（那會漏收），改成每點一列後再找看得見的
   $times = @(Split-List $Src.HisTimeOptions); if (-not $times.Count) { $times = @(Split-List $Sum.DefaultTimes) }
@@ -1274,6 +1282,7 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
   if ($null -eq $sel) { foreach ($fn in $fieldNames) { $cb[$fn] = '' }; $cb['Status'] = 'NO_CATEGORY'; $noCats += $cat; $rows.Add([PSCustomObject]$cb); Write-Host ("    選單當下沒有「{0}」" -f $cat) -ForegroundColor DarkGray; continue }
   if (-not $sel) { $script:CollectCut = $true; Write-Host ("  檢查種類選了「{0}」但沒有選到，停止這位：標成「未收完」" -f $cat) -ForegroundColor DarkYellow; return $got }
   $didCats += $cat
+  $catOK0 = [int]$cnt['OK']; $catNT0 = [int]$cnt['NO_TEXT']; $catDUP0 = [int]$cnt['DUP']; $catRF0 = [int]$cnt['ROW_FAIL']
   foreach ($t in $times) {
     $k = Find-OptionIndex ([RbHis]::ComboItems($c.Time)) $t
     if ($k -lt 0) { Write-Host ("  找不到院區時間『{0}』，略過這個範圍" -f $t) -ForegroundColor Red; continue }
@@ -1317,7 +1326,11 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       $rows.Add([PSCustomObject]$base); $got++; $cnt['OK'] = ([int]$cnt['OK']) + 1
     }
   }
+  $dOK = [int]$cnt['OK'] - $catOK0; $dNT = [int]$cnt['NO_TEXT'] - $catNT0; $dDUP = [int]$cnt['DUP'] - $catDUP0; $dRF = [int]$cnt['ROW_FAIL'] - $catRF0
+  Write-Host ('    〔{0}〕列數 {1}：OK={2} NO_TEXT={3} DUP={4}{5}' -f $cat, ($dOK + $dNT + $dDUP + $dRF), $dOK, $dNT, $dDUP, $(if ($dRF) { ' ROW_FAIL=' + $dRF } else { '' })) -ForegroundColor DarkGray
   }
+  # 這位結束：重複或沒報告比例異常高就標「需核對」、不記完成（免得選錯列/漏收卻被當成收完）
+  if (Is-SuspectCounts ([int]$cnt['OK']) ([int]$cnt['NO_TEXT']) ([int]$cnt['DUP'])) { $script:CollectSuspect = $true; Write-Host '  這位重複或沒報告的比例偏高，標「未收完、需核對」，不記完成（之後會重跑這位）' -ForegroundColor Yellow }
   # 這位結束：有哪些種類、收了哪些、跳過哪些（檢驗和彙總/搜尋分開）、新種類，及各狀態列數（免得漏收沒人知道）
   $cntStr = (@('OK', 'NO_TEXT', 'NOT_GOT', 'ROW_FAIL', 'DUP', 'FILTERED') | Where-Object { [int]$cnt[$_] -gt 0 } | ForEach-Object { '{0}={1}' -f $_, [int]$cnt[$_] }) -join ' '
   $sm = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = '(本位摘要)'; TimeRange = ''; Row = '' }
@@ -1338,7 +1351,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   $tag = if ($use -eq 'research') { 'research_' + (($purpose -replace '[^A-Za-z0-9-]', '_') -replace '_+', '_').Trim('_') } else { 'clinical' }
   $outCsv = Join-Path $Cfg.OutDir ("{0}_summary_{1}_with_id.csv" -f ($Src.Name -replace '[^A-Za-z0-9_-]', '_'), $tag)
   # 已完成的（同一主題、同一用途）記在本機檔，重跑同一份名單會從沒做完的那位接著跑；要全部重跑就刪掉這個檔
-  $doneFile = $outCsv -replace '_with_id\.csv$', '_done_v2.txt'   # v2：舊版把全失敗的也記成完成，改檔名不沿用舊紀錄
+  $doneFile = $outCsv -replace '_with_id\.csv$', '_done_v3.txt'   # v3：舊版每列從 Home 重數經過第 1 列，會把第 1 列報告誤記成別列（隔列 DUP/NO_TEXT）卻記成完成；改檔名讓受影響的重跑，Tim 不用自己刪檔
   $doneSet = @{}; if (Test-Path -LiteralPath $doneFile) { foreach ($l in (Get-Content -LiteralPath $doneFile -Encoding UTF8)) { if (Is-Mrn $l) { $doneSet[$l.Trim()] = $true } } }
   $nDone = @($ids | Where-Object { $doneSet.ContainsKey($_) }).Count
   if ($nDone) { $ids = @($ids | Where-Object { -not $doneSet.ContainsKey($_) }); Write-Host ("這份名單已經完成 {0} 位，略過，從沒做完的接著跑（要全部重跑請刪掉 {1}）" -f $nDone, $doneFile) -ForegroundColor Cyan }
@@ -1434,6 +1447,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
         $g = Collect-SumPatient $c $Src $mrn $page $runId $useName $fieldNames $rows
         if ($g -lt 0) { & $mark 'NO_TEXTBOX'; $skip++ }
         elseif ($script:CollectCut -or $script:CollectFail) { $reports += $g; $skip++; & $mark 'INCOMPLETE'; Write-Host ("  第 {0} 位未收完（收到 {1} 份，有點不到或讀不到的列，CSV 標 INCOMPLETE、不記完成，之後可以重跑這位）" -f ($i + 1), $g) -ForegroundColor Yellow }
+        elseif ($script:CollectSuspect) { $reports += $g; $skip++; & $mark 'NEED_CHECK'; Write-Host ("  第 {0} 位重複或沒報告的比例偏高，CSV 標 NEED_CHECK、不記完成，請打開 CSV 核對、之後可以重跑這位" -f ($i + 1)) -ForegroundColor Yellow }
         else { $reports += $g; $ok++; if (-not $g) { & $mark 'NO_REPORT' }; Write-Host ("  第 {0} 位完成（核對方式 {1}）：收 {2} 份報告" -f ($i + 1), $h, $g) -ForegroundColor Green; $doneAdd += , $mrn }
       }
       if ($rows.Count -gt $saved) { $written = Save-Rows ($rows.GetRange($saved, $rows.Count - $saved)) $outCsv $runId; $saved = $rows.Count }   # 每位收完就存，視窗被關也不會整批遺失
@@ -1681,27 +1695,40 @@ function Invoke-RowTest($cIn) {
   if ($n -gt 9 -and $idx -notcontains 8) { $idx += 8 }
   if ($idx -notcontains ($n - 1)) { $idx += ($n - 1) }
   $idx = @($idx | Sort-Object -Unique)
-  Write-Host ('  測這些列（從 1 起算）：{0}' -f (($idx | ForEach-Object { $_ + 1 }) -join '、')) -ForegroundColor DarkGray
+  $geo = @{}   # 每列的 Y／clsAt 先算好，兩個階段共用
   foreach ($i in $idx) {
-    [void][RbHis]::EnsureVisible($c.List, $i); Start-Sleep -Milliseconds 120
+    [void][RbHis]::EnsureVisible($c.List, $i); Start-Sleep -Milliseconds 100
     $top = [RbHis]::ListTop($c.List); $per = [RbHis]::ListPerPage($c.List); $ch = [RbHis]::ClientHeight($c.List)
     $hdr = [RbHis]::ListHeader($c.List); $hh = if ($hdr -ne [IntPtr]::Zero) { [RbHis]::WinHeight($hdr) } else { 0 }
-    $rc = Get-RowClientY $i $top $per $ch $hh; $y = $rc.Y
-    $clsAt = [RbHis]::ClassAtClient($c.List, $His.RowClickX, $y)
-    $other = if ($i -eq 0) { [Math]::Min(1, $n - 1) } else { 0 }   # 測每種方法前先移到別列，前一種方法選到的不會讓下一種看起來也成功
-    $r = @()
-    # 真鍵盤：先移到 other，再用真鍵盤絕對定位到 i
-    [void][RbHis]::RealKeyAbs($c.Win, $c.List, $other); Start-Sleep -Milliseconds 150; $a = [RbHis]::ListSel($c.List)
+    $rc = Get-RowClientY $i $top $per $ch $hh
+    $geo[$i] = @{ Y = $rc.Y; RowH = $rc.RowH; Top = $top; Per = $per; ClientH = $ch; HeaderH = $hh; ClsAt = [RbHis]::ClassAtClient($c.List, $His.RowClickX, $rc.Y) }
+  }
+  $other = { param($i) if ($i -eq 0) { [Math]::Min(1, $n - 1) } else { 0 } }   # 測每種方法前先移到別列，前一種方法選到的不會讓下一種看起來也成功
+  Write-Host ('  測這些列（從 1 起算）：{0}' -f (($idx | ForEach-Object { $_ + 1 }) -join '、')) -ForegroundColor DarkGray
+  # 第一階段：背景方法（貼訊息，不搶前景）。請讓 qrylab 不在最前面（這個命令列視窗在前就可以），才測得出能不能背景跑。
+  Write-Host '  ① 背景方法（qrylab 不在最前面時測）：貼鍵盤＝PostMessage 按鍵到清單、貼訊息點＝PostMessage 滑鼠點座標' -ForegroundColor DarkGray
+  foreach ($i in $idx) {
+    $g = $geo[$i]; $o = & $other $i; $r = @()
+    [RbHis]::KeyToRow($c.List, $o); Start-Sleep -Milliseconds 150; $a = [RbHis]::ListSel($c.List)
+    [RbHis]::KeyToRow($c.List, $i); Start-Sleep -Milliseconds 200; $r += ('貼鍵盤:{0}->{1}' -f $a, [RbHis]::ListSel($c.List))
+    [RbHis]::KeyToRow($c.List, $o); Start-Sleep -Milliseconds 150; $a = [RbHis]::ListSel($c.List)
+    if ($g.ClsAt -eq [RbHis]::ClassOf($c.List)) { [RbHis]::ClickClient($c.List, $His.RowClickX, $g.Y); Start-Sleep -Milliseconds 200; $r += ('貼訊息點:{0}->{1}' -f $a, [RbHis]::ListSel($c.List)) } else { $r += ('貼訊息點:略(點下是 ' + $g.ClsAt + ')') }
+    Write-Host ('  第 {0} 列 算出Y={1} 列高={2} top={3} perPage={4} clientH={5} headerH={6}｜{7}' -f ($i + 1), $g.Y, $g.RowH, $g.Top, $g.Per, $g.ClientH, $g.HeaderH, ($r -join '  ')) -ForegroundColor Gray
+  }
+  # 第二階段：前景方法（會把 qrylab 帶到最前面）。真鍵盤是院內實測可用的；真滑鼠當備援。
+  Write-Host '  ② 前景方法（會把 qrylab 帶到最前面）：真鍵盤、真滑鼠' -ForegroundColor DarkGray
+  foreach ($i in $idx) {
+    $g = $geo[$i]; $o = & $other $i; $r = @()
+    [void][RbHis]::RealKeyAbs($c.Win, $c.List, $o); Start-Sleep -Milliseconds 150; $a = [RbHis]::ListSel($c.List)
     [void][RbHis]::RealKeyAbs($c.Win, $c.List, $i); Start-Sleep -Milliseconds 200; $r += ('真鍵盤:{0}->{1}' -f $a, [RbHis]::ListSel($c.List))
-    # 真滑鼠：先移到 other，再用真滑鼠點 i 的座標（備援用）
-    if ($clsAt -eq [RbHis]::ClassOf($c.List)) {
-      [void][RbHis]::RealKeyAbs($c.Win, $c.List, $other); Start-Sleep -Milliseconds 150; $a = [RbHis]::ListSel($c.List)
-      [void][RbHis]::RealClickClient($c.Win, $c.List, $His.RowClickX, $y); Start-Sleep -Milliseconds 200; $r += ('真滑鼠:{0}->{1}' -f $a, [RbHis]::ListSel($c.List))
-    } else { $r += ('真滑鼠:略(點下是 ' + $clsAt + ')') }
-    Write-Host ('  第 {0} 列 算出Y={1} 列高={2} top={3} perPage={4} clientH={5} headerH={6}｜{7}' -f ($i + 1), $y, $rc.RowH, $top, $per, $ch, $hh, ($r -join '  ')) -ForegroundColor Gray
+    if ($g.ClsAt -eq [RbHis]::ClassOf($c.List)) {
+      [void][RbHis]::RealKeyAbs($c.Win, $c.List, $o); Start-Sleep -Milliseconds 150; $a = [RbHis]::ListSel($c.List)
+      [void][RbHis]::RealClickClient($c.Win, $c.List, $His.RowClickX, $g.Y); Start-Sleep -Milliseconds 200; $r += ('真滑鼠:{0}->{1}' -f $a, [RbHis]::ListSel($c.List))
+    } else { $r += ('真滑鼠:略(點下是 ' + $g.ClsAt + ')') }
+    Write-Host ('  第 {0} 列｜{1}' -f ($i + 1), ($r -join '  ')) -ForegroundColor Gray
   }
   Write-Host ''
-  Write-Host '每格「方法:先移到的列A->按完選到的列B」，B 等於該列號就是那個方法選到了（已先移到別列，才不會互相沾到）。請把整段貼回給 Claude（只有列號和座標，沒有病人資料）。' -ForegroundColor DarkCyan
+  Write-Host '每格「方法:先移到的列A->按完選到的列B」，B 等於該列號就是那個方法選到了（已先移到別列才不會互相沾到）。①是背景方法、測的時候 qrylab 不在最前面；②會把 qrylab 帶到前面。請整段貼回給 Claude（只有列號和座標，沒有病人資料）。' -ForegroundColor DarkCyan
 }
 
 # ---- HIS 查詢觸發（-Auto／-Manual 用）：qrylab 換病人要靠醫囑系統點選，所以清單模式還接不上；請改用 -Follow ----
@@ -2003,6 +2030,8 @@ Whole fake discharge note. No real content. Line two.
   # 11h) 連續往下：上一列不是 i-1 就回 $null，改用絕對定位（純邏輯、不碰視窗）
   $stepSkip = (Step-SumRow ([IntPtr]::Zero) ([IntPtr]::Zero) 5 3)   # 上一列 3、要第 5 列（3≠4）→ $null
   if ($null -eq $stepSkip) { Write-Host '  OK  連續往下：上一列不接續時回 $null（改用絕對定位）' -ForegroundColor Green } else { Write-Host '  FAIL Step-SumRow 上一列不接續應回 $null' -ForegroundColor Red; $fail++ }
+  # 11i) 重複/沒報告比例異常高＝需核對（這次院內 OK=15 NO_TEXT=28 DUP=10 要被判為 suspect）
+  if ((Is-SuspectCounts 15 28 10) -and (Is-SuspectCounts 2 9 0) -and -not (Is-SuspectCounts 5 2 0) -and -not (Is-SuspectCounts 3 1 0)) { Write-Host '  OK  重複/沒報告比例異常高＝需核對、不記完成' -ForegroundColor Green } else { Write-Host '  FAIL Is-SuspectCounts 判斷不對' -ForegroundColor Red; $fail++ }
   # 12) 收報告時序：報告晚幾秒才出現要等到它（不誤記沒報告）；整段都空＝empty；一直是舊內容＝none（2027-01-02）
   $prevB = @{ '1' = '' }
   $seqLate = @(@{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'='報告全文 A（假）'}, @{'1'='報告全文 A（假）'})
