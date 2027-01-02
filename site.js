@@ -160,7 +160,9 @@ const NAV_MORE=[['hub.html#people','👥','人員名冊'],['hub.html#links','�
 SITE.nav=NAV;
 const GAS=()=>window.OR_HOST==='gas'&&!!window.OR_EXEC;
 const navOn=()=>{try{if(!/^https?:$/.test(location.protocol)||(/google/.test(location.hostname)&&!GAS())||window.URO_DEMO)return false;
- if(/[?&]site=/.test(location.search)||/^(portal|demo|open|open-run|gemini-notes|survey)\.html$/.test(location.pathname.split('/').pop()))return false;
+ const fn=location.pathname.split('/').pop();if(/[?&]site=/.test(location.search)||/^(portal|demo|open-run|gemini-notes)\.html$/.test(fn))return false;
+ /* Uro 工具箱是給各醫院用的：只有本科核可帳號登入後才顯示通往本科網站的「首頁」「所有網站」（2027-01-02） */
+ if(fn==='open.html'&&!(window.AUTH&&AUTH.me&&AUTH.me()&&AUTH.me().ok))return false;
  const n=SITE.noNav;return !(typeof n==='function'?n():n)}catch(e){return false}};
 const GPG={board:'index.html',hub:'hub.html',calendar:'calendar.html',meeting:'meeting.html',handoff:'handoff.html',cancer:'cancer.html',roster:'roster.html',aplus:'aplus.html',study:'study.html',surg:'surg.html',research:'research.html'};
 const GPG_HAS=u=>{const p=u.split('?')[0];return p==='./'||Object.values(GPG).includes(p)};
