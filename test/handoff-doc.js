@@ -119,11 +119,26 @@ assert.throws(() => ctx.hdMove({ tab: tCur.getId(), t: 0, r: 1, key: '別人' },
 {
   let sent = null, reply = { ok: true, value: { token: 'TOK123', exp: Date.now() + 12 * 3600e3, me: { name: '測試醫師' } } };
   Object.assign(ctx, { ScriptApp: { getIdentityToken: () => 'IDT' }, UrlFetchApp: { fetch: (u, o) => { sent = { u, b: JSON.parse(o.payload) }; return { getResponseCode: () => 200, getContentText: () => JSON.stringify(reply) }; } } });
-  assert.throws(() => ctx.hdAplusBm(), /院內小工具頁/, '沒有連線金鑰時指到院內小工具頁');
-  // 其他主治自己裝的交班單（沒有連線金鑰）：⚡ 書籤改開院內小工具頁、🔗 開網站直接連，不跳錯誤
+  // 其他主治自己裝的交班單（沒有連線金鑰）：用本人的科務入口登入換書籤（bmtok）；第一次輸入登入碼，存在本人的使用者屬性，之後直接產生
   assert.strictEqual(ctx.hdHasKey_(), false);
-  { const g = ctx.hdBmGo_(); assert.ok(g.includes('aplus.html#aplus') && !/hdAplusBm/.test(g), '沒金鑰的書籤對話框只連到院內小工具頁');
-    const sp = ctx.hdSitesPlain_(); assert.ok(sp.includes('index.html') && sp.includes('hub.html') && !/hdSiteCode|lc=/.test(sp), '沒金鑰的開網站直接連'); }
+  { const UPb = {}, calls = [], oldPS = ctx.PropertiesService, oldUF = ctx.UrlFetchApp;
+    ctx.PropertiesService = { getUserProperties: () => ({ getProperty: k => UPb[k] || null, setProperties: o => Object.assign(UPb, o), setProperty: (k, v) => { UPb[k] = v; }, deleteProperty: k => { delete UPb[k]; } }) };
+    let bad = false;
+    ctx.UrlFetchApp = { fetch: (u, o) => { const b = JSON.parse(o.payload); calls.push(b);
+      const val = b.action === 'claim' ? (b.code === 'AB12CD34' ? { ok: true, value: { token: 'S1', exp: Date.now() + 30 * 864e5 } } : { ok: false, err: 'code' })
+        : b.action === 'bmtok' ? (bad || b.sess !== 'S1' && b.sess !== 'BR1' ? { ok: false, err: 'auth' } : { ok: true, value: { token: 'BM-' + b.sess, exp: Date.now() + 30 * 864e5, me: { name: '測試醫師' } } }) : { ok: true, value: {} };
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(val) }; } };
+    assert.throws(() => ctx.hdAplusBm(), /needcode/, '第一次要登入碼');
+    assert.throws(() => ctx.hdAplusBmCode('XXXX'), /登入碼不對/);
+    let r = ctx.hdAplusBmCode('ab12cd34'); assert.ok(decodeURIComponent(r.href).includes('"token":"BM-S1"') && r.name === '測試醫師', '登入碼換書籤');
+    assert.ok(!calls.some(c => c.key), '不送連線金鑰'); assert.strictEqual(UPb.HD_BM_SESS, 'S1', '登入存在本人的使用者屬性');
+    calls.length = 0; r = ctx.hdAplusBm(); assert.ok(decodeURIComponent(r.href).includes('BM-S1') && !calls.some(c => c.action === 'claim'), '之後直接產生');
+    UPb.HD_BR_SESS = 'BR1'; UPb.HD_BR_EXP = String(Date.now() + 30 * 864e5); r = ctx.hdAplusBm(); assert.ok(decodeURIComponent(r.href).includes('BM-BR1'), '有開自動同步就用那個登入');
+    delete UPb.HD_BR_SESS; bad = true; assert.throws(() => ctx.hdAplusBm(), /needcode/); assert.ok(!UPb.HD_BM_SESS, '登入失效就清掉、重新要登入碼');
+    assert.throws(() => ctx.hdAplusBmCode('AB12CD34'), /沒有交班單權限/);
+    assert.ok(ctx.hdBmHtml_().includes('hdAplusBmCode') && ctx.hdBmHtml_().includes('needcode'), '對話框會要登入碼');
+    const sp = ctx.hdSitesPlain_(); assert.ok(sp.includes('index.html') && sp.includes('hub.html') && !/hdSiteCode|lc=/.test(sp), '沒金鑰的開網站直接連');
+    ctx.PropertiesService = oldPS; ctx.UrlFetchApp = oldUF; }
   vm.runInContext("var HD_LINK_KEY='KEY1';", ctx); assert.strictEqual(ctx.hdHasKey_(), true);
   const v = ctx.hdAplusBm();
   assert.ok(/script\.google\.com\/macros\/s\/.+\/exec$/.test(sent.u));

@@ -549,8 +549,42 @@ function hdLinkPost_(action) {
   return j.value;
 }
 function hdAplusBm() {
+  if (!hdHasKey_()) return hdBmMine_();
   const v = hdLinkPost_('hdtok');
   return { href: hdBmHref_(v), exp: v.exp, name: (v.me && v.me.name) || '' };
+}
+// 沒有連線金鑰的交班單（其他主治自己裝的）：用這個人自己的科務入口登入換書籤憑證（Code.gs 的 authBmTok_，action=bmtok，同院內小工具頁）。
+// 登入來自 🔄 A+ 自動同步（HD_BR_SESS），或第一次在這裡輸入的登入碼（HD_BM_SESS）；都存在他自己的使用者屬性，文件的其他編輯者讀不到。
+function hdMySess_() {
+  const P = PropertiesService.getUserProperties(), br = P.getProperty('HD_BR_SESS');
+  if (br) { try { return hdBrRenew_(P, br); } catch (e) { return br; } }
+  const s = P.getProperty('HD_BM_SESS'), exp = +P.getProperty('HD_BM_EXP') || 0;
+  if (!s || exp < Date.now()) return '';
+  if (exp - Date.now() > 25 * 864e5) return s;
+  try {   // 剩不到 25 天：換新的登入（和 A+ 外掛的 renew 一樣）
+    const v = hdBrPost_({ action: 'claim', code: hdBrPost_({ action: 'code', sess: s }) });
+    P.setProperties({ HD_BM_SESS: v.token, HD_BM_EXP: String(v.exp) });
+    try { hdBrPost_({ action: 'logout', sess: s }); } catch (e) {}
+    return v.token;
+  } catch (e) { return s; }
+}
+function hdBmBySess_(sess) {
+  let v; try { v = hdBrPost_({ action: 'bmtok', sess: sess }); }
+  catch (e) { if (/登入失效/.test(e.message)) throw new Error('needcode'); throw e; }
+  return { href: hdBmHref_(v), exp: v.exp, name: (v.me && v.me.name) || '' };
+}
+function hdBmMine_() {
+  const s = hdMySess_();
+  if (!s) throw new Error('needcode');
+  try { return hdBmBySess_(s); }
+  catch (e) { if (e.message === 'needcode') ['HD_BM_SESS', 'HD_BM_EXP'].forEach(k => PropertiesService.getUserProperties().deleteProperty(k)); throw e; }
+}
+// 第一次：科務入口「👤 我的帳號」的 8 碼登入碼 → 30 天登入（之後自動續期）→ 書籤
+function hdAplusBmCode(code) {
+  const v = hdBrPost_({ action: 'claim', code: String(code || '').trim().toUpperCase() });
+  PropertiesService.getUserProperties().setProperties({ HD_BM_SESS: v.token, HD_BM_EXP: String(v.exp) });
+  try { return hdBmBySess_(v.token); }
+  catch (e) { if (e.message === 'needcode') throw new Error('這個 Google 帳號沒有交班單權限（要是黃部長交班單的共用對象），請管理者在科務入口加入'); throw e; }
 }
 // 🔗 開網站（已登入）：每按一個網站就向科務入口換一組一次性登入碼（Code.gs 的 authHdCode_，10 分鐘、用一次就失效），
 // 開 網址?lc=碼，網站的 auth.js 換成 30 天登入。連結不含長期憑證，交班單裡的文字連結不變（別人拿到也不能冒用）。
@@ -589,14 +623,7 @@ function hdSitesClient_() {
     list.appendChild(b);
   });
 }
-function hdShowBm() { DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(hdHasKey_() ? hdBmHtml_() : hdBmGo_()).setWidth(420).setHeight(hdHasKey_() ? 380 : 220), '⚡ A+ 交班書籤'); }
-// 沒有連線金鑰的交班單：書籤改到院內小工具頁產生（一樣是已登入、30 天），不跳錯誤
-function hdBmGo_() {
-  return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
-  '.bm{display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 16px;font-size:15px;font-weight:700;text-decoration:none}.note{color:#6b7280;font-size:12px}</style></head><body>' +
-  '<p>這份交班單的書籤在科務入口產生：</p><p><a class="bm" target="_blank" href="' + HD_TOOLS_URL + '">⚡ 開院內小工具頁產生書籤</a></p>' +
-  '<p class="note">登入後按「⚡ 產生已登入的書籤」，拖到書籤列。書籤跟著你的帳號，寫到哪份交班單看 A+ 面板「⚙ 設定」。</p></body></html>';
-}
+function hdShowBm() { DocumentApp.getUi().showModelessDialog(HtmlService.createHtmlOutput(hdBmHtml_()).setWidth(420).setHeight(400), '⚡ A+ 交班書籤'); }
 function hdBmHtml_() {
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:13px/1.6 system-ui,-apple-system,"Noto Sans TC",sans-serif;margin:0;padding:6px 10px;color:#1f2937}' +
   '.bm{display:inline-block;background:#0b5563;color:#fff;border-radius:10px;padding:10px 16px;font-size:16px;font-weight:700;text-decoration:none;cursor:grab}' +
@@ -608,9 +635,24 @@ function hdBmHtml_() {
 function hdBmClient_() {
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  function fail(e) {
+    var m = String((e && e.message) || e);
+    if (/needcode/.test(m)) {   // 這份交班單第一次產生：輸入科務入口登入碼（只要一次）
+      $('out').innerHTML = '<p><b>第一次在這份交班單產生書籤</b>：輸入科務入口的登入碼（只要一次，之後直接產生）。</p>' +
+        '<ol><li><a target="_blank" href="https://ttimcom-hue.github.io/Uro-OR/hub.html#me">開科務入口「👤 我的帳號」</a> → 產生登入碼</li><li>把 8 碼貼在這裡：</li></ol>' +
+        '<p><input id="code" maxlength="9" placeholder="AB12CD34" style="text-transform:uppercase;width:120px;font:inherit;padding:4px 6px"> <button class="btn" id="ok">產生書籤</button></p>';
+      $('ok').onclick = function () { var c = $('code').value.trim(); if (!c) return; $('out').innerHTML = '<p class="note">產生中…</p>';
+        google.script.run.withSuccessHandler(show).withFailureHandler(fail).hdAplusBmCode(c); };
+      return;
+    }
+    $('out').innerHTML = '<p class="err">' + esc(m) + '</p><button class="btn" id="re">再試一次</button>'; $('re').onclick = go;
+  }
   function go() {
     $('out').innerHTML = '<p class="note">產生中…</p>';
-    google.script.run.withSuccessHandler(function (v) {
+    google.script.run.withSuccessHandler(show).withFailureHandler(fail).hdAplusBm();
+  }
+  function show(v) {
+    {
       var d = new Date(v.exp), t = (d.getMonth() + 1) + '/' + d.getDate() + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
       $('out').innerHTML = '<p><a class="bm" id="bm">⚡ A+ 交班' + (v.name ? '・' + esc(v.name) : '') + '</a></p>' +
         '<p class="note">書籤跟著你的帳號，不是這份文件：寫到哪一份交班單看 A+ 面板最上面「📄 寫到」（在面板「⚙ 設定」換）。</p>' +
@@ -623,7 +665,7 @@ function hdBmClient_() {
       $('cp').onclick = function () { var ta = $('ta'); ta.value = v.href; ta.style.display = 'block'; ta.select();
         var ok = false; try { ok = document.execCommand('copy'); } catch (e) {}
         $('cp').textContent = ok ? '已複製：書籤列按右鍵「新增網頁」，網址貼上' : '請按 Ctrl+C 複製下面的網址'; };
-    }).withFailureHandler(function (e) { $('out').innerHTML = '<p class="err">' + esc(e.message || e) + '</p><button class="btn" id="re">再試一次</button>'; $('re').onclick = go; }).hdAplusBm();
+    }
   }
   go();
 }
