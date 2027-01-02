@@ -255,7 +255,7 @@ function Write-Audit([hashtable]$fields) {
 #   - 報告檔：在報告列表點某一份、下方顯示內容時，才寫出那一份 qrylab_*.txt（一份報告一個檔）
 # 程式只在 qrylab 視窗裡選選項、按查詢、逐列點報告；不登入、不打病歷號、不碰列印／結束、不切換病人。
 $His = @{ Process = 'qrylab'; IdMrn = 103; IdCategory = 64; IdTime = 63; IdQuery = 68; RowClickX = 160 }
-$RbVersion = '2027-01-02l'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
+$RbVersion = '2027-01-02m'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
 $script:UseForeground = [bool]$Foreground   # 預設背景貼鍵選列、不搶前景；加 -Foreground 才用真鍵盤（會搶前景）
 
 function Normalize-Opt([string]$s) {
@@ -1978,6 +1978,31 @@ function Parse-MicroClip([string]$txt) {
   }
   return @{ Tests = $tests; Bugs = $bugs; Unparsed = $unparsed; Lines = (@($lines | Where-Object { $_.Trim() }).Count) }
 }
+# 民國年轉西元（純邏輯）：115-11-25 -> 2026-11-25；壞字串回空。
+function Roc-ToGreg([string]$s) {
+  $m = [regex]::Match([string]$s, '^(\d{2,3})-(\d{1,2})-(\d{1,2})$'); if (-not $m.Success) { return '' }
+  return ('{0}-{1:D2}-{2:D2}' -f ([int]$m.Groups[1].Value + 1911), [int]$m.Groups[2].Value, [int]$m.Groups[3].Value)
+}
+# 檢查複製內容解析（純邏輯；node 模型 test/report-batch-examdate-test.js 先驗過）。格式（Tim 2027-01-02）：
+#   每個檢查兩行——第1行「民國日期 時間 代碼 名稱(括號)」；第2行同組日期時間＋「實際執行時間：民國日期 時間」。
+#   一次複製只帶一筆（Tim 確認分兩次）。檢查日期用實際執行時間轉西元；沒那行就用第1行並標來源。代碼/名稱照寫。
+function Parse-ExamCopy([string]$txt) {
+  $dateRe = '\d{2,3}-\d{1,2}-\d{1,2}'; $timeRe = '\d{1,2}:\d{2}'
+  $lines = @($txt -split "`r?`n"); $exams = @(); $cur = $null
+  foreach ($raw in $lines) {
+    $t = $raw.Trim(); if (-not $t) { continue }
+    if ($t -match '實際執行時間') {
+      $m = [regex]::Match($t, ('實際執行時間[:：]\s*(' + $dateRe + ')\s+(' + $timeRe + ')'))
+      if ($cur -and $m.Success) { $cur.ActualDate = $m.Groups[1].Value; $cur.ActualTime = $m.Groups[2].Value; $cur.Raw += ("`n" + $t) }
+      continue
+    }
+    $m1 = [regex]::Match($t, ('^(' + $dateRe + ')\s+(' + $timeRe + ')\s+(\S+)\s+(.+)$'))
+    if ($m1.Success) { $cur = @{ ListDate = $m1.Groups[1].Value; ListTime = $m1.Groups[2].Value; Code = $m1.Groups[3].Value; Name = $m1.Groups[4].Value.Trim(); ActualDate = ''; ActualTime = ''; Raw = $t }; $exams += $cur; continue }
+    if ($cur) { $cur.Raw += ("`n" + $t) }
+  }
+  foreach ($e in $exams) { $src = if ($e.ActualDate) { $e.ActualDate } else { $e.ListDate }; $e.ExamDate = (Roc-ToGreg $src); $e.DateSource = if ($e.ActualDate) { 'actual' } else { 'list' } }
+  return $exams
+}
 # 複製鍵定位（純邏輯）：$buttons 是候選（可見、無文字的指令按鈕）@{X;Y;Id;H}。找同一橫列剛好 5 顆，
 # 由左到右排序，第 3 顆＝複製、第 2 顆＝儲存（Tim 2027-01-02 指認）。數目或排列不符就回 Ok=$false，不按。
 function Find-CopyButton($buttons) {
@@ -2065,8 +2090,12 @@ function Invoke-CopyOnce {
     Write-Host '  剪貼簿沒有變化：可能沒按到、或這畫面沒有可複製的項目（一般檢驗要先勾、微生要先選項目）。沒有收到東西。' -ForegroundColor Yellow
   }
   else {
-    $micro = Parse-MicroClip $after; $lab = Parse-LabClip $after
-    if ($micro.Bugs.Count -gt 0 -or $micro.Tests.Count -gt 0) {
+    $exam = @(Parse-ExamCopy $after); $micro = Parse-MicroClip $after; $lab = Parse-LabClip $after
+    if ($exam.Count -gt 0) {
+      $withDate = @($exam | Where-Object { $_.ExamDate }).Count
+      Write-Host ('  複製成功，看起來是【檢查】格式：{0} 筆、有日期 {1} 筆（檢查日期用實際執行時間轉西元；只數、不印內容）。' -f $exam.Count, $withDate) -ForegroundColor Green
+    }
+    elseif ($micro.Bugs.Count -gt 0 -or $micro.Tests.Count -gt 0) {
       $sensTotal = 0; foreach ($bug in $micro.Bugs) { $sensTotal += @($bug.Sens).Count }
       Write-Host ('  複製成功，看起來是【微生】格式：檢驗名 {0} 個、菌 {1} 隻、藥敏 {2} 筆、不認得的行 {3}（只數、不印內容）。' -f $micro.Tests.Count, $micro.Bugs.Count, $sensTotal, $micro.Unparsed.Count) -ForegroundColor Green
     }
@@ -2466,6 +2495,10 @@ Whole fake discharge note. No real content. Line two.
   # 11u) 空白列等待上限：實測×3、下限 3 秒、上限不超過 TextWaitSec
   $full = 8000
   if ((NoText-WaitMs 1000 $full) -eq 3000 -and (NoText-WaitMs 2000 $full) -eq 6000 -and (NoText-WaitMs 5000 $full) -eq 8000 -and (NoText-WaitMs 0 $full) -eq 3000) { Write-Host '  OK  空白列等待上限：實測×3、下限 3s、上限封在 TextWaitSec' -ForegroundColor Green } else { Write-Host ('  FAIL NoText-WaitMs（{0}/{1}/{2}）' -f (NoText-WaitMs 1000 $full), (NoText-WaitMs 2000 $full), (NoText-WaitMs 5000 $full)) -ForegroundColor Red; $fail++ }
+  # 11v) 檢查複製日期解析（假資料）：民國轉西元、實際執行時間當檢查日期、代碼/名稱照寫、沒實際執行時間用第1行
+  $exTxt = @('110-01-02 09:53 90001 FAKE-A (FAKE-A)', ' 110-01-02 09:53  實際執行時間：110-01-02 09:01', '110-02-03 15:49 90002 FAKE-B  X光檢查 (FAKE-B)', ' 110-02-03 15:49  實際執行時間：110-02-01 09:31') -join "`n"
+  $ex = @(Parse-ExamCopy $exTxt)
+  if ((Roc-ToGreg '115-11-25') -eq '2026-11-25' -and (Roc-ToGreg 'bad') -eq '' -and $ex.Count -eq 2 -and $ex[0].Code -eq '90001' -and $ex[0].Name -eq 'FAKE-A (FAKE-A)' -and $ex[0].ExamDate -eq '2021-01-02' -and $ex[1].ExamDate -eq '2021-02-01' -and $ex[1].DateSource -eq 'actual' -and $ex[1].ListDate -eq '110-02-03' -and $ex[1].Name -eq 'FAKE-B  X光檢查 (FAKE-B)') { Write-Host '  OK  檢查複製解析：民國轉西元、實際執行時間當檢查日期、代碼/名稱照寫' -ForegroundColor Green } else { Write-Host ('  FAIL Parse-ExamCopy（n={0} code={1} d0={2} d1={3} src1={4}）' -f $ex.Count, $(if ($ex.Count) { $ex[0].Code } else { 'x' }), $(if ($ex.Count) { $ex[0].ExamDate } else { 'x' }), $(if ($ex.Count -gt 1) { $ex[1].ExamDate } else { 'x' }), $(if ($ex.Count -gt 1) { $ex[1].DateSource } else { 'x' })) -ForegroundColor Red; $fail++ }
   # 11e) 點這列後選取狀態晚幾次才變 sel：要等得到（馬上讀到 notsel 就當失敗會整批收 0，就是 #738 的回歸）
   $selSeq = @('notsel', 'notsel', 'notsel', 'sel', 'sel'); $ixs = [ref]0
   $rsel = { $v = $selSeq[[Math]::Min($ixs.Value, $selSeq.Count - 1)]; $ixs.Value++; $v }.GetNewClosure()
