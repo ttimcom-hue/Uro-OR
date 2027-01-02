@@ -1,4 +1,4 @@
-# 病歷彙總（-Summary）模擬：假網頁從起始畫面走一遍（填病歷號 → 查詢 → 申請單選理由 → 確認 → 彙總表 → 檢驗），全部假資料
+﻿# 病歷彙總（-Summary）模擬：假網頁從起始畫面走一遍（填病歷號 → 查詢 → 申請單選理由 → 確認 → 彙總表 → 檢驗），全部假資料
 # 由 test/report-batch-sum-sim-test.js 呼叫（要 pwsh）。qrylab 用假的 RbHis 類別（種類選單、年份、列表、全文、病歷號欄、身分證號格）。
 param([string]$Scenario = 'ok')
 $ErrorActionPreference = 'Stop'
