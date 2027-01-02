@@ -614,7 +614,7 @@ function Invoke-HisFollow($Src, [string]$purpose, [string]$listPath) {
 # 病歷彙總是網頁：用 Windows 內建的 UI Automation 讀畫面、填病歷號、按鈕；qrylab 用視窗訊息讀文字。不寫入其他程式的記憶體。
 # 每位：填病歷號 → 查詢 → 病歷借閱申請單（套用名單開始時你選的理由；申請單和預期不同就整批停）→ 檢驗 → 核對病人 → 逐列讀報告全文 → 按 qrylab「結束」。
 # qrylab 寫出的報告檔點別的檢查不會換，所以這個模式不讀檔，改讀下方報告全文，而且內容真的換了才存。
-# 病歷號、身分證號、姓名只在記憶體比對，不印在畫面、不寫進稽核紀錄。
+# 病歷號、身分證號只在記憶體比對，不印在畫面、不寫進稽核紀錄。
 $Sum = @{
   TitleMatch = '^病歷彙總'; FormText = '病歷借閱申請單'; QueryName = '查詢'; LabName = '檢驗'; ConfirmName = '確認'
   Reasons    = @('臨床業務', '教學研究', '病歷審查', '統計分析', '電子病歷查閱')
@@ -684,6 +684,8 @@ function Get-SumServer {
   foreach ($s in (Get-IeServers)) { if ([RbHis]::IsWindowVisible($s.Hwnd) -and ((([RbHis]::GetText($s.Top)) -replace '\s', '') -match $Sum.TitleMatch)) { return $s.Hwnd } }
   return [IntPtr]::Zero
 }
+# 看得到的「病歷彙總」視窗（可能不只一個；超過一個就無法確定讀的是哪一個，整批停下來請使用者只留一個）
+function Get-SumServers { @((Get-IeServers) | Where-Object { [RbHis]::IsWindowVisible($_.Hwnd) -and ((([RbHis]::GetText($_.Top)) -replace '\s', '') -match $Sum.TitleMatch) }) }
 # 病歷彙總的所有文件（最外層＋各 frame，最多兩層）
 function Get-SumDocs {
   $h = Get-SumServer
@@ -804,7 +806,7 @@ function Get-SumPatient($docs) {
   $ids = @($texts | ForEach-Object { [regex]::Matches($_, $TwIdRe) | ForEach-Object { $_.Value } } | Select-Object -Unique)
   $all = ($texts -join "`n")
   $key = if ($ids.Count -eq 1) { $ids[0] } elseif ($all) { [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($all))) } else { '' }
-  return @{ Id = $(if ($ids.Count -eq 1) { $ids[0] } else { '' }); Key = $key; Texts = $texts }
+  return @{ Id = $(if ($ids.Count -eq 1) { $ids[0] } else { '' }); IdCount = $ids.Count; Key = $key; Texts = $texts }
 }
 # 「檢驗」：先找上方按鈕列（有病歷號框和查詢的那個 frame），找不到才找全部（下方彙總表裡也可能有「檢驗」字樣）
 function Find-SumLab($docs) {
@@ -812,6 +814,27 @@ function Find-SumLab($docs) {
     if (@(Find-DomClickable @($d) $Sum.QueryName).Count) { $h = @(Find-DomClickable @($d) $Sum.LabName); if ($h.Count) { return $h } }
   }
   return @(Find-DomClickable $docs $Sum.LabName)
+}
+
+# 等彙總表換成新的這位並載入完成後回傳這位的快照。彙總表要「出現剛好 1 個身分證號」才算載入完（「檢驗」在按鈕列一直都在，不能當載入依據）。
+# $probe 回傳 @{ Form=<申請單還開著>; P=<Get-SumPatient>; Lab=<檢驗個數> }；抽出來成函式是為了能離線測試慢載入。
+function Wait-SumPage([string]$prevKey, [double]$wait, [scriptblock]$probe, [int]$stableNeed = 2, [int]$stepMs = 600) {
+  $deadline = (Get-Date).AddSeconds($wait)
+  $formOpen = $true; $labN = 0; $lastKey = $null; $stable = 0; $lastP = $null
+  while ((Get-Date) -lt $deadline) {
+    if ($stepMs -gt 0) { Start-Sleep -Milliseconds $stepMs }
+    $s = & $probe
+    $formOpen = [bool]$s.Form
+    if ($formOpen) { $stable = 0; $lastKey = $null; continue }
+    $p = $s.P; $labN = [int]$s.Lab; $lastP = $p
+    if ($labN -ne 1) { $stable = 0; $lastKey = $null; continue }
+    # 要等彙總表真的載入完（剛好 1 個身分證號）、而且換到新的這一位（和上一位不同）、連續兩次一樣才算穩定
+    if (-not $p.Id -or $p.Id -eq $prevKey) { $stable = 0; $lastKey = $null; continue }
+    if ($p.Id -eq $lastKey) { $stable++ } else { $stable = 1; $lastKey = $p.Id }
+    if ($stable -ge $stableNeed) { return @{ Page = $p } }
+  }
+  $why = if ($formOpen) { '申請單一直沒有關掉' } elseif ($labN -ne 1) { ('「檢驗」找到 {0} 個（要剛好 1 個）' -f $labN) } elseif (-not $lastP -or [int]$lastP.IdCount -ne 1) { ('彙總表還沒出現剛好 1 個身分證號（讀到 {0} 個，可能還沒載入完）' -f $(if ($lastP) { [int]$lastP.IdCount } else { 0 })) } elseif ($lastP.Id -eq $prevKey) { '彙總表身分證號和上一位一樣（可能還沒換到這一位）' } else { '彙總表一直在變、沒穩定下來' }
+  return @{ Page = $null; Why = $why; Last = $lastP }
 }
 
 # 文字裡像姓名的中文詞（2～6 字，不含畫面上的固定標籤）
@@ -844,19 +867,18 @@ function Get-QryIdName([IntPtr]$w) {
 }
 # 彙總表上這位身分證號旁邊的中文詞（比姓名用；只在記憶體）
 function Get-PageNameRuns($page) { if (-not $page.Id) { return @() }; return @($page.Texts | ForEach-Object { Get-RunsNearId $_ $page.Id } | Select-Object -Unique) }
-# qrylab 是不是這位：先看病歷號欄（id 103）；讀不到才比身分證號＋姓名（兩樣都要和彙總表一致）。回傳 mrn／id+name／空字串
+# qrylab 是不是這位：先看病歷號欄（id 103）；讀不到才比身分證號（和彙總表完全相同）。回傳 mrn／id／空字串
 # qrylab 病歷號欄（id 103）目前的內容（去空白）
-# 病歷號欄看不見（qrylab 畫面只顯示身分證號，Tim 2026-12-29）就當作沒有，改比身分證號＋姓名
+# 病歷號欄看不見（qrylab 畫面只顯示身分證號，Tim 2026-12-29）就當作沒有，改比身分證號
 function Read-QryMrn($c) { if ($c.Mrn -eq [IntPtr]::Zero -or -not [RbHis]::IsWindowVisible($c.Mrn)) { return '' }; return (([RbHis]::GetText($c.Mrn)) -replace '\s', '') }
 # 同一個病歷號：數字完全相同，或只差前面補的 0（兩邊都要是病歷號格式）
 function Same-Mrn([string]$a, [string]$b) { return ((Is-Mrn $a) -and (Is-Mrn $b) -and ($a.TrimStart('0') -eq $b.TrimStart('0'))) }
 function Test-QryPatient($c, [string]$mrn, $page) {
   $m = Read-QryMrn $c
   if (Is-Mrn $m) { if (Same-Mrn $m $mrn) { return 'mrn' } else { return '' } }
-  # 身分證號要和彙總表這位完全相同，而且兩邊身分證號旁邊有同一個姓名（不能只比姓名）
+  # 只比身分證號（Tim 2027-01-02）：qrylab 和彙總表的 10 碼身分證號要完全相同；讀不到就回傳空字串（跳過這位）
   $q = Get-QryIdName $c.Win
-  if (-not $q.Id -or -not $page.Id -or $q.Id -ne $page.Id) { return '' }
-  if (Test-NameMatch (Get-CjkRuns $q.Near) (Get-PageNameRuns $page)) { return 'id+name' }
+  if ($q.Id -and $page.Id -and $q.Id -eq $page.Id) { return 'id' }
   return ''
 }
 # 核對 qrylab 的病人（可以等一下）：病歷號欄暫時空白（剛打開或查詢中）就等，最多 $sec 秒。
@@ -875,10 +897,9 @@ function Confirm-QryPatient($c, [string]$mrn, $page, [int]$sec, [switch]$WaitOth
 # 對不上時說明讀到什麼樣的東西（只說格式，不印病歷號、身分證號、姓名）
 function Describe-QryMatch($c, [string]$mrn, $page) {
   $m = Read-QryMrn $c
-  $a = if ($c.Mrn -eq [IntPtr]::Zero) { '找不到病歷號欄(103)' } elseif (-not $m) { '病歷號欄看不見或空白（改比身分證號＋姓名）' } elseif (-not (Is-Mrn $m)) { ('病歷號欄不是病歷號格式（{0} 個字，{1}）' -f $m.Length, $(if ($m -match '^\d+$') { '全是數字' } else { '有非數字' })) } else { ('病歷號欄是 {0} 位數的病歷號、和名單這位不同' -f $m.Length) }
+  $a = if ($c.Mrn -eq [IntPtr]::Zero) { '找不到病歷號欄(103)' } elseif (-not $m) { '病歷號欄看不見或空白（改比身分證號）' } elseif (-not (Is-Mrn $m)) { ('病歷號欄不是病歷號格式（{0} 個字，{1}）' -f $m.Length, $(if ($m -match '^\d+$') { '全是數字' } else { '有非數字' })) } else { ('病歷號欄是 {0} 位數的病歷號、和名單這位不同' -f $m.Length) }
   $q = Get-QryIdName $c.Win
-  $b = 'qrylab 身分證號' + $(if (-not $q.Id) { '沒讀到' } elseif (-not $page.Id) { '有讀到、但彙總表上沒有剛好 1 個可比' } elseif ($q.Id -eq $page.Id) { '和彙總表相同' } else { '和彙總表不同' })
-  if ($q.Id -and $page.Id -and $q.Id -eq $page.Id) { $b += '、姓名' + $(if (Test-NameMatch (Get-CjkRuns $q.Near) (Get-PageNameRuns $page)) { '相同' } else { ('對不上（qrylab 旁邊 {0} 個中文詞、彙總表旁邊 {1} 個）' -f @(Get-CjkRuns $q.Near).Count, @(Get-PageNameRuns $page).Count) }) }
+  $b = 'qrylab 身分證號' + $(if (-not $q.Id) { '讀不到（跳過這位）' } elseif (-not $page.Id) { ('彙總表身分證號不是剛好 1 個（讀到 {0} 個）' -f $page.IdCount) } elseif ($q.Id -eq $page.Id) { '和彙總表相同' } else { '和彙總表不同' })
   return ($a + '；' + $b)
 }
 # 等 qrylab 的病歷號欄出現病歷號（剛打開時可能還是空的），最多 $sec 秒；讀不到回傳空字串
@@ -1011,6 +1032,8 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   Init-HisApi
   $sc = Get-SumControls
   if ($sc.Err) { Write-Host $sc.Err -ForegroundColor Red; return }
+  $servers = @(Get-SumServers)
+  if ($servers.Count -gt 1) { Write-Host ('找到 {0} 個「病歷彙總」視窗，沒辦法確定讀的是哪一個（可能讀錯人）。請只留 1 個（其他關掉或切到別的頁），再重跑。' -f $servers.Count) -ForegroundColor Red; return }
   $useName = if ($use -eq 'research') { '研究' } else { '臨床' }
   $reasonShow = if ($reason) { $reason } else { '每位自己在網頁上選' }
   Write-Host ''
@@ -1051,22 +1074,21 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
       } else {
         Write-Host '  請在網頁上選調閱理由、按「確認」（工具在等你，不會幫你選）' -ForegroundColor Yellow
       }
-      # 等申請單關掉、彙總表換成新的這位（身分證號要和上一位不同）、看得到「檢驗」
+      # 等申請單關掉、彙總表載入完（出現剛好 1 個身分證號、和上一位不同）、看得到「檢驗」
       $wait = if ($reason) { $Sum.PageWaitSec } else { $Sum.ReasonWaitSec }
-      $page = $null; $lab = @(); $deadline = (Get-Date).AddSeconds($wait); $formOpen = $true; $samePage = $false
-      while ((Get-Date) -lt $deadline) {
-        Start-Sleep -Milliseconds 600
+      $probe = {
         $docs = @(Get-SumDocs)
-        $formOpen = [bool](Find-SumForm $docs); if ($formOpen) { continue }
-        $p = Get-SumPatient $docs; $lab = @(Find-SumLab $docs)
-        $samePage = (-not $p.Key -or $p.Key -eq $prevPageId)
-        if (-not $samePage -and $lab.Count -eq 1) { $page = $p; break }
+        if ([bool](Find-SumForm $docs)) { return @{ Form = $true } }
+        @{ Form = $false; P = (Get-SumPatient $docs); Lab = @(Find-SumLab $docs).Count }
       }
+      $res = Wait-SumPage $prevPageId ([double]$wait) $probe
+      $page = $res.Page
       if (-not $page) {
-        $why = if ($formOpen) { '申請單一直沒有關掉' } elseif ($samePage) { '彙總表沒有換成新的一位' } else { ('「檢驗」找到 {0} 個（要剛好 1 個）' -f $lab.Count) }
-        & $mark 'PAGE_FAIL'; $skip++; Write-Host ('  第 {0} 位：送出申請單後等了 {1} 秒，{2}，跳過。請在這個畫面按「檢查病歷彙總畫面」貼回來。' -f ($i + 1), $wait, $why) -ForegroundColor DarkYellow; continue
+        & $mark 'PAGE_FAIL'; $skip++; Write-Host ('  第 {0} 位：送出申請單後等了 {1} 秒，{2}，跳過。請在這個畫面按「檢查病歷彙總畫面」貼回來。' -f ($i + 1), $wait, $res.Why) -ForegroundColor DarkYellow; continue
       }
-      $prevPageId = $page.Key
+      $prevPageId = $page.Id
+      $docs = @(Get-SumDocs); $lab = @(Find-SumLab $docs)
+      if ($lab.Count -ne 1) { & $mark 'LAB_FAIL'; $skip++; Write-Host ('  「檢驗」找到 {0} 個（要剛好 1 個），跳過' -f $lab.Count) -ForegroundColor DarkYellow; continue }
       if (@(Get-QryForms).Count) {
         Write-Host '    先關掉已經開著的 qrylab（避免讀到上一位的畫面）'
         foreach ($w in @(Get-QryForms)) { if (-not (Close-Qry $w)) { $stop = ('按「檢驗」前已經有 qrylab 開著、關不掉：{0}。請手動關掉 qrylab 再重跑' -f $script:CloseWhy); break } }
@@ -1081,7 +1103,6 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
       if (-not $h) {
         $why = Describe-QryMatch $c $mrn $page   # 只有格式描述，不含病歷號
         & $mark 'MISMATCH'; $skip++; Write-Host ('  第 {0} 位：等了 15 秒，qrylab 的病人和這位對不上，跳過（{1}）' -f ($i + 1), $why) -ForegroundColor DarkYellow
-        if (-not (Read-QryMrn $c) -and -not $page.Id) { $stop = '病歷彙總上找不到剛好 1 個身分證號，qrylab 又沒有病歷號可比，無法核對病人（不放寬，整批停）。請在這個畫面按「檢查病歷彙總畫面」貼回來'; [void](Close-Qry $c.Win); break }
       }
       else {
         $how[$h] = 1 + [int]$how[$h]
@@ -1266,7 +1287,7 @@ function Invoke-SumCheck {
     Write-Host ('  網頁 DOM：讀得到，共 {0} 份文件（最外層＋frame）' -f $docs.Count)
     for ($i = 0; $i -lt $docs.Count; $i++) { Show-DomElems $docs[$i] ('  [文件 ' + $i + '] ') }
     $p = Get-SumPatient $docs
-    Write-Host ('  畫面上像身分證號的：' + $(if ($p.Id) { '剛好 1 個' } else { '不是剛好 1 個' }) + '（不顯示）')
+    Write-Host ('  畫面上像身分證號的：' + $(if ($p.IdCount -eq 1) { '剛好 1 個' } else { ('{0} 個（要剛好 1 個才能核對）' -f $p.IdCount) }) + '（不顯示）')
     Write-Host ('  病歷借閱申請單：' + $(if (Find-SumForm $docs) { '現在有出現' } else { '現在沒有' }))
     $form = Find-SumForm $docs
     if ($form) {
@@ -1291,7 +1312,7 @@ function Invoke-SumCheck {
   $m = if ($c.Mrn -ne [IntPtr]::Zero) { (([RbHis]::GetText($c.Mrn)) -replace '\s', '') } else { '' }
   Write-Host ('  id 103 病歷號：' + $(if (Is-Mrn $m) { '讀得到（不顯示）' } else { '讀不到' }))
   $q = Get-QryIdName $c.Win
-  Write-Host ('  身分證號：' + $(if ($q.Id) { '找到' } else { '沒找到' }) + '；姓名：' + $(if ($q.Name) { '找到' } else { '沒找到' }) + '（都不顯示）')
+  Write-Host ('  身分證號：' + $(if ($q.Id) { '找到' } else { '沒找到' }) + '（核對只比身分證號，不顯示）')
   $tbs = @(Get-QryTextBoxes $c.Win)
   Write-Host ('  報告全文格：' + $(if ($tbs.Count) { (($tbs | ForEach-Object { [RbHis]::ClassOf($_) + ' id ' + [RbHis]::GetDlgCtrlID($_) }) -join '、') } else { '沒找到' }))
   Write-Host ''
@@ -1530,6 +1551,30 @@ Whole fake discharge note. No real content. Line two.
   $al = Get-Content -LiteralPath $Cfg.AuditLog -Raw
   if ($al -notmatch '9000000\d') { Write-Host '  OK  稽核紀錄不含病歷號' -ForegroundColor Green } else { Write-Host '  FAIL 稽核含病歷號' -ForegroundColor Red; $fail++ }
   if ($al -match 'topic=exam-reports') { Write-Host '  OK  稽核有記主題' -ForegroundColor Green } else { Write-Host '  FAIL 稽核缺主題' -ForegroundColor Red; $fail++ }
+
+  # 9) 病歷彙總核對：身分證號個數、慢載入要等載入完才收（太早讀 2027-01-02）
+  function New-FakeDoc([string]$innerText) { $de = [PSCustomObject]@{ innerText = $innerText }; return [PSCustomObject]@{ documentElement = $de; body = $de } }
+  $idA = 'A123456789'; $idB = 'B287654321'
+  $q1 = Get-SumPatient @((New-FakeDoc "病歷號 12345678 身分證號 $idA 男"))
+  if ($q1.IdCount -eq 1 -and $q1.Id -eq $idA) { Write-Host '  OK  彙總表：剛好 1 個身分證號讀得到' -ForegroundColor Green } else { Write-Host ('  FAIL 彙總表 1 個（Id={0} Count={1}）' -f $q1.Id, $q1.IdCount) -ForegroundColor Red; $fail++ }
+  $q0 = Get-SumPatient @((New-FakeDoc '還在載入，沒有身分證號'))
+  if ($q0.IdCount -eq 0 -and -not $q0.Id) { Write-Host '  OK  彙總表：0 個（還沒載入）分得出來' -ForegroundColor Green } else { Write-Host ('  FAIL 彙總表 0 個（Count={0}）' -f $q0.IdCount) -ForegroundColor Red; $fail++ }
+  $q2 = Get-SumPatient @((New-FakeDoc "$idA 和 $idB 兩個"))
+  if ($q2.IdCount -eq 2 -and -not $q2.Id) { Write-Host '  OK  彙總表：2 個身分證號不挑一個（不收）' -ForegroundColor Green } else { Write-Host ('  FAIL 彙總表 2 個（Count={0}）' -f $q2.IdCount) -ForegroundColor Red; $fail++ }
+  # 慢載入：申請單先開 → 彙總表還沒出現身分證號(0 個) → 出現並穩定，要等到穩定那一版才收（第一位 prevKey 是空的）
+  $seq = @(
+    @{ Form = $true },
+    @{ Form = $false; P = @{ Id = ''; IdCount = 0; Key = 'x' }; Lab = 1 },
+    @{ Form = $false; P = @{ Id = $idA; IdCount = 1; Key = $idA }; Lab = 1 },
+    @{ Form = $false; P = @{ Id = $idA; IdCount = 1; Key = $idA }; Lab = 1 }
+  )
+  $ix = [ref]0; $probe = { $v = $seq[[Math]::Min($ix.Value, $seq.Count - 1)]; $ix.Value++; $v }.GetNewClosure()
+  $rOK = Wait-SumPage '' 5 $probe 2 0
+  if ($rOK.Page -and $rOK.Page.Id -eq $idA) { Write-Host '  OK  慢載入：等到身分證號出現且穩定才收（不會太早讀）' -ForegroundColor Green } else { Write-Host '  FAIL 慢載入等待' -ForegroundColor Red; $fail++ }
+  $rNo = Wait-SumPage '' 0.3 { @{ Form = $false; P = @{ Id = ''; IdCount = 0; Key = 'x' }; Lab = 1 } } 2 10
+  if (-not $rNo.Page -and $rNo.Why -match '身分證號') { Write-Host '  OK  慢載入：身分證號一直沒出現不會誤收' -ForegroundColor Green } else { Write-Host ('  FAIL 身分證號沒出現（Why={0}）' -f $rNo.Why) -ForegroundColor Red; $fail++ }
+  $rSame = Wait-SumPage $idA 0.3 { @{ Form = $false; P = @{ Id = $idA; IdCount = 1; Key = $idA }; Lab = 1 } } 2 10
+  if (-not $rSame.Page -and $rSame.Why -match '上一位') { Write-Host '  OK  慢載入：沒換到這一位不會誤收' -ForegroundColor Green } else { Write-Host ('  FAIL 沒換人（Why={0}）' -f $rSame.Why) -ForegroundColor Red; $fail++ }
 
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   Write-Host ''
