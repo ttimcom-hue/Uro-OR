@@ -88,9 +88,9 @@ const AUTH=window.AUTH={
  expired(){if(S){S=null;save()}emit();if(cfg&&cfg.on)modal()},
  /* 標題列的小按鈕：已登入顯示頭像＋名字（連到我的帳號），沒登入顯示「登入」 */
  badge(hubHref){if(!cfg||!cfg.on)return '';const m=this.me();const st='display:inline-flex;align-items:center;gap:6px;color:#fff;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);border-radius:99px;padding:2px 10px 2px 3px;font-size:13px;text-decoration:none;white-space:nowrap';
-  if(!m)return `<a href="#" data-alogin style="${st};padding:3px 12px">🔑 登入</a>`;
+  if(!m)return `<a href="#" class="abadge" data-alogin style="${st};padding:3px 12px">🔑 登入</a>`;
   const pic=m.pic?`<img src="${esc(m.pic)}" alt="" width="22" height="22" referrerpolicy="no-referrer" style="border-radius:50%">`:'<span style="width:22px;text-align:center">👤</span>';
-  return `<a href="${esc(hubHref||'hub.html#me')}" style="${st}" title="${esc(m.email)}">${pic}${esc(this.name())}</a>`},
+  return `<a href="${esc(hubHref||'hub.html#me')}" class="abadge" style="${st}" title="${esc(m.email)}">${pic}<span class="abn">${esc(this.name())}</span></a>`},
  /* 沒有深色標題列的簡單頁面（餘命計算、調查結果）：在頁面最上面右邊放一顆深色底的登入／頭像，登入狀態改變時自動更新 */
  corner(hubHref){let d=document.getElementById('acorner');if(!d){d=document.createElement('div');d.id='acorner';d.style.cssText='display:flex;justify-content:flex-end;max-width:900px;margin:0 auto 6px';document.body.insertBefore(d,document.body.firstChild);addEventListener('auth:change',()=>this.corner(hubHref))}
   const h=this.badge(hubHref);d.innerHTML=h?`<span style="background:#0b5563;border-radius:99px;display:inline-flex">${h}</span>`:''},

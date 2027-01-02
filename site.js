@@ -172,7 +172,11 @@ function navFix(){const on=navOn();document.documentElement.classList.toggle('ha
   /* 🏠 首頁（科務入口）：放在「所有網站」前面，一點就回去（2026-12-30 使用者要求保留）；科務入口本身不放 */
   const home=h.querySelector('.navHome'),want=on&&!navCur(NAV[0]);
   if(want&&!home){const a=document.createElement('a');a.className='navHome';a.href=NAV[0][0];a.title='回科務入口';a.innerHTML='<span aria-hidden="true">🏠</span><b>首頁</b>';h.appendChild(a)}
-  else if(!want&&home)home.remove()})}
+  else if(!want&&home)home.remove();
+  /* 🔑 登入／頭像：和「首頁」「所有網站」同一排（2027-01-02 使用者要求），各頁標題列原本那顆在有選單時藏起來（.abadge） */
+  let au=h.querySelector('.navAuth');const bh=on&&window.AUTH&&AUTH.badge?AUTH.badge('hub.html#me'):'';
+  if(!bh){if(au)au.remove()}else{if(!au){au=document.createElement('span');au.className='navAuth';h.appendChild(au)}if(au.dataset.h!==bh){au.dataset.h=bh;au.innerHTML=bh}}})}
+addEventListener('auth:change',()=>{try{navFix()}catch(e){}});
 function navClose(){const m=document.getElementById('navMenu');if(m)m.remove();document.querySelectorAll('header h1[aria-expanded]').forEach(h=>h.removeAttribute('aria-expanded'))}
 function navOpen(h){if(document.getElementById('navMenu')){navClose();return}
  const m=document.createElement('nav');m.id='navMenu';m.setAttribute('aria-label','換到其他網站');
@@ -201,6 +205,8 @@ try{const st=document.createElement('style');st.textContent=`
 .hasnav header h1 .navHome:hover{background-color:rgba(255,255,255,.28);border-color:rgba(255,255,255,.7)}
 .hasnav header h1 .navHome+*,.hasnav header h1:has(.navHome)::after{margin-left:6px}
 /* 標題下那排連結（調度板）和標題列的分享、加到主畫面都收進選單 */
+.hasnav header .abadge{display:none!important}.hasnav header h1 .navAuth{display:inline-flex;vertical-align:middle;margin-left:6px;font-weight:400;letter-spacing:0}.hasnav header h1 .navAuth .abadge{display:inline-flex!important;padding-top:3px!important;padding-bottom:3px!important}
+@media (max-width:700px){.hasnav header h1 .navAuth .abn{display:none}.hasnav header h1 .navAuth .abadge:has(img){padding-right:3px!important}}
 .hasnav header .hub.row,.hasnav header [data-share],.hasnav header [data-inst]{display:none!important}
 @media (max-width:700px){.hasnav header h1 .navHome{margin-left:8px;padding:0;width:32px;height:28px;justify-content:center}.hasnav header h1 .navHome b{display:none}.hasnav header h1 .navHome span{font-size:14px}}
 @media (max-width:700px){.hasnav header h1[role=button]::after{content:'';width:32px;height:28px;padding:0;margin-left:8px;background-position:center;background-size:13px}}
