@@ -49,6 +49,7 @@ param(
   [switch]$Follow,
   [switch]$Summary,        # 院內：病歷彙總（Edge IE 模式）逐位查詢 → 檢驗 → qrylab，讀報告全文
   [switch]$SumCheck,
+  [switch]$RowTest,        # 只測選列：對 qrylab 現在的清單試各種方法選第幾列，印結果、不收報告、不存檔（幾秒跑完）
   [switch]$SumFollow,      # 院內備案：你在病歷彙總自己查、選理由、按檢驗，工具只看 qrylab 自動收       # 只讀：列出病歷彙總與 qrylab 畫面上的元件（去識別化）
   [string]$Use = '',
   [string]$PickReason = '',  # 視窗介面傳來的調閱理由（使用者自己選的；manual＝每位自己在網頁上選）
@@ -294,6 +295,18 @@ public static class RbHis {
   [DllImport("oleacc.dll", PreserveSig=false)] [return: MarshalAs(UnmanagedType.Interface)] static extern object ObjectFromLresult(UIntPtr r, [MarshalAs(UnmanagedType.LPStruct)] Guid iid, IntPtr w);
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool f);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, IntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte sc, uint f, IntPtr e);
 
   public static IntPtr FindById(IntPtr root, int id) {
     IntPtr found = IntPtr.Zero;
@@ -351,6 +364,21 @@ public static class RbHis {
     PostMessage(lv, 0x0201, (IntPtr)1, lp); PostMessage(lv, 0x0202, IntPtr.Zero, lp);
     return true;
   }
+  // ListView 訊息（都不帶指標，ListView20 可用）
+  public static int ListTop(IntPtr lv) { return LoInt(SendMessage(lv, 0x1027, IntPtr.Zero, IntPtr.Zero)); }        // LVM_GETTOPINDEX
+  public static int ListPerPage(IntPtr lv) { return LoInt(SendMessage(lv, 0x1028, IntPtr.Zero, IntPtr.Zero)); }    // LVM_GETCOUNTPERPAGE
+  public static int ListSel(IntPtr lv) { return LoInt(SendMessage(lv, 0x100C, (IntPtr)(-1), (IntPtr)2)); }         // LVM_GETNEXTITEM, LVNI_SELECTED
+  public static IntPtr ListHeader(IntPtr lv) { return SendMessage(lv, 0x101F, IntPtr.Zero, IntPtr.Zero); }         // LVM_GETHEADER
+  public static void EnsureVisible(IntPtr lv, int i) { SendMessage(lv, 0x1013, (IntPtr)i, IntPtr.Zero); }          // LVM_ENSUREVISIBLE
+  public static void ClickClient(IntPtr lv, int x, int y) { IntPtr lp = (IntPtr)(((y & 0xFFFF) << 16) | (x & 0xFFFF)); PostMessage(lv, 0x0201, (IntPtr)1, lp); PostMessage(lv, 0x0202, IntPtr.Zero, lp); }
+  public static int ClientHeight(IntPtr h) { RECT r; if (!GetClientRect(h, out r)) return 0; return r.Bottom - r.Top; }
+  public static int WinHeight(IntPtr h) { RECT r; if (!GetWindowRect(h, out r)) return 0; return r.Bottom - r.Top; }
+  // client 座標下的視窗（先轉螢幕座標），用來確認點會落在清單上
+  public static string ClassAtClient(IntPtr lv, int x, int y) { POINT p; p.X = x; p.Y = y; if (!ClientToScreen(lv, ref p)) return ""; IntPtr w = WindowFromPoint(p); return ClassOf(w); }
+  // 真的滑鼠點（會移動游標）：把視窗帶到前景、移到該 client 點、左鍵點一下
+  public static bool RealClickClient(IntPtr top, IntPtr lv, int x, int y) { SetForegroundWindow(top); BringWindowToTop(top); POINT p; p.X = x; p.Y = y; if (!ClientToScreen(lv, ref p)) return false; if (!SetCursorPos(p.X, p.Y)) return false; mouse_event(0x02, 0, 0, 0, IntPtr.Zero); mouse_event(0x04, 0, 0, 0, IntPtr.Zero); return true; }
+  // 真的鍵盤選列（不移游標）：接上目標執行緒的輸入、聚焦清單、Home 再 Down i 次
+  public static void RealKeyRow(IntPtr top, IntPtr lv, int i) { uint pid; uint tgt = GetWindowThreadProcessId(lv, out pid); uint me = GetCurrentThreadId(); AttachThreadInput(me, tgt, true); try { SetForegroundWindow(top); BringWindowToTop(top); SetFocus(lv); keybd_event(0x24, 0, 0, IntPtr.Zero); keybd_event(0x24, 0, 2, IntPtr.Zero); for (int k = 0; k < i; k++) { keybd_event(0x28, 0, 0, IntPtr.Zero); keybd_event(0x28, 0, 2, IntPtr.Zero); } } finally { AttachThreadInput(me, tgt, false); } }
   // 所有頂層視窗
   public static IntPtr[] TopWindows() {
     List<IntPtr> list = new List<IntPtr>();
@@ -418,11 +446,11 @@ function Click-Row([IntPtr]$lv, [int]$i, [int]$x) {
   } catch { return $false }
 }
 # 收不到報告時印一次的診斷（不含姓名、病歷號、報告內容）：讓 Tim 再跑一次就能定位，不必來回猜
-function Diag-List([IntPtr]$lv, $clickOk, [int]$i) {
+function Diag-List([IntPtr]$lv, $rs, [int]$i) {
   $cls = try { [RbHis]::ClassOf($lv) } catch { '?' }
   $vis = try { [RbHis]::IsWindowVisible($lv) } catch { '?' }
   $w32 = try { [RbHis]::ListCount($lv) } catch { -9 }
-  $r = New-Object RbHis+RECT; try { [void][RbHis]::GetWindowRect($lv, [ref]$r) } catch {}
+  $fg = try { [RbHis]::ClassOf([RbHis]::GetForegroundWindow()) } catch { '?' }
   $uia = '?'
   try {
     if (-not ('System.Windows.Automation.AutomationElement' -as [type])) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes }
@@ -430,7 +458,29 @@ function Diag-List([IntPtr]$lv, $clickOk, [int]$i) {
     $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
     $uia = $el.FindAll([System.Windows.Automation.TreeScope]::Children, $cond).Count
   } catch { $uia = 'exc' }
-  return ('清單 class={0} 可見={1} Win32列數={2} UIA列數={3} 視窗=({4},{5} {6}x{7}) 點X={8} Click-Row={9} 第{10}列（把這行貼回給 Claude，沒有病人資料）' -f $cls, $vis, $w32, $uia, $r.Left, $r.Top, ($r.Right - $r.Left), ($r.Bottom - $r.Top), $His.RowClickX, $clickOk, ($i + 1))
+  return ('清單 class={0} 可見={1} Win32列數={2} UIA列數={3}｜第{4}列 方法={5} 選到={6} 算出Y={7} 列高={8} top={9} perPage={10} clientH={11} headerH={12} 前景={13} 點X={14}（把這行貼回給 Claude，沒有病人資料）' -f $cls, $vis, $w32, $uia, ($i + 1), $rs.Method, $rs.Sel, $rs.Y, $rs.RowH, $rs.Top, $rs.Per, $rs.ClientH, $rs.HeaderH, $fg, $His.RowClickX)
+}
+# 算第 i 列在清單 client 座標的中線 Y（不帶指標、不讀對方記憶體）。純函式，方便離線測
+function Get-RowClientY([int]$i, [int]$top, [int]$per, [int]$clientH, [int]$headerH) {
+  $rows = [Math]::Max(1, $per)
+  $rowH = [Math]::Max(1, [int]([Math]::Floor(($clientH - $headerH) / $rows)))
+  return @{ Y = ($headerH + ($i - $top) * $rowH + [int]($rowH / 2)); RowH = $rowH }
+}
+# 選第 i 列：依序試 貼訊息點→真鍵盤(聚焦後)→真滑鼠(確認點落在清單上)，每次都用 LVM_GETNEXTITEM 確認選到第 i 列才停
+function Select-SumRow($win, $lv, [int]$i, [int]$x) {
+  [RbHis]::EnsureVisible($lv, $i); Start-Sleep -Milliseconds 120
+  $top = [RbHis]::ListTop($lv); $per = [RbHis]::ListPerPage($lv); $clientH = [RbHis]::ClientHeight($lv)
+  $hdr = [RbHis]::ListHeader($lv); $headerH = if ($hdr -ne [IntPtr]::Zero) { [RbHis]::WinHeight($hdr) } else { 0 }
+  $rc = Get-RowClientY $i $top $per $clientH $headerH
+  $res = @{ Sel = -1; Ok = $false; Method = 'none'; Y = $rc.Y; RowH = $rc.RowH; Top = $top; Per = $per; ClientH = $clientH; HeaderH = $headerH }
+  $sel = [RbHis]::ListSel($lv)
+  if ($sel -eq $i) { $res.Sel = $sel; $res.Ok = $true; $res.Method = 'already'; return $res }
+  [RbHis]::ClickClient($lv, $x, $rc.Y); Start-Sleep -Milliseconds 150; $sel = [RbHis]::ListSel($lv)
+  if ($sel -eq $i) { $res.Sel = $sel; $res.Ok = $true; $res.Method = 'post-click'; return $res }
+  [RbHis]::RealKeyRow($win, $lv, $i); Start-Sleep -Milliseconds 200; $sel = [RbHis]::ListSel($lv)
+  if ($sel -eq $i) { $res.Sel = $sel; $res.Ok = $true; $res.Method = 'real-key'; return $res }
+  if ([RbHis]::ClassAtClient($lv, $x, $rc.Y) -eq [RbHis]::ClassOf($lv)) { [RbHis]::RealClickClient($win, $lv, $x, $rc.Y); Start-Sleep -Milliseconds 200; $sel = [RbHis]::ListSel($lv); if ($sel -eq $i) { $res.Sel = $sel; $res.Ok = $true; $res.Method = 'real-click'; return $res } }
+  $res.Sel = $sel; return $res
 }
 
 # qrylab 的主畫面：這個程式看得到的 VB6 表單（ThunderRT6Form…）裡子視窗最多的那個
@@ -1212,23 +1262,20 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       # 點這列前先核對是不是這位：讀到別人立刻停；暫時讀不到（qrylab 忙）等久一點再判斷，都不放寬
       $cls = Wait-QryMatch $c $mrn $page 10
       if ($cls -ne 'match') { $script:CollectCut = $true; Write-Host ('  第 {0} 列前核對失敗（{1}）：{2}，停止這位標「未收完」' -f ($i + 1), $(if ($cls -eq 'other') { 'qrylab 換成別人' } else { 'qrylab 一直讀不到這位' }), (Describe-QryMatch $c $mrn $page)) -ForegroundColor DarkYellow; return $got }
-      # 選這一列：滑鼠點（順便捲到可見）＋鍵盤 Home→Down×i（不靠座標/UIA，#734 以前就是這樣收到的）。兩個都做，哪個讓報告出現都算；真正看這列有沒有報告＝下方全文格
-      $clickOk = Click-Row $c.List $i $His.RowClickX
-      [RbHis]::KeyToRow($c.List, $i)
-      $selState = Wait-RowSelected $c.List $i   # 等選取生效、拿狀態當標記，不擋
-      $selNote = $(if ($selState -eq 'notsel') { '｜選取沒確認到' } elseif ($selState -eq 'unknown') { '｜選取未確認' } else { '' })
+      # 選這一列：不帶指標的 Win32 算座標，依序試 貼訊息點→真鍵盤→真滑鼠，並用 LVM_GETNEXTITEM 確認真的選到第 i 列
+      $rs = Select-SumRow $c.Win $c.List $i $His.RowClickX
+      if (-not $rs.Ok) {
+        & $mk 'ROW_FAIL'; $script:CollectFail = $true; $consec++
+        if (-not $script:DiagShown) { $script:DiagShown = $true; Write-Host ('    [診斷] ' + (Diag-List $c.List $rs $i)) -ForegroundColor DarkGray }
+        Write-Host ('    第 {0} 列：選不到（選到第 {1} 列、試過 {2}）' -f ($i + 1), $rs.Sel, $rs.Method) -ForegroundColor DarkYellow
+        if ($consec -ge 5) { $script:CollectCut = $true; Write-Host '  連續 5 列選不到，停止這位標「未收完」（請把上面 [診斷] 那行貼回給 Claude）' -ForegroundColor DarkYellow; return $got }
+        continue
+      }
       $rowTbs = @(Wait-VisibleBoxes $c.Win)
       if (-not $rowTbs.Count) { & $mk 'NO_TEXT'; $consec = 0; continue }   # 全文格沒出現＝這列沒有文字報告
       $r = Read-RowText $rowTbs $last
       $last = Get-BoxTexts $rowTbs   # 以看得見的全文格為準；不管收到與否都更新，避免前一列晚到的文字算到下一列
-      if ($r.Kind -eq 'empty') { & $mk 'NO_TEXT'; $consec = 0; continue }   # 全文格出現但是空的＝這列沒有文字報告
-      if ($r.Kind -ne 'text') {
-        & $mk 'NOT_GOT'; $script:CollectFail = $true; $consec++
-        if (-not $script:DiagShown) { $script:DiagShown = $true; Write-Host ('    [診斷] ' + (Diag-List $c.List $clickOk $i)) -ForegroundColor DarkGray }   # 第一次讀不到印一次診斷（無病人資料）
-        Write-Host ('    第 {0} 列：滑鼠和鍵盤都試過仍讀不到報告全文' -f ($i + 1)) -ForegroundColor DarkYellow
-        if ($consec -ge 5) { $script:CollectCut = $true; Write-Host '  連續 5 列讀不到，停止這位標「未收完」（請把上面的 [診斷] 那行貼回給 Claude）' -ForegroundColor DarkYellow; return $got }
-        continue
-      }
+      if ($r.Kind -ne 'text') { & $mk 'NO_TEXT'; $consec = 0; continue }   # 選到了但沒有新全文＝這列沒有文字報告（例如口內攝影；空的或還是上一列舊內容都不記到這列）
       $consec = 0
       $txt = $r.Text
       if ((Classify-QryPatient $c $mrn $page) -ne 'match') { $script:CollectCut = $true; Write-Host '  讀完報告後換人，這份不存，停止這位標「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
@@ -1237,7 +1284,7 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       if ($Src.ReportFilter -and $txt -notmatch $Src.ReportFilter) { & $mk 'FILTERED'; continue }   # 有設過濾條件、這份不符：記 FILTERED，不默默丟掉
       $fields = if ($Src.Mode -eq 'full') { @{} } else { Extract-Fields $txt $Src }
       foreach ($fn in $fieldNames) { $base[$fn] = if ($fn -eq 'ReportText') { $txt.Trim() } elseif ($fields.Contains($fn)) { $fields[$fn] } else { '' } }
-      $base['Status'] = 'OK' + $selNote + $newTag
+      $base['Status'] = 'OK' + $newTag   # 選取已用 Win32 確認，不需要選取備註
       $rows.Add([PSCustomObject]$base); $got++; $cnt['OK'] = ([int]$cnt['OK']) + 1
     }
   }
@@ -1576,6 +1623,33 @@ function Invoke-SumCheck {
   Write-Host '這一步沒有點、沒有改任何東西。請把整段貼回給 Claude。' -ForegroundColor DarkCyan
 }
 
+# 只測選列：對 qrylab 現在的清單，逐列試三種方法選到第幾列，印結果、不收報告、不存檔（幾秒跑完）
+function Invoke-RowTest {
+  Init-HisApi
+  Write-Host '=== 選列測試（只測選到第幾列，不收報告、不存檔）===' -ForegroundColor Cyan
+  $c = Get-SumControls
+  if ($c.Err) { Write-Host ('  找不到 qrylab 清單：{0}（請先從彙總表按「檢驗」打開 qrylab 再跑）' -f $c.Err) -ForegroundColor Red; return }
+  $n = [RbHis]::ListCount($c.List)
+  $fg = try { [RbHis]::ClassOf([RbHis]::GetForegroundWindow()) } catch { '?' }
+  Write-Host ('  清單 class={0} Win32列數={1} 前景={2} 點X={3}' -f [RbHis]::ClassOf($c.List), $n, $fg, $His.RowClickX)
+  if ($n -le 0) { Write-Host '  這個清單讀到 0 列（可能不是報告清單，或還沒查）。' -ForegroundColor Yellow; return }
+  $max = [Math]::Min($n, 6)
+  for ($i = 0; $i -lt $max; $i++) {
+    [RbHis]::EnsureVisible($c.List, $i); Start-Sleep -Milliseconds 120
+    $top = [RbHis]::ListTop($c.List); $per = [RbHis]::ListPerPage($c.List); $ch = [RbHis]::ClientHeight($c.List)
+    $hdr = [RbHis]::ListHeader($c.List); $hh = if ($hdr -ne [IntPtr]::Zero) { [RbHis]::WinHeight($hdr) } else { 0 }
+    $rc = Get-RowClientY $i $top $per $ch $hh; $y = $rc.Y
+    $clsAt = [RbHis]::ClassAtClient($c.List, $His.RowClickX, $y)
+    $r = @()
+    $b = [RbHis]::ListSel($c.List); [RbHis]::ClickClient($c.List, $His.RowClickX, $y); Start-Sleep -Milliseconds 150; $r += ('貼訊息點:{0}->{1}' -f $b, [RbHis]::ListSel($c.List))
+    $b = [RbHis]::ListSel($c.List); [RbHis]::RealKeyRow($c.Win, $c.List, $i); Start-Sleep -Milliseconds 200; $r += ('真鍵盤:{0}->{1}' -f $b, [RbHis]::ListSel($c.List))
+    $b = [RbHis]::ListSel($c.List); if ($clsAt -eq [RbHis]::ClassOf($c.List)) { [RbHis]::RealClickClient($c.Win, $c.List, $His.RowClickX, $y); Start-Sleep -Milliseconds 200; $r += ('真滑鼠:{0}->{1}' -f $b, [RbHis]::ListSel($c.List)) } else { $r += ('真滑鼠:略(點下是 ' + $clsAt + ')') }
+    Write-Host ('  第 {0} 列 算出Y={1} 列高={2} top={3} perPage={4} clientH={5} headerH={6}｜{7}' -f ($i + 1), $y, $rc.RowH, $top, $per, $ch, $hh, ($r -join '  ')) -ForegroundColor Gray
+  }
+  Write-Host ''
+  Write-Host '每格「方法:選到的列A->選到的列B」，B 等於該列號就是那個方法選到了。請把整段貼回給 Claude（只有列號和座標，沒有病人資料）。' -ForegroundColor DarkCyan
+}
+
 # ---- HIS 查詢觸發（-Auto／-Manual 用）：qrylab 換病人要靠醫囑系統點選，所以清單模式還接不上；請改用 -Follow ----
 function Invoke-HisQuery([string]$id, $Src) {
   # TODO（院內）：用 UI Automation 把這個病歷號打進 HIS 這個查詢視窗、送出，
@@ -1863,6 +1937,11 @@ Whole fake discharge note. No real content. Line two.
   if ($wsLate -eq 'sel') { Write-Host '  OK  選取：晚幾次才變 sel 也等得到（不會馬上當失敗）' -ForegroundColor Green } else { Write-Host ('  FAIL 選取晚變 sel（{0}）' -f $wsLate) -ForegroundColor Red; $fail++ }
   $wsNo = Wait-RowSelected ([IntPtr]::Zero) 0 { 'notsel' } 0.3 5
   if ($wsNo -eq 'notsel') { Write-Host '  OK  選取：一直沒選到回 notsel（只當標記，不擋收報告）' -ForegroundColor Green } else { Write-Host ('  FAIL 選取一直沒（{0}）' -f $wsNo) -ForegroundColor Red; $fail++ }
+  # 11f) 算列座標：第 i 列中線 Y＝表頭高＋(i-top)×列高＋列高/2；列高＝(清單高-表頭)/每頁列數
+  $y0 = Get-RowClientY 0 0 8 200 20; $y2 = Get-RowClientY 2 0 8 200 20   # 列高=(200-20)/8=22
+  if ($y0.RowH -eq 22 -and $y0.Y -eq 31 -and $y2.Y -eq 75) { Write-Host '  OK  算列座標：列高與每列 Y 正確' -ForegroundColor Green } else { Write-Host ('  FAIL 算列座標（rowH={0} y0={1} y2={2}）' -f $y0.RowH, $y0.Y, $y2.Y) -ForegroundColor Red; $fail++ }
+  $yt = Get-RowClientY 5 3 8 200 20   # 已捲動：top=3，第5列在可見區第2個＝20+2×22+11=75
+  if ($yt.Y -eq 75) { Write-Host '  OK  算列座標：捲動後用 top 算相對位置' -ForegroundColor Green } else { Write-Host ('  FAIL 算列座標 捲動（{0}）' -f $yt.Y) -ForegroundColor Red; $fail++ }
   # 12) 收報告時序：報告晚幾秒才出現要等到它（不誤記沒報告）；整段都空＝empty；一直是舊內容＝none（2027-01-02）
   $prevB = @{ '1' = '' }
   $seqLate = @(@{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'=''}, @{'1'='報告全文 A（假）'}, @{'1'='報告全文 A（假）'})
@@ -1939,6 +2018,7 @@ if ($SelfTest)    { Invoke-SelfTest; return }
 if ($Describe)    { $src = Resolve-Source $Source; if ($src) { Invoke-Describe $src }; return }
 if ($HisCheck)    { $src = Resolve-Source $Source; if ($src) { Invoke-HisCheck $src }; return }
 if ($SumCheck)    { Invoke-SumCheck; return }
+if ($RowTest)     { Invoke-RowTest; return }
 if ($Summary -or $SumFollow) {
   $src = Resolve-Source $Source; if (-not $src) { return }
   if ($Use -and @('clinical', 'research') -notcontains $Use) { Write-Host '-Use 只能是 clinical 或 research。' -ForegroundColor Red; return }
