@@ -12,7 +12,7 @@ for (const f of list) {
   // .bat 叫到的 .ps1 都要在 ZIP 裡
   if (/\.bat$/.test(f)) for (const x of b.toString('latin1').match(/[A-Za-z][A-Za-z-]*\.ps1/g) || []) assert.ok(list.includes(x), f + ' 用到的 ' + x + ' 要在 ZIP');
 }
-for (const f of ['report-batch.ps1', 'run-report-batch.ps1', 'run-report-batch.bat']) assert.ok(list.includes(f), 'ZIP 要有 ' + f);
+for (const f of ['report-batch.ps1', 'run-report-batch.ps1', 'run-report-batch.bat', 'run-rowtest.bat']) assert.ok(list.includes(f), 'ZIP 要有 ' + f);
 assert.ok(/'-Summary', '-Max', '2'/.test(fs.readFileSync(path.join(DIR, 'run-report-batch.ps1'), 'utf8')), '選單要有 1～2 位的病歷彙總小測試');
 // 給資訊室的審核說明：ZIP 每個檔案都要列出、SHA-256 和大小要和現在的檔案一樣（改了檔案要更新表並重新審核）
 const crypto = require('crypto'), rv = fs.readFileSync(path.join(DIR, '資訊室審核.md'), 'utf8');
@@ -22,6 +22,9 @@ const ps = fs.readFileSync(path.join(DIR, 'report-batch.ps1'), 'utf8');
 assert.ok(/if \(\(\(\[RbHis\]::GetText\(\$c\.Mrn\)\) -replace '\\s', ''\) -ne \$mrn\)/.test(ps), 'Collect-HisPatient 收的途中換人要停');
 assert.ok(!/-Drive|inh8470|Invoke-HisDrive/.test(ps + fs.readFileSync(path.join(DIR, 'run-report-batch.ps1'), 'utf8')), '院外 -Drive 已移除（Tim 2026-12-29），不能再出現');
 assert.ok(/public static void SetText\(IntPtr h, string s\)/.test(ps));
+// 版本字串：啟動時印出，Tim 可確認下載到的是新版（彙總／選列測試／自我測試三處都印）
+assert.ok(/\$RbVersion = '20\d\d-\d\d-\d\d[a-z]?'/.test(ps), 'report-batch.ps1 要有版本字串 $RbVersion');
+assert.ok((ps.match(/report-batch 版本/g) || []).length >= 3, '啟動時要印出版本（彙總、選列測試、自我測試三處）');
 assert.ok(/<section id="report">/.test(html) && /待資訊室在防毒放行後才能執行/.test(html), '院內小工具頁要有獨立一區並加註待資訊室放行');
 assert.ok(!/(Invoke-WebRequest|Net\.WebClient|Invoke-RestMethod|https?:\/\/)/.test(ps.replace(/#.*$/gm, '')), 'report-batch.ps1 不能有網路呼叫');
 // 院內「病歷彙總」模式（-Summary）：理由沒有預設、申請單不符就停、臨床研究分開、讀報告全文不讀檔、核對不能只比姓名
