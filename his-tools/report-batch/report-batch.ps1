@@ -51,6 +51,8 @@ param(
   [switch]$SumCheck,
   [switch]$RowTest,        # 只測選列：對 qrylab 現在的清單試各種方法選第幾列，印結果、不收報告、不存檔（幾秒跑完）
   [switch]$LabTest,        # 只測檢驗：列出 qrylab 檢驗清單的勾選框與按鈕、試勾前幾項、解析剪貼簿（只數行數/日期數/項目名，不讀數值、不存個資）
+  [switch]$CopyProbe,      # 只讀：找那排 5 顆圖示鍵、印座標、標出複製(第3)/儲存(第2)，不按任何鍵
+  [switch]$CopyOnce,       # 只按一次複製鍵：存剪貼簿→清→按→驗格式（只數、不印內容）→還原；不進整批收集
   [switch]$Foreground,     # 選列改用真鍵盤/滑鼠（會把 qrylab 帶到最前面、搶走你正在打字的視窗）；預設背景貼鍵、不搶前景
   [switch]$SumFollow,      # 院內備案：你在病歷彙總自己查、選理由、按檢驗，工具只看 qrylab 自動收       # 只讀：列出病歷彙總與 qrylab 畫面上的元件（去識別化）
   [string]$Use = '',
@@ -60,6 +62,7 @@ param(
   [string]$Cats = '',       # 病歷彙總：只收這些檢查種類（逗號分隔，例如 病理,CT）
   [switch]$AllCats,         # 收全部類別（沒指定 -Cats 時要明確勾；不再預設全部）
   [switch]$Imaging,         # 也收「影像類」（彙總檢視）；和單項都收時重複的報告只留單項那一份
+  [string]$SkipNoText = '__default__',   # 本來就沒有文字報告的種類（逗號分隔）：只查列數計入核對、不逐列讀；預設只有牙X。勾選視窗可增減；用 -Cats 明確指定某類可蓋過（照常逐列讀）
   [int]$Max = 0,            # 這次最多幾位（小測試用 1、2；0＝用設定的 MaxCount）
   [string]$ConfigPath
 )
@@ -252,7 +255,7 @@ function Write-Audit([hashtable]$fields) {
 #   - 報告檔：在報告列表點某一份、下方顯示內容時，才寫出那一份 qrylab_*.txt（一份報告一個檔）
 # 程式只在 qrylab 視窗裡選選項、按查詢、逐列點報告；不登入、不打病歷號、不碰列印／結束、不切換病人。
 $His = @{ Process = 'qrylab'; IdMrn = 103; IdCategory = 64; IdTime = 63; IdQuery = 68; RowClickX = 160 }
-$RbVersion = '2027-01-02k'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
+$RbVersion = '2027-01-02l'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
 $script:UseForeground = [bool]$Foreground   # 預設背景貼鍵選列、不搶前景；加 -Foreground 才用真鍵盤（會搶前景）
 
 function Normalize-Opt([string]$s) {
@@ -1152,7 +1155,7 @@ function Longest-Box($m) { $b = ''; foreach ($k in $m.Keys) { $t = ([string]$m[$
 function Read-RowText($tbs, $prev, [scriptblock]$readBoxes = $null, [int]$waitMs = 0, [int]$stepMs = 300) {
   if ($null -eq $readBoxes) { $readBoxes = { Get-BoxTexts $tbs } }
   $ms = if ($waitMs -gt 0) { $waitMs } else { [int]($Sum.TextWaitSec * 1000) }
-  $deadline = (Get-Date).AddMilliseconds($ms)
+  $start = (Get-Date); $deadline = $start.AddMilliseconds($ms)
   $prevBest = Longest-Box $prev
   $sameTxt = ''; $sameCnt = 0
   while ((Get-Date) -lt $deadline) {
@@ -1161,12 +1164,12 @@ function Read-RowText($tbs, $prev, [scriptblock]$readBoxes = $null, [int]$waitMs
     if (-not $best) { $sameTxt = ''; $sameCnt = 0; continue }                 # 還是空的
     if ($best -ne $prevBest) {                                                # 換成和上一筆不同＝這列自己的報告，確認穩定就回
       if ($stepMs -gt 0) { Start-Sleep -Milliseconds $stepMs }
-      if ((Longest-Box (& $readBoxes)) -eq $best) { return @{ Kind = 'text'; Text = $best; Same = $false } } else { continue }
+      if ((Longest-Box (& $readBoxes)) -eq $best) { return @{ Kind = 'text'; Text = $best; Same = $false; LoadMs = [int]((Get-Date) - $start).TotalMilliseconds } } else { continue }
     }
     if ($best -eq $sameTxt) { $sameCnt++ } else { $sameTxt = $best; $sameCnt = 1 }   # 非空、和上一筆相同：穩定兩次也收
-    if ($sameCnt -ge 2) { return @{ Kind = 'text'; Text = $best; Same = $true } }
+    if ($sameCnt -ge 2) { return @{ Kind = 'text'; Text = $best; Same = $true; LoadMs = [int]((Get-Date) - $start).TotalMilliseconds } }
   }
-  if ($sameTxt) { return @{ Kind = 'text'; Text = $sameTxt; Same = $true } }
+  if ($sameTxt) { return @{ Kind = 'text'; Text = $sameTxt; Same = $true; LoadMs = [int]((Get-Date) - $start).TotalMilliseconds } }
   return @{ Kind = 'empty' }
 }
 # 交叉重讀的判定（純邏輯，方便測）：先把全文格洗成「參照列」的字（內容和本類報告不同），再跳回本列重載後讀到 iTxt——
@@ -1254,8 +1257,20 @@ function Resolve-CatMode([string]$catsStr, [bool]$allCats) {
   if ($allCats -or -not $list.Count) { return @{ Mode = 'allExam'; Want = @() } }
   return @{ Mode = 'only'; Want = $list }
 }
+# 本來就沒有文字報告的種類（預設只有牙X）：解析成正規化集合；只查列數計入核對、不逐列讀。
+function Resolve-SkipNoText([string]$s) {
+  $list = if ($s -eq '__default__') { @('牙X') } else { @(Split-List ($s -replace '[，、]', ',')) }
+  $set = @{}; foreach ($x in $list) { $n = (Normalize-Opt $x); if ($n) { $set[$n] = $true } }
+  return $set
+}
 # 影像類（彙總檢視，不是單項）：預設不收，勾了才收，收的時候重複的只留單項那份。
 function Is-ImagingGroup([string]$name) { return (([string]$name).Trim() -match '影像') }
+# 空白列的等待上限（純邏輯）：用當次實測最慢的成功載入時間 ×3，下限 3 秒、上限仍是原本的 TextWaitSec。
+# 搭配「重選一次再讀」和總數核對當後盾（漏收會讓列數對不上→標 NEED_CHECK，不會默默丟），所以縮短也安全。
+function NoText-WaitMs([int]$maxLoadMs, [int]$fullMs) {
+  $cap = [int]($maxLoadMs * 3); if ($cap -lt 3000) { $cap = 3000 }; if ($cap -gt $fullMs) { $cap = $fullMs }
+  return $cap
+}
 # 類別選擇的短簽章（純邏輯）：決定已完成紀錄檔名，讓不同的勾選分開記——先只收 CT、之後改勾病理再跑，會補收病理不被跳過。
 function Hash-Short([string]$s) {
   $md5 = [System.Security.Cryptography.MD5]::Create()
@@ -1347,8 +1362,9 @@ function Is-SkipCat([string]$name, [string]$allCatName) {
   return $false
 }
 # 依模式決定這位要處理哪些種類（純函式，方便離線測）。回傳 @{ Name; Do; Reason }
-# Reason：collect＝已分類檢查；new＝沒分類照收（標新種類）；lab＝檢驗跳過；skip＝不收（彙總/搜尋）；nothere＝指定但這位沒有；all＝明確指定全部類別
-function Plan-Cats([string[]]$menu, $catalog, [string]$mode, [string[]]$want, [string]$allCatName, [bool]$includeImaging = $false) {
+# Reason：collect＝已分類檢查；new＝沒分類照收（標新種類）；lab＝檢驗跳過；skip＝不收（彙總/搜尋）；notext＝本來就沒文字、只查列數；nothere＝指定但這位沒有；all＝明確指定全部類別
+function Plan-Cats([string[]]$menu, $catalog, [string]$mode, [string[]]$want, [string]$allCatName, [bool]$includeImaging = $false, $skipNoText = $null) {
+  $inSkip = { param($n) if ($null -eq $skipNoText) { return $false }; return [bool]$skipNoText[(Normalize-Opt $n)] }
   $plan = @()
   if ($mode -eq 'only') {
     foreach ($w in $want) {
@@ -1357,13 +1373,14 @@ function Plan-Cats([string[]]$menu, $catalog, [string]$mode, [string[]]$want, [s
       $here = $false; foreach ($m in $menu) { if ((Normalize-Opt $m) -eq (Normalize-Opt $ww)) { $here = $true; break } }
       if (-not $here) { $plan += @{ Name = $ww; Do = $false; Reason = 'nothere' } }
       elseif (Is-ImagingGroup $ww) { $plan += @{ Name = $ww; Do = $true; Reason = 'imaging' } }
-      else { $plan += @{ Name = $ww; Do = $true; Reason = 'collect' } }
+      else { $plan += @{ Name = $ww; Do = $true; Reason = 'collect' } }   # only 模式是使用者明確指定，蓋過沒文字跳過＝照常逐列讀
     }
   }
   else {
     foreach ($m in $menu) {
       if (Is-SkipCat $m $allCatName) { continue }
       $name = $m.Trim()
+      if (& $inSkip $name) { $plan += @{ Name = $name; Do = $false; Reason = 'notext' }; continue }   # 本來就沒文字（預設牙X）：只查列數、不逐列讀
       if (Is-ImagingGroup $name) { $plan += @{ Name = $name; Do = $false; Reason = 'skip' }; continue }   # 影像類預設不收，勾了才收（下面 includeImaging）
       $lab = Get-CatLabel $catalog $name
       if ($lab -eq '檢驗') { $plan += @{ Name = $name; Do = $false; Reason = 'lab' } }
@@ -1447,6 +1464,7 @@ function Is-SuspectCounts([int]$ok, [int]$noText, [int]$dup) {
 
 function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [string]$use, $fieldNames, $rows) {
   $got = 0; $script:CollectCut = $false; $script:CollectFail = $false; $script:CollectSuspect = $false; $script:DiagShown = $false; $script:ReportAreaDiagShown = $false   # CollectFail＝這位有點不到/讀不到的列；CollectSuspect＝交叉重讀確認不了或總數對不上；都算未收完、不寫 done
+  $script:MaxLoadMs = 1500   # 這位實測最慢的成功載入時間（ms），供空白列等待上限；先給 1500 保底，收到報告後往上學
   $periodCount = @{}   # 各期間「各單項種類列數」加總（收的＋只數不收的檢驗類），最後和全部類別總數核對，對不上就標需核對
   if ($null -eq $c -or $null -eq $c.List -or $c.List -eq [IntPtr]::Zero) { Write-Host '  找不到 qrylab 報告清單，這位略過（請先從彙總表按「檢驗」打開 qrylab）' -ForegroundColor Red; return -1 }
   # 報告全文格會隨版面隱藏/出現：不在一開始就找、找不到就略過整位（那會漏收），改成每點一列後再找看得見的
@@ -1462,8 +1480,8 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
   $script:PrevCatMenu = $menu
   Write-Host ('  選單讀到 {0} 類：{1}' -f $menu.Count, $(if ($menu.Count) { $menu -join '、' } else { '（空）' })) -ForegroundColor DarkGray   # 原始選單項目（只有種類名稱，無病人資料），方便對照有沒有漏讀
   if ((Merge-CatCatalog $script:CatCatalog $menu).Count) { Save-CatCatalog $Cfg.CatCatalog $script:CatCatalog $SumCatDefaults }
-  $plan = @(Plan-Cats $menu $script:CatCatalog $script:CatMode $script:CatWant $Sum.AllCat ([bool]$Imaging))
-  $had = @(); $didCats = @(); $labCats = @(); $noColCats = @(); $noCats = @(); $newCats = @(); $cnt = @{}; $consec = 0
+  $plan = @(Plan-Cats $menu $script:CatCatalog $script:CatMode $script:CatWant $Sum.AllCat ([bool]$Imaging) $script:SkipNoText)
+  $had = @(); $didCats = @(); $labCats = @(); $noColCats = @(); $noCats = @(); $newCats = @(); $noTextCats = @(); $cnt = @{}; $consec = 0
   foreach ($it in $plan) {
   $cat = $it.Name
   if ($it.Reason -ne 'nothere') { $had += $cat }
@@ -1473,6 +1491,11 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
     if ($it.Reason -eq 'lab') {
       $cb['Status'] = 'LAB_SKIP'; $labCats += $cat; Write-Host ("    跳過檢驗類「{0}」（只數列數供核對，不收）" -f $cat) -ForegroundColor DarkGray
       if (Select-Cat $c $cat) { foreach ($t in $times) { $k = Find-OptionIndex ([RbHis]::ComboItems($c.Time)) $t; if ($k -lt 0) { continue }; [RbHis]::SelectCombo($c.Time, $k); Start-Sleep -Milliseconds 300; [RbHis]::ClickButton($c.Query); $periodCount[$t] = ([int]$periodCount[$t]) + (Wait-ListStable $c.List) } }   # 檢驗類只查列數計入總數核對，不讀報告
+    }
+    elseif ($it.Reason -eq 'notext') {   # 本來就沒有文字報告（預設牙X）：只查列數計入核對、不逐列讀，不算未收完
+      $cb['Status'] = 'NOTEXT_SKIP'; $noTextCats += $cat; $ntRows = 0
+      if (Select-Cat $c $cat) { foreach ($t in $times) { $k = Find-OptionIndex ([RbHis]::ComboItems($c.Time)) $t; if ($k -lt 0) { continue }; [RbHis]::SelectCombo($c.Time, $k); Start-Sleep -Milliseconds 300; [RbHis]::ClickButton($c.Query); $n0 = Wait-ListStable $c.List; $periodCount[$t] = ([int]$periodCount[$t]) + $n0; $ntRows += $n0 } }
+      Write-Host ("    〔{0}〕{1} 列，沒有文字，已跳過（你在勾選清單勾它就會逐列讀）" -f $cat, $ntRows) -ForegroundColor DarkGray
     }
     elseif ($it.Reason -eq 'skip') { $cb['Status'] = 'SKIP'; $noColCats += $cat; Write-Host ("    跳過「{0}」（彙總或搜尋，不是單項檢查）" -f $cat) -ForegroundColor DarkGray }
     else { $cb['Status'] = 'NO_CATEGORY'; $noCats += $cat; Write-Host ("    沒有「{0}」這類檢查" -f $cat) -ForegroundColor DarkGray }   # 指定但這位沒有，不算錯
@@ -1513,9 +1536,15 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
         continue
       }
       $prevSel = $i
+      $capMs = NoText-WaitMs ([int]$script:MaxLoadMs) ([int]($Sum.TextWaitSec * 1000))   # 空白列等待上限：用當次實測最慢載入×3（下限3s），正常列有文字就馬上回、不受影響
       $rowTbs = @(Wait-VisibleBoxes $c.Win)
-      $r = if ($rowTbs.Count) { Read-RowText $rowTbs $last } else { @{ Kind = 'empty' } }
+      $r = if ($rowTbs.Count) { Read-RowText $rowTbs $last $null $capMs } else { @{ Kind = 'empty' } }
+      if ($r.Kind -ne 'text') {   # 第一次讀不到：重選這一列再讀一次（都用上限），兩次都空才當沒文字——避免載入慢被當空白（漏收還有總數核對當後盾）
+        $rs2 = Select-SumRow $c.Win $c.List $i $His.RowClickX
+        if ($rs2.Focus -and $rs2.Ok) { $rowTbs = @(Wait-VisibleBoxes $c.Win); if ($rowTbs.Count) { $r = Read-RowText $rowTbs $last $null $capMs } }
+      }
       if ($rowTbs.Count) { $last = Get-BoxTexts $rowTbs }   # 以看得見的全文格為準，供下一列比對
+      if ($r.Kind -eq 'text') { $script:MaxLoadMs = [Math]::Max([int]$script:MaxLoadMs, [int]$r.LoadMs) }   # 學起來這次最慢的成功載入，供空白列的等待上限
       $consec = 0
       if ($r.Kind -ne 'text') {   # 全文格是空的／沒出現：可能真的沒文字報告（口內攝影），也可能顯示的是檢驗表格（核醫、微生…）
         $tbl = Report-TableRows $c.Win $c.List
@@ -1555,6 +1584,7 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
   }
   $dOK = [int]$cnt['OK'] - $catOK0; $dNT = [int]$cnt['NO_TEXT'] - $catNT0; $dDUP = [int]$cnt['DUP'] - $catDUP0; $dRF = [int]$cnt['ROW_FAIL'] - $catRF0; $dTbl = $catTblRows.Count
   Write-Host ('    〔{0}〕列數 {1}：OK={2} NO_TEXT={3} DUP={4}{5}{6}{7}{8}{9}{10}' -f $cat, ($dOK + $dNT + $dDUP + $dRF + $dTbl), $dOK, $dNT, $dDUP, $(if ($dTbl) { ' 檢驗表格=' + $dTbl } else { '' }), $(if ($dRF) { ' ROW_FAIL=' + $dRF } else { '' }), $(if ($catNtRows.Count) { ' NO_TEXT列:' + ($catNtRows -join '、') } else { '' }), $(if ($catDupRows.Count) { ' DUP列:' + ($catDupRows -join '、') } else { '' }), $(if ($catTblRows.Count) { ' 檢驗表格列:' + ($catTblRows -join '、') } else { '' }), $(if ($catAsRows.Count) { ' 整類同句未逐列確認列:' + ($catAsRows -join '、') } else { '' })) -ForegroundColor DarkGray
+  if ($dOK -eq 0 -and ($dNT + $dTbl) -gt 0) { Write-Host ('    提示：〔{0}〕這次整類都沒有文字（{1} 列），要不要以後跳過？可在勾選視窗的「沒有文字、直接跳過」清單加上它。' -f $cat, ($dNT + $dTbl)) -ForegroundColor Yellow }   # 只提示，不自動跳（同一類別換個病人可能就有文字）
   }
   # 這位結束：自動核對每個期間「各單項種類列數加總（收的＋只數不收的檢驗類）」有沒有等於「全部類別」總數。
   # 對不上＝很可能有種類沒讀到（例如選單漏讀、或某類沒計到），標需核對、不記完成，讓 Tim 打開核對、之後重跑；
@@ -1570,7 +1600,7 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
   $cntStr = (@('OK', 'NO_TEXT', 'LAB_TABLE', 'NOT_GOT', 'ROW_FAIL', 'DUP', 'FILTERED') | Where-Object { [int]$cnt[$_] -gt 0 } | ForEach-Object { '{0}={1}' -f $_, [int]$cnt[$_] }) -join ' '
   $sm = [ordered]@{ LoggedAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); RunId = $runId; Topic = $Src.Name; Use = $use; PatientId = $mrn; Category = '(本位摘要)'; TimeRange = ''; Row = '' }
   foreach ($fn in $fieldNames) { $sm[$fn] = '' }
-  $sm['ReportText'] = ('有 {0} 類：{1}｜收：{2}｜檢驗跳過：{3}｜彙總/搜尋跳過：{4}｜沒這類：{5}｜新種類：{6}｜列數 {7}' -f $had.Count, $(if ($had.Count) { $had -join '、' } else { '無' }), $(if ($didCats.Count) { $didCats -join '、' } else { '無' }), $(if ($labCats.Count) { $labCats -join '、' } else { '無' }), $(if ($noColCats.Count) { $noColCats -join '、' } else { '無' }), $(if ($noCats.Count) { $noCats -join '、' } else { '無' }), $(if ($newCats.Count) { $newCats -join '、' } else { '無' }), $(if ($cntStr) { $cntStr } else { '無' }))
+  $sm['ReportText'] = ('有 {0} 類：{1}｜收：{2}｜檢驗跳過：{3}｜沒文字跳過：{8}｜彙總/搜尋跳過：{4}｜沒這類：{5}｜新種類：{6}｜列數 {7}' -f $had.Count, $(if ($had.Count) { $had -join '、' } else { '無' }), $(if ($didCats.Count) { $didCats -join '、' } else { '無' }), $(if ($labCats.Count) { $labCats -join '、' } else { '無' }), $(if ($noColCats.Count) { $noColCats -join '、' } else { '無' }), $(if ($noCats.Count) { $noCats -join '、' } else { '無' }), $(if ($newCats.Count) { $newCats -join '、' } else { '無' }), $(if ($cntStr) { $cntStr } else { '無' }), $(if ($noTextCats.Count) { $noTextCats -join '、' } else { '無' }))
   $sm['Status'] = 'SUMMARY'; $rows.Add([PSCustomObject]$sm)
   Write-Host ('  這位：{0} 類，收 {1} 類；列數 {2}；檢驗跳過 {3} 類；彙總/搜尋跳過 {4} 類；新種類 {5}' -f $had.Count, $didCats.Count, $(if ($cntStr) { $cntStr } else { '無' }), $labCats.Count, $noColCats.Count, $(if ($newCats.Count) { $newCats -join '、' } else { '無' })) -ForegroundColor DarkCyan
   return $got
@@ -1599,6 +1629,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   if ($servers.Count -gt 1) { Write-Host ('找到 {0} 個「病歷彙總」視窗，沒辦法確定讀的是哪一個（可能讀錯人）。請只留 1 個（其他關掉或切到別的頁），再重跑。' -f $servers.Count) -ForegroundColor Red; return }
   $cm = Resolve-CatMode $Cats ([bool]$AllCats)
   $script:CatMode = $cm.Mode; $script:CatWant = $cm.Want
+  $script:SkipNoText = Resolve-SkipNoText $SkipNoText   # 沒有文字的種類：只查列數、不逐列讀（預設牙X）
   $script:CatCatalog = Apply-CatDefaults (Read-CatCatalog $Cfg.CatCatalog) $SumCatDefaults
   $script:PrevCatMenu = $null
   $catShow = if ($cm.Mode -eq 'allExam') { '所有檢查（不含檢驗類，每位讀自己的選單）' } else { ($cm.Want -join '、') }
@@ -1915,6 +1946,67 @@ function Parse-LabClip([string]$txt) {
   }
   return @{ Lines = $lines.Count; Dates = (@($dates | Select-Object -Unique)).Count; Items = $items; BracketLines = $withBracket }
 }
+# 微生複製內容解析（純邏輯；node 模型 test/report-batch-micro-test.js 先驗過）。格式（Tim 2027-01-02）：
+#   代碼␠␠檢驗名稱（代碼 3+ 位數可含 -數字，2+ 空白）；「01/02…」結果行＝菌名＋菌落數或 No growth；
+#   縮排的判讀值(S/R/I/SDD/NS 或 MIC)␠藥名(全名)＝藥敏，歸給上面那隻菌。不認得的行保留原文、標 Unparsed。
+# 用縮排分辨藥敏行（代碼/結果行不縮排），避免 MIC 數值和代碼/編號撞在一起。多隻菌實際格式未見過，為推測。
+function Parse-MicroClip([string]$txt) {
+  $lines = @($txt -split "`r?`n")
+  $tests = @(); $bugs = @(); $unparsed = @(); $curCode = ''; $curName = ''; $curBug = $null
+  foreach ($raw in $lines) {
+    $t = $raw.Trim(); if (-not $t) { continue }
+    $indented = ($raw -match '^\s')
+    $m = [regex]::Match($t, '^(SDD|NS|[SRI])\s+(.+)$')
+    if (-not $m.Success -and $indented) { $m = [regex]::Match($t, '^([<>]=?\s*\d[\d.]*|\d+\.\d+|\d{1,3})\s+(.+)$') }
+    if ($m.Success) {
+      $interp = ($m.Groups[1].Value -replace '\s', ''); $rest = $m.Groups[2].Value.Trim(); $drug = $rest; $full = ''
+      $fm = [regex]::Match($rest, '^(.*?)\s*\(([^)]*)\)\s*$'); if ($fm.Success) { $drug = $fm.Groups[1].Value.Trim(); $full = $fm.Groups[2].Value.Trim() }
+      if ($curBug) { $curBug.Sens += @{ Interp = $interp; Drug = $drug; Full = $full } } else { $unparsed += $t }
+      continue
+    }
+    $rm = [regex]::Match($t, '^(\d{2})\s+(.*)$')
+    if ($rm.Success) {
+      $rest = $rm.Groups[2].Value.Trim()
+      if ($rest -match '(?i)no\s+growth') { $curBug = @{ Code = $curCode; TestName = $curName; Bug = ''; Colony = ''; NoGrowth = $rest; Sens = @() }; $bugs += $curBug; continue }
+      $bug = $rest; $colony = ''
+      $cm = [regex]::Match($rest, '^(.*?)\s+([<>]?=?\s*\d[\d,]*)\s*$'); if ($cm.Success) { $bug = $cm.Groups[1].Value.Trim(); $colony = ($cm.Groups[2].Value -replace '\s', '') }
+      $curBug = @{ Code = $curCode; TestName = $curName; Bug = $bug; Colony = $colony; NoGrowth = ''; Sens = @() }; $bugs += $curBug; continue
+    }
+    $tm = [regex]::Match($t, '^(\d{3,}(?:-\d+)?)\s{2,}(.+)$')
+    if ($tm.Success) { $curCode = $tm.Groups[1].Value; $curName = $tm.Groups[2].Value.Trim(); $tests += @{ Code = $curCode; Name = $curName }; continue }
+    $unparsed += $t
+  }
+  return @{ Tests = $tests; Bugs = $bugs; Unparsed = $unparsed; Lines = (@($lines | Where-Object { $_.Trim() }).Count) }
+}
+# 複製鍵定位（純邏輯）：$buttons 是候選（可見、無文字的指令按鈕）@{X;Y;Id;H}。找同一橫列剛好 5 顆，
+# 由左到右排序，第 3 顆＝複製、第 2 顆＝儲存（Tim 2027-01-02 指認）。數目或排列不符就回 Ok=$false，不按。
+function Find-CopyButton($buttons) {
+  $cand = @($buttons | Where-Object { $_ })
+  if ($cand.Count -lt 5) { return @{ Ok = $false; Reason = ('候選按鈕只有 ' + $cand.Count + ' 顆，不足 5'); Count = $cand.Count } }
+  $rows = @{}
+  foreach ($b in $cand) {
+    $key = $null
+    foreach ($k in @($rows.Keys)) { if ([Math]::Abs([int]$k - [int]$b.Y) -le 8) { $key = $k; break } }
+    if ($null -eq $key) { $key = [int]$b.Y; $rows[$key] = @() }
+    $rows[$key] += $b
+  }
+  $fives = @(@($rows.Keys) | Where-Object { $rows[$_].Count -eq 5 })
+  if ($fives.Count -ne 1) { return @{ Ok = $false; Reason = ('找不到剛好 5 顆同一橫列的按鈕（符合的列有 ' + $fives.Count + ' 組）'); Count = $cand.Count } }
+  $row = @($rows[$fives[0]] | Sort-Object { [int]$_.X })
+  return @{ Ok = $true; Row = $row; Copy = $row[2]; Save = $row[1]; Count = 5 }
+}
+function Get-CopyButtonRow($win) {   # 真實視窗：抓可見、無文字的指令按鈕的座標，交給 Find-CopyButton
+  if ($null -eq $win -or $win -eq [IntPtr]::Zero) { return @{ Ok = $false; Reason = '沒有 qrylab 視窗'; Count = 0 } }
+  $btns = @()
+  foreach ($h in @([RbHis]::Children($win))) {
+    if (-not [RbHis]::IsWindowVisible($h)) { continue }
+    $cls = [RbHis]::ClassOf($h); if ($cls -notmatch 'Command|Button') { continue }
+    if (([string][RbHis]::GetText($h)).Trim().Length -gt 0) { continue }   # 有文字的（結束/列印/查詢…）不是那排圖示鍵
+    $r = New-Object 'RbHis+RECT'; if (-not [RbHis]::GetWindowRect($h, [ref]$r)) { continue }
+    $btns += @{ X = $r.Left; Y = $r.Top; Id = [RbHis]::GetDlgCtrlID($h); H = $h }
+  }
+  return (Find-CopyButton $btns)
+}
 # 檢驗畫面的只讀檢查：列出控制項、解析目前剪貼簿格式（只數、不印內容），給 Claude 做自動勾選＋複製前的資料。不勾選、不按複製。
 function Invoke-LabTest {
   Init-HisApi
@@ -1937,6 +2029,53 @@ function Invoke-LabTest {
   if ($clip) { $p = Parse-LabClip $clip; Write-Host ('  目前剪貼簿：行數={0} 不同日期={1} 括號項目數={2} 有項目的行={3}（只數、不印內容）' -f $p.Lines, $p.Dates, $p.Items, $p.BracketLines) -ForegroundColor DarkGray }
   else { Write-Host '  目前剪貼簿：空。可先在檢驗清單自己勾幾項、按「複製」，再跑一次，我只會數格式、不印內容。' -ForegroundColor DarkGray }
   Write-Host '  請把上面「可見控制項」和「剪貼簿」兩段貼回給 Claude（不含病人資料），我再做自動勾選＋複製。' -ForegroundColor Yellow
+}
+# -CopyProbe：只讀。找那排 5 顆圖示鍵、由左到右印座標、標出哪顆是複製(第3)/儲存(第2)。不按任何鍵。
+function Invoke-CopyProbe {
+  Init-HisApi
+  Write-Host ('report-batch 版本 {0}' -f $RbVersion) -ForegroundColor DarkGray
+  Write-Host '=== 複製鍵定位（只讀：印座標、標出複製/儲存，不按任何鍵）===' -ForegroundColor Cyan
+  $c = Get-HisControls
+  if ($null -eq $c) { Write-Host '  找不到 qrylab 視窗：請先打開 qrylab、切到檢驗清單，再跑一次。' -ForegroundColor Yellow; return }
+  $res = Get-CopyButtonRow $c.Win
+  if (-not $res.Ok) { Write-Host ('  找不到可靠的複製鍵：{0}。沒有剛好 5 顆同一橫列的圖示鍵就不會去按。' -f $res.Reason) -ForegroundColor Yellow; return }
+  Write-Host '  那排圖示鍵（由左到右，只有座標和 id，無病人資料）：' -ForegroundColor DarkGray
+  for ($j = 0; $j -lt $res.Row.Count; $j++) {
+    $b = $res.Row[$j]; $tag = if ($j -eq 2) { ' <- 複製（要按的是這顆）' } elseif ($j -eq 1) { ' <- 儲存（絕對不按）' } else { '' }
+    Write-Host ('    第{0}顆 x={1} y={2} id={3}{4}' -f ($j + 1), $b.X, $b.Y, $b.Id, $tag)
+  }
+  Write-Host '  確認第 3 顆是複製、第 2 顆是儲存後，再跑 -CopyOnce 按一次看看（它會存剪貼簿→清空→只按這顆一次→驗格式→還原）。' -ForegroundColor Yellow
+}
+# -CopyOnce：只按一次那顆複製鍵。存剪貼簿→清空→背景按第3顆一次→讀回→驗格式（只數、不印內容）→還原剪貼簿。不進整批收集。
+function Invoke-CopyOnce {
+  Init-HisApi
+  Write-Host ('report-batch 版本 {0}' -f $RbVersion) -ForegroundColor DarkGray
+  Write-Host '=== 複製一次測試（只按一次複製鍵；存->清->按->驗->還原；不進整批收集）===' -ForegroundColor Cyan
+  $c = Get-HisControls
+  if ($null -eq $c) { Write-Host '  找不到 qrylab 視窗。' -ForegroundColor Yellow; return }
+  $res = Get-CopyButtonRow $c.Win
+  if (-not $res.Ok) { Write-Host ('  找不到可靠的複製鍵：{0}。不按。' -f $res.Reason) -ForegroundColor Yellow; return }
+  Write-Host ('  要按第 3 顆 x={0} y={1} id={2}（第 2 顆 x={3} 是儲存，不按）。一般檢驗請先自己勾幾個細項；微生請先點選清單那一項。' -f $res.Copy.X, $res.Copy.Y, $res.Copy.Id, $res.Save.X) -ForegroundColor DarkGray
+  $saved = try { Get-Clipboard -Raw -ErrorAction Stop } catch { '' }
+  try { Set-Clipboard -Value ([string]([char]32)) } catch {}; Start-Sleep -Milliseconds 150   # 清空成一個空白，好判斷有沒有真的複製到
+  $before = try { Get-Clipboard -Raw -ErrorAction Stop } catch { '' }
+  [RbHis]::BmClick($res.Copy.H); Start-Sleep -Milliseconds 900                                 # 背景只按這顆一次
+  $after = try { Get-Clipboard -Raw -ErrorAction Stop } catch { '' }
+  if (-not $after -or $after.Trim() -eq '' -or $after -eq $before) {
+    Write-Host '  剪貼簿沒有變化：可能沒按到、或這畫面沒有可複製的項目（一般檢驗要先勾、微生要先選項目）。沒有收到東西。' -ForegroundColor Yellow
+  }
+  else {
+    $micro = Parse-MicroClip $after; $lab = Parse-LabClip $after
+    if ($micro.Bugs.Count -gt 0 -or $micro.Tests.Count -gt 0) {
+      $sensTotal = 0; foreach ($bug in $micro.Bugs) { $sensTotal += @($bug.Sens).Count }
+      Write-Host ('  複製成功，看起來是【微生】格式：檢驗名 {0} 個、菌 {1} 隻、藥敏 {2} 筆、不認得的行 {3}（只數、不印內容）。' -f $micro.Tests.Count, $micro.Bugs.Count, $sensTotal, $micro.Unparsed.Count) -ForegroundColor Green
+    }
+    else {
+      Write-Host ('  複製成功，看起來是【一般檢驗】格式：行數 {0}、不同日期 {1}、括號項目 {2}、有項目的行 {3}（只數、不印內容）。' -f $lab.Lines, $lab.Dates, $lab.Items, $lab.BracketLines) -ForegroundColor Green
+    }
+  }
+  try { if ([string]::IsNullOrEmpty($saved)) { Set-Clipboard -Value ([string]([char]32)) } else { Set-Clipboard -Value $saved } } catch {}   # 還原（原本空的就放一個空白，確保不留病人資料）
+  Write-Host '  剪貼簿已還原。把上面這行結果貼回給我（沒有病人資料），對了我再把勾選/選項＋複製接進收集。' -ForegroundColor Yellow
 }
 function Invoke-RowTest($cIn) {
   Init-HisApi
@@ -2305,6 +2444,28 @@ Whole fake discharge note. No real content. Line two.
   $tblArea = @(@{ Class = 'ListView20WndClass'; IsMain = $true; Count = 48 }, @{ Class = 'ListView20WndClass'; IsMain = $false; Count = 13 }, @{ Class = 'RichTextWndClass'; IsMain = $false; Count = 0 })
   $noTblArea = @(@{ Class = 'ListView20WndClass'; IsMain = $true; Count = 20 }, @{ Class = 'ListView20WndClass'; IsMain = $false; Count = 0 })
   if ((Pick-TableRows $tblArea) -eq 13 -and (Pick-TableRows $noTblArea) -eq 0 -and (Pick-TableRows @()) -eq 0) { Write-Host '  OK  檢驗表格判斷：非主清單 ListView20 有列＝表格，否則沒報告' -ForegroundColor Green } else { Write-Host ('  FAIL Pick-TableRows（tbl={0} notbl={1}）' -f (Pick-TableRows $tblArea), (Pick-TableRows $noTblArea)) -ForegroundColor Red; $fail++ }
+  # 11r) 微生解析（假資料）：代碼+名稱、菌名+菌落數、藥敏歸對菌、No growth 不當菌名、不認得的行保留
+  $microTxt = @('99001-1  Fake Aerobic Culture', '99002-1  Fake Sensitivity', '01     Fakeococcus testarum >100000', ' S       AA (Alphacillin)', ' R       BB (Betamycin)', '02     Secondus testi 50000', ' SDD     DD (Deltacin)', '99010  Fake Blood', '01     No growth until 72 hours', '??? weird') -join "`n"
+  $mp = Parse-MicroClip $microTxt
+  $ng = @($mp.Bugs | Where-Object { $_.NoGrowth }).Count
+  $b1 = @($mp.Bugs | Where-Object { $_.Bug -eq 'Fakeococcus testarum' })
+  $b2 = @($mp.Bugs | Where-Object { $_.Bug -eq 'Secondus testi' })
+  if ($mp.Tests.Count -eq 3 -and $b1.Count -eq 1 -and $b1[0].Colony -eq '>100000' -and $b1[0].Sens.Count -eq 2 -and $b2[0].Sens.Count -eq 1 -and $b2[0].Sens[0].Interp -eq 'SDD' -and $ng -eq 1 -and $mp.Unparsed -contains '??? weird') { Write-Host '  OK  微生解析：菌/菌落/藥敏歸對菌、SDD 判讀、No growth 無菌名、不認得保留' -ForegroundColor Green } else { Write-Host ('  FAIL Parse-MicroClip（tests={0} b1sens={1} b2interp={2} ng={3} unp={4}）' -f $mp.Tests.Count, $(if ($b1.Count) { $b1[0].Sens.Count } else { 'x' }), $(if ($b2.Count) { $b2[0].Sens[0].Interp } else { 'x' }), $ng, $mp.Unparsed.Count) -ForegroundColor Red; $fail++ }
+  # 11s) 複製鍵定位（純邏輯）：剛好 5 顆同一橫列，由左到右第 3＝複製、第 2＝儲存；不足 5 或分兩列就不按
+  $five = @(@{ X = 500; Y = 40; Id = 53 }, @{ X = 100; Y = 41; Id = 49 }, @{ X = 300; Y = 40; Id = 51 }, @{ X = 200; Y = 40; Id = 50 }, @{ X = 400; Y = 41; Id = 52 })
+  $cb = Find-CopyButton $five
+  $four = @(@{ X = 100; Y = 40; Id = 49 }, @{ X = 200; Y = 40; Id = 50 }, @{ X = 300; Y = 40; Id = 51 }, @{ X = 400; Y = 40; Id = 52 })
+  $split = @(@{ X = 100; Y = 40; Id = 49 }, @{ X = 200; Y = 40; Id = 50 }, @{ X = 300; Y = 40; Id = 51 }, @{ X = 100; Y = 200; Id = 60 }, @{ X = 200; Y = 200; Id = 61 })
+  if ($cb.Ok -and $cb.Copy.X -eq 300 -and $cb.Save.X -eq 200 -and -not (Find-CopyButton $four).Ok -and -not (Find-CopyButton $split).Ok) { Write-Host '  OK  複製鍵定位：5 顆同列取第 3＝複製、第 2＝儲存；不足 5 或分兩列不按' -ForegroundColor Green } else { Write-Host ('  FAIL Find-CopyButton（ok={0} copyX={1} saveX={2}）' -f $cb.Ok, $(if ($cb.Ok) { $cb.Copy.X } else { 'x' }), $(if ($cb.Ok) { $cb.Save.X } else { 'x' })) -ForegroundColor Red; $fail++ }
+  # 11t) 沒文字種類跳過規畫：allExam 時在清單裡的（牙X）記 notext、不 Do；用 -Cats 明確指定可蓋過照收
+  $skip = Resolve-SkipNoText '牙X'
+  $planNT = @(Plan-Cats @('牙X', 'CT') $SumCatDefaults 'allExam' @() $Sum.AllCat $false $skip)
+  $planNTo = @(Plan-Cats @('牙X', 'CT') $SumCatDefaults 'only' @('牙X') $Sum.AllCat $false $skip)
+  $ya = @($planNT | Where-Object { $_.Name -eq '牙X' }); $yo = @($planNTo | Where-Object { $_.Name -eq '牙X' })
+  if ($ya.Count -eq 1 -and $ya[0].Reason -eq 'notext' -and -not $ya[0].Do -and $yo.Count -eq 1 -and $yo[0].Do -and $yo[0].Reason -eq 'collect') { Write-Host '  OK  沒文字種類：allExam 記 notext 不逐列讀；明確勾它就照常讀' -ForegroundColor Green } else { Write-Host ('  FAIL skip-no-text（allExam={0}/{1} only={2}/{3}）' -f $ya[0].Reason, $ya[0].Do, $yo[0].Reason, $yo[0].Do) -ForegroundColor Red; $fail++ }
+  # 11u) 空白列等待上限：實測×3、下限 3 秒、上限不超過 TextWaitSec
+  $full = 8000
+  if ((NoText-WaitMs 1000 $full) -eq 3000 -and (NoText-WaitMs 2000 $full) -eq 6000 -and (NoText-WaitMs 5000 $full) -eq 8000 -and (NoText-WaitMs 0 $full) -eq 3000) { Write-Host '  OK  空白列等待上限：實測×3、下限 3s、上限封在 TextWaitSec' -ForegroundColor Green } else { Write-Host ('  FAIL NoText-WaitMs（{0}/{1}/{2}）' -f (NoText-WaitMs 1000 $full), (NoText-WaitMs 2000 $full), (NoText-WaitMs 5000 $full)) -ForegroundColor Red; $fail++ }
   # 11e) 點這列後選取狀態晚幾次才變 sel：要等得到（馬上讀到 notsel 就當失敗會整批收 0，就是 #738 的回歸）
   $selSeq = @('notsel', 'notsel', 'notsel', 'sel', 'sel'); $ixs = [ref]0
   $rsel = { $v = $selSeq[[Math]::Min($ixs.Value, $selSeq.Count - 1)]; $ixs.Value++; $v }.GetNewClosure()
@@ -2411,6 +2572,8 @@ if ($HisCheck)    { $src = Resolve-Source $Source; if ($src) { Invoke-HisCheck $
 if ($SumCheck)    { Invoke-SumCheck; return }
 if ($RowTest)     { Invoke-RowTest; return }
 if ($LabTest)     { Invoke-LabTest; return }
+if ($CopyProbe)   { Invoke-CopyProbe; return }
+if ($CopyOnce)    { Invoke-CopyOnce; return }
 if ($Summary -or $SumFollow) {
   $src = Resolve-Source $Source; if (-not $src) { return }
   if ($Use -and @('clinical', 'research') -notcontains $Use) { Write-Host '-Use 只能是 clinical 或 research。' -ForegroundColor Red; return }

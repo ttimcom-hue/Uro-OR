@@ -10,6 +10,7 @@ foreach ($st in $ast.EndBlock.Statements) {
   elseif ($st -is [System.Management.Automation.Language.AssignmentStatementAst] -and $st.Left.Extent.Text -match '^\$(Cfg|Sources|His|Inh|Sum|TwIdRe|SumLabels|script:DomErr)') { . ([ScriptBlock]::Create($st.Extent.Text)) }
 }
 $Cfg.OutDir = Join-Path ([IO.Path]::GetTempPath()) ('rbsim_' + [guid]::NewGuid().ToString('N')); New-Item -ItemType Directory -Path $Cfg.OutDir | Out-Null; $Cats = ''; $Max = 0; $Deid = $false; $Yes = $true; $ListOnce = $false ; $Cfg.CatCatalog = Join-Path $Cfg.OutDir "cat.txt"; $Imaging = ($Scenario -eq 'branches')   # branches 情境才收影像類
+$SkipNoText = '牙X'   # 本來就沒文字、只查列數的種類（branches 會有牙X；其他情境選單沒牙X，不受影響）
 function Start-Sleep { }
 function Write-Audit($f) { $script:Audit += , $f }
 function Save-Rows($rows, $outCsv, $runId) { $script:Saved += @($rows); return $outCsv }
@@ -70,10 +71,11 @@ function Wait-QryOpen {
   [RbHis]::Counts.Clear(); [RbHis]::Counts['全部類別|所有院區已完成(2年內)'] = 2; [RbHis]::Counts['全部類別|所有院區已完成(2年以上)'] = 1; [RbHis]::Counts['病理|所有院區已完成(2年內)'] = 1; [RbHis]::Counts['Ｘ光|所有院區已完成(2年內)'] = 1; [RbHis]::Counts['Ｘ光|所有院區已完成(2年以上)'] = 1; [RbHis]::Counts['生化|所有院區已完成(2年內)'] = 5
   [RbHis]::Text = '上一位的假報告'; [RbHis]::Mrn = $script:PageMrn; [RbHis]::MrnVisible = $true; [RbHis]::IdCell = ''; [RbHis]::NameCell = ''; [RbHis]::NoSelect = ($Scenario -eq 'nosel')
   if ($Scenario -eq 'branches') {   # 整條收取流程都走到：單項收取、同句重讀、空白列、檢驗表格、影像類重複去重
-    [RbHis]::Cats = @('全部類別', 'Ｘ光', '核醫', '影像類'); [RbHis]::CatSel = 1
+    [RbHis]::Cats = @('全部類別', 'Ｘ光', '核醫', '牙X', '影像類'); [RbHis]::CatSel = 1
     [RbHis]::Counts.Clear()
     [RbHis]::Counts['Ｘ光|所有院區已完成(2年內)'] = 2
     [RbHis]::Counts['核醫|所有院區已完成(2年內)'] = 2
+    [RbHis]::Counts['牙X|所有院區已完成(2年內)'] = 2
     [RbHis]::Counts['影像類|所有院區已完成(2年內)'] = 1
   }
   switch ($Scenario) {

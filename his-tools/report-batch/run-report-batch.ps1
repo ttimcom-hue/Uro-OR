@@ -37,6 +37,9 @@ function Save-LastCats([string[]]$names) { try { Set-Content -LiteralPath $LastC
 $LastImagingFile = Join-Path $root 'last-imaging.txt'   # 記住上次有沒有勾「影像類」（預設不勾）
 function Load-LastImaging { try { if (Test-Path -LiteralPath $LastImagingFile) { return ((Get-Content -LiteralPath $LastImagingFile -Encoding UTF8 | Select-Object -First 1).Trim() -eq '1') } } catch {}; return $false }
 function Save-LastImaging([bool]$on) { try { Set-Content -LiteralPath $LastImagingFile -Value $(if ($on) { '1' } else { '0' }) -Encoding UTF8 } catch {} }
+$LastNoTextFile = Join-Path $root 'last-notext.txt'   # 記住「沒有文字、直接跳過」的種類清單（預設牙X）
+function Load-LastNoText { try { if (Test-Path -LiteralPath $LastNoTextFile) { return ((Get-Content -LiteralPath $LastNoTextFile -Encoding UTF8 | Select-Object -First 1)).Trim() } } catch {}; return '牙X' }
+function Save-LastNoText([string]$s) { try { Set-Content -LiteralPath $LastNoTextFile -Value ([string]$s) -Encoding UTF8 } catch {} }
 # 勾選類別的小視窗。-NoShow（CI 冒煙測試用）只建控制項、讀勾選值、算 -Cats，不 ShowDialog。回傳 @{Ok;Arg;Checked} 或 $null（取消）。
 function Show-CatPicker([string[]]$preChecked, [switch]$NoShow, [bool]$preImaging = $false) {
   Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -114,6 +117,10 @@ function Show-Gui {
     })
   $l3 = Add-Ctl (New-Object System.Windows.Forms.Label) 440 ($y - 2) 195 48; $l3.Text = '按「勾選…」挑要收的檢查類別，或直接打（逗號分隔）。留空白＝所有檢查（不含檢驗類，每位讀自己的選單）。沒分類的會先照收並標「新種類」'; $l3.ForeColor = [System.Drawing.Color]::Gray
   $y += 38
+  $l = Add-Ctl (New-Object System.Windows.Forms.Label) 10 ($y + 4) 120 24; $l.Text = '   沒文字跳過'
+  $tbNoText = Add-Ctl (New-Object System.Windows.Forms.TextBox) 130 $y 226 28; $tbNoText.Text = (Load-LastNoText)
+  $l4 = Add-Ctl (New-Object System.Windows.Forms.Label) 362 ($y - 2) 273 48; $l4.Text = '本來就沒有文字報告的種類（逗號），只查列數、不逐列讀。預設牙X；清空＝都逐列讀；在上面「檢查種類」明確勾某類可蓋過照讀。'; $l4.ForeColor = [System.Drawing.Color]::Gray
+  $y += 38
 
   $l = Add-Ctl (New-Object System.Windows.Forms.Label) 10 $y 620 24; $l.Text = '4. 病歷號清單（一行一個，可直接貼上；跟隨模式可不填，填了就只收清單上的人）'
   $y += 26
@@ -162,6 +169,7 @@ function Show-Gui {
       $a = @('-Summary', '-Max', [string]$max, '-PickReason', $pick, '-Yes', '-ListOnce', '-List', (Save-TempList $ids)) + $a
       $cs = ($tbCats.Text -replace '[，、]', ',').Trim(); if ($cs) { $a += @('-Cats', $cs) }
       if ($script:WantImaging) { $a += '-Imaging' }
+      $ntv = $tbNoText.Text.Trim(); Save-LastNoText $ntv; $a += @('-SkipNoText', $ntv)
     } elseif ($mode -eq 'sumfollow') {
       $a = @('-SumFollow') + $a; if ($ids.Count) { $a += @('-ListOnce', '-List', (Save-TempList $ids)) }
     } else {
