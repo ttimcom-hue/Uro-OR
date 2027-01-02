@@ -21,6 +21,8 @@ jobs:
       - name: report-batch.ps1 -SelfTest (Windows PowerShell 5.1)
         shell: powershell
         run: |
+          # ASCII-only matching: the self-test prints "... PASS" when all pass and "... FAIL" per failure.
+          # (Chinese literals in this inline step get mis-encoded by Windows PowerShell 5.1, so match on PASS/FAIL.)
           $ErrorActionPreference = 'Continue'
           try {
             $out = & .\his-tools\report-batch\report-batch.ps1 -SelfTest *>&1 | Out-String
@@ -28,7 +30,6 @@ jobs:
             $out = ($_ | Out-String)
           }
           Write-Host $out
-          if ($out -notmatch '全部通過 PASS') {
-            Write-Error 'report-batch -SelfTest did not fully pass'
-            exit 1
-          }
+          if ($out -match 'FAIL') { Write-Error 'report-batch -SelfTest reported FAIL'; exit 1 }
+          elseif ($out -notmatch 'PASS') { Write-Error 'report-batch -SelfTest produced no PASS summary'; exit 1 }
+          else { Write-Host 'report-batch -SelfTest passed' }
