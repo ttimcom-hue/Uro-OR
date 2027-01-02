@@ -57,5 +57,8 @@ assert.ok(/STAT[^\n]*\bNO_TEXT=/.test(o), 'branches：真的沒報告的列要�
 assert.ok(/STAT[^\n]*\bLAB_TABLE=/.test(o), 'branches：全文空但有檢驗表格的列要標 LAB_TABLE（會執行到 Report-TableRows）\n' + o);
 assert.ok(/STAT[^\n]*\bDUP=/.test(o), 'branches：同句重讀後重複的列要標 DUP\n' + o);
 assert.ok(/STAT[^\n]*DUP_影像類=/.test(o), 'branches：影像類和單項重複的只留單項、標 DUP_影像類\n' + o);
+assert.ok(/STAT[^\n]*NOTEXT_SKIP=/.test(o), 'branches：本來就沒文字的種類（牙X）只查列數、標 NOTEXT_SKIP，不逐列讀\n' + o);
+assert.ok(/沒有文字，已跳過/.test(o), 'branches：牙X 摘要印「N 列，沒有文字，已跳過」\n' + o);
+assert.ok(/整類都沒有文字/.test(o), 'branches：核醫整類沒文字時提示一句（只提示）\n' + o);
 assert.ok(!/ERROR/.test(o), 'branches：整條流程不得丟 ERROR（收報告主流程要在 PS 5.1 跑得過）\n' + o);
 console.log('病歷彙總模擬 ✓');
