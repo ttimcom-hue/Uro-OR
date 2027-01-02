@@ -21,6 +21,7 @@ public static class RbHis {
   public static string[] Cats = new string[0]; public static int CatSel = 0; public static string[] Times = new string[0]; public static int TimeSel = 0;
   public static Dictionary<string,int> Counts = new Dictionary<string,int>(); public static int Listed = 0; public static string Text = "";
   public static string Mrn = ""; public static bool MrnVisible = true; public static int StaleReads = 0; public static string OldMrn = "";
+  public static int ReadLag = 0; public static string OldText = "";   // 全文格延遲更新：換列後頭幾次讀還殘留上一列的字(OldText)，之後才換成 Text（婦科回歸用）
   public static string IdCell = ""; public static string NameCell = ""; public static bool Visible = true; public static bool NoSelect = false;
   public static int TableRows = 0;   // 報告區「檢驗表格」列數（id 202），全文空時用來分辨 LAB_TABLE vs NO_TEXT
   public static string[] ComboItems(IntPtr h) { return h.ToInt32() == 64 ? Cats : Times; }
@@ -31,7 +32,7 @@ public static class RbHis {
   public static string ClassOf(IntPtr h) { return h.ToInt32() == 202 ? "ListView20WndClass" : ""; }
   public static int GetDlgCtrlID(IntPtr h) { return h.ToInt32(); }
   public static void KeyToRow(IntPtr h, int i) { Text = "假報告 " + Cats[CatSel] + " " + Times[TimeSel] + " 第" + i + "份 Impression: normal"; }
-  public static string GetText(IntPtr h) { int v = h.ToInt32(); if (v == 50) return Text; if (v == 103) { if (StaleReads > 0) { StaleReads--; return OldMrn; } return Mrn; } if (v == 200) return IdCell; if (v == 201) return NameCell; return ""; }
+  public static string GetText(IntPtr h) { int v = h.ToInt32(); if (v == 50) { if (ReadLag > 0) { ReadLag--; return OldText; } return Text; } if (v == 103) { if (StaleReads > 0) { StaleReads--; return OldMrn; } return Mrn; } if (v == 200) return IdCell; if (v == 201) return NameCell; return ""; }
   public static bool IsWindowVisible(IntPtr h) { return h.ToInt32() == 103 ? MrnVisible : Visible; }
   public static bool IsWindow(IntPtr h) { return true; }
   public static IntPtr[] Children(IntPtr h) { return new IntPtr[] { new IntPtr(200), new IntPtr(201), new IntPtr(202) }; }
@@ -54,7 +55,7 @@ function Sim-BranchRow([int]$i) {   # branches 情境：讓各種列況都真的
     default  { [RbHis]::Text = '假報告 ' + $cat + ' 第' + $i + '份' }
   }
 }
-function Select-SumRow($win, $lv, [int]$i, [int]$x) { if ($Scenario -eq 'branches') { Sim-BranchRow $i } else { [RbHis]::KeyToRow($lv, $i) }; return @{ Ok = $true; Sel = $i; Method = 'sim'; Focus = $true } }
+function Select-SumRow($win, $lv, [int]$i, [int]$x) { if ($Scenario -eq 'branches') { Sim-BranchRow $i } elseif ($Scenario -eq 'residue') { [RbHis]::OldText = [RbHis]::Text; [RbHis]::Text = ('報告第' + $i + '份（假）'); [RbHis]::ReadLag = 3 } else { [RbHis]::KeyToRow($lv, $i) }; return @{ Ok = $true; Sel = $i; Method = 'sim'; Focus = $true } }
 # 連續往下單步：模擬不在這裡測（回 $null 讓收取流程走上面的 Select-SumRow），真正的 Step-SumRow 會用到真輸入、假 RbHis 沒有
 function Step-SumRow($win, $lv, [int]$i, [int]$prevSel) { return $null }
 # 交叉重讀需要真輸入（RealKeyAbs）跳到參照列，假 RbHis 沒有：直接回「確認是這列自己的」，讓收取流程照走（真正的重讀在院內跑）
@@ -77,6 +78,10 @@ function Wait-QryOpen {
     [RbHis]::Counts['核醫|所有院區已完成(2年內)'] = 2
     [RbHis]::Counts['牙X|所有院區已完成(2年內)'] = 2
     [RbHis]::Counts['影像類|所有院區已完成(2年內)'] = 1
+  }
+  if ($Scenario -eq 'residue') {   # 全文格延遲更新：一類兩列，第2列會先殘留第1列的字，要記成第2列自己的、不是 DUP（婦科回歸）
+    [RbHis]::Cats = @('全部類別', 'CT'); [RbHis]::CatSel = 1
+    [RbHis]::Counts.Clear(); [RbHis]::Counts['CT|所有院區已完成(2年內)'] = 2
   }
   switch ($Scenario) {
     'stale' { [RbHis]::StaleReads = 3; [RbHis]::OldMrn = '90000099' }
