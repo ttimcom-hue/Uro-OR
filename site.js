@@ -85,6 +85,11 @@ SITE.upQueue=function(o){const Q=[];let run=false,n=0;
   redo(id){Q.forEach(x=>{if((id==null?bad(x):x.id===+id)&&x.st!=='run'&&x.st!=='big'){x.st='wait';x.msg=''}});draw();go()},
   del(id){const i=Q.findIndex(x=>x.id===+id&&x.st!=='run');if(i>=0)Q.splice(i,1);draw()},
   clear(){for(let i=Q.length-1;i>=0;i--)if(Q[i].st==='ok')Q.splice(i,1);draw()},
+  /* 選檔用的 <input type=file> 放在 body 最後、不跟著畫面重畫：手機選檔時頁面會先被藏起來，回來時網頁重新整理首頁（load→render），
+     原本放在卡片裡的 input 被換掉，選好的檔案就沒人收到、畫面什麼都不寫。o.id 給測試用，o.accept 預設 PDF 與圖片 */
+  pick(mo){let i=document.getElementById(o.id||'upqFile');if(!i){i=document.createElement('input');i.type='file';i.id=o.id||'upqFile';i.multiple=true;i.accept=o.accept||'application/pdf,image/*';i.hidden=true;
+    i.addEventListener('change',()=>{const F=[].slice.call(i.files||[]);i.value='';if(F.length)api.add(F,typeof i.__mo==='function'?i.__mo():i.__mo)});document.body.appendChild(i)}
+   i.__mo=mo;i.click()},
   pending:()=>Q.some(x=>x.st==='wait'||x.st==='run'),items:()=>Q.slice(),
   html(){if(!Q.length)return'';const L={wait:'⏳ 等待中',run:'🔄 讀取中…',ok:'✓ 完成',part:'⚠ 讀到一部分',none:'✗ 沒讀到',fail:'✗ 失敗',big:'✗ 太大'},nb=Q.filter(bad).length,mo=m=>m?`（班表 ${+m.slice(0,4)}/${+m.slice(5)}）`:'';
    return `<div class="upq" style="margin-top:6px;border:1px solid var(--line,#ddd);border-radius:8px;padding:4px 8px">${Q.map(x=>`<div class="row" data-uqid="${x.id}" style="gap:6px;padding:4px 0;border-bottom:1px solid var(--line,#eee);align-items:flex-start"><span style="flex:1;min-width:0"><b>${L[x.st]}</b> ${E(x.f.name)}<span class="note">${mo(x.mo)}</span>${x.msg?`<br><span class="note">${E(x.msg)}</span>`:''}</span>${bad(x)?`<button class="btn s" data-uq="redo" data-id="${x.id}">🔁 重跑</button>`:''}${x.st!=='run'&&x.st!=='wait'?`<button class="btn s" data-uq="del" data-id="${x.id}" aria-label="從清單移除">✕</button>`:''}</div>`).join('')}

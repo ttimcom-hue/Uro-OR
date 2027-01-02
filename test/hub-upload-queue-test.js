@@ -19,10 +19,15 @@ hub(async ({ p, B, ctx, errs }) => {
   const mo = await p.evaluate(() => document.querySelector('[data-ch=upMo] option:nth-child(3)').value);
   await p.selectOption('[data-ch=upMo]', mo);
   const F = n => ({ name: n, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 假 ' + n) });
-  assert(await p.evaluate(() => document.querySelector('#upFile').multiple), '可以多選');
-  await p.setInputFiles('#upFile', [F('a.pdf'), F('b.pdf'), F('c.pdf')]);
+  // 按「選擇檔案」→ 選檔期間首頁重畫（手機選檔回來會重新整理）也要收得到
+  let [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-act=upPick]')]);
+  assert(fc.isMultiple(), '可以多選');
+  await p.evaluate(() => { dispatchEvent(new Event('hashchange')); const a = document.querySelector('#app'); a.innerHTML = a.innerHTML });
+  assert(await p.evaluate(() => !!document.querySelector('body > #upFile') && !document.querySelector('#app #upFile')), '選檔的 input 不跟著畫面重畫');
+  await fc.setFiles([F('a.pdf'), F('b.pdf'), F('c.pdf')]);
+  for (let i = 0; i < 20 && !/a\.pdf/.test(await p.evaluate(() => (document.querySelector('.upq') || {}).innerText || '')); i++) await p.waitForTimeout(50);
   await p.selectOption('[data-ch=upMo]', '');
-  await p.setInputFiles('#upFile', [F('d.pdf'), F('e.pdf')]);   // 讀的時候再加
+  [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('[data-act=upPick]')]); await fc.setFiles([F('d.pdf'), F('e.pdf')]);   // 讀的時候再加
   const text = () => p.evaluate(() => (document.querySelector('.upq') || {}).innerText || '');
   for (let i = 0; i < 50 && /等待中|讀取中/.test(await text()); i++) await p.waitForTimeout(100);
   let t = await text();
@@ -45,6 +50,6 @@ hub(async ({ p, B, ctx, errs }) => {
   assert(!/a\.pdf/.test(t) && /e\.pdf/.test(t), '清掉完成的：' + t);
   // 行事曆的上傳也能多選
   await p.goto(B + 'calendar.html'); await p.waitForTimeout(500);
-  assert(await p.evaluate(() => typeof aiQ === 'function' && aiQ().html() === '' && typeof aiQ().redo === 'function'), '行事曆用同一個排隊');
+  assert(await p.evaluate(() => typeof aiQ === 'function' && aiQ().html() === '' && typeof aiQ().pick === 'function'), '行事曆用同一個排隊');
   assert.deepStrictEqual(errs, []); console.log('上傳班表排隊測試通過');
 });
