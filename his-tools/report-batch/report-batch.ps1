@@ -1174,10 +1174,11 @@ function Read-Changed([scriptblock]$read, [string]$priorTxt, [int]$settleMs = 40
 #   2) 有字就用 Read-Changed 等它「離開上一列的字(prevBest)」並穩定＝這列自己的報告（Same=false；延遲更新也認得，不會把殘留記成這列）。
 #   3) 一直沒離開 prevBest：現在空的＝沒報告/表格(empty)；還是 prevBest 非空＝可能整類同句（Same=true，交給交叉重讀定案）。
 # 全文格快就馬上回、慢才等到上限——又快又不會把殘留字記成這列的。$readBoxes/$tableProbe 可注入（測試用）。
-function Read-RowText($tbs, $prev, [scriptblock]$readBoxes = $null, [int]$waitMs = 0, [int]$stepMs = 300, [scriptblock]$tableProbe = $null) {
-  if ($null -eq $readBoxes) { $readBoxes = { Get-BoxTexts $tbs }.GetNewClosure() }
-  $read = { Longest-Box (& $readBoxes) }.GetNewClosure()   # 要閉包：$read 會被傳進 Read-Changed 裡呼叫，$readBoxes 得跟著帶過去
-  $tProbe = if ($tableProbe) { $tableProbe } else { { 0 } }
+function Read-RowText($tbs, $prev, [scriptblock]$readBoxes = $null, [int]$waitMs = 0, [int]$stepMs = 300, $tableWin = $null, $tableList = $null) {
+  # $read 會傳進 Read-Changed（另一個函式）裡呼叫：用 $script: 暫存 + 純 scriptblock，才同時看得到腳本函式(Longest-Box…)和資料（GetNewClosure 會讓腳本函式找不到）
+  $script:RcTbs = $tbs; $script:RcInj = $readBoxes
+  $read = { if ($script:RcInj) { Longest-Box (& $script:RcInj) } else { Longest-Box (Get-BoxTexts $script:RcTbs) } }
+  $tProbe = { if ($tableWin) { Report-TableRows $tableWin $tableList } else { 0 } }   # 只在本函式內呼叫（同作用域），純 scriptblock 即可
   $ms = if ($waitMs -gt 0) { $waitMs } else { [int]($Sum.TextWaitSec * 1000) }
   $start = (Get-Date); $prevBest = Longest-Box $prev
   $settleMs = [Math]::Max(300, [Math]::Min(500, [int]($ms / 6)))
@@ -1270,9 +1271,11 @@ function Report-TableRows($win, $mainList) {   # 只讀：數報告區裡「非�
 # 實機交叉重讀：用絕對定位（真鍵盤、會短暫搶前景）跳列，其餘交給純邏輯 Reread-Decide。
 #   每類只找一次「內容不同的參照列」並快取（$script:CatRef）；之後每一同句列都跳參照列、再跳回本列，用 Read-Changed 重載定案。
 function Reread-SumRow($win, $lv, [int]$i, [int]$n, [string]$fallback) {
-  $jump = { param($row) Jump-Confirm $win $lv $row }.GetNewClosure()   # 要閉包：這些會被傳進 Reread-Decide/Read-Changed 裡呼叫，$win/$lv 得帶過去
-  $read = { Longest-Box (Get-BoxTexts @(Wait-VisibleBoxes $win)) }.GetNewClosure()
-  $cur = { [RbHis]::ListSel($lv) }.GetNewClosure()
+  # 這些會傳進 Reread-Decide/Read-Changed（別的函式）裡呼叫：用 $script: 暫存 + 純 scriptblock，才同時看得到腳本函式和 $win/$lv（GetNewClosure 會讓腳本函式找不到）
+  $script:RrWin = $win; $script:RrLv = $lv
+  $jump = { param($row) Jump-Confirm $script:RrWin $script:RrLv $row }
+  $read = { Longest-Box (Get-BoxTexts @(Wait-VisibleBoxes $script:RrWin)) }
+  $cur = { [RbHis]::ListSel($script:RrLv) }
   $d = Reread-Decide $jump $read $cur $i $n $fallback $script:CatRef 400 2000 250
   $script:CatRef = $d.RefOut
   return $d
@@ -1584,12 +1587,11 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       }
       $prevSel = $i
       $capMs = NoText-WaitMs ([int]$script:MaxLoadMs) ([int]($Sum.TextWaitSec * 1000))   # 空白列等待上限：用當次實測最慢載入×3（下限3s），正常列有文字就馬上回、不受影響
-      $tProbe = { Report-TableRows $c.Win $c.List }.GetNewClosure()   # 報告區有檢驗表格就讓 Read-RowText 早退（表格列不必等滿上限＝加速）
-      $rowTbs = @(Wait-VisibleBoxes $c.Win)
-      $r = if ($rowTbs.Count) { Read-RowText $rowTbs $last $null $capMs 300 $tProbe } else { @{ Kind = 'empty' } }
+      $rowTbs = @(Wait-VisibleBoxes $c.Win)   # 傳 $c.Win/$c.List 進去，報告區有檢驗表格就讓 Read-RowText 早退（表格列不必等滿上限＝加速）
+      $r = if ($rowTbs.Count) { Read-RowText $rowTbs $last $null $capMs 300 $c.Win $c.List } else { @{ Kind = 'empty' } }
       if ($r.Kind -ne 'text') {   # 第一次讀不到：重選這一列再讀一次（都用上限），兩次都空才當沒文字——避免載入慢被當空白（漏收還有總數核對當後盾）
         $rs2 = Select-SumRow $c.Win $c.List $i $His.RowClickX
-        if ($rs2.Focus -and $rs2.Ok) { $rowTbs = @(Wait-VisibleBoxes $c.Win); if ($rowTbs.Count) { $r = Read-RowText $rowTbs $last $null $capMs 300 $tProbe } }
+        if ($rs2.Focus -and $rs2.Ok) { $rowTbs = @(Wait-VisibleBoxes $c.Win); if ($rowTbs.Count) { $r = Read-RowText $rowTbs $last $null $capMs 300 $c.Win $c.List } }
       }
       if ($rowTbs.Count) { $last = Get-BoxTexts $rowTbs }   # 以看得見的全文格為準，供下一列比對
       if ($r.Kind -eq 'text') { $script:MaxLoadMs = [Math]::Max([int]$script:MaxLoadMs, [int]$r.LoadMs) }   # 學起來這次最慢的成功載入，供空白列的等待上限
