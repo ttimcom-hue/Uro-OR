@@ -423,7 +423,7 @@ function Er-Of([string]$date, [switch]$Show) {
       if ($tk.ContainsKey($t)) { $tk[$t]++ } else { $tk[$t] = 1 }
       $key = ([string](Prop $x 'date_apply') + ' ' + [string](Prop $x 'time_apply')).Trim()
       $st = Pick $x @('status_op') 10; $called = ($st -match '叫刀')   # 已叫刀＝正在接，不算在前面排隊
-      if ($pend) { $wait += [pscustomobject]@{ sid = $sid; p = (Pri $t); c = (Op-Kind $t); key = $key; k = $called; m = (Mins ([string](Prop $x 'operationName'))) } }
+      if ($pend) { $wait += [pscustomobject]@{ sid = $sid; p = (Pri $t); c = (Op-Kind $t); key = $key; k = $called; m = (Mins ([string](Prop $x 'operationName'))); f = [bool](-not ($c2 -and $c2.t)) } }
       if ([string](Prop $x 'type_med') -notlike ('*' + $Cfg.LiveDeptName + '*')) { continue }   # 下面只留泌尿科的（其他科只算台數，不上傳）
       $k = $date + '|' + $sid
       if ($sid -and -not $script:ErT.ContainsKey($k)) { $script:ErT[$k] = $t }
@@ -461,7 +461,8 @@ function Er-Of([string]$date, [switch]$Show) {
   }
   Cal-Done $state $now
   $script:CalO = Cal-Out
-  $script:HQ = [ordered]@{ u = @($wait | Where-Object { $_.p -eq 2 }).Count; g = @($wait | Where-Object { $_.p -eq 3 }).Count; x = @($wait | Where-Object { $_.c -eq '?' }).Count; s = @($wait | Where-Object { $_.p -eq 0 }).Count; i = @($wait | Where-Object { $_.p -eq 1 }).Count }
+  $script:HQ = [ordered]@{ u = @($wait | Where-Object { $_.p -eq 2 }).Count; g = @($wait | Where-Object { $_.p -eq 3 }).Count; x = @($wait | Where-Object { $_.c -eq '?' }).Count; s = @($wait | Where-Object { $_.p -eq 0 }).Count; i = @($wait | Where-Object { $_.p -eq 1 }).Count; y = @($wait | Where-Object { $_.p -eq 3 -and $_.f }).Count }
+  # y＝一般急裡細節查不到、看不出有沒有升級緊急刀的台數（2027-01-02 Tim：紙本緊急 20 張、網站 11）
   if ($Show) { Write-Host ('  全院等候中的急診刀（今天～前 ' + $nd + ' 天）：緊急 ' + $script:HQ.u + '、一般急 ' + $script:HQ.g + ' 台（只上傳台數）') }
   $wait = $null
   if ($Show) { Write-Host ('今天泌尿科急診刀（術房清單，含前 ' + $nd + ' 天還沒開的）：' + $rows.Count + ' 台') }
