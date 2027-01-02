@@ -417,6 +417,21 @@ function Click-Row([IntPtr]$lv, [int]$i, [int]$x) {
     return [RbHis]::ClickAt($lv, $x, [int](($r.Top + $r.Bottom) / 2))
   } catch { return $false }
 }
+# 收不到報告時印一次的診斷（不含姓名、病歷號、報告內容）：讓 Tim 再跑一次就能定位，不必來回猜
+function Diag-List([IntPtr]$lv, $clickOk, [int]$i) {
+  $cls = try { [RbHis]::ClassOf($lv) } catch { '?' }
+  $vis = try { [RbHis]::IsWindowVisible($lv) } catch { '?' }
+  $w32 = try { [RbHis]::ListCount($lv) } catch { -9 }
+  $r = New-Object RbHis+RECT; try { [void][RbHis]::GetWindowRect($lv, [ref]$r) } catch {}
+  $uia = '?'
+  try {
+    if (-not ('System.Windows.Automation.AutomationElement' -as [type])) { Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes }
+    $el = [System.Windows.Automation.AutomationElement]::FromHandle($lv)
+    $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $uia = $el.FindAll([System.Windows.Automation.TreeScope]::Children, $cond).Count
+  } catch { $uia = 'exc' }
+  return ('清單 class={0} 可見={1} Win32列數={2} UIA列數={3} 視窗=({4},{5} {6}x{7}) 點X={8} Click-Row={9} 第{10}列（把這行貼回給 Claude，沒有病人資料）' -f $cls, $vis, $w32, $uia, $r.Left, $r.Top, ($r.Right - $r.Left), ($r.Bottom - $r.Top), $His.RowClickX, $clickOk, ($i + 1))
+}
 
 # qrylab 的主畫面：這個程式看得到的 VB6 表單（ThunderRT6Form…）裡子視窗最多的那個
 # （程式的 MainWindowHandle 有時是看不見的 ThunderRT6Main，2026-12-28 院內實測）
@@ -1157,7 +1172,7 @@ function Select-Cat($c, [string]$cat) {
   return ([RbHis]::ComboSel($c.Category) -eq $k)
 }
 function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [string]$use, $fieldNames, $rows) {
-  $got = 0; $script:CollectCut = $false; $script:CollectFail = $false   # CollectFail＝這位有點不到/讀不到的列，算未收完、不寫 done
+  $got = 0; $script:CollectCut = $false; $script:CollectFail = $false; $script:DiagShown = $false   # CollectFail＝這位有點不到/讀不到的列，算未收完、不寫 done
   # 報告全文格會隨版面隱藏/出現：不在一開始就找、找不到就略過整位（那會漏收），改成每點一列後再找看得見的
   $times = @(Split-List $Src.HisTimeOptions); if (-not $times.Count) { $times = @(Split-List $Sum.DefaultTimes) }
   $seenTxt = @{}
@@ -1197,18 +1212,23 @@ function Collect-SumPatient($c, $Src, [string]$mrn, $page, [string]$runId, [stri
       # 點這列前先核對是不是這位：讀到別人立刻停；暫時讀不到（qrylab 忙）等久一點再判斷，都不放寬
       $cls = Wait-QryMatch $c $mrn $page 10
       if ($cls -ne 'match') { $script:CollectCut = $true; Write-Host ('  第 {0} 列前核對失敗（{1}）：{2}，停止這位標「未收完」' -f ($i + 1), $(if ($cls -eq 'other') { 'qrylab 換成別人' } else { 'qrylab 一直讀不到這位' }), (Describe-QryMatch $c $mrn $page)) -ForegroundColor DarkYellow; return $got }
-      # 點這一列。點擊是 PostMessage 排隊送的、要時間才生效，所以選取狀態只當標記、不擋收報告（之前擋住造成整批收 0）。這列有沒有報告看下方全文格
-      $clicked = Click-Row $c.List $i $His.RowClickX
-      if (-not $clicked) { & $mk 'ROW_FAIL'; $script:CollectFail = $true; $consec++; Write-Host ('    第 {0} 列：找不到或點不到這一列' -f ($i + 1)) -ForegroundColor DarkYellow; if ($consec -ge 5) { $script:CollectCut = $true; Write-Host '  連續 5 列點不到，停止這位標「未收完」（qrylab 可能沒回應）' -ForegroundColor DarkYellow; return $got }; continue }
-      $selState = Wait-RowSelected $c.List $i   # 等點擊生效、順便拿選取狀態當標記，不擋
+      # 選這一列：滑鼠點（順便捲到可見）＋鍵盤 Home→Down×i（不靠座標/UIA，#734 以前就是這樣收到的）。兩個都做，哪個讓報告出現都算；真正看這列有沒有報告＝下方全文格
+      $clickOk = Click-Row $c.List $i $His.RowClickX
+      [RbHis]::KeyToRow($c.List, $i)
+      $selState = Wait-RowSelected $c.List $i   # 等選取生效、拿狀態當標記，不擋
       $selNote = $(if ($selState -eq 'notsel') { '｜選取沒確認到' } elseif ($selState -eq 'unknown') { '｜選取未確認' } else { '' })
-      # 點完才找看得見的報告全文格（清單佔滿畫面時它會隱藏）；一直沒出現＝這列沒有文字報告
       $rowTbs = @(Wait-VisibleBoxes $c.Win)
-      if (-not $rowTbs.Count) { & $mk 'NO_TEXT'; $consec = 0; continue }
+      if (-not $rowTbs.Count) { & $mk 'NO_TEXT'; $consec = 0; continue }   # 全文格沒出現＝這列沒有文字報告
       $r = Read-RowText $rowTbs $last
       $last = Get-BoxTexts $rowTbs   # 以看得見的全文格為準；不管收到與否都更新，避免前一列晚到的文字算到下一列
       if ($r.Kind -eq 'empty') { & $mk 'NO_TEXT'; $consec = 0; continue }   # 全文格出現但是空的＝這列沒有文字報告
-      if ($r.Kind -ne 'text') { & $mk 'NOT_GOT'; $script:CollectFail = $true; $consec++; Write-Host ('    第 {0} 列：點了但讀不到報告全文（逾時）' -f ($i + 1)) -ForegroundColor DarkYellow; if ($consec -ge 5) { $script:CollectCut = $true; Write-Host '  連續 5 列讀不到，停止這位標「未收完」' -ForegroundColor DarkYellow; return $got }; continue }
+      if ($r.Kind -ne 'text') {
+        & $mk 'NOT_GOT'; $script:CollectFail = $true; $consec++
+        if (-not $script:DiagShown) { $script:DiagShown = $true; Write-Host ('    [診斷] ' + (Diag-List $c.List $clickOk $i)) -ForegroundColor DarkGray }   # 第一次讀不到印一次診斷（無病人資料）
+        Write-Host ('    第 {0} 列：滑鼠和鍵盤都試過仍讀不到報告全文' -f ($i + 1)) -ForegroundColor DarkYellow
+        if ($consec -ge 5) { $script:CollectCut = $true; Write-Host '  連續 5 列讀不到，停止這位標「未收完」（請把上面的 [診斷] 那行貼回給 Claude）' -ForegroundColor DarkYellow; return $got }
+        continue
+      }
       $consec = 0
       $txt = $r.Text
       if ((Classify-QryPatient $c $mrn $page) -ne 'match') { $script:CollectCut = $true; Write-Host '  讀完報告後換人，這份不存，停止這位標「未收完」' -ForegroundColor DarkYellow; return $got }   # 存檔前再核對一次
