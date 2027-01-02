@@ -249,6 +249,7 @@ function Write-Audit([hashtable]$fields) {
 #   - 報告檔：在報告列表點某一份、下方顯示內容時，才寫出那一份 qrylab_*.txt（一份報告一個檔）
 # 程式只在 qrylab 視窗裡選選項、按查詢、逐列點報告；不登入、不打病歷號、不碰列印／結束、不切換病人。
 $His = @{ Process = 'qrylab'; IdMrn = 103; IdCategory = 64; IdTime = 63; IdQuery = 68; RowClickX = 160 }
+$RbVersion = '2027-01-02a'   # 版本：啟動時印出，Tim 可據此確認下載到的是新版；每次改程式就更新
 
 function Normalize-Opt([string]$s) {
   # 全形括號→半形、全形英數→半形（Ｘ光 與 X光 視為相同）、去空白、轉大寫（ct 與 CT 相同）
@@ -1330,6 +1331,7 @@ function Invoke-HisSummary($Src, [string]$use, [string]$purpose, [string]$reason
   $useName = if ($use -eq 'research') { '研究' } else { '臨床' }
   $reasonShow = if ($reason) { $reason } else { '每位自己在網頁上選' }
   Write-Host ''
+  Write-Host ('report-batch 版本 {0}' -f $RbVersion) -ForegroundColor DarkGray
   Write-Host '=== 開始前請確認 ===' -ForegroundColor Cyan
   Write-Host ("  用途：{0}（{1}）" -f $useName, $purpose)
   Write-Host ("  調閱理由：{0}（套用到這份名單每一位）" -f $reasonShow)
@@ -1628,6 +1630,7 @@ function Invoke-SumCheck {
 # 只測選列：對 qrylab 現在的清單，逐列試三種方法選到第幾列，印結果、不收報告、不存檔（幾秒跑完）
 function Invoke-RowTest($cIn) {
   Init-HisApi
+  Write-Host ('report-batch 版本 {0}' -f $RbVersion) -ForegroundColor DarkGray
   Write-Host '=== 選列測試（只測選到第幾列，不收報告、不存檔）===' -ForegroundColor Cyan
   $c = if ($null -ne $cIn) { $cIn } else { Get-HisControls }   # 和正式流程共用同一個取 qrylab 控制項的函式（只需 qrylab 開著，不必彙總網頁）
   if ($null -eq $c) { Write-Host '  找不到 qrylab 視窗：請先從彙總表按「檢驗」打開 qrylab，再跑一次。' -ForegroundColor Yellow; return }
@@ -1810,6 +1813,7 @@ function Emit-Deid([object[]]$rows, [string]$runId, [string]$topic) {
 
 # ================= -SelfTest =================
 function Invoke-SelfTest {
+  Write-Host ('report-batch 版本 {0}' -f $RbVersion) -ForegroundColor DarkGray
   Write-Host '=== 離線自我測試（全假資料）===' -ForegroundColor Cyan
   $tmp = Join-Path ([IO.Path]::GetTempPath()) ('rbtest-' + [Guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $tmp | Out-Null
