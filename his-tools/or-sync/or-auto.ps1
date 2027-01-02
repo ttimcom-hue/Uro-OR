@@ -5,6 +5,9 @@
   [switch]$Run,           # 正式：逐日查今天 −DaysBefore ～ +DaysAfter，再查黃主任，最後合併上傳（沒加 -Now＝排程，只在 Times 的時間動作）
   [switch]$Wait,          # 配合 -Run：開著等（Horizon 遠端桌面登入後雙擊 or-auto-wait.bat）：等到 AutoTimes、刀房程式開著才照排程規則跑，最晚等到 AutoUntil
   [switch]$Now,           # 配合 -Run：手動或遠端「馬上從 HIS 更新」，不看排程時間
+  [switch]$Ask,           # 配合 -Run -Now（or-auto-run.bat）：先問從哪天起、共幾天（記在 out\or-auto-days.txt，下次 Enter 照上次）；人就在電腦前，不等沒人用、不倒數
+  [string]$FromDay = '',  # 配合 -Run -Now：從哪天起（1160103、2027-01-03、0103，或 0＝今天、1＝明天）
+  [int]$NumDays = 0,      # 配合 -Run -Now：共幾天（1～10）
   [string]$ConfigPath
 )
 <#
@@ -35,12 +38,13 @@ $A = @{
   HuangCode   = '830805'     # 黃主任的醫師代碼（醫師查詢）；空白＝不查
   DaysBefore  = 0            # 2026-12-30 Tim：今天、過去和急診刀改由智慧手術室提供；HIS 只查今天～未來兩天（今天留著給手動更新 R29 門診刀）
   DaysAfter   = 2
-  MaxQueries  = 8            # 每輪最多查幾次
+  MaxQueries  = 11           # 每輪最多查幾次（最多 10 天＋黃主任）
   GapSec      = 8            # 每次查詢之間固定等幾秒
   WaitList    = 180          # 等「瀏覽」名單最多幾秒（2026-12-26 實測約 60 秒）
   WaitExport  = 180          # 等轉檔完成最多幾秒（btn-test 量到約 35 秒）
   SheetSec    = 60           # 轉檔開了 Excel 後最多等幾秒的完成訊息或匯出檔
   ReactSec    = 15           # 按轉檔後幾秒內完全沒反應（沒新視窗、檔案沒動）就改用 BM_CLICK 再按一次（只一次）；補按後同樣秒數還是沒反應就停（手動按一兩秒就會出 Calc）
+  Sched       = $false       # 2027-01-02 Tim：每天定時匯入改成手動開始 → 排程（-Run 沒加 -Now、or-auto-wait、已裝的 UroORAuto）都不動作；要恢復寫 AutoSched = true
   CloseCalc   = $true        # 關掉這次新開、標題「無標題」的 OpenOffice Calc 視窗
   Times       = '16:30'      # 排程從這個時間開始（2026-12-30 Tim：每天傍晚一次，其他時間用調度板「馬上從 HIS 更新」）；舊排程 07:30、12:30 照樣觸發，但到時間會自己跳過
   Until       = '21:00'      # 排程到這個時間為止：16:30 起哪台院內電腦刀房程式開著、剛好沒人用就由它跑（多台只跑一台，當天成功過就都不跑）
@@ -501,6 +505,37 @@ if (-not ($DryRun -or $Once -or $Run)) { $DryRun = $true }
 Log ('or-auto 開始（' + $(if ($DryRun) { '試跑：只偵測，不填不按' } elseif ($Once) { '跑一次：一天的科別查詢' } else { '正式' }) + '）')
 # 排程（-Run）要等「跑一次」成功上傳過才動作：還沒在這台電腦實測成功前，排程什麼都不做
 # 同時只跑一輪（排程和遠端要求撞在一起時，後來的跳過）
+if ($Run -and -not $Now -and -not $A.Sched) { Log '每天定時匯入已經關掉（2027-01-02 改成手動）：要更新請雙擊 or-auto-run.bat（可選天數），或在調度板按「🔄 馬上從 HIS 更新」。已裝的排程可以跑 uninstall-or-auto.bat 移除。'; exit 0 }
+# 手動選天數：從哪天起、共幾天（記住上次；調度板「馬上從 HIS 更新」也照上次選的）
+$DaysFile = Join-Path $Root 'out\or-auto-days.txt'
+function Days-Last { $o = @{ off = 0; n = 3 }; if (Test-Path -LiteralPath $DaysFile) { foreach ($l in Get-Content -LiteralPath $DaysFile -Encoding UTF8) { if ($l -match '^\s*(off|n)\s*=\s*(-?\d+)\s*$') { $o[$Matches[1]] = [int]$Matches[2] } } }; $o.off = [Math]::Max(0, [Math]::Min(30, $o.off)); $o.n = [Math]::Max(1, [Math]::Min(10, $o.n)); return $o }
+function Day-Of([string]$t, [datetime]$t0) {
+  $t = $t.Trim(); if ($t -eq '') { return $null }
+  if ($t -match '^\d{1,2}$' -and [int]$t -le 30) { return $t0.AddDays([int]$t) }
+  if ($t -match '^(\d{3})/?(\d{2})/?(\d{2})$') { try { return (Get-Date -Year (1911 + [int]$Matches[1]) -Month ([int]$Matches[2]) -Day ([int]$Matches[3])).Date } catch { return $null } }
+  if ($t -match '^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$') { try { return (Get-Date -Year ([int]$Matches[1]) -Month ([int]$Matches[2]) -Day ([int]$Matches[3])).Date } catch { return $null } }
+  if ($t -match '^(\d{1,2})/?(\d{2})$') { try { $d = (Get-Date -Year $t0.Year -Month ([int]$Matches[1]) -Day ([int]$Matches[2])).Date; if ($d -lt $t0.AddDays(-60)) { $d = $d.AddYears(1) }; return $d } catch { return $null } }
+  return $null
+}
+$script:Pick = $null
+if ($Run -and $Now) {
+  $t0 = (Get-Date).Date; $lp = Days-Last; $f = $t0.AddDays($lp.off); $nd = $lp.n; $given = $false
+  if ($FromDay) { $x = Day-Of $FromDay $t0; if (-not $x) { Log ('看不懂日期「' + $FromDay + '」，請寫 0103、1160103 或 2027-01-03'); exit 2 }; $f = $x; $given = $true }
+  if ($NumDays -gt 0) { $nd = [Math]::Min(10, $NumDays); $given = $true }
+  if ($Ask) {
+    Write-Host ''
+    Write-Host ('上次：從「' + $(if ($lp.off -eq 0) { '今天' } elseif ($lp.off -eq 1) { '明天' } else { $lp.off.ToString() + ' 天後' }) + '」起共 ' + $lp.n + ' 天。直接按 Enter＝照上次。')
+    Write-Host 'HIS 的預定手術日下拉通常只列今天起 8 天（今天～7 天後）；下拉沒有的會直接填日期試，HIS 不收就跳過那天並寫出來。'
+    while ($true) { $a1 = Read-Host '從哪天開始？（0＝今天、1＝明天，或打日期 0103／2027-01-03）'; if (-not $a1.Trim()) { break }; $x = Day-Of $a1 $t0; if ($x) { $f = $x; break }; Write-Host '看不懂，請再打一次。' }
+    while ($true) { $a2 = Read-Host ('共幾天？（1～10，Enter＝' + $nd + '）'); if (-not $a2.Trim()) { break }; if ($a2.Trim() -match '^\d{1,2}$' -and [int]$a2 -ge 1 -and [int]$a2 -le 10) { $nd = [int]$a2; break }; Write-Host '請打 1～10。' }
+    $given = $true
+  }
+  if ($given -or (Test-Path -LiteralPath $DaysFile)) {
+    $script:Pick = @(0..($nd - 1) | ForEach-Object { $f.AddDays($_) })
+    if ($given) { $off = [int]($f - $t0).TotalDays; if ($off -ge 0 -and $off -le 30) { [void](New-Item -ItemType Directory -Force -Path (Split-Path -Parent $DaysFile)); [IO.File]::WriteAllText($DaysFile, "off=$off`r`nn=$nd`r`n", (New-Object Text.UTF8Encoding($false))) } }
+    Log ('這次查 ' + $f.ToString('MM/dd') + ' 起共 ' + $nd + ' 天（到 ' + $f.AddDays($nd - 1).ToString('MM/dd') + '），再查黃主任。')
+  }
+}
 $mxA = New-Object System.Threading.Mutex($false, 'Local\UroORAuto'); $gotA = $false
 try { $gotA = $mxA.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $gotA = $true }
 if (-not $gotA) { Log '另一輪 or-auto 正在跑（排程或遠端要求），這次跳過。'; exit 0 }
@@ -526,10 +561,11 @@ if ($Run -and -not $Now) {
   foreach ($t in ($A.Times -split ',')) { if ($t.Trim() -match '^(\d{1,2}):(\d{2})$') { $m = [int]$Matches[1] * 60 + [int]$Matches[2]; if ($nowM -ge $m - 5 -and $nowM -le [Math]::Max($endM, $m + 50)) { $hit = $true } } }
   if (-not $hit) { Log ('現在不在排程時間（' + $A.Times + '～' + $A.Until + '），這輪跳過；要馬上更新請用調度板「馬上從 HIS 更新」或 or-auto-run.bat。'); exit 0 }
 }
-if ($Run -and -not (Test-Path -LiteralPath $OkFile)) { Log '這台電腦還沒有成功跑完一次 or-auto-once（含上傳），排程先不動作。'; exit 0 }
+if ($Run -and -not $Ask -and -not (Test-Path -LiteralPath $OkFile)) { Log '這台電腦還沒有成功跑完一次 or-auto-once（含上傳），排程先不動作。'; exit 0 }
 if (Locked) { Stop-Run '螢幕鎖定中' }
 # 排程（共用電腦）：ope1100 沒開就跳過；要一段時間沒人動鍵盤滑鼠才開始，先倒數（可取消）；有人在用就延後
-if ($Run) {
+if ($Run -and $Ask -and (Find-Main) -eq [IntPtr]::Zero) { Log ('ope1100 新版主畫面沒開（' + $script:mainNote + '）：請先登入 HIS、打開刀房程式（ope1100）再雙擊一次。不會自動開、不輸入帳密。'); exit 0 }
+if ($Run -and -not $Ask) {
   if ((Find-Main) -eq [IntPtr]::Zero) { Log ('ope1100 新版主畫面沒開（' + $script:mainNote + '），這輪跳過；不會自動開、不輸入帳密。'); exit 0 }
   if (-not $Now) { Read-Up }
   $go = $false; $saidBusy = ''
@@ -585,8 +621,8 @@ $today = (Get-Date).Date
 $od = $today.AddDays(1); while ($od.DayOfWeek -eq 'Saturday' -or $od.DayOfWeek -eq 'Sunday') { $od = $od.AddDays(1) }
 if ($Date -match '^(\d{3})(\d{2})(\d{2})$') { $od = Get-Date -Year (1911 + [int]$Matches[1]) -Month ([int]$Matches[2]) -Day ([int]$Matches[3]) -Hour 0 -Minute 0 -Second 0 }
 elseif ($Date) { try { $od = [datetime]::ParseExact($Date, 'yyyy-MM-dd', $null) } catch { Log "日期「$Date」看不懂，請寫 1151228 或 2026-12-28"; exit 2 } }
-$days = if ($Once) { @($od.Date) } else { @(-$A.DaysBefore..$A.DaysAfter | ForEach-Object { $today.AddDays($_) }) }
-$n = 0
+$days = if ($Once) { @($od.Date) } elseif ($script:Pick) { $script:Pick } else { @(-$A.DaysBefore..$A.DaysAfter | ForEach-Object { $today.AddDays($_) }) }
+$n = 0; $script:Skip = @()
 if ($doc -and (Norm (ValueOf $doc)) -ne '') { Set-Combo $doc '^$' '' '手術醫師（清空）' }
 Set-Combo $dept ('^' + $A.Dept) $A.Dept '醫師科別'
 $cut = $false
@@ -594,7 +630,17 @@ foreach ($d in $days) {
   if (++$n -gt $A.MaxQueries) { Log '已達每輪查詢上限'; break }
   if ($Run -and [OA]::LastInput() -ne $tIn) { Log '有人開始用電腦，這輪先停（已查完的照常上傳，下一輪再補）。'; $cut = $true; break }
   Claim-End 'run' ('查 ' + $d.ToString('MM/dd'))
+  $its = @(Items $dateBox)
+  if ($its.Count -and -not @($its | Where-Object { (Norm $_.Current.Name) -match (Date-Rx $d) }).Count) {
+    # 下拉沒有這天（通常只列今天起 8 天）：能直接填字就填民國日期、讀回核對；填不進去或讀回不對就跳過這天，不停整輪
+    $ds = @($its | ForEach-Object { Norm $_.Current.Name } | Where-Object { $_ -match '^\d{7}' } | ForEach-Object { $_.Substring(3, 2) + '/' + $_.Substring(5, 2) })
+    $vp = $null; $okT = $false
+    if ($dateBox.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$vp) -and -not $vp.Current.IsReadOnly) { try { $vp.SetValue(('{0:000}{1:00}{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day)); Start-Sleep -Milliseconds 500; $okT = (Norm (ValueOf $dateBox)) -match (Date-Rx $d) } catch { $okT = $false } }
+    if (-not $okT) { Log ('HIS 預定手術日選不到 ' + $d.ToString('MM/dd') + '，這天跳過' + $(if ($ds.Count) { '（下拉只有 ' + $ds[0] + '～' + $ds[-1] + '）' } else { '' })); $script:Skip += @($d.ToString('MM/dd')); $n--; continue }
+    Log ('預定手術日 ' + $d.ToString('MM/dd') + '：下拉沒有，直接填日期')
+  } else {
   Set-Combo $dateBox (Date-Rx $d) ('{0:000}{1:00}{2:00}' -f ($d.Year - 1911), $d.Month, $d.Day) ('預定手術日 ' + $d.ToString('MM/dd'))
+  }
   Query-Export $main '科別查詢' ($d.ToString('MM/dd') + ' 科別')
   Start-Sleep -Seconds $A.GapSec
 }
@@ -618,5 +664,6 @@ if ($up -and $Once -and -not (Test-Path -LiteralPath $OkFile)) {
 }
 if ($Now -and $up -and -not $cut) { Read-Up; try { [void](Claim-Api 'done') } catch {} }   # 手動／遠端在 16:30 後成功也算今天成功，別台傍晚就不再跑
 if ($up -and -not $cut) { Claim-End 'done' '完成' } elseif ($up) { Claim-End 'skip' '有人開始用電腦，查到一半' } else { Claim-End 'fail' '沒有上傳成功' }
+if ($script:Skip.Count) { Log ('選不到、沒查的日期：' + ($script:Skip -join '、') + '（HIS 下拉沒有這幾天）') }
 Log '完成。'
 exit 0

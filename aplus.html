@@ -324,7 +324,7 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
  <summary>🛠 管理者用（只要一台電腦裝好，大家都不用動）</summary>
 <section id="or-sync">
  <h2>🔄 刀表自動匯入<span class="where">院內電腦</span></h2>
- <p class="mut">每天 16:30 在院內電腦自動查 HIS 刀表（ope1100），拿掉病歷號和姓名後上傳，<a href="index.html">刀房調度板</a>就會自動匯入。它只按查詢和轉檔，不開單、不存檔、不存帳密；有人正在開單就跳過。</p>
+ <p class="mut">在院內電腦雙擊一下就查 HIS 刀表（ope1100），可以選從哪天起、共幾天，拿掉病歷號和姓名後上傳，<a href="index.html">刀房調度板</a>就會自動匯入。它只按查詢和轉檔，不開單、不存檔、不存帳密；有人正在開單就跳過。</p>
  <div class="row"><button class="btn o" id="orSync">⬇ 下載刀表自動匯入（ZIP）</button><label class="mut"><input type="checkbox" id="orSyncKey" checked> 附上我的上傳金鑰（要登入核可帳號；每人同時 4 把有效，超過時停用最舊的那台）</label><span class="mut" id="orSyncMsg"></span></div>
  <div class="row" style="margin-top:6px"><button class="btn" id="orSyncMin">⬇ 只有 HIS 匯入的精簡版（ZIP）</button><span class="mut" id="orSyncMinMsg"></span></div>
  <p class="mut">精簡版只有 HIS 刀表匯入（沒有智慧手術室、不自動更新、不裝排程），解壓到 <code>or-sync-his</code> 資料夾，先雙擊 <code>or-auto-once.bat</code>。檔案清單與 SHA-256 見 <a href="https://github.com/ttimcom-hue/Uro-OR/blob/main/his-tools/or-sync-%E8%B3%87%E8%A8%8A%E5%AE%A4%E5%AF%A9%E6%A0%B8.md" target="_blank" rel="noopener">資訊室審核說明</a>。<b>Horizon 遠端桌面曾經擋過這個 ZIP：資訊室放行前請只在辦公室電腦測，不要在 Horizon 下載。</b>附金鑰的勾選和上面同一個。</p>
@@ -333,17 +333,16 @@ details.grp>section{border:0;padding:12px 0 0;margin:0;border-top:1px solid var(
   <li>雙擊 <code>setup.bat</code>，看到 PASS 就好。從這時起，你在 HIS 按「轉檔」它就會自動上傳。</li>
   <li>打開 ope1100 主畫面（不要開單），雙擊 <code>or-auto-dryrun.bat</code>。它只看、不按，把結果貼給 Claude 確認。</li>
   <li>沒問題就雙擊 <code>or-auto-once.bat</code>，在旁邊看它跑一次。</li>
-  <li>這樣就好，不用再裝排程。以後每天 16:30～21:00，這台刀房程式開著又 3 分鐘沒人用，就會自己跑一次。裝好幾台也只會有一台跑。</li>
+  <li>以後要更新就雙擊 <code>or-auto-run.bat</code>：問「從哪天開始」「共幾天」，直接按 Enter 就照上次。HIS 下拉通常只有今天起 8 天，選不到的日期會寫出來。</li>
  </ol>
- <p class="mut">要登入 Windows、開著 ope1100 才會跑；螢幕鎖定、被登出或畫面不是空的，那一次會跳過。平常想馬上更新，用調度板的「🔄 馬上從 HIS 更新」。</p>
+ <p class="mut">2027-01-02 起不再每天定時跑。要先登入 HIS、開著 ope1100；畫面不是空的會跳過。不在電腦前時，可以用調度板的「🔄 馬上從 HIS 更新」（照上次選的天數）。</p>
  <details>
   <summary>金鑰、換電腦、停用</summary>
   <ul>
    <li><b>金鑰</b>：放在 ZIP 裡，不用自己貼。每下載一次就多一把，每人最多 4 把同時有效；第 5 把會先停用裝舊版或最久沒上傳的那台。快到期會自動續期。</li>
    <li><b>被停用的電腦</b>：在調度板「🖥 院內電腦」按「重新啟用這台」，不用到現場。</li>
    <li><b>手動貼金鑰</b>：調度板「📥 匯入刀表 › 🤖 自動匯入」產生後，貼到 <code>or-sync-local.ini</code>。</li>
-   <li><b>改時間</b>：在 <code>or-sync-local.ini</code> 寫 <code>AutoTimes = 16:30</code>。以前裝過三個時間的不用重裝。</li>
-   <li><b>停用</b>：<code>uninstall-or-auto.bat</code> 停每天自動跑；<code>uninstall-or-sync.bat</code> 停自動監看。</li>
+   <li><b>停用</b>：以前裝過每天排程的，雙擊 <code>uninstall-or-auto.bat</code> 移除（不移除也不會再跑）；<code>uninstall-or-sync.bat</code> 停自動監看。</li>
    <li><b>紀錄</b>：<code>out\or-auto.log</code>，沒有病歷號和姓名。</li>
   </ul>
  </details>
